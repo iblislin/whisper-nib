@@ -149,7 +149,8 @@ class RowPerRecording(Env):
         self.assertEqual(set(row), {
             'v', 'wav', 'backend', 'model', 'language', 'temperature',
             'condition_on_previous_text', 'vad', 'previous_context', 'previous_context_chars',
-            'initial_prompt_sha', 'hotwords_sha', 'profile', 'app_version'})
+            'initial_prompt_sha', 'hotwords_sha', 'profile', 'app_version',
+            'previous_text_budget_tokens'})     # #51, ctranslate2 only
         self.assertEqual(row['wav'], wavs[0])
         self.assertEqual(
             (row['v'], row['backend'], row['model'], row['language'],

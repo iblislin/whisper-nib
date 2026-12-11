@@ -227,7 +227,7 @@ class PostProcessing(unittest.TestCase):
     def test_mirrors_the_config_content_steps(self):
         # same names and JSON types as config_models.PostProcessing (schema 4)
         for name, t in {'opencc_config': 'string', 'opencc_keep': 'array', 'replacements': 'array',
-                        'exclamation_to_period': 'boolean', 'collapse_punctuation': 'boolean',
+                        'fullwidth_comma': 'boolean', 'exclamation_to_period': 'boolean', 'collapse_punctuation': 'boolean',
                         'cjk_latin_spacing': 'boolean'}.items():
             self.assertEqual(pp_schema()['properties'][name]['type'], t)
             self.assertIn(name, config_models.PostProcessing.model_fields)
@@ -235,8 +235,8 @@ class PostProcessing(unittest.TestCase):
     def test_only_the_content_steps_and_all_optional(self):
         schema = pp_schema()
         self.assertEqual(set(schema['properties']),
-                         {'opencc_config', 'opencc_keep', 'replacements', 'exclamation_to_period',
-                          'collapse_punctuation', 'cjk_latin_spacing'})
+                         {'opencc_config', 'opencc_keep', 'replacements', 'fullwidth_comma',
+                          'exclamation_to_period', 'collapse_punctuation', 'cjk_latin_spacing'})
         for typing_step in ('remove_trailing_period', 'add_trailing_space', 'remove_capitalization'):
             self.assertNotIn(typing_step, schema['properties'])
         self.assertNotIn('required', schema)

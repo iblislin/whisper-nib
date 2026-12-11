@@ -9,7 +9,8 @@ __doc__ = """Build the round-4 user training set: the user's own labelled clips 
 
 Reads recordings/corrections.jsonl (the LAST row with an action per wav, the same rule
 as src/whisperwriter/ui/correction_popup.py), keeps rows whose action is ``accept`` or ``edit``, takes
-the reference from ``corrected`` (never ``draft``: the draft is the old model's output),
+the reference from ``corrected_normalized`` when the row has it (tools/normalize_labels.py) and
+from ``corrected`` otherwise (never ``draft``: the draft is the old model's output),
 normalises it exactly like rounds 3.1/3.2 did on the remote GPU machine, and writes one JSONL row per clip:
 
     {"audio": "<wav name>", "duration": <seconds from the wav header>, "text": "<label>"}
@@ -40,12 +41,24 @@ Eval set: strict=True raises while the eval set is missing or empty. That is an 
 unless --dry-run is given, in which case a loud warning is printed and the manifest goes
 to <out-dir>/dry/, a path the remote launch script refuses to train from.
 
+--evalset-dir DIR (repeatable) names an eval set recorded somewhere else, e.g. on another
+machine (2026-12-11: the r4 eval set was recorded on Windows, so recordings/ here has no
+evalset/). DIR is either a recordings-style folder holding evalset/evalset.jsonl or that
+evalset/ folder itself. Each such eval set is read strictly (missing or empty is an error,
+--dry-run or not) and must hold at least one .wav; the local recordings/evalset/ is then
+read leniently and added if present. Clips are excluded by name as before, and because two
+machines name their files independently, the builder ALSO hashes (sha256) every .wav in
+every eval folder and every kept training wav and refuses to write the manifest if any
+training wav has the same audio bytes as an eval wav. The counts eval_audio_hashed and
+train_audio_hashed say how many files that check covered.
+
 Label normalisation is ported verbatim from gpu-host:~/gpu-train/train/clean_labels.py
 (sha256 e918460e...) and label_norm_r31.py (sha256 84ecbde6...), applied in the same
 order as build_train_mix_r31.py: CJK-space cleaning, then normalise_label. Outer
 whitespace is stripped first (a label typed in an editor can end with a newline).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -53,6 +66,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+from whisperwriter import label_rules  # noqa: E402
 from whisperwriter.evalset import store  # noqa: E402
 
 import soundfile as sf  # noqa: E402
@@ -131,9 +145,23 @@ class EvalSetUnavailable(Exception):
     """The strict eval-set read failed and --dry-run was not given."""
 
 
-def load_eval_set(rec_dir, dry_run):
+def load_eval_set(rec_dir, dry_run, external=()):
     """The eval wavs, strictly. Returns (eval_set, problem); problem is None unless the
-    strict read failed and --dry-run tolerated it."""
+    strict read failed and --dry-run tolerated it.
+
+    With ``external`` (recordings-style folders from --evalset-dir) each of those is read
+    strictly with no --dry-run escape, and the local one leniently on top."""
+    if external:
+        out = set()
+        for ext in external:
+            try:
+                out |= store.eval_wavs(ext, strict=True)
+            except (FileNotFoundError, ValueError) as e:
+                raise EvalSetUnavailable(f'--evalset-dir: {type(e).__name__}: {e}') from e
+            if not eval_audio_hashes(ext):
+                raise EvalSetUnavailable(f'--evalset-dir: no .wav in {os.path.join(ext, "evalset")}'
+                                         ' to check training audio against')
+        return out | store.eval_wavs(rec_dir, strict=False), None
     try:
         return store.eval_wavs(rec_dir, strict=True), None
     except (FileNotFoundError, ValueError) as e:
@@ -149,6 +177,49 @@ def assert_disjoint(train_wavs, eval_set):
     overlap = set(train_wavs) & set(eval_set)
     if overlap:
         raise AssertionError(f'{len(overlap)} training clip(s) are in the eval set')
+
+
+def external_rec_dir(path):
+    """The recordings-style folder for an --evalset-dir value: the value itself when it holds
+    evalset/evalset.jsonl, its parent when it IS the evalset/ folder (holds evalset.jsonl)."""
+    if not os.path.isfile(os.path.join(path, 'evalset', 'evalset.jsonl')) \
+            and os.path.isfile(os.path.join(path, 'evalset.jsonl')):
+        return os.path.dirname(os.path.abspath(path))
+    return path
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def eval_audio_hashes(rec_dir):
+    """sha256 of every .wav in <rec_dir>/evalset/ (withdrawn clips included: their audio
+    stays on disk and must stay out of training too). Missing folder: empty."""
+    folder = os.path.join(rec_dir, 'evalset')
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.lower().endswith('.wav'))
+    except OSError:
+        return set()
+    return {sha256_file(os.path.join(folder, n)) for n in names
+            if os.path.isfile(os.path.join(folder, n))}
+
+
+def assert_audio_disjoint(train_paths, eval_hashes):
+    """Hard check, by content, that no training wav is an eval wav; returns how many training
+    files were hashed. Raised explicitly (not `assert`) so `python -O` cannot strip it."""
+    n = 0
+    same = 0
+    for path in train_paths:
+        n += 1
+        if sha256_file(path) in eval_hashes:
+            same += 1
+    if same:
+        raise AssertionError(f'{same} training clip(s) have the same audio as an eval clip')
+    return n
 
 
 def read_sessions(rec_dir):
@@ -221,7 +292,8 @@ def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS, sessions=None):
         if dur > max_seconds:
             counts['too_long'] += 1
             continue
-        corrected = row.get('corrected')
+        # corrected_normalized (tools/normalize_labels.py) when the row has it, else corrected
+        corrected = label_rules.label_text(row)
         label = normalise(corrected) if isinstance(corrected, str) else ''
         if not label.strip():
             counts['empty_label'] += 1
@@ -261,12 +333,13 @@ def _inside(path, root):
     return path == root or path.startswith(root + os.sep)
 
 
-def build(rec_dir, out_dir, dry_run=False, max_seconds=MAX_SECONDS, err=None):
+def build(rec_dir, out_dir, dry_run=False, max_seconds=MAX_SECONDS, err=None, evalset_dirs=()):
     """Run the whole build; returns (manifest path, counts, total minutes)."""
     err = err if err is not None else sys.stderr
     if _inside(out_dir, REPO):
         raise SystemExit(f'refusing: --out-dir {out_dir} is inside the repo {REPO}')
-    eval_set, problem = load_eval_set(rec_dir, dry_run)
+    external = [external_rec_dir(d) for d in evalset_dirs]
+    eval_set, problem = load_eval_set(rec_dir, dry_run, external)
     if problem is not None:
         bar = '!' * 78
         print(bar, file=err)
@@ -278,8 +351,14 @@ def build(rec_dir, out_dir, dry_run=False, max_seconds=MAX_SECONDS, err=None):
     rows, n_lines, n_malformed = last_rows_by_wav(os.path.join(rec_dir, 'corrections.jsonl'))
     entries, counts = select(rows, rec_dir, eval_set, max_seconds, read_sessions(rec_dir))
     assert_disjoint((e['audio'] for e in entries), eval_set)
+    eval_hashes = set()
+    for d in [rec_dir, *external]:
+        eval_hashes |= eval_audio_hashes(d)
+    n_train_hashed = assert_audio_disjoint(
+        (os.path.join(rec_dir, 'labeled', e['audio']) for e in entries), eval_hashes)
     counts = {'jsonl_lines': n_lines, 'malformed_lines': n_malformed,
-              'eval_set_size': len(eval_set), **counts}
+              'eval_set_size': len(eval_set), **counts,
+              'eval_audio_hashed': len(eval_hashes), 'train_audio_hashed': n_train_hashed}
     out = manifest_path(out_dir, dry_run)
     _private_dir(out_dir)   # the top dir too, not only dry/
     write_manifest(out, entries)
@@ -295,14 +374,22 @@ def main(argv=None):
     ap.add_argument('--max-seconds', type=float, default=MAX_SECONDS)
     ap.add_argument('--dry-run', action='store_true',
                     help='tolerate a missing/empty eval set (loud warning); write under dry/')
+    ap.add_argument('--evalset-dir', action='append', default=[], metavar='DIR',
+                    help='an eval set recorded elsewhere (a folder holding evalset/evalset.jsonl, '
+                         'or that evalset/ folder); excluded by name and asserted disjoint by '
+                         'audio sha256; repeatable')
     args = ap.parse_args(argv)
     try:
-        out, counts, minutes = build(args.recordings, args.out_dir, args.dry_run, args.max_seconds)
+        out, counts, minutes = build(args.recordings, args.out_dir, args.dry_run, args.max_seconds,
+                                     evalset_dirs=args.evalset_dir)
     except EvalSetUnavailable as e:
         print(f'ERROR: the eval set is required to prove the training set excludes it '
               f'({e}). Record the eval set first, or pass --dry-run for a non-trainable '
               f'manifest.', file=sys.stderr)
         return 2
+    except AssertionError as e:
+        print(f'ERROR: no manifest written: {e}', file=sys.stderr)
+        return 3
     for k, v in counts.items():
         print(f'{k}: {v}')
     print(f'total_minutes: {minutes:.2f}')

@@ -164,6 +164,13 @@ post_processing:
   # Question marks are left alone. Harmless for models that do neither.
   collapse_punctuation: true
   exclamation_to_period: true
+  # A half-width "," next to Chinese text becomes "，" (Docker, 然後 -> Docker，然後;
+  # the nearest character before or after it, not counting spaces, is CJK). The model
+  # writes ASCII commas right after English words and Chinese text alike; the user writes
+  # "，" (decided 2026-12-10). Commas between Latin letters or digits ("a, b", "1,000")
+  # stay. Runs after `replacements` and before the two steps above, so it sees the model's
+  # own comma and a run it makes ("，,") is collapsed.
+  fullwidth_comma: true
   # Space between Han and Latin letters or digits (固定式 IP, 第 3 輪), never beside full-width
   # punctuation (IP，). The user's writing rule, 2026-10-07; changed 541/1512 logged lines.
   cjk_latin_spacing: true
@@ -195,6 +202,12 @@ post_processing:
   # only casualty — and missed 文件 / 參數 / 函數 entirely, because a term list
   # only tests the words someone thought to list. The dictation log is the better
   # corpus for finding the next one.
+  #
+  # Not listed here, on purpose: a built-in list of words OpenCC is known to damage even
+  # when they were right (是只有 -> 是隻有, 說明了 -> 說明瞭, 別名表 -> 別名錶, ...) ships
+  # with the program (src/whisperwriter/opencc_builtin_keep.json) and is shielded in
+  # addition to this list for every conversion into Traditional (s2tw, s2twp). It is not
+  # stored in this file, so an update brings new words to everybody with no migration.
   opencc_keep:
     - 文件
     - 參數

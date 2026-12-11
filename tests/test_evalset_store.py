@@ -381,5 +381,333 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(store.saved_script_lines(t), set())
 
 
+def write_drafts(rec, rows):
+    d = store.ensure_dir(rec)
+    with open(os.path.join(d, 'drafts.jsonl'), 'w', encoding='utf-8') as f:
+        for r in rows:
+            f.write((r if isinstance(r, str) else json.dumps(r, ensure_ascii=False)) + '\n')
+
+
+def evalset_rows(rec):
+    with open(os.path.join(rec, 'evalset', 'evalset.jsonl'), encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+class DraftStoreTest(unittest.TestCase):
+    """Third-party-model drafts (2026-12-10): a clip saved with one is flagged assisted."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.rec = make_rec_dir(self._tmp.name)
+
+    def test_blind_row_has_no_assisted_fields(self):
+        r = store.save_clip(self.rec, kind='free', ref='你好', source_wav=ROWS[2][0])
+        for key in ('assisted', 'draft', 'draft_model'):
+            self.assertNotIn(key, r)
+            self.assertNotIn(key, evalset_rows(self.rec)[-1])
+
+    def test_draft_marks_the_row_assisted_and_keeps_the_draft(self):
+        r = store.save_clip(self.rec, kind='free', ref='你好世界', source_wav=ROWS[2][0],
+                            draft='你好世介', draft_model='repo/x@abc')
+        self.assertIs(r['assisted'], True)
+        row = evalset_rows(self.rec)[-1]
+        self.assertIs(row['assisted'], True)
+        self.assertEqual(row['draft'], '你好世介')
+        self.assertEqual(row['draft_model'], 'repo/x@abc')
+        self.assertEqual(row['ref'], '你好世界')
+
+    def test_a_draft_identical_to_the_ref_is_still_assisted(self):
+        r = store.save_clip(self.rec, kind='free', ref='一樣', source_wav=ROWS[2][0],
+                            draft='一樣', draft_model='m')
+        self.assertIs(r['assisted'], True)
+
+    def test_draft_without_model_or_with_empty_draft_is_refused(self):
+        for kwargs in ({'draft': 'x'}, {'draft': 'x', 'draft_model': ''},
+                       {'draft': '', 'draft_model': 'm'}, {'draft_model': 'm'}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                store.save_clip(self.rec, kind='free', ref='你好', source_wav=ROWS[2][0],
+                                **kwargs)
+        self.assertEqual(store.eval_wavs(self.rec), set())
+
+    def test_read_clips_never_take_a_draft(self):
+        with self.assertRaises(ValueError):
+            store.save_clip(self.rec, kind='read', ref='a', source_wav=None,
+                            audio=np.zeros(1600, dtype=np.int16), draft='x', draft_model='m')
+
+    def test_old_rows_without_the_fields_still_load(self):
+        d = store.ensure_dir(self.rec)
+        old = {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav',
+               'source_wav': ROWS[2][0], 'duration': 6.0, 'ref': 'x', 'script_line': None,
+               'created': 't'}
+        with open(os.path.join(d, 'evalset.jsonl'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps(old) + '\n')
+        self.assertEqual(store.eval_wavs(self.rec), {'free-001.wav', ROWS[2][0]})
+        self.assertEqual(store.progress(self.rec)['free'], 1)
+        self.assertFalse(store.is_assisted(old))
+
+    def test_is_assisted_needs_a_literal_true(self):
+        self.assertTrue(store.is_assisted({'assisted': True}))
+        for row in ({}, {'assisted': False}, {'assisted': 'true'}, {'assisted': 1},
+                    {'assisted': None}):
+            self.assertFalse(store.is_assisted(row), row)
+
+    def test_assisted_clips_stay_in_eval_wavs_and_leave_the_queue(self):
+        store.save_clip(self.rec, kind='free', ref='你好', source_wav=ROWS[2][0],
+                        draft='你', draft_model='m')
+        self.assertIn(ROWS[2][0], store.eval_wavs(self.rec, strict=True))
+        self.assertNotIn(ROWS[2][0], [w for w, _ in store.listen_queue(self.rec)])
+
+    def test_load_drafts(self):
+        write_drafts(self.rec, [
+            {'wav': ROWS[2][0], 'draft': '第一', 'draft_model': 'm@1', 'revision': 'r'},
+            {'wav': ROWS[3][0], 'draft': '   ', 'draft_model': 'm@1'},      # blank: no draft
+            {'wav': ROWS[4][0], 'draft': '無模型'},                          # no model id
+            {'wav': '../evil.wav', 'draft': 'x', 'draft_model': 'm'},        # not a bare name
+            '{not json',
+            {'wav': ROWS[2][0], 'draft': '第二', 'draft_model': 'm@2'},      # last line wins
+        ])
+        self.assertEqual(store.load_drafts(self.rec),
+                         {ROWS[2][0]: {'draft': '第二', 'draft_model': 'm@2'}})
+
+    def test_load_drafts_missing_file_is_empty(self):
+        self.assertEqual(store.load_drafts(self.rec), {})
+
+    def test_plan_matches_the_walk_the_window_makes(self):
+        # 20 extra short clips; the window offers each bucket up to its remaining quota, so the
+        # plan with no spares must be exactly that prefix of the queue, in queue order.
+        lines = []
+        for i in range(20):
+            wav = f'20261102-000000-{i:03d}.wav'
+            write_wav(os.path.join(self.rec, wav), 4.0)
+            lines.append(f'{wav}\t0.4\tx')
+        for i in range(12):
+            wav = f'20261103-000000-{i:03d}.wav'
+            write_wav(os.path.join(self.rec, wav), 15.0)
+            lines.append(f'{wav}\t0.4\tx')
+        with open(os.path.join(self.rec, 'index.tsv'), 'a', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+        store.save_clip(self.rec, kind='free', ref='a', source_wav=ROWS[3][0])    # mid done
+        done = store.progress(self.rec)
+        walk = []
+        for wav, dur in store.listen_queue(self.rec):
+            b = store.bucket_of(dur)
+            if sum(1 for w, d in walk if store.bucket_of(d) == b) < store.QUOTA[b] - done[b]:
+                walk.append((wav, dur))
+        self.assertEqual(store.draft_plan(self.rec, spares=0), walk)
+        self.assertEqual(len([1 for _, d in walk if store.bucket_of(d) == 'short']), 15)
+        # one of the 12 mid quota places is already taken, so 11 of the 12 candidates remain
+        self.assertEqual(len([1 for _, d in walk if store.bucket_of(d) == 'mid']), 11)
+        # spares add to every bucket, still in queue order, and the plan is a queue subsequence
+        plan = store.draft_plan(self.rec, spares=3)
+        self.assertEqual(len([1 for _, d in plan if store.bucket_of(d) == 'short']), 18)
+        queue = store.listen_queue(self.rec)
+        self.assertEqual(plan, [c for c in queue if c in set(plan)])
+
+
+def raw_lines(rec):
+    with open(os.path.join(rec, 'evalset', 'evalset.jsonl'), 'rb') as f:
+        return f.read().splitlines()
+
+
+class VersionedRowsTest(unittest.TestCase):
+    """2026-12-11: a saved clip can be edited or withdrawn. History is never rewritten: each
+    change appends a new version of the row (same clip id, rising ``rev``, ``edited_from``
+    naming the version it replaces), and every reader sees only the latest version."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.rec = make_rec_dir(self._tmp.name)
+        self.audio = np.zeros(1600, dtype=np.int16)
+
+    def save_free(self, wav=None, ref='原本'):
+        return store.save_clip(self.rec, kind='free', ref=ref, source_wav=wav or ROWS[2][0])
+
+    # -- editing ------------------------------------------------------------------------
+
+    def test_update_appends_a_version_and_leaves_the_old_bytes_alone(self):
+        first = self.save_free()
+        before = raw_lines(self.rec)
+        new = store.update_clip(self.rec, first['id'], '改過了')
+        after = raw_lines(self.rec)
+        self.assertEqual(after[:len(before)], before)          # old rows byte for byte
+        self.assertEqual(len(after), len(before) + 1)
+        self.assertEqual(json.loads(after[-1]), new)
+        self.assertEqual((new['id'], new['ref'], new['rev']), (first['id'], '改過了', 2))
+        self.assertEqual(new['edited_from'], store.row_key(first))
+        for key in ('kind', 'wav', 'source_wav', 'duration', 'script_line'):
+            self.assertEqual(new[key], first[key], key)
+        self.assertTrue(new['created'])
+        self.assertNotIn('withdrawn', new)
+
+    def test_row_key_of_an_old_row_is_rev_1(self):
+        first = self.save_free()
+        self.assertNotIn('rev', first)                         # rows written before this
+        self.assertEqual(store.row_key(first), f"{first['id']}#1")
+        self.assertEqual(store.row_key({'id': 'free-009', 'rev': 4}), 'free-009#4')
+
+    def test_a_second_edit_chains_on_the_first(self):
+        first = self.save_free()
+        second = store.update_clip(self.rec, first['id'], 'b')
+        third = store.update_clip(self.rec, first['id'], 'c')
+        self.assertEqual((third['rev'], third['edited_from']), (3, store.row_key(second)))
+
+    def test_readers_see_only_the_latest_version(self):
+        first = self.save_free()
+        store.update_clip(self.rec, first['id'], '第二版')
+        store.update_clip(self.rec, first['id'], '第三版')
+        rows = store.saved_clips(self.rec)
+        self.assertEqual([(r['id'], r['ref']) for r in rows], [(first['id'], '第三版')])
+        self.assertEqual(store.progress(self.rec)['free'], 1)
+        self.assertEqual(store.get_clip(self.rec, first['id'])['ref'], '第三版')
+        self.assertEqual(store.eval_wavs(self.rec, strict=True),
+                         {first['wav'], first['source_wav']})
+        self.assertNotIn(first['source_wav'], self.queue())
+
+    def test_unchanged_text_appends_nothing(self):
+        first = self.save_free()
+        before = raw_lines(self.rec)
+        same = store.update_clip(self.rec, first['id'], '原本')
+        self.assertEqual(raw_lines(self.rec), before)
+        self.assertEqual(same['ref'], '原本')
+
+    def test_update_refuses_blank_text_and_unknown_clips(self):
+        first = self.save_free()
+        for bad in ('', '  \n'):
+            with self.assertRaises(ValueError):
+                store.update_clip(self.rec, first['id'], bad)
+        with self.assertRaises(ValueError):
+            store.update_clip(self.rec, 'free-099', 'x')
+        self.assertEqual(len(raw_lines(self.rec)), 1)
+
+    def test_assisted_fields_survive_an_edit(self):
+        first = store.save_clip(self.rec, kind='free', ref='a', source_wav=ROWS[2][0],
+                                draft='草稿', draft_model='m@1')
+        new = store.update_clip(self.rec, first['id'], 'b')
+        self.assertTrue(store.is_assisted(new))
+        self.assertEqual((new['draft'], new['draft_model']), ('草稿', 'm@1'))
+
+    def test_a_read_clip_edits_too(self):
+        first = store.save_clip(self.rec, kind='read', ref='a', source_wav=None,
+                                audio=self.audio, script_line=4)
+        new = store.update_clip(self.rec, first['id'], 'b')
+        self.assertEqual((new['ref'], new['script_line'], new['wav']), ('b', 4, first['wav']))
+        self.assertEqual(store.saved_script_lines(self.rec), {4})
+
+    def test_ids_keep_counting_across_versions(self):
+        first = self.save_free()
+        store.update_clip(self.rec, first['id'], 'b')
+        second = self.save_free(ROWS[3][0], ref='c')
+        self.assertEqual(second['id'], 'free-002')
+
+    def test_saved_clips_keep_first_save_order_and_filter_by_kind(self):
+        a = self.save_free(ROWS[2][0], 'a')
+        r = store.save_clip(self.rec, kind='read', ref='r', source_wav=None, audio=self.audio)
+        b = self.save_free(ROWS[3][0], 'b')
+        store.update_clip(self.rec, a['id'], 'a2')
+        self.assertEqual([x['id'] for x in store.saved_clips(self.rec)],
+                         [a['id'], r['id'], b['id']])
+        self.assertEqual([x['id'] for x in store.saved_clips(self.rec, 'free')],
+                         [a['id'], b['id']])
+        self.assertEqual([x['id'] for x in store.saved_clips(self.rec, 'read')], [r['id']])
+
+    # -- withdrawing ----------------------------------------------------------------------
+
+    def queue(self):
+        return [w for w, _ in store.listen_queue(self.rec)]
+
+    def test_withdraw_appends_a_marked_version_and_hides_the_clip(self):
+        first = self.save_free()
+        before = raw_lines(self.rec)
+        row = store.withdraw_clip(self.rec, first['id'])
+        after = raw_lines(self.rec)
+        self.assertEqual(after[:len(before)], before)
+        self.assertEqual(len(after), len(before) + 1)
+        self.assertIs(row['withdrawn'], True)
+        self.assertEqual((row['id'], row['rev'], row['edited_from']),
+                         (first['id'], 2, store.row_key(first)))
+        self.assertEqual(row['ref'], first['ref'])             # the text stays in the history
+        self.assertEqual(store.saved_clips(self.rec), [])
+        self.assertIsNone(store.get_clip(self.rec, first['id']))
+        self.assertEqual(store.progress(self.rec)['free'], 0)
+
+    def test_a_withdrawn_clip_goes_back_to_the_queue(self):
+        first = self.save_free()
+        self.assertNotIn(first['source_wav'], self.queue())
+        store.withdraw_clip(self.rec, first['id'])
+        self.assertIn(first['source_wav'], self.queue())
+
+    def test_a_withdrawn_clip_stays_excluded_for_training_disjointness(self):
+        first = self.save_free()
+        store.withdraw_clip(self.rec, first['id'])
+        # the r4 builder proves disjointness with this set: a clip that was ever in the eval
+        # set must stay out of training, withdrawn or not
+        self.assertEqual(store.eval_wavs(self.rec, strict=True),
+                         {first['wav'], first['source_wav']})
+        self.assertEqual(store.eval_wavs(self.rec, active_only=True), set())
+
+    def test_a_withdrawn_read_line_is_free_again(self):
+        first = store.save_clip(self.rec, kind='read', ref='a', source_wav=None,
+                                audio=self.audio, script_line=4)
+        store.withdraw_clip(self.rec, first['id'])
+        self.assertEqual(store.saved_script_lines(self.rec), set())
+        self.assertEqual(store.progress(self.rec)['read'], 0)
+
+    def test_relabelling_a_withdrawn_clip_makes_a_new_clip(self):
+        first = self.save_free()
+        store.withdraw_clip(self.rec, first['id'])
+        again = store.save_clip(self.rec, kind='free', ref='重標', source_wav=first['source_wav'])
+        self.assertEqual(again['id'], 'free-002')
+        self.assertEqual([r['id'] for r in store.saved_clips(self.rec)], ['free-002'])
+        self.assertEqual(store.progress(self.rec)['free'], 1)
+
+    def test_withdrawn_or_missing_clips_cannot_be_edited_or_withdrawn_again(self):
+        first = self.save_free()
+        store.withdraw_clip(self.rec, first['id'])
+        n = len(raw_lines(self.rec))
+        with self.assertRaises(ValueError):
+            store.update_clip(self.rec, first['id'], 'x')
+        with self.assertRaises(ValueError):
+            store.withdraw_clip(self.rec, first['id'])
+        with self.assertRaises(ValueError):
+            store.withdraw_clip(self.rec, 'free-099')
+        self.assertEqual(len(raw_lines(self.rec)), n)
+
+    def test_only_a_literal_true_withdraws(self):
+        first = self.save_free()
+        for flag in (False, 'true', 1, None):
+            rows = [dict(first, rev=2, withdrawn=flag)]
+            with open(os.path.join(self.rec, 'evalset', 'evalset.jsonl'), 'a',
+                      encoding='utf-8') as f:
+                f.write(json.dumps(rows[0]) + '\n')
+            self.assertEqual(len(store.saved_clips(self.rec)), 1, flag)
+
+    # -- old files -------------------------------------------------------------------------
+
+    def test_an_old_file_without_versions_reads_as_before(self):
+        d = store.ensure_dir(self.rec)
+        old = [
+            {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav', 'source_wav': ROWS[2][0],
+             'duration': 6.0, 'ref': 'a', 'script_line': None, 'created': 't'},
+            {'skipped': ROWS[3][0]},
+            {'id': 'read-001', 'kind': 'read', 'wav': 'read-001.wav', 'source_wav': None,
+             'duration': 2.0, 'ref': 'b', 'script_line': 2, 'created': 't'},
+            {'wav': 'loose.wav', 'kind': 'free', 'duration': 12.0, 'ref': 'no id'},
+        ]
+        with open(os.path.join(d, 'evalset.jsonl'), 'w', encoding='utf-8') as f:
+            for r in old:
+                f.write(json.dumps(r) + '\n')
+        self.assertEqual([r.get('id') for r in store.saved_clips(self.rec)],
+                         ['free-001', 'read-001', None])
+        self.assertEqual(store.progress(self.rec),
+                         {'free': 2, 'read': 1, 'short': 1, 'mid': 1, 'long': 0})
+        self.assertEqual(store.saved_script_lines(self.rec), {2})
+        self.assertEqual(store.eval_wavs(self.rec),
+                         {'free-001.wav', ROWS[2][0], 'read-001.wav', 'loose.wav'})
+        edited = store.update_clip(self.rec, 'free-001', 'a2')
+        self.assertEqual((edited['rev'], edited['edited_from']), (2, 'free-001#1'))
+
+
 if __name__ == '__main__':
     unittest.main()

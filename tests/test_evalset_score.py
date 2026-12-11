@@ -70,7 +70,7 @@ def make_repo(root, hotwords=None):
 class ScoreRecordsTest(unittest.TestCase):
     def test_score_records_aggregates(self):
         res = score.score_records([FREE, READ], HYPS, ['glab', 'snippet'])
-        self.assertEqual(set(res), {'free', 'read', 'all'})
+        self.assertEqual(set(res), {'free', 'read', 'all', 'blind', 'assisted'})
         # free: 1 edit over 4 chars; no term occurs in the reference
         self.assertEqual(res['free']['clips'], 1)
         self.assertAlmostEqual(res['free']['cer'], 1 / 4)
@@ -106,6 +106,187 @@ class ScoreRecordsTest(unittest.TestCase):
         self.assertEqual(res['all']['clips'], 0)
         self.assertIsNone(res['all']['cer'])
         self.assertIsNone(res['all']['term_recall'])
+
+
+class LatestVersionTest(unittest.TestCase):
+    """2026-12-11: an edited clip is scored with its latest text, a withdrawn one not at all."""
+
+    def test_load_records_uses_only_the_latest_version_of_a_clip(self):
+        edited = dict(FREE, ref='改過的字', rev=2, edited_from='free-001#1', created='t2')
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, READ, edited])
+            recs = score.load_records(root)
+        self.assertEqual([(r['id'], r['ref']) for r in recs],
+                         [('free-001', '改過的字'), ('read-001', READ['ref'])])
+
+    def test_load_records_drops_a_withdrawn_clip(self):
+        gone = dict(FREE, rev=2, edited_from='free-001#1', withdrawn=True)
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, READ, gone])
+            recs = score.load_records(root)
+        self.assertEqual([r['id'] for r in recs], ['read-001'])
+
+    def test_scores_follow_the_edit(self):
+        edited = dict(FREE, ref='你好世', rev=2)
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, edited])
+            res = score.score_records(score.load_records(root), {'free-001': '你好世'}, [])
+        self.assertEqual(res['free']['clips'], 1)
+        self.assertEqual(res['free']['cer'], 0.0)
+
+
+class FillerScoreTest(unittest.TestCase):
+    """2026-12-11: references are typed without filler words, so the primary CER removes the
+    same fillers from both sides; the CER with fillers kept is reported beside it."""
+    REC = dict(FREE, ref='今天天氣很好')
+    HYP = {'free-001': '嗯，今天天氣呃很好'}
+
+    def test_primary_cer_ignores_fillers_the_model_added(self):
+        res = score.score_records([self.REC], self.HYP, [])
+        self.assertEqual(res['free']['cer'], 0.0)
+        self.assertAlmostEqual(res['free']['cer_kept'], 2 / 6)
+
+    def test_both_sides_are_stripped(self):
+        rec = dict(self.REC, ref='嗯今天天氣很好')
+        res = score.score_records([rec], {'free-001': '今天天氣呃很好'}, [])
+        self.assertEqual(res['free']['cer'], 0.0)
+        # kept: ref 7 chars, hyp has 1 filler added and the ref one dropped = 2 edits
+        self.assertAlmostEqual(res['free']['cer_kept'], 2 / 7)
+
+    def test_without_fillers_both_numbers_agree(self):
+        res = score.score_records([FREE, READ], HYPS, [])
+        for kind in ('free', 'read', 'all'):
+            self.assertEqual(res[kind]['cer'], res[kind]['cer_kept'])
+
+    def test_kept_is_summed_not_averaged(self):
+        recs = [self.REC, dict(READ, ref='abcd')]
+        res = score.score_records(recs, dict(self.HYP, **{'read-001': 'abxd'}), [])
+        self.assertAlmostEqual(res['all']['cer'], 1 / 10)
+        self.assertAlmostEqual(res['all']['cer_kept'], 3 / 10)
+
+    def test_a_reference_of_only_fillers_has_no_cer(self):
+        res = score.score_records([dict(self.REC, ref='嗯')], {'free-001': '嗯呃'}, [])
+        self.assertIsNone(res['free']['cer'])
+        self.assertIsNotNone(res['free']['cer_kept'])
+
+    def test_table_prints_both_columns(self):
+        res = score.score_records([self.REC], self.HYP, [])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        lines = buf.getvalue().splitlines()
+        self.assertIn('CER', lines[0])
+        self.assertIn('CER(kept)', lines[0])
+        free = [l for l in lines if l.split()[1] == 'free'][0]
+        self.assertIn('0.00%', free)
+        self.assertIn('33.33%', free)
+
+
+class NormalizedFillerTest(unittest.TestCase):
+    """2026-12-11 merge of evalset-pause into main: the scorer takes ref_normalized when the
+    clip has it, and the primary CER then strips fillers from both sides of THAT text."""
+
+    def test_normalized_ref_is_used_and_fillers_are_stripped_from_it(self):
+        rec = dict(FREE, ref='嗯這是隻有一個', ref_normalized='嗯這是只有一個')
+        res = score.score_records([rec], {'free-001': '這是只有一個呃'}, [])
+        self.assertEqual(res['free']['cer'], 0.0)
+        # kept: ref_normalized has 7 chars; the hyp drops 嗯 and adds 呃 = 2 edits
+        self.assertAlmostEqual(res['free']['cer_kept'], 2 / 7)
+
+    def test_the_typed_ref_is_used_when_there_is_no_normalized_text(self):
+        rec = dict(FREE, ref='嗯這是隻有一個')
+        res = score.score_records([rec], {'free-001': '這是只有一個'}, [])
+        self.assertAlmostEqual(res['free']['cer'], 1 / 6)
+
+    def test_an_edited_clip_is_scored_on_its_new_text_not_a_stale_normalization(self):
+        old = dict(FREE, ref='這是隻有一個', ref_normalized='這是只有一個', normalized_rules='v1')
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [old])
+            store.update_clip(root, 'free-001', '完全不同的字')
+            recs = score.load_records(root)
+        self.assertEqual(len(recs), 1)
+        self.assertNotIn('ref_normalized', recs[0])
+        res = score.score_records(recs, {'free-001': '完全不同的字'}, [])
+        self.assertEqual(res['free']['cer'], 0.0)
+
+
+ASSISTED = dict(FREE, id='free-002', wav='free-002.wav', source_wav='b.wav', ref='早安台灣',
+                assisted=True, draft='早安臺灣', draft_model='m@1')
+
+
+class SubsetTest(unittest.TestCase):
+    """2026-12-10: draft-assisted clips are scored apart from fully blind ones."""
+    HYPS2 = dict(HYPS, **{'free-002': '早安台'})
+
+    def test_blind_and_assisted_are_split_and_all_is_the_union(self):
+        res = score.score_records([FREE, READ, ASSISTED], self.HYPS2, [])
+        self.assertEqual(res['blind']['clips'], 2)          # the free clip and the read clip
+        self.assertEqual(res['assisted']['clips'], 1)
+        self.assertEqual(res['all']['clips'], 3)
+        self.assertAlmostEqual(res['assisted']['cer'], 1 / 4)
+        self.assertAlmostEqual(res['blind']['cer'], (1 + 7) / (4 + 14))
+        # combined sums both subsets: not a mean of means
+        self.assertAlmostEqual(res['all']['cer'], (1 + 7 + 1) / (4 + 14 + 4))
+        # a kind row still covers both subsets
+        self.assertEqual(res['free']['clips'], 2)
+
+    def test_an_old_row_without_the_flag_is_blind(self):
+        res = score.score_records([FREE], HYPS, [])
+        self.assertEqual((res['blind']['clips'], res['assisted']['clips']), (1, 0))
+        self.assertIsNone(res['assisted']['cer'])
+
+    def test_only_a_literal_true_is_assisted(self):
+        for flag in (False, 'true', 1, None):
+            rec = dict(ASSISTED, assisted=flag)
+            res = score.score_records([rec], self.HYPS2, [])
+            self.assertEqual((res['blind']['clips'], res['assisted']['clips']), (1, 0), flag)
+
+    def test_defects_and_terms_are_split_too(self):
+        recs = [dict(FREE, ref='glab 你好'), dict(ASSISTED, ref='snippet 早安')]
+        hyps = {'free-001': 'glab 你好�', 'free-002': '早安'}
+        res = score.score_records(recs, hyps, ['glab', 'snippet'])
+        self.assertEqual((res['blind']['term_hit'], res['blind']['term_total']), (1, 1))
+        self.assertEqual((res['assisted']['term_hit'], res['assisted']['term_total']), (0, 1))
+        self.assertEqual((res['blind']['fffd'], res['assisted']['fffd']), (1, 0))
+
+    def test_table_has_a_row_per_subset(self):
+        res = score.score_records([FREE, READ, ASSISTED], self.HYPS2, [])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        rows = {line.split()[1]: line for line in buf.getvalue().splitlines()[1:]}
+        self.assertEqual(list(rows), ['free', 'read', 'all', 'blind', 'assisted'])
+        self.assertEqual(rows['blind'].split()[2], '2')
+        self.assertEqual(rows['assisted'].split()[2], '1')
+        self.assertEqual(rows['all'].split()[2], '3')
+
+    def test_load_records_keeps_the_assisted_fields_and_the_old_rows(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_records(root, [FREE, ASSISTED])
+            recs = score.load_records(root)
+        self.assertEqual([r['id'] for r in recs], ['free-001', 'free-002'])
+        self.assertTrue(store.is_assisted(recs[1]))
+        self.assertFalse(store.is_assisted(recs[0]))
+
+    def test_main_prints_counts_only_for_assisted_rows(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, terms = make_repo(root)
+            rec = os.path.join(root, 'rec')
+            write_records(rec, [dict(FREE, ref=MARKER), dict(ASSISTED, ref=MARKER,
+                                                             draft=MARKER + 'draft')])
+
+            def fake_worker(profile, rec_dir, repo_dir, out_path):
+                with open(out_path, 'w', encoding='utf-8') as f:
+                    for cid in ('free-001', 'free-002'):
+                        f.write(json.dumps({'id': cid, 'hyp': MARKER}) + '\n')
+
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(score, 'free_vram_mib', return_value=8000), \
+                    mock.patch.object(score, 'run_worker', side_effect=fake_worker), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = score.main(['--recordings-dir', rec, '--repo', repo,
+                                   '--terms', terms, 'p1'])
+            self.assertEqual(code, 0)
+            self.assertNotIn(MARKER, out.getvalue() + err.getvalue())
+            self.assertIn('assisted', out.getvalue())
 
 
 class OutputTest(unittest.TestCase):

@@ -74,6 +74,14 @@ ALLOWED_HAN = {
     ('postprocess.py', '㐀-䶿一-鿿豈-﫿'):
         'a regex character class of Han ranges',
     ('selftest.py', '我们用软件通过网络发送这个文件的参数'): 'the OpenCC probe input (Simplified on purpose)',
+    ('label_rules.py', '一二兩三四五六七八九十百千萬幾這那每某哪另0123456789'):
+        'the characters after which 隻 is a measure word (label repair guard), data not UI text',
+    ('label_rules.py', '隻'): 'the measure-word spelling the keep-list repair looks for, data not UI text',
+    ('evalset/metrics.py', '嗯呃欸誒喔哦噢唉啊'): 'filler interjections the eval scorer strips (data)',
+    ('evalset/metrics.py', '那個'): 'filler hedge word the eval scorer strips in a filler position (data)',
+    ('evalset/metrics.py', '這個'): 'filler hedge word the eval scorer strips in a filler position (data)',
+    ('evalset/metrics.py', '就是'): 'filler hedge word the eval scorer strips in a filler position (data)',
+    ('evalset/metrics.py', '然後'): 'filler hedge word the eval scorer strips in a filler position (data)',
 }
 
 HAN = re.compile(r'[㐀-䶿一-鿿豈-﫿]')

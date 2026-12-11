@@ -251,6 +251,66 @@ class BuildWithEvalSet(unittest.TestCase):
             self.assertNotIn(text, self.err)
 
 
+class NormalizedLabels(unittest.TestCase):
+    """tools/normalize_labels.py writes corrected_normalized next to corrected; the builder
+    takes the normalised text when the row has it and the human text otherwise."""
+
+    def test_the_normalised_text_wins_and_rows_without_it_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as t:
+            rec = make_rec_dir(t, eval_lines=EVAL_LINES)
+            path = os.path.join(rec, 'corrections.jsonl')
+            with open(path, encoding='utf-8') as f:
+                lines = f.read().split('\n')
+            rows = [json.loads(line) if line.startswith('{"') else line for line in lines]
+            for row in rows:
+                if isinstance(row, dict) and row.get('wav') == '20261101-000002-002.wav':
+                    row['corrected_normalized'] = '這是測試用 Docker 跑 NORMALIZED'
+                    row['normalized_rules'] = 'v1:test'
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(json.dumps(r, ensure_ascii=False) if isinstance(r, dict) else r
+                                  for r in rows))
+            out_dir = os.path.join(t, 'out')
+            code, _, err = run_main(['--recordings', rec, '--out-dir', out_dir])
+            self.assertEqual(code, 0, err)
+            kept = {r['audio']: r['text'] for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+            self.assertEqual(kept['20261101-000002-002.wav'], '這是測試用 Docker 跑 NORMALIZED')
+            for wav in ('20261101-000001-001.wav', '20261101-000009-009.wav'):
+                self.assertEqual(kept[wav], EXPECTED_KEPT[wav])
+
+
+class AssistedEvalRows(unittest.TestCase):
+    """2026-12-10: a clip saved over a third-party draft is still an eval clip. The builder
+    must keep excluding it (by its source wav and its own wav), and the draft text it carries
+    must reach neither the manifest nor the output."""
+    DRAFT = 'ASSISTED-DRAFT-TEXT-私密'
+    ASSISTED_LINES = [
+        {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav',
+         'source_wav': '20261101-000003-003.wav', 'duration': 5.0, 'ref': 'x',
+         'script_line': None, 'created': 'c', 'assisted': True, 'draft_model': 'm@1',
+         'draft': DRAFT},
+        {'id': 'free-002', 'kind': 'free', 'wav': 'free-002.wav',
+         'source_wav': '20261101-000008-008.wav', 'duration': 3.0, 'ref': 'y',
+         'script_line': None, 'created': 'c'},     # an old, blind row beside it
+    ]
+
+    def test_an_assisted_clip_is_excluded_like_a_blind_one(self):
+        with tempfile.TemporaryDirectory() as t:
+            rec = make_rec_dir(t, eval_lines=self.ASSISTED_LINES)
+            names = b.store.eval_wavs(rec, strict=True)
+            self.assertEqual(names, {'free-001.wav', '20261101-000003-003.wav',
+                                     'free-002.wav', '20261101-000008-008.wav'})
+            out_dir = os.path.join(t, 'out')
+            code, out, err = run_main(['--recordings', rec, '--out-dir', out_dir])
+            self.assertEqual(code, 0, err)
+            kept = {r['audio'] for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+            self.assertFalse(kept & names)
+            self.assertNotIn('20261101-000003-003.wav', kept)     # the assisted clip's source
+            self.assertIn('20261101-000002-002.wav', kept)        # positive control: not empty
+            with open(os.path.join(out_dir, 'user_set.jsonl'), encoding='utf-8') as f:
+                self.assertNotIn(self.DRAFT, f.read())
+            self.assertNotIn(self.DRAFT, out + err)
+
+
 class DisjointnessAssertion(unittest.TestCase):
     def test_assert_disjoint_fires(self):
         with self.assertRaises(AssertionError):
@@ -354,6 +414,131 @@ class Refusals(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 b.build(rec, os.path.join(REPO, 'recordings', 'r4-out-must-not-exist'))
             self.assertFalse(os.path.exists(os.path.join(REPO, 'recordings', 'r4-out-must-not-exist')))
+
+
+# An eval set recorded on another machine (2026-12-11: the Windows eval set). Its wav files
+# are its own recordings; source_wav names that machine's recordings, which are not here.
+EXTERNAL_LINES = [
+    {'id': 'free-001', 'kind': 'free', 'wav': 'free-001.wav',
+     'source_wav': '20261210-120000-001.wav', 'duration': 1.5, 'ref': 'x',
+     'script_line': None, 'created': 'c'},
+    {'id': 'read-001', 'kind': 'read', 'wav': 'read-001.wav', 'source_wav': None,
+     'duration': 2.5, 'ref': 'y', 'script_line': 1, 'created': 'c'},
+    # names a local training wav: the name rule excludes it even across machines
+    {'id': 'free-002', 'kind': 'free', 'wav': 'free-002.wav',
+     'source_wav': '20261101-000002-002.wav', 'duration': 1.0, 'ref': 'z',
+     'script_line': None, 'created': 'c'},
+]
+
+
+def make_external_evalset(root, lines=EXTERNAL_LINES, wavs=(('free-001.wav', 1.5),
+                                                              ('read-001.wav', 2.5),
+                                                              ('free-002.wav', 1.25))):
+    """<root>/ext/evalset/ with evalset.jsonl and the clips' wavs; returns <root>/ext."""
+    ext = os.path.join(root, 'ext')
+    ev = os.path.join(ext, 'evalset')
+    os.makedirs(ev)
+    with open(os.path.join(ev, 'evalset.jsonl'), 'w', encoding='utf-8') as f:
+        for row in lines:
+            f.write(json.dumps(row, ensure_ascii=False) + '\n')
+    for name, seconds in wavs:
+        write_wav(os.path.join(ev, name), seconds)
+    return ext
+
+
+class ExternalEvalSet(unittest.TestCase):
+    """2026-12-11: the r4 eval set was recorded on the Windows machine, so recordings/ here
+    has no evalset/ at all. --evalset-dir names that eval set; the builder excludes its clips
+    by name AND asserts by audio content (sha256), because the two machines name their files
+    independently and a name check alone cannot prove the sets disjoint."""
+
+    def run_build(self, t, ext_arg, local_eval=None):
+        rec = make_rec_dir(t, eval_lines=local_eval)
+        out_dir = os.path.join(t, 'out')
+        code, out, err = run_main(['--recordings', rec, '--out-dir', out_dir,
+                                   '--evalset-dir', ext_arg])
+        return rec, out_dir, code, out, err
+
+    def test_no_local_eval_set_is_fine_when_an_external_one_is_given(self):
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t)
+            _rec, out_dir, code, out, err = self.run_build(t, ext)
+            self.assertEqual(code, 0, err)
+            kept = {r['audio'] for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+            self.assertNotIn('20261101-000002-002.wav', kept)      # named by the external set
+            self.assertIn('20261101-000001-001.wav', kept)         # positive control
+            self.assertIn('eval_set_size: 5\n', out)               # 3 wav + 2 source_wav names
+            self.assertIn('eval_audio_hashed: 3\n', out)
+            self.assertIn(f'train_audio_hashed: {len(kept)}\n', out)
+
+    def test_the_evalset_folder_itself_is_accepted_too(self):
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t)
+            _rec, _out_dir, code, out, err = self.run_build(t, os.path.join(ext, 'evalset'))
+            self.assertEqual(code, 0, err)
+            self.assertIn('eval_audio_hashed: 3\n', out)
+
+    def test_local_and_external_eval_sets_are_both_excluded(self):
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t)
+            _rec, out_dir, code, out, err = self.run_build(t, ext, local_eval=EVAL_LINES)
+            self.assertEqual(code, 0, err)
+            kept = {r['audio'] for r in read_manifest(os.path.join(out_dir, 'user_set.jsonl'))}
+            self.assertEqual(kept, {'20261101-000001-001.wav', '20261101-000009-009.wav'})
+            self.assertIn('eval_set_size: 8\n', out)
+
+    def test_same_audio_under_another_name_is_refused(self):
+        """A training wav byte-identical to an eval wav must stop the build, though no name
+        matches: 20261101-000001-001.wav is 2.0 s of silence, and so is this eval clip."""
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t, wavs=(('free-001.wav', 2.0), ('read-001.wav', 2.5),
+                                                 ('free-002.wav', 1.25)))
+            _rec, out_dir, code, out, err = self.run_build(t, ext)
+            self.assertNotEqual(code, 0)
+            self.assertIn('same audio', err)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, 'user_set.jsonl')))
+
+    def test_assert_audio_disjoint_fires_and_passes(self):
+        with tempfile.TemporaryDirectory() as t:
+            a, c = os.path.join(t, 'a.wav'), os.path.join(t, 'c.wav')
+            write_wav(a, 1.0)
+            write_wav(c, 1.5)
+            eval_hashes = {b.sha256_file(a)}
+            with self.assertRaises(AssertionError):
+                b.assert_audio_disjoint([a], eval_hashes)
+            self.assertEqual(b.assert_audio_disjoint([c], eval_hashes), 1)
+
+    def test_a_missing_or_empty_external_eval_set_is_an_error(self):
+        with tempfile.TemporaryDirectory() as t:
+            _rec, out_dir, code, _out, err = self.run_build(t, os.path.join(t, 'nowhere'))
+            self.assertEqual(code, 2)
+            self.assertIn('eval set', err)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, 'user_set.jsonl')))
+
+    def test_an_external_eval_set_without_audio_is_an_error(self):
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t, wavs=())
+            _rec, out_dir, code, _out, err = self.run_build(t, ext)
+            self.assertEqual(code, 2)
+            self.assertIn('no .wav', err)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, 'user_set.jsonl')))
+
+    def test_the_external_read_is_strict_and_the_local_one_is_not(self):
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t)
+            rec = make_rec_dir(t)
+            with mock.patch.object(b.store, 'eval_wavs', wraps=b.store.eval_wavs) as spy:
+                b.build(rec, os.path.join(t, 'out'), evalset_dirs=[ext])
+            self.assertIn(mock.call(ext, strict=True), spy.call_args_list)
+            self.assertIn(mock.call(rec, strict=False), spy.call_args_list)
+
+    def test_nothing_but_counts_is_printed(self):
+        with tempfile.TemporaryDirectory() as t:
+            ext = make_external_evalset(t)
+            _rec, _out_dir, code, out, err = self.run_build(t, ext)
+            self.assertEqual(code, 0, err)
+            for text in [SECRET, '這是測試', '新的']:
+                self.assertNotIn(text, out + err)
 
 
 if __name__ == '__main__':

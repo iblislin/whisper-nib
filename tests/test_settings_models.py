@@ -103,6 +103,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'misc.status_position',    # rc.8 item 4
                             'misc.playful_status_text',    # 0.2.2 #70
                             'misc.status_opacity',    # 0.2.2 #10
+                            'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'recording_options.max_duration',    # 0.2.1 #60
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
@@ -130,8 +131,10 @@ class H1WidgetsByRule(unittest.TestCase):
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
         self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
-        # four short options ('default', 'float32', 'float16', 'int8') fit one row (rc.5)
-        self.assertEqual(w.settings['model_options.local.compute_type'].kind, 'button_group')
+        # #51: compute_type's options follow Device (4 on CUDA, 3 on the CPU); whether the four
+        # fit one row depends on the theme's fonts, measured themed in test_settings_conformance
+        self.assertIn(w.settings['model_options.local.compute_type'].kind,
+                      ('button_group', 'dropdown'))
         self.assertEqual(w.settings['model_options.api.model'].kind, 'editable_dropdown')
         self.assertEqual(w.settings['recording_options.activation_key'].kind, 'hotkey_list')
 

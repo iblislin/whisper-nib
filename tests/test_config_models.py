@@ -96,6 +96,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.status_position': 'top',                     # rc.8 item 4
                    'misc.playful_status_text': True,                  # 0.2.2 #70
                    'misc.status_opacity': 80,                         # 0.2.2 #10
+                   'post_processing.fullwidth_comma': True,           # postproc, 2026-12-10
                    'recording_options.max_duration': 300000}          # 0.2.1 #60
 
 
@@ -141,6 +142,11 @@ class K2TypesAndMetadata(unittest.TestCase):
         expected['model_options.local.model_path']['path'] = 'model_dir'
         # 0.2.1 #59: use_api opens the Model tab (declaration order, no display_after)
         del expected['model_options.use_api']['display_after']
+        # #51: every compute type CTranslate2 accepts is valid (older files keep loading); the
+        # ones offered follow Device (option_when), the rest are never offered
+        expected['model_options.local.compute_type']['options'] = [
+            'default', 'float16', 'int8_float16', 'int8', 'float32', 'bfloat16',
+            'int8_bfloat16', 'int8_float32', 'int16', 'auto']
         got = {p: {k: e[k] for k in K2_KEYS if k in e} for p, e in generated_entries().items()
                if p not in ADDED_SINCE_RC3}
         self.assertEqual(got, expected)
@@ -548,7 +554,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 59)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + the unknown key
+        self.assertEqual(len(before), 60)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -817,6 +823,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'recording_options.use_previous_context': {'recording_options.recording_mode'},
         'post_processing.writing_key_press_delay': {'post_processing.input_method'},
         'post_processing.cjk_latin_spacing': {LANGUAGE},
+        'post_processing.fullwidth_comma': {LANGUAGE},     # postproc: like cjk_latin_spacing
         'post_processing.opencc_keep': {LANGUAGE}, 'post_processing.opencc_config': {LANGUAGE},
         **{f'post_processing.{k}': set() for k in (
             'remove_trailing_period', 'add_trailing_space', 'replacements',
@@ -837,7 +844,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 58)   # control: the review covers all 58
+        self.assertEqual(len(self.REVIEWED), 59)   # control: the review covers all 59
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -973,7 +980,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 59)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + the unknown key
+        self.assertEqual(len(leaves), 60)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

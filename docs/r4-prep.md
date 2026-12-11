@@ -32,6 +32,12 @@ LoRA 超參數）＋你自己標註過的錄音。公開資料照舊全部放進
   一個字被切在兩段的交界時，在兩段各自修正（各自只寫自己聽得到的那一半）。`context` 只是當時給模型的提示，不是標註的一部分，
   也不要因為它而改標註。
 - 呼叫 `store.eval_wavs(rec_dir, strict=True)`，並在寫檔前**斷言**訓練集與 eval set 不相交（用明確的 `raise`，`python -O` 拿不掉）。
+- **eval set 在別台機器錄的時候**（2026-12-11：r4 的 eval set 是在 Windows 那台錄的，這台的 `recordings/` 沒有 `evalset/`）：
+  用 `--evalset-dir DIR`（可重複）指定那份 eval set，`DIR` 是含 `evalset/evalset.jsonl` 的資料夾或 `evalset/` 本身。
+  它一律嚴格讀取（不存在、是空的、或資料夾裡沒有任何 `.wav` 都會失敗，`--dry-run` 也一樣），本機的 eval set 有的話再寬鬆地併進來。
+  兩台機器各自命名檔案，只比檔名證明不了不相交，所以工具另外對**每個 eval wav 與每個留下的訓練 wav 算 sha256**，
+  有任何一個訓練 wav 的音訊位元組與 eval wav 相同就拒絕寫出 manifest（exit 3）。輸出的 `eval_audio_hashed`、
+  `train_audio_hashed` 是這項檢查實際涵蓋的檔案數。
 - 輸出到 `~/.local/share/whisper-r4/user_set.jsonl`（目錄 700、檔案 600），不會進 repo；只印數量與分鐘數。
 - 沒有 `--dry-run` 時，eval set 不存在或是空的就直接失敗（exit 2）。加了 `--dry-run` 才會容忍，同時印出醒目警告，
   並把 manifest 寫到 `~/.local/share/whisper-r4/dry/`。`launch_r4.sh`、`pipeline_r4.sh` 和

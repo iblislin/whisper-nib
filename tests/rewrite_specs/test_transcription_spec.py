@@ -525,11 +525,12 @@ class LocalBackendSpec(Base):
         self.assertEqual(model.opts, opts)
         self.assertEqual(self.console, ['Starting whisper.cpp server...'])
 
-    def create_ct2(self, fail_first=False, **local):
+    def create_ct2(self, fail_first=False, cuda_devices=0, **local):
         rec = {}
         self.mo['local'].update(local)
         with mock.patch.dict(sys.modules,
-                             {'faster_whisper': fake_faster_whisper(rec, fail_first)}):
+                             {'faster_whisper': fake_faster_whisper(rec, fail_first)}), \
+                mock.patch.object(tr, '_cuda_device_count', return_value=cuda_devices):
             tr.create_local_model()
         return rec['init']
 
@@ -537,12 +538,66 @@ class LocalBackendSpec(Base):
         init = self.create_ct2(model='small', device='cuda', compute_type='float16',
                                model_path=None)
         self.assertEqual(init, [(('small',), {'device': 'cuda', 'compute_type': 'float16'})])
-        self.assertEqual(self.console, ['Creating local model...', 'Local model created.'])
+        self.assertEqual(self.console, ['Creating local model...',
+                                        'Local model: device=cuda compute_type=float16',
+                                        'Local model created.'])
 
-    def test_int8_forces_cpu(self):
-        init = self.create_ct2(model='small', device='cuda', compute_type='int8')
-        self.assertEqual(init[0][1]['device'], 'cpu')
-        self.assertIn('Using int8 quantization, forcing CPU usage.', self.console)
+    # #51 (maintainer, 2026-12-10): int8 no longer forces the CPU (legacy upstream logic that
+    # made a CUDA user's int8 about 30 times slower); on CUDA plain int8 is int8_float16.
+    def test_int8_on_cuda_runs_on_the_card_as_int8_float16(self):
+        init = self.create_ct2(model='small', device='cuda', compute_type='int8',
+                               model_path=None)
+        self.assertEqual(init, [(('small',), {'device': 'cuda',
+                                              'compute_type': 'int8_float16'})])
+        self.assertIn('Local model: device=cuda compute_type=int8_float16 '
+                      '(configured: compute_type=int8)', self.console)
+        self.assertNotIn('Using int8 quantization, forcing CPU usage.', self.console)
+
+    def test_int8_with_auto_and_a_visible_card_is_int8_float16(self):
+        init = self.create_ct2(model='small', device='auto', compute_type='int8',
+                               model_path=None, cuda_devices=1)
+        self.assertEqual(init, [(('small',), {'device': 'auto',
+                                              'compute_type': 'int8_float16'})])
+        self.assertIn('Local model: device=cuda compute_type=int8_float16 '
+                      '(configured: device=auto compute_type=int8)', self.console)
+
+    def test_int8_on_the_cpu_stays_int8(self):
+        for device, cards in (('cpu', 1), ('auto', 0)):
+            with self.subTest(device=device):
+                self.console.clear()
+                init = self.create_ct2(model='small', device=device, compute_type='int8',
+                                       model_path=None, cuda_devices=cards)
+                self.assertEqual(init[-1], (('small',), {'device': device,
+                                                         'compute_type': 'int8'}))
+                self.assertIn('device=cpu compute_type=int8', ' '.join(self.console))
+
+    def test_other_compute_types_pass_through_unchanged(self):
+        for compute_type in ('default', 'float16', 'int8_float16', 'float32', 'bfloat16',
+                             'int8_bfloat16', 'int8_float32', 'int16', 'auto'):
+            with self.subTest(compute_type=compute_type):
+                init = self.create_ct2(model='small', device='cuda', compute_type=compute_type,
+                                       model_path=None)
+                self.assertEqual(init[-1][1]['compute_type'], compute_type)
+
+    def test_the_log_line_reports_what_the_engine_really_runs_with(self):
+        # CTranslate2 converts a type the device cannot run; the engine's own answer is logged
+        rec = {}
+        module = fake_faster_whisper(rec)
+        built = module.WhisperModel
+
+        class Engine(built):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.model = SimpleNamespace(device='cpu', compute_type='int8_float32')
+
+        module.WhisperModel = Engine
+        self.mo['local'].update(model='small', device='cpu', compute_type='int8_float16',
+                                model_path=None)
+        with mock.patch.dict(sys.modules, {'faster_whisper': module}), \
+                mock.patch.object(tr, '_cuda_device_count', return_value=0):
+            tr.create_local_model()
+        self.assertIn('Local model: device=cpu compute_type=int8_float32 '
+                      '(configured: compute_type=int8_float16)', self.console)
 
     def test_model_path_wins_and_disables_download(self):
         init = self.create_ct2(model='small', device='auto', compute_type='default',

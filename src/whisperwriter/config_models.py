@@ -91,6 +91,16 @@ def ui(**meta):
                      English source marked with QT_TRANSLATE_NOOP('config:<dotted path>', ...)
       option_help    {option: sentence}: one line under the setting saying what the selected
                      option does, updated as the choice changes (same marking as option_labels)
+      option_when    {option: [when(...), ...]}: the option is offered only while its
+                     conditions hold (#51: compute_type's options follow Device); otherwise it
+                     is not offered and does not count, like another platform's option, but
+                     the option selected stays in view. All conditions of one setting name ONE
+                     controlling setting; the window picks the widget kind that holds for
+                     every value of it (option_states) and updates the options live
+      option_same_as {option: (when(...), other)}: while the condition holds, a stored
+                     `option` runs as `other`, so the window selects `other` for it; the stored
+                     value is returned unchanged until another option is chosen (#51: an old
+                     int8 on CUDA is int8_float16, CUDA_COMPUTE_TYPES)
       action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity': a
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
@@ -257,6 +267,16 @@ USES_GPU = when(
     'model_options.whispercpp.device', ['gpu'],
     QT_TRANSLATE_NOOP('config_models',
                       'Flash attention only has an effect on the GPU: set Device to GPU first.'))
+# faster-whisper's compute types follow its Device (#51, `option_when`): offered on a device
+# that can be CUDA (auto, cuda), or on the processor. NOT_OFFERED lists no value: a type that
+# is accepted in the file but never offered.
+CAN_BE_CUDA = when('model_options.local.device', ['auto', 'cuda'])
+ON_CPU = when('model_options.local.device', ['cpu'])
+NOT_OFFERED = when('model_options.local.device', [])
+# On CUDA, a stored compute type that runs as another (#51, maintainer 2026-12-10): plain int8
+# is int8_float16 there. The one home of the mapping: the loader
+# (transcription.effective_compute_type) and the settings window (`option_same_as`) read it.
+CUDA_COMPUTE_TYPES = {'int8': 'int8_float16'}
 
 
 # Titles of the settings window's `ui dividing header` sections (`section` metadata).
@@ -731,21 +751,74 @@ def has_rules(keys):
     return bool(conditions_of(keys) or meta.get('platforms') or meta.get('requires'))
 
 
-def option_availability(keys, environment=None):
+def option_availability(keys, environment=None, values=None):
     """{option: Applicability} for a setting's fixed options under `environment`: an option of
-    another platform is hidden, one whose requirement is missing is greyed with the reason."""
+    another platform is hidden, one whose requirement is missing is greyed with the reason.
+
+    With `values` (as applicability() takes them), an option whose `option_when` conditions
+    fail is hidden as well; without, those conditions are not looked at."""
     environment = environment or current_environment()
     model, name = section_of(tuple(keys))
     if model is None:
         return {}
     info = model.model_fields[name]
     meta = info.json_schema_extra or {}
+    get = _getter(values) if values is not None else None
     out = {}
     for option in _options(info.annotation) or []:
         verdict = _environment_verdict(meta.get('option_platforms', {}).get(option),
                                        meta.get('option_requires', {}).get(option), environment)
+        if verdict is None and get is not None:
+            failing = [c for c in meta.get('option_when', {}).get(option, [])
+                       if get(c['setting']) not in c['in']]
+            if failing:
+                verdict = Applicability(False, True, failing[0]['reason'])
         out[option] = verdict or Applicability(True, False, '')
     return out
+
+
+def _getter(values):
+    return values if callable(values) else (lambda path: lookup(values, path.split('.')))
+
+
+def option_controller(keys):
+    """The dotted path of the one setting a field's `option_when` conditions name, or None."""
+    paths = {c['setting'] for conditions in field_meta(tuple(keys)).get('option_when', {}).values()
+             for c in conditions}
+    paths |= {condition['setting']
+              for condition, _other in field_meta(tuple(keys)).get('option_same_as', {}).values()}
+    if len(paths) > 1:
+        raise ValueError(f'{".".join(keys)}: option_when names more than one setting: {paths}')
+    return next(iter(paths), None)
+
+
+def option_states(keys, environment=None):
+    """[offered options] for each value the controlling setting of `option_when` can take (one
+    list, the environment's, for a setting without it). The settings window picks one widget
+    kind that holds in every state, so the kind never changes while the window is open."""
+    controller = option_controller(keys)
+    if controller is None:
+        availability = option_availability(keys, environment)
+        return [[o for o, verdict in availability.items() if not verdict.hidden]]
+    controller_options = _options(section_of(tuple(controller.split('.')))[0]
+                                  .model_fields[controller.split('.')[-1]].annotation) or []
+    states = []
+    for value in controller_options:
+        availability = option_availability(keys, environment,
+                                           lambda path, value=value: value
+                                           if path == controller else None)
+        states.append([o for o, verdict in availability.items() if not verdict.hidden])
+    return states
+
+
+def option_shown_as(keys, option, values):
+    """The option the settings window selects for a stored `option`: another one while its
+    `option_same_as` condition holds (an old int8 on CUDA is int8_float16), else itself."""
+    same_as = field_meta(tuple(keys)).get('option_same_as', {}).get(option)
+    if same_as is None:
+        return option
+    condition, other = same_as
+    return other if _getter(values)(condition['setting']) in condition['in'] else option
 
 
 def applicability(keys, values, environment=None):
@@ -950,13 +1023,53 @@ class Local(Section):
         description=(
             'Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the '
             'processor, auto to use the card when one is usable.'))
-    compute_type: Literal['default', 'float32', 'float16', 'int8'] = Field(
+    # #51 (maintainer, 2026-12-10): the options follow Device. Every compute type CTranslate2
+    # 4.x accepts is a valid stored value (an older file keeps loading unchanged); only the
+    # ones that suit the device are offered, and an old plain int8 on CUDA runs as
+    # int8_float16 (CUDA_COMPUTE_TYPES; transcription.effective_compute_type).
+    compute_type: Literal['default', 'float16', 'int8_float16', 'int8', 'float32',
+                          'bfloat16', 'int8_bfloat16', 'int8_float32', 'int16',
+                          'auto'] = Field(
         'default', title='Compute type',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, applies_when=[CTRANSLATE2_BACKEND]),
+        json_schema_extra=ui(
+            apply='reload_backend', portability=MACHINE, applies_when=[CTRANSLATE2_BACKEND],
+            option_when={
+                'float16': [CAN_BE_CUDA], 'int8_float16': [CAN_BE_CUDA], 'int8': [ON_CPU],
+                **{other: [NOT_OFFERED] for other in (
+                    'bfloat16', 'int8_bfloat16', 'int8_float32', 'int16', 'auto')}},
+            option_same_as={'int8': (CAN_BE_CUDA, CUDA_COMPUTE_TYPES['int8'])},
+            option_labels={
+                'default': QT_TRANSLATE_NOOP('config:model_options.local.compute_type',
+                                             'Default'),
+                'float16': QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'FP16'),
+                'int8_float16': QT_TRANSLATE_NOOP('config:model_options.local.compute_type',
+                                                  'INT8+FP16'),
+                'int8': QT_TRANSLATE_NOOP('config:model_options.local.compute_type', 'INT8'),
+                'float32': QT_TRANSLATE_NOOP('config:model_options.local.compute_type',
+                                             'FP32')},
+            option_help={
+                'default': QT_TRANSLATE_NOOP(
+                    'config:model_options.local.compute_type',
+                    'The number format the model was saved in (converted when the device '
+                    'cannot run it).'),
+                'float16': QT_TRANSLATE_NOOP(
+                    'config:model_options.local.compute_type',
+                    '16-bit floating point on the graphics card: the usual choice for an '
+                    'NVIDIA card.'),
+                'int8_float16': QT_TRANSLATE_NOOP(
+                    'config:model_options.local.compute_type',
+                    '8-bit integer weights, computed in 16-bit floating point on the '
+                    'graphics card: less graphics memory than FP16.'),
+                'int8': QT_TRANSLATE_NOOP(
+                    'config:model_options.local.compute_type',
+                    '8-bit integers on the processor: the fastest and smallest there.'),
+                'float32': QT_TRANSLATE_NOOP(
+                    'config:model_options.local.compute_type',
+                    '32-bit floating point: the most memory and the slowest.')}),
         description=(
-            'Number format faster-whisper computes in. Smaller formats (float16, int8) use '
-            'less memory and are faster, at a small cost in accuracy; default lets '
-            'CTranslate2 choose for the device.'))
+            'Number format faster-whisper computes in. The options follow Device: on an '
+            'NVIDIA card FP16 or INT8+FP16, on the processor INT8; FP32 everywhere is the '
+            'slowest. Default keeps the format the model was saved in.'))
     condition_on_previous_text: bool = Field(
         True, title='Use previous text as context (in a take)',
         # both backends (whisper.cpp: max_context 224 on, the hotwords' N + 1 off)
@@ -1244,6 +1357,18 @@ class PostProcessing(Section):
         description=(
             'Where several punctuation marks follow each other (，，  ：：  ：！), keep only the '
             'last one. Ellipses (…… and ...) stay. For models that repeat marks.'))
+    fullwidth_comma: bool = Field(
+        True, title='Full-width comma',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS,
+                             applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes '
+            'Docker，然後 and 然後,Docker becomes 然後，Docker. A comma counts as next to such '
+            'text when the character before it or the one after it (not counting spaces) is '
+            'Chinese, Japanese or a full-width punctuation mark. Commas between Latin letters '
+            'and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces '
+            'around a changed comma are removed. For models that write ASCII commas in '
+            'Chinese text.'))
     exclamation_to_period: bool = Field(
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
@@ -1281,7 +1406,11 @@ class PostProcessing(Section):
         description=(
             "Words OpenCC must not change, written in Traditional characters, for example 文件 "
             'and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its '
-            'Simplified spelling are protected, whichever script the model writes.'))
+            'Simplified spelling are protected, whichever script the model writes. A built-in '
+            'list of words OpenCC is known to damage even when they are right (是只有 becomes '
+            '是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, '
+            'together with this list: it ships with the program, is not shown or saved here, '
+            'and grows with updates.'))
     opencc_config: Literal['off', 's2twp', 's2tw', 'tw2sp', 'tw2s'] = Field(
         'off', title='OpenCC config', json_schema_extra=ui(apply='live', portability=PORTABLE,
             section=OPENCC_SECTION, applies_when=[OPENCC_LANGUAGES]),
