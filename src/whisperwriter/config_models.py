@@ -668,7 +668,13 @@ CAPABILITIES = {
     'dotool': QT_TRANSLATE_NOOP(
         'config_models',
         'The dotool program was not found (install it first and make sure it is on PATH).'),
+    'streaming_partials': QT_TRANSLATE_NOOP(
+        'config_models',
+        'Needs sherpa-onnx and a streaming model in the models folder.'),
 }
+# A missing capability normally greys its setting with the reason; these HIDE it instead
+# (#66 M0: the streaming partials are an experiment that most installations cannot run).
+HIDDEN_WITHOUT = frozenset({'streaming_partials'})
 
 
 class Environment(typing.NamedTuple):
@@ -689,6 +695,9 @@ def detect_capabilities():
     for tool in ('ydotool', 'dotool'):
         if shutil.which(tool):
             found.add(tool)
+    from whisperwriter import streaming_partials
+    if streaming_partials.available():      # find_spec and a few stat calls, no import
+        found.add('streaming_partials')
     return frozenset(found)
 
 
@@ -709,7 +718,8 @@ def _environment_verdict(meta_platforms, meta_requires, environment):
         return Applicability(False, True, platform_reason(meta_platforms))
     missing = [c for c in (meta_requires or []) if c not in environment.capabilities]
     if missing:
-        return Applicability(False, False, CAPABILITIES.get(missing[0], missing[0]))
+        return Applicability(False, missing[0] in HIDDEN_WITHOUT,
+                             CAPABILITIES.get(missing[0], missing[0]))
     return None
 
 
@@ -1462,6 +1472,20 @@ class Misc(Section):
             'each time (inking, listening, weighing words) instead of the plain Transcribing. '
             'Off: it always shows the plain Transcribing. The next label shown uses the new '
             'choice.'))
+    # #66 option B, milestone M0 (2026-12-11): an experiment, off by default and hidden unless
+    # sherpa-onnx and a streaming model are present. A new key with a default needs no schema
+    # step (like status_position).
+    streaming_partials: bool = Field(
+        False, title='Show text while recording',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.playful_status_text', applies_when=[STATUS_WINDOW_ON],
+            platforms=['linux', 'win32'], requires=['streaming_partials']),
+        description=(
+            'While you speak, the status window shows in grey what a small streaming model has '
+            'heard so far. It is only a preview: the text that is typed still comes from the '
+            'full transcription when the recording ends. Runs on the processor. The next '
+            'recording uses the new choice.'))
     # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
     # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
     # slider's hard bounds. A new key with a default needs no schema step (like status_position).

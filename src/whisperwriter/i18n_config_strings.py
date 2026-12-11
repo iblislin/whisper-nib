@@ -116,6 +116,8 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.status_position', 'Which edge of the screen the status window sits at. Top and bottom: horizontally centred; left and right: vertically centred. It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.'),
     QT_TRANSLATE_NOOP('config:misc.playful_status_text', 'Playful status text'),
     QT_TRANSLATE_NOOP('config:misc.playful_status_text', 'While the text is being made, the status window shows a different playful phrase each time (inking, listening, weighing words) instead of the plain Transcribing. Off: it always shows the plain Transcribing. The next label shown uses the new choice.'),
+    QT_TRANSLATE_NOOP('config:misc.streaming_partials', 'Show text while recording'),
+    QT_TRANSLATE_NOOP('config:misc.streaming_partials', 'While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends. Runs on the processor. The next recording uses the new choice.'),
     QT_TRANSLATE_NOOP('config:misc.status_opacity', 'Opacity'),
     QT_TRANSLATE_NOOP('config:misc.status_opacity', 'How opaque the status window is, as the background of its label. The text, the icon and the waveform always stay fully opaque. At 100% the desktop does not show through at all.'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
