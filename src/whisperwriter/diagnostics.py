@@ -19,6 +19,7 @@ import re
 
 from whisperwriter import app_paths
 from whisperwriter import audio_stats
+from whisperwriter import credentials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 # Section titles stay English source texts inside the collected sections (they are the keys
@@ -56,7 +57,7 @@ def _config_source(key):
 # The variables the app (or a library it runs: Qt, whisper.cpp, CUDA) reads, in display order.
 ENV_ALLOW = (
     'WHISPER_RECORDINGS_DIR',     # app_paths: recordings folder, beats misc.recordings_dir
-    'OPENAI_API_KEY',             # transcription: API key, beats model_options.api.api_key
+    'OPENAI_API_KEY',             # transcription: API key, beats the credential store's (#48)
     'WHISPER_ARG_DEVICE',         # whispercpp_backend: GPU index unless extra_args has -dev
     'WHISPERWRITER_PROFILE',      # utils: config profile
     'WHISPERWRITER_IPC_NAME',     # correction_ipc: the popup's local socket name (test override)
@@ -126,8 +127,13 @@ def precedence_rows(config, environ, frozen=None):
 
     env_key = environ.get('OPENAI_API_KEY')
     config_key = _section(config, 'model_options', 'api', 'api_key')
+    # #48: the credential store's key, from the cache only (this page never waits for the store;
+    # the start-up prefetch fills the cache). Never the value, only that there is one and where.
+    cached = credentials.peek(_section(config, 'model_options', 'api', 'base_url') or '')
     if env_key:
         rows.append(('API key', redacted(env_key), _env_source('OPENAI_API_KEY')))
+    elif cached and cached[0]:
+        rows.append(('API key', redacted(cached[0]), credentials.backend_label(cached[1].name)))
     elif config_key:
         rows.append(('API key', redacted(config_key),
                      _config_source('model_options.api.api_key')))

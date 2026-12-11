@@ -9,13 +9,13 @@ category and one `Field` per setting. The widget of a field is chosen by rule fr
 type and metadata (`widget_kind`), never by its name. Which settings are shown, greyed out or
 hidden follows the other widgets' current values and the platform (`config_models.applicability`),
 and what the widgets show is validated live; Apply / OK write the form to the configuration file
-(the API key goes to `.env` instead).
+(the API key goes to the credential store instead, #48: `credentials.store`).
 
 `AppWindow` (ui.app_window) subclasses `SettingsWindow` and adds pages around the settings tabs;
 `main.py` talks to that subclass.
 
 Behaviour is specified in docs/rewrite-specs/settings_window.md and pinned by
-tests/rewrite_specs/test_settings_window_spec.py. The module-level names `set_key`,
+tests/rewrite_specs/test_settings_window_spec.py. The module-level names `credentials`,
 `ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and `QGuiApplication` are the
 tests' seam and are looked up at call time, so they stay patchable.
 """
@@ -23,7 +23,6 @@ import copy
 import html
 import os
 
-from dotenv import load_dotenv, set_key
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -34,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
@@ -56,7 +56,28 @@ from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
-load_dotenv()   # a saved API key (.env) reaches os.environ, and so the form
+# No load_dotenv() any more (#48): a `.env` key is moved to the credential store at start-up
+# (credentials.migrate_dotenv), and os.environ must hold only what the user really set, or an old
+# file would win over the store for ever.
+
+KEY_SAVED_HINT = QT_TRANSLATE_NOOP('settings_window', 'Saved. Type a new key to replace it.')
+KEY_ENV_HINT = QT_TRANSLATE_NOOP(
+    'settings_window',
+    'OPENAI_API_KEY from the environment is in use; a key saved here does not take effect.')
+KEY_STORE_FAILED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Cannot save the API key')
+
+
+def key_placeholder():
+    """What the API key field says instead of the key (#48): that the environment overrides it,
+    or that a key is saved. Reads the credential cache only, never the store itself."""
+    if os.environ.get('OPENAI_API_KEY'):
+        return translate('settings_window', KEY_ENV_HINT)
+    base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+    cached = credentials.peek(base_url)
+    if cached and cached[0]:
+        return translate('settings_window', KEY_SAVED_HINT)
+    return ''
+
 
 # A fixed-option string setting with up to this many offered options is a button group.
 BUTTON_GROUP_MAX_OPTIONS = 3
@@ -798,8 +819,10 @@ class Setting:
             return editor
         edit = QLineEdit('' if stored is None else str(stored))
         if meta.get('secret'):
+            # #48: the field only takes input. A stored key is never put back on the screen.
             edit.setEchoMode(QLineEdit.Password)
-            edit.setText(os.getenv('OPENAI_API_KEY') or edit.text())
+            edit.setText('')
+            edit.setPlaceholderText(key_placeholder())
         FocusFade.install(edit)
         return edit
 
@@ -927,7 +950,8 @@ class Setting:
         elif kind in ('sound_device', 'path'):
             widget.set_value(value)
         elif self.meta.get('secret'):
-            widget.setText(os.getenv('OPENAI_API_KEY') or ('' if value is None else str(value)))
+            widget.setText('')
+            widget.setPlaceholderText(key_placeholder())
         else:
             widget.setText('' if value is None else str(value))
         if self.option_controller is not None and kind in ('button_group', 'dropdown'):
@@ -1412,12 +1436,20 @@ class SettingsWindow(Window):
         # is never copied into a layer (utils.set_config_values)
         ConfigManager.set_config_values([(s.keys, s.value()) for s in self.settings.values()],
                                         baseline=getattr(self, 'scoped_baseline', None))
-        # the API key lives in .env, not in the configuration file
+        # The API key lives in the credential store, never in the configuration file (#48). An
+        # empty field means "unchanged": the stored key is not shown, so it cannot be emptied
+        # here. It is stored (and read back) BEFORE the configuration is saved without it.
         key = ConfigManager.get_config_value('model_options', 'api', 'api_key') or ''
-        set_key('.env', 'OPENAI_API_KEY', key)
-        os.environ['OPENAI_API_KEY'] = key
+        if key:
+            base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+            try:
+                credentials.store(base_url, key)            except credentials.CredentialError as error:
+                ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
+                Modal.message(self, translate('settings_window', KEY_STORE_FAILED_TITLE), str(error))
+                return None
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
         ConfigManager.save_config()
+        self.clear_secret_fields()
         self.show_model_scoped_values()
         self.mark_clean()
         level = max((self.level_of(path) for path in changed),
@@ -1590,6 +1622,12 @@ class SettingsWindow(Window):
             if level == 'restart':
                 self.show_restart_needed(changed)
             self.settings_applied.emit(level, changed)
+
+    def clear_secret_fields(self):
+        """After an Apply the typed key is in the store, not on the screen (#48)."""
+        for setting in self.settings.values():
+            if setting.meta.get('secret'):
+                setting.set_value(None)
 
     def update_widgets_from_config(self):
         for setting in self.settings.values():

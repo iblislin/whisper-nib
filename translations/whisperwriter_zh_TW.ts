@@ -567,8 +567,8 @@ Takes effect after the program restarts.</source>
         <translation>API 金鑰</translation>
     </message>
     <message>
-        <source>The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, not in the configuration file. A server of your own may not need one.</source>
-        <translation>API 要求的金鑰。儲存時會以 OPENAI_API_KEY 存在 .env 檔，不會寫進設定檔。你自己的伺服器可能不需要。</translation>
+        <source>The key the API asks for. It is kept in the system&apos;s credential store (Windows Credential Manager or the Secret Service), never in the configuration file, and is not shown again once saved. A server of your own may not need one.</source>
+        <translation>API 要求的金鑰。金鑰存放在系統的認證儲存區（Windows 認證管理員或 Secret Service），不會寫進設定檔，儲存後也不會再顯示。你自己的伺服器可能不需要。</translation>
     </message>
 </context>
 <context>
@@ -1614,6 +1614,29 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+</context>
+<context>
+    <name>credentials</name>
+    <message>
+        <source>Windows Credential Manager</source>
+        <translation>Windows 認證管理員</translation>
+    </message>
+    <message>
+        <source>Secret Service</source>
+        <translation>Secret Service</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>檔案</translation>
+    </message>
+    <message>
+        <source>System keyring</source>
+        <translation>系統金鑰圈</translation>
+    </message>
+    <message>
+        <source>Environment variable {name}</source>
+        <translation>環境變數 {name}</translation>
     </message>
 </context>
 <context>
@@ -2923,6 +2946,18 @@ Takes effect after the program restarts.</source>
         <translation>請輸入 {low}～{high} 之間的整數</translation>
     </message>
     <message>
+        <source>Saved. Type a new key to replace it.</source>
+        <translation>已儲存。輸入新的金鑰即可取代。</translation>
+    </message>
+    <message>
+        <source>OPENAI_API_KEY from the environment is in use; a key saved here does not take effect.</source>
+        <translation>目前使用環境變數 OPENAI_API_KEY 的值，這裡儲存的金鑰不會生效。</translation>
+    </message>
+    <message>
+        <source>Cannot save the API key</source>
+        <translation>無法儲存 API 金鑰</translation>
+    </message>
+    <message>
         <source>Choices for the configuration update</source>
         <translation>設定檔更新的選擇</translation>
     </message>
@@ -3089,6 +3124,17 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Keep editing</source>
         <translation>繼續編輯</translation>
+    </message>
+</context>
+<context>
+    <name>sign_in</name>
+    <message>
+        <source>WhisperNib sign-in</source>
+        <translation>WhisperNib 登入</translation>
+    </message>
+    <message>
+        <source>Sign-in complete. You can close this tab.</source>
+        <translation>登入完成，可以關閉這個分頁。</translation>
     </message>
 </context>
 <context>

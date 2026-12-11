@@ -35,7 +35,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:model_options.api.base_url', 'Base URL'),
     QT_TRANSLATE_NOOP('config:model_options.api.base_url', "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or point it at a server of your own (for example on your network)."),
     QT_TRANSLATE_NOOP('config:model_options.api.api_key', 'API key'),
-    QT_TRANSLATE_NOOP('config:model_options.api.api_key', 'The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, not in the configuration file. A server of your own may not need one.'),
+    QT_TRANSLATE_NOOP('config:model_options.api.api_key', "The key the API asks for. It is kept in the system's credential store (Windows Credential Manager or the Secret Service), never in the configuration file, and is not shown again once saved. A server of your own may not need one."),
     QT_TRANSLATE_NOOP('config:model_options.local.model_path', 'Model path'),
     QT_TRANSLATE_NOOP('config:model_options.local.model_path', 'The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder.\n\nEmpty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.'),
     QT_TRANSLATE_NOOP('config:model_options.local.device', 'Device'),

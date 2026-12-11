@@ -542,7 +542,7 @@ class Use(ListCase):
         self.window.settings_applied.connect(lambda level, paths: applied.append((level, paths)))
         self.list.button('f16').click()
         with mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch.object(sw, 'set_key'), \
+                mock.patch.object(sw, 'credentials'), \
                 mock.patch.dict(os.environ, {}):
             self.assertEqual(self.window.apply_settings(), 'reload_backend')
         self.assertEqual(ConfigManager.get_config_value(*MODEL_PATH), self.f16)

@@ -63,6 +63,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import credentials  # noqa: E402
 from whisperwriter import daily_stats  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import simulate  # noqa: E402
@@ -420,6 +421,30 @@ def _run_logged(what, function):
         print(f'Startup: {what} failed: {error!r}')
 
 
+def _prepare_api_key():
+    """The API key at start-up (#48), before anything reads it and before any dictation.
+
+    Moves the plaintext key of an earlier version (`.env` in the install folder or the repository
+    root, or a leftover `model_options.api.api_key`) into the credential store, once; takes in the
+    keys a file fallback was holding when the system store has become available; and warms the
+    key cache on a daemon thread, so the first dictation does not wait for the store. A `.env` is
+    no longer loaded into the environment (settings_window), so a key that cannot be moved yet is
+    simply not used until it can. Costs nothing when there is nothing to move (no file, no key).
+    Never raises."""
+    try:
+        base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+        config_key = ConfigManager.get_config_value('model_options', 'api', 'api_key')
+        result = credentials.migrate_dotenv(credentials.dotenv_candidates(), base_url,
+                                            config_key=config_key)
+        if result.config_cleared:
+            ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
+            ConfigManager.save_config()
+        credentials.adopt_file_entries()
+        credentials.prefetch(base_url)
+    except Exception as error:  # noqa: BLE001 -- start-up goes on without the key
+        print(f'Startup: moving the API key failed: {type(error).__name__}')
+
+
 def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
@@ -527,6 +552,7 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
+        _prepare_api_key()      # #48: before anything reads the key
         # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a
         # failure is logged and nothing else.
         models.ensure_models_dir()

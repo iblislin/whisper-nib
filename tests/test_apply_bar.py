@@ -46,7 +46,7 @@ RESTART_KEY = 'misc.ui_language'               # apply: restart
 class Base(unittest.TestCase):
     def setUp(self):
         patched_config(self)
-        for patch in (mock.patch.object(sw, 'set_key'),
+        for patch in (mock.patch.object(sw, 'credentials'),
                       mock.patch.object(ConfigManager, 'save_config'),
                       mock.patch.dict(os.environ)):
             patch.start()
@@ -183,11 +183,12 @@ class Applying(Base):
             self.assertTrue(self.button(name).isEnabled(), name)
             self.assertEqual(self.button(name).toolTip(), '')
 
-    def test_the_api_key_still_goes_to_the_env_file_not_the_config(self):
+    def test_the_api_key_still_goes_to_the_credential_store_not_the_config(self):
         self.toggle(RELOAD_KEY)
         self.w.settings['model_options.api.api_key'].widget.setText('sk-test-fake')
         self.button('apply').click()
-        sw.set_key.assert_called_once_with('.env', 'OPENAI_API_KEY', 'sk-test-fake')
+        sw.credentials.store.assert_called_once_with(
+            ConfigManager.get_config_value('model_options', 'api', 'base_url'), 'sk-test-fake')
         self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'api_key'))
 
 

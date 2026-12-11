@@ -225,7 +225,7 @@ class TheSettingsWindow(unittest.TestCase):
                         mock.patch.dict(os.environ, {'WHISPERWRITER_PROFILE': ''}),
                         mock.patch.object(sound_devices, 'list_input_devices',
                                           return_value=(['Mic'], 'Mic')),
-                        mock.patch('whisperwriter.ui.settings_window.set_key')):
+                        mock.patch('whisperwriter.ui.settings_window.credentials')):
             patcher.start()
             self.addCleanup(patcher.stop)
         with mock.patch('sys.stdout'):

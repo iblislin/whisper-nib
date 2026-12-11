@@ -34,6 +34,7 @@ from openai import OpenAI
 
 from whisperwriter import api_timing
 from whisperwriter import config_models
+from whisperwriter import credentials
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
 from whisperwriter import error_log
@@ -823,7 +824,7 @@ def transcribe_api(audio_data, context=None):
     A new client per call, with a short timeout and a few retries, so a request stuck in a
     stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
     propagate.
-    (spec quirk, kept) Without OPENAI_API_KEY the client gets api_key=None.
+    (spec quirk, kept) Without a key (environment or credential store) the client gets api_key=None.
     """
     model_options = ConfigManager.get_config_section('model_options')
     api = model_options['api']
@@ -845,7 +846,10 @@ def transcribe_api(audio_data, context=None):
     if ask_server:
         extension['post_processing'] = _post_processing_part(
             ConfigManager.get_config_section('post_processing'))
-    client = OpenAI(api_key=os.environ.get('OPENAI_API_KEY') or None,
+    # The key of the server in use: a real OPENAI_API_KEY first, else the credential store's
+    # (#48; cached after the first read, so a dictation does not wait for the store).
+    api_key, _source = credentials.effective_key(base_url or OPENAI_DEFAULT_BASE_URL)
+    client = OpenAI(api_key=api_key or None,
                     base_url=base_url or OPENAI_DEFAULT_BASE_URL,
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
     request = dict(

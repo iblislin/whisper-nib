@@ -702,6 +702,25 @@ class ApiSpec(Base):
         rec = self.call('', env_key=None)
         self.assertIsNone(rec['client']['api_key'])
 
+    def test_without_an_environment_key_the_client_gets_the_stored_key_of_that_server(self):
+        # #48: the key lives in the credential store, one per server origin
+        with mock.patch.object(tr.credentials, 'effective_key',
+                               return_value=('sk-stored', 'file')) as effective:
+            rec = self.call('https://whisper.example.com/v1', env_key=None)
+        self.assertEqual(rec['client']['api_key'], 'sk-stored')
+        effective.assert_called_once_with('https://whisper.example.com/v1')
+
+    def test_an_empty_base_url_asks_the_store_for_the_openai_key(self):
+        with mock.patch.object(tr.credentials, 'effective_key',
+                               return_value=(None, None)) as effective:
+            self.call('', env_key=None)
+        effective.assert_called_once_with('https://api.openai.com/v1')
+
+    def test_a_real_environment_variable_still_wins_over_the_store(self):
+        with mock.patch.object(tr.credentials, 'get', return_value='sk-stored'):
+            rec = self.call('https://whisper.example.com/v1', env_key='sk-from-env')
+        self.assertEqual(rec['client']['api_key'], 'sk-from-env')
+
     def test_request_to_openai_has_no_extra_fields(self):
         rec = self.call('https://api.openai.com/v1', hotwords='Kafka')
         req = rec['request']

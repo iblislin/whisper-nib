@@ -44,6 +44,7 @@ import time
 from urllib.parse import urlsplit
 
 from whisperwriter import app_paths
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 _log = logging.getLogger(__name__)
 
@@ -396,6 +397,112 @@ def effective_key(base_url, environ=None):
     if key and used is not None:
         return key, used.name
     return None, None
+
+
+def peek(base_url):
+    """(key, Backend) when the key of `base_url` is already cached, else None. Never waits for
+    the store: for the pages that only report where the key is (diagnostics)."""
+    with _lock:
+        return _cache.get(origin(base_url))
+
+
+BACKEND_LABELS = {
+    'windows': QT_TRANSLATE_NOOP('credentials', 'Windows Credential Manager'),
+    'secret_service': QT_TRANSLATE_NOOP('credentials', 'Secret Service'),
+    'file': QT_TRANSLATE_NOOP('credentials', 'File'),
+    'other': QT_TRANSLATE_NOOP('credentials', 'System keyring'),
+}
+
+
+def backend_label(name):
+    """The words for a Backend name (or 'env') in the interface language."""
+    if name == 'env':
+        return translate('credentials', 'Environment variable {name}').format(name=ENV_VAR)
+    return translate('credentials', BACKEND_LABELS.get(name, BACKEND_LABELS['other']))
+
+
+# --- the plaintext key of earlier versions -----------------------------------------------------
+
+Migration = collections.namedtuple('Migration', 'moved reason config_cleared')
+_migration_problem = None
+
+
+def migration_problem():
+    """Why the last migrate_dotenv() could not move the key (None: it did, or had nothing to)."""
+    return _migration_problem
+
+
+def dotenv_candidates(frozen=None, meipass=None, cwd=None):
+    """The `.env` files a key may be in. The old Apply wrote `.env` relative to the working
+    folder, and the frozen app's working folder is its bundle (app_paths.prepare_frozen_
+    environment), so the MSI's key sits in the INSTALL folder, not in the user's data folder;
+    in development it is the repository root (or wherever the program was started)."""
+    root = os.path.join(app_paths.bundle_dir(frozen, meipass), '.env')
+    paths = [root]
+    here = os.path.join(os.getcwd() if cwd is None else cwd, '.env')
+    if os.path.normcase(os.path.abspath(here)) != os.path.normcase(os.path.abspath(root)):
+        paths.append(here)
+    return paths
+
+
+def _dotenv_key(path):
+    from dotenv import dotenv_values
+    try:
+        return (dotenv_values(path).get(ENV_VAR) or '').strip() or None
+    except OSError:
+        return None
+
+
+def _remove_key_line(path):
+    from dotenv import unset_key
+    unset_key(path, ENV_VAR, quote_mode='never')
+    with open(path, encoding='utf-8') as handle:
+        if not handle.read().strip():
+            os.remove(path)
+
+
+def migrate_dotenv(candidates, base_url, config_key=None):
+    """Move the plaintext key of an earlier version into the store, once.
+
+    The key of the first `.env` in `candidates` that has one -- else `config_key`, a leftover
+    `model_options.api.api_key` of the configuration file -- is stored under the origin of
+    `base_url`. Only when store() read it back the same is its line removed from that `.env`
+    (the other lines stay; a file left empty is deleted). Any failure leaves every file as it
+    was, returns the reason (also migration_problem()) and is tried again at the next start.
+
+    Returns Migration(moved=Backend|None, reason=str|None, config_cleared=bool); the caller
+    clears `model_options.api.api_key` when config_cleared. The log says that a key moved, and
+    to what, never the key. Nothing is read from the store unless there is a key to move.
+    """
+    global _migration_problem
+    source, key = None, None
+    for path in candidates:
+        found = _dotenv_key(path) if os.path.isfile(path) else None
+        if found:
+            source, key = path, found
+            break
+    if key is None and config_key:
+        key = config_key
+    if key is None:
+        _migration_problem = None
+        return Migration(None, None, False)
+    try:
+        used = store(base_url, key)
+    except CredentialError as exc:
+        _migration_problem = str(exc) or type(exc).__name__
+        _log.warning('could not move the API key to the credential store (%s)', _migration_problem)
+        return Migration(None, _migration_problem, False)
+    if source is not None:
+        try:
+            _remove_key_line(source)
+        except OSError as exc:
+            # the key is safely stored; the plaintext line is still there and goes next time
+            _migration_problem = f'the key was stored but could not be removed from {source} ({type(exc).__name__})'
+            _log.warning('%s', _migration_problem)
+            return Migration(used, _migration_problem, bool(config_key))
+    _migration_problem = None
+    _log.info('moved 1 key to %s', used.name)
+    return Migration(used, None, bool(config_key))
 
 
 def adopt_file_entries():

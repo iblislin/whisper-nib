@@ -10,8 +10,8 @@ public names: the helper functions and constants, `SettingsWindow` (constructor,
 
 The window is built over a fake ConfigManager (schema defaults, never the developer's real
 configuration) with a fake "disk": `reload_config` restores what the disk holds and `save_config`
-writes the current configuration to it. Faked: the `.env` writer (`set_key` in the module's
-namespace), the sound-device list, `os.environ` (patched through mock.patch.dict; no assertion
+writes the current configuration to it. Faked: the credential store (`credentials` in the module's
+namespace; #48, it used to be the `.env` writer `set_key`), the sound-device list, `os.environ` (patched through mock.patch.dict; no assertion
 formats it, and API keys here are dummy values) and, for sizes, the primary screen.
 
 Many tests build a window from a small synthetic schema (settings under the real category
@@ -19,7 +19,7 @@ Many tests build a window from a small synthetic schema (settings under the real
 metadata key can be driven without depending on the real schema. Tests that need the real
 rules (applicability, apply levels, conflicts) use the real schema and fixed settings of it.
 
-Test seams a rewrite must keep: the module-level names `set_key`, `ask_unapplied`, `Modal`,
+Test seams a rewrite must keep: the module-level names `credentials`, `ask_unapplied`, `Modal`,
 `ConfigManager` and `translate` are looked up as module globals at call time, and
 `QGuiApplication.primaryScreen()` is where the screen is read.
 
@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import credentials as credentials_module  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
@@ -109,7 +110,7 @@ def dispose(window):
 
 
 class Case(unittest.TestCase):
-    """Base: fake configuration + fake disk, a dummy `.env` writer, a private environment."""
+    """Base: fake configuration + fake disk, a fake credential store, a private environment."""
 
     def install(self, schema=None, overrides=None, extra_config=None):
         """Make a ConfigManager over `schema` (default: the real one) with the defaults and
@@ -142,9 +143,12 @@ class Case(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop('OPENAI_API_KEY', None)
-        patch = mock.patch.object(sw, 'set_key')
-        self.set_key = patch.start()
+        patch = mock.patch.object(sw, 'credentials')
+        self.credentials = patch.start()
         self.addCleanup(patch.stop)
+        # the real exception class (the window catches it), and "no key cached" by default
+        self.credentials.CredentialError = credentials_module.CredentialError
+        self.credentials.peek.return_value = None
         self.saves = lambda: self.disk['saves']
         self.unexpected_modals = []
 
@@ -1055,27 +1059,41 @@ class SecretField(Case):
         self.assertEqual(self.key(w).widget.echoMode(), QLineEdit.Password)
         self.assertNotEqual(w.settings[BASE_URL].widget.echoMode(), QLineEdit.Password)
 
-    def test_with_no_environment_variable_the_config_value_is_shown(self):
+    def test_a_stored_key_is_never_put_back_on_the_screen(self):
+        # #48: the field only takes input; a leftover config value (a file of an earlier version)
+        # is not shown either -- credentials.migrate_dotenv moves it at start-up
         w = self.make(overrides={API_KEY: 'sk-from-config'})
-        self.assertTrue(self.key(w).widget.text() == 'sk-from-config')
-
-    def test_the_environment_variable_wins_over_the_config_value(self):
-        os.environ['OPENAI_API_KEY'] = 'sk-from-env'
-        w = self.make(overrides={API_KEY: 'sk-from-config'})
-        self.assertTrue(self.key(w).widget.text() == 'sk-from-env')
+        self.assertEqual(self.key(w).widget.text(), '')
+        self.credentials.peek.return_value = ('sk-stored', credentials_module.Backend('file', '/x'))
         w2 = self.make()
-        self.assertTrue(self.key(w2).widget.text() == 'sk-from-env')
+        self.assertEqual(self.key(w2).widget.text(), '')
 
-    def test_set_value_also_prefers_the_environment_variable(self):
+    def test_the_environment_variable_is_not_copied_into_the_field_but_is_named(self):
         os.environ['OPENAI_API_KEY'] = 'sk-from-env'
+        w = self.make(overrides={API_KEY: 'sk-from-config'})
+        self.assertEqual(self.key(w).widget.text(), '')
+        self.assertIn('OPENAI_API_KEY', self.key(w).widget.placeholderText())
+        self.assertNotIn('sk-from-env', self.key(w).widget.placeholderText())
+
+    def test_a_saved_key_shows_as_a_placeholder_not_as_text(self):
+        self.credentials.peek.return_value = ('sk-stored', credentials_module.Backend('file', '/x'))
+        w = self.make()
+        self.assertTrue(self.key(w).widget.placeholderText())
+        self.assertNotIn('sk-stored', self.key(w).widget.placeholderText())
+        self.credentials.peek.return_value = None
+        self.assertEqual(self.make().settings[API_KEY].widget.placeholderText(), '')
+
+    def test_set_value_never_shows_a_key(self):
         w = self.make()
         self.key(w).set_value('sk-other')
-        self.assertTrue(self.key(w).widget.text() == 'sk-from-env')
-        del os.environ['OPENAI_API_KEY']
-        self.key(w).set_value('sk-other')
-        self.assertTrue(self.key(w).widget.text() == 'sk-other')
-        self.key(w).set_value(None)                 # None: the schema default, which is empty
         self.assertEqual(self.key(w).widget.text(), '')
+        self.key(w).set_value(None)
+        self.assertEqual(self.key(w).widget.text(), '')
+
+    def test_the_form_reads_the_cache_only_never_the_store(self):
+        self.make()
+        self.credentials.get.assert_not_called()
+        self.credentials.effective_key.assert_not_called()
 
     def test_an_untouched_window_with_the_key_in_the_environment_is_clean(self):
         os.environ['OPENAI_API_KEY'] = 'sk-from-env'
@@ -1870,7 +1888,7 @@ class Applying(Case):
         self.assertEqual(w.apply_settings(), '')
         self.assertEqual(self.saves(), 0)
         self.assertEqual(self.applied, [])
-        self.set_key.assert_not_called()
+        self.credentials.store.assert_not_called()
 
     def test_apply_with_an_invalid_form_returns_none_and_writes_nothing(self):
         w = self.make()
@@ -1879,7 +1897,7 @@ class Applying(Case):
         self.assertIsNone(w.apply_settings())
         self.assertEqual(self.saves(), 0)
         self.assertEqual(self.applied, [])
-        self.set_key.assert_not_called()
+        self.credentials.store.assert_not_called()
         self.assertIs(ConfigManager.get_config_value('misc', 'print_to_terminal'), True)
         self.assertTrue(w.has_unsaved_changes())
 
@@ -1898,46 +1916,66 @@ class Applying(Case):
         self.assertIsNone(ConfigManager.get_config_value('model_options', 'common',
                                                          'initial_prompt'))
 
-    def test_the_api_key_goes_to_the_env_file_and_the_environment_not_the_config(self):
+    def test_the_api_key_goes_to_the_credential_store_not_the_config_nor_the_environment(self):
         w = self.make()
         w.settings[API_KEY].widget.setText('sk-dummy-1')
         self.assertEqual(w.apply_settings(), 'live')
-        self.set_key.assert_called_once_with('.env', 'OPENAI_API_KEY', 'sk-dummy-1')
-        self.assertTrue(os.environ.get('OPENAI_API_KEY') == 'sk-dummy-1')
+        self.credentials.store.assert_called_once_with(
+            ConfigManager.get_config_value('model_options', 'api', 'base_url'), 'sk-dummy-1')
+        # os.environ holds only what the user really set (a copy would shadow the store for ever)
+        self.assertNotIn('OPENAI_API_KEY', os.environ)
         self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'api_key'))
         self.assertIsNone(self.disk['config']['model_options']['api']['api_key'])
         self.assertFalse(w.has_unsaved_changes())
-        # the field still shows what was typed
-        self.assertTrue(w.settings[API_KEY].widget.text() == 'sk-dummy-1')
+        # the key is no longer on the screen
+        self.assertEqual(w.settings[API_KEY].widget.text(), '')
 
-    def test_an_apply_that_does_not_touch_the_key_writes_the_key_that_is_shown_again(self):
+    def test_the_key_is_stored_under_the_base_url_applied_in_the_same_go(self):
+        w = self.make()
+        w.settings[BASE_URL].widget.setText('https://whisper.example.com/v1')
+        w.settings[API_KEY].widget.setText('sk-dummy-1')
+        w.apply_settings()
+        self.credentials.store.assert_called_once_with('https://whisper.example.com/v1', 'sk-dummy-1')
+
+    def test_an_apply_that_does_not_touch_the_key_neither_stores_nor_deletes(self):
         os.environ['OPENAI_API_KEY'] = 'sk-from-env'
         w = self.make()
         toggle_widget(w.settings[LIVE])
         w.apply_settings()
-        self.set_key.assert_called_once_with('.env', 'OPENAI_API_KEY', 'sk-from-env')
-        self.assertTrue(os.environ.get('OPENAI_API_KEY') == 'sk-from-env')
+        self.credentials.store.assert_not_called()
+        self.credentials.delete.assert_not_called()
+        self.assertEqual(os.environ.get('OPENAI_API_KEY'), 'sk-from-env')
 
-    def test_with_no_key_at_all_an_empty_value_is_written(self):
+    def test_with_no_key_at_all_nothing_is_written(self):
         w = self.make()
         toggle_widget(w.settings[LIVE])
         w.apply_settings()
-        self.set_key.assert_called_once_with('.env', 'OPENAI_API_KEY', '')
-        self.assertTrue(os.environ.get('OPENAI_API_KEY') == '')
+        self.credentials.store.assert_not_called()
+        self.credentials.delete.assert_not_called()
 
-    def test_the_key_is_saved_before_it_is_removed_from_the_config_file(self):
+    def test_the_key_is_stored_before_it_is_removed_from_the_config_file(self):
         w = self.make()
         w.settings[API_KEY].widget.setText('sk-dummy-2')
         order = []
-        self.set_key.side_effect = lambda *a: order.append('set_key')
-        original = ConfigManager.save_config
+        self.credentials.store.side_effect = lambda *a: order.append('store')
         with mock.patch.object(ConfigManager, 'save_config',
                                side_effect=lambda *a: order.append(
                                    ('save', ConfigManager.get_config_value(
                                        'model_options', 'api', 'api_key')))):
             w.apply_settings()
-        self.assertEqual(order, ['set_key', ('save', None)])
-        self.assertIsNotNone(original)
+        self.assertEqual(order, ['store', ('save', None)])
+
+    def test_a_store_that_fails_saves_nothing_says_so_and_keeps_what_was_typed(self):
+        w = self.make()
+        w.settings[API_KEY].widget.setText('sk-dummy-3')
+        self.credentials.store.side_effect = credentials_module.CredentialWriteError('no room')
+        self.assertIsNone(w.apply_settings())
+        self.assertEqual(self.saves(), 0)
+        self.assertEqual(self.applied, [])
+        self.assertEqual(self.unexpected_modals, ['Cannot save the API key'])
+        self.unexpected_modals.clear()
+        self.assertEqual(w.settings[API_KEY].widget.text(), 'sk-dummy-3')
+        self.assertTrue(w.has_unsaved_changes())
 
     def test_a_restart_setting_shows_the_message_naming_every_pending_setting(self):
         w = self.make()
@@ -2128,13 +2166,13 @@ class Reset(Case):
         w.reset_settings()
         self.assertEqual(w.settings['model_options.common.hotwords'].value(), ['b', 'a', 'c'])
 
-    def test_reset_refills_the_api_key_from_the_environment_not_the_config(self):
+    def test_reset_empties_the_api_key_field_it_never_refills_it_with_a_key(self):
         w = self.make()
         w.settings[API_KEY].widget.setText('sk-dummy-3')
-        w.apply_settings()                           # key now in the environment, not the config
+        w.apply_settings()                           # the key is now in the store, not the form
         w.settings[API_KEY].widget.setText('sk-dummy-4')
         w.reset_settings()
-        self.assertTrue(w.settings[API_KEY].widget.text() == 'sk-dummy-3')
+        self.assertEqual(w.settings[API_KEY].widget.text(), '')
         self.assertFalse(w.has_unsaved_changes())
 
     def test_reset_leaves_the_restart_message_as_it_is(self):

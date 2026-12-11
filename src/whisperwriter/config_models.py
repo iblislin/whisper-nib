@@ -1025,8 +1025,9 @@ class Api(Section):
     api_key: Optional[str] = Field(
         None, title='API key', json_schema_extra=ui(apply='live', portability=SECRET, secret=True),
         description=(
-            'The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, '
-            'not in the configuration file. A server of your own may not need one.'))
+            "The key the API asks for. It is kept in the system's credential store (Windows "
+            'Credential Manager or the Secret Service), never in the configuration file, and is '
+            'not shown again once saved. A server of your own may not need one.'))
 
 
 class Local(Section):

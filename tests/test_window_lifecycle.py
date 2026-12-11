@@ -420,7 +420,7 @@ class SettingsClose(unittest.TestCase):
     def test_apply_then_close_does_not_ask(self):
         self.w.show()
         self.edit_something()
-        with mock.patch.object(sw, 'set_key'), \
+        with mock.patch.object(sw, 'credentials'), \
                 mock.patch.object(ConfigManager, 'save_config'), \
                 mock.patch.dict(os.environ):
             self.w.apply_settings()

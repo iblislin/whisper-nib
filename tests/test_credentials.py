@@ -18,21 +18,21 @@ import json
 import os
 import stat
 import sys
-import tempfile
 import threading
 import time
 import unittest
 from unittest import mock
 
 import keyring
-import keyring.backend
 import keyring.backends.fail
 import keyring.errors
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import fake_keyring  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 
 SERVER = 'https://whisper.example.com/v1'
@@ -41,53 +41,11 @@ SENTINEL = 'sk-SENTINEL-do-not-log-0123456789'
 SENTINEL_2 = 'sk-SENTINEL-second-9876543210'
 
 
-class FakeKeyring(keyring.backend.KeyringBackend):
-    """An in-memory credential store, with hooks for the failures a real one has."""
-    priority = 5
-
-    def __init__(self):
-        super().__init__()
-        self.data = {}
-        self.reads = 0
-        self.fail_set = None
-        self.altered_read = None
-        self.read_delay = 0.0
-
-    def get_password(self, service, username):
-        self.reads += 1
-        if self.read_delay:
-            time.sleep(self.read_delay)
-        if self.altered_read is not None:
-            return self.altered_read
-        return self.data.get((service, username))
-
-    def set_password(self, service, username, password):
-        if self.fail_set is not None:
-            raise self.fail_set
-        self.data[(service, username)] = password
-
-    def delete_password(self, service, username):
-        if (service, username) not in self.data:
-            raise keyring.errors.PasswordDeleteError('no such entry')
-        del self.data[(service, username)]
-
-
 class CredentialsCase(unittest.TestCase):
     """A fresh fake store, a throwaway data folder and an empty cache for every test."""
 
     def setUp(self):
-        self._saved = keyring.get_keyring()
-        self.addCleanup(keyring.set_keyring, self._saved)
-        self.fake = FakeKeyring()
-        keyring.set_keyring(self.fake)
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.file = os.path.join(self.tmp.name, 'credentials.json')
-        patch = mock.patch.object(credentials, 'file_path', lambda: self.file)
-        patch.start()
-        self.addCleanup(patch.stop)
-        credentials.reset()
-        self.addCleanup(credentials.reset)
+        self.fake = fake_keyring.install(self)
 
     def use_no_keyring(self):
         keyring.set_keyring(keyring.backends.fail.Keyring())
@@ -406,6 +364,188 @@ class NeverLogsTest(CredentialsCase):
             self.run_everything()
         for secret in (SENTINEL, SENTINEL_2):
             self.assertNotIn(secret, out.getvalue() + err.getvalue())
+
+
+class MigrateDotenvTest(CredentialsCase):
+    """#48: the plaintext key of `.env` moves to the store at the first start (credentials.
+    migrate_dotenv), and its line is removed only after it read back the same."""
+
+    def dotenv(self, name='a.env', text=None):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write(f'OPENAI_API_KEY={SENTINEL}\n' if text is None else text)
+        return path
+
+    def text(self, path):
+        with open(path, encoding='utf-8') as handle:
+            return handle.read()
+
+    def test_the_key_of_the_first_env_file_that_has_one_is_stored_under_the_origin(self):
+        empty = self.dotenv('empty.env', 'OTHER=1\n')
+        first = self.dotenv('first.env')
+        second = self.dotenv('second.env', f'OPENAI_API_KEY={SENTINEL_2}\n')
+        result = credentials.migrate_dotenv([empty, first, second], SERVER)
+        self.assertEqual(result.moved.name, 'other')
+        self.assertIsNone(result.reason)
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        self.assertNotIn('OPENAI_API_KEY', self.text(first) if os.path.exists(first) else '')
+        self.assertIn(SENTINEL_2, self.text(second))      # a file that was not the source is left alone
+
+    def test_other_lines_stay_and_a_file_left_empty_is_deleted(self):
+        keep = self.dotenv('keep.env', f'HF_HOME=/somewhere\nOPENAI_API_KEY={SENTINEL}\n# note\n')
+        alone = self.dotenv('alone.env')
+        credentials.migrate_dotenv([keep], SERVER)
+        text = self.text(keep)
+        self.assertIn('HF_HOME', text)
+        self.assertIn('# note', text)
+        self.assertNotIn('OPENAI_API_KEY', text)
+        credentials.migrate_dotenv([alone], SERVER)
+        self.assertFalse(os.path.exists(alone))
+
+    def test_when_the_store_write_fails_nothing_is_deleted_and_a_reason_comes_back(self):
+        path = self.dotenv()
+        self.fake.altered_read = SENTINEL_2          # read-back differs
+        result = credentials.migrate_dotenv([path], SERVER)
+        self.assertIsNone(result.moved)
+        self.assertTrue(result.reason)
+        self.assertNotIn(SENTINEL, result.reason)
+        self.assertEqual(self.text(path), f'OPENAI_API_KEY={SENTINEL}\n')
+        self.assertEqual(credentials.migration_problem(), result.reason)
+
+    def test_when_nothing_can_be_stored_at_all_nothing_is_deleted(self):
+        path = self.dotenv()
+        with mock.patch.object(credentials, '_store_in_file',
+                               side_effect=credentials.CredentialWriteError('disk full')):
+            self.fake.fail_set = keyring.errors.KeyringLocked('locked')
+            result = credentials.migrate_dotenv([path], SERVER)
+        self.assertIsNone(result.moved)
+        self.assertEqual(result.reason, 'disk full')
+        self.assertEqual(self.text(path), f'OPENAI_API_KEY={SENTINEL}\n')
+
+    def test_a_leftover_config_key_is_migrated_and_reported_for_clearing(self):
+        result = credentials.migrate_dotenv([], SERVER, config_key=SENTINEL_2)
+        self.assertEqual(credentials.get(SERVER), SENTINEL_2)
+        self.assertTrue(result.config_cleared)
+
+    def test_the_env_file_wins_over_a_config_key_and_the_config_key_is_dropped(self):
+        path = self.dotenv()
+        result = credentials.migrate_dotenv([path], SERVER, config_key=SENTINEL_2)
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        self.assertTrue(result.config_cleared)
+
+    def test_a_failed_migration_leaves_the_config_key_in_place(self):
+        self.fake.altered_read = 'x'
+        result = credentials.migrate_dotenv([], SERVER, config_key=SENTINEL_2)
+        self.assertFalse(result.config_cleared)
+
+    def test_nothing_to_migrate_touches_no_store(self):
+        path = self.dotenv('o.env', 'OTHER=1\n')
+        result = credentials.migrate_dotenv([path, os.path.join(self.tmp.name, 'missing.env')], SERVER)
+        self.assertEqual((result.moved, result.reason, result.config_cleared), (None, None, False))
+        self.assertEqual(self.fake.reads, 0)
+        self.assertIsNone(credentials.migration_problem())
+
+    def test_the_log_says_that_a_key_moved_and_never_what_it_was(self):
+        path = self.dotenv()
+        with self.assertLogs('whisperwriter.credentials', level='DEBUG') as logs:
+            credentials.migrate_dotenv([path], SERVER)
+        text = '\n'.join(logs.output)
+        self.assertIn('moved 1 key', text)
+        self.assertNotIn(SENTINEL, text)
+
+    def test_candidates_are_the_bundle_folder_when_frozen(self):
+        paths = credentials.dotenv_candidates(frozen=True, meipass=self.tmp.name, cwd=self.tmp.name)
+        self.assertEqual(paths, [os.path.join(self.tmp.name, '.env')])
+
+    def test_candidates_are_the_repo_root_in_development_and_the_working_folder_if_other(self):
+        root = credentials.app_paths.bundle_dir(frozen=False)
+        self.assertEqual(credentials.dotenv_candidates(frozen=False, cwd=root),
+                         [os.path.join(root, '.env')])
+        self.assertEqual(credentials.dotenv_candidates(frozen=False, cwd=self.tmp.name),
+                         [os.path.join(root, '.env'), os.path.join(self.tmp.name, '.env')])
+
+
+class StartupTest(CredentialsCase):
+    """main._prepare_api_key(): what runs once at start-up, before any dictation."""
+
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication(sys.argv)
+        from whisperwriter import main
+        from whisperwriter.utils import ConfigManager
+        self.main = main
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        cm.config['model_options']['api']['base_url'] = SERVER
+        self.api = cm.config['model_options']['api']
+        patch = mock.patch.object(ConfigManager, '_instance', cm)
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(ConfigManager, 'save_config')
+        self.saved = patch.start()
+        self.addCleanup(patch.stop)
+        self.env = os.path.join(self.tmp.name, '.env')
+        patch = mock.patch.object(credentials, 'dotenv_candidates', lambda *a, **k: [self.env])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_dotenv_key_moves_to_the_store_and_the_cache_is_warm_afterwards(self):
+        with open(self.env, 'w', encoding='utf-8') as handle:
+            handle.write(f'OPENAI_API_KEY={SENTINEL}\n')
+        self.main._prepare_api_key()
+        self.assertFalse(os.path.exists(self.env))
+        self.assertEqual(self.fake.data[('WhisperNib', 'api:https://whisper.example.com')], SENTINEL)
+        reads = self.fake.reads
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        self.assertEqual(self.fake.reads, reads)
+
+    def test_a_leftover_config_key_moves_and_the_configuration_is_saved_without_it(self):
+        self.api['api_key'] = SENTINEL
+        self.main._prepare_api_key()
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        self.assertIsNone(self.api['api_key'])
+        self.saved.assert_called_once_with()
+
+    def test_nothing_to_move_saves_nothing_and_still_warms_the_cache(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        self.main._prepare_api_key()
+        self.saved.assert_not_called()
+        for thread in threading.enumerate():
+            if thread.name == 'credential-prefetch':
+                thread.join(5)
+        reads = self.fake.reads
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+        self.assertEqual(self.fake.reads, reads)
+
+    def test_a_failed_migration_leaves_the_file_and_never_stops_the_start(self):
+        with open(self.env, 'w', encoding='utf-8') as handle:
+            handle.write(f'OPENAI_API_KEY={SENTINEL}\n')
+        self.fake.altered_read = SENTINEL_2
+        self.main._prepare_api_key()
+        self.assertTrue(os.path.exists(self.env))
+        self.assertTrue(credentials.migration_problem())
+
+    def test_an_unexpected_error_is_logged_and_does_not_escape(self):
+        with mock.patch.object(credentials, 'migrate_dotenv', side_effect=RuntimeError('boom')):
+            self.main._prepare_api_key()
+
+    def test_file_entries_are_adopted_when_the_store_has_become_available(self):
+        self.use_no_keyring()
+        credentials.store(SERVER, SENTINEL)
+        keyring.set_keyring(self.fake)
+        credentials.reset()
+        self.main._prepare_api_key()
+        self.assertFalse(os.path.exists(self.file))
+        self.assertEqual(self.fake.data[('WhisperNib', 'api:https://whisper.example.com')], SENTINEL)
+
+
+class BackendLabelTest(unittest.TestCase):
+    def test_every_backend_has_a_label_that_is_not_its_code(self):
+        for name in ('windows', 'secret_service', 'file', 'other'):
+            self.assertNotEqual(credentials.backend_label(name), name)
 
 
 class ThreadSafetyTest(CredentialsCase):
