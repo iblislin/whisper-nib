@@ -260,6 +260,18 @@ class StartForTake(ConfigBase):
             self.assertIsNone(sp.start_for_take(lambda t: None))
         worker.assert_not_called()
 
+    def test_each_take_reads_the_setting_again(self):
+        # misc.streaming_partials is `live`: a change is seen by the next take, nothing rebuilt
+        with mock.patch.object(sp, 'PartialsWorker') as worker, \
+                mock.patch.object(sp, 'find_model', return_value={'tokens': 't'}), \
+                mock.patch.object(sp, 'sherpa_importable', return_value=True):
+            self.assertIsNone(sp.start_for_take(lambda t: None))
+            self.cm.config['misc']['streaming_partials'] = True
+            self.assertIs(sp.start_for_take(lambda t: None), worker.return_value)
+            self.cm.config['misc']['streaming_partials'] = False
+            self.assertIsNone(sp.start_for_take(lambda t: None))
+        worker.assert_called_once()
+
     def test_on_without_a_model_or_without_sherpa_starts_nothing(self):
         self.cm.config['misc']['streaming_partials'] = True
         with mock.patch.object(sp, 'PartialsWorker') as worker, \
