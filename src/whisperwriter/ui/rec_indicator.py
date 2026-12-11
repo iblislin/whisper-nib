@@ -34,13 +34,18 @@ and the width morph runs to that phrase's width; the text and icon switch at onc
 recomputed from the blended background on every frame), and the window mask (without a compositor) is re-cut on every frame because every frame is a resize. The
 label has no border (a solid Fomantic label draws none), so there is no border colour to fade.
 
-A transcription of a recording longer than one Whisper window (30 s) shows a Fomantic `ui tiny
-progress` along the label's bottom edge (0.3.0): the track and bar are painted INSIDE the bottom
-padding, so the label's height is the same with and without it. The value (0..1, or None for no
-bar) is computed off the GUI thread (transcribe_progress.py) and only stored by `set_progress`; the
-fill eases to it on the repaint timer's tick like the fade under the pointer, with no timer of its
-own, and the bar is part of the label's paint, so the background opacity setting and the fade
-under the pointer apply to it as to everything else.
+A transcription of a recording longer than one Whisper window (30 s) shows a progress bar along the
+label's bottom edge (0.3.0): the groove and its rim are painted INSIDE the bottom padding, so the
+label's height is the same with and without it. The bar is NOT Fomantic's `ui progress` (windows
+keep that one) but is carved into the label like the logo (#60, ui/widgets/groove.py): a groove
+lit from above, the filled part in the logo's floor colour with the dark upper wall, the unfilled
+track in the label's own engraved grey (ENGRAVE_INK over the label, like the Transcribing logo
+glyph), a white rim under both, offset by half the groove's height, all composited in device
+pixels so it is crisp at any device pixel ratio. The value (0..1, or None for no bar) is computed
+off the GUI thread (transcribe_progress.py) and only stored by `set_progress`; the fill eases to it
+on the repaint timer's tick like the fade under the pointer (`.bar { transition: width .1s ease }`,
+unchanged), with no timer of its own, and the bar is part of the label's paint, so the background
+opacity setting and the fade under the pointer apply to it as to everything else.
 
 While `misc.playful_status_text` is on the label is set in the WhisperNib Label font (#71): a
 subset of the Iansui-derived Light font (SIL OFL 1.1, assets/fonts/, built by
@@ -71,14 +76,16 @@ from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
+from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM,
-    LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS, PARTIAL_TEXT_OPACITY, PROGRESS_BAR, PROGRESS_FILL_MS, PROGRESS_RADIUS_PX,
-    PROGRESS_TINY_BAR_HEIGHT_EM, PROGRESS_TINY_FONT_EM, PROGRESS_TRACK, PULSE_MIN_OPACITY, PULSE_MS,
-    RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
+    LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS, PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS,
+    PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM, PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL,
+    PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM, PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY,
+    PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
 
 # Colours and lengths are theme tokens (ui/tokens.py, docs/ui-theme.md): RED is
@@ -532,34 +539,46 @@ class RecIndicator(QWidget):
             self.update()
 
     def progress_rect(self):
-        """The bar's track as a QRectF in logical px, or None when there is no bar: a `ui tiny
-        progress` (0.5em of its 12/14 font, both of the BASE font like the corner radius) as wide as
-        the label's inside, centred in the bottom padding so the label's height does not change."""
+        """The bar's groove as a QRectF in logical px, or None when there is no bar: the groove
+        of the engraving (0.3.0 #60), 0.5em of a `ui tiny progress`'s 12/14 font (both of the BASE
+        font like the corner radius) tall, as wide as the label's inside. It is placed on whole
+        DEVICE pixels, so the engraving is composited without resampling at any ratio; its rim
+        (half as tall again, below it) is not part of this rectangle, but the groove and its rim
+        together are centred in the bottom padding, so the label's height does not change."""
         if self._progress is None:
             return None
         base = QFont()
         base.setPointSize(BASE_FONT_PT)
         tiny_em = max(1, round(QFontInfo(base).pixelSize() * PROGRESS_TINY_FONT_EM))
         pad_v, pad_h = (round(e * self._em()) for e in LABEL_PADDING_EM)
-        bar_h = min(px(PROGRESS_TINY_BAR_HEIGHT_EM, tiny_em), pad_v)
         dpr = self.devicePixelRatioF()
-        top = round((self.height() - pad_v + (pad_v - bar_h) / 2) * dpr) / dpr
-        return QRectF(pad_h, top, max(0, self.width() - 2 * pad_h), bar_h)
+        pad_dev = pad_v * dpr
+        height = max(1, round(px(PROGRESS_TINY_BAR_HEIGHT_EM, tiny_em) * dpr))
+        while height > 1 and height + groove.depth_for(height) > pad_dev:   # groove + rim fit
+            height -= 1
+        extent = height + groove.depth_for(height)
+        top = round((self.height() - pad_v) * dpr + (pad_dev - extent) / 2)
+        left = round(pad_h * dpr)
+        width = max(0, round((self.width() - 2 * pad_h) * dpr))
+        return QRectF(left / dpr, top / dpr, width / dpr, height / dpr)
 
     def _paint_progress(self, painter):
+        """The engraved groove (ui/widgets/groove.py): the filled part in the logo's floor and
+        upper-wall colours, the unfilled track in the label's own engraved grey over the label
+        (as the Transcribing logo glyph is), a white rim under both."""
         track = self.progress_rect()
         if track is None or track.width() <= 0:
             return
-        radius = min(scaled(PROGRESS_RADIUS_PX, QFontInfo(self._base_font()).pixelSize()),
-                     track.height() / 2)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(_rgba(PROGRESS_TRACK))
-        painter.drawRoundedRect(track, radius, radius)
-        width = track.width() * self._progress_shown
-        if width > 0:
-            painter.setBrush(_rgba(PROGRESS_BAR))
-            painter.drawRoundedRect(QRectF(track.left(), track.top(), width, track.height()),
-                                    radius, radius)
+        dpr = self.devicePixelRatioF()
+        width, height = round(track.width() * dpr), round(track.height() * dpr)
+        radius = min(scaled(PROGRESS_RADIUS_PX, QFontInfo(self._base_font()).pixelSize()) * dpr,
+                     height / 2)
+        ink = _over(PROGRESS_GROOVE_TRACK_INK, self.background_color())
+        image = groove.groove_image(
+            width, height, radius, round(width * self._progress_shown), PROGRESS_GROOVE_FLOOR,
+            PROGRESS_GROOVE_WALL, PROGRESS_GROOVE_RIM, ink)
+        image.setDevicePixelRatio(dpr)
+        painter.drawImage(track.topLeft(), image)
 
     @staticmethod
     def _base_font():

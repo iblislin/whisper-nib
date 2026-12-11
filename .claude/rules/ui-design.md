@@ -340,6 +340,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - Progress uses the Semantic `ui progress` look (a `semantic_qt` component): rounded track,
   `PRIMARY` bar, percentage + "已下載 X / Y MB" label, the `active` sheen while running,
   `success` green when done, `error` red with the reason.
+- **The one exception to "progress uses the `ui progress` look" is the floating label's progress
+  bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
+  in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
+  label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
+  `ui progress`; do not give a window a groove or the label a blue bar.
 - Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
   content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets

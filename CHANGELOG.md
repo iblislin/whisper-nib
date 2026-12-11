@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 尚未發佈（Unreleased）
 
+- **浮動標籤的進度條改成 logo 那樣的雕刻**（#60）：長錄音轉寫時標籤底邊的進度條不再是 Fomantic 的藍色細條，而是刻進標籤的一道溝，光從上方來，做法與 logo 相同：已完成的部分是溝底（logo 的 `#5C9AD1`）加上方內壁的深色（`#10304F`），溝下方有一道白色亮邊，偏移量是溝高的一半；還沒完成的部分是同一道溝，但用標籤自己的雕刻灰（與「轉寫中」logo 字形同一個灰，疊在標籤底色上）加亮邊，所以填滿之前就看得到溝。整張圖在裝置像素上合成，1.0、1.5、2.0 倍率都不糊。顏色是 logo 的常數（`icons.LOGO_FLOOR` 等，由程式引用，不是另抄一份），所以 logo 換色時進度條自己跟著換；標籤高度不變、填充的動畫與緩動不變。視窗裡的進度條仍是 Fomantic 的 `ui progress`，這是只給浮動標籤的刻意例外（記在 `docs/ui-theme.md` 與 `.claude/rules/ui-design.md`）。
+
 - **轉寫失敗時看得懂發生什麼事，CUDA 失敗改用 CPU 重試**（#69）：2026-12-11 系統升級把 NVIDIA 使用者端程式庫換成 620、kernel 還在跑 615，執行中的服務先出現 `CUDA failed with error out of memory`，之後每次轉寫都是 `cudaErrorInvalidDevice: invalid device ordinal`，浮動標籤只寫「error」，聽寫一直壞到重開機。現在：（1）「診斷」頁最上面多了「最近的錯誤」，留最近 50 筆、寫在使用者資料夾的 `recent-errors.json`（重開 App 還在），每列有時間、類別（GPU、模型載入、轉寫、貼上、網路、麥克風）和一行白話摘要，可展開看建議與完整 traceback，也可複製或清除；（2）每次失敗跳一則 Fomantic toast（右上角、不搶焦點），標題是白話原因、內容是該做什麼加上「［詳細］」，點它開診斷頁；同一類錯誤 60 秒內合併成一則並顯示次數（×N）；（3）浮動標籤顯示「GPU 錯誤」「模型載入失敗」「貼上失敗」這類短原因，取代單純的「Error」；（4）CUDA 執行期錯誤（記憶體不足、invalid device、驅動不一致等）發生時，同一段錄音改用 CPU 重試並照常貼上，toast 註明「已改用 CPU」，之後的錄音也繼續用 CPU，直到重新載入模型，或每 5 分鐘試一次顯示卡發現它恢復為止；CPU 也失敗才放棄（訊息是「改用 CPU 也失敗」）。只處理 faster-whisper（ctranslate2）；whisper.cpp 與 API 不重試。開發用的模擬開關：`--simulate-error cuda-oom|cuda-device|model-load|paste|network`（或環境變數 `WHISPERNIB_SIMULATE_ERROR`），讓下一次在對應位置拋出錯誤，訊息與真實的一模一樣（類別名稱是 `SimulatedError`）；帶這個開關、`--dev` 或 `WHISPERNIB_DEV=1` 時，診斷頁多一個「觸發測試錯誤」選單。沒有這些就什麼都不會發生，也不會改任何設定。
 
 - **whisper.cpp 的「可用的模型」清單在英文介面的最窄視窗也放得下**（#56 後續）：#56 的版面測試只量預設的 ctranslate2 後端，whisper.cpp 後端的「模型」頁在英文最窄視窗要求 623 px、可視範圍只有 537 px，右邊會被切掉。測試現在對 ctranslate2、whispercpp、API 三種模式各量每一頁，並重現了這個問題；清單改成跟 CT2 的一樣緊湊（狀態在空格換行、名稱在空格或連字號換行、「下載」只顯示圖示，文字是提示與無障礙名稱）。
