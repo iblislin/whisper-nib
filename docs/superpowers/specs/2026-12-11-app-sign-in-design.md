@@ -1,26 +1,28 @@
-# #48 從 App 登入自己的伺服器，金鑰存在作業系統的憑據儲存區（設計初稿 2026-12-11）
+# #48 從 App 登入自己的伺服器，金鑰存在作業系統的憑據儲存區（設計 2026-12-11）
 
-狀態：設計初稿，給維護者審閱，**尚未寫任何程式**。排程：0.3.0（維護者 2026-12-10 從 0.4.0 移入；
-`docs/superpowers/plans/2026-12-09-server-0.3.0.md:429` 仍寫 0.4.0，落地時一併改）。
-這份文件也回答 `server/DESIGN-accounts.md` 的開放問題 4。
+狀態：**設計已定案（維護者 2026-12-11）**，實作計畫在 `docs/superpowers/plans/2026-12-11-app-sign-in.md`。
+排程：0.3.0（維護者 2026-12-10 從 0.4.0 移入；`docs/superpowers/plans/2026-12-09-server-0.3.0.md:429`
+仍寫 0.4.0，落地時一併改）。這份文件也回答 `server/DESIGN-accounts.md` 的開放問題 4。
 
-## 請維護者決定的問題
+## 已決定（維護者 2026-12-11）
 
-1. **登入服務的網址是否必須和 API 網址同源（same origin）？** 建議：是，不同源一律拒絕。
-   代價：帳號服務放在別的主機名稱的部署不能用 App 內登入，只能手動貼金鑰。
-2. **探索（discovery）只放在 `/health` 就好，還是也要 `/.well-known/whispernib`？** 建議：只放
-   `/health`。Traefik 把 `/health` 導到 gateway，其他路徑都導到帳號服務，所以 `/.well-known/…`
-   預設會落到帳號服務，那邊又不知道 gateway 的設定。App 現在本來就會探測 `/health`。
-3. **App 重新登入時，要不要自動撤銷同一台裝置上一把 App 金鑰？** 建議：要，而且是在新金鑰確定存好
-   **之後**才撤銷。
-4. **在 App 按「登出」時，要不要同時在伺服器撤銷那把金鑰？** 建議：要，預設勾選「同時撤銷」。
-   離線時只刪本機副本，並提示使用者到網頁撤銷。
-5. **在沒有 Secret Service 的 Linux 上，改存成權限 0600 的檔案，還是拒絕儲存並要求使用環境變數？**
-   建議：依 issue 的寫法存 0600 檔案，並在設定頁持續顯示提示。
-6. **要不要做裝置碼流程（device code flow，RFC 8628）？** 建議：0.3.0 不做（理由見〈方案〉）。
-7. **App 取得的金鑰，效期是沿用 `MAX_KEY_DAYS`（預設 90 天），還是另設上限？** 建議：沿用；
-   只有當伺服器設 `MAX_KEY_DAYS=0`（不過期）時，App 取得的金鑰仍給 365 天上限，因為 App 的金鑰是
-   自動建立的，使用者不一定記得它存在。到期前 7 天在設定頁和托盤提示。
+1. **同源**：帳號服務的網址必須和 API 網址同源（same origin），不同源就不提供 App 內登入，只能手動
+   輸入金鑰。
+2. **探索只放在 `/health`**，不做 `/.well-known/whispernib`（Traefik 把其他路徑都導到帳號服務，
+   那邊不知道 gateway 的設定；App 本來就會探測 `/health`）。
+3. **重新登入時撤銷同一台裝置的上一把 App 金鑰**，而且要等新金鑰確定存好**之後**才撤銷。
+4. **App「登出」時同時在伺服器撤銷**，預設勾選；離線時只刪本機副本，並提示使用者到網頁撤銷。
+5. **Linux 沒有 Secret Service 時存成 0600 檔案**，設定頁持續顯示提示。
+6. **0.3.0 不做裝置碼流程（device code flow，RFC 8628）**（理由見〈方案〉）。
+7. **App 金鑰的效期另外設定**：新增伺服器設定 `APP_KEY_DAYS`，預設 **180 天**。管理員**明確**設定
+   較小的 `MAX_KEY_DAYS` 時，取較小值；`MAX_KEY_DAYS=0`（網頁金鑰不過期）時，App 金鑰仍是 180 天。
+   到期前 7 天在設定頁和托盤提示（保留；180 天的金鑰一年只會提示兩次，不會造成干擾）。
+   - 實作上的後果：Compose 的 `compose.accounts.yaml:37` 現在**一律**傳 `${ACCOUNTS_MAX_KEY_DAYS:-90}`，
+     服務端分不出「管理員設了 90」和「沒設」。所以 `max_key_days` 改成「沒設就是 None」（網頁金鑰
+     仍以 90 天為預設），Compose 改傳 `${ACCOUNTS_MAX_KEY_DAYS:-}`，`.env.example` 那行改成註解。
+   - 對 `server/DESIGN-accounts.md`〈登入閘門保證什麼〉一表的影響：一個人被移出閘門群組後，他用
+     App 取得的金鑰最長還能用 180 天（網頁金鑰仍是 90 天），除非管理員執行 `revoke --owner`。
+     這張表要一起更新。
 
 ## 目的
 
@@ -88,7 +90,7 @@
 | 主要風險 | 本機其他程式搶先接收回呼；PKCE 擋得住 | **裝置碼釣魚**：攻擊者把自己的碼寄給受害者輸入，是已知且實際被利用的手法 | 金鑰留在剪貼簿歷程 |
 
 **建議 A，並保留 C 作為後備**（一般 OpenAI 相容伺服器、遠端桌面、同源檢查不過時）。B 解決的情況
-（瀏覽器不在同一台）在桌面聽寫 App 很少見，卻帶來釣魚面和輪詢狀態；等有人真的需要再談（問題 6）。
+（瀏覽器不在同一台）在桌面聽寫 App 很少見，卻帶來釣魚面和輪詢狀態；等有人真的需要再談（決定 6）。
 
 ### 金鑰儲存的函式庫
 
@@ -120,7 +122,7 @@ App                     瀏覽器                        帳號服務           
  │ 6 比對 state；回應「已完成，可以關閉這個分頁」；關閉監聽
  │ 7 POST /app/token（HTTPS）code + code_verifier + redirect_uri ──> 驗證後才發金鑰
  │  <── {key, key_id, prefix, expires} （Cache-Control: no-store）
- │ 8 寫入憑據儲存區 → 讀回比對 hash → 若有舊 App 金鑰（問題 3）：POST /app/revoke（Bearer 舊金鑰）
+ │ 8 寫入憑據儲存區 → 讀回比對 hash → 若有舊 App 金鑰（決定 3）：POST /app/revoke（Bearer 舊金鑰）
  │ 9 背景呼叫 GET /v1/models 確認可用，設定頁顯示「已登入」
 ```
 
@@ -144,7 +146,7 @@ App                     瀏覽器                        帳號服務           
 | 登入交易（cookie 裡的 app 交易） | 10 分鐘（沿用 `LOGIN_TTL_S`） | 用過即刪 |
 | 一次性授權碼 | **60 秒**，只能用一次 | 第二次兌換：拒絕，**並撤銷第一次發出的金鑰**（RFC 6749 §4.1.2） |
 | App 監聽 | 5 分鐘 | 取消、成功或逾時即關閉 |
-| 金鑰 | `MAX_KEY_DAYS`（預設 90 天）；`0` 表示不過期時，App 的金鑰仍設 365 天上限（問題 7） | 網頁「Revoke」、App「登出」、管理員 `keyctl revoke --owner` |
+| 金鑰 | `APP_KEY_DAYS`（預設 180 天）；管理員明確設了較小的 `MAX_KEY_DAYS` 時取較小值（決定 7） | 網頁「Revoke」、App「登出」、管理員 `keyctl revoke --owner` |
 
 App 收到 401 時：先重新探測一次（避免伺服器暫時故障被誤判），確定是金鑰失效就把設定頁狀態改成
 「金鑰已失效，請重新登入」，托盤顯示一次通知；**不自動開瀏覽器**。
@@ -223,7 +225,7 @@ App 收到 401 時：先重新探測一次（避免伺服器暫時故障被誤�
 3. 監聽只綁 `127.0.0.1`；redirect URI 在伺服器端**完全比對**（scheme、host、path），埠可變
    （RFC 8252 §7.3 要求允許任意埠）；兌換時再比對一次發碼時記下的值。
 4. 金鑰只出現在 `/app/token` 的 HTTPS 回應本文；授權碼只出現在回送網址，60 秒、一次性。
-5. 帳號服務網址必須是 https（或 loopback http，沿用 `_public_url_allowed`），且與 API 網址同源（問題 1）。
+5. 帳號服務網址必須是 https（或 loopback http，沿用 `_public_url_allowed`），且與 API 網址同源（決定 1）。
 6. 同意頁是必要的，見上表；它也是使用者發現「不是我按的登入」的唯一機會。
 7. App 端：`log_message()` 靜音；例外訊息不得夾帶回應本文；`diagnostics.py` 繼續只輸出遮蔽後的值
    和來源（「Windows 認證管理員」、「Secret Service」、「檔案」、「環境變數」）。
@@ -325,9 +327,11 @@ API key    [••••••••••••••••]  [清除]
 
 ## 落地時要一起改的文件
 
-- `server/DESIGN-accounts.md` 開放問題 4：標為已決定，連到這份文件。
+- `server/DESIGN-accounts.md` 開放問題 4：標為已決定，連到這份文件；〈登入閘門保證什麼〉一表加上
+  App 金鑰的 180 天（決定 7）。
 - `docs/superpowers/plans/2026-12-09-server-0.3.0.md:429`：從 0.4.0 移除這項，0.3.0 加一個 Task。
-- `deploy/compose/README.md`：`compose.accounts.yaml` 會把 `PUBLIC_URL` 傳給 gateway。
+- `deploy/compose/README.md`、`.env.example`、`compose.accounts.yaml`：`PUBLIC_URL` 也傳給 gateway；
+  `ACCOUNTS_MAX_KEY_DAYS` 沒設就不傳值；新增 `ACCOUNTS_APP_KEY_DAYS`。
 - `config_models.py`、`i18n_config_strings.py` 裡「Saving stores it in the .env file」的說明文字。
 - `docs/rewrite-specs/settings_window.md` 與它的規格測試：金鑰不再寫 `.env`（依 repo 規則，行為和
   規格、測試一起改）。
