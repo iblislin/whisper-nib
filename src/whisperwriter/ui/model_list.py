@@ -223,10 +223,11 @@ class ModelList(QWidget):
         self.refresh()
 
     # -- what a list of another catalogue changes (Ct2ModelList) -------------------------------
-    # A list that must fit the narrowest settings window with a long English state and many
-    # names (the CT2 one, #54) is `compact`: a state wraps at a space, a name wraps at a hyphen,
-    # and 「下載」 is the icon alone (its text is the tooltip). The whisper.cpp list is not.
-    compact = False
+    # Both lists must fit the narrowest settings window with a long English state (#54, #56's
+    # test now covers both local backends: the whisper.cpp list asked 86 px too much in
+    # English), so a list is `compact`: a state wraps at a space, a name wraps at a space or a
+    # hyphen, and 「下載」 is the icon alone (its text is the tooltip and the accessible name).
+    compact = True
 
     def catalogue(self):
         """The rows, in order."""
@@ -234,12 +235,12 @@ class ModelList(QWidget):
 
     def no_wrap_columns(self):
         """The columns whose cells never wrap (their width is the widest cell unwrapped)."""
-        return (0, 1)
+        return (1,)             # the size; the others give way in the narrowest window
 
     def breaking_columns(self):
         """The columns that may break at a space or a hyphen when the window is narrow (their
         minimum is the longest piece); the others keep `no_wrap_columns`."""
-        return ()
+        return (0,)
 
     def groups(self):
         """[(a title row's text or None, the specs under it)]; the whisper.cpp list has one
@@ -422,6 +423,9 @@ class ModelList(QWidget):
                 piece = max((cell.fontMetrics().horizontalAdvance(p)
                              for p in re.split(r'(?<=[- ])', text)), default=0)
                 width = max(width, padding + piece)
+            header = self.table.header_cell(column)      # the header text is never cut either
+            width = max(width, header.sizeHint().width()
+                        - theme.px(theme.TABLE_HEADER_PADDING_EM[1] / 2, _base(header)))
             grid.setColumnMinimumWidth(column, width)
 
     def size_text(self, spec):
@@ -540,17 +544,9 @@ class Ct2ModelList(ModelList):
     (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
     still loads. `name_value()` is that stored name."""
 
-    compact = True
-
     def __init__(self, path_value=None, name_value=None, parent=None):
         self.name_value = name_value or (lambda: None)
         super().__init__(path_value, parent)
-
-    def no_wrap_columns(self):
-        return (1,)             # the size; the state wraps and the download button is an icon
-
-    def breaking_columns(self):
-        return (0,)             # a name such as large-v3-turbo breaks at its hyphens
 
     def catalogue(self):
         return ct2_models.catalogue()

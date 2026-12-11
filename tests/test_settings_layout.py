@@ -262,6 +262,14 @@ class RecordingMode(unittest.TestCase):
         self.assertEqual(sw.widget_kind(meta, self.MODES + ['more']), 'dropdown')
 
 
+# The three things the Model tab's segment can show (config overrides on the schema defaults).
+MODES = {
+    'ctranslate2': {'model_options.use_api': False, 'model_options.local.backend': 'ctranslate2'},
+    'whispercpp': {'model_options.use_api': False, 'model_options.local.backend': 'whispercpp'},
+    'api': {'model_options.use_api': True},
+}
+
+
 class EveryPageFitsTheMinimumWidth(unittest.TestCase):
     """#56: at the window's minimum width no page of the form is wider than its viewport, in
     zh-TW and in English. A page wider than its viewport has no horizontal scroll bar (the
@@ -290,29 +298,32 @@ class EveryPageFitsTheMinimumWidth(unittest.TestCase):
                 use_language('zh_TW')
                 self.addCleanup(back_to_source)
             for name, environment in ENVIRONMENTS.items():
-                w = env_window(self, environment)
-                w.resize(w.minimumSize())
-                w.show()
-                self.addCleanup(w.hide)
-                APP.processEvents()
-                for index, category in enumerate(w.tab_categories):
-                    w.tabs.setCurrentIndex(index)
+                # the Model tab shows a different segment per mode (#54: both local backends
+                # have a model list that must fit, the API segment is the third)
+                for mode, overrides in MODES.items():
+                    w = env_window(self, environment, **overrides)
+                    w.resize(w.minimumSize())
+                    w.show()
+                    self.addCleanup(w.hide)
                     APP.processEvents()
-                    page = w.tab_pages[category]
-                    viewport = page.viewport().width()
-                    body = page.widget()
-                    measured += 1
-                    where = f'{language}/{name}/{category}'
-                    self.assertGreater(viewport, 0, where)      # control: the page is laid out
-                    ask = max(body.width(), body.minimumSizeHint().width())
-                    with self.subTest(page=where):      # every page is reported, not the first
-                        self.assertLessEqual(
-                            ask, viewport,
-                            f'{where}: the page asks for {ask} px of a {viewport} px viewport; '
-                            f'widest rows {self.widest_children(page)}')
-                        self.assertFalse(page.horizontalScrollBar().isVisible(), where)
-        # control: every tab of every environment in both languages was looked at
-        self.assertGreaterEqual(measured, 2 * len(ENVIRONMENTS) * 6)
+                    for index, category in enumerate(w.tab_categories):
+                        w.tabs.setCurrentIndex(index)
+                        APP.processEvents()
+                        page = w.tab_pages[category]
+                        viewport = page.viewport().width()
+                        body = page.widget()
+                        measured += 1
+                        where = f'{language}/{name}/{mode}/{category}'
+                        self.assertGreater(viewport, 0, where)      # control: the page is laid out
+                        ask = max(body.width(), body.minimumSizeHint().width())
+                        with self.subTest(page=where):      # every page is reported, not the first
+                            self.assertLessEqual(
+                                ask, viewport,
+                                f'{where}: the page asks for {ask} px of a {viewport} px viewport; '
+                                f'widest rows {self.widest_children(page)}')
+                            self.assertFalse(page.horizontalScrollBar().isVisible(), where)
+        # control: every tab of every environment and mode in both languages was looked at
+        self.assertGreaterEqual(measured, 2 * len(ENVIRONMENTS) * len(MODES) * 6)
 
     def test_the_measure_sees_a_page_that_is_too_wide(self):
         # control: the same measure reports a page that does overflow (a zero must be able to

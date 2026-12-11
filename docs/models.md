@@ -149,9 +149,12 @@ of stock sizes. Same states, actions and screen logic as the whisper.cpp list; w
    `turbo` are aliases) is still read and saved but not shown; with no model path the row 「使用中」
    is the size it names (faster-whisper downloads it into its own cache when first used), and a
    configured folder that is a row's folder marks that row instead.
-5. The page must fit the narrowest settings window in both languages, so this list is `compact`: a
-   state wraps at a space, a name at a hyphen, and 「下載」 is the icon alone (its text is the tooltip
-   and the accessible name).
+5. The page must fit the narrowest settings window in both languages, so the list is `compact`: a
+   state wraps at a space, a name at a space or a hyphen, and 「下載」 is the icon alone (its text is
+   the tooltip and the accessible name). **The whisper.cpp list is compact too** (#56 follow-up):
+   `tests/test_settings_layout.py` now measures every page with each of the three Model tab
+   segments (ctranslate2, whispercpp, API), and the whisper.cpp page asked 86 px too much in
+   English before.
 
 ## Upgrading from a full install
 
