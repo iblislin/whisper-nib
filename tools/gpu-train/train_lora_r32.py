@@ -73,6 +73,7 @@ import hashlib
 import json
 import os
 import random
+import sys
 import time
 
 import torch
@@ -80,7 +81,6 @@ import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import Dataset, DataLoader
-from torch.utils.data.distributed import DistributedSampler
 import soundfile as sf
 import librosa
 
@@ -89,6 +89,9 @@ from transformers import (
     WhisperProcessor,
 )
 from peft import LoraConfig, get_peft_model
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
 
 TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "out_proj", "fc1", "fc2"]
@@ -432,6 +435,18 @@ def main():
                           "<|startofprev|> prompt (half term list, half previous text)")
     # The two vocabulary lists are the maintainer's personal terms and are NOT in
     # the repository; see tools/gpu-train/README.md for the file formats.
+    ap.add_argument("--checkpoint-dir", default=None,
+                     help="where the full resumable checkpoints (ckpt-<step>/) and progress.json go "
+                          "(default: <models-dir>/<run-name>/checkpoints). Point it at Google Drive "
+                          "on Colab. See tools/gpu-train/README.md")
+    ap.add_argument("--resume", default="auto",
+                     help="auto: continue from the latest complete checkpoint in --checkpoint-dir "
+                          "(start fresh if there is none); none: start fresh (refused if the "
+                          "directory already holds checkpoints); or a ckpt-<step> directory. A "
+                          "checkpoint made with a different base model, data or key "
+                          "hyperparameters is refused, with the differences listed")
+    ap.add_argument("--keep-checkpoints", type=int, default=2,
+                     help="keep the newest N periodic checkpoints (the final one is always kept)")
     ap.add_argument("--hotwords-file", default=os.environ.get("WW_HOTWORDS_FILE"),
                      help="the live hotwords string: one line, terms separated by commas "
                           "(default: $WW_HOTWORDS_FILE; required)")
@@ -476,6 +491,23 @@ def main():
     if torch.cuda.is_available():
         log(f"cuda device: {torch.cuda.get_device_name(LOCAL_RANK)}")
 
+    # Full-state checkpoints (resumable_train.py). Every rank decides identically, so a refusal
+    # makes all ranks exit together.
+    ckpt_root = args.checkpoint_dir or os.path.join(out_dir, "checkpoints")
+    manager = rt.CheckpointManager(ckpt_root, keep_last=args.keep_checkpoints, rank=RANK,
+                                   world=WORLD_SIZE, barrier=dist.barrier if IS_DISTRIBUTED else None,
+                                   log=log)
+    manager.remove_stale_tmp()
+    try:
+        resume_dir = rt.resolve_resume(args.resume, manager)
+    except rt.ResumeRefused as e:
+        log(f"RESUME REFUSED: {e}")
+        if log_f is not None:
+            log_f.close()
+        sys.exit(3)
+    log(f"checkpoint dir: {ckpt_root} (keep {args.keep_checkpoints}); "
+        f"resume: {resume_dir or 'no, starting from step 0'}")
+
     log("loading processor + base model (fp16)...")
     processor = WhisperProcessor.from_pretrained(args.base_model, language="zh", task="transcribe")
     model = WhisperForConditionalGeneration.from_pretrained(args.base_model, torch_dtype=torch.float16)
@@ -506,6 +538,16 @@ def main():
     model = get_peft_model(model, lora_config)
     if IS_MAIN:
         model.print_trainable_parameters()
+    # What a resume is compared on (resumable_train.COMPAT_KEYS plus these). The architecture is
+    # read from the loaded model, so a different checkpoint of the same name is caught too.
+    base_cfg = model.config
+    fingerprint = rt.build_fingerprint(
+        args, WORLD_SIZE,
+        arch=[base_cfg.encoder_layers, base_cfg.decoder_layers, base_cfg.num_mel_bins,
+              base_cfg.d_model, base_cfg.vocab_size],
+        data_sha256=rt.files_digest(args.manifests),
+        hotwords_sha256=rt.file_sha256(args.hotwords_file),
+        terms_sha256=rt.file_sha256(args.terms_file))
     model.cuda(LOCAL_RANK)
     if IS_DISTRIBUTED:
         # find_unused_parameters=False: every LoRA + frozen-base parameter is
@@ -552,35 +594,20 @@ def main():
     # shm-size (64MB) is too small -- measured here as a DataLoader worker
     # dying with "Bus error" partway through the smoke run. The dataset is
     # tiny for this pilot, so single-process loading costs nothing.
-    sampler = None
-    if IS_DISTRIBUTED:
-        sampler = DistributedSampler(dataset, shuffle=True, seed=args.seed, drop_last=True)
-    loader = DataLoader(
-        dataset,
-        batch_size=args.batch_size,
-        shuffle=(sampler is None),
-        sampler=sampler,
-        collate_fn=collate,
-        num_workers=0,
-        drop_last=True,
-    )
+    # The sampler (one per rank, a pure function of seed/epoch/rank) and a DataLoader with its own
+    # generator make "epoch + batches consumed" a complete description of the data position, which
+    # is what lets a resumed run see exactly the batches the uninterrupted run would have.
+    sampler = rt.EpochSampler(len(dataset), seed=args.seed, rank=RANK, world=WORLD_SIZE)
+    loader = rt.make_loader(dataset, sampler, args.batch_size, collate)
 
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad], lr=args.lr
     )
     scaler = torch.cuda.amp.GradScaler()
-
-    def set_lr_for_step(step_num):
-        """Linear warmup from 0 -> args.lr over --warmup-steps steps, then
-        held constant. step_num is 1-indexed (the step about to run)."""
-        if args.warmup_steps and args.warmup_steps > 0:
-            scale = min(1.0, step_num / args.warmup_steps)
-        else:
-            scale = 1.0
-        lr_now = args.lr * scale
-        for g in optimizer.param_groups:
-            g["lr"] = lr_now
-        return lr_now
+    # Linear warmup from 0 -> args.lr over --warmup-steps steps, then held constant (the step
+    # about to run, 1-indexed, uses lr * min(1, step / warmup)); a scheduler object so that its
+    # state goes into the checkpoint.
+    scheduler = rt.make_warmup_scheduler(optimizer, args.warmup_steps)
 
     dev_loader = None
     if dev_rows is not None:
@@ -621,23 +648,27 @@ def main():
         return total_loss / max(total_batches, 1)
 
     model.train()
-    step = 0
-    t_start = time.time()
-    epoch_counter = 0
-    if sampler is not None:
-        sampler.set_epoch(epoch_counter)
-    data_iter = iter(loader)
+    unwrapped = model.module if IS_DISTRIBUTED else model
 
-    def next_batch():
-        nonlocal data_iter, epoch_counter
+    # Resume: put the checkpoint into the live objects (adapter, optimizer, scheduler, scaler,
+    # data position, and last of all the RNG states).
+    start, resumed_final = (0, 0, 0), False
+    if resume_dir:
+        loaded = rt.load_checkpoint(resume_dir, rank=RANK)
         try:
-            return next(data_iter)
-        except StopIteration:
-            epoch_counter += 1
-            if sampler is not None:
-                sampler.set_epoch(epoch_counter)
-            data_iter = iter(loader)
-            return next(data_iter)
+            rt.check_compatible(loaded["meta"], fingerprint)
+        except rt.ResumeRefused as e:
+            log(f"RESUME REFUSED: {e}")
+            if log_f is not None:
+                log_f.close()
+            sys.exit(3)
+        start = rt.apply_resume(loaded, peft_model=unwrapped, optimizer=optimizer,
+                                scheduler=scheduler, scaler=scaler, sampler=sampler,
+                                batch_size=args.batch_size, log=log)
+        resumed_final = loaded["meta"].get("reason") == "final"
+        log(f"RESUMED from {resume_dir}: step={start[0]} epoch={start[1]} "
+            f"batches_in_epoch={start[2]} (checkpoint written {loaded['meta'].get('saved_at')})")
+        del loaded
 
     torch.cuda.reset_peak_memory_stats()
 
@@ -659,51 +690,33 @@ def main():
         dist.broadcast(flag, src=0)
         return bool(flag.item())
 
-    stop_reason = "max_steps"
-    while True:
-        if step >= args.max_steps:
-            stop_reason = "max_steps"
-            break
-        if deadline_reached():
-            stop_reason = "deadline"
-            break
+    def forward_loss(batch):
+        input_features = batch["input_features"].cuda(LOCAL_RANK).half()
+        labels = batch["labels"].cuda(LOCAL_RANK)
+        dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
+        with torch.autocast(device_type="cuda", dtype=torch.float16):
+            return model(input_features=input_features, decoder_input_ids=dec_in, labels=labels).loss
 
-        lr_now = set_lr_for_step(step + 1)
-        optimizer.zero_grad()
-        micro_loss_sum = 0.0
-        for micro in range(args.grad_accum):
-            batch = next_batch()
-            input_features = batch["input_features"].cuda(LOCAL_RANK).half()
-            labels = batch["labels"].cuda(LOCAL_RANK)
-            dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
+    def save_adapter(path):
+        unwrapped.save_pretrained(path)
+        processor.save_pretrained(path)
 
-            with torch.autocast(device_type="cuda", dtype=torch.float16):
-                out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-                loss = out.loss / args.grad_accum
-
-            scaler.scale(loss).backward()
-            micro_loss_sum += loss.item() * args.grad_accum
-
-        scaler.step(optimizer)
-        scaler.update()
-
-        step += 1
-        step_loss = micro_loss_sum / args.grad_accum
-        peak_mem = torch.cuda.max_memory_allocated() / (1024 ** 3)
-        elapsed = time.time() - t_start
-        log(f"step={step}/{args.max_steps} loss={step_loss:.4f} lr={lr_now:.6g} "
-            f"peak_vram_gb={peak_mem:.2f} elapsed_s={elapsed:.1f}")
-
+    def on_step(step, _loss, _lr):
         if dev_loader is not None and step % args.dev_loss_every == 0:
             dev_loss = run_dev_loss()
             log(f"step={step} DEV_LOSS dev_loss={dev_loss:.4f}")
 
-        if IS_MAIN and step % args.checkpoint_every == 0:
-            ckpt_dir = os.path.join(out_dir, f"step-{step}")
-            to_save = model.module if IS_DISTRIBUTED else model
-            to_save.save_pretrained(ckpt_dir)
-            processor.save_pretrained(ckpt_dir)
-            log(f"saved checkpoint -> {ckpt_dir}")
+    # The step loop, checkpointing and progress.json live in resumable_train.run_training (also
+    # what test_resumable_train.py drives on a tiny CPU model).
+    step, stop_reason = rt.run_training(
+        forward_loss=forward_loss, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
+        loader=loader, sampler=sampler, grad_accum=args.grad_accum, batch_size=args.batch_size,
+        max_steps=args.max_steps, manager=manager, checkpoint_every=args.checkpoint_every,
+        fingerprint=fingerprint, args_for_meta=vars(args), save_adapter=save_adapter, log=log,
+        deadline_reached=deadline_reached, on_step=on_step, start=start,
+        resumed_final=resumed_final, is_main=IS_MAIN,
+        progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE),
+        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}")
 
     # Final dev loss at the stop point, regardless of whether it lands on a
     # --dev-loss-every boundary, so the report always has one to cite.

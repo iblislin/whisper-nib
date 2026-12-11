@@ -2,14 +2,17 @@
 
 Scripts that were run on a remote multi-GPU machine to train the r3.2 model (see
 `docs/models/breeze-turbo-r32.md`) and its round-4 successor. They need GPU libraries (torch,
-transformers, peft, ...) and are not exercised by the test suite; `python -m py_compile` is the
-only check done in this repository.
+transformers, peft, ...) and are not exercised by the application's test suite; `python -m
+py_compile` plus the CPU tests of the resume machinery (see "Checks") are the checks done in this
+repository.
 
 | File | Role |
 |---|---|
 | `build_train_mix_r31.py` | builds the training mix (round 3.2 used it unchanged); imports the two label helpers below |
 | `build_train_mix_r4.py` | round-4 copy of the above plus an opt-in extra manifest |
-| `train_lora_r32.py` | LoRA training (single GPU or `torchrun` DDP) |
+| `train_lora_r32.py` | LoRA training (single GPU or `torchrun` DDP); any Whisper base via `--base-model` (turbo, large-v3, Breeze: nothing assumes a layer count or mel size) |
+| `resumable_train.py` | the step loop, full-state checkpoints, `--resume`, `progress.json` (imported by `train_lora_r32.py`; see "Checkpoints and resuming") |
+| `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `merge_and_convert.sh` | merges the LoRA into the base model and converts it to CTranslate2 |
 | `pipeline_r4.sh`, `launch_r4.sh` | the round-4 pipeline and its container launcher; the training directory on the GPU machine is `$GPU_TRAIN_DIR`, else `~/gpu-train` |
 | `clean_labels.py` | removes whitespace between two CJK characters in a label; `--selftest`, `--check-jsonl` |
@@ -47,11 +50,126 @@ If neither the option nor the environment variable is given, or the file does no
 the container mount of the training directory; place your two files there under those names when
 using the pipeline.
 
+## Checkpoints and resuming
+
+A run that dies (disk full, preemption, a Colab disconnect) is continued by starting **the same
+command again**: `train_lora_r32.py` defaults to `--resume auto`, and `pipeline_r5t.sh` passes it
+explicitly. A continued run is equivalent to one that was never interrupted: same batches in the
+same order, same dropout noise, same loss at every step.
+
+Options of `train_lora_r32.py`:
+
+| Option | Meaning |
+|---|---|
+| `--checkpoint-dir DIR` | where checkpoints and `progress.json` go; default `<models-dir>/<run-name>/checkpoints`. On Colab point it at a folder on the mounted Google Drive |
+| `--resume auto` (default) | continue from the latest complete checkpoint in `--checkpoint-dir`, or start at step 0 when there is none |
+| `--resume PATH` | continue from that `ckpt-<step>` directory |
+| `--resume none` | start at step 0; **refused** when `--checkpoint-dir` already holds checkpoints (two runs would be mixed). Use a new `--run-name` / `--checkpoint-dir` |
+| `--keep-checkpoints N` | keep the newest N periodic checkpoints (default 2); the final one is always kept |
+| `--checkpoint-every N` | periodic checkpoint cadence in steps (existing option; `pipeline_r5t.sh` uses 250) |
+
+`--max-steps`, `--deadline-epoch`, `--checkpoint-every`, `--dev-loss-every` and paths may differ
+on a resume (extend or shorten a run freely). **Refused with exit code 3, naming each difference
+in the log (`RESUME REFUSED: ...`):** a different `--base-model`, model architecture (encoder and
+decoder layers, mel bins, width, vocabulary), the training manifests' content (sha256), the two
+vocabulary files' content, `--lora-r/--lora-alpha/--lora-dropout`, `--lr`, `--batch-size`,
+`--grad-accum`, `--warmup-steps`, `--seed`, `--timestamp-fraction`, `--prompt-fraction`, or the
+world size (number of GPUs). Resuming on a machine with a different GPU count therefore needs a
+new run.
+
+Layout of `--checkpoint-dir`:
+
+```
+progress.json            current state for a notebook or a person to read (see below)
+ckpt-<step>/             one directory per checkpoint; it exists only when complete
+  meta.json              format_version, step, reason ("periodic" | "final"), saved_at, epoch,
+                         batches_in_epoch, args, fingerprint (what a resume is compared on)
+  trainer_state.pt       optimizer, LR scheduler, GradScaler, step, epoch, batches_in_epoch
+  rng-rank<R>.pt         python, numpy, torch and CUDA RNG states of rank R
+  adapter/               the LoRA adapter + processor; evaluate or merge it like final/
+```
+
+* **Atomic.** A checkpoint is written to `ckpt-<step>.tmp`, every file is fsync'ed, then the
+  directory is renamed. A crash in the middle (the disk-full case) leaves only a `.tmp` directory,
+  which is ignored and removed at the next start. Room is made first: before writing a periodic
+  checkpoint the older ones are pruned down to `--keep-checkpoints - 1`. A periodic checkpoint
+  that fails to write is logged (`WARNING: checkpoint at step N FAILED`), its partial directory is
+  removed and training continues; a failing final checkpoint stops the run.
+* **Size.** About the adapter (r32 on large-v3: a few hundred MB in fp32) plus twice that for
+  AdamW's two moments: plan for roughly 1 to 1.5 GB per checkpoint, times `--keep-checkpoints + 1`.
+  On Google Drive's free 15 GB that is fine; a Drive that is nearly full is the thing to check
+  first when a checkpoint warning appears.
+* **Data order.** The training sampler is a pure function of (seed, epoch, rank), so
+  "epoch + batches consumed" is the whole data position. This replaces the earlier
+  `DataLoader(shuffle=True)` on the global torch RNG, so the batch order of a new run differs
+  from the order the rounds up to r5t had (the recipe is unchanged; the shuffle is another draw).
+* **Single host.** Under `torchrun` every rank writes its own RNG file and rank 0 writes the rest.
+  All ranks must be on one machine (they share the directory).
+* **Trust.** `trainer_state.pt` and `rng-rank*.pt` are Python pickles (they hold numpy arrays and
+  optimizer state): resume only from checkpoints your own runs wrote.
+
+`progress.json` is replaced atomically after every step, so a notebook cell can poll it:
+
+```json
+{"state": "running", "step": 640, "max_steps": 1793, "epoch": 1, "loss": 1.2345, "lr": 0.0001,
+ "elapsed_s": 5120.4, "eta_s": 9210.0, "resumed_from_step": 500,
+ "last_checkpoint": {"step": 500, "path": ".../ckpt-500", "time": "2026-12-12T03:10:00+0800"},
+ "updated": "2026-12-12T03:41:12+0800"}
+```
+
+`state` is `running` or `finished` (then also `stop_reason`: `max_steps` or `deadline`). `eta_s`
+counts from the current process's steps only. The step lines in the training log are unchanged
+(`step=N/M loss=... lr=...`, plus `epoch` and `batch_in_epoch`).
+
+`pipeline_r5t.sh` (the newest pipeline; the older round scripts are untouched and simply get
+the trainer's new default): launching it again after a crash resumes automatically, **reuses the
+mix** the first launch wrote instead of rebuilding it (the gates still run), and logs
+`RESUME: ...` in `r5t-pipeline.log`. To start over, rename the run's `checkpoints` directory. A
+`--trial` is never resumed (its previous checkpoints are moved aside). `--checkpoint-dir` is
+accepted by the pipeline too.
+
+The three files `train_lora_r32.py`, `resumable_train.py` and `deadline_util.py` must sit in the
+same directory on the training machine (copy `resumable_train.py` to `$GPU_TRAIN_DIR/train/` next
+to the others).
+
 ## Checks
 
 ```
 python3 clean_labels.py --selftest
 python3 label_norm_r31.py --selftest
 python3 deadline_util.py
-python3 -m py_compile build_train_mix_r31.py train_lora_r32.py clean_labels.py label_norm_r31.py deadline_util.py
+python3 -m py_compile build_train_mix_r31.py train_lora_r32.py resumable_train.py clean_labels.py label_norm_r31.py deadline_util.py
 ```
+
+The resume tests need CPU torch, transformers, peft, safetensors, numpy, soundfile and librosa
+and no GPU or network (except the optional tokenizer download below). A throwaway environment:
+
+```
+uv venv /tmp/resume-venv --python 3.12
+uv pip install --python /tmp/resume-venv/bin/python torch --index-url https://download.pytorch.org/whl/cpu
+uv pip install --python /tmp/resume-venv/bin/python transformers peft numpy safetensors soundfile librosa
+cd tools/gpu-train
+/tmp/resume-venv/bin/python -m unittest -v test_resumable_train         # about 1 minute
+RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
+  /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # about 40 seconds
+```
+
+* `test_resumable_train.py` trains a tiny real Whisper (128 mel, 3 decoder layers) with a real
+  peft LoRA through the same `run_training` loop the GPU script uses, N steps straight versus
+  stop-and-resume and crash-and-resume (mid-epoch, inside the LR warmup, across epoch
+  boundaries), and asserts identical loss and lr at every step and **bitwise-identical** adapter,
+  optimizer, scheduler and GradScaler state at the end (CPU float32 is deterministic for a fixed
+  thread count; a control test, two uninterrupted runs, must itself be bitwise equal). Its
+  `MutationTests` switch off the RNG, data-position, epoch, optimizer, scheduler, GradScaler and
+  adapter restore one at a time and assert the comparison then fails. It also covers the refusal
+  rules, atomic writes, retention, a failing write, `progress.json` and a two-process gloo save.
+* `test_train_main_cpu.py` runs `train_lora_r32.main()` itself (argument parser, dataset with the
+  real large-v3 tokenizer and prompt conditioning, fingerprint, `--resume`) on a tiny random model
+  with CPU stand-ins for `.cuda()` / fp16 / autocast. It needs the tokenizer and feature extractor
+  of `openai/whisper-large-v3` (the turbo ones are identical): set `RESUME_SMOKE_PROCESSOR` to a
+  directory holding them (`huggingface_hub.snapshot_download('openai/whisper-large-v3',
+  allow_patterns=['*.json','*.txt'], ignore_patterns=['*.bin','*.safetensors*'])`), or to a model id
+  already in the local cache. Without it the module is skipped, not failed.
+
+They are not part of the application's `tests/` suite (which has no torch). DDP training itself
+(more than one rank) is only exercised by the save protocol test, not by a training run.

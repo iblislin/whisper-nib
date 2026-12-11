@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""CPU-only tests for resumable_train.py (issue #74, step 1).
+
+The core claim: training N steps straight and training N/2 steps, stopping (or crashing), then
+resuming from the checkpoint for the rest, give the SAME run: identical loss at every step and
+bitwise-identical adapter, optimizer and GradScaler state at the end. The model is a tiny but real
+WhisperForConditionalGeneration (128 mel bins, 3 decoder layers: nothing here is turbo's 4 layers or
+Breeze's 80 mel) with a real peft LoRA on the same target modules as train_lora_r32.py, trained
+through the SAME `run_training` loop the GPU script uses. Dropout is on, so the RNG matters.
+
+Bitwise equality holds because CPU float32 kernels are deterministic for a fixed thread count; the
+tests pin one thread, and a control test (two uninterrupted runs must be bitwise equal) makes the
+whole file void rather than green if that assumption ever fails.
+
+The MUTATION tests prove the equivalence test can fail: each one switches off one part of the
+restore (RNG, data position, optimizer, scheduler, GradScaler, adapter) and asserts that
+`assert_equivalent` then reports a difference.
+
+Run (needs torch, transformers, peft, safetensors, numpy; CPU torch is enough):
+    python -m unittest -v test_resumable_train        # from tools/gpu-train
+See README.md for creating a throwaway venv.
+"""
+import json
+import os
+import random
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import numpy as np
+import torch
+import torch.distributed as dist
+import torch.multiprocessing as mp
+from peft import LoraConfig, get_peft_model
+from transformers import WhisperConfig, WhisperForConditionalGeneration
+from transformers.utils import logging as transformers_logging
+
+import resumable_train as rt
+
+torch.set_num_threads(1)
+transformers_logging.disable_progress_bar()
+
+TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "out_proj", "fc1", "fc2"]   # as train_lora_r32.py
+N_ROWS, BATCH, ACCUM, WARMUP, STEPS = 14, 2, 2, 3, 12       # 7 batches/epoch, 2 per step: epoch
+                                                            # boundaries fall inside optimizer steps
+LR = 1e-2
+
+
+class Crash(Exception):
+    pass
+
+
+def tiny_config():
+    return WhisperConfig(
+        vocab_size=64, num_mel_bins=128, d_model=16, encoder_layers=2, decoder_layers=3,
+        encoder_attention_heads=2, decoder_attention_heads=2, encoder_ffn_dim=32,
+        decoder_ffn_dim=32, max_source_positions=8, max_target_positions=16,
+        decoder_start_token_id=1, pad_token_id=0, bos_token_id=1, eos_token_id=2,
+        dropout=0.1, attention_dropout=0.1, activation_dropout=0.1,
+        suppress_tokens=[], begin_suppress_tokens=[])
+
+
+class TinyDataset(torch.utils.data.Dataset):
+    """Fixed random features/labels; row i is a pure function of i."""
+    def __init__(self, n):
+        g = torch.Generator()
+        g.manual_seed(1234)
+        self.feats = torch.randn(n, 128, 16, generator=g)
+        self.dec = torch.randint(3, 64, (n, 6), generator=g)
+        self.labels = torch.randint(3, 64, (n, 6), generator=g)
+
+    def __len__(self):
+        return len(self.feats)
+
+    def __getitem__(self, i):
+        return {"input_features": self.feats[i], "decoder_input_ids": self.dec[i],
+                "labels": self.labels[i]}
+
+
+def collate(batch):
+    return {k: torch.stack([b[k] for b in batch]) for k in batch[0]}
+
+
+def make_base(tmpdir):
+    """A saved tiny base model, so every leg loads the same base weights (like from_pretrained)."""
+    base_dir = os.path.join(tmpdir, "base")
+    torch.manual_seed(7)
+    WhisperForConditionalGeneration(tiny_config()).save_pretrained(base_dir)
+    return base_dir
+
+
+def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, crash_after=None,
+            checkpoint_every=3, keep_last=2, fingerprint_extra=None, save_adapter=None,
+            progress=True):
+    """One process-lifetime of training: build everything from scratch, optionally resume, run."""
+    torch.manual_seed(build_seed)               # LoRA init draws from it; a resume must not care
+    model = WhisperForConditionalGeneration.from_pretrained(base_dir)
+    model = get_peft_model(model, LoraConfig(r=4, lora_alpha=8, lora_dropout=0.1,
+                                             target_modules=TARGET_MODULES, bias="none"))
+    model.train()
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(params, lr=LR)
+    scheduler = rt.make_warmup_scheduler(optimizer, WARMUP)
+    # growth_interval=2 so the scale really moves during a short run.
+    scaler = torch.amp.GradScaler("cpu", init_scale=1024.0, growth_interval=2)
+    dataset = TinyDataset(N_ROWS)
+    sampler = rt.EpochSampler(len(dataset), seed=0)
+    loader = rt.make_loader(dataset, sampler, BATCH, collate)
+    manager = rt.CheckpointManager(ckpt_root, keep_last=keep_last)
+    fingerprint = rt.build_fingerprint(
+        {"base_model": base_dir, "lora_r": 4, "lora_alpha": 8, "lora_dropout": 0.1, "lr": LR,
+         "batch_size": BATCH, "grad_accum": ACCUM, "warmup_steps": WARMUP, "seed": 0,
+         "timestamp_fraction": 0.0, "prompt_fraction": 0.0},
+        world_size=1, data_sha256="d" * 64, **(fingerprint_extra or {}))
+
+    start, resumed_final = (0, 0, 0), False
+    manager.remove_stale_tmp()
+    resume_dir = rt.resolve_resume(resume, manager)
+    if resume_dir:
+        loaded = rt.load_checkpoint(resume_dir)
+        rt.check_compatible(loaded["meta"], fingerprint)
+        torch.manual_seed(999)                   # garbage RNG: only the restore can fix it
+        start = rt.apply_resume(loaded, peft_model=model, optimizer=optimizer,
+                                scheduler=scheduler, scaler=scaler, sampler=sampler,
+                                batch_size=BATCH)
+        resumed_final = loaded["meta"]["reason"] == "final"
+
+    losses = []
+
+    def forward_loss(batch):
+        return model(input_features=batch["input_features"],
+                     decoder_input_ids=batch["decoder_input_ids"], labels=batch["labels"]).loss
+
+    def on_step(step, loss, lr):
+        losses.append((step, loss, lr))
+        if crash_after is not None and step == crash_after:
+            raise Crash(f"simulated crash after step {step}")
+
+    steps, reason = rt.run_training(
+        forward_loss=forward_loss, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
+        loader=loader, sampler=sampler, grad_accum=ACCUM, batch_size=BATCH, max_steps=max_steps,
+        manager=manager, checkpoint_every=checkpoint_every, fingerprint=fingerprint,
+        args_for_meta={"max_steps": max_steps}, save_adapter=save_adapter or model.save_pretrained,
+        log=lambda m: None, on_step=on_step, start=start, resumed_final=resumed_final,
+        progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE) if progress else None)
+    return {"losses": losses, "steps": steps, "reason": reason, "start": start,
+            "weights": {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad},
+            "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
+            "scaler": scaler.state_dict(), "epoch": sampler.epoch}
+
+
+def _tensors_equal(a, b):
+    if isinstance(a, torch.Tensor):
+        return isinstance(b, torch.Tensor) and a.dtype == b.dtype and torch.equal(a, b)
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_tensors_equal(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(_tensors_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def assert_equivalent(straight, resumed_tail, resumed_final):
+    """`resumed_tail` = the (step, loss, lr) records the resumed leg produced; they must equal the
+    straight run's records for the same steps. `resumed_final` = that leg's result dict."""
+    by_step = {s: (l, lr) for s, l, lr in straight["losses"]}
+    for s, l, lr in resumed_tail:
+        if by_step[s] != (l, lr):
+            raise AssertionError(f"step {s}: straight loss/lr {by_step[s]} != resumed {(l, lr)}")
+    if not resumed_tail:
+        raise AssertionError("the resumed leg ran no steps: nothing was compared")
+    for what in ("weights", "optimizer", "scheduler", "scaler", "epoch"):
+        if not _tensors_equal(straight[what], resumed_final[what]):
+            raise AssertionError(f"final {what} differs between straight and resumed run")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="resume-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.base = make_base(self.tmp)
+
+    def ck(self, name):
+        return os.path.join(self.tmp, name)
+
+
+class EquivalenceTests(Base):
+    def straight(self):
+        return run_leg(self.base, self.ck("straight"), max_steps=STEPS)
+
+    def test_control_two_uninterrupted_runs_are_bitwise_identical(self):
+        # If this fails, every other equality in this file means nothing (non-deterministic CPU).
+        a, b = self.straight(), run_leg(self.base, self.ck("straight2"), max_steps=STEPS)
+        self.assertEqual(len(a["losses"]), STEPS)
+        assert_equivalent(a, b["losses"], b)
+
+    def test_stop_at_half_then_resume_equals_straight(self):
+        straight = self.straight()
+        leg1 = run_leg(self.base, self.ck("r"), max_steps=STEPS // 2)
+        self.assertEqual(leg1["steps"], STEPS // 2)
+        leg2 = run_leg(self.base, self.ck("r"), max_steps=STEPS, build_seed=555)
+        self.assertEqual(leg2["start"][0], STEPS // 2)
+        self.assertEqual([s for s, _, _ in leg2["losses"]], list(range(STEPS // 2 + 1, STEPS + 1)))
+        assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_crash_between_checkpoints_then_resume_equals_straight(self):
+        straight = self.straight()
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, crash_after=5)
+        leg2 = run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, build_seed=555)
+        self.assertEqual(leg2["start"][0], 4, "must resume from the last checkpoint, step 4")
+        # step 4 = 8 batches of a 7-batch epoch: the resume position is mid-epoch 1.
+        self.assertEqual(leg2["start"][1:], (1, 1))
+        assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_resume_inside_lr_warmup_equals_straight(self):
+        straight = self.straight()
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, crash_after=3)
+        leg2 = run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, build_seed=555)
+        self.assertEqual(leg2["start"][0], 2)           # warmup is 3 steps
+        assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_resuming_a_finished_run_changes_nothing(self):
+        done = self.straight_into("r")
+        again = run_leg(self.base, self.ck("r"), max_steps=STEPS, build_seed=555)
+        self.assertEqual((again["steps"], again["losses"]), (STEPS, []))
+        self.assertTrue(_tensors_equal(done["weights"], again["weights"]))
+
+    def straight_into(self, name):
+        return run_leg(self.base, self.ck(name), max_steps=STEPS)
+
+    def test_dataloader_iteration_does_not_touch_the_global_rng(self):
+        ds = TinyDataset(N_ROWS)
+        loader = rt.make_loader(ds, rt.EpochSampler(len(ds), 0), BATCH, collate)
+        before = torch.get_rng_state()
+        for _ in range(3):
+            next(iter(loader))
+        self.assertTrue(torch.equal(before, torch.get_rng_state()))
+
+
+class MutationTests(Base):
+    """Each part of the restore, switched off, must make the equivalence check fail."""
+
+    def mutated_run(self, patcher):
+        straight = run_leg(self.base, self.ck("straight"), max_steps=STEPS)
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, crash_after=5)
+        with patcher():
+            leg2 = run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2,
+                           build_seed=555)
+        with self.assertRaises(AssertionError):
+            assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_without_rng_restore(self):
+        self.mutated_run(lambda: mock.patch.object(rt, "restore_rng_state", lambda *a, **k: None))
+
+    def test_without_data_position_restore(self):
+        self.mutated_run(lambda: mock.patch.object(rt.EpochSampler, "skip_next",
+                                                   lambda self, n: None))
+
+    def test_without_epoch_restore(self):
+        # epoch kept at 0 on resume -> a different permutation for the mid-run epochs
+        self.mutated_run(lambda: mock.patch.object(rt.EpochSampler, "set_epoch",
+                                                   lambda self, e: None))
+
+    def test_without_optimizer_restore(self):
+        self.mutated_run(lambda: mock.patch.object(torch.optim.AdamW, "load_state_dict",
+                                                   lambda self, sd: None))
+
+    def test_without_scheduler_restore(self):
+        # Checkpoint at step 2 (inside the 3-step warmup): a fresh scheduler restarts the warmup.
+        straight = run_leg(self.base, self.ck("straight"), max_steps=STEPS)
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, crash_after=3)
+        with mock.patch.object(torch.optim.lr_scheduler.LambdaLR, "load_state_dict",
+                               lambda self, sd: None):
+            # also stop the optimizer's own restored lr from masking it
+            leg2 = run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2,
+                           build_seed=555)
+        with self.assertRaises(AssertionError):
+            assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_without_scaler_restore(self):
+        self.mutated_run(lambda: mock.patch.object(torch.amp.GradScaler, "load_state_dict",
+                                                   lambda self, sd: None))
+
+    def test_without_adapter_restore(self):
+        self.mutated_run(lambda: mock.patch.object(rt, "load_adapter_weights",
+                                                   lambda *a, **k: None))
+
+
+class RefusalTests(Base):
+    def make_ckpt(self, **extra):
+        run_leg(self.base, self.ck("r"), max_steps=3, fingerprint_extra=extra or None)
+
+    def test_a_different_base_model_data_or_hyperparameter_is_refused_and_named(self):
+        run_leg(self.base, self.ck("r"), max_steps=3)
+        loaded = rt.load_checkpoint(rt.CheckpointManager(self.ck("r")).latest())
+        fp = dict(loaded["meta"]["fingerprint"])
+        rt.check_compatible(loaded["meta"], fp)                      # same: fine
+        bad = dict(fp, base_model="openai/whisper-large-v3", data_sha256="0" * 64, lora_r=32)
+        with self.assertRaises(rt.ResumeRefused) as cm:
+            rt.check_compatible(loaded["meta"], bad)
+        msg = str(cm.exception)
+        for key in ("base_model", "data_sha256", "lora_r"):
+            self.assertIn(key, msg)
+        self.assertNotIn("lr:", msg)                                 # unchanged keys are not listed
+
+    def test_run_leg_refuses_when_the_architecture_differs(self):
+        self.make_ckpt(arch=[2, 3, 128])
+        with self.assertRaises(rt.ResumeRefused) as cm:
+            run_leg(self.base, self.ck("r"), max_steps=6, fingerprint_extra={"arch": [2, 32, 128]})
+        self.assertIn("arch", str(cm.exception))
+
+    def test_extending_max_steps_is_allowed(self):
+        self.make_ckpt()
+        leg = run_leg(self.base, self.ck("r"), max_steps=6)
+        self.assertEqual(leg["steps"], 6)
+
+    def test_resume_none_refuses_a_directory_that_already_has_checkpoints(self):
+        self.make_ckpt()
+        with self.assertRaises(rt.ResumeRefused):
+            run_leg(self.base, self.ck("r"), max_steps=6, resume="none")
+
+    def test_resume_none_on_an_empty_directory_starts_fresh(self):
+        leg = run_leg(self.base, self.ck("fresh"), max_steps=3, resume="none")
+        self.assertEqual(leg["start"], (0, 0, 0))
+
+    def test_auto_with_no_checkpoint_starts_fresh_and_explicit_path_works(self):
+        leg = run_leg(self.base, self.ck("r"), max_steps=3)
+        self.assertEqual(leg["start"], (0, 0, 0))
+        path = rt.CheckpointManager(self.ck("r")).latest()
+        again = run_leg(self.base, self.ck("other"), max_steps=6, resume=path)
+        self.assertEqual(again["start"][0], 3)
+
+    def test_a_path_that_is_not_a_checkpoint_is_refused(self):
+        with self.assertRaises(rt.ResumeRefused):
+            rt.resolve_resume(self.tmp, rt.CheckpointManager(self.ck("r")))
+
+
+class CheckpointFilesTests(Base):
+    def test_layout_and_meta(self):
+        run_leg(self.base, self.ck("r"), max_steps=3, checkpoint_every=3)
+        path = os.path.join(self.ck("r"), "ckpt-3")
+        for name in ("meta.json", "trainer_state.pt", "rng-rank0.pt",
+                     os.path.join("adapter", "adapter_config.json")):
+            self.assertTrue(os.path.exists(os.path.join(path, name)), name)
+        with open(os.path.join(path, "meta.json")) as f:
+            meta = json.load(f)
+        self.assertEqual((meta["step"], meta["reason"], meta["format_version"]), (3, "final", 1))
+        self.assertEqual(meta["fingerprint"]["base_model"], self.base)
+        self.assertEqual(meta["args"], {"max_steps": 3})
+        self.assertFalse([n for n in os.listdir(self.ck("r")) if n.endswith(".tmp") and n != "progress.json.tmp"])
+
+    def test_incomplete_directories_are_ignored_and_stale_tmp_is_removed(self):
+        run_leg(self.base, self.ck("r"), max_steps=3)
+        root = self.ck("r")
+        os.makedirs(os.path.join(root, "ckpt-9.tmp"))                       # crashed mid-write
+        os.makedirs(os.path.join(root, "ckpt-8"))                           # no meta/state
+        os.makedirs(os.path.join(root, "ckpt-7"))
+        with open(os.path.join(root, "ckpt-7", "meta.json"), "w") as f:
+            f.write("{ truncated")                                          # unreadable meta
+        mgr = rt.CheckpointManager(root)
+        self.assertEqual([s for s, _p, _m in mgr.list_complete()], [3])
+        self.assertTrue(mgr.latest().endswith("ckpt-3"))
+        mgr.remove_stale_tmp()
+        self.assertFalse(os.path.exists(os.path.join(root, "ckpt-9.tmp")))
+        self.assertTrue(os.path.isdir(os.path.join(root, "ckpt-8")))        # not ours to delete
+
+    def test_retention_keeps_last_n_periodic_plus_the_final(self):
+        run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, keep_last=2)
+        mgr = rt.CheckpointManager(self.ck("r"))
+        got = [(s, m["reason"]) for s, _p, m in mgr.list_complete()]
+        self.assertEqual(got, [(8, "periodic"), (10, "periodic"), (12, "final")])
+
+    def test_final_is_never_pruned_by_a_later_extension(self):
+        run_leg(self.base, self.ck("r"), max_steps=4, checkpoint_every=2, keep_last=1)
+        run_leg(self.base, self.ck("r"), max_steps=STEPS, checkpoint_every=2, keep_last=1)
+        got = [(s, m["reason"]) for s, _p, m in rt.CheckpointManager(self.ck("r")).list_complete()]
+        self.assertEqual(got, [(4, "final"), (10, "periodic"), (12, "final")])
+
+    def test_deadline_stop_saves_a_final_checkpoint_at_the_stop_step(self):
+        calls = {"n": 0}
+
+        def deadline():
+            calls["n"] += 1
+            return calls["n"] > 4         # stop before the 5th step
+
+        # run_training directly, with the deadline hook
+        model, opt, sched, scaler, loader, sampler, mgr = self._parts(self.ck("r"))
+        steps, reason = rt.run_training(
+            forward_loss=lambda b: model(**b).loss, optimizer=opt, scheduler=sched, scaler=scaler,
+            loader=loader, sampler=sampler, grad_accum=ACCUM, batch_size=BATCH, max_steps=100,
+            manager=mgr, checkpoint_every=100, fingerprint={}, args_for_meta={},
+            save_adapter=model.save_pretrained, log=lambda m: None, deadline_reached=deadline)
+        self.assertEqual((steps, reason), (4, "deadline"))
+        self.assertEqual([(s, m["reason"]) for s, _p, m in mgr.list_complete()], [(4, "final")])
+
+    def _parts(self, root):
+        torch.manual_seed(0)
+        model = WhisperForConditionalGeneration.from_pretrained(self.base)
+        model = get_peft_model(model, LoraConfig(r=4, lora_alpha=8, target_modules=TARGET_MODULES))
+        model.train()
+        opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=LR)
+        ds = TinyDataset(N_ROWS)
+        sampler = rt.EpochSampler(len(ds), 0)
+        return (model, opt, rt.make_warmup_scheduler(opt, WARMUP),
+                torch.amp.GradScaler("cpu", init_scale=1024.0, growth_interval=2),
+                rt.make_loader(ds, sampler, BATCH, collate), sampler,
+                rt.CheckpointManager(root, keep_last=2))
+
+    def test_a_failed_periodic_save_is_survived_and_leaves_no_partial_directory(self):
+        fails = {"left": 1}
+        model_holder = {}
+
+        def flaky_save_adapter(path):
+            if fails["left"] > 0:
+                fails["left"] -= 1
+                os.makedirs(path, exist_ok=True)
+                raise OSError(28, "No space left on device")
+            model_holder["m"].save_pretrained(path)
+
+        model, opt, sched, scaler, loader, sampler, mgr = self._parts(self.ck("r"))
+        model_holder["m"] = model
+        logs = []
+        steps, _ = rt.run_training(
+            forward_loss=lambda b: model(**b).loss, optimizer=opt, scheduler=sched, scaler=scaler,
+            loader=loader, sampler=sampler, grad_accum=ACCUM, batch_size=BATCH, max_steps=6,
+            manager=mgr, checkpoint_every=3, fingerprint={}, args_for_meta={},
+            save_adapter=flaky_save_adapter, log=logs.append)
+        self.assertEqual(steps, 6)
+        self.assertTrue(any("FAILED" in m for m in logs))
+        self.assertEqual([s for s, _p, _m in mgr.list_complete()], [6])     # step 3 lost, 6 final
+        self.assertFalse(any(n.endswith(rt.TMP_SUFFIX) for n in os.listdir(self.ck("r"))))
+
+    def test_progress_file_is_readable_json_with_the_notebook_fields(self):
+        run_leg(self.base, self.ck("r"), max_steps=6, checkpoint_every=3)
+        with open(os.path.join(self.ck("r"), rt.PROGRESS_FILE)) as f:
+            p = json.load(f)
+        self.assertEqual((p["state"], p["step"], p["max_steps"], p["stop_reason"]),
+                         ("finished", 6, 6, "max_steps"))
+        for k in ("loss", "lr", "epoch", "elapsed_s", "last_checkpoint", "updated"):
+            self.assertIn(k, p)
+        self.assertEqual(p["last_checkpoint"]["step"], 6)
+
+
+class SamplerAndRngTests(unittest.TestCase):
+    def test_sampler_is_a_pure_function_and_skip_applies_once(self):
+        a, b = rt.EpochSampler(20, seed=3), rt.EpochSampler(20, seed=3)
+        a.set_epoch(2); b.set_epoch(2)
+        full = list(a)
+        self.assertEqual(full, list(b))
+        self.assertEqual(sorted(full), list(range(20)))
+        b.skip_next(6)
+        self.assertEqual(len(b), 14)
+        self.assertEqual(list(b), full[6:])
+        self.assertEqual(list(b), full)                       # the skip was one-shot
+        a.set_epoch(3)
+        self.assertNotEqual(list(a), full)                    # another epoch, another order
+
+    def test_ranks_partition_the_data_and_drop_the_ragged_tail(self):
+        parts = [list(rt.EpochSampler(21, 0, rank=r, world=2)) for r in (0, 1)]
+        self.assertEqual([len(p) for p in parts], [10, 10])
+        self.assertEqual(len(set(parts[0]) | set(parts[1])), 20)
+
+    def test_rng_capture_restore_roundtrip_covers_python_numpy_torch(self):
+        random.seed(1); np.random.seed(1); torch.manual_seed(1)
+        st = rt.capture_rng_state()
+        want = (random.random(), float(np.random.rand()), float(torch.rand(1)))
+        random.seed(9); np.random.seed(9); torch.manual_seed(9)
+        rt.restore_rng_state(st)
+        self.assertEqual((random.random(), float(np.random.rand()), float(torch.rand(1))), want)
+
+    def test_warmup_scheduler_matches_the_old_manual_schedule(self):
+        for warmup in (0, 1, 5):
+            opt = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=1e-4)
+            sched = rt.make_warmup_scheduler(opt, warmup)
+            for k in range(1, 9):                              # k = step about to run, 1-indexed
+                want = 1e-4 * (min(1.0, k / warmup) if warmup else 1.0)
+                self.assertAlmostEqual(sched.get_last_lr()[0], want, places=12)
+                opt.step(); sched.step()
+
+
+def _dist_worker(rank, root, port):
+    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    dist.init_process_group("gloo", rank=rank, world_size=2)
+    try:
+        mgr = rt.CheckpointManager(root, keep_last=2, rank=rank, world=2, barrier=dist.barrier)
+        for step in (2, 4, 6, 8):
+            torch.manual_seed(100 * rank + step)
+            mgr.save(step=step, state={"step": step}, rng=rt.capture_rng_state(),
+                     meta={"fingerprint": {}}, final=(step == 8),
+                     save_adapter=lambda d: os.makedirs(d, exist_ok=True))
+    finally:
+        dist.destroy_process_group()
+
+
+class DistributedSaveTests(unittest.TestCase):
+    def test_two_ranks_each_write_their_rng_and_rank0_renames(self):
+        with tempfile.TemporaryDirectory(prefix="resume-dist-") as root:
+            mp.spawn(_dist_worker, args=(root, 29531), nprocs=2, join=True)
+            mgr = rt.CheckpointManager(root)
+            self.assertEqual([s for s, _p, _m in mgr.list_complete()], [4, 6, 8])  # 2 pruned; 4, 6 periodic + final
+            for rank in (0, 1):
+                loaded = rt.load_checkpoint(mgr.latest(), rank=rank)
+                torch.manual_seed(100 * rank + 8)
+                want = rt.capture_rng_state()["torch"]
+                self.assertTrue(torch.equal(loaded["rng"]["torch"], want), f"rank {rank}")
+            self.assertFalse(any(n.endswith(rt.TMP_SUFFIX) for n in os.listdir(root)))
+
+
+if __name__ == "__main__":
+    unittest.main()
