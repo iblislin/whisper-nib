@@ -115,6 +115,38 @@ Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 
 without the token (a source run, a fork) says so under the table and names the folder to copy a
 `ggml-*.bin` into by hand; its 「下載」 buttons are disabled.
 
+## The CT2 (faster-whisper) list (#54)
+
+The ctranslate2 segment has the same list under its 「模型路徑」 (`Ct2ModelList` in
+`ui/model_list.py`, declared by `ui(panel='ct2_model_list')`, driven by
+`ct2_controller.Ct2ModelController`, data in `ct2_models.py`). It replaces the old 「模型」 dropdown
+of stock sizes. Same states, actions and screen logic as the whisper.cpp list; what differs:
+
+1. **A CT2 model is a folder** (`model.bin`, `config.json`, `tokenizer.json`, ...), so 「使用」
+   puts the downloaded FOLDER into 「模型路徑」, and the free path stays for a folder of your own.
+   Downloads go to `<models dir>/ct2/<key>/`, through `<key>.part` and one rename, so a failed or
+   cancelled download leaves nothing and a corrupt folder is replaced in place.
+2. **Two groups, labelled by origin**: 「WhisperNib」 (our own whisper-turbo-zhtw r3.2) and 「OpenAI
+   原版」 (tiny, tiny.en, base, ..., large-v3, large-v3-turbo). The original ones are the
+   faster-whisper conversions faster-whisper itself downloads, pinned to one Hugging Face commit with
+   every file's size and SHA-256 in `src/whisperwriter/ct2_catalogue.json` (regenerate with
+   `tools/ct2_catalogue.py`; a large file's digest is Hugging Face's `lfs.oid`, a small file is
+   hashed after its git blob id was checked). No token and no GitHub are needed for them. A list
+   refuses a file whose size or digest differs, so a changed upstream file cannot slip in.
+3. **Our own model comes from the models release** (`models.MODELS_TAG`), like the whisper.cpp ones:
+   its files are the assets `ct2-whisper-turbo-zhtw-r3.2-<file name>` (`model.bin`, `config.json`,
+   `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`, the output of
+   `tools/gpu-train/merge_and_convert.sh`), each listed with its SHA-256 in `SHA256SUMS.txt`.
+   **Until the maintainer uploads them the row says 尚未發佈** and offers no download; a folder
+   put under `<models dir>/ct2/whisper-turbo-zhtw-r3.2/` by hand is found and used.
+4. **Old configurations keep working**: `local.model` (the old dropdown's stored size, `large` and
+   `turbo` are aliases) is still read and saved but not shown; with no model path the row 「使用中」
+   is the size it names (faster-whisper downloads it into its own cache when first used), and a
+   configured folder that is a row's folder marks that row instead.
+5. The page must fit the narrowest settings window in both languages, so this list is `compact`: a
+   state wraps at a space, a name at a hyphen, and 「下載」 is the icon alone (its text is the tooltip
+   and the accessible name).
+
 ## Upgrading from a full install
 
 (Only an rc.5 full install needs this: from rc.6 the full MSI's model already lives in the models

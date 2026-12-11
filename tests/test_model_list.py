@@ -375,11 +375,13 @@ class Placement(ListCase):
             cell.setWordWrap(True)
             self.assertGreaterEqual(grid.columnMinimumWidth(column), unwrapped)
 
-    def test_only_the_whispercpp_model_path_declares_the_list(self):
+    def test_only_the_two_model_paths_declare_a_list(self):
+        # the whisper.cpp model file (0.2.1 #65) and the CT2 model folder (#54)
         from whisperwriter import config_models
-        found = [k for k in config_models.setting_paths()
-                 if config_models.field_meta(k).get('panel')]
-        self.assertEqual(found, [MODEL_PATH])
+        found = {k: config_models.field_meta(k)['panel'] for k in config_models.setting_paths()
+                 if config_models.field_meta(k).get('panel')}
+        self.assertEqual(found, {MODEL_PATH: 'model_list',
+                                 ('model_options', 'local', 'model_path'): 'ct2_model_list'})
 
     def test_the_download_folder_and_open_folder(self):
         label = self.list.folder_label

@@ -1407,16 +1407,18 @@ class Applicability(Case):
         shown = lambda path: not w.settings[path].field.isHidden()    # noqa: E731
         self.assertFalse(shown('model_options.api.model'))
         self.assertFalse(shown(BASE_URL))
-        self.assertTrue(shown('model_options.local.model'))
+        # (`local.model` has no widget since #54: the model list replaces it; the device is
+        # another ctranslate2-only setting)
+        self.assertTrue(shown('model_options.local.device'))
         self.assertFalse(shown('model_options.whispercpp.threads'))
         toggle_widget(w.settings[RELOAD])                              # Use API on
         self.assertTrue(shown('model_options.api.model'))
         self.assertTrue(shown(BASE_URL))
-        self.assertFalse(shown('model_options.local.model'))
+        self.assertFalse(shown('model_options.local.device'))
         toggle_widget(w.settings[RELOAD])
         w.settings['model_options.local.backend'].set_value('whispercpp')
         self.assertTrue(shown('model_options.whispercpp.threads'))
-        self.assertFalse(shown('model_options.local.model'))
+        self.assertFalse(shown('model_options.local.device'))
         self.assertFalse(shown('model_options.local.device'))
 
     def test_hidden_settings_are_not_greyed_out_and_keep_their_value(self):
@@ -2110,7 +2112,7 @@ class Reset(Case):
         self.assertFalse(w.settings[BASE_URL].field.isHidden())
         w.reset_settings()
         self.assertTrue(w.settings[BASE_URL].field.isHidden())
-        self.assertFalse(w.settings['model_options.local.model'].field.isHidden())
+        self.assertFalse(w.settings['model_options.local.device'].field.isHidden())
 
     def test_reset_clears_the_errors_it_fixes(self):
         w = self.make()

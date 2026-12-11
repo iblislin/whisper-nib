@@ -48,6 +48,8 @@ datas = [
     (os.path.join(SRC, 'whisperwriter', 'model_recommendations.yaml'), 'whisperwriter'),
     # the words OpenCC mis-converts, read by postprocess.py when it is imported (next to the module)
     (os.path.join(SRC, 'whisperwriter', 'opencc_builtin_keep.json'), 'whisperwriter'),
+    # the CT2 stock models' pinned file list and digests (#54), read by ct2_models next to the module
+    (os.path.join(SRC, 'whisperwriter', 'ct2_catalogue.json'), 'whisperwriter'),
     (os.path.join(ASSETS, '*.png'), 'assets'),
     # the completion chime (rc.6 item 14; tools/make_chime.py makes it): audio_player.chime_path
     (os.path.join(ASSETS, 'chime.wav'), 'assets'),

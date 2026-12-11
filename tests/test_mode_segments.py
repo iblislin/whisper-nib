@@ -54,8 +54,8 @@ VAD_PATH = f'{MO}.whispercpp.vad_model_path'
 SERVER = f'{MO}.whispercpp.server_path'
 # condition_on_previous_text is in both backends' segments (it chooses whisper.cpp's -mc, 0.3.0)
 CONDITION = f'{MO}.local.condition_on_previous_text'
-CT2 = [f'{MO}.local.{k}' for k in ('model', 'device', 'compute_type', 'without_timestamps',
-                                   'model_path')]
+# (`local.model` has no widget since #54: the model list under the model path replaces it)
+CT2 = [f'{MO}.local.{k}' for k in ('model_path', 'device', 'compute_type', 'without_timestamps')]
 WCPP = [f'{MO}.whispercpp.{k}' for k in ('model_path', 'device', 'flash_attn',
                                          'threads', 'suppress_nst', 'extra_args')]
 API = [f'{MO}.api.{k}' for k in ('model', 'base_url', 'api_key')]

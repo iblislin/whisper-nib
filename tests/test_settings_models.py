@@ -95,7 +95,9 @@ class H1WidgetsByRule(unittest.TestCase):
         # every setting has a widget, except sample_rate (fixed at 16 kHz since rc.4 wave D);
         # the two folders were added in rc.4 wave D, the interface language in wave F
         # 0.2.1 #59: server_path and vad_model_path are kept out of the window (Diagnostics)
+        # #54: local.model has no widget either (the model list replaces the size dropdown)
         self.assertEqual(set(w.settings), set(reference) - {'recording_options.sample_rate',
+                                                            'model_options.local.model',
                                                             'model_options.whispercpp.server_path',
                                                             'model_options.whispercpp.vad_model_path'}
                          | {'misc.recordings_dir', 'misc.log_dir', 'misc.ui_language',
@@ -130,7 +132,6 @@ class H1WidgetsByRule(unittest.TestCase):
             self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
-        self.assertEqual(w.settings['model_options.local.model'].kind, 'dropdown')
         # #51: compute_type's options follow Device (4 on CUDA, 3 on the CPU); whether the four
         # fit one row depends on the theme's fonts, measured themed in test_settings_conformance
         self.assertIn(w.settings['model_options.local.compute_type'].kind,
@@ -169,11 +170,15 @@ class H3DisplayAfter(unittest.TestCase):
         # attached segment and the backend's in the backend switch's segment inside it.
         common = [f'common.{k}' for k in ('language', 'temperature', 'initial_prompt', 'hotwords')]
         api = [f'api.{k}' for k in ('model', 'base_url', 'api_key')]
-        local = [f'local.{k}' for k in ('model', 'device', 'compute_type',
-                                        'condition_on_previous_text',
-                                        'without_timestamps', 'model_path')]
-        whispercpp = [f'whispercpp.{k}' for k in ('model_path', 'device', 'flash_attn',
-                                                  'threads', 'suppress_nst', 'extra_args')]
+        # #53, #54: the backend segment holds the same four sections for both backends (Model,
+        # Run, Decoding, Advanced), a setting one backend lacks skipped; so the fields of both
+        # are in this order whatever the backend (the hidden ones are not shown)
+        in_segment = ['local.model_path', 'whispercpp.model_path',
+                      'local.device', 'local.compute_type',
+                      'whispercpp.device', 'whispercpp.flash_attn', 'whispercpp.threads',
+                      'local.condition_on_previous_text', 'local.vad_filter',
+                      'local.without_timestamps', 'whispercpp.suppress_nst',
+                      'whispercpp.extra_args']
         mo = 'model_options.'
         page = w.tab_pages['model_options'].widget().layout()
 
@@ -193,8 +198,7 @@ class H3DisplayAfter(unittest.TestCase):
         self.assertEqual(order(w.mode_segments[mo + 'use_api'].content_layout),
                          [mo + p for p in api] + [mo + 'local.backend'])
         self.assertEqual(order(w.mode_segments[mo + 'local.backend'].content_layout),
-                         [mo + p for p in local + ['whispercpp.model_path', 'local.vad_filter']
-                          + whispercpp[1:]])
+                         [mo + p for p in in_segment])
 
 
 class H4ModelErrorsInTheWindow(unittest.TestCase):
@@ -315,7 +319,8 @@ class I2UiAcceptsWhatTheModelAccepts(unittest.TestCase):
                 w.settings[path].set_value(entry['value'])   # back to valid for the next
             elif path in EXTRA_SAMPLES:
                 w.settings[path].set_value(entry['value'])
-        self.assertGreater(checked, 100)   # control: the samples really ran
+        # control: the samples really ran (99 since #54: the size dropdown's samples are gone)
+        self.assertGreater(checked, 90)
 
 
 class I3UiErrorsAreLoaderErrors(unittest.TestCase):

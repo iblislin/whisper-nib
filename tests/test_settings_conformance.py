@@ -211,7 +211,7 @@ class WidgetKindRules(unittest.TestCase):
         self.assertEqual(self.budget, w.control_width_at_minimum(), name)
         # the local model's segment sits two mode segments deep (a hidden mode's fields were
         # never laid out, so only a segment whose control is shown is compared)
-        local = nearest_segment(w.settings['model_options.local.model'].field)
+        local = nearest_segment(w.settings['model_options.local.compute_type'].field)
         self.assertIn(local, self.budgets, name)          # control: it was measured
         self.assertEqual(self.budgets[local],
                          w.control_width_at_minimum() - 2 * w.segment_overhead(), name)

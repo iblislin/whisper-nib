@@ -105,12 +105,13 @@ def ui(**meta):
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
-      panel          'model_list': a block of its own right after the setting's field (not
-                     inside it: the field's hover highlight stays on the control), shown and
-                     hidden with the field (ui/model_list.py names the panels; 0.2.1 #65: the
-                     catalogue models with
+      panel          'model_list' | 'ct2_model_list': a block of its own right after the setting's
+                     field (not inside it: the field's hover highlight stays on the control),
+                     shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
+                     #65: the catalogue models with
                      下載／取消／使用, whose 「使用」 fills this path setting like a browse
-                     does -- nothing is stored before 套用)
+                     does -- nothing is stored before 套用; 'ct2_model_list' (#54) is the same
+                     for the CT2 model FOLDER, ct2_models)
       token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
@@ -1020,12 +1021,29 @@ class Local(Section):
                    'medium.en', 'large', 'large-v1', 'large-v2', 'large-v3', 'large-v3-turbo',
                    'turbo'] = Field(
         'base', title='Model',
-        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_MODEL,
+        # #54: no dropdown any more -- the model list under Model path replaces it. Still read
+        # (an older file names its size here, and the list marks that row in use) and saved.
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, in_window=False,
                              applies_when=[CTRANSLATE2_BACKEND, MODEL_PATH_UNSET]),
         description=(
             'Which Whisper size faster-whisper downloads and runs when Model path is empty. '
             'Bigger sizes recognise more accurately and take longer; the .en sizes know only '
-            'English.'))
+            'English. The settings window no longer shows it: choose a model in the list under '
+            'Model path instead.'))
+    # declared right after `model`, so the Model section is the first of the segment (the
+    # sections are shown in the order of their first setting, #53)
+    model_path: Optional[str] = Field(
+        None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
+            path='model_dir', browse_start='models_dir', section=LOCAL_MODEL,
+            panel='ct2_model_list',     # #54: 「可用的模型」 right under the path, like whisper.cpp
+            unset_text=QT_TRANSLATE_NOOP(
+                'config_models', 'Not set: a stock Whisper model is downloaded when first used'),
+            applies_when=[CTRANSLATE2_BACKEND]),
+        description=(
+            'The folder of a faster-whisper (CTranslate2) model on this computer, the one '
+            'that holds model.bin. Choose a model in the list below, or browse for your own '
+            'folder. Empty: faster-whisper downloads the stock Whisper size named in the '
+            'settings file (base unless changed) the first time it is used.'))
     device: Literal['auto', 'cuda', 'cpu'] = Field(
         'auto', title='Device',
         json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
@@ -1112,15 +1130,6 @@ class Local(Section):
             'Decode with no timestamp tokens. Turn on for a fine-tuned model that was trained '
             "only without them; otherwise it may split one character's bytes between segments "
             'and print U+FFFD (�).'))
-    model_path: Optional[str] = Field(
-        None, title='Model path', json_schema_extra=ui(apply='reload_backend', portability=MACHINE,
-            path='model_dir', browse_start='models_dir', section=LOCAL_MODEL,
-            unset_text=QT_TRANSLATE_NOOP(
-                'config_models', 'Not set: the size chosen in Model is downloaded'),
-            applies_when=[CTRANSLATE2_BACKEND]),
-        description=(
-            'The folder of a faster-whisper (CTranslate2) model on this computer, the one '
-            'that holds model.bin. Empty: the size chosen in Model is downloaded and used.'))
     backend: Literal['ctranslate2', 'whispercpp'] = Field(
         'ctranslate2', title='Backend',
         description=(

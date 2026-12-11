@@ -944,6 +944,7 @@ class SettingsWindow(Window):
         self.mode_segments = {}     # mode switch path -> its AttachedSegment (#59)
         self.panels = []            # the blocks of `ui(panel=...)` (#65: the model list)
         self.model_controller = None
+        self.ct2_model_controller = None
         self.pending_restart = []
         self.tab_categories = []
         self.tab_pages = {}
@@ -1682,13 +1683,27 @@ class SettingsWindow(Window):
         """The update_ui.ModelController behind the model list (main.py hands it over)."""
         self.model_controller = controller
         for panel in self.panels:
-            if hasattr(panel, 'set_controller'):
+            if hasattr(panel, 'set_controller') and not self.is_ct2_list(panel):
                 panel.set_controller(controller)
 
+    def set_ct2_model_controller(self, controller):
+        """The ct2_controller.Ct2ModelController behind the CT2 model list (#54)."""
+        self.ct2_model_controller = controller
+        for panel in self.panels:
+            if hasattr(panel, 'set_controller') and self.is_ct2_list(panel):
+                panel.set_controller(controller)
+
+    @staticmethod
+    def is_ct2_list(panel):
+        from whisperwriter.ui.model_list import Ct2ModelList
+        return isinstance(panel, Ct2ModelList)
+
     def model_list(self):
-        """The model list (ui/model_list.py), or None when no setting declares one."""
+        """The model list of the backend selected (ui/model_list.py), or None when no setting
+        declares one: the one that is shown, else the first."""
         from whisperwriter.ui.model_list import ModelList
-        return next((p for p in self.panels if isinstance(p, ModelList)), None)
+        lists = [p for p in self.panels if isinstance(p, ModelList)]
+        return next((p for p in lists if not p.isHidden()), lists[0] if lists else None)
 
     def show_model_settings(self):
         """Switch to the model's settings tab, scrolled to the model list when it is shown."""

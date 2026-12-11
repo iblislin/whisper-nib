@@ -34,12 +34,14 @@ A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); 
 window never names the setting.
 """
 import os
+import re
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
+from whisperwriter import ct2_models
 from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -61,6 +63,7 @@ STATE_TEXT = {
     'mismatch': QT_TRANSLATE_NOOP('model_list', 'Checksum mismatch'),
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
+    'unavailable': QT_TRANSLATE_NOOP('model_list', 'Not published yet'),
 }
 DOWNLOADING = QT_TRANSLATE_NOOP('model_list', 'Downloading {percent}%')
 DOWNLOADING_START = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
@@ -127,13 +130,14 @@ class MiddleElidedLabel(QLabel):
 class StateCell(QWidget):
     """The state column: the text and, while downloading, a tiny Progress beside it."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, wrap=False):
         super().__init__(parent)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, _base(self)))
         self.label = QLabel()
         self.label.setTextFormat(Qt.PlainText)
+        self.label.setWordWrap(wrap)        # a long state breaks at a space when the row is narrow
         self.bar = Progress(animated=False, tiny=True)
         self.bar.hide()
         row.addWidget(self.label, 0, Qt.AlignVCenter)
@@ -150,7 +154,7 @@ class ModelList(QWidget):
         super().__init__(parent)
         self.path_value = path_value or (lambda: None)
         self.controller = None
-        self.specs = list(models.MODEL_ASSETS)
+        self.specs = self.catalogue()
         base = _base(self)
         layout = QVBoxLayout(self)
         # its own block under the field, not inside it (the field's hover and focus highlight
@@ -169,18 +173,32 @@ class ModelList(QWidget):
         self._buttons = {}          # key -> QPushButton
         self._states = {}           # key -> the state shown
         rows = []
-        for spec in self.specs:
-            cell = StateCell()
-            button = QPushButton()
-            button.setObjectName(f'model_list_{spec.key}_button')
-            button.setAutoDefault(False)
-            button.clicked.connect(lambda _checked=False, key=spec.key: self.act(key))
-            self._cells[spec.key] = cell
-            self._buttons[spec.key] = button
-            rows.append([models.short_name(spec), DASH, cell, button])
+        self.row_of = {}            # key -> its row of the table (a group's title takes a row)
+        self.group_rows = []        # the rows that only name a group
+        for title, group in self.groups():
+            if title:
+                self.group_rows.append(len(rows))
+                rows.append([title, '', '', ''])
+            for spec in group:
+                cell = StateCell(wrap=self.compact)
+                button = QPushButton()
+                button.setObjectName(f'model_list_{spec.key}_button')
+                button.setAutoDefault(False)
+                button.clicked.connect(lambda _checked=False, key=spec.key: self.act(key))
+                self._cells[spec.key] = cell
+                self._buttons[spec.key] = button
+                self.row_of[spec.key] = len(rows)
+                rows.append([self.row_name(spec), DASH, cell, button])
         self.table.set_rows(rows)
-        for r, spec in enumerate(self.specs):
-            self.table.cell(r, 0).setToolTip(spec.file)
+        if self.compact:                # a header never wraps (it keeps its left padding, see
+            for column in range(self.table.column_count()):         # _fit_columns)
+                self.table.header_cell(column).setWordWrap(False)
+        for r in self.group_rows:       # a group's title reads as a title, not as a model:
+            italic = self.table.cell(r, 0).font()       # italic (bold would widen the column)
+            italic.setItalic(True)
+            self.table.cell(r, 0).setFont(italic)
+        for spec in self.specs:
+            self.table.cell(self.row_of[spec.key], 0).setToolTip(self.row_tip(spec))
         layout.addWidget(self.table)
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
@@ -202,6 +220,57 @@ class ModelList(QWidget):
         folder_row.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(folder_row)
         self.refresh()
+
+    # -- what a list of another catalogue changes (Ct2ModelList) -------------------------------
+    # A list that must fit the narrowest settings window with a long English state and many
+    # names (the CT2 one, #54) is `compact`: a state wraps at a space, a name wraps at a hyphen,
+    # and 「下載」 is the icon alone (its text is the tooltip). The whisper.cpp list is not.
+    compact = False
+
+    def catalogue(self):
+        """The rows, in order."""
+        return list(models.MODEL_ASSETS)
+
+    def no_wrap_columns(self):
+        """The columns whose cells never wrap (their width is the widest cell unwrapped)."""
+        return (0, 1)
+
+    def breaking_columns(self):
+        """The columns that may break at a space or a hyphen when the window is narrow (their
+        minimum is the longest piece); the others keep `no_wrap_columns`."""
+        return ()
+
+    def groups(self):
+        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has one
+        group without a title."""
+        return [(None, self.specs)]
+
+    def row_name(self, spec):
+        return models.short_name(spec)
+
+    def row_tip(self, spec):
+        return spec.file
+
+    def local_files(self, spec):
+        """The files or folders on this computer that may be the row's model."""
+        return models.local_candidates(_catalogue_remote(spec))
+
+    def can_download_row(self, spec):
+        controller = self.controller
+        return controller is not None and controller.can_download()
+
+    def unavailable_reason(self, spec):
+        """Why a row cannot be downloaded at all (one sentence), or ''; such a row is in the
+        state 'unavailable'."""
+        return ''
+
+    def row_size(self, path):
+        """The size of a local file (a folder: its weights) in bytes."""
+        return os.path.getsize(path)
+
+    def in_use_key_for(self, path):
+        choice = models.resolve_model(path)
+        return models.catalogue_key(choice.path) if choice.path else None
 
     # -- wiring ------------------------------------------------------------------------------
     def set_controller(self, controller):
@@ -255,8 +324,7 @@ class ModelList(QWidget):
 
     def in_use_key(self):
         """The catalogue key of the model the field's path resolves to, or None."""
-        choice = models.resolve_model(self.path_value())
-        return models.catalogue_key(choice.path) if choice.path else None
+        return self.in_use_key_for(self.path_value())
 
     def state_of(self, spec, in_use):
         controller, key = self.controller, spec.key
@@ -271,7 +339,7 @@ class ModelList(QWidget):
             return 'in_use'
         if check == 'verifying':
             return 'verifying'
-        if models.local_candidates(_catalogue_remote(spec)):
+        if self.local_files(spec):
             return 'downloaded'
         return 'absent'
 
@@ -280,19 +348,18 @@ class ModelList(QWidget):
         check = self.controller.check(spec.key) if self.controller is not None else None
         if isinstance(check, models.LocalCheck) and check.state == 'verified' and check.path:
             return check.path
-        found = models.local_candidates(_catalogue_remote(spec))
+        found = self.local_files(spec)
         return found[0] if found else None
 
     # -- showing -----------------------------------------------------------------------------
     def refresh(self):
         controller = self.controller
         in_use = self.in_use_key()
-        can_download = controller is not None and controller.can_download()
-        for r, spec in enumerate(self.specs):
+        for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
-            self.table.set_text(r, 1, self.size_text(spec))
+            self.table.set_text(self.row_of[spec.key], 1, self.size_text(spec))
             self._show_state(spec, state)
-            self._show_button(spec, state, can_download)
+            self._show_button(spec, state, self.can_download_row(spec))
         reason = None
         if controller is None:
             reason = tr(NO_CONTROLLER)
@@ -310,14 +377,37 @@ class ModelList(QWidget):
         item column, #53): a column of Ignored-policy cells otherwise shrinks until a short
         name like 「r3.2 q8_0」 breaks in two. Follows the font, the scale and the language."""
         grid = self.table.findChild(QGridLayout)
-        for column in (0, 1):
+        for column in self.no_wrap_columns():
             width = 0
+            # a group's title row is not a name: it wraps when the column is narrow
             for cell in [self.table.header_cell(column)] + [
-                    self.table.cell(r, column) for r in range(self.table.row_count())]:
+                    self.table.cell(r, column) for r in range(self.table.row_count())
+                    if r not in self.group_rows]:
                 wrapped = cell.wordWrap()
                 cell.setWordWrap(False)
-                width = max(width, cell.sizeHint().width())
+                need = cell.sizeHint().width()
                 cell.setWordWrap(wrapped)
+                if self.compact and cell is self.table.header_cell(column):
+                    # a compact list's header may lose half of its right padding (table.css:
+                    # .7em, so .35em) rather than widen the column: the narrowest window must
+                    # still fit, and the text itself is never cut
+                    need -= theme.px(theme.TABLE_HEADER_PADDING_EM[1] / 2, _base(cell))
+                width = max(width, need)
+            grid.setColumnMinimumWidth(column, width)
+        for column in self.breaking_columns():
+            # as wide as its longest piece between break points (a space or a hyphen) plus the
+            # cell's padding: a name only breaks in the narrowest window, where the page must fit
+            width = 0
+            for r in range(self.table.row_count()):
+                cell = self.table.cell(r, column)
+                wrapped = cell.wordWrap()
+                cell.setWordWrap(False)
+                text = cell.text().replace('​', '')
+                padding = cell.sizeHint().width() - cell.fontMetrics().horizontalAdvance(text)
+                cell.setWordWrap(wrapped)
+                piece = max((cell.fontMetrics().horizontalAdvance(p)
+                             for p in re.split(r'(?<=[- ])', text)), default=0)
+                width = max(width, padding + piece)
             grid.setColumnMinimumWidth(column, width)
 
     def size_text(self, spec):
@@ -325,10 +415,10 @@ class ModelList(QWidget):
         remote = self.controller.remote(spec.key) if self.controller is not None else None
         if remote is not None and remote.size:
             return human_size(remote.size)
-        found = models.local_candidates(_catalogue_remote(spec))
+        found = self.local_files(spec)
         if found:
             try:
-                return human_size(os.path.getsize(found[0]))
+                return human_size(self.row_size(found[0]))
             except OSError:
                 pass
         return DASH
@@ -353,6 +443,8 @@ class ModelList(QWidget):
                 tip = self.controller.error(spec.key)
             elif state == 'mismatch':
                 tip = tr(MISMATCH_TIP)
+            elif state == 'unavailable':
+                tip = self.unavailable_reason(spec)
         cell.label.setText(text)
         cell.label.setToolTip(tip)
 
@@ -373,10 +465,13 @@ class ModelList(QWidget):
             button.setToolTip(tr(USE_TIP))
             self._style(button, primary=False, download=False)
         else:                                   # absent, mismatch, failed
-            button.setText(tr(DOWNLOAD))
+            button.setText('' if self.compact else tr(DOWNLOAD))
+            button.setAccessibleName(tr(DOWNLOAD))
             busy = self.controller is not None and self.controller.downloading
-            button.setEnabled(can_download and not busy)
-            button.setToolTip('' if can_download else self.message.text())
+            button.setEnabled(can_download and not busy and state != 'unavailable')
+            usable = can_download and state != 'unavailable'
+            button.setToolTip((tr(DOWNLOAD) if self.compact else '') if usable
+                              else self.unavailable_reason(spec) or self.message.text())
             self._style(button, primary=spec.recommended and state == 'absent', download=True)
 
     @staticmethod
@@ -419,7 +514,97 @@ class ModelList(QWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
 
+# short on purpose: a group's title sits in the name column, which must not widen the page
+GROUP_OWN = QT_TRANSLATE_NOOP('model_list', 'WhisperNib')
+GROUP_OPENAI = QT_TRANSLATE_NOOP('model_list', 'OpenAI original')
+OWN_TIP = QT_TRANSLATE_NOOP('model_list', 'From the WhisperNib models release')
+STOCK_TIP = QT_TRANSLATE_NOOP('model_list', 'faster-whisper conversion of the OpenAI model: {repo}')
+
+
+class Ct2ModelList(ModelList):
+    """The same list for the CT2 (faster-whisper) backend (#54, ct2_models): one row per
+    catalogue model, in two groups, our own model and the original OpenAI sizes, each with its
+    name, size, state and action; the model path is a FOLDER, so 「使用」 puts the downloaded
+    folder into it. With no path the row 「使用中」 is the stock size the settings file names
+    (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
+    still loads. `name_value()` is that stored name."""
+
+    compact = True
+
+    def __init__(self, path_value=None, name_value=None, parent=None):
+        self.name_value = name_value or (lambda: None)
+        super().__init__(path_value, parent)
+
+    def no_wrap_columns(self):
+        return (1,)             # the size; the state wraps and the download button is an icon
+
+    def breaking_columns(self):
+        return (0,)             # a name such as large-v3-turbo breaks at its hyphens
+
+    def catalogue(self):
+        return ct2_models.catalogue()
+
+    def groups(self):
+        own = [s for s in self.specs if s.origin == ct2_models.WHISPERNIB]
+        stock = [s for s in self.specs if s.origin == ct2_models.OPENAI]
+        return [(tr(GROUP_OWN), own), (tr(GROUP_OPENAI), stock)]
+
+    def row_name(self, spec):
+        # a size such as medium.en may break after its dot in the narrowest window (a zero-width
+        # space; the text a person reads is spec.name)
+        return re.sub(r'\.(?=[a-z])', '.​', spec.name)
+
+    def row_tip(self, spec):
+        return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)
+
+    def local_files(self, spec):
+        return ct2_models.local_folders(spec)
+
+    def row_size(self, path):
+        return os.path.getsize(os.path.join(path, ct2_models.WEIGHTS))
+
+    def in_use_key_for(self, path):
+        return ct2_models.in_use_key(path, self.name_value())
+
+    def can_download_row(self, spec):
+        controller = self.controller
+        return controller is not None and controller.can_download_key(spec.key)
+
+    def unavailable_reason(self, spec):
+        controller = self.controller
+        if spec.source != 'release' or controller is None:
+            return ''
+        return controller.own_unavailable_reason()
+
+    def state_of(self, spec, in_use):
+        state = super().state_of(spec, in_use)
+        if state == 'absent' and self.unavailable_reason(spec):
+            return 'unavailable'
+        return state
+
+    def folder(self):
+        controller = self.controller
+        root = controller.models_dir() if controller is not None else models.models_dir()
+        return os.path.join(root, ct2_models.SUBDIR)
+
+
 # -- the panels a setting may declare (`ui(panel=...)`) ------------------------------------------
+
+def attach_ct2_model_list(setting):
+    """`attach_model_list` for the CT2 model folder: the list reads the stored size name through
+    the window (`shown_value`), and the controller is the window's `ct2_model_controller`."""
+    window = setting.window
+    panel = Ct2ModelList(path_value=setting.peek,
+                         name_value=lambda: window.shown_value('model_options.local.model'))
+    panel.setObjectName(f'{setting.prefix}_model_list')
+    margins = setting.field.layout().contentsMargins()
+    panel.layout().setContentsMargins(margins.left(), 0, margins.right(), 0)
+    panel.useRequested.connect(lambda path: setting.widget.set_value(path, user=True))
+    for signal in setting.changed_signals():
+        signal.connect(panel.refresh)
+    panel.set_controller(getattr(window, 'ct2_model_controller', None))
+    return panel
+
 
 def attach_model_list(setting):
     """The model list for `setting` (a path setting): 「使用」 sets the field's value as a user
@@ -437,7 +622,7 @@ def attach_model_list(setting):
     return panel
 
 
-PANELS = {'model_list': attach_model_list}
+PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list}
 
 
 def attach(name, setting):

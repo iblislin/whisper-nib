@@ -52,7 +52,7 @@ def wcpp(key):
 # What each backend shows, in order, per section.
 EXPECTED = {
     'ctranslate2': [
-        (MODEL, [local('model'), local('model_path')]),
+        (MODEL, [local('model_path')]),      # the model list (#54) replaced the size dropdown
         (RUN, [local('device'), local('compute_type')]),
         (DECODING, [local('condition_on_previous_text'), local('vad_filter'),
                     local('without_timestamps')]),
@@ -103,8 +103,8 @@ class Declarations(unittest.TestCase):
             if key == 'backend':
                 continue                 # the switch itself belongs to the outer segment
             with self.subTest(key=key):
-                if meta.get('hidden'):
-                    self.assertNotIn('section', meta)
+                if meta.get('hidden') or meta.get('in_window') is False:
+                    self.assertNotIn('section', meta)       # not shown: nothing to place
                 else:
                     self.assertIn(meta.get('section'), config_models.LOCAL_SECTIONS)
 

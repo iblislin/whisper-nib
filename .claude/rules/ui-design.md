@@ -201,6 +201,9 @@ in Decoding), a setting one backend lacks is skipped, and a section left empty s
 A new local-model setting declares one of the four sections and is declared after the setting it
 should follow; `display_after` is not used to place it.
 `tests/test_settings_local_sections.py` pins the order of both segments in both languages.
+The Model section of both segments is a model path plus the list 「可用的模型」 under it (a table with
+a download per row, `ui(panel='model_list' | 'ct2_model_list')`, docs/models.md); the ctranslate2 list
+is `compact` so that it fits the narrowest window in both languages (#54).
 
 **Where a setting is shown is not where it is stored** (rc.6 items 12, 13): a model field may give
 `ui(tab='<category>')` to appear on another tab, after that tab's own settings (or after its
