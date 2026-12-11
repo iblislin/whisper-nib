@@ -33,6 +33,7 @@ from PySide6.QtCore import QMutex, QThread, Signal
 
 from whisperwriter import api_timing
 from whisperwriter import audio_stats
+from whisperwriter import error_log
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
 from whisperwriter.config_models import SAMPLE_RATE
@@ -122,9 +123,12 @@ class ResultThread(QThread):
           `stop()` itself), and a transcription that finished meanwhile is dropped;
         - take too short: 'idle', no result;
         - success: 'idle', then the text exactly as `transcribe()` returned it;
-        - any exception: traceback to stderr, 'error', then an empty result.
+        - any exception: traceback to stderr, the failure into the error log (error_log, 0.3.0
+          #69: its listeners show the toast and tell the label the reason), 'error', then an
+          empty result.
         A thread whose `is_running` is already False returns without emitting anything.
         """
+        stage = 'recording'
         try:
             if not self.is_running:
                 return
@@ -139,6 +143,7 @@ class ResultThread(QThread):
                 self.statusSignal.emit('idle')
                 return
 
+            stage = 'transcribe'
             self.statusSignal.emit('transcribing')
             ConfigManager.console_print('Transcribing...')
             started = time.time()
@@ -159,8 +164,9 @@ class ResultThread(QThread):
             transcription_timing.report_async(
                 self.timingSignal.emit, elapsed, self.audio_seconds, text,
                 ConfigManager.get_config_section('model_options'), api=api)
-        except Exception:
+        except Exception as error:
             traceback.print_exc()
+            error_log.report(error, stage=stage)
             self.statusSignal.emit('error')
             self.resultSignal.emit('')
         finally:
@@ -412,9 +418,10 @@ class ContinuousRecorder(QThread):
                 thread.start()
             self._listening = True
             self._listen(options)
-        except Exception:
+        except Exception as error:
             traceback.print_exc()
             failed = True
+            error_log.report(error, stage='recording')      # #69
         finally:
             self._listening = False
             for _ in threads:
@@ -524,8 +531,9 @@ class ContinuousRecorder(QThread):
                 transcription_timing.report_async(
                     self.timingSignal.emit, elapsed, audio.size / self.sample_rate, text,
                     ConfigManager.get_config_section('model_options'), api=api)
-            except Exception:
+            except Exception as error:
                 traceback.print_exc()
+                error_log.report(error, stage='transcribe')      # #69
                 self.statusSignal.emit('error')
                 self._back_to_recording_later()
             self._deliver(sequence, text)

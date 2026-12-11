@@ -294,7 +294,7 @@ ELEMENTS = [
     element('Pages, windows and composites',
             ['AboutPage', 'ActivityHeatmap', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'ListenWindow', 'ModelList',
-             'ReadWindow', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
+             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
              'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',

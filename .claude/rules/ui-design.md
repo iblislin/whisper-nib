@@ -318,6 +318,26 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   rather than `QToolTip.showText`.
 - Help must be true for every mode the field is visible in (e.g. a CPU-thread setting explains
   what it still affects when the GPU is on).
+- **Formatting of tooltip text** (#55, maintainer 2026-12-10). The text is still plain; the popup
+  reads two bits of structure (`ui/widgets/tip_body.py`): **a blank line is a paragraph break**
+  and **a line that starts with `• ` is a bullet item** (consecutive ones are one Fomantic `ui
+  bulleted list`, drawn by fomantic-qt's `List`). Write a description accordingly, in English
+  source and zh-TW alike (`tests/test_description_format.py` checks the structure of both):
+  - **a paragraph is short** (English at most 260 characters, zh-TW 140), a longer text is split
+    at a blank line into paragraphs that each say one thing;
+  - **parallel items are bullets**, one per line ("x: …, y: …, z: …" run into a sentence is the
+    thing to avoid): the modes of a setting, the backends a statement differs for, the cases of
+    a limit;
+  - **an option is named by its label** (`option_labels`) where the setting has one, never by the
+    stored value (`continuous`); an option with no label reads as its stored value;
+  - **a setting with `option_help` gets its option list in the tooltip automatically**: one
+    bullet per option in view, `<option label>: <option help>` in the interface language, after
+    the description's first paragraph and following the options that follow another setting
+    (compute type follows Device). It is built from the metadata (`settings_window.
+    setting_tooltip`), never by a setting's name; the description therefore is one intro
+    sentence and does not repeat the options.
+  A statement that depends on the backend says so per backend (the hotwords' head is kept by
+  ctranslate2, its tail by whispercpp).
 
 ## Windows and layout
 
@@ -340,6 +360,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - Progress uses the Semantic `ui progress` look (a `semantic_qt` component): rounded track,
   `PRIMARY` bar, percentage + "已下載 X / Y MB" label, the `active` sheen while running,
   `success` green when done, `error` red with the reason.
+- **The one exception to "progress uses the `ui progress` look" is the floating label's progress
+  bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
+  in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
+  label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
+  `ui progress`; do not give a window a groove or the label a blue bar.
 - Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
   content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets
@@ -382,6 +407,20 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   background.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
+
+## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
+
+- Never the bare word "error": the floating label says the short reason (`error_log.category_label`:
+  「GPU 錯誤」, 「模型載入失敗」 ...), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
+  says the reason in plain words, what to do and a 「［詳細］」 link, and the 診斷 page lists the last 50
+  with the traceback (`ui/recent_errors.py`, a `semantic_qt.Table` whose rows expand in place).
+  The same category within 60 s is ONE toast with `×N`. The wording lives in `error_log.py`
+  (English sources, translated like every text), never in the widget that shows it.
+- A new kind of failure goes through `error_log.report(exc, stage=...)`; it never builds its own
+  toast, notice or message box. The toast is a window of its own that never takes focus.
+- Every failure path can be triggered without breaking anything real: `--simulate-error KIND`
+  (`simulate.py`), and in dev mode the 診斷 page's 「觸發測試錯誤」 menu. A new failure path adds its
+  kind there and a test that goes through the same switch.
 
 ## Verify
 

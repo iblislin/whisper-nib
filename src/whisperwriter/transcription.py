@@ -23,6 +23,7 @@ import os
 import shutil       # shutil, subprocess and sys stay imported: tests patch them through
 import subprocess   # transcription.shutil / .subprocess / .sys (the same stdlib modules the
 import sys          # OpenCC code in postprocess uses)
+import threading
 import time
 from collections import namedtuple
 from datetime import datetime
@@ -35,8 +36,10 @@ from whisperwriter import api_timing
 from whisperwriter import config_models
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
+from whisperwriter import error_log
 from whisperwriter import postprocess
 from whisperwriter import server_version
+from whisperwriter import simulate
 from whisperwriter import transcribe_progress
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.postprocess import (  # noqa: F401
@@ -349,6 +352,10 @@ def _load_faster_whisper_model():
     from whisperwriter import load_progress
     load_progress.preread(model_path)
     load_progress.report(load_progress.STAGE_START)
+    # #69: the dev switch's `model-load` failure: before the try, so it is not swallowed by the
+    # CPU fallback below (that one is for a card that cannot hold the model, this one is the
+    # model not loading at all)
+    simulate.fire('model-load')
     try:
         if model_path:
             _say(f'Loading model from: {model_path}')
@@ -361,11 +368,112 @@ def _load_faster_whisper_model():
         _say('Falling back to CPU.')
         runs_on = 'cpu'
         compute_type = effective_compute_type(configured_type, runs_on)
-        model = WhisperModel(model_path or local.get('model'), device='cpu',
-                             compute_type=compute_type, download_root=None)
+        model = _build_cpu_whisper_model()
     _say(_engine_line(model, device, configured_type, runs_on, compute_type))
     _say('Local model created.')
     return model
+
+
+def _build_cpu_whisper_model():
+    """The configured faster-whisper model, built on the CPU: the engine a failed load falls back
+    to, and the one a take is retried on when the card fails while decoding (#69)."""
+    from faster_whisper import WhisperModel
+    WhisperModel = capped_prompt_model(WhisperModel)
+    local = ConfigManager.get_config_section('model_options', 'local')
+    compute_type = effective_compute_type(local.get('compute_type'), 'cpu')
+    return WhisperModel(local.get('model_path') or local.get('model'), device='cpu',
+                        compute_type=compute_type, download_root=None)
+
+
+# ---------------------------------------------------------------------------------------------
+# The CPU retry (#69)
+# ---------------------------------------------------------------------------------------------
+
+GPU_RETRY_S = 300       # while on the CPU, the card is tried again by a take this often
+_fallback_clock = time.monotonic        # looked up at call time: the tests' seam
+
+
+class CpuRetryFailed(RuntimeError):
+    """The take failed on the card and again on the CPU: the one case a CUDA failure is given up
+    on. error_log.classify reads `cpu_retry_failed` and calls it a transcription failure, not a
+    GPU one (the CPU failed too, so the card is not the whole story)."""
+    cpu_retry_failed = True
+
+
+class _CpuFallback:
+    """The CPU engine the dictation uses after the card failed, and when to try the card again.
+
+    Bound to the engine that failed (`primary`): a different engine object (the model was
+    reloaded) is a fresh start, so the fallback never outlives the engine it stands in for."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.build_lock = threading.Lock()      # one CPU engine is built, however many workers
+        self.engine = None
+        self.primary = None
+        self.next_try = 0.0
+
+    def active(self):
+        with self.lock:
+            return self.engine is not None
+
+    def clear(self):
+        with self.lock:
+            self.engine = self.primary = None
+
+    def engine_for(self, primary):
+        """(engine to decode on, whether this take is the card's retry). The card (`primary`)
+        unless the fallback is on for it and the retry interval has not run out."""
+        with self.lock:
+            if self.engine is None or self.primary is not primary:
+                self.engine = self.primary = None
+                return primary, False
+            if _fallback_clock() >= self.next_try:
+                return primary, True
+            return self.engine, False
+
+    def probe_failed(self):
+        with self.lock:
+            self.next_try = _fallback_clock() + GPU_RETRY_S
+
+    def set(self, primary, engine):
+        with self.lock:
+            self.primary, self.engine = primary, engine
+            self.next_try = _fallback_clock() + GPU_RETRY_S
+
+
+_CPU = _CpuFallback()
+
+
+def reset_cpu_fallback():
+    """The model was reloaded (or a test starts over): decode on the configured device again."""
+    _CPU.clear()
+
+
+def cpu_fallback_active():
+    """Whether takes are being decoded on the CPU because the card failed (#69)."""
+    return _CPU.active()
+
+
+def _engine_device(engine):
+    """'cuda' / 'cpu' as the engine says it (CTranslate2's `model.device`); None when unknown."""
+    return getattr(getattr(engine, 'model', None), 'device', None)
+
+
+def _cpu_engine_for(primary):
+    """The engine a take that failed on `primary` is retried on: `primary` itself when it already
+    runs on the CPU (the dev switch on a machine with no card), else the one CPU engine built for
+    it (and kept: the next takes use it, see _CpuFallback)."""
+    if _engine_device(primary) == 'cpu':
+        return primary
+    with _CPU.build_lock:
+        with _CPU.lock:
+            if _CPU.engine is not None and _CPU.primary is primary:
+                return _CPU.engine
+        _say('Building the CPU engine for the retry...')
+        engine = _build_cpu_whisper_model()
+        _CPU.set(primary, engine)
+        return engine
 
 
 def create_local_model():
@@ -376,7 +484,10 @@ def create_local_model():
     no server is started and nothing is raised.
     faster-whisper: a WhisperModel; if building it fails it is retried once on the CPU and
     an error from that second attempt propagates.
+
+    A new engine ends the CPU retry mode (#69): takes are decoded on the configured device again.
     """
+    reset_cpu_fallback()
     if local_backend() == BACKEND_WHISPERCPP:
         from whisperwriter import models
         try:
@@ -423,8 +534,17 @@ def transcribe_local(audio_data, local_model=None, context=None):
         _adopt_whispercpp_options(local_model, model_options, context)
         return local_model.transcribe(audio_data, SAMPLE_RATE)
 
+    return _faster_whisper_text(audio_data, local_model, model_options, context)
+
+
+def _decode_faster_whisper(engine, local_model, audio_data, model_options, context):
+    """One take decoded on `engine`, as text. `local_model` is the engine the configuration
+    built (the card, normally): only a decode on that one is where the dev switch's CUDA errors
+    are raised, as the runtime raises them from the encoder."""
+    if engine is local_model:
+        simulate.fire('cuda-oom', 'cuda-device')
     segments = _faster_whisper_segments(
-        audio_data, local_model, model_options, context,
+        audio_data, engine, model_options, context,
         without_timestamps=bool(model_options['local'].get('without_timestamps')))
     # Segment texts carry their own leading spaces; post-processing strips the ends. The segments
     # arrive one by one as the decoder gets through the recording: each one's end is the progress
@@ -437,6 +557,48 @@ def transcribe_local(audio_data, local_model=None, context=None):
         if reporting:
             progress.report_position(segment.end)
     return ''.join(texts)
+
+
+def _faster_whisper_text(audio_data, local_model, model_options, context):
+    """A take's text from the faster-whisper engine, retried on the CPU when the card fails.
+
+    A CUDA runtime failure (out of memory, invalid device ordinal, a driver that does not match:
+    error_log.is_cuda_error) while decoding is not the end of the take: it is decoded again on a
+    CPU engine, which the next takes keep using until the model is reloaded
+    (`reset_cpu_fallback`, called by create_local_model) or the card answers again (one take
+    every GPU_RETRY_S is tried on it, quietly). The retry is reported (error_log, so the user's
+    toast says 「已改用 CPU」); a failure on the CPU too is CpuRetryFailed. Any other error goes
+    up untouched."""
+    engine, probing = _CPU.engine_for(local_model)
+    try:
+        text = _decode_faster_whisper(engine, local_model, audio_data, model_options, context)
+    except Exception as error:
+        if engine is not local_model or not error_log.is_cuda_error(error):
+            raise
+        return _retry_on_cpu(error, probing, local_model, audio_data, model_options, context)
+    if probing:
+        _say('The GPU answers again; back on it.')
+        _CPU.clear()
+    return text
+
+
+def _retry_on_cpu(gpu_error, probing, local_model, audio_data, model_options, context):
+    if probing:     # the periodic try on the card failed again: stay on the CPU, say nothing new
+        _CPU.probe_failed()
+        _say(f'The GPU still fails ({gpu_error}); staying on the CPU.')
+        return _decode_faster_whisper(_CPU.engine_for(local_model)[0], local_model, audio_data,
+                                      model_options, context)
+    _say(f'The GPU failed ({gpu_error}); retrying this take on the CPU.')
+    try:
+        engine = _cpu_engine_for(local_model)
+        text = _decode_faster_whisper(engine, local_model, audio_data, model_options, context)
+    except Exception as cpu_error:
+        _CPU.clear()        # a CPU engine that cannot decode is not kept
+        raise CpuRetryFailed(
+            f'The take failed on the GPU ({gpu_error}) and again on the CPU ({cpu_error})'
+        ) from cpu_error
+    error_log.report(gpu_error, stage='transcribe', fallback=error_log.FALLBACK_CPU)
+    return text
 
 
 def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_context=False):
@@ -842,6 +1004,9 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
     with engine_gate.GATE.dictation():
         if progress is not None:    # a long take's bar (0.3.0): its estimate runs from here
             progress.start(engine_key())
+        # #69: the dev switch's lost connection, in either mode, so the path can be shown
+        # without an API server (a local engine has no connection to lose)
+        simulate.fire('network')
         if ConfigManager.get_config_value('model_options', 'use_api'):
             raw = transcribe_api(audio_data, **extra)
         else:

@@ -186,6 +186,44 @@ class Indent(unittest.TestCase):
         self.table.set_rows([(QLabel('x'), 'b')], indents=[1])
         self.assertEqual(self.table.cell(0, 0).property('semanticIndent'), 1)
 
+    # 0.3.0 #69: a row can be expanded in place -- its detail is one cell across the whole row,
+    # right under it, in the row's stripe and under its hover
+    def test_a_detail_spans_the_row_right_under_it(self):
+        detail = QLabel('Traceback (most recent call last): ...')
+        self.table.set_rows(ROWS, details={1: detail})
+        self.table.resize(420, 300)
+        self.table.show()
+        self.addCleanup(self.table.hide)
+        APP.processEvents()
+        self.table.resize(420, self.table.heightForWidth(420))
+        APP.processEvents()
+        frame = detail.parentWidget()
+        self.assertEqual(self.table.row_count(), 4, 'a detail is not a data row')
+        self.assertIs(self.table.detail_widget(1), detail)
+        self.assertIsNone(self.table.detail_widget(0))
+        row1, row2 = self.table.cell(1, 0), self.table.cell(2, 0)
+        self.assertEqual(frame.geometry().top(), row1.geometry().bottom() + 1)
+        self.assertEqual(row2.geometry().top(), frame.geometry().bottom() + 1)
+        self.assertEqual(frame.geometry().left(), 0)
+        self.assertGreaterEqual(frame.geometry().right(), self.table.cell(1, 2).geometry().right())
+
+    def test_a_detail_has_its_rows_stripe_and_joins_its_hover(self):
+        detail = QLabel('x')
+        self.table.set_rows(ROWS, details={1: detail})
+        frame = detail.parentWidget()
+        self.assertEqual(frame.property(ROLE), 'table-cell')
+        self.assertTrue(frame.property('semanticStripe'))
+        enter(frame)
+        self.assertTrue(all(self.table.cell(1, c).property('semanticHover') for c in range(3)))
+        leave(frame)
+
+    def test_the_next_set_rows_takes_the_detail_away(self):
+        detail = QLabel('x')
+        self.table.set_rows(ROWS, details={1: detail})
+        self.table.set_rows(ROWS)
+        self.assertIsNone(self.table.detail_widget(1))
+        self.assertEqual(self.table.row_count(), 4)
+
 
 if __name__ == '__main__':
     unittest.main()

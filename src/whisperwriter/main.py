@@ -64,6 +64,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import daily_stats  # noqa: E402
+from whisperwriter import error_log  # noqa: E402
+from whisperwriter import simulate  # noqa: E402
 from whisperwriter import token_rate  # noqa: E402
 from whisperwriter import debug_trace  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
@@ -90,6 +92,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
 from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
+from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
@@ -272,6 +275,17 @@ def _adopt_on_gui_thread(qobject):
     move = getattr(qobject, 'moveToThread', None)
     if app is not None and callable(move) and not gui_thread.is_gui_thread():
         move(app.thread())
+
+
+def _arm_simulated_errors(argv=None, environ=None):
+    """The dev switch (#69, simulate.py): `--simulate-error KIND` or WHISPERNIB_SIMULATE_ERROR arms
+    one simulated failure. A kind that does not exist ends the start with the list of those that
+    do, instead of a run in which nothing happens and nobody knows why."""
+    try:
+        simulate.install_from_command_line(argv, environ)
+    except ValueError as error:
+        print(f'WhisperNib: {error}', file=sys.stderr)
+        raise SystemExit(2)
 
 
 def _tray_status_if_any(host, status):
@@ -553,6 +567,7 @@ class WhisperWriterApp(QObject):
         window.restart_requested.connect(self.restart_app)
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
         window.transcriptsRequested.connect(self.open_transcripts_window)
+        window.simulateErrorRequested.connect(self.on_simulate_error)
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
@@ -658,6 +673,58 @@ class WhisperWriterApp(QObject):
             tray.show_message(title, message)
 
     # ----------------------------------------------------------------------------------
+    # failures (0.3.0 #69): the toast, the label's reason, the 診斷 page
+    # ----------------------------------------------------------------------------------
+    def _error_reported(self, entry):
+        """error_log's listener: called on the thread that reported (a recorder, the typing
+        worker, an engine worker, the GUI thread). What it shows is Qt's, so it goes to the GUI
+        thread, in the order the reports were made."""
+        _run_on_gui(self, lambda: self.show_error(entry))
+
+    def _ensure_error_toaster(self):
+        toaster = getattr(self, 'error_toaster', None)
+        if toaster is None:
+            toaster = self.error_toaster = ErrorToaster()
+            toaster.detailsRequested.connect(self.show_error_details)
+        return toaster
+
+    def show_error(self, entry):
+        """GUI thread: one logged failure becomes the toast (counted up when the same category
+        failed within a minute), a refreshed list on the open 診斷 page and the label's reason.
+
+        The label says the reason of a failure the recorder reports itself (the 'error' status
+        follows from the recorder: set_error_reason only tells it what to say). A paste or an
+        engine load has no such status, so the label is shown here, unless a recording is on:
+        then the REC label is not taken away, and the toast says it. A take retried on the CPU
+        went through: a toast, no error label."""
+        gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
+        if getattr(self, '_shutting_down', False):
+            return          # Exit was chosen: the windows are going, a report now has nobody to show it
+        self._ensure_error_toaster().notify(entry)
+        refresh = getattr(getattr(self, 'settings_window', None), 'refresh_recent_errors', None)
+        if callable(refresh):
+            refresh()
+        indicator = getattr(self, 'rec_indicator', None)
+        if not indicator or entry.get('fallback'):
+            return
+        reason = error_log.category_label(entry['category'])
+        if entry.get('stage') not in error_log.STANDALONE_STAGES:
+            indicator.set_error_reason(reason)
+        elif not _thread_running(getattr(self, 'result_thread', None)):
+            indicator.set_error_reason(reason)
+            indicator.updateStatus('error')
+
+    def show_error_details(self):
+        """The toast's 「詳細」: the 診斷 page, where the failure is listed."""
+        self._ensure_settings_window().show_diagnostics()
+
+    def on_simulate_error(self, kind):
+        """The dev menu armed a simulated failure (simulate.py). The `model-load` one happens at
+        the next engine build, so the engine is rebuilt now; the others wait for their take."""
+        if kind == 'model-load':
+            self.reload_backend()
+
+    # ----------------------------------------------------------------------------------
     # components
     # ----------------------------------------------------------------------------------
     def initialize_components(self):
@@ -695,7 +762,12 @@ class WhisperWriterApp(QObject):
         # takes are not the user's.
         self.token_rates = None if self.guest else token_rate.default()
         self.input_simulator = InputSimulator()
-        self.typist = OrderedWorker('typing')
+        # a job that raises (the paste) is a failure the user is told about (#69)
+        self.typist = OrderedWorker(
+            'typing', on_error=lambda error: error_log.report(error, stage='paste'))
+        # every failure, from whichever thread, comes out as a toast and the label's reason (#69)
+        self._error_listener = self._error_reported
+        error_log.add_listener(self._error_listener)
         steps.mark('workers')
 
         # The listener delivers chords from the moment it exists (an explicitly configured
@@ -795,6 +867,7 @@ class WhisperWriterApp(QObject):
             # Like a failed rebuild (§11.6): no engine until the next rebuild, and a notice;
             # activations show the failure instead of recording (on_activation).
             self._engine_error = error
+            error_log.report(error, stage='model_load')         # #69: the toast, the page
             log_startup_phase('engine failed')
             _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
@@ -951,6 +1024,7 @@ class WhisperWriterApp(QObject):
             # No retry: the program is left without an engine until the next rebuild, and an
             # activation shows this failure instead of recording (#50).
             self._engine_error = error
+            error_log.report(error, stage='model_load')         # #69: the toast, the page
             _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
@@ -1646,6 +1720,9 @@ class WhisperWriterApp(QObject):
         typist = getattr(self, 'typist', None)
         if typist:
             typist.close()
+        listener = getattr(self, '_error_listener', None)
+        if listener is not None:
+            error_log.remove_listener(listener)
         if self.input_simulator:
             self.input_simulator.cleanup()
         # The whisper.cpp backend owns a server process that must be gone before a restart.
@@ -1838,6 +1915,8 @@ if __name__ == '__main__':
         from whisperwriter import updater
         sys.exit(updater.cli_install_main(sys.argv[1:]))
     else:
+        # the dev switch (#69): one simulated failure for the next take, read before the app starts
+        _arm_simulated_errors()
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)

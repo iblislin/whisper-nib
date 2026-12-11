@@ -1,0 +1,139 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Dev-only switch that makes the next failure of one kind happen on purpose (0.3.0 #69), so every
+path of the error handling can be shown and tested without touching the real GPU, the network or
+the clipboard.
+
+    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network
+    WHISPERNIB_SIMULATE_ERROR=paste,network        (the environment form; comma-separated)
+
+An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
+`fire()`):
+
+- `cuda-oom`, `cuda-device`: the faster-whisper decode of a take (transcription.transcribe_local),
+  raised as the CUDA runtime raises it, so the CPU retry takes over;
+- `model-load`: the next build of the local engine (transcription._load_faster_whisper_model);
+- `paste`: the next typing / pasting of a non-empty text (input_simulation);
+- `network`: the next take, where the engine is chosen (transcription.transcribe), in either mode:
+  a local engine has no connection to lose, but the path can then be shown without a server.
+
+What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
+out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
+class is called `SimulatedError` and has `simulated = True`, so a traceback in the log says what
+it is. The classifier (error_log.classify) must not care: it reads the message like any other.
+
+Giving the flag (or `--dev`, or WHISPERNIB_DEV=1) is "dev mode": the 診斷 page then shows the
+menu that arms a kind from the window (`ui/recent_errors.py`). Without any of them nothing here
+runs: `fire()` finds nothing armed and returns. No settings key, no window.
+
+Nothing here imports Qt, so main.py may read the command line before the heavy imports.
+"""
+import os
+import sys
+import threading
+
+KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network')
+FLAG = '--simulate-error'
+DEV_FLAG = '--dev'
+ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
+DEV_ENV_VAR = 'WHISPERNIB_DEV'
+
+# kind -> (the base class the real failure has, the message the real failure has)
+_SHAPES = {
+    'cuda-oom': (RuntimeError, 'CUDA failed with error out of memory'),
+    'cuda-device': (RuntimeError,
+                    'parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal'),
+    'model-load': (RuntimeError, 'Unable to open file \'model.bin\' in model (simulated)'),
+    'paste': (OSError, 'the paste target did not accept the text (simulated)'),
+    'network': (ConnectionError, 'Connection error. (simulated)'),
+}
+
+_armed = []
+_lock = threading.Lock()
+
+
+def _split(raw):
+    return [part.strip() for part in (raw or '').split(',') if part.strip()]
+
+
+def _check(kinds):
+    for kind in kinds:
+        if kind not in KINDS:
+            raise ValueError(f'unknown error kind {kind!r}: use {"|".join(KINDS)}')
+    return kinds
+
+
+def parse(argv=None, environ=None):
+    """The kinds the command line (`--simulate-error KIND` / `--simulate-error=KIND`, comma-
+    separated) and the environment ask for, in that order; ValueError for an unknown one."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    environ = os.environ if environ is None else environ
+    kinds = []
+    for index, item in enumerate(argv):
+        if item == FLAG:
+            kinds += _split(argv[index + 1] if index + 1 < len(argv) else '')
+        elif item.startswith(FLAG + '='):
+            kinds += _split(item[len(FLAG) + 1:])
+    kinds += _split(environ.get(ENV_VAR))
+    return _check(kinds)
+
+
+def dev_mode(argv=None, environ=None):
+    """Whether the dev-only parts show (the 診斷 page's menu): `--simulate-error`, `--dev`, or
+    WHISPERNIB_DEV=1 / WHISPERNIB_SIMULATE_ERROR in the environment."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    environ = os.environ if environ is None else environ
+    if any(item in (FLAG, DEV_FLAG) or item.startswith(FLAG + '=') for item in argv):
+        return True
+    return environ.get(DEV_ENV_VAR) == '1' or bool(_split(environ.get(ENV_VAR)))
+
+
+def install_from_command_line(argv=None, environ=None):
+    """Arm what the command line / environment ask for; returns the kinds armed."""
+    kinds = parse(argv, environ)
+    for kind in kinds:
+        arm(kind)
+    return kinds
+
+
+def arm(kind):
+    """Make the next `fire()` at `kind`'s site raise."""
+    _check([kind])
+    with _lock:
+        _armed.append(kind)
+
+
+def disarm():
+    """Forget everything armed."""
+    with _lock:
+        del _armed[:]
+
+
+def armed():
+    """The kinds waiting to fire, in the order they were armed."""
+    with _lock:
+        return list(_armed)
+
+
+def exception_for(kind):
+    """The exception `kind` stands for: the real message, the real base class, and a class name
+    (`SimulatedError`) and a `simulated` attribute that say it is not real."""
+    base, message = _SHAPES[_check([kind])[0]]
+    error_class = type('SimulatedError', (base,), {'simulated': True})
+    return error_class(message)
+
+
+def fire(*kinds):
+    """At a site: raise the first armed kind among `kinds` (and spend it); return when none of
+    them is armed, which is every run without the switch."""
+    if not _armed:
+        return
+    with _lock:
+        for kind in kinds:
+            if kind in _armed:
+                _armed.remove(kind)
+                break
+        else:
+            return
+    raise exception_for(kind)

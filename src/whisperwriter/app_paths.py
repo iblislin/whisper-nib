@@ -187,6 +187,16 @@ def ui_state_path(environ=None):
     return os.path.join(user_data_dir(environ), UI_STATE_FILE)
 
 
+ERROR_LOG_FILE = 'recent-errors.json'
+
+
+def error_log_path(environ=None):
+    """The last 50 failures behind the diagnostics page's 「最近的錯誤」 (error_log.py, #69): a
+    small JSON in the per-user data dir, so it survives a restart -- not in the log folder
+    (which is rotated and may be turned off) and not in config.yaml."""
+    return os.path.join(user_data_dir(environ), ERROR_LOG_FILE)
+
+
 _UNSET = object()
 # Folders the configuration chose (misc.recordings_dir / misc.log_dir), set once at start by
 # configure(); None means the default. A change takes effect at the next start (saving the
