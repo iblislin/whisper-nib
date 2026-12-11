@@ -384,7 +384,7 @@ class TextHelpers(unittest.TestCase):
         self.assertEqual(sw.PREFERRED_SIZE, (700, 820))
         self.assertEqual(sw.MINIMUM_SIZE, (560, 420))
         self.assertEqual(sw.FRAME_ALLOWANCE, (40, 90))
-        self.assertEqual(sw.CONTROL_WIDTH_OVERHEAD_EM, 4.0)
+        self.assertFalse(hasattr(sw, 'CONTROL_WIDTH_OVERHEAD_EM'))   # #58: measured, not 4 em
         self.assertEqual(sw.RESTART_BADGE, 'Restart required')
 
 
@@ -1177,21 +1177,28 @@ class Structure(Case):
     def test_sections_get_a_dividing_header_before_their_first_setting(self):
         w = self.make(WIN)
         # rc.6 items 12, 13 added two sections to other tabs: 'Feedback' (the recording tab,
-        # built before post processing) and 'Keeping recordings' (the correction tab, after)
+        # built before post processing) and 'Keeping recordings' (the correction tab, after);
+        # #53 put the local model's four sections first (the Model tab is built first, and its
+        # headers sit in the backend's attached segment, not on the page)
         self.assertEqual([h.text() for h, _ in w.sections],
-                         ['Feedback', 'Text adjustments', 'OpenCC conversion', 'Keeping recordings'])
+                         ['Model', 'Run', 'Decoding', 'Advanced', 'Feedback', 'Text adjustments',
+                          'OpenCC conversion', 'Keeping recordings'])
         tabs = {'Feedback': 'recording_options', 'Keeping recordings': 'correction_popup',
-                'Text adjustments': 'post_processing', 'OpenCC conversion': 'post_processing'}
+                'Text adjustments': 'post_processing', 'OpenCC conversion': 'post_processing',
+                'Model': 'model_options', 'Run': 'model_options', 'Decoding': 'model_options',
+                'Advanced': 'model_options'}
         for header, members in w.sections:
             self.assertIsInstance(header, DividingHeader)
             self.assertTrue(members)
             tab = tabs[header.text()]
-            layout = w.tab_pages[tab].widget().layout()
+            layout = (w.mode_segments['model_options.local.backend'].content_layout
+                      if tab == 'model_options' else w.tab_pages[tab].widget().layout())
             index = layout.indexOf(header)
             self.assertGreaterEqual(index, 0)
             self.assertIs(layout.itemAt(index + 1).widget(), members[0].field)
             self.assertEqual(header.objectName(), f'{tab}_{header.text()}_header')
-        self.assertEqual([s.path for s in w.sections[2][1]],
+        opencc = next(members for h, members in w.sections if h.text() == 'OpenCC conversion')
+        self.assertEqual([s.path for s in opencc],
                          ['post_processing.opencc_keep', 'post_processing.opencc_config'])
 
     def test_a_section_title_is_translated_in_the_models_context(self):
@@ -1199,7 +1206,8 @@ class Structure(Case):
         self.addCleanup(back_to_source)
         w = self.make(WIN)
         self.assertEqual([h.text() for h, _ in w.sections],
-                         ['提示', '文字調整', 'OpenCC 繁簡轉換', '錄音保存'])
+                         ['模型', '運算', '解碼', '進階', '提示', '文字調整', 'OpenCC 繁簡轉換',
+                          '錄音保存'])
 
     def test_a_section_header_is_placed_once_even_for_a_setting_in_between(self):
         entries = {'a': {**KINDS['flag'], 'section': 'Group', 'title': 'A'},
@@ -1357,9 +1365,9 @@ class Sizing(Case):
 
     def test_control_width_at_minimum_is_the_minimum_less_the_forms_overhead(self):
         w = self.make()
-        base = max(1, w.fontInfo().pixelSize())
+        # #58: the overhead is measured (SettingsWindow.form_overhead), no longer 4 em
         self.assertEqual(w.control_width_at_minimum(),
-                         sw.MINIMUM_SIZE[0] - theme.px(sw.CONTROL_WIDTH_OVERHEAD_EM, base))
+                         sw.MINIMUM_SIZE[0] - w.form_overhead())
         self.assertGreater(w.control_width_at_minimum(), 0)
         self.assertLess(w.control_width_at_minimum(), sw.MINIMUM_SIZE[0])
 
@@ -1399,16 +1407,18 @@ class Applicability(Case):
         shown = lambda path: not w.settings[path].field.isHidden()    # noqa: E731
         self.assertFalse(shown('model_options.api.model'))
         self.assertFalse(shown(BASE_URL))
-        self.assertTrue(shown('model_options.local.model'))
+        # (`local.model` has no widget since #54: the model list replaces it; the device is
+        # another ctranslate2-only setting)
+        self.assertTrue(shown('model_options.local.device'))
         self.assertFalse(shown('model_options.whispercpp.threads'))
         toggle_widget(w.settings[RELOAD])                              # Use API on
         self.assertTrue(shown('model_options.api.model'))
         self.assertTrue(shown(BASE_URL))
-        self.assertFalse(shown('model_options.local.model'))
+        self.assertFalse(shown('model_options.local.device'))
         toggle_widget(w.settings[RELOAD])
         w.settings['model_options.local.backend'].set_value('whispercpp')
         self.assertTrue(shown('model_options.whispercpp.threads'))
-        self.assertFalse(shown('model_options.local.model'))
+        self.assertFalse(shown('model_options.local.device'))
         self.assertFalse(shown('model_options.local.device'))
 
     def test_hidden_settings_are_not_greyed_out_and_keep_their_value(self):
@@ -2102,7 +2112,7 @@ class Reset(Case):
         self.assertFalse(w.settings[BASE_URL].field.isHidden())
         w.reset_settings()
         self.assertTrue(w.settings[BASE_URL].field.isHidden())
-        self.assertFalse(w.settings['model_options.local.model'].field.isHidden())
+        self.assertFalse(w.settings['model_options.local.device'].field.isHidden())
 
     def test_reset_clears_the_errors_it_fixes(self):
         w = self.make()

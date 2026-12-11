@@ -630,6 +630,7 @@ class WhisperWriterApp(QObject):
         if getattr(self, 'token_rates', None) is not None:
             window.set_token_rate_source(self.token_rates.rates)
         window.set_model_controller(self.model_controller)
+        window.set_ct2_model_controller(getattr(self, 'ct2_model_controller', None))
         window.set_transcripts_summary_provider(self._transcripts_summary)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
@@ -1248,6 +1249,10 @@ class WhisperWriterApp(QObject):
         # The client factory is handed over uncalled; the controller calls it when needed.
         self.model_controller = update_ui.ModelController(
             updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
+        # #54: the CT2 backend's model list; a download only waits for 「使用」 and 套用
+        from whisperwriter import ct2_controller
+        self.ct2_model_controller = ct2_controller.Ct2ModelController(
+            updater.client_from_environment, self.notify, lambda path: None, parent=self)
 
     def on_model_installed(self, path):
         """A verified download arrived. The engine is rebuilt only when that file is now the

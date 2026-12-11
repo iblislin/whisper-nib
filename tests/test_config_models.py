@@ -136,8 +136,9 @@ class K2TypesAndMetadata(unittest.TestCase):
         # 0.2.1 #33: the sound device is shown before the recording mode (the mode sits next to
         # the silence and minimum durations it governs); the declaration order stays
         expected['recording_options.sound_device']['display_after'] = 'input_backend'
-        # 0.2.1 #59: with whispercpp, VAD filter sits right above VAD model path
-        expected['model_options.local.vad_filter']['display_after'] = 'whispercpp.model_path'
+        # (0.2.1 #59 placed VAD filter after the whispercpp model path with display_after; #53
+        # put it in the shared Decoding section instead, so it carries none)
+        expected['model_options.local.vad_filter'].pop('display_after', None)
         # a CTranslate2 model is a folder, not a file: it is checked as a model folder
         # (app_paths.model_dir_problem), where rc.3 declared it a file
         expected['model_options.local.model_path']['path'] = 'model_dir'

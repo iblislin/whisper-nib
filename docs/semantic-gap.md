@@ -62,7 +62,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
 | Progress | modules/progress: ui primary progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 4 scenes |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
-| Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 6 scenes |  |
+| Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 15 scenes |  |
@@ -132,7 +132,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ModelList`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `ListenWindow`, `ModelList`, `ReadWindow`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -143,7 +143,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 逐字稿**: Button (grey, primary, basic), Plain text, Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Progress, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Progress, Scroll bar, Table, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider (with value read-out), Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Toggle
@@ -170,14 +170,14 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_window.py:529 |
 | `QLabel` | 18 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/app_window.py:168, ui/correction_panel.py:523, ui/correction_panel.py:541 and 14 more |
-| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:742 |
+| `QLineEdit` | 2 | Text input | ui/settings_widgets.py:353, ui/settings_window.py:755 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:868 |
 | `QMenu` | 1 | Tray menu | tray.py:105 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:896 |
 | `QPushButton` | 36 | Button (grey, primary, basic) | evalset/ui.py:481, ui/app_window.py:212, ui/app_window.py:216, ui/app_window.py:229 and 32 more |
-| `QScrollArea` | 5 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:179, ui/review_dialog.py:157, ui/settings_window.py:959 and 1 more |
+| `QScrollArea` | 5 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:179, ui/review_dialog.py:157, ui/settings_window.py:346 and 1 more |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 20 | (a layout widget, no look of its own) | ui/app_window.py:370, ui/app_window.py:392, ui/correction_panel.py:519, ui/correction_popup.py:276 and 16 more |
+| `QWidget` | 21 | (a layout widget, no look of its own) | ui/app_window.py:370, ui/app_window.py:392, ui/correction_panel.py:519, ui/correction_popup.py:276 and 17 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

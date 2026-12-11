@@ -90,7 +90,9 @@ class PostProcessingOrder(unittest.TestCase):
         themed(self)
         w = env_window(self, WIN)
         headers = [h for h, _ in w.sections]
-        self.assertEqual(len(headers), 4)     # rc.6 items 12, 13 added 'Feedback', 'Keeping recordings'
+        # rc.6 items 12, 13 added 'Feedback', 'Keeping recordings', the Post processing tab has
+        # two, and #53 added the four sections of the local model (Model, Run, Decoding, Advanced)
+        self.assertEqual(len(headers), 8)
         for header in headers:
             self.assertEqual(header.label.property('semanticRole'), 'dividing-header')
         sheet = APP.styleSheet()
@@ -102,7 +104,8 @@ class PostProcessingOrder(unittest.TestCase):
 
     def test_a_header_with_no_visible_setting_is_hidden(self):
         w = env_window(self, WIN)
-        header, settings = w.sections[1]
+        header, settings = next((h, members) for h, members in w.sections
+                                if h.objectName().startswith('post_processing_'))
         w.show()
         self.addCleanup(w.hide)
         w.tabs.setCurrentIndex(w.tab_categories.index('post_processing'))
@@ -144,10 +147,16 @@ class SectionMechanism(unittest.TestCase):
 
     def test_the_models_declare_sections_not_the_window(self):
         # the window knows no setting's name: the two sections come from the models' metadata
-        titles = {meta['section'] for entries in config_models.ui_schema().values()
-                  for meta in entries.values() if 'section' in meta}
+        titles = set()
+        for entries in config_models.ui_schema().values():
+            for meta in entries.values():
+                # a category holds settings directly or in sub-categories (model_options.local)
+                for one in ([meta] if 'value' in meta else meta.values()):
+                    if 'section' in one:
+                        titles.add(one['section'])
         self.assertEqual(titles, {config_models.TEXT_ADJUSTMENTS, config_models.OPENCC_SECTION,
-                                  config_models.KEEPING_RECORDINGS, config_models.FEEDBACK})
+                                  config_models.KEEPING_RECORDINGS, config_models.FEEDBACK,
+                                  *config_models.LOCAL_SECTIONS})
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             source = f.read()
         for name in ('opencc_keep', 'opencc_config', 'replacements', 'remove_trailing_period'):
@@ -253,6 +262,14 @@ class RecordingMode(unittest.TestCase):
         self.assertEqual(sw.widget_kind(meta, self.MODES + ['more']), 'dropdown')
 
 
+# The three things the Model tab's segment can show (config overrides on the schema defaults).
+MODES = {
+    'ctranslate2': {'model_options.use_api': False, 'model_options.local.backend': 'ctranslate2'},
+    'whispercpp': {'model_options.use_api': False, 'model_options.local.backend': 'whispercpp'},
+    'api': {'model_options.use_api': True},
+}
+
+
 class EveryPageFitsTheMinimumWidth(unittest.TestCase):
     """#56: at the window's minimum width no page of the form is wider than its viewport, in
     zh-TW and in English. A page wider than its viewport has no horizontal scroll bar (the
@@ -281,29 +298,32 @@ class EveryPageFitsTheMinimumWidth(unittest.TestCase):
                 use_language('zh_TW')
                 self.addCleanup(back_to_source)
             for name, environment in ENVIRONMENTS.items():
-                w = env_window(self, environment)
-                w.resize(w.minimumSize())
-                w.show()
-                self.addCleanup(w.hide)
-                APP.processEvents()
-                for index, category in enumerate(w.tab_categories):
-                    w.tabs.setCurrentIndex(index)
+                # the Model tab shows a different segment per mode (#54: both local backends
+                # have a model list that must fit, the API segment is the third)
+                for mode, overrides in MODES.items():
+                    w = env_window(self, environment, **overrides)
+                    w.resize(w.minimumSize())
+                    w.show()
+                    self.addCleanup(w.hide)
                     APP.processEvents()
-                    page = w.tab_pages[category]
-                    viewport = page.viewport().width()
-                    body = page.widget()
-                    measured += 1
-                    where = f'{language}/{name}/{category}'
-                    self.assertGreater(viewport, 0, where)      # control: the page is laid out
-                    ask = max(body.width(), body.minimumSizeHint().width())
-                    with self.subTest(page=where):      # every page is reported, not the first
-                        self.assertLessEqual(
-                            ask, viewport,
-                            f'{where}: the page asks for {ask} px of a {viewport} px viewport; '
-                            f'widest rows {self.widest_children(page)}')
-                        self.assertFalse(page.horizontalScrollBar().isVisible(), where)
-        # control: every tab of every environment in both languages was looked at
-        self.assertGreaterEqual(measured, 2 * len(ENVIRONMENTS) * 6)
+                    for index, category in enumerate(w.tab_categories):
+                        w.tabs.setCurrentIndex(index)
+                        APP.processEvents()
+                        page = w.tab_pages[category]
+                        viewport = page.viewport().width()
+                        body = page.widget()
+                        measured += 1
+                        where = f'{language}/{name}/{mode}/{category}'
+                        self.assertGreater(viewport, 0, where)      # control: the page is laid out
+                        ask = max(body.width(), body.minimumSizeHint().width())
+                        with self.subTest(page=where):      # every page is reported, not the first
+                            self.assertLessEqual(
+                                ask, viewport,
+                                f'{where}: the page asks for {ask} px of a {viewport} px viewport; '
+                                f'widest rows {self.widest_children(page)}')
+                            self.assertFalse(page.horizontalScrollBar().isVisible(), where)
+        # control: every tab of every environment and mode in both languages was looked at
+        self.assertGreaterEqual(measured, 2 * len(ENVIRONMENTS) * len(MODES) * 6)
 
     def test_the_measure_sees_a_page_that_is_too_wide(self):
         # control: the same measure reports a page that does overflow (a zero must be able to
@@ -322,21 +342,48 @@ class EveryPageFitsTheMinimumWidth(unittest.TestCase):
 
 
 class ControlWidthEstimate(unittest.TestCase):
-    """The width the form leaves a control at the minimum window width is estimated from the
-    window's own metrics; it must stay a little under what a real window gives."""
+    """The width the form leaves a control at the minimum window width, as the 4-option rule
+    reads it before anything is laid out, is the width a real window gives (#58: it used to be
+    4 em, 15 px under, so a label set that fit was turned into a dropdown)."""
 
-    def test_the_estimate_is_just_under_the_real_width(self):
+    def shown(self):
         themed(self)
         w = env_window(self, WIN)     # on a screen big enough not to cap it
-        estimate = w.control_width_at_minimum()
         w.resize(w.minimumSize())
         w.show()
         self.addCleanup(w.hide)
         APP.processEvents()
+        return w
+
+    def test_the_estimate_is_the_real_width_on_the_page(self):
+        w = self.shown()
         real = w.settings['model_options.common.language'].field.body.width()
-        base = QFontInfo(APP.font()).pixelSize()
-        self.assertLessEqual(estimate, real)
-        self.assertLess(real - estimate, base)       # and not by more than an em
+        self.assertEqual(w.control_width_at_minimum(), real)
+
+    def test_inside_the_two_mode_segments_it_is_the_real_width_too(self):
+        w = self.shown()
+        field = w.settings['model_options.local.compute_type'].field
+        self.assertEqual(field.body.width(),
+                         w.control_width_at_minimum() - 2 * w.segment_overhead())
+
+    def test_a_label_set_decides_by_the_width_the_layout_gives(self):
+        # the widest set of labels that fits the real width is one row, one pixel step wider
+        # is not (before #58 sets 15 px wider than the estimate were refused though they fit)
+        w = self.shown()
+        real = w.settings['model_options.local.compute_type'].field.body.width()
+
+        def labels(n):
+            return ['l' * n, 'l', 'l']
+
+        n = 1
+        while width_of(labels(n + 1)) <= real:
+            n += 1
+        self.assertLessEqual(width_of(labels(n)), real)
+        self.assertGreater(width_of(labels(n + 1)), real)
+        self.assertTrue(w.row_fits(labels(n), depth=2))
+        self.assertFalse(w.row_fits(labels(n + 1), depth=2))
+        # control: it is the segment depth that matters, not the page
+        self.assertTrue(w.row_fits(labels(n + 1), depth=0))
 
 
 if __name__ == '__main__':

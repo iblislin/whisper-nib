@@ -674,25 +674,14 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
-    <name>config:model_options.local.model</name>
-    <message>
-        <source>Model</source>
-        <translation>模型</translation>
-    </message>
-    <message>
-        <source>Which Whisper size faster-whisper downloads and runs when Model path is empty. Bigger sizes recognise more accurately and take longer; the .en sizes know only English.</source>
-        <translation>「模型路徑」空白時，faster-whisper 下載並執行的 Whisper 大小。越大的辨識越準、也越慢；.en 的只懂英文。</translation>
-    </message>
-</context>
-<context>
     <name>config:model_options.local.model_path</name>
     <message>
         <source>Model path</source>
         <translation>模型路徑</translation>
     </message>
     <message>
-        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Empty: the size chosen in Model is downloaded and used.</source>
-        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。留空：下載並使用「模型」所選的大小。</translation>
+        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder. Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
+        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
     </message>
 </context>
 <context>
@@ -1223,6 +1212,22 @@ The third-party components shipped with the program and the full texts of their 
         <translation>提示</translation>
     </message>
     <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Run</source>
+        <translation>運算</translation>
+    </message>
+    <message>
+        <source>Decoding</source>
+        <translation>解碼</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>進階</translation>
+    </message>
+    <message>
         <source>Enter an address, e.g. https://api.openai.com/v1</source>
         <translation>請輸入網址，例如 https://api.openai.com/v1</translation>
     </message>
@@ -1308,8 +1313,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>和開始錄音的快捷鍵相同：{chord}</translation>
     </message>
     <message>
-        <source>Not set: the size chosen in Model is downloaded</source>
-        <translation>未指定：下載「模型」選的大小</translation>
+        <source>Not set: a stock Whisper model is downloaded when first used</source>
+        <translation>未指定：第一次使用時下載標準的 Whisper 模型</translation>
     </message>
     <message>
         <source>Not set (whispercpp needs this file)</source>
@@ -1423,6 +1428,24 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Label only: no paste, the window stays open</source>
         <translation>只標註，不貼上、不關閉</translation>
+    </message>
+</context>
+<context>
+    <name>ct2_controller</name>
+    <message>
+        <source>Could not read the models release: {error}</source>
+        <translation>無法讀取模型 release：{error}</translation>
+    </message>
+</context>
+<context>
+    <name>ct2_models</name>
+    <message>
+        <source>Hugging Face answered HTTP {code} {reason}</source>
+        <translation>Hugging Face 回應 HTTP {code} {reason}</translation>
+    </message>
+    <message>
+        <source>Cannot connect to Hugging Face ({reason})</source>
+        <translation>無法連線到 Hugging Face（{reason}）</translation>
     </message>
 </context>
 <context>
@@ -1952,6 +1975,22 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Models cannot be downloaded from here</source>
         <translation>無法從這裡下載模型</translation>
+    </message>
+    <message>
+        <source>WhisperNib</source>
+        <translation>WhisperNib</translation>
+    </message>
+    <message>
+        <source>OpenAI original</source>
+        <translation>OpenAI 原版</translation>
+    </message>
+    <message>
+        <source>From the WhisperNib models release</source>
+        <translation>來自 WhisperNib 的模型 release</translation>
+    </message>
+    <message>
+        <source>faster-whisper conversion of the OpenAI model: {repo}</source>
+        <translation>OpenAI 模型的 faster-whisper 轉換版：{repo}</translation>
     </message>
 </context>
 <context>

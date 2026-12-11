@@ -251,6 +251,13 @@ class VerticalTabs(QWidget):
         of the scroll bar it shows once the items do not fit the height."""
         return self.column_width() + self._scroll.verticalScrollBar().sizeHint().width()
 
+    def pane_frame_width(self):
+        """What the pane's frame (the stylesheet's border) takes from a page's width, both
+        sides together; measured on the polished pane."""
+        self._pane.ensurePolished()
+        margins = self._pane.contentsMargins()
+        return margins.left() + margins.right()
+
     # -- internals ---------------------------------------------------------------------------
     def _tabs(self):
         return [e for e in self._entries if e[0] == 'tab']

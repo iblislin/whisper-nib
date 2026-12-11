@@ -193,6 +193,18 @@ Order is declaration order in the model (plus `display_after`); the window never
 A setting whose options need explaining gives `option_help`: one line under the control saying
 what the selected option does, updated as the choice changes.
 
+**The local model's two backend segments share one structure** (#53, maintainer 2026-12-10):
+ctranslate2 and whispercpp both use the sections Model, Run, Decoding, Advanced, in that order
+(`config_models.LOCAL_SECTIONS`, declared on the fields, never in the window). The same function
+sits at the same position in both (device first in Run; previous-text context and VAD filter first
+in Decoding), a setting one backend lacks is skipped, and a section left empty shows no header.
+A new local-model setting declares one of the four sections and is declared after the setting it
+should follow; `display_after` is not used to place it.
+`tests/test_settings_local_sections.py` pins the order of both segments in both languages.
+The Model section of both segments is a model path plus the list 「可用的模型」 under it (a table with
+a download per row, `ui(panel='model_list' | 'ct2_model_list')`, docs/models.md); the ctranslate2 list
+is `compact` so that it fits the narrowest window in both languages (#54).
+
 **Where a setting is shown is not where it is stored** (rc.6 items 12, 13): a model field may give
 `ui(tab='<category>')` to appear on another tab, after that tab's own settings (or after its
 `display_after`, a full dotted path when the target is in another category) and under its own

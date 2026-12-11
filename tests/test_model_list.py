@@ -365,21 +365,31 @@ class Placement(ListCase):
         self.window.refresh_conditions()
         self.assertFalse(self.list.isHidden())
 
-    def test_the_name_and_size_columns_never_wrap(self):
+    def test_the_size_never_wraps_and_a_name_breaks_only_between_its_words(self):
+        # #56: the list must fit the narrowest English window, so the name column gives way at
+        # a space or a hyphen; the size is never broken
         from PySide6.QtWidgets import QGridLayout
         grid = self.list.table.findChild(QGridLayout)
-        for column in (0, 1):
-            cell = self.list.table.cell(0, column)
-            cell.setWordWrap(False)
-            unwrapped = cell.sizeHint().width()
-            cell.setWordWrap(True)
-            self.assertGreaterEqual(grid.columnMinimumWidth(column), unwrapped)
+        size = self.list.table.cell(0, 1)
+        size.setWordWrap(False)
+        unwrapped = size.sizeHint().width()
+        size.setWordWrap(True)
+        self.assertGreaterEqual(grid.columnMinimumWidth(1), unwrapped)
+        name = self.list.table.cell(0, 0)
+        words = [w for w in name.text().split(' ') if w]
+        self.assertGreater(len(words), 1)                   # control: 「r3.2 q8_0」 has a break
+        longest = max(name.fontMetrics().horizontalAdvance(w) for w in words)
+        self.assertGreaterEqual(grid.columnMinimumWidth(0), longest)    # never inside a word
+        self.assertLess(grid.columnMinimumWidth(0),
+                        name.fontMetrics().horizontalAdvance(name.text()) + longest)
 
-    def test_only_the_whispercpp_model_path_declares_the_list(self):
+    def test_only_the_two_model_paths_declare_a_list(self):
+        # the whisper.cpp model file (0.2.1 #65) and the CT2 model folder (#54)
         from whisperwriter import config_models
-        found = [k for k in config_models.setting_paths()
-                 if config_models.field_meta(k).get('panel')]
-        self.assertEqual(found, [MODEL_PATH])
+        found = {k: config_models.field_meta(k)['panel'] for k in config_models.setting_paths()
+                 if config_models.field_meta(k).get('panel')}
+        self.assertEqual(found, {MODEL_PATH: 'model_list',
+                                 ('model_options', 'local', 'model_path'): 'ct2_model_list'})
 
     def test_the_download_folder_and_open_folder(self):
         label = self.list.folder_label
@@ -420,7 +430,10 @@ class States(ListCase):
     def test_nothing_on_disk_is_not_downloaded_with_download(self):
         self.assertEqual(self.state('q8_0'), 'absent')
         self.assertEqual(self.list.status_text('q8_0'), '未下載')
-        self.assertEqual(self.list.button('q8_0').text(), '下載')
+        # the download is the icon alone (compact list: the English page must fit the narrowest
+        # window, #56); its text is the accessible name
+        self.assertEqual(self.list.button('q8_0').accessibleName(), '下載')
+        self.assertEqual(self.list.button('q8_0').text(), '')
         self.assertTrue(self.list.button('q8_0').isEnabled())
 
     def test_with_no_path_set_the_newest_model_is_in_use(self):
@@ -444,7 +457,10 @@ class States(ListCase):
         self.show_list()
         self.assertTrue(pump(lambda: self.state('q8_0') == 'mismatch'))
         self.assertEqual(self.list.status_text('q8_0'), '檢查碼不符')
-        self.assertEqual(self.list.button('q8_0').text(), '下載')
+        # the download is the icon alone (compact list: the English page must fit the narrowest
+        # window, #56); its text is the accessible name
+        self.assertEqual(self.list.button('q8_0').accessibleName(), '下載')
+        self.assertEqual(self.list.button('q8_0').text(), '')
 
     def test_downloading_shows_a_tiny_progress_and_cancel(self):
         self.slow_model()
@@ -486,7 +502,10 @@ class States(ListCase):
         self.list.refresh()
         self.assertEqual(self.list.status_text('q8_0'), '下載失敗')
         self.assertIn('SHA-256 不符', self.list.status_label('q8_0').toolTip())
-        self.assertEqual(self.list.button('q8_0').text(), '下載')
+        # the download is the icon alone (compact list: the English page must fit the narrowest
+        # window, #56); its text is the accessible name
+        self.assertEqual(self.list.button('q8_0').accessibleName(), '下載')
+        self.assertEqual(self.list.button('q8_0').text(), '')
 
     def test_a_build_that_cannot_download_says_why(self):
         ctl = self.controller(lambda: (None, 'update token absent'))
