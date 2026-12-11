@@ -32,6 +32,7 @@ import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
 from whisperwriter import audio_stats
+from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.sound_devices import resolve_input_device
@@ -72,6 +73,9 @@ class ResultThread(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    # #66 option B (M0): what the streaming model has heard so far, for the REC label's grey
+    # text; only with misc.streaming_partials on (streaming_partials.py), never typed
+    partialSignal = Signal(str)
     # How far a long transcription has got, a float 0..1, and None when the bar goes away; only a
     # take longer than one Whisper window emits it (0.3.0, transcribe_progress.py)
     progressSignal = Signal(object)
@@ -196,36 +200,45 @@ class ResultThread(QThread):
             wake.set()
 
         frames = []
-        with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                            blocksize=frame_len, device=device, callback=on_audio):
-            # (spec quirk, kept) no timeout: if the device stops delivering audio, neither
-            # stop_recording() nor stop() can end this loop.
-            while self.is_running and self.is_recording:
-                wake.wait()
-                wake.clear()
-                frame = pending.take_frame()
-                if frame is None:
-                    continue
-                frames.append(frame)
-                if max_frames and len(frames) >= max_frames:
-                    ConfigManager.console_print('Maximum duration reached.')
-                    break
-                if hidden_frames > 0:
-                    hidden_frames -= 1
-                    continue
-                if detector is None:
-                    continue
-                if detector.is_speech(frame.tobytes(), self.sample_rate):
-                    silent_run = 0
-                    if not heard_speech:
-                        heard_speech = True
-                        ConfigManager.console_print('Speech detected.')
-                else:
-                    # Counted before any speech too; it just cannot end the take until speech
-                    # has been heard.
-                    silent_run += 1
-                if heard_speech and silent_run > silence_frames:
-                    break
+        # #66 option B (M0): None unless misc.streaming_partials is on and a model is in place;
+        # it gets each kept frame as well, the take itself is unchanged
+        partials = streaming_partials.start_for_take(self.partialSignal.emit)
+        try:
+            with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
+                                blocksize=frame_len, device=device, callback=on_audio):
+                # (spec quirk, kept) no timeout: if the device stops delivering audio, neither
+                # stop_recording() nor stop() can end this loop.
+                while self.is_running and self.is_recording:
+                    wake.wait()
+                    wake.clear()
+                    frame = pending.take_frame()
+                    if frame is None:
+                        continue
+                    frames.append(frame)
+                    if partials is not None:
+                        partials.feed(frame)
+                    if max_frames and len(frames) >= max_frames:
+                        ConfigManager.console_print('Maximum duration reached.')
+                        break
+                    if hidden_frames > 0:
+                        hidden_frames -= 1
+                        continue
+                    if detector is None:
+                        continue
+                    if detector.is_speech(frame.tobytes(), self.sample_rate):
+                        silent_run = 0
+                        if not heard_speech:
+                            heard_speech = True
+                            ConfigManager.console_print('Speech detected.')
+                    else:
+                        # Counted before any speech too; it just cannot end the take until
+                        # speech has been heard.
+                        silent_run += 1
+                    if heard_speech and silent_run > silence_frames:
+                        break
+        finally:
+            if partials is not None:
+                partials.close()
         # Whatever partial frame is still pending is dropped with `pending`.
 
         audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.int16)
@@ -338,6 +351,7 @@ class ContinuousRecorder(QThread):
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
+    partialSignal = Signal(str)      # #66 (M0): the segment being recorded so far, as ResultThread's
 
     LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
@@ -433,21 +447,31 @@ class ContinuousRecorder(QThread):
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
 
         leftover = np.zeros(0, dtype=np.int16)
-        with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                            blocksize=frame_len, device=device, callback=on_audio):
-            while self.is_running:
-                try:
-                    block = self._blocks.get(timeout=self.LISTEN_TIMEOUT_S)
-                except queue.Empty:
-                    continue
-                if block is None:
-                    break
-                leftover = np.concatenate((leftover, block))
-                while leftover.size >= frame_len:
-                    frame, leftover = leftover[:frame_len], leftover[frame_len:]
-                    segment = cutter.feed(frame)
-                    if segment is not None:
-                        self._queue_segment(segment, min_ms)
+        # #66 option B (M0): partial text of the segment being recorded; starts over at each cut
+        partials = streaming_partials.start_for_take(self.partialSignal.emit)
+        try:
+            with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
+                                blocksize=frame_len, device=device, callback=on_audio):
+                while self.is_running:
+                    try:
+                        block = self._blocks.get(timeout=self.LISTEN_TIMEOUT_S)
+                    except queue.Empty:
+                        continue
+                    if block is None:
+                        break
+                    leftover = np.concatenate((leftover, block))
+                    while leftover.size >= frame_len:
+                        frame, leftover = leftover[:frame_len], leftover[frame_len:]
+                        if partials is not None:
+                            partials.feed(frame)
+                        segment = cutter.feed(frame)
+                        if segment is not None:
+                            if partials is not None:
+                                partials.reset()
+                            self._queue_segment(segment, min_ms)
+        finally:
+            if partials is not None:
+                partials.close()
         if self.is_running:
             tail = cutter.finish(leftover)
             if tail is not None:
