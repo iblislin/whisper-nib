@@ -61,6 +61,8 @@ class Table(QFrame):
         self._rows = []             # [[cell widget, ...]]
         self._values = []           # [[the widget the caller gave, or None]]
         self._row_of = {}
+        self._detail_frames = {}    # row index -> the frame holding its expanded detail
+        self._detail_values = {}    # row index -> the widget the caller gave
         self._filter = _HoverFilter(self)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -92,17 +94,21 @@ class Table(QFrame):
         label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         return label
 
-    def set_rows(self, rows, indents=None):
+    def set_rows(self, rows, indents=None, details=None):
         """Replace the body. A row is a sequence of one value per column: a string, or a QWidget
         shown as it is in a cell of the same look. `indents` (optional): one level per row,
         0 = none; the first cell of a row at level n starts n * TABLE_INDENT_EM further in
-        (a process listed under its total)."""
-        for cells in self._rows:
+        (a process listed under its total). `details` (optional, 0.3.0): {row index: QWidget},
+        the row expanded in place: the widget fills one cell across all the columns right under
+        its row, in that row's stripe, and the row's hover covers it (`detail_widget`)."""
+        for cells in self._rows:        # a row's detail frame is one of its cells
             for cell in cells:
                 self._grid.removeWidget(cell)
                 cell.setParent(None)
                 cell.deleteLater()
         self._rows, self._values, self._row_of = [], [], {}
+        self._detail_frames, self._detail_values = {}, {}
+        grid_row = 1                    # the header is grid row 0
         for r, row in enumerate(rows):
             cells, given = [], []
             for column in range(self._columns):
@@ -125,10 +131,27 @@ class Table(QFrame):
                 cell.setProperty('semanticHover', False)
                 cell.installEventFilter(self._filter)
                 self._row_of[cell] = r
-                self._grid.addWidget(cell, r + 1, column)
+                self._grid.addWidget(cell, grid_row, column)
                 cells.append(cell)
             self._rows.append(cells)
             self._values.append(given)
+            grid_row += 1
+            detail = (details or {}).get(r)
+            if detail is not None:
+                frame = QFrame()
+                frame.setProperty(ROLE, 'table-cell')
+                frame.setProperty('semanticFirst', True)
+                frame.setProperty('semanticStripe', r % 2 == 1)
+                frame.setProperty('semanticHover', False)
+                layout = QVBoxLayout(frame)
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.addWidget(detail)
+                frame.installEventFilter(self._filter)
+                self._row_of[frame] = r
+                self._grid.addWidget(frame, grid_row, 0, 1, self._columns)
+                self._detail_frames[r], self._detail_values[r] = frame, detail
+                cells.append(frame)         # hovered with its row
+                grid_row += 1
 
     def set_text(self, row, column, text):
         """Change a text cell in place (a refresh keeps the hover state of the row)."""
@@ -155,6 +178,10 @@ class Table(QFrame):
     def cell_widget(self, row, column):
         """The widget handed to set_rows for this cell (None for a text cell)."""
         return self._values[row][column]
+
+    def detail_widget(self, row):
+        """The widget handed to set_rows as this row's detail; None when it has none."""
+        return self._detail_values.get(row)
 
     # -- hover -------------------------------------------------------------------------------
     def _hover(self, cell, on):

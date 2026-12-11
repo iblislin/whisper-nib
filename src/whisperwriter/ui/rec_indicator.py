@@ -285,6 +285,7 @@ class RecIndicator(QWidget):
         self._hide_timer.timeout.connect(self.hide)
         self._text = ''
         self._status = None                          # what updateStatus last showed
+        self._error_reason = None                    # the short reason the next error label says (#69)
         self._icon_name = None
         self._icon_color = None
         self._text_color = LABEL_TEXT
@@ -350,12 +351,16 @@ class RecIndicator(QWidget):
         self._hide_timer.stop()
         if status not in STYLES:
             self._status = None
+            self._error_reason = None
             self._wave = False
             self.hide()
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
         text = self._status_text(status, text)
+        if status == 'error' and self._error_reason:
+            text = self._error_reason       # #69: the short reason, not the bare word
+        self._error_reason = None           # one error's, whatever status comes next
         # only the visible label turning from REC into Transcribing is animated
         morph = status == 'transcribing' and self._status == 'recording' and self.isVisible()
         self._status = status
@@ -364,6 +369,22 @@ class RecIndicator(QWidget):
             self.pulse.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
+
+    def set_error_reason(self, reason):
+        """What the error label says instead of the word 'Error' (#69): a few words naming the
+        failure ('GPU 錯誤'), from error_log.category_label. It belongs to the one error that is
+        (or is about to be) shown: the next 'error' status uses it and any other status drops it,
+        so a reason that nobody asked for never labels a later, unrelated error. When the error
+        is already on screen (the reason arrived second) the label is redrawn with it."""
+        gui_thread.assert_gui_thread('RecIndicator.set_error_reason')
+        if self._status == 'error' and self.isVisible():
+            self._error_reason = None
+            self._hide_timer.stop()
+            _text, *style = STYLES['error']
+            self._present(reason, *style)
+            self._hide_timer.start(ERROR_HIDE_MS)
+            return
+        self._error_reason = reason or None
 
     def _apply_font(self):
         """The label's font for the label about to be shown: the playful font while

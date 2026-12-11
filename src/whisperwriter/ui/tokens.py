@@ -363,6 +363,10 @@ DURATION_EXTRA_SLOW_MS = 2400
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
 EASE = (0.25, 0.1, 0.25, 1.0)
 EASE_OUT = (0.0, 0.0, 0.58, 1.0)
+# How long a failure's toast stays up (#69, 0.3.0): WhisperNib's own. Fomantic's default
+# `displayTime` is 3000 ms, enough for a word and not for a reason and a link to read; hovering
+# the toast still pauses it (the module's `pauseOnHover`). 8 s, the time a sentence takes.
+TOAST_DISPLAY_MS = 8000
 # The status page logo's easter egg (#75): a click spins the pen nib one turn about the
 # vertical axis through its own centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
 LOGO_SPIN_MS = DURATION_SLOW_MS
