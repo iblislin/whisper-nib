@@ -639,21 +639,22 @@ class RecIndicator(QWidget):
     def _icon_px(self):
         return self._em()    # label.css: an icon inside a label is 1em
 
-    def _text_ink_height(self):
-        """Height of the text's ink box (the ideographs'), logical px."""
-        return QFontMetricsF(self.font()).tightBoundingRect(self._text).height()
+    def _text_ink_height(self, font=None):
+        """Height of the text's ink box (the ideographs'), logical px, in `font` (the label's
+        current one by default)."""
+        return QFontMetricsF(font or self.font()).tightBoundingRect(self._text).height()
 
-    def _logo_size(self):
+    def _logo_size(self, font=None):
         """(width, height) of the engraved logo's pixmap in logical px: the glyph is
         LOGO_HEIGHT_FACTOR times the text's ink height, plus the highlight row under it."""
         width, height, offset = icons.engraved_logo_size(
-            LOGO_HEIGHT_FACTOR * self._text_ink_height(), self.devicePixelRatioF())
+            LOGO_HEIGHT_FACTOR * self._text_ink_height(font), self.devicePixelRatioF())
         return width, height + offset
 
-    def _icon_slot(self):
+    def _icon_slot(self, font=None):
         """(width, height) of what the icon takes before the text."""
         if self._icon_name == LOGO:
-            return self._logo_size()
+            return self._logo_size(font)
         return self._icon_px(), self._icon_px()
 
     def sizeHint(self):
@@ -669,8 +670,11 @@ class RecIndicator(QWidget):
             width += round(LABEL_ICON_GAP_EM * em + self._wave_metrics()[2])
             if self._partial:   # and the partial text after them (#66), on the same line
                 width += round(LABEL_ICON_GAP_EM * em) + metrics.horizontalAdvance(self._partial)
-        # the height is the plain font's line, whatever font the text is set in (#71)
-        height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(icon_h))
+        # the height is the plain font's line, whatever font the text is set in (#71); the logo
+        # counts at the size it has in the plain font too (#50: with Lato the logo is taller than
+        # the plain line, so a logo sized from the playful font's ink made that mode shorter)
+        height_icon = self._icon_slot(self._plain_font)[1] if self._icon_name else 0
+        height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(height_icon))
         return QSize(width, height)
 
     def _text_baseline(self):
