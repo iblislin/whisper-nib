@@ -43,7 +43,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from accounts import app_codes as app_codes_mod
@@ -74,12 +74,17 @@ CHART_DAYS = 30                 # the daily chart, and the ranking and model tab
 PERIODS = (('Today', 1), ('Last 7 days', 7), ('Last 30 days', 30))
 COALESCE_S = 600                # a repeated refused sign-in is audited once per this long
 COALESCE_MAX = 4096             # and at most this many are remembered
+RATE_WINDOW_S = 60              # the app endpoints' fixed counting window (#48)
+TOKEN_PER_MINUTE = 10           # /app/token requests per client address per window
+AUTHORIZE_PER_MINUTE = 30       # /app/authorize requests per client address per window
+RATE_TABLE_MAX = 4096           # and at most this many (endpoint, address) counters are kept
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
 _STATUS_TEXT = {
     400: ('Sign-in did not complete', 'Something was wrong with the request. Please start again.'),
     403: ('Not allowed', 'You are not allowed to do that.'),
     404: ('Not found', 'There is nothing here.'),
     405: ('Not allowed', 'That is not how this page is used.'),
+    429: ('Too many requests', 'Please wait a minute and try again.'),
     502: ('Identity provider problem', 'The identity provider did not answer properly. '
                                        'Please try again later.')}
 SECURITY_HEADERS = {
@@ -474,10 +479,41 @@ def create_app(settings, http_client=None, clock=None, providers=None):
 
     # ---- the app's browser sign-in ---------------------------------------------------------
 
+    rate_table = {}                   # (endpoint, client address) -> [window start, requests]
+    rate_lock = threading.Lock()
+    app.state.rate_table = rate_table     # tests watch its size; nothing else reads it
+
+    def over_limit(kind, request, limit):
+        """Count one request of `kind` from this client address in a fixed window of
+        RATE_WINDOW_S seconds and say whether it is past `limit`. In memory, like
+        first_in_window: per process, gone on restart. The table is bounded: when it is full the
+        windows that ended go first, then the oldest entries, so a flood of addresses cannot
+        grow it and cannot reset the count of the address that just arrived."""
+        key = (kind, request.client.host if request.client else '')
+        now = clock()
+        with rate_lock:
+            entry = rate_table.get(key)
+            if entry is not None and now - entry[0] >= RATE_WINDOW_S:
+                del rate_table[key]
+                entry = None
+            if entry is None:
+                if len(rate_table) >= RATE_TABLE_MAX:
+                    for old in [k for k, e in rate_table.items() if now - e[0] >= RATE_WINDOW_S]:
+                        del rate_table[old]
+                    while len(rate_table) >= RATE_TABLE_MAX:
+                        del rate_table[next(iter(rate_table))]
+                entry = rate_table[key] = [now, 0]
+            entry[1] += 1
+            return entry[1] > limit
+
     @app.get('/app/authorize')
     def app_authorize(request: Request):
         """Start: check what the app asked for, keep it in the session cookie (never in a URL),
         then either the consent page (already signed in) or the choice of identity provider."""
+        if over_limit('authorize', request, AUTHORIZE_PER_MINUTE):
+            response = message(429)
+            response.headers['Retry-After'] = str(RATE_WINDOW_S)
+            return response
         query = request.query_params
 
         def one(name):
@@ -551,6 +587,69 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         audit(_label(*user), 'app_code_issued', 'app', device=device, port=port)
         log.info('app sign-in code issued')
         return send(app_redirect(txn, code=code), session)
+
+    # The app's own calls (httpx, not a browser): JSON in, JSON out, no cookie, and NO CORS
+    # headers on purpose, so a web page can never read an answer that carries a key.
+
+    def json_answer(content, status=200, **headers):
+        return JSONResponse(content, status_code=status,
+                            headers={'Cache-Control': 'no-store', 'Pragma': 'no-cache', **headers})
+
+    def revoke_after_reuse(key_id):
+        """A code presented twice: the key its first redemption made is revoked (RFC 6749
+        section 4.1.2), whoever presents the code."""
+        record = store.get(key_id)
+        if record is None:
+            return
+        actor = _label(record.owner_provider, record.owner_subject)
+        audit(actor, 'app_code_reused', 'key:%d' % record.id, key_id=record.id)
+        revoke(actor, record, via='app')
+
+    @app.post('/app/token')
+    def app_token(request: Request, grant_type: str = Form(''), code: str = Form(''),
+                  code_verifier: str = Form(''), redirect_uri: str = Form('')):
+        """Redeem a one-time code for a key. Every refusal is the same status and body: which
+        check failed goes to the log by a result word only, never to the caller."""
+        if over_limit('token', request, TOKEN_PER_MINUTE):
+            log.info('app token result=rate_limited')
+            return json_answer({'error': 'rate_limited'}, 429, **{'Retry-After': str(RATE_WINDOW_S)})
+        invalid = json_answer({'error': 'invalid_grant'}, 400)
+        if grant_type != 'authorization_code':
+            log.info('app token result=grant_type')
+            return invalid
+        result = codes.redeem(code, code_verifier, redirect_uri)
+        if isinstance(result, app_codes_mod.Refusal):
+            log.info('app token result=%s', result.reason)
+            if result.reused_key_id is not None:
+                revoke_after_reuse(result.reused_key_id)
+            return invalid
+        # the owner is judged again now, not as of the consent page: the cap on active keys
+        # counts what exists at this moment, and an app key is an ordinary one (never admin)
+        days = config_mod.app_key_lifetime_days(settings)
+        try:
+            key = store.issue(result.owner, (KEY_NAME_PREFIX + result.device_name)[:MAX_NAME],
+                              expires=clock() + days * 86400,
+                              max_active=settings.max_keys_per_user)
+        except keys_mod.KeyLimitError:
+            log.info('app token result=key_limit')
+            return invalid
+        record = store.lookup(key)
+        codes.attach_key(result.code_hash, record.id)
+        audit(_label(*result.owner), 'key_issued', 'key:%d' % record.id, name=record.name,
+              prefix=record.display_prefix, expires=record.expires, via='app')
+        log.info('app token result=ok')
+        return json_answer({'key': key, 'key_id': record.id, 'prefix': record.display_prefix,
+                            'expires': record.expires})
+
+    @app.post('/app/revoke')
+    def app_revoke(request: Request):
+        """The app signing out: revoke the key it presents, and only that one."""
+        scheme, _, presented = request.headers.get('authorization', '').partition(' ')
+        record = store.lookup(presented) if scheme.lower() == 'bearer' else None
+        if record is None:
+            return json_answer({'error': 'invalid_token'}, 401, **{'WWW-Authenticate': 'Bearer'})
+        revoke(_label(record.owner_provider, record.owner_subject), record, via='app')
+        return Response(status_code=204)
 
     # ---- self-service keys -----------------------------------------------------------------
 
@@ -669,10 +768,11 @@ def create_app(settings, http_client=None, clock=None, providers=None):
         notice = render('new_key.html', name=name, key=key)
         return keys_page(session, user, notice)
 
-    def revoke(actor, record):
+    def revoke(actor, record, **detail):
         if record.revoked is None:      # revoking twice keeps the first time, and one audit row
             store.revoke(record.id)
-            audit(actor, 'key_revoked', 'key:%d' % record.id, prefix=record.display_prefix)
+            audit(actor, 'key_revoked', 'key:%d' % record.id, prefix=record.display_prefix,
+                  **detail)
 
     def key_by_id(text):
         """The record whose id is `text`, or None (also for anything that is not an id)."""

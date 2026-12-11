@@ -156,6 +156,25 @@ class IssueAndRedeemTest(AppCodesCase):
                     self.codes.redeem(code, VERIFIER, REDIRECT)]
         self.assertEqual({r.error for r in refusals}, {'invalid_grant'})
 
+    def test_a_refusal_carries_a_reason_for_the_log_that_never_reaches_the_client_word(self):
+        # `reason` is for the service's own log line and audit; `error` is all a client is told
+        def reason(code, verifier=VERIFIER, redirect=REDIRECT):
+            refusal = self.codes.redeem(code, verifier, redirect)
+            self.assertEqual(refusal.error, 'invalid_grant')
+            return refusal.reason
+        self.assertEqual(reason('nope'), 'unknown')
+        self.assertEqual(reason(None), 'malformed')
+        self.assertEqual(reason(self.issue(), verifier='w' * 43), 'pkce_mismatch')
+        self.assertEqual(reason(self.issue(), verifier='short'), 'pkce_mismatch')
+        self.assertEqual(reason(self.issue(), redirect='http://127.0.0.1:1/callback'),
+                         'redirect_mismatch')
+        used = self.issue()
+        self.codes.redeem(used, VERIFIER, REDIRECT)
+        self.assertEqual(reason(used), 'reused')
+        late = self.issue()
+        self.clock.now += 61
+        self.assertEqual(reason(late), 'expired')
+
     def test_two_threads_redeeming_one_code_get_exactly_one_grant(self):
         for _ in range(10):
             code = self.issue()

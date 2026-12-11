@@ -11,12 +11,16 @@ secret in a test is a sentinel: nothing a test generates may reach a log or an a
 
 Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_accounts_app_sign_in -v
 """
+import json
+import logging
 import os
+import secrets
 import sqlite3
 import sys
 import unittest
 import urllib.parse
 from contextlib import closing
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _p in (os.path.join(REPO, 'server'), os.path.join(REPO, 'src'), REPO):
@@ -86,6 +90,9 @@ class AppCase(base.AccountsCase):
         the client, now on the way to the consent page."""
         client = client or self.client
         response = self.authorize(client, **over)
+        if response.status_code == 303:             # already signed in: straight to consent
+            self.assertEqual(response.headers['location'], '/app/consent')
+            return client
         self.assertEqual(response.status_code, 200, response.text)
         done = self.callback(provider, sub, client)
         self.assertEqual((done.status_code, done.headers['location']), (303, '/app/consent'))
@@ -411,6 +418,365 @@ class ConfirmTest(AppCase):
         self.app_sign_in(client=client, sub='bob')
         self.confirm(client)
         self.assertEqual(self.codes_in_db(), 1)
+
+
+# ---- S5: /app/token and /app/revoke -----------------------------------------------------------
+
+INVALID = {'error': 'invalid_grant'}
+
+
+class TokenCase(AppCase):
+    """The app's side: it holds the verifier, has no cookie, and talks to the service itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.app_client = self.browser()          # a different client: no session, no cookie
+
+    def get_code(self, client=None, sub='alice', **over):
+        """The browser part of the flow, ending at the code the redirect carries."""
+        client = client or self.browser()
+        self.app_sign_in(client=client, sub=sub, **over)
+        response = self.confirm(client)
+        self.assertEqual(response.status_code, 303, response.text)
+        return self.redirect_query(response)['code']
+
+    def token(self, code, verifier=VERIFIER, redirect_uri=REDIRECT, grant_type='authorization_code',
+              client=None, **extra):
+        data = {'grant_type': grant_type, 'code': code, 'code_verifier': verifier,
+                'redirect_uri': redirect_uri, **extra}
+        return (client or self.app_client).post('/app/token', data=data)
+
+    def key_of(self, response):
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()['key']
+
+
+class TokenTest(TokenCase):
+    def test_a_full_flow_returns_the_key_once_in_the_body(self):
+        response = self.token(self.get_code())
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(set(body), {'key', 'key_id', 'prefix', 'expires'})
+        self.assertRegex(body['key'], r'^wn_[A-Za-z0-9_-]{43}$')
+        self.assertIn('no-store', response.headers['cache-control'])
+        self.assertTrue(response.headers['content-type'].startswith('application/json'))
+        record = self.store.lookup(body['key'])           # the key works
+        self.assertEqual((record.id, record.owner_provider, record.owner_subject),
+                         (body['key_id'], 'entra', 'alice'))
+        self.assertEqual(body['prefix'], record.display_prefix)
+        self.assertEqual(body['expires'], NOON_PLUS(180))
+        self.assertEqual(record.expires, NOON_PLUS(180))
+        self.assertEqual(record.name, 'WhisperNib – DESKTOP-01')
+        self.assertEqual(record.role, 'user')
+        self.assertIsNone(record.allowed_models)
+
+    def test_there_are_no_cors_headers_whatever_the_origin(self):
+        code = self.get_code()
+        response = self.app_client.post(
+            '/app/token', headers={'Origin': 'https://evil.example.test'},
+            data={'grant_type': 'authorization_code', 'code': code, 'code_verifier': VERIFIER,
+                  'redirect_uri': REDIRECT})
+        self.assertEqual(response.status_code, 200)
+        preflight = self.app_client.options(
+            '/app/token', headers={'Origin': 'https://evil.example.test',
+                                   'Access-Control-Request-Method': 'POST'})
+        for answer in (response, preflight, self.app_client.get('/app/token')):
+            self.assertEqual([h for h in answer.headers if h.lower().startswith('access-control-')],
+                             [])
+        self.assertEqual(preflight.status_code, 405)
+
+    def test_the_key_name_is_the_device_cut_to_the_limit(self):
+        key = self.key_of(self.token(self.get_code(device_name='d' * 100)))
+        name = self.store.lookup(key).name
+        self.assertEqual(len(name), accounts_app.MAX_NAME)
+        self.assertTrue(name.startswith('WhisperNib – d'))
+        key = self.key_of(self.token(self.get_code(device_name='  Renamed  ', sub='bob')))
+        self.assertEqual(self.store.lookup(key).name, 'WhisperNib – Renamed')
+
+    def test_the_lifetime_is_app_key_days_or_a_smaller_explicit_cap(self):
+        for settings, days in (({}, 180), ({'app_key_days': 7}, 7), ({'max_key_days': 30}, 30),
+                               ({'max_key_days': 0}, 180), ({'max_key_days': 400}, 180)):
+            with self.subTest(settings=settings):
+                browser = self.browser(**settings)
+                code = self.get_code(browser, sub='u%d' % days)
+                key = self.key_of(self.token(code, client=self.browser(**settings)))
+                self.assertEqual(self.store.lookup(key).expires, NOON_PLUS(days))
+
+    def test_the_audit_row_names_the_key_and_says_it_came_through_the_app(self):
+        body = self.token(self.get_code()).json()
+        rows = self.audit('key_issued')
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0].actor, rows[0].target), ('entra:alice', 'key:%d' % body['key_id']))
+        self.assertEqual(rows[0].detail, {'name': 'WhisperNib – DESKTOP-01',
+                                          'prefix': body['prefix'], 'expires': NOON_PLUS(180),
+                                          'via': 'app'})
+        self.assertNotIn(body['key'], repr(self.accounting.audit_rows()))
+
+    def test_an_administrator_gets_an_ordinary_key(self):
+        base.admins_mod.Admins(self.db).grant('entra', 'alice')
+        key = self.key_of(self.token(self.get_code()))
+        self.assertEqual(self.store.lookup(key).role, 'user')
+
+
+class TokenRefusalTest(TokenCase):
+    def assertInvalid(self, response, what=''):
+        self.assertEqual(response.status_code, 400, what)
+        self.assertEqual(response.json(), INVALID, what)
+        self.assertIn('no-store', response.headers['cache-control'])
+
+    def test_every_refusal_has_the_same_status_and_body(self):
+        refusals = {}
+        code = self.get_code()
+        refusals['pkce'] = self.token(code, verifier='w' * 64)
+        refusals['reused'] = self.token(code)                     # burnt by the wrong verifier
+        refusals['redirect'] = self.token(self.get_code(sub='b'), redirect_uri=REDIRECT + '?x=1')
+        refusals['grant_type'] = self.token(self.get_code(sub='c'), grant_type='password')
+        refusals['unknown'] = self.token('not-a-code-' + 'x' * 40)
+        refusals['empty'] = self.app_client.post('/app/token', data={})
+        refusals['json'] = self.app_client.post('/app/token', json={'code': 'x'})
+        expired = self.get_code(sub='d')
+        self.clock.now += 61
+        refusals['expired'] = self.token(expired)
+        for what, response in refusals.items():
+            self.assertInvalid(response, what)
+        self.assertEqual(len({r.text for r in refusals.values()}), 1)     # byte for byte
+        self.assertEqual(self.store.list(), [])                  # and nothing was issued
+
+    def test_a_refusal_with_the_wrong_grant_type_leaves_the_code_for_the_right_one(self):
+        code = self.get_code()
+        self.assertInvalid(self.token(code, grant_type='password'))
+        self.assertEqual(self.token(code).status_code, 200)
+
+    def test_a_reused_code_revokes_the_key_the_first_use_got(self):
+        code = self.get_code()
+        first = self.token(code).json()
+        again = self.token(code)
+        self.assertInvalid(again)
+        self.assertNotIn('key', again.text)
+        self.assertIsNotNone(self.store.get(first['key_id']).revoked)
+        self.assertIsNone(self.store.lookup(first['key']))        # not usable any more
+        rows = self.audit('app_code_reused')
+        self.assertEqual([(r.actor, r.target, r.detail) for r in rows],
+                         [('entra:alice', 'key:%d' % first['key_id'],
+                           {'key_id': first['key_id']})])
+        revoked = self.audit('key_revoked')
+        self.assertEqual([(r.target, r.detail.get('via')) for r in revoked],
+                         [('key:%d' % first['key_id'], 'app')])
+
+    def test_a_third_use_does_not_audit_the_revocation_again(self):
+        code = self.get_code()
+        self.token(code)
+        self.token(code)
+        self.token(code)
+        self.assertEqual(len(self.audit('key_revoked')), 1)
+
+    def test_the_cap_on_active_keys_is_checked_when_the_code_is_redeemed(self):
+        browser = self.browser(max_keys_per_user=1)
+        client = self.browser(max_keys_per_user=1)
+        self.assertEqual(self.token(self.get_code(browser), client=client).status_code, 200)
+        second = self.get_code(browser)
+        self.assertInvalid(self.token(second, client=client))
+        self.assertEqual(len(self.store.list()), 1)
+        self.assertInvalid(self.token(second, client=client))     # the code is spent, too
+
+    def test_the_cap_counts_keys_made_after_the_code_was_issued(self):
+        browser = self.browser(max_keys_per_user=1)
+        client = self.browser(max_keys_per_user=1)
+        code = self.get_code(browser)
+        self.issue(browser, 'made meanwhile')                     # takes the only place
+        self.assertInvalid(self.token(code, client=client))
+        self.assertEqual([k.name for k in self.store.list()], ['made meanwhile'])
+
+    def test_a_code_cannot_be_redeemed_by_whoever_lacks_the_verifier(self):
+        code = self.get_code()
+        self.assertInvalid(self.token(code, verifier='x' * 43))
+        self.assertInvalid(self.token(code))                      # burnt, even for the real app
+
+
+class RevokeTest(TokenCase):
+    def make_key(self, sub='alice'):
+        return self.token(self.get_code(sub=sub)).json()
+
+    def revoke(self, key, **headers):
+        if key is not None:
+            headers.setdefault('Authorization', 'Bearer ' + key)
+        return self.app_client.post('/app/revoke', headers=headers)
+
+    def test_it_revokes_exactly_the_key_that_is_presented(self):
+        mine, other, theirs = self.make_key(), self.make_key(), self.make_key('bob')
+        response = self.revoke(mine['key'])
+        self.assertEqual((response.status_code, response.content), (204, b''))
+        self.assertIsNotNone(self.store.get(mine['key_id']).revoked)
+        self.assertIsNone(self.store.get(other['key_id']).revoked)
+        self.assertIsNone(self.store.get(theirs['key_id']).revoked)
+        self.assertIsNone(self.store.lookup(mine['key']))
+        self.assertIsNotNone(self.store.lookup(other['key']))
+
+    def test_the_audit_row_says_it_was_the_app(self):
+        key = self.make_key()
+        self.revoke(key['key'])
+        rows = self.audit('key_revoked')
+        self.assertEqual([(r.actor, r.target, r.detail) for r in rows],
+                         [('entra:alice', 'key:%d' % key['key_id'],
+                           {'prefix': key['prefix'], 'via': 'app'})])
+
+    def test_a_missing_unknown_or_malformed_key_is_401(self):
+        key = self.make_key()
+        for headers in ({}, {'Authorization': 'Bearer'}, {'Authorization': 'Bearer '},
+                        {'Authorization': 'Bearer wn_' + 'A' * 43},
+                        {'Authorization': 'Basic ' + key['key']},
+                        {'Authorization': key['key']}, {'Authorization': 'Bearer nope'},
+                        {'Authorization': 'Bearer ' + key['key'] + ' extra'}):
+            with self.subTest(headers=headers):
+                response = self.app_client.post('/app/revoke', headers=headers)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.headers['www-authenticate'], 'Bearer')
+        self.assertIsNone(self.store.get(key['key_id']).revoked)
+
+    def test_a_key_that_is_already_revoked_or_expired_is_401(self):
+        key = self.make_key()
+        self.assertEqual(self.revoke(key['key']).status_code, 204)
+        self.assertEqual(self.revoke(key['key']).status_code, 401)
+        self.assertEqual(len(self.audit('key_revoked')), 1)
+        later = self.make_key('bob')
+        self.clock.now = later['expires'] + 1
+        self.assertEqual(self.revoke(later['key']).status_code, 401)
+
+    def test_the_key_goes_in_the_header_not_the_url_or_the_form(self):
+        key = self.make_key()
+        self.assertEqual(self.app_client.post('/app/revoke', data={'key': key['key']}).status_code,
+                         401)
+        self.assertEqual(self.app_client.post('/app/revoke?key=' + key['key']).status_code, 401)
+        self.assertIsNone(self.store.get(key['key_id']).revoked)
+
+    def test_there_are_no_cors_headers(self):
+        key = self.make_key()
+        response = self.revoke(key['key'], Origin='https://evil.example.test')
+        self.assertEqual([h for h in response.headers if h.lower().startswith('access-control-')],
+                         [])
+
+
+class RateLimitTest(TokenCase):
+    def test_the_11th_token_request_in_a_minute_is_429(self):
+        for n in range(10):
+            self.assertEqual(self.token('nope').status_code, 400, n)
+        response = self.token('nope')
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json(), {'error': 'rate_limited'})
+        self.assertEqual(response.headers['retry-after'], '60')
+        self.assertNotIn('access-control-allow-origin', response.headers)
+        self.clock.now += 61                                # the window is over
+        self.assertEqual(self.token('nope').status_code, 400)
+
+    def test_a_refused_request_is_not_processed_at_all(self):
+        # a window shorter than the code's 60 s, so the code is still good when it ends
+        with mock.patch.object(accounts_app, 'RATE_WINDOW_S', 20):
+            code = self.get_code()
+            for _ in range(10):
+                self.token('nope')
+            self.assertEqual(self.token(code).status_code, 429)    # a good one, but too many
+            self.clock.now += 21
+            self.assertEqual(self.token(code).status_code, 200)    # and the code was not burnt
+
+    def test_the_31st_authorize_request_in_a_minute_is_429(self):
+        for n in range(30):
+            self.assertEqual(self.authorize().status_code, 200, n)
+        response = self.authorize()
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers['retry-after'], '60')
+        self.assertNotIn('location', response.headers)
+        self.clock.now += 61
+        self.assertEqual(self.authorize().status_code, 200)
+
+    def test_the_two_endpoints_count_separately(self):
+        for _ in range(30):
+            self.authorize()
+        self.assertEqual(self.token('nope').status_code, 400)
+
+    def from_address(self, app, ip):
+        client = base.TestClient(app, base_url=base.PUBLIC, client=(ip, 50000),
+                                 follow_redirects=False)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+    def test_each_address_has_its_own_count(self):
+        app = self.make_app()
+        first, second = self.from_address(app, '192.0.2.1'), self.from_address(app, '192.0.2.2')
+        for _ in range(10):
+            first.post('/app/token', data={})
+        self.assertEqual(first.post('/app/token', data={}).status_code, 429)
+        self.assertEqual(second.post('/app/token', data={}).status_code, 400)
+
+    def test_the_table_stays_bounded_under_a_flood_from_many_addresses(self):
+        with mock.patch.object(accounts_app, 'RATE_TABLE_MAX', 4):
+            app = self.make_app()
+            for n in range(20):
+                self.from_address(app, '192.0.2.%d' % (n + 1)).post('/app/token', data={})
+            self.assertLessEqual(len(app.state.rate_table), 4)
+            # the newest address is still counted, so a flood does not switch the limit off
+            newest = self.from_address(app, '192.0.2.99')
+            for _ in range(10):
+                newest.post('/app/token', data={})
+            self.assertEqual(newest.post('/app/token', data={}).status_code, 429)
+
+
+class PrivacyTest(TokenCase):
+    def test_no_secret_of_the_flow_reaches_a_log_an_audit_row_or_a_stray_response(self):
+        handed = []
+
+        def sentinel(nbytes=32):
+            value = ('SENTINEL%03d' % len(handed)).ljust(43, 'X')[:43]
+            handed.append(value)
+            return value
+
+        seen = []
+        # the test's own HTTP clients (the browser, the app) log each request line at INFO,
+        # query string included; that is the simulated client, not the service under test
+        httpx_log = logging.getLogger('httpx')
+        self.addCleanup(httpx_log.setLevel, httpx_log.level)
+        httpx_log.setLevel(logging.WARNING)
+
+        def record(response):
+            response.read()
+            seen.append((str(response.request.url), response.headers.get('location', ''),
+                         response.text))
+
+        with mock.patch.object(secrets, 'token_urlsafe', side_effect=sentinel), \
+                base.captured_logs() as log_stream:
+            browser = self.browser()
+            browser.event_hooks['response'].append(record)
+            app = self.browser()
+            app.event_hooks['response'].append(record)
+            code = self.get_code(browser)
+            body = self.token(code, client=app).json()
+            self.assertEqual(self.token(code, client=app).status_code, 400)     # a replay too
+            self.assertEqual(app.post('/app/revoke', headers={
+                'Authorization': 'Bearer ' + body['key']}).status_code, 401)    # (revoked by it)
+        key = body['key'] if body['key'].startswith('wn_') else None
+        self.assertTrue(handed and len(set(handed)) == len(handed))
+        # the key is a "wn_" + sentinel: its secret part
+        secret_key = body['key'][3:]
+        self.assertIn(secret_key, handed)
+        self.assertEqual(key, 'wn_' + secret_key)
+        logged = log_stream.getvalue()
+        audit_text = repr(self.accounting.audit_rows())
+        for value in handed:
+            self.assertNotIn(value, logged, 'a log line carries a secret')
+            self.assertNotIn(value, audit_text, 'an audit row carries a secret')
+        self.assertIn('SENTINEL', repr(handed))                  # the control: sentinels existed
+        # responses: the key appears in exactly one body; the code only in the one redirect
+        key_hits = [url for url, _, text in seen if secret_key in text]
+        self.assertEqual(key_hits, ['https://accounts.example.test/app/token'])
+        self.assertEqual(sum(secret_key in location for _, location, _ in seen), 0)
+        code_hits = [(url, kind) for url, location, text in seen
+                     for kind, field in (('location', location), ('body', text)) if code in field]
+        self.assertEqual(code_hits, [('https://accounts.example.test/app/authorize/confirm',
+                                      'location')])
+
+
+def NOON_PLUS(days):
+    return base.NOON + days * 86400
 
 
 if __name__ == '__main__':

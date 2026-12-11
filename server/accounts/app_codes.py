@@ -72,10 +72,13 @@ class Grant:
 
 @dataclass(frozen=True)
 class Refusal:
-    """A refused redemption. `error` is always the same word; `reused_key_id` is set only when
-    the code had been redeemed before and that redemption was given a key."""
+    """A refused redemption. `error` is always the same word, the only thing a client is told;
+    `reused_key_id` is set only when the code had been redeemed before and that redemption was
+    given a key; `reason` (malformed, unknown, expired, reused, pkce_mismatch, redirect_mismatch)
+    is for the service's own log line and never leaves it."""
     error: str = INVALID_GRANT
     reused_key_id: int | None = None
+    reason: str = 'unknown'
 
 
 def _digest(code):
@@ -116,7 +119,7 @@ class AppCodes:
         """A Grant, or a Refusal. See the module docstring for what counts and in what order."""
         if not isinstance(code, str) or not code or len(code) > MAX_CODE_LENGTH \
                 or not code.isascii():
-            return Refusal()
+            return Refusal(reason='malformed')
         digest = _digest(code)
         now = int(self._clock())
         with closing(self._connect()) as db, db:
@@ -126,16 +129,17 @@ class AppCodes:
                              'device_name, used, key_id FROM app_codes WHERE hash = ?',
                              (digest,)).fetchone()
         if row is None:
-            return Refusal()
+            return Refusal(reason='unknown')
         if not claimed:
-            # unknown/expired-unused gives key_id None; a used one names its key for revocation
-            return Refusal(reused_key_id=row[6] if row[5] == 1 else None)
+            if row[5] == 1:           # used before: name its key (if it got one) for revocation
+                return Refusal(reused_key_id=row[6], reason='reused')
+            return Refusal(reason='expired')
         challenge, stored_uri, provider, subject, device = row[:5]
         if not isinstance(verifier, str) or not _VERIFIER.fullmatch(verifier) \
                 or not _same(challenge, oidc.pkce_challenge(verifier)):
-            return Refusal()
+            return Refusal(reason='pkce_mismatch')
         if not isinstance(redirect_uri, str) or not _same(stored_uri, redirect_uri):
-            return Refusal()
+            return Refusal(reason='redirect_mismatch')
         return Grant((provider, subject), device, digest)
 
     def attach_key(self, code_hash, key_id):

@@ -91,7 +91,9 @@ logged by exception class and lost. The tables live in the key database, or in
 `WHISPERNIB_ACCOUNTING_DB` (created `0600`). Counts and durations only: never text, audio, a
 prompt, a hotword or a key. These tables are the durable record; the in-memory
 quota above is what enforces the limit and still resets on restart. An `audit` table (`sign_in`,
-`key_issued`, `key_revoked`, `key_expired`, `limit_changed`, `admin_action`) is written by the
+`key_issued`, `key_revoked`, `key_expired`, `limit_changed`, `admin_action`, `app_code_issued`,
+`app_code_reused`; a table made before the last two existed is rebuilt when opened, rows and ids
+kept) is written by the
 account service and by `keyctl` (`key_issued` / `key_revoked`, actor `keyctl`, target `key:<id>`,
 detail the visible prefix; into the key database, or `--accounting-db` /
 `WHISPERNIB_ACCOUNTING_DB`); its detail keys are an allow-list and a value that looks like a whole
@@ -125,7 +127,8 @@ lock).
 | `KEY_DB` | required | the key database shared with the gateway (created if absent) |
 | `ACCOUNTING_DB` | the key database | where audit events go |
 | `SESSION_SECRET_FILE` | unset | file holding the cookie-signing secret (32 bytes or more); unset means a random one per process, so a restart signs everybody out |
-| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, `90` | session length, most active keys per person (counted and inserted in one transaction), longest expiry a person may pick; the form must name an expiry within it, and `0` allows keys that never expire |
+| `SESSION_HOURS`, `MAX_KEYS_PER_USER`, `MAX_KEY_DAYS` | `8`, `20`, unset (web form: 90) | session length, most active keys per person (counted and inserted in one transaction), longest expiry a person may pick on the web page; the form must name an expiry within it, and `0` allows keys that never expire. Unset (or empty) is not the same as writing `90`: only an explicitly set, non-zero value also caps the app keys below |
+| `APP_KEY_DAYS` | `180` | lifetime of a key the app obtains through its browser sign-in (at least 1); the smaller of this and an explicit non-zero `MAX_KEY_DAYS` applies, and `MAX_KEY_DAYS=0` leaves it at this value |
 | `HOST`, `PORT` | `127.0.0.1`, `8002` | bind address |
 
 The provider list is a mounted YAML list; a provider without a `gate` is refused at start-up, and
@@ -152,7 +155,32 @@ member". Sessions are stateless cookies, so signing out clears the browser's coo
 the cookie stays valid until it expires (`SESSION_HOURS`); a revoked key, by contrast, stops
 working at the gateway within 30 seconds. The gate is checked only at sign-in: to cut off someone
 who has left the group, run `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` (every
-active key, one audit row each); otherwise their keys live out their expiry (`MAX_KEY_DAYS`).
+active key, one audit row each); otherwise their keys live out their expiry (`MAX_KEY_DAYS`, or
+`APP_KEY_DAYS` for a key the app obtained).
+
+**The app's browser sign-in** (#48; design in `docs/superpowers/specs/2026-12-11-app-sign-in-design.md`).
+The desktop app opens `GET /app/authorize` in the browser with its `redirect_uri`
+(`http://127.0.0.1:<port>/callback` or `http://[::1]:<port>/callback`, a port from 1024 up, nothing
+else is accepted), `state` (16 to 128 printable characters), `code_challenge` (S256 of its PKCE
+verifier; `plain` is refused) and `device_name`. The request is kept in the signed session cookie,
+never in a URL; the person signs in (the gate applies as always), lands on a consent page that names
+the device and can rename the key, and presses Allow. Only then does the browser go back to the app
+with a one-time code (60 seconds, stored as its SHA-256) and the `state`; Cancel goes back with
+`error=access_denied`. The app redeems the code with `POST /app/token` (`grant_type`, `code`,
+`code_verifier`, `redirect_uri`, as a form): the key is created at that moment and appears only in
+that one HTTPS reply (`{key, key_id, prefix, expires}`, `Cache-Control: no-store`). Every refusal
+(a wrong verifier, an expired or already used code, another `redirect_uri`, a key limit) is the same
+`400 {"error": "invalid_grant"}`; presenting a code a second time also revokes the key its first
+redemption made. `POST /app/revoke` with `Authorization: Bearer <key>` revokes exactly that key
+(204; 401 for a key that is not valid). None of these answers carries CORS headers, so a web page
+cannot read them. Rates, per client address and minute: 10 for `/app/token`, 30 for
+`/app/authorize` (429 beyond, with `Retry-After`). Behind a reverse proxy the address is the
+proxy's unless uvicorn is told to trust its forwarding header (`FORWARDED_ALLOW_IPS`). The audit
+log records `app_code_issued` (device, port), `key_issued` and `key_revoked` with `via: app`, and
+`app_code_reused` (the key that was revoked); never a key or a code. The gateway side is in
+`/health`: with `WHISPERNIB_ACCOUNTS_URL` set it adds `accounts: {url, app_sign_in}` so the app
+knows where to sign in.
+
 `python -m accounts.app` turns uvicorn's access log off, because the callback's query string
 carries the authorization code and state. Repeated refused sign-ins are audited once per person
 (once per provider for unverifiable tokens) per ten minutes, and the admin page shows the newest

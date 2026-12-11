@@ -252,8 +252,12 @@ the proxy would route to it while it lives.)
 
 People then open `PUBLIC_URL`, sign in, press "Create key" (the key is shown once) and put it into
 WhisperNib. The gate is checked at sign-in only; to cut someone off at once run
-`python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. `ACCOUNTS_MAX_KEY_DAYS` (90) bounds how
-long any key lives otherwise.
+`python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT`. Otherwise a web key lives at most
+`ACCOUNTS_MAX_KEY_DAYS` days (leave it unset for the default of 90; `0` allows keys that never
+expire), and a key the WhisperNib app obtains by signing in lives `ACCOUNTS_APP_KEY_DAYS` days
+(180 by default; an `ACCOUNTS_MAX_KEY_DAYS` you set to a smaller non-zero value caps it too).
+`PUBLIC_URL` is also given to the gateway, which advertises it on `/health` so the app can offer
+"sign in" (only when it is on the same address as the API, as it is behind the Traefik overlay).
 
 The service and the gateway open the **same SQLite file** (`keys.db` on the `keydb` volume), in
 **WAL (write-ahead log) mode**: a reader never waits for a writer, only two writers exclude each
