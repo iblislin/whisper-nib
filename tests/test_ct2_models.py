@@ -249,6 +249,10 @@ class OurOwnModel(unittest.TestCase):
                          (data['key'], data['name'], data['tag'], data['prefix']))
         self.assertTrue(own.prefix.startswith('ct2-') and own.prefix.endswith('-'))
         self.assertIn(own.key.split('-')[-1], own.tag)        # the release of the same round
+        # the round the maintainer named (2026-12-11): r4, one asset per file, no archive
+        self.assertEqual((own.key, own.name, own.tag, own.prefix),
+                         ('whisper-turbo-zhtw-r4', 'whisper-turbo-zhtw r4',
+                          'models-whisper-turbo-zhtw-r4', 'ct2-whisper-turbo-zhtw-r4-'))
 
     def test_pointing_it_at_another_round_changes_the_release_the_assets_and_the_folder(self):
         r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,

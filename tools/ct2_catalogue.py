@@ -47,7 +47,7 @@ SKIP = {'README.md', '.gitattributes'}      # not part of the model
 # Our own model: the GitHub release it is read from and the name its files carry there
 # (`<prefix><file name>`, listed in that release's SHA256SUMS.txt). Edit the written file to point
 # at another release (r4, ...): the app reads these four values and nothing else names the model.
-OWN = {'key': 'whisper-turbo-zhtw-r4', 'name': 'zhtw r4',
+OWN = {'key': 'whisper-turbo-zhtw-r4', 'name': 'whisper-turbo-zhtw r4',
        'tag': 'models-whisper-turbo-zhtw-r4', 'prefix': 'ct2-whisper-turbo-zhtw-r4-'}
 
 
