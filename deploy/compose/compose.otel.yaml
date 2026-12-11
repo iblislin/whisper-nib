@@ -1,0 +1,51 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Telemetry overlay (#44): turns on the gateway's OpenTelemetry (traces, metrics, logs) and runs
+# an OpenTelemetry Collector (Apache-2.0) next to it that forwards everything to the backend of
+# your choice. OFF unless this file is used: without it the gateway exports nothing and does not
+# even load the OpenTelemetry libraries.
+#
+#   docker compose -f compose.yaml -f compose.cuda.yaml -f compose.otel.yaml up -d
+#
+# To look at the data without running anything else of your own, add compose.aspire.yaml: one
+# container, in memory only, UI on loopback (set OTEL_COLLECTOR_EXPORT_ENDPOINT to
+# http://aspire-dashboard:18890). For long-term storage point the Collector at a Grafana LGTM stack
+# (README.md, "Telemetry"; note the AGPL-3.0 licence of Grafana, Loki and Tempo).
+#
+# The gateway reaches the Collector over the project's private bridge network in plaintext, which
+# the gateway refuses to do unless told it is fine: that is what OTEL_EXPORTER_OTLP_INSECURE=true
+# below says, and why it is not set anywhere else. Nothing here is a secret. The Collector is
+# not published: only containers of this project can send to it.
+#
+# What is exported: counts, durations, sizes and a few plain labels, never audio, text, prompts,
+# hotwords, file names, keys or headers (server/DESIGN.md "Observability"); the metrics have no
+# per-user or per-key label, per-user usage is on the account service's admin page (#46).
+services:
+  gateway:
+    environment:
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
+
+  otel-collector:
+    image: ${OTEL_COLLECTOR_IMAGE:-docker.io/otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83}
+    restart: unless-stopped
+    command:
+      - --config=/etc/otelcol/collector.yaml
+    environment:
+      # Where the Collector sends what it receives: the standard variable, read by collector.yaml.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_COLLECTOR_EXPORT_ENDPOINT:?set OTEL_COLLECTOR_EXPORT_ENDPOINT, see .env.example}
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol/collector.yaml:ro
+    networks:
+      - default
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

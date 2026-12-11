@@ -22,14 +22,17 @@ callers' own sample inputs use example.* names, and build any private address at
 import ipaddress
 import re
 
-ALLOWED_REGISTRIES = frozenset({'ghcr.io', 'docker.io', 'quay.io'})
+# mcr.microsoft.com: Microsoft's public registry, home of the Aspire Dashboard image (#44)
+ALLOWED_REGISTRIES = frozenset({'ghcr.io', 'docker.io', 'quay.io', 'mcr.microsoft.com'})
 ALLOWED_URL_HOSTS = frozenset({'127.0.0.1', 'localhost', 'backend', 'gateway', 'github.com',
                                'raw.githubusercontent.com', 'huggingface.co',
                                # the account service and the HTTPS overlay (#43): a service of the
                                # project, the CI's throw-away identity provider, Let's Encrypt's
                                # public ACME endpoints, the proxy's documentation
                                'accounts', 'fake-idp', 'acme-v02.api.letsencrypt.org',
-                               'acme-staging-v02.api.letsencrypt.org', 'doc.traefik.io'})
+                               'acme-staging-v02.api.letsencrypt.org', 'doc.traefik.io',
+                               # the telemetry overlays (#44): services of the project
+                               'otel-collector', 'aspire-dashboard'})
 # The one host path a Compose file may mount besides a relative one: the Docker API socket at its
 # standard location, which the HTTPS proxy reads its routing labels from (#43).
 ALLOWED_HOST_PATHS = frozenset({'/var/run/docker.sock'})

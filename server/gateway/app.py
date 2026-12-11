@@ -20,6 +20,7 @@ sink is left silent (it would name replacement rules).
 Run: PYTHONPATH=src:server python -m gateway.app (settings: gateway/config.py).
 """
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -39,6 +40,7 @@ from gateway import accounting as accounting_mod
 from gateway import backends as backends_mod
 from gateway import keys as keys_mod
 from gateway import limits
+from gateway import telemetry as telemetry_mod
 from gateway.version import VERSION
 from whisperwriter import postprocess
 
@@ -232,6 +234,7 @@ class Usage:
     queue_s: float | None = None   # the wait for a decode slot; None until a slot was taken
     tokens: int = 0          # the output tokens (an estimate from the text), 0 if none came out
     model: str = ''          # the model that decoded, only once it did
+    request_bytes: int | None = None   # the size of the uploaded file, once it was read
 
 
 def server_timing_header(queue_s, decode_s):
@@ -242,11 +245,14 @@ def server_timing_header(queue_s, decode_s):
     return 'queue;dur=%.1f, decode;dur=%.1f' % (queue_s * 1000.0, decode_s * 1000.0)
 
 
-def create_app(settings, backend, clock=None, accounting_obj=None):
+def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj=None):
     """The FastAPI app for `settings` in front of `backend`. Raises KeyConfigError when there
     is no API key and authentication was not explicitly switched off (ALLOW_NO_AUTH=1), or when
-    the configured key database does not exist. `clock` replaces time.time for the key store
-    and the accounting (tests); `accounting_obj` replaces the Accounting the settings name."""
+    the configured key database does not exist; TelemetryConfigError when the OTEL_*
+    environment asks for something the gateway refuses. `clock` replaces time.time for the key
+    store and the accounting (tests); `accounting_obj` replaces the Accounting the settings
+    name; `telemetry_obj` replaces the Telemetry the OTEL_* environment describes (gateway/
+    telemetry.py: NOOP, and nothing imported, when nothing is configured)."""
     authenticator = keys_mod.Authenticator.from_settings(settings, clock=clock)
     capabilities = sorted(set(backend.capabilities) | {'post_processing'})
     queue = limits.DecodeQueue(settings.max_concurrent, settings.queue_max,
@@ -257,10 +263,18 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
              if settings.daily_audio_seconds else None)
     max_body = settings.max_upload_bytes + BODY_ALLOWANCE_BYTES
     accounting = accounting_obj or accounting_mod.Accounting.from_settings(settings, clock=clock)
+    tel = telemetry_obj or telemetry_mod.configure(version=VERSION)
+    tel.bind_queue(queue)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        yield
+        await asyncio.to_thread(tel.shutdown)       # flush what has not been exported yet
 
     app = FastAPI(title='WhisperNib gateway', version=VERSION, docs_url=None, redoc_url=None,
-                  openapi_url=None)
+                  openapi_url=None, lifespan=lifespan)
     app.state.decode_queue = queue     # tests watch it; nothing else reads it
+    app.state.telemetry = tel
 
     async def authenticate(request):
         """The request's Principal, or None for a missing, wrong, revoked or expired key. The
@@ -311,11 +325,21 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
     @app.post('/v1/audio/transcriptions')
     async def transcriptions(request: Request):
         usage = Usage()
-        response = await transcribe(request, usage)
+        # The app's `traceparent`, when it sent a valid one, is the parent of this request's
+        # span (gateway/telemetry.py); with telemetry off this is a few calls that do nothing.
+        trace = tel.start_request(request.headers)
+        with trace.active():
+            response = await transcribe(request, usage, trace)
+        trace.finish(response.status_code, outcome_of(response), request_bytes=usage.request_bytes,
+                     audio_s=usage.audio_s if response.status_code == 200 else None,
+                     queue_s=usage.queue_s,
+                     decode_s=usage.decode_s if usage.queue_s is not None else None,
+                     model=usage.model if response.status_code == 200 else '',
+                     backend=backend.name, device=settings.backend_device,
+                     tokens=usage.tokens if response.status_code == 200 else None)
         if response.status_code == 200 and usage.queue_s is not None:
             # A decoded reply says where the server's time went; an error reply has no decode
-            # to report. The request's `traceparent`, if any, is not read here: it is accepted
-            # and ignored until the tracing of #44 gives it a use.
+            # to report.
             response.headers['Server-Timing'] = server_timing_header(usage.queue_s,
                                                                       usage.decode_s)
         if accounting is not None:
@@ -341,7 +365,7 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
         except Exception as err:   # best effort: never fails the request, never logs a message
             log.warning('usage record failed: %s', type(err).__name__)
 
-    async def transcribe(request, usage):
+    async def transcribe(request, usage, trace):
         started = time.monotonic()
         principal = await authenticate(request)
         if principal is None:
@@ -381,6 +405,7 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
             return upload_too_large()
         if len(audio) > settings.max_upload_bytes:
             return upload_too_large()
+        usage.request_bytes = len(audio)
 
         for name in EXTENSIONS:   # never claim what the upstream cannot honour
             if name not in backend.capabilities:
@@ -402,14 +427,17 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
 
         status = 200
         try:
+            wait_span = trace.begin('queue')      # ends when a slot is taken, or the wait fails
             try:
                 queued = time.monotonic()
                 async with queue:    # only the decode holds a slot; post-processing does not
                     forwarded = True
                     decode_started = time.monotonic()
                     usage.queue_s = decode_started - queued
+                    wait_span.end()
                     try:
-                        raw = await backend.transcribe(audio, filename, fields)
+                        with trace.stage('decode'):     # current: the backend call carries it
+                            raw = await backend.transcribe(audio, filename, fields)
                     finally:
                         usage.decode_s = time.monotonic() - decode_started
             except limits.QueueFull as full:
@@ -437,8 +465,9 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
                 text, body = raw, {'text': raw}
             else:
                 try:
-                    text = await asyncio.to_thread(
-                        postprocess.content_steps, raw, options, PP_MAX_TEXT_CHARS)
+                    with trace.stage('post_process'):
+                        text = await asyncio.to_thread(
+                            postprocess.content_steps, raw, options, PP_MAX_TEXT_CHARS)
                 except postprocess.PostProcessTooLong:
                     status = 422
                     return field_error('post_processing.replacements')
@@ -447,13 +476,18 @@ def create_app(settings, backend, clock=None, accounting_obj=None):
                 return PlainTextResponse(text)
             return JSONResponse(body)
         finally:
+            wait_span.end()        # a no-op unless the queue refused or the wait was cancelled
             if charge is not None and not forwarded:
                 quota.refund(key, *charge)
+            seconds = time.monotonic() - started
+            # The `whispernib_*` extras become attributes of the log record when logs are
+            # exported (telemetry._LogHandler): numbers only, the same facts as the message.
             log.info('transcribe status=%d bytes=%d backend=%s model=%s post_processing=%s '
                      'seconds=%.2f', status, len(audio), backend.name,
                      'default' if 'model' not in fields else 'named',
-                     'yes' if options is not None else 'no', time.monotonic() - started)
-
+                     'yes' if options is not None else 'no', seconds,
+                     extra={'whispernib_status': status, 'whispernib_bytes': len(audio),
+                            'whispernib_seconds': round(seconds, 3)})
     return app
 
 
