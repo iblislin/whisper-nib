@@ -637,6 +637,14 @@ subset/order of a technical vocabulary that includes the live hotwords), half th
 another training sample (OpenAI's previous-context conditioning). Prompt ≤ 223 tokens.
 Evaluated like r3.1, plus on the user's 1,000 recordings with the live hotwords.
 
+### Round 4 (2026-12-11) — results and decisions
+
+r3.2's recipe plus the maintainer's own 312 labelled clips (39.5 min, 4 copies in the mix); on the
+maintainer's 50-clip eval set CER 5.98 % → 4.07 %, on the public sets slightly worse than r3.2
+(formosaspeech 27.37 % vs 26.71 %). Full results, the hotwords and prompt-budget findings and the
+decisions of the day are in [`r4-results.md`](r4-results.md) (zh-TW); preparation in
+[`r4-prep.md`](r4-prep.md).
+
 ### State left behind
 
 - Workstation: pilot model at `~/.local/share/whisper-models/breeze-turbo-pilot/`
