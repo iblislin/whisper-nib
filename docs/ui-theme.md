@@ -35,10 +35,14 @@ listed below.
   `theme.BASE_FONT_PT`: the same absolute size, so nothing is scaled twice.
 - **Lato for Latin text and digits, a CJK fallback stack for Chinese** (#50, maintainer
   2026-12-10; this replaces "we keep the system font"). The application font's families are
-  `app_font_families()`: fomantic-qt's bundled `LatoLatin` (registered by
-  `fomantic_qt.load_fonts()`, the same files the account pages serve), then
+  `app_font_families()`: fomantic-qt's bundled `FQT Latin` (registered by
+  `fomantic_qt.load_fonts()`; fomantic-qt 0.3.1 ships Lato as TrueType renamed "FQT Latin", the
+  OFL's modified-version rename, because Qt on Windows cannot decode the WOFF2 of 0.3.0, whose
+  family was `LatoLatin`; same design as the account pages' Lato), then
   `CJK_FALLBACK_FAMILIES` = Noto Sans CJK TC, Noto Sans TC, Microsoft JhengHei, PingFang TC (the
-  order of the web pages' stack, #39), set with `QFont.setFamilies`. Lato has no CJK glyphs, so
+  order of the web pages' stack, #39), set with `QFont.setFamilies`. A font that does not load is
+  never fatal: `theme.latin_family` tries once, then the platform's UI font takes its place for
+  the run (log lines + one `error_log` entry, stage `font`, no toast). The font has no CJK glyphs, so
   Qt draws each Han glyph in the first installed family of the stack. The names are written only
   in `ui/theme.py`. `fomantic_qt.configure` gets the first family; fomantic-qt takes a single
   family name, so its own widgets (buttons, button groups) leave Chinese to Qt's system

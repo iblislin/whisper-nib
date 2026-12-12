@@ -24,7 +24,7 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `target-gone` (#75): the next paste of a continuous session finds its start window closed
   (`InputSimulator.paste_into`): the text goes to the clipboard, the correction window opens and
   the failure is reported, without closing a real window. Also a `take()` site.
-- `font`: the next start-up (ui/theme.lato_family) cannot load Lato, on every one of its tries,
+- `font`: the next start-up (ui/theme.latin_family) cannot load the bundled Latin font
   and falls back to the platform font. A `take()` site, but the font is loaded once per run, so
   from the 診斷 menu it only takes effect at the next start of the program.
 
@@ -58,7 +58,7 @@ _SHAPES = {
     'model-load': (RuntimeError, 'Unable to open file \'model.bin\' in model (simulated)'),
     'paste': (OSError, 'the paste target did not accept the text (simulated)'),
     'network': (ConnectionError, 'Connection error. (simulated)'),
-    'font': (RuntimeError, 'Qt could not load font Regular.woff2 (simulated)'),
+    'font': (RuntimeError, 'Qt could not load font FQTLatin-Regular.ttf (simulated)'),
 }
 
 _armed = []

@@ -357,11 +357,14 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               'DTTO, CMUH)',
               text('OFL.txt', os.path.join(repo, 'assets', 'fonts', 'OFL.txt')),
               'https://github.com/ButTaiwan/iansui'),
-        # #50: the desktop app's Latin font. The three LatoLatin faces come inside the fomantic-qt
-        # wheel (assets/fonts/lato/), whose own dist-info carries no Lato licence, so the generic
-        # package walk would not put the OFL into this file. The text is the repository's copy of
-        # the one that sits beside the font files (byte-identical, a test compares them).
-        Entry('Lato (LatoLatin faces bundled by fomantic-qt, the desktop app\'s Latin font)', '',
+        # #50: the desktop app's Latin font. The three FQTLatin faces come inside the fomantic-qt
+        # 0.3.1 wheel (assets/fonts/lato/); they are Lato converted from WOFF2 to TrueType and
+        # renamed "FQT Latin" (a Modified Version under the OFL). The wheel's own dist-info
+        # carries no Lato licence, so the generic package walk would not put the OFL into this
+        # file. The text is the repository's copy of the one that sits beside the font files
+        # (byte-identical, a test compares them).
+        Entry('Lato (modified: renamed "FQT Latin", TrueType; bundled by fomantic-qt, the desktop '
+              'app\'s Latin font)', '',
               'OFL-1.1 (Copyright (c) 2010-2015 Łukasz Dziedzic, Reserved Font Name Lato)',
               text('LICENSE-Lato-OFL.txt',
                    os.path.join(repo, 'server', 'accounts', 'static', 'fomantic',

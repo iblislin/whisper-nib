@@ -350,7 +350,7 @@ class TheLabel(unittest.TestCase):
 
         self.addCleanup(restore)
         theme.apply_theme(APP)
-        self.assertIn('LatoLatin', APP.font().families())       # control: the theme is on
+        self.assertIn('FQT Latin', APP.font().families())       # control: the theme is on
         heights = {}
         for playful in (True, False):
             self.playful = playful

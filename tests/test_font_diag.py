@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-font_diag (0.3.0-rc.5 follow-up): what a process looks like when Qt cannot load the Lato font,
+font_diag (0.3.0-rc.5 follow-up): what a process looks like when Qt cannot load the bundled font,
 measured the same way in a normal start and in the program that msiexec starts again after an
 in-app update, so the two can be compared in the CI log.
 
@@ -47,8 +47,8 @@ class Collect(unittest.TestCase):
         self.assertIn('FONTDIAG_SECRET_TOKEN', text)       # its name is listed
         self.assertNotIn('do-not-print-this', text)         # its value is not
 
-    def test_it_tries_the_lato_faces_by_path(self):
-        self.assertRegex(self.text(), r'LatoLatin-Regular\.woff2: .*addApplicationFont id -?\d+')
+    def test_it_tries_the_bundled_faces_by_path(self):
+        self.assertRegex(self.text(), r'FQTLatin-Regular\.ttf: .*addApplicationFont id -?\d+')
 
     def test_it_reports_a_system_font_as_a_control_when_there_is_one(self):
         self.assertIn('control', self.text())
@@ -61,7 +61,7 @@ class Collect(unittest.TestCase):
             with open(out, encoding='utf-8') as f:
                 text = f.read()
         self.assertIn('platform: offscreen', text)
-        self.assertIn("lato_family: 'LatoLatin'", text)
+        self.assertIn("latin_family: 'FQT Latin'", text)
 
     def test_it_never_raises(self):
         self.assertTrue(all(isinstance(line, str) for line in self.lines))

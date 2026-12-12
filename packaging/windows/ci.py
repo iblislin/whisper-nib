@@ -686,14 +686,14 @@ def check_chime(rep):
 
 def check_fomantic(rep):
     """#16 Task A1: the frozen app found every kind of data file fomantic-qt reads at run time
-    (its three Lato faces, the check-mark font, the divider image, Phosphor icons, flag images)
+    (its three FQT Latin faces,the check-mark font, the divider image, Phosphor icons, flag images)
     next to its modules, so the freezer collected the package whole."""
     found = rep.get('fomantic_qt')
     if not isinstance(found, dict) or 'error' in found:
         fail(f'the frozen app could not use fomantic-qt: {found!r}')
     problems = []
     if found.get('fonts', 0) < 3:
-        problems.append(f"fonts {found.get('fonts')!r} (3 Lato faces expected)")
+        problems.append(f"fonts {found.get('fonts')!r} (3 FQT Latin .ttf faces expected)")
     for key in ('checkbox_font', 'divider_image'):
         if found.get(key) is not True:
             problems.append(f'{key} {found.get(key)!r}')

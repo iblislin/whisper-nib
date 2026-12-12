@@ -3,15 +3,16 @@
 """
 What the process looks like when a font will not load (0.3.0-rc.5 follow-up).
 
-The program that msiexec starts again after an in-app update could not load Lato's woff2 files
-(`Qt could not load font ...`) although the files were whole and readable, and a normal start of
-the same exe loads them. This module writes down, as lines of text, the things that can differ
-between the two: the Qt platform and font database, the environment (names always, values only
-for an allow-list of non-secret variables), the Windows session, integrity level and user, and
-whether Qt takes the Lato faces from their path, from memory, and a system TrueType file as a
-control. `collect()` never raises; every probe that fails says so in its own line.
+The program that msiexec starts again after an in-app update could not load the bundled font's
+woff2 files (`Qt could not load font ...`) although the files were whole and readable (Qt on
+Windows cannot decode WOFF2 at all; fomantic-qt 0.3.1 ships TrueType instead), and a normal start
+of the same exe is the control. This module writes down, as lines of text, the things that can
+differ between the two: the Qt platform and font database, the environment (names always, values
+only for an allow-list of non-secret variables), the Windows session, integrity level and user,
+and whether Qt takes the bundled faces from their path, from memory, and a system TrueType file
+as a control. `collect()` never raises; every probe that fails says so in its own line.
 
-Used by `ui/theme.lato_family` (logged when Lato does not load) and by `--font-diag <file>`
+Used by `ui/theme.latin_family` (logged when the font does not load) and by `--font-diag <file>`
 (main.py, CI only: the same lines from a normal start, for comparison).
 """
 import getpass
@@ -150,8 +151,8 @@ def cli_main(argv):
     from whisperwriter.ui import theme
     lines = [f'font-diag: argv {app.arguments()!r}']
     lines.extend(collect())
-    family = theme.lato_family(sleep=lambda s: None, log=lines.append)
-    lines.append(f'lato_family: {family!r}')
+    family = theme.latin_family(log=lines.append)
+    lines.append(f'latin_family: {family!r}')
     with open(path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
     return 0

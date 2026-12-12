@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **Windows 上的程式介面字型現在真的是 Lato 了；字型載不進來也不再讓程式當掉**：rc.5 的更新說明寫「程式介面改用 Lato 字型」，但 Windows 上從來沒有載入成功過。fomantic-qt 0.3.0 內附的 Lato 是 WOFF2 格式，Qt 在 Windows 上讀不了 WOFF2（`addApplicationFont` 回傳 -1），所以 Windows 一直是用系統字型；而且更新後由 msiexec 重新啟動的程式，會在畫出第一個視窗時就因為 `Qt could not load font ...woff2` 結束。這一版改用 fomantic-qt 0.3.1：它把同一份 Lato 無損轉成 TrueType，並依 SIL OFL 對修改版的要求改名為「FQT Latin」（`FQTLatin-Regular/Bold/Italic.ttf`），Qt 在 Windows 讀得了。字型名稱因此從 `LatoLatin` 變成 `FQT Latin`；這是一個經過修改、改了名稱的 Lato（SIL OFL 1.1），授權文字照舊隨安裝版附上。另外，字型載入失敗現在不是致命的：只試一次（先前加的重試已證實沒有用），失敗就改用平台的介面字型、把原因與環境資訊寫進記錄檔、在錯誤記錄留一筆（`font`），不跳通知。可用 `--simulate-error font` 模擬，`--font-diag <檔案>` 是 CI 用的診斷。
+
 ## 0.3.0-rc.5
 
 第五個 0.3.0 候選版（測試版）：連續模式改成說完才一次貼上、麥克風沒聲音時不再凍結、錯誤會用白話告訴你（含 CUDA 失敗改用 CPU 重試），以及雕刻進度條、可換行的提示框、faster-whisper 模型清單等介面更新。

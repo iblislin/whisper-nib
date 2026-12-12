@@ -794,7 +794,7 @@ class RecIndicator(QWidget):
             if self._partial:   # and the partial text after them (#66), on the same line
                 width += round(LABEL_ICON_GAP_EM * em) + metrics.horizontalAdvance(self._partial)
         # the height is the plain font's line, whatever font the text is set in (#71); the logo
-        # counts at the size it has in the plain font too (#50: with Lato the logo is taller than
+        # counts at the size it has in the plain font too (#50: with the Lato-based font the logo is taller than
         # the plain line, so a logo sized from the playful font's ink made that mode shorter)
         height_icon = self._icon_slot(self._plain_font)[1] if self._icon_name else 0
         height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(height_icon))

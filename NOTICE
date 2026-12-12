@@ -26,7 +26,9 @@ WhisperNib logo (the repository's own, see assets/whispernib-logo.png) and the p
 stylesheet.
 
 Desktop font. From 0.3.0-rc.5 the desktop app draws its Latin text and digits in Lato (SIL OFL
-1.1, same copyright and Reserved Font Name as above): the unmodified LatoLatin faces that the
-fomantic-qt package carries, loaded through that package. Their licence text travels with
-fomantic-qt (and in the Windows installer's THIRD_PARTY_NOTICES.txt). Chinese text is drawn in
-a font the operating system provides; none is shipped for it.
+1.1, same copyright as above) through the fomantic-qt package. Since fomantic-qt 0.3.1 the
+package carries those faces as a Modified Version: the same Lato converted from WOFF2 to
+TrueType (Qt on Windows cannot decode WOFF2) and renamed "FQT Latin", as the OFL requires of a
+modified Reserved Font Name (the files are FQTLatin-Regular/Bold/Italic.ttf). Their licence text
+travels with fomantic-qt (and in the Windows installer's THIRD_PARTY_NOTICES.txt). Chinese text
+is drawn in a font the operating system provides; none is shipped for it.

@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#50: the application font is Lato (fomantic-qt's bundled LatoLatin) for Latin text and digits,
+#50: the application font is "FQT Latin" (Lato as fomantic-qt 0.3.1 bundles it: TrueType, renamed,
+because Qt on Windows cannot decode the WOFF2 Lato came in) for Latin text and digits,
 with Chinese falling back through Noto Sans CJK TC, Noto Sans TC, Microsoft JhengHei and
 PingFang TC (the order of the account pages' font stack, #39). The names live in one place,
 `ui/theme.py`, and the frozen app carries the font files.
@@ -28,7 +29,7 @@ import fomantic_qt  # noqa: E402
 from fomantic_qt import fonts as fqt_fonts  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
-STACK = ['LatoLatin', 'Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC']
+STACK = ['FQT Latin', 'Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC']
 
 
 def glyph_families(font, text):
@@ -56,34 +57,34 @@ class ApplicationFont(unittest.TestCase):
 
     def test_the_families_are_exactly_the_stack_in_order(self):
         self.assertEqual(APP.font().families(), STACK)
-        self.assertEqual(APP.font().family(), 'LatoLatin')
+        self.assertEqual(APP.font().family(), 'FQT Latin')
 
     def test_the_base_size_is_unchanged(self):
         self.assertEqual(APP.font().pointSize(), 13)
         self.assertEqual(theme.BASE_FONT_PT, 13)
 
-    def test_latin_text_and_digits_are_drawn_in_lato(self):
+    def test_latin_text_and_digits_are_drawn_in_fqt_latin(self):
         for text in ('Hello World', '0123456789', 'Model 3.14 ms'):
-            self.assertEqual(set(glyph_families(APP.font(), text)), {'LatoLatin'}, text)
+            self.assertEqual(set(glyph_families(APP.font(), text)), {'FQT Latin'}, text)
 
     def test_chinese_text_falls_back_to_the_first_installed_cjk_family(self):
         installed = set(QFontDatabase.families())
         expected = next((f for f in STACK[1:] if f in installed), None)
         for text in ('語音辨識', '「設定」，確定。'):
             used = set(glyph_families(APP.font(), text))
-            self.assertNotIn('LatoLatin', used, 'Lato has no Han glyphs, so a fallback must draw this')
+            self.assertNotIn('FQT Latin', used, 'it has no Han glyphs, so a fallback must draw this')
             if expected is not None:
                 self.assertEqual(used, {expected}, text)
 
-    def test_a_mixed_string_uses_lato_for_the_latin_part_and_the_fallback_for_the_rest(self):
+    def test_a_mixed_string_uses_fqt_latin_for_the_latin_part_and_the_fallback_for_the_rest(self):
         used = glyph_families(APP.font(), 'Whisper 模型 v3')
-        self.assertIn('LatoLatin', used)
-        self.assertTrue(any(f != 'LatoLatin' for f in used), used)
+        self.assertIn('FQT Latin', used)
+        self.assertTrue(any(f != 'FQT Latin' for f in used), used)
 
-    def test_lato_is_fomantic_qts_own_registration_not_a_second_copy(self):
-        self.assertEqual(fomantic_qt.load_fonts(), 'LatoLatin')
+    def test_the_font_is_fomantic_qts_own_registration_not_a_second_copy(self):
+        self.assertEqual(fomantic_qt.load_fonts(), 'FQT Latin')
         self.assertEqual(theme.app_font_families()[0], fomantic_qt.load_fonts())
-        # The faces are fomantic-qt's files, so the repository ships no Lato of its own.
+        # The faces are fomantic-qt's files, so the repository ships no copy of its own.
         ours = [os.path.join(root, name)
                 for root, dirs, names in os.walk(os.path.join(REPO, 'assets'))
                 for name in names if 'lato' in name.lower()]
@@ -95,7 +96,7 @@ class ApplicationFont(unittest.TestCase):
 
     def test_the_theme_names_the_stack_in_one_place(self):
         self.assertEqual(list(theme.CJK_FALLBACK_FAMILIES), STACK[1:])
-        pattern = re.compile(r'LatoLatin|Noto Sans|JhengHei|PingFang')
+        pattern = re.compile(r'FQT Latin|Noto Sans|JhengHei|PingFang')
         found = {}
         root = os.path.join(REPO, 'src', 'whisperwriter')
         for folder, dirs, names in os.walk(root):
@@ -121,10 +122,19 @@ class FontFilesInTheFrozenApp(unittest.TestCase):
         self.assertIn("collect_data_files('fomantic_qt')", spec)
         self.assertIn("collect_submodules('fomantic_qt')", spec)
 
-    def test_the_lato_files_and_their_licence_are_in_the_package_data(self):
+    def test_the_font_files_and_their_licence_are_in_the_package_data(self):
         folder = fqt_fonts.FONT_DIR
         for name in (*fqt_fonts.FONT_FILES, fqt_fonts.ITALIC_FILE, 'LICENSE_Lato.txt'):
             self.assertTrue(os.path.isfile(os.path.join(folder, name)), name)
+
+    def test_the_font_files_are_truetype_which_qt_on_windows_can_decode(self):
+        # 0.3.0 shipped WOFF2, which addApplicationFont cannot decode on Windows (-1). The magic
+        # of a TrueType file is 00 01 00 00 (or 'true'); WOFF2 starts with 'wOF2'.
+        for name in (*fqt_fonts.FONT_FILES, fqt_fonts.ITALIC_FILE):
+            with open(os.path.join(fqt_fonts.FONT_DIR, name), 'rb') as f:
+                magic = f.read(4)
+            self.assertIn(magic, (b'\x00\x01\x00\x00', b'true', b'OTTO'), (name, magic))
+            self.assertTrue(name.endswith('.ttf'), name)
 
     def test_the_windows_licence_notices_carry_the_lato_licence_text(self):
         # The OFL asks for its text and the copyright line to go with every copy of the font.
@@ -154,101 +164,91 @@ class FontFilesInTheFrozenApp(unittest.TestCase):
                 text = f.read()
             self.assertIn('fomantic-qt', text.lower().replace('fomantic_qt', 'fomantic-qt'), name)
             self.assertRegex(text, r'(?s)Lato.{0,600}(desktop|桌面)', name)
+            # the user-visible wording: it is a modified Lato, renamed
+            self.assertIn('FQT Latin', text, name)
 
 
 class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
-    """0.3.0-rc.5, the update test of the Windows MSI job: the program msiexec started again after
-    an in-app update died in `theme.app_font_families` with "RuntimeError: Qt could not load font
-    ...LatoLatin-Regular.woff2". A typeface is not worth the program: a failed load is retried
-    a few times (a file just written, or still being scanned), then the platform's UI font takes
-    Lato's place, the failure is written to the log, and it is reported through error_log (#69)
-    once."""
+    """0.3.0-rc.5, the update test of the Windows MSI job: the program started after an in-app
+    update died in `theme.app_font_families` with "RuntimeError: Qt could not load font
+    ...LatoLatin-Regular.woff2" (Qt on Windows cannot decode WOFF2; fixed in fomantic-qt 0.3.1,
+    which ships TrueType). A typeface is not worth the program: the load is tried once, and when
+    it fails the platform's UI font takes its place, the failure is written to the log, and it is
+    reported through error_log (#69) once, with no toast."""
 
     def setUp(self):
         theme.reset_font_state()
         self.addCleanup(theme.reset_font_state)
-        self.sleeps = []
         self.lines = []
         self.reports = []
 
     def run_it(self, load):
-        return theme.lato_family(load=load, sleep=self.sleeps.append, log=self.lines.append,
-                                 report=lambda exc, **kw: self.reports.append((exc, kw)))
+        return theme.latin_family(load=load, log=self.lines.append,
+                                  report=lambda exc, **kw: self.reports.append((exc, kw)))
 
-    @staticmethod
-    def never():
+    def never(self):
+        self.calls = []
+
         def load():
-            raise RuntimeError('Qt could not load font C:/x/LatoLatin-Regular.woff2')
+            self.calls.append(1)
+            raise RuntimeError('Qt could not load font C:/x/FQTLatin-Regular.ttf')
         return load
 
     def test_a_load_that_works_is_the_family_and_reports_nothing(self):
-        self.assertEqual(self.run_it(lambda: 'LatoLatin'), 'LatoLatin')
-        self.assertEqual((self.sleeps, self.reports), ([], []))
-
-    def test_a_failure_that_clears_up_is_retried_and_not_reported(self):
-        calls = []
-
-        def flaky():
-            calls.append(1)
-            if len(calls) < 3:
-                raise RuntimeError('locked')
-            return 'LatoLatin'
-        self.assertEqual(self.run_it(flaky), 'LatoLatin')
-        self.assertEqual(len(calls), 3)
-        self.assertEqual(len(self.sleeps), 2)
+        self.assertEqual(self.run_it(lambda: 'FQT Latin'), 'FQT Latin')
         self.assertEqual(self.reports, [])
 
-    def test_a_failure_that_stays_gives_no_family_and_is_reported_once(self):
+    def test_a_failure_is_not_retried_gives_no_family_and_is_reported_once(self):
         self.assertIsNone(self.run_it(self.never()))
-        self.assertEqual(len(self.sleeps), theme.FONT_LOAD_TRIES - 1)
-        self.assertGreater(sum(self.sleeps), 0)
+        self.assertEqual(len(self.calls), 1)        # one try: a retry was measured to change nothing
+        self.assertFalse(hasattr(theme, 'FONT_LOAD_TRIES'))
         self.assertEqual(len(self.reports), 1)
         exc, kw = self.reports[0]
         self.assertIsInstance(exc, RuntimeError)
         self.assertEqual(kw, {'stage': 'font'})
-        self.assertTrue(any('LatoLatin-Regular.woff2' in line for line in self.lines), self.lines)
+        self.assertTrue(any('FQTLatin-Regular.ttf' in line for line in self.lines), self.lines)
 
     def test_the_answer_is_remembered_so_apply_theme_twice_reports_once(self):
         load = self.never()
         self.run_it(load)
         self.run_it(load)
-        self.run_it(lambda: 'LatoLatin')        # not asked again
+        self.run_it(lambda: 'FQT Latin')        # not asked again
         self.assertEqual(len(self.reports), 1)
+        self.assertEqual(len(self.calls), 1)
 
-    def test_the_simulate_switch_makes_the_real_loader_fail_on_every_try(self):
+    def test_the_simulate_switch_makes_the_real_loader_fail(self):
         from whisperwriter import simulate
         simulate.disarm()
         self.addCleanup(simulate.disarm)
         simulate.arm('font')
-        family = theme.lato_family(sleep=self.sleeps.append, log=self.lines.append,
-                                   report=lambda exc, **kw: self.reports.append((exc, kw)))
+        family = theme.latin_family(log=self.lines.append,
+                                    report=lambda exc, **kw: self.reports.append((exc, kw)))
         self.assertIsNone(family)
-        self.assertEqual(len(self.sleeps), theme.FONT_LOAD_TRIES - 1)     # failed on every try
         self.assertEqual(len(self.reports), 1)
         exc, kw = self.reports[0]
         self.assertTrue(getattr(exc, 'simulated', False))
         self.assertEqual(kw, {'stage': 'font'})
         self.assertEqual(simulate.armed(), [])                            # spent: one start only
 
-    def test_without_the_switch_the_real_loader_gives_lato(self):
+    def test_without_the_switch_the_real_loader_gives_fqt_latin(self):
         from whisperwriter import simulate
         simulate.disarm()
-        self.assertEqual(theme.lato_family(sleep=self.sleeps.append, log=self.lines.append,
-                                           report=lambda *a, **k: self.reports.append(a)),
-                         'LatoLatin')
+        self.assertEqual(theme.latin_family(log=self.lines.append,
+                                            report=lambda *a, **k: self.reports.append(a)),
+                         'FQT Latin')
         self.assertEqual(self.reports, [])
 
     def test_a_reporter_that_raises_does_not_take_the_program_down(self):
         def broken(exc, **kw):
             raise OSError('disk full')
-        self.assertIsNone(theme.lato_family(load=self.never(), sleep=lambda s: None,
-                                            log=self.lines.append, report=broken))
+        self.assertIsNone(theme.latin_family(load=self.never(), log=self.lines.append,
+                                             report=broken))
 
     def test_the_families_then_start_with_the_platform_font_and_keep_the_cjk_fallbacks(self):
-        families = theme.app_font_families(load=self.never(), sleep=lambda s: None,
-                                           log=lambda line: None, report=lambda *a, **k: None)
+        families = theme.app_font_families(load=self.never(), log=lambda line: None,
+                                           report=lambda *a, **k: None)
         self.assertEqual(families[1:], list(theme.CJK_FALLBACK_FAMILIES))
-        self.assertNotEqual(families[0], 'LatoLatin')
+        self.assertNotEqual(families[0], 'FQT Latin')
         self.assertTrue(families[0])
 
     def test_apply_theme_survives_a_font_that_cannot_load(self):
@@ -264,9 +264,6 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         real = fomantic_qt.load_fonts
         fomantic_qt.load_fonts = self.never()
         self.addCleanup(setattr, fomantic_qt, 'load_fonts', real)
-        old_sleep = theme.FONT_LOAD_DELAY_S
-        theme.FONT_LOAD_DELAY_S = 0
-        self.addCleanup(setattr, theme, 'FONT_LOAD_DELAY_S', old_sleep)
         from whisperwriter import error_log
         seen = []
         real_report = error_log.report
@@ -276,7 +273,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
             base_px = theme.apply_theme(APP)
         self.assertGreater(base_px, 0)
         self.assertEqual(APP.font().families()[1:], list(theme.CJK_FALLBACK_FAMILIES))
-        self.assertNotEqual(APP.font().family(), 'LatoLatin')
+        self.assertNotEqual(APP.font().family(), 'FQT Latin')
         self.assertEqual([stage for _, stage in seen], ['font'])
 
 
