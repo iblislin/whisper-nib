@@ -40,7 +40,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
    | 檔案 | 說明 |
    |---|---|
    | `WhisperNib-<版本>-app.msi` | **只有程式本體**，檔案最小。裝好後到「設定 › 模型」的「可用的模型」按「下載」取得辨識模型（「狀態」頁會帶你過去）；只用 API 模式的話不需要模型 |
-   | `WhisperNib-<版本>-q8_0.msi` | 程式加上 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況 |
+   | `WhisperNib-<版本>-q8_0.msi` | 程式加上 whisper-turbo-zhtw r4 的 q8_0 模型（約 0.84 GiB），裝好就能用，適合網路慢或不方便下載的情況。0.3.0 起內附的是 r4（之前是 r3.2）；程式內更新不會換掉你正在用的模型 |
    | `WhisperWriter-zhTW-<版本>-f16.msi` | 程式加上 f16 模型（約 1.47 GiB）。只在 0.2.0 系列提供，讓舊版 f16 安裝收得到更新（沿用舊檔名）；0.2.1 起改成在程式裡下載 f16 模型 |
 
    0.2.2 起的檔名從 `WhisperWriter-zhTW-<版本>-…` 改成 `WhisperNib-<版本>-…`。為了讓已安裝的舊版程式還找得到更新，Release 裡另外附一份**內容完全相同**的 `WhisperWriter-zhTW-<版本>-app.msi`（`SHA256SUMS.txt` 兩個檔名都列），第一次安裝請用 `WhisperNib-` 開頭的檔案。
@@ -101,6 +101,8 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 - **語言**：Whisper 沒有 zh-TW 這個選項，繁體中文請選「中文（zh）」，由微調模型加上 OpenCC 產生繁體字。第一項「自動偵測」會讓 Whisper 每段錄音自己判斷。
 - **運算裝置**：選 CPU 就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
+- **可用的模型**：「模型路徑」下方的清單把每一輪的 whisper-turbo-zhtw 列在一起，最新的一輪（目前是 **r4**，q8_0 為建議）在「最新」，舊的輪次（r3.2）在「舊版」；每一列都有自己的下載、狀態與「使用」。舊版不會被移除：已下載的 r3.2（包括舊名 `ggml-breeze-turbo-r32-*.bin`）照常可用，也不會重複下載。每個檔案下載後都會用它所屬 release 的 `SHA256SUMS.txt` 核對。各輪的差異與數字見 model card：[r4](docs/models/whisper-turbo-zhtw-r4.md)、[r3.2](docs/models/whisper-turbo-zhtw-r3.2.md)。
+- **新模型通知**：目前使用的是舊一輪的模型（例如 r3.2）、而且更新的一輪還沒有下載時，程式會**只提醒一次**：「有新的模型 whisper-turbo-zhtw r4」，附 model card 連結，可選［下載］或［稍後］。按哪一個都不會再提醒同一輪；［下載］會開啟上面的清單並開始下載建議的檔案。**程式不會替你換模型**：下載完成後，在清單按該列的「使用」再按「套用」才會切換（模型路徑留空的人，清單的「使用中」是資料夾裡最新的那個檔案，下載完成後就會是新的那個）。API 模式與 CTranslate2 後端不會收到這個通知。
 - **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
 
 **API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設是 OpenAI（`https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存檔時寫進 `.env` 檔的 `OPENAI_API_KEY`，不寫進設定檔。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
@@ -192,6 +194,6 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 ## 授權與致謝
 
 - **從 0.2.0-rc.8 起，整個程式以 [Apache-2.0](LICENSE) 授權**，每個程式檔開頭都有 `SPDX-License-Identifier: Apache-2.0` 兩行標頭。上游專案的最後幾個檔案在 rc.8 之前都已移除或從零重寫，檢查的方法與結果在 [`docs/provenance.md`](docs/provenance.md)，規則與第三方清單在 [`LICENSING.md`](LICENSING.md)。**0.2.0-rc.8 之前已經發佈的版本仍然是 GPL-3.0**，那些版本的授權不會改變。git 歷史裡改授權之前的 commit（合併 commit `67dc235`、標籤 `win-v0.2.0-rc.8` 之前）也是 GPL-3.0（源自上游 savbell/whisper-writer），即使其中有些檔案已經帶著 Apache-2.0 的 SPDX 標頭；目前的程式碼才是 Apache-2.0，細節見 [`LICENSING.md`](LICENSING.md) 與 [`docs/provenance.md`](docs/provenance.md)。
-- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）；內附模型的來源、訓練資料與授權見 model card [`docs/models/whisper-turbo-zhtw-r3.2.md`](docs/models/whisper-turbo-zhtw-r3.2.md)。
-- 內附模型 whisper-turbo-zhtw r3.2 的舊名是 breeze-turbo r3.2（改名原因見 #42；舊檔名的模型照常可用，不必重新下載）。舊名裡的「breeze」指的是訓練資料的做法（用 MediaTek 的 BreezyVoice 合成語音），**這個模型不是 MediaTek 的 Breeze-ASR-25，也不是由它衍生**，與 MediaTek 沒有關係；Breeze-ASR-25 只在評估時當比較基準。
+- 第三方元件各依自己的授權；安裝資料夾的 `licenses\` 與「關於」頁都有全文與清單。模型權重不是程式碼，授權另計（基底 Whisper large-v3-turbo 為 MIT）；內附模型（r4）的來源、訓練資料與授權見 model card [`docs/models/whisper-turbo-zhtw-r4.md`](docs/models/whisper-turbo-zhtw-r4.md)；上一輪 r3.2 的見 [`docs/models/whisper-turbo-zhtw-r3.2.md`](docs/models/whisper-turbo-zhtw-r3.2.md)。
+- whisper-turbo-zhtw r3.2 的舊名是 breeze-turbo r3.2（改名原因見 #42；舊檔名的模型照常可用，不必重新下載）。舊名裡的「breeze」指的是訓練資料的做法（用 MediaTek 的 BreezyVoice 合成語音），**這個模型不是 MediaTek 的 Breeze-ASR-25，也不是由它衍生**，與 MediaTek 沒有關係；Breeze-ASR-25 只在評估時當比較基準。
 - 本專案起初是 Sav Bell 的 [WhisperWriter](https://github.com/savbell/whisper-writer)（GPL-3.0）的分支，感謝原作者；這個版本不含它的程式碼，詳見 [`NOTICE`](NOTICE)。

@@ -27,8 +27,8 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
   (`%LOCALAPPDATA%\WhisperWriter\models` on a machine that already had one, #44; `models.model_dirs()`
   is the single entry for both).
   A model downloaded by the app is not part of any MSI component. The model a **full** MSI carries
-  (rc.6) is installed here too, under its catalogue name (`ggml-whisper-turbo-zhtw-r3.2-q8_0.bin` /
-  `-f16.bin`; up to 0.2.0 `ggml-breeze-turbo-r32-q8_0.bin`, see "Old names" below), as a
+  (rc.6) is installed here too, under its catalogue name (`ggml-whisper-turbo-zhtw-r4-q8_0.bin` /
+  `-f16.bin` since #78, r3.2's before; up to 0.2.0 `ggml-breeze-turbo-r32-q8_0.bin`, see "Old names" below), as a
   **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
   upgrade (in either direction, so a manual app-only install over a full one keeps it) nor an
   uninstall removes it. Uninstalling therefore leaves 0.8-1.5 GB of model files, to be deleted by
@@ -171,11 +171,50 @@ does not do this copy.
 
 ## One constant for CI and the app
 
-`models.MODELS_TAG` (`models-whisper-turbo-zhtw-r3.2`), `models.MODEL_ASSETS` (q8_0 recommended,
-f16), `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
-release and its files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
-(which read them) and never spells them out; to move to a new models release change
-`src/whisperwriter/models.py`, and keep the old release untouched (below).
+`models.ROUNDS` (one release, model card and `ModelRound` per round of the model, newest first),
+`models.MODEL_ASSETS` (every round's files; only the newest round's q8_0 is recommended),
+`models.MODELS_TAG` (the newest round's release, `models-whisper-turbo-zhtw-r4`),
+`models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
+releases and their files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
+(which read them, so the MSI bundles the newest round) and never spells them out; to add a round
+change `src/whisperwriter/models.py`, and keep every older release untouched (below).
+
+## Rounds of the model (#78)
+
+Every round of whisper-turbo-zhtw (r3.2, r4, ...) is its own GitHub release with its own
+`SHA256SUMS.txt` and its own file names. The list shows all of them at once:
+
+- `models.ROUNDS` is newest first; a round is "older" by position alone, and a new round is one new
+  entry at the front plus one block of `MODEL_ASSETS` (key `<round>-<variant>`, e.g. `r4-q8_0`; r3.2
+  predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). The list puts the
+  newest round under 「最新」 and the others under 「舊版」; only the newest round's q8_0 is
+  recommended (the primary download button).
+- `models.fetch_listing` reads every round's release. A round whose release cannot be read is left
+  out (printed), the list fails only when none can be; each `RemoteModel` carries the
+  `SHA256SUMS.txt` of ITS release (`download_model` verifies against that one, `fetch_expected`
+  merges them: the names differ between rounds, so the union loses nothing).
+- Old names stay for ever: r3.2's tag, file names and the names of `LEGACY_FILES` are recognised
+  as before (`asset_names` applies the legacy names to the `LEGACY_ROUND` only; r4 never had
+  another name), a downloaded r3.2 is "downloaded" and verified and never downloaded again.
+- The bundled install-dir model (`models/variant.txt`): a file under a legacy name is an rc.5
+  install's (r3.2), the variant-neutral `BUNDLED_FILE` is what this version's full MSI stages (the
+  newest round's).
+- The MSI bundles the newest round: `ci.py fetch-models` downloads it from `models.MODELS_TAG` and
+  verifies it against that release's `SHA256SUMS.txt`, `ci.py install-test --sums` compares each full
+  MSI's installed model with the same file, `ci.py` says r3.2's legacy names apply to r3.2 only.
+  An in-app update installs the app-only MSI, so an installed user's model and settings are not
+  touched; only a manual full-MSI install adds the newest round's file next to the old one.
+- **The one-time notice** (`model_notice.py`): a user whose whisper.cpp model is a catalogue model of
+  an older round, with the newest round's recommended file not on the computer, gets 「有新的模型
+  whisper-turbo-zhtw r4」 once (`update_ui.ask_new_model`, shown after the first engine is in place
+  by `main._offer_new_model`). It is recorded as shown BEFORE the question, in `ui-state.json`
+  (key `model_notice_dismissed`, a list of round keys), so 「稍後」, 「下載」, Esc and closing all end
+  it for that round and the next round is a new notice. 「下載」 opens the list and starts the
+  recommended download through `ModelController.download` (the verified path). Nothing is written to
+  the configuration. Not for API mode, the CT2 backend, a model of the user's own, a user on the
+  newest round or one who already has the recommended file. With 「模型路徑」 left at its default
+  the model in use is the newest file of the models folder (the rule above), so such a user's new
+  download becomes the model in use when it arrives; with a path set it waits for 「使用」.
 
 ## Old names (#42)
 
