@@ -1525,6 +1525,10 @@ Takes effect after the program restarts.</source>
 <context>
     <name>correction_paste</name>
     <message>
+        <source>replace is not supported here; delete the old text by hand</source>
+        <translation>沒有取代；請手刪原先的文字</translation>
+    </message>
+    <message>
         <source>replaced {count} chars</source>
         <translation>已取代 {count} 個字元</translation>
     </message>
@@ -1977,6 +1981,10 @@ Takes effect after the program restarts.</source>
         <translation>字型沒有載入</translation>
     </message>
     <message>
+        <source>The old text was not replaced</source>
+        <translation>舊的文字沒有被取代</translation>
+    </message>
+    <message>
         <source>The GPU ran out of memory</source>
         <translation>GPU 記憶體不足</translation>
     </message>
@@ -2023,6 +2031,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
+    </message>
+    <message>
+        <source>Shift+Enter could not replace the last paste, so the corrected text was pasted as new text</source>
+        <translation>Shift+Enter 無法取代上一次貼上的內容，修正後的文字已當成新文字貼上</translation>
     </message>
     <message>
         <source>Close other programs that use the GPU, or reload the model</source>
@@ -2073,6 +2085,10 @@ Takes effect after the program restarts.</source>
         <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
     </message>
     <message>
+        <source>Delete the old text by hand; the details say why the replace was refused</source>
+        <translation>請自行刪除舊的文字；詳細資料會說明為什麼不能取代</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2115,6 +2131,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The system font is used</source>
         <translation>改用系統字型</translation>
+    </message>
+    <message>
+        <source>Delete the old text by hand</source>
+        <translation>請自行刪除舊的文字</translation>
     </message>
     <message>
         <source>unknown device</source>
