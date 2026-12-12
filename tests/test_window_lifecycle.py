@@ -158,7 +158,21 @@ def build_app(testcase, window=None):
         APP.processEvents()
         time.sleep(0.005)
     testcase.addCleanup(setattr, host, '_shutting_down', True)
+    testcase.addCleanup(drop_error_toaster, host)
     return host
+
+
+def drop_error_toaster(host):
+    """Hide and really delete the failure toast a test made the host show (`show_error` builds
+    it on the first failure). Left shown it is repainted by the next module's `processEvents`,
+    and that paint is fomantic-qt's first read of its root em, which freezes the configuration
+    before the module has applied its own theme."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    toaster = getattr(host, 'error_toaster', None)
+    if toaster is not None:
+        toaster.hide()
+        toaster.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class OneWindow(unittest.TestCase):

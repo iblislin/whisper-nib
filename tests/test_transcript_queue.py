@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from whisperwriter import engine_gate, gui_thread, transcription  # noqa: E402
 from whisperwriter.transcription import TimedText  # noqa: E402
@@ -32,7 +33,8 @@ from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 
-_APP = QCoreApplication.instance() or QCoreApplication([])
+# A QApplication, never a QCoreApplication: see tests/test_transcript_job.py.
+_APP = QApplication.instance() or QApplication([])
 RATE = support.SAMPLE_RATE
 
 

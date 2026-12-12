@@ -369,6 +369,47 @@ class ModuleImportTest(unittest.TestCase):
                 order = list(json.load(handle)['modules'])
             self.assertLess(order.index('test_a_freezes'), order.index('test_b_configures'))
 
+    def test_what_a_module_scheduled_with_deletelater_is_deleted_before_the_next_module(self):
+        # unittest runs no event loop, so `addCleanup(widget.deleteLater)` kept the widget (and
+        # its timers) alive into the next module of the shard
+        try:
+            import PySide6.QtCore  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(
+                d,
+                test_a_schedules='''
+                    import sys
+                    import unittest
+                    from PySide6.QtCore import QCoreApplication, QObject
+
+                    APP = QCoreApplication.instance() or QCoreApplication(sys.argv)
+                    GONE = []
+                    KEPT = []       # the wrapper stays alive, as a widget held by a window does
+
+                    class T(unittest.TestCase):
+                        def test_schedule_a_deletion(self):
+                            leftover = QObject()
+                            KEPT.append(leftover)
+                            leftover.destroyed.connect(lambda *_: GONE.append(True))
+                            self.addCleanup(leftover.deleteLater)
+                            sys.modules['scheduled_deletion_probe'] = GONE
+                ''',
+                test_b_checks='''
+                    import sys
+                    import unittest
+
+                    class T(unittest.TestCase):
+                        def test_it_was_deleted(self):
+                            self.assertEqual(sys.modules['scheduled_deletion_probe'], [True])
+                ''')
+            order = os.path.join(d, 'logs', 'shard-01.json')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            with open(order, encoding='utf-8') as handle:
+                names = list(json.load(handle)['modules'])
+            self.assertLess(names.index('test_a_schedules'), names.index('test_b_checks'))
+
     def test_a_genuine_import_error_is_still_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             proc = self.run_tree(d, test_broken='import no_such_module_for_issue_24\n')
@@ -377,6 +418,69 @@ class ModuleImportTest(unittest.TestCase):
             self.assertIn('no_result_modules=0', proc.stdout)
             self.assertNotIn('SKIPPED MODULE', proc.stdout)
             self.assertIn('no_such_module_for_issue_24', proc.stdout)
+
+
+class OrderDependenceTest(unittest.TestCase):
+    """Real test modules that must give the same result after each other in one shard process
+    as each does alone. Each pair is one `--worker` process in the shard's own isolated HOME,
+    modules in the order given (the parent's longest-first balancing would otherwise decide)."""
+
+    PAIRS = (
+        # Fit built a toaster and left it shown; test_max_duration's first `processEvents`
+        # painted it, which froze fomantic-qt's em before the form's theme could configure it
+        ('test_error_toast', 'test_max_duration'),
+        # test_transcript_job made a QCoreApplication, the process's only application, and
+        # test_status_preview's first widget aborted the shard ("Cannot create a QWidget
+        # without QApplication", exit -6)
+        ('test_transcript_job', 'test_status_preview'),
+        # the other two modules that used to make a QCoreApplication
+        ('test_transcript_queue', 'test_status_preview'),
+        ('test_transcript_store', 'test_status_preview'),
+        # test_settings_rc4d left settings windows that were only deleteLater()'d; their live
+        # timers made test_debug_trace count a second stall for the one block it makes
+        ('test_settings_rc4d', 'test_debug_trace'),
+        # test_reload_overlay's failed reloads made the host show an ErrorToaster that nobody
+        # hid; test_rec_indicator's first QTest.qWait painted it and froze fomantic-qt's em
+        ('test_reload_overlay', 'test_rec_indicator'),
+    )
+
+    def run_pair(self, first, second):
+        with tempfile.TemporaryDirectory() as d:
+            env = rtp.isolated_env(os.environ, os.path.join(d, 'shard'))
+            result = os.path.join(d, 'result.json')
+            proc = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--worker', '--result', result, '--', first, second],
+                cwd=REPO, env=env, capture_output=True, text=True, timeout=600)
+            try:
+                with open(result, encoding='utf-8') as handle:
+                    report = json.load(handle)
+            except (OSError, ValueError):
+                report = None
+            return proc, report
+
+    def test_a_module_gives_the_same_result_after_another_in_the_same_process(self):
+        try:
+            import PySide6  # noqa: F401
+            import fomantic_qt  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 / fomantic_qt are not installed in this interpreter')
+        for first, second in self.PAIRS:
+            with self.subTest(first=first, second=second):
+                proc, report = self.run_pair(first, second)
+                self.assertIsNotNone(report, f'no result; exit {proc.returncode}\n'
+                                     + proc.stderr[-3000:])
+                # control: both modules really ran, so "no failures" is not an empty read
+                self.assertTrue(report.get('complete'), proc.stderr[-3000:])
+                self.assertEqual(list(report['modules']), [first, second])
+                for name in (first, second):
+                    entry = report['modules'][name]
+                    self.assertGreater(entry['run'], 0, name)
+                    self.assertEqual(
+                        (entry['failures'], entry['errors']), ([], []),
+                        f'{name} after {first}: ' + '\n'.join(
+                            item['traceback'] for item in entry['failures'] + entry['errors']))
+                self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
 
 
 if __name__ == '__main__':

@@ -29,6 +29,9 @@ How it works:
   XDG_DATA_HOME, XDG_CACHE_HOME and TMPDIR, all fresh temp directories that are removed
   afterwards, plus QT_QPA_PLATFORM=offscreen. Nothing a test writes through those can reach
   the real ~/.config/WhisperWriter, and two shards never share a temp dir.
+- Between two modules of a shard the worker deletes what the first scheduled with
+  `deleteLater()` (unittest runs no event loop, so those objects would stay alive) and puts
+  fomantic-qt's configuration back to its defaults.
 - A module that asserts real wall-clock timing declares `PARALLEL_SAFE = False` at module
   level. Those run after the parallel shards have finished, one at a time, each alone in its
   own isolated shard, so no other shard competes for the CPU while they measure.
@@ -195,6 +198,21 @@ def reset_fomantic_config():
         config._frozen = False
 
 
+def flush_deferred_deletes():
+    """Really delete what the last module scheduled with `deleteLater()`.
+
+    unittest never runs an event loop, so a test's `addCleanup(widget.deleteLater)` leaves the
+    widget alive; a settings window kept like that is still a live object with timers and a
+    stylesheet to restyle when the next module starts work (measured 2026-12-12: test_keycap_fit
+    took 181 s instead of 10 s after test_settings_widgets, and test_debug_trace counted a second
+    stall after test_settings_rc4d). Honouring the request between modules is what the test
+    meant. Only when Qt was already imported, and only objects already scheduled for deletion.
+    """
+    core = sys.modules.get('PySide6.QtCore')
+    if core is not None and core.QCoreApplication.instance() is not None:
+        core.QCoreApplication.sendPostedEvents(None, core.QEvent.Type.DeferredDelete)
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -208,6 +226,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     report = {'modules': {}}
     for index, name in enumerate(modules, 1):
         started = time.monotonic()
+        flush_deferred_deletes()
         reset_fomantic_config()        # before the import: a module may apply the theme there
         try:
             suite = loader.loadTestsFromName(name)

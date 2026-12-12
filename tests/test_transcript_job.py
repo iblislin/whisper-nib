@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from whisperwriter import engine_gate  # noqa: E402
 from whisperwriter.transcription import TimedText  # noqa: E402
@@ -34,7 +34,11 @@ from whisperwriter.transcripts import job, segmenter, subtitles  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 
-_APP = QCoreApplication.instance() or QCoreApplication([])
+# A QApplication, never a QCoreApplication: the process keeps whichever is made first, and a
+# module that makes widgets later in the same shard takes `QApplication.instance()` for a
+# QApplication (its first widget then aborts the shard: "Cannot create a QWidget without
+# QApplication", exit -6).
+_APP = QApplication.instance() or QApplication([])
 RATE = support.SAMPLE_RATE
 
 
