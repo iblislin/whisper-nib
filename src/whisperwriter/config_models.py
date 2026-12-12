@@ -1382,6 +1382,18 @@ class RecordingOptions(Section):
             'recording (one take), from one 30-second window to the next, is "Use previous text '
             'as context (in a take)" on the Model options tab. The two work independently of '
             'each other.'))
+    # #83. A file without it gets the default (no schema step: the default is valid).
+    normalise_audio: bool = Field(
+        True, title='Normalise volume',
+        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        description=(
+            'Before a recording is transcribed, its whole volume is raised or lowered by one '
+            'fixed amount so that its loudest moment sits just below the maximum (-1 dBFS).\n\n'
+            'A quiet microphone is then heard as clearly as a loud one. The volume is never '
+            'raised by more than 30 dB, so near silence is not turned into noise, and a silent '
+            'recording is left alone.\n\n'
+            'Each recording, and each segment in continuous mode, is set on its own. Saved '
+            'recordings keep the original sound.'))
 
 
 class PostProcessing(Section):

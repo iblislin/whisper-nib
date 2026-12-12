@@ -1168,6 +1168,25 @@ Unlimited (0 in the configuration file): no limit. Must be longer than Min durat
     </message>
 </context>
 <context>
+    <name>config:recording_options.normalise_audio</name>
+    <message>
+        <source>Normalise volume</source>
+        <translation>自動調整音量</translation>
+    </message>
+    <message>
+        <source>Before a recording is transcribed, its whole volume is raised or lowered by one fixed amount so that its loudest moment sits just below the maximum (-1 dBFS).
+
+A quiet microphone is then heard as clearly as a loud one. The volume is never raised by more than 30 dB, so near silence is not turned into noise, and a silent recording is left alone.
+
+Each recording, and each segment in continuous mode, is set on its own. Saved recordings keep the original sound.</source>
+        <translation>轉寫之前，把整段錄音的音量以固定倍率調高或調低，讓最大聲的地方剛好落在上限之下（-1 dBFS）。
+
+這樣麥克風收音較小聲時，模型也能聽得和大聲時一樣清楚。音量最多只調高 30 dB，所以幾乎沒有聲音的錄音不會被放大成雜訊，完全靜音的錄音則不處理。
+
+每一段錄音（連續模式下是每一個片段）各自調整。儲存下來的錄音仍是原始聲音。</translation>
+    </message>
+</context>
+<context>
     <name>config:recording_options.recording_mode</name>
     <message>
         <source>Recording mode</source>

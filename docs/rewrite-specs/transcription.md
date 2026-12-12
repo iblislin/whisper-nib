@@ -76,6 +76,7 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 |---|---|
 | `misc.save_recordings` (int, 0 = off; falsy → 0) | `transcribe` |
 | `model_options.use_api` (bool) | `transcribe` |
+| `recording_options.normalise_audio` (bool, default true; #83) | `levelled`, called by `transcribe_local` and `transcribe_api` |
 | `model_options.local.backend` (`ctranslate2` / `whispercpp`, falsy → `ctranslate2`) | `local_backend` |
 | `model_options.local.{model, device, compute_type, model_path}` | `create_local_model` (faster-whisper) |
 | `model_options.local.{condition_on_previous_text, vad_filter, without_timestamps}` | `transcribe_local`, `transcribe_api` (first two) |
@@ -281,6 +282,11 @@ off when missing.
 
 `transcribe_local(audio_data, local_model=None) -> str`
 
+- **Added in #83**: the audio first goes through `levelled(audio_data)`: when
+  `recording_options.normalise_audio` is true (the default) it is `audio_gain.peak_normalise`d,
+  otherwise it is the very same array. Everything below receives that audio. `transcribe_api`
+  does the same before it writes the WAV (§5.8). The recording saved by `save_recording` is never
+  normalised (`transcribe` saves before any engine function runs).
 - If no model is given, one is created with `create_local_model()` (each call — the caller is
   expected to pass the resident model).
 - whisper.cpp: compute `parse_options(model_options)`; if it differs (`!=`) from the model's
@@ -326,7 +332,8 @@ off when missing.
    as the empty field's placeholder.)
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
    resent instead of hanging for the SDK's 600 s default.
-2. Body: the samples written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
+2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
+   `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
 3. Extension fields (`extra_body`): sent only when `api.base_url` is non-empty **and** does not
    contain the substring `api.openai.com`. Then `extra_body` is a dict of strings:

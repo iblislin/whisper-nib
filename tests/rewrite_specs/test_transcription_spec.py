@@ -630,6 +630,7 @@ class LocalBackendSpec(Base):
 
     def test_transcribe_with_faster_whisper(self):
         rec = {}
+        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
         fw = fake_faster_whisper(rec)
         self.mo['common'].update(language='zh', initial_prompt='提示', hotwords='Kafka',
                                  temperature=0.4)
@@ -654,6 +655,7 @@ class LocalBackendSpec(Base):
 
     def test_transcribe_with_whispercpp(self):
         rec = {}
+        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
         self.mo['local']['backend'] = 'whispercpp'
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')   # item 22: must exist
         module = fake_whispercpp_module(rec)
@@ -721,6 +723,7 @@ class ApiSpec(Base):
         self.assertIsNone(self.call('')['request']['extra_body'])
 
     def test_audio_is_uploaded_as_16k_wav(self):
+        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
         name, data, mime = self.call('https://api.openai.com/v1')['file']
         self.assertEqual((name, mime), ('audio.wav', 'audio/wav'))
         self.assertEqual(data[:4], b'RIFF')

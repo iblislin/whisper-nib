@@ -33,6 +33,7 @@ import soundfile as sf
 from openai import OpenAI
 
 from whisperwriter import api_timing
+from whisperwriter import audio_gain
 from whisperwriter import config_models
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
@@ -515,6 +516,14 @@ def _context_note(context):
     return {'previous_context': bool(sent), 'previous_context_chars': len(sent)}
 
 
+def levelled(audio_data):
+    """The audio an engine is given: peak-normalised to -1 dBFS (#83) unless
+    recording_options.normalise_audio is off. The saved recording never goes through this."""
+    if ConfigManager.get_config_value('recording_options', 'normalise_audio'):
+        return audio_gain.peak_normalise(audio_data)
+    return audio_data
+
+
 def transcribe_local(audio_data, local_model=None, context=None):
     """Raw text of int16 audio from the local engine (a new one when none is given).
 
@@ -522,6 +531,8 @@ def transcribe_local(audio_data, local_model=None, context=None):
     the prompt of this one request. For whisper.cpp the prompt is the hotwords string, so the
     backend adopts the changed hotwords (its token count is recomputed locally) and the next call without a context
     adopts the configured ones again.
+
+    The engine hears the audio after `levelled` (#83).
     """
     if local_model is None:
         local_model = create_local_model()
@@ -529,6 +540,7 @@ def transcribe_local(audio_data, local_model=None, context=None):
             from whisperwriter import models
             raise models.NoModel(models.no_model_notice())
     model_options = ConfigManager.get_config_section('model_options')
+    audio_data = levelled(audio_data)
 
     if local_backend() == BACKEND_WHISPERCPP:
         _adopt_whispercpp_options(local_model, model_options, context)
@@ -813,6 +825,7 @@ def transcribe_api(audio_data, context=None):
     ServerProcessedText when the server ran the content steps.
 
     `context` (the text of the segment before, opt-in) is appended to the request's prompt.
+    The file sent is the audio after `levelled` (#83).
 
     A server that listed `post_processing` among its /health capabilities (server_version,
     learned off the dictation path) is sent the content steps' settings and answers with the
@@ -850,7 +863,7 @@ def transcribe_api(audio_data, context=None):
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
     request = dict(
         model=api.get('model'),
-        file=('audio.wav', _wav_bytes(audio_data), 'audio/wav'),
+        file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
         language=common.get('language'),
         prompt=prompt_with_context(common.get('initial_prompt'), context),
         temperature=common.get('temperature'),

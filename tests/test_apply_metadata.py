@@ -58,6 +58,7 @@ TABLE = {
     'recording_options.input_backend': (RESTART, 'KeyListener picks its backend in __init__'),
     'recording_options.recording_mode': (LIVE, 'main activation + result thread, per recording'),
     'recording_options.sound_device': (LIVE, 'result thread resolves it per recording'),
+    'recording_options.normalise_audio': (LIVE, 'transcription.levelled per engine call (#83)'),
     'recording_options.sample_rate': (LIVE, 'no consumer (fixed 16 kHz; not in the window)'),
     'recording_options.silence_duration': (LIVE, 'result thread, per recording'),
     'recording_options.min_duration': (LIVE, 'result thread, per recording'),
@@ -107,7 +108,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 60)     # control: the review covers all 60 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1)
+        self.assertEqual(len(TABLE), 61)     # control: the review covers all 61 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -160,6 +161,8 @@ PROOFS = {
     'recording_options.recording_mode':
         ('test_apply_metadata:Misc.test_the_recording_mode_picks_the_thread_per_recording',),
     'recording_options.sound_device': (RECORDING,),
+    'recording_options.normalise_audio':
+        ('test_audio_gain:Backends.test_the_setting_is_read_again_for_every_take',),
     'recording_options.sample_rate': ('test_apply_metadata:Misc.test_sample_rate_has_no_consumer',),
     'recording_options.silence_duration': (RECORDING,),
     'recording_options.min_duration': (RECORDING,),
