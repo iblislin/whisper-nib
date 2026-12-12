@@ -89,7 +89,8 @@ def run_probe(code):
                               env=env, timeout=120)
     if done.returncode:
         raise AssertionError(f'probe failed:\n{done.stdout}\n{done.stderr}')
-    return done.stdout.strip().splitlines()
+    # the program's own `fonts: loaded 'FQT Latin'` log line is not the probe's output
+    return [line for line in done.stdout.strip().splitlines() if not line.startswith('fonts: ')]
 
 
 class FomanticIsConfiguredFromTheTheme(unittest.TestCase):

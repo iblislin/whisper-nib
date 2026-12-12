@@ -197,6 +197,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
     def test_a_load_that_works_is_the_family_and_reports_nothing(self):
         self.assertEqual(self.run_it(lambda: 'FQT Latin'), 'FQT Latin')
         self.assertEqual(self.reports, [])
+        self.assertEqual(self.lines, ["fonts: loaded 'FQT Latin'"])   # what CI reads in a log
 
     def test_a_failure_is_not_retried_gives_no_family_and_is_reported_once(self):
         self.assertIsNone(self.run_it(self.never()))

@@ -100,9 +100,14 @@ def latin_family(load=None, log=print, report=None, diagnose=None):
         diagnose = diagnose or _describe_fonts
     try:
         _latin = load()
-        return _latin
     except Exception as e:      # fomantic-qt raises RuntimeError; anything else is as fatal
         error = e
+    else:
+        try:        # the line CI looks for in a normal start's and a relaunch's log
+            log(f'fonts: loaded {_latin!r}')
+        except Exception:
+            pass
+        return _latin
     _latin = None
     try:
         log(f'fonts: the bundled Latin font did not load ({error}); this run uses the '

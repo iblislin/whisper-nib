@@ -686,7 +686,7 @@ def check_chime(rep):
 
 def check_fomantic(rep):
     """#16 Task A1: the frozen app found every kind of data file fomantic-qt reads at run time
-    (its three FQT Latin faces,the check-mark font, the divider image, Phosphor icons, flag images)
+    (its three FQT Latin faces, the check-mark font, the divider image, Phosphor icons, flag images)
     next to its modules, so the freezer collected the package whole."""
     found = rep.get('fomantic_qt')
     if not isinstance(found, dict) or 'error' in found:
@@ -2455,6 +2455,15 @@ def cmd_update_test(args):
                 f.seek(log_start)
                 return expect in f.read()
         wait_for(f'"{expect}" in {app_log}', reported, UPDATE_TIMEOUT_S, step=2)
+        with open(app_log, encoding='utf-8', errors='replace') as f:
+            f.seek(log_start)
+            relaunch_log = f.read()
+        font_lines = [ln for ln in relaunch_log.splitlines() if 'fonts:' in ln]
+        print('--- the relaunched program, font lines ---\n' + '\n'.join(font_lines), flush=True)
+        if "fonts: loaded 'FQT Latin'" not in relaunch_log:
+            fail("the relaunched program did not load the bundled font (no \"fonts: loaded 'FQT "
+                 "Latin'\" line in its log)")
+        ok("the relaunched program loaded the bundled font 'FQT Latin'")
         if os.path.exists(updater.pending_path(dest)):
             fail(f'{updater.pending_path(dest)} is still there after the outcome was reported')
         ok(f'the relaunched program reported the update to {args.new_version}')
