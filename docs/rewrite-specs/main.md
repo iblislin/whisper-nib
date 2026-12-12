@@ -831,7 +831,11 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
   `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
   emits only with `misc.streaming_partials` on); `resultSignal` →
-  `on_transcription_complete`; `timingSignal` → `note_transcription_timing` (#26, both
+  `on_transcription_complete`; **continuous mode only** (0.3.0, #75): `sessionEndedSignal` →
+  `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
+  holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just
+  remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
+  other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over). The tray connection is unconditional: with the
   label off the tray icon is the only status feedback.
@@ -854,14 +858,40 @@ In this order:
 2. `typist.submit(input_simulator.typewrite, result)` — typing happens on the worker, in arrival
    order, never on the GUI thread (a long text takes about a second per 200 characters).
    **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the
-   completion chime below also plays then.
+   completion chime below also plays then. **While a continuous session runs (`_session` is a
+   `SessionBuffer`, #75) nothing is typed**: the result is added to the buffer (a blank one adds
+   nothing) and `rec_indicator.set_session_text(buffer.text())` shows what the session has said
+   so far; steps 3 and the counts (`record_daily_stats`) still happen per segment, step 4 does not.
 3. `correction_popup.refresh()` (the history file already has the new line).
-4. If `misc.noise_on_completion` is truthy: `chime.play()` — a call with no arguments that
-   returns at once.
+4. If no session is running and `misc.noise_on_completion` is truthy: `chime.play()` — a call
+   with no arguments that returns at once. (A session chimes once, for its paste, §17.5a.)
 5. If `recording_mode != 'continuous'`: `key_listener.start()` (re-arm: the listener replaces its
    previous OS-level listeners on every start, see `docs/rewrite-specs/key_listener.md`, and may
    wait up to a couple of seconds for the new ones, on the GUI thread). A continuous session
    delivers many results and ends by itself.
+
+### 17.5a `on_session_ended(failed=False)` — the continuous recorder's `sessionEndedSignal` (0.3.0, #75)
+
+Why: continuous mode used to type each segment into whatever window had the focus the moment it
+was ready, so a user who switched to a PDF while talking got the text in the PDF and lost the focus.
+Now the segments pile up (§17.5) and are pasted once, here.
+
+1. Take `_session` and set it to none; with none, or a buffer that holds nothing (the session
+   heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
+   session that ended on a failure still pastes what was heard (the recorder reported the failure).
+2. `typist.submit(_deliver_session, buffer.target, buffer.text())`. The text is the segments
+   stitched in order by plain concatenation (each keeps the spacing `post_processing` gave it, so
+   this is what the separate pastes added up to; a pair of marks that spans two segments is
+   whole, there being one paste).
+3. `_deliver_session(target, text)`, on the typing worker: `input_simulator.paste_into(target,
+   text)` (input_simulation.md §5.3a). When it raises `TargetWindowGone`: open the correction
+   window on the GUI thread (`open_correction_popup()`), then let the exception go on to the
+   worker's `on_error`, which reports it as a paste failure (the toast says the window was closed
+   and the text is on the clipboard; the 診斷 page lists it). Otherwise play the chime, on the GUI
+   thread, when `misc.noise_on_completion` is truthy.
+
+A cancelled session (`stop()`) emits no `sessionEndedSignal` and pastes nothing; its segments are
+in the correction history like every other transcription.
 
 ## 18. The `if __name__ == '__main__'` block
 

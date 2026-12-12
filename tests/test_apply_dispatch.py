@@ -66,6 +66,7 @@ class Host:
         self.note_status = mock.Mock()
         self.note_transcription_timing = mock.Mock()
         self.on_transcription_complete = mock.Mock()
+        self.on_session_ended = mock.Mock()         # #75
         # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
         self.refresh_model_review = mock.Mock()
         self.open_model_review = mock.Mock()
@@ -236,6 +237,7 @@ class Reloading(Base):
                 self.model = model
                 self.statusSignal = self.resultSignal = self.finished = mock.MagicMock()
                 self.timingSignal = mock.MagicMock()
+                self.sessionEndedSignal = mock.MagicMock()      # #75
                 FakeThread.instances.append(self)
 
             def isRunning(self):

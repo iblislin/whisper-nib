@@ -116,6 +116,15 @@ The window's class name in lower case, or `''`.
   `''`.
 - Windows: `GetClassNameW` into a 256-character buffer, lower-cased.
 
+### 4.5a `window_exists(window_id) -> bool` (0.3.0, #75)
+
+Whether `window_id` is still a window; the one platform seam of the continuous session's paste.
+
+- A falsy `window_id` returns `False` without consulting the system.
+- Windows: `bool(IsWindow(int(window_id)))`.
+- X11: `xdotool getwindowname <id>` through `_xdotool`; a failure (`None`) → `False`, any answer,
+  an empty name included → `True`.
+
 ### 4.6 `activate_window(window_id) -> None`
 
 Gives the window keyboard focus and waits until it has it.
@@ -204,6 +213,21 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 - **[QUIRK]** An unrecognised `input_method` types nothing but still reports `pasted=True`.
 - **[QUIRK]** The `dotool` method writes the text verbatim after `type `; a newline inside the text
   ends the dotool command early and the remainder is interpreted as a new dotool command.
+
+### 5.3a `paste_into(target, text) -> PasteResult` (0.3.0, #75)
+
+Inserts a whole continuous session's text into `target`, the window `remember_target_window()` saw
+when the session started (`main.py` keeps it in the session's `SessionBuffer`, so a later
+`remember_target_window()` or a correction paste, which sets `target_window_id`, cannot change it).
+Holds the same lock as `typewrite`. In order:
+
+1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
+   the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
+   `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
+   dev switch `--simulate-error target-gone` spends its kind here.
+2. Otherwise `target_window_id = target` and `_typewrite(text, None)`: everything of §5.3 and §6
+   applies, with the target being `target`. A `target` of `None` (the platform would not name the
+   window) is not checked: the paste goes to whatever has the focus, as `typewrite` does.
 
 ### 5.4 `cleanup() -> None`
 

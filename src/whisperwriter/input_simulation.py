@@ -320,7 +320,8 @@ class InputSimulator:
         every dictation was before.
         """
         with _TYPING_LOCK:
-            if target and not window_exists(target):
+            # (--simulate-error target-gone spends its kind here: a live window counts as closed)
+            if target and (simulate.take('target-gone') or not window_exists(target)):
                 pyperclip.copy(text)
                 raise TargetWindowGone(target)
             self.target_window_id = target

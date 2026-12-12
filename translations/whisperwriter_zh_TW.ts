@@ -1961,6 +1961,10 @@ Takes effect after the program restarts.</source>
         <translation>麥克風沒有收到聲音</translation>
     </message>
     <message>
+        <source>The window was closed</source>
+        <translation>視窗已關閉</translation>
+    </message>
+    <message>
         <source>The GPU ran out of memory</source>
         <translation>GPU 記憶體不足</translation>
     </message>
@@ -1999,6 +2003,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The microphone opened but sent no sound: {device}</source>
         <translation>麥克風已開啟但沒有送出任何聲音：{device}</translation>
+    </message>
+    <message>
+        <source>The window the dictation started in was closed, so the text was not pasted</source>
+        <translation>開始錄音時的視窗已經關閉，所以文字沒有貼上</translation>
     </message>
     <message>
         <source>Close other programs that use the GPU, or reload the model</source>
@@ -2041,6 +2049,10 @@ Takes effect after the program restarts.</source>
         <translation>請確認「{device}」是你要用的麥克風，或到設定中選擇其他麥克風</translation>
     </message>
     <message>
+        <source>The text is on the clipboard and in the correction window: paste it where you want it</source>
+        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2075,6 +2087,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>&quot;{device}&quot;: check it, or choose another microphone in the settings</source>
         <translation>「{device}」，請確認或在設定中選擇其他麥克風</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard</source>
+        <translation>文字已放進剪貼簿</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -2534,6 +2550,10 @@ Takes effect after the program restarts.</source>
         <translation>dead-mic：麥克風沒有聲音</translation>
     </message>
     <message>
+        <source>target-gone: the window of a continuous dictation was closed</source>
+        <translation>target-gone：連續模式開始時的視窗已關閉</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -2556,6 +2576,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The next recording opens a microphone that sends no sound, and ends after 2 seconds.</source>
         <translation>下一次錄音會開啟一支不送出聲音的麥克風，2 秒後結束。</translation>
+    </message>
+    <message>
+        <source>The next continuous dictation finds the window it started in closed when it pastes.</source>
+        <translation>下一次連續模式貼上時，會發現開始錄音時的視窗已經關閉。</translation>
     </message>
 </context>
 <context>

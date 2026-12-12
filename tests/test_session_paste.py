@@ -140,6 +140,20 @@ class C_The_one_paste(unittest.TestCase):
         copy.assert_called_once_with('一整段話')
         self.assertEqual(caught.exception.target, 'WINDOW-AT-START')
 
+    def test_the_dev_switch_makes_a_live_window_count_as_gone_once(self):
+        # --simulate-error target-gone: the fallback can be shown without closing a real window
+        from whisperwriter import simulate
+        self.addCleanup(simulate.disarm)
+        simulate.arm('target-gone')
+        with mock.patch.object(sim_mod, 'window_exists', return_value=True), \
+                mock.patch.object(sim_mod.pyperclip, 'copy') as copy:
+            with self.assertRaises(TargetWindowGone):
+                self.simulator.paste_into('WINDOW-AT-START', '話')
+            copy.assert_called_once_with('話')
+            self.simulator.paste_into('WINDOW-AT-START', '話')          # spent: the next one pastes
+        self.assertEqual(self.typed, [('WINDOW-AT-START', '話', None)])
+        self.assertEqual(simulate.parse(['--simulate-error', 'target-gone'], {}), ['target-gone'])
+
     def test_an_unknown_start_window_cannot_be_checked_and_is_pasted_to_the_focus(self):
         # Wayland, or xdotool missing: remember_target_window() had nothing. That is today's
         # behaviour (the paste goes to whatever has the focus) and there is no window to say gone.

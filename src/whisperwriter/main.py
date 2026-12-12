@@ -1879,6 +1879,8 @@ class WhisperWriterApp(QObject):
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
         session = getattr(self, '_session', None)
+        if not isinstance(session, SessionBuffer):
+            session = None          # (a stub host that never started one has none)
         if session is not None:
             # #75: a continuous session types nothing while it runs: the segment joins the
             # session's text, which the label shows and on_session_ended() pastes once
@@ -1906,7 +1908,7 @@ class WhisperWriterApp(QObject):
         (`failed`, a microphone that broke) still pastes what was heard, and the failure itself
         was reported by the recorder."""
         session, self._session = getattr(self, '_session', None), None
-        if session is None or not session:
+        if not isinstance(session, SessionBuffer) or not session:
             return
         self.typist.submit(self._deliver_session, session.target, session.text())
 

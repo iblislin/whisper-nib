@@ -291,6 +291,23 @@ class TimingLines(Isolated):
         self.original_typewrite.assert_called_once_with(text)
         self.chime_play.assert_called_once_with()
 
+    def test_a_segment_held_for_the_sessions_paste_still_gets_its_line_marked_held(self):
+        # #75: a continuous session types nothing per segment, so there is no typing job to hang
+        # the line on; it is written when the segment joins the session, with no paste or chime
+        from whisperwriter.continuous_session import SessionBuffer
+        self.host._session = SessionBuffer('WINDOW')
+        self.host.rec_indicator = None
+        text, output = self.dictate()
+        lines = self.timing_lines(output)
+        self.assertEqual(len(lines), 1, output)
+        self.assertIn('typing=held', lines[0])
+        self.assertIn('paste_ms=-', lines[0])
+        self.assertIn('chime_ms=-', lines[0])
+        self.original_typewrite.assert_not_called()
+        self.chime_play.assert_not_called()
+        self.assertEqual(self.host._session.text(), text)
+        self.assertNotIn(text.strip(), output)
+
     def test_without_the_completion_sound_the_line_still_comes_and_chime_is_a_dash(self):
         self.config.config['misc']['noise_on_completion'] = False
         text, output = self.dictate()
@@ -825,6 +842,7 @@ class ReplayThroughTheApplication(Isolated):
         self.host.local_model = FakeEngine()
         self.addCleanup(self.host.typist.close)
         self.typewrite = self.host.input_simulator.typewrite
+        self.paste_into = self.host.input_simulator.paste_into       # #75, before the replay swaps it
         self.key_listener = self.host.key_listener
         self.key_start = self.key_listener.start
         delay = mock.patch.object(debug_trace, 'REPLAY_START_DELAY_MS', 0)
@@ -849,12 +867,15 @@ class ReplayThroughTheApplication(Isolated):
         session, output = self.replay()
         replay = session.replay
         self.assertEqual(self.host.result_thread.segments_cut, self.BURSTS)
-        self.assertEqual(replay.suppressed, self.BURSTS)
+        # #75: a continuous session types nothing until it ends, then pastes all of it once; that
+        # one paste (paste_into) is what a replay must not make
+        self.assertEqual(replay.suppressed, 1)
         self.typewrite.assert_not_called()                 # the real typing path never ran
-        self.assertEqual(output.count('replay: result '), self.BURSTS)
+        self.paste_into.assert_not_called()                # ... nor the session's paste
+        self.assertEqual(output.count('replay: result '), 1)
         self.assertEqual(output.count('timing:'), self.BURSTS)
         self.assertEqual(output.count('typing=suppressed'), self.BURSTS)
-        self.assertIn('replay: finished; 2 result(s) not typed', output)
+        self.assertIn('replay: finished; 1 result(s) not typed', output)
         self.assertIn('typing and pasting are suppressed', output)
 
     def test_the_text_of_the_results_is_not_logged(self):
@@ -913,6 +934,7 @@ class ReplayThroughTheApplication(Isolated):
         self.assertIn('replay: cannot read', out.getvalue())
         self.assertIsNone(self.host.result_thread)
         self.typewrite.assert_not_called()
+        self.paste_into.assert_not_called()
 
     def test_the_replay_waits_for_an_engine_that_is_still_loading(self):
         # #50: the engine is built off the GUI thread, so it may not exist one second after start.

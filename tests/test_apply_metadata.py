@@ -524,6 +524,7 @@ class Misc(Configured):
             def __init__(self, model):
                 self.statusSignal = self.resultSignal = self.finished = mock.Mock()
                 self.timingSignal = mock.Mock()
+                self.sessionEndedSignal = mock.Mock()       # #75: the continuous recorder's
 
             def isRunning(self):
                 return False

@@ -50,6 +50,8 @@ _KIND_TITLES = {
     'paste': QT_TRANSLATE_NOOP('recent_errors', 'paste: the text cannot be pasted'),
     'network': QT_TRANSLATE_NOOP('recent_errors', 'network: the connection is lost'),
     'dead-mic': QT_TRANSLATE_NOOP('recent_errors', 'dead-mic: the microphone sends no sound'),
+    'target-gone': QT_TRANSLATE_NOOP(
+        'recent_errors', 'target-gone: the window of a continuous dictation was closed'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -66,6 +68,9 @@ _KIND_NOTES = {
     'dead-mic': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next recording opens a microphone that sends no sound, and ends after 2 seconds.'),
+    'target-gone': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next continuous dictation finds the window it started in closed when it pastes.'),
 }
 
 

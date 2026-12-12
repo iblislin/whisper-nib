@@ -35,7 +35,7 @@
 - `save_ms`：存錄音檔。`request_ms`：whisper.cpp 的 WAV 編碼、請求欄位、multipart 本體；`server_ms`：HTTP 往返（送出、server 推論、回覆）；`engine_ms`：引擎整體（API 與 faster-whisper 只有這一項）。
 - `opencc_ms`：OpenCC 步驟（含保留詞處理）；`opencc_convert_ms`：其中實際做轉換的時間（含保留詞的簡體形式）；`opencc_build_ms`：取得轉換器的時間（第一次建立時才會大）。`replacements_ms`、`exclamation_ms`、`collapse_ms`、`spacing_ms`：其他文字步驟；`postprocess_ms`：整段後處理。
 - `transcribe_ms`：`transcribe()` 整體（工作執行緒）。`paste_ms`：打字／貼上（打字執行緒）；`chime_ms`：完成提示音的呼叫（GUI 執行緒）。
-- `typing`：`real`，重播時是 `suppressed`。
+- `typing`：`real`，重播時是 `suppressed`。連續模式說完才貼（#75），每一段只是併入整段文字、沒有各自的打字／貼上，這一行在併入時就印出，`paste_ms` 與 `chime_ms` 是 `-`、`typing` 是 `held`（重播時仍是 `suppressed`）；最後那一次整段貼上沒有計時。
 - 沒有執行的步驟是 `-`。
 
 ### 讀 `stall-traces.log`
@@ -92,7 +92,7 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -Argu
 
 - 程式啟動後約 1 秒開始錄音；錄音流程、語音偵測與分段就是設定裡 `recording_mode` 選的那一種（要重現連續模式的問題，先把錄音模式設成「連續」）。WAV 播完就結束錄音，等最後一段轉寫完後（加了 `--replay-exit`）程式自己離開；沒加 `--replay-exit` 則留在系統匣，自己結束。
 - 音訊以真實時間、每 30 ms 一塊從獨立執行緒送進 callback，並模擬 PortAudio 的裝置緩衝區：callback 晚於 `--replay-ring-ms`（預設 100）就丟掉舊的區塊並在下一塊標 `input_overflow`，和 `tools/stall_probe.py` 是同一個模型。要看更敏感或更寬鬆的情況：`'--replay-ring-ms','50'`。
-- **重播不會打字也不會貼上**：每個結果只記成 `replay: result N not typed (M characters)`，所以不會打進你正在用的視窗；活化快捷鍵在重播期間關閉。
+- **重播不會打字也不會貼上**：每個結果只記成 `replay: result N not typed (M characters)`，所以不會打進你正在用的視窗（連續模式說完才貼，整段只有一次貼上，記成一筆 `replay: result 1 not typed (M characters, the whole session)`，#75）；活化快捷鍵在重播期間關閉。
 - 重播不會寫進你自己的錄音資料夾：重播產生的錄音存到記錄資料夾下的 `replay-recordings\`。
 - 結束時印出一行 `replay: finished; …`：已送出的區塊數、被緩衝區丟掉的數量、送出的 overflow 旗標數與錄音程式實際數到的數量。
 

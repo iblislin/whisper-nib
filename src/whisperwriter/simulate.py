@@ -5,7 +5,7 @@ Dev-only switch that makes the next failure of one kind happen on purpose (0.3.0
 path of the error handling can be shown and tested without touching the real GPU, the network or
 the clipboard.
 
-    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic
+    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone
     WHISPERNIB_SIMULATE_ERROR=paste,network        (the environment form; comma-separated)
 
 An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
@@ -21,6 +21,9 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
   instead of the real one, like a device that opens and delivers nothing. It raises nothing
   here: the recorders' no-audio watchdog (result_thread.py) is what then reports the error.
   The sites call `take()`, not `fire()`.
+- `target-gone` (#75): the next paste of a continuous session finds its start window closed
+  (`InputSimulator.paste_into`): the text goes to the clipboard, the correction window opens and
+  the failure is reported, without closing a real window. Also a `take()` site.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -37,7 +40,7 @@ import os
 import sys
 import threading
 
-KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic')
+KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -121,7 +124,7 @@ def armed():
 
 
 def take(kind):
-    """For a kind that changes what a site does instead of raising (`dead-mic`): True, and the
+    """For a kind that changes what a site does instead of raising (`dead-mic`, `target-gone`): True, and the
     kind is spent, when it is armed; False otherwise, which is every run without the switch."""
     if not _armed:
         return False

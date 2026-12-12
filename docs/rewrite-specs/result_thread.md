@@ -50,6 +50,12 @@ Signals (class attributes):
 | `resultSignal` | one `str` | the transcription (possibly empty), or `''` after an error |
 | `timingSignal` | one `dict` | #26: `{'seconds', 'audio_s', 'tokens'}` of a successful transcription (step 10); never after a discarded take or an error |
 
+`ContinuousRecorder` has these four and one more (0.3.0, #75): `sessionEndedSignal(bool)`, emitted
+once when the session is over, after the last `resultSignal` and before the final `statusSignal`
+(`True`: it ended on a failure, such as a microphone that could not be opened; `False`: the user
+stopped it). Never for a cancelled session (`stop()`), which delivers nothing. `main.py` collects
+the segments of the session and pastes them once when this arrives (main.md §17.5a).
+
 Constructor `ResultThread(local_model=None)`; after construction:
 
 | attribute | value |
