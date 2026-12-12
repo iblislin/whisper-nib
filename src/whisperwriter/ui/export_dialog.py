@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The 「匯出…」 dialog of the transcripts window (#14, plan Task 10, spec 5.4): pick a format
+The 「匯出…」 dialog of the 「逐字稿」 page (#14, plan Task 10, spec 5.4): pick a format
 (SRT, WebVTT, ASS, TXT) and a range (all cues, or the rows selected in the list), then name the
 file in the platform's save dialog. The file is written only here, and never opened.
 

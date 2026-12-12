@@ -93,7 +93,7 @@ class Wiring(unittest.TestCase):
         host = Host()
         host.settings_window = window = mock.MagicMock()
         host.on_window_closed = host.restart_app = host.open_correction_popup_from_tray = mock.Mock()
-        host.open_transcripts_window = mock.Mock()
+        host._ensure_transcripts_view = mock.Mock()
         host.on_simulate_error = mock.Mock()        # 0.3.0 #69: the dev menu's arming
         main.WhisperWriterApp.connect_window(host)
         connected = [c.args[0] for c in window.settings_applied.connect.call_args_list]

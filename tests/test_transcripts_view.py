@@ -1,14 +1,15 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The 「逐字稿」 window and its correction-panel source (#14, plan Task 10).
+The 「逐字稿」 page's content (`TranscriptsView`, #14 and #80) and its correction-panel source.
 
 A real TranscriptStore over a temp folder, a fake queue (its signals and the few methods the
-window calls), the real CorrectionPanel and, for audio, tests/transcript_job_support.py's fake
-FFmpeg launcher. The window is shown offscreen, with the application theme and the zh_TW
-translation, so what is asserted is what a user reads.
+view calls), the real CorrectionPanel and, for audio, tests/transcript_job_support.py's fake
+FFmpeg launcher. The view is shown offscreen, with the application theme and the zh_TW
+translation, so what is asserted is what a user reads. (The tests call the view `window`: it
+is shown as a top-level widget here, the main window's page hosts it in the application.)
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcripts_window -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcripts_view -v
 """
 import os
 import sys
@@ -41,8 +42,9 @@ from whisperwriter.transcripts import store as tstore  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import transcript_source as tsource  # noqa: E402
-from whisperwriter.ui import transcripts_window as tw  # noqa: E402
+from whisperwriter.ui import transcripts_view as tw  # noqa: E402
 from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
+from whisperwriter.ui.window_base import em  # noqa: E402
 
 gui_thread.strict = True
 SOURCE_NAME = '會議 錄影 第 3 次.mp4'       # Chinese and spaces (plan Review Focus 2)
@@ -157,7 +159,7 @@ class Case(unittest.TestCase):
 
     def window(self, status=None, show=True):
         self.engine['status'] = status
-        window = tw.TranscriptsWindow(
+        window = tw.TranscriptsView(
             self.queue, self.store, lambda: self.engine['status'],
             lambda: self.switched.append(1), lambda: self.downloaded.append(1),
             ffmpeg=lambda: self.ffmpeg,
@@ -299,7 +301,7 @@ class Lists(Case):
         window = self.window(None)
         self.assertTrue(window.empty_hint.isVisible())
         self.assertFalse(window.past_table.isVisible())
-        self.assertFalse(window.queue_table.isVisible())
+        self.assertFalse(window.queue_box.isVisible())
 
     def test_queue_rows_show_progress_and_time_left_of_the_running_file(self):
         running = self.transcript(name='run.mp4', status=tstore.RUNNING, duration=60.0)
@@ -307,15 +309,16 @@ class Lists(Case):
         self.queue.current, self.queue.queued = running.id, [waiting.id]
         self.queue.phase_name = 'transcribing'
         window = self.window(None)
-        self.assertEqual(window.queue_table.row_count(), 2)
+        self.assertEqual(window.queue_ids(), [running.id, waiting.id])
         self.assertEqual(window.past_table.row_count(), 0, 'queued files are not in the list')
         self.queue.remaining = 30.0
         self.queue.jobProgress.emit(running.id, 30.0, 60.0)
-        bar = window.queue_table.cell_widget(0, 1)
-        self.assertEqual(bar.percent(), 50)
-        self.assertEqual(window.queue_table.cell(0, 2).toolTip(), '0:00:30')
-        self.assertEqual(window.queue_table.cell(1, 1).toolTip(), '排隊中')
-        self.buttons(window.queue_table.cell_widget(1, 3))['取消'].click()
+        item = window.queue_item(running.id)
+        self.assertEqual(item.progress.percent(), 50)
+        self.assertIn('0:00:30', item.eta_label.text())
+        self.assertEqual(window.queue_item(waiting.id).progress.label_text(), '排隊中')
+        self.assertEqual(window.queue_item(waiting.id).eta_label.text(), '')
+        window.queue_item(waiting.id).cancel_button.click()
         self.assertEqual(self.queue.cancelled, [waiting.id])
 
     def test_interrupted_row_offers_resume_when_start_is_possible(self):
@@ -638,6 +641,235 @@ class Notices(Case):
         self.queue.engineNotice.emit('some-new-code')
         self.assertNotIn('some-new-code', window.status_text())
         self.assertRegex(window.status_text(), r'[一-鿿]')
+
+
+class TwoRowQueue(Case):
+    """#80: a queue item is two rows; row 1 the file name alone, row 2 the progress bar, the time
+    left and the one button, 取消."""
+
+    def queued(self, name='run.mp4'):
+        record = self.transcript(name=name, status=tstore.RUNNING, duration=60.0)
+        self.queue.current = record.id
+        self.queue.phase_name = 'transcribing'
+        return record
+
+    def test_row_one_is_the_file_name_alone_and_row_two_holds_the_rest(self):
+        record = self.queued()
+        item = self.window(None).queue_item(record.id)
+        layout = item.layout()
+        self.assertEqual(layout.count(), 2, 'two rows')
+        self.assertIs(layout.itemAt(0).widget(), item.name_label)
+        row_two = layout.itemAt(1).layout()
+        self.assertEqual([row_two.itemAt(i).widget() for i in range(row_two.count())
+                          if row_two.itemAt(i).widget() is not None],
+                         [item.progress, item.eta_label, item.cancel_button])
+        self.assertEqual(item.name_label.text(), 'run.mp4')
+        top = item.name_label.mapTo(item, QPoint(0, 0)).y()
+        below = item.progress.mapTo(item, QPoint(0, 0)).y()
+        self.assertGreaterEqual(below, top + item.name_label.height(), 'row 2 is under row 1')
+        self.assertGreaterEqual(item.name_label.width(), item.width() // 2,
+                                'the name has the width of the item, not a cell of it')
+
+    def test_the_full_path_is_the_tooltip_of_the_name(self):
+        record = self.queued(name='會議 錄影 第 3 次.mp4')
+        item = self.window(None).queue_item(record.id)
+        self.assertEqual(item.name_label.toolTip(), record.source_path)
+        self.assertTrue(os.path.isabs(item.name_label.toolTip()))
+        self.assertEqual(item.name_label.text(), '會議 錄影 第 3 次.mp4', 'the path is not shown')
+
+    def test_cancel_is_the_only_button_of_an_item(self):
+        record = self.queued()
+        waiting = self.transcript(name='wait.mp4', status=tstore.QUEUED, n=0)
+        self.queue.queued = [waiting.id]
+        window = self.window(None)
+        for tid in (record.id, waiting.id):
+            with self.subTest(tid=tid):
+                item = window.queue_item(tid)
+                self.assertEqual(item.findChildren(QPushButton), [item.cancel_button])
+                self.assertEqual(item.cancel_button.text(), '取消')
+        window.queue_item(record.id).cancel_button.click()
+        self.assertEqual(self.queue.cancelled, [record.id])
+
+
+class DetailBelowTheQueue(Case):
+    """#80: a click on a queue item shows its detail on the page, under the queue."""
+
+    def test_clicking_an_item_shows_its_detail_below_the_queue(self):
+        record = self.transcript(name='run.mp4', n=4, status=tstore.RUNNING, duration=60.0)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.resize(em(tw.COLUMN_EM * 1.5), 900)      # one column
+        APP.processEvents()
+        self.assertIsNone(window.panel)
+        item = window.queue_item(record.id)
+        QTest.mouseClick(item.name_label, Qt.LeftButton)
+        self.assertEqual(window.source.tid, record.id)
+        self.assertEqual(window.panel.list.count(), 4)
+        self.assertTrue(window.panel.isVisible())
+        self.assertFalse(window.panel.isWindow(), 'no window of its own')
+        queue_bottom = item.mapTo(window, QPoint(0, item.height())).y()
+        self.assertGreaterEqual(window.panel.mapTo(window, QPoint(0, 0)).y(), queue_bottom)
+
+    def test_the_open_item_is_marked_and_the_mark_follows_the_click(self):
+        first = self.transcript(name='a.mp4', status=tstore.RUNNING)
+        second = self.transcript(name='b.mp4', status=tstore.QUEUED)
+        self.queue.current, self.queue.queued = first.id, [second.id]
+        window = self.window(None)
+        self.assertFalse(window.queue_item(first.id).is_open())
+        QTest.mouseClick(window.queue_item(first.id).name_label, Qt.LeftButton)
+        self.assertTrue(window.queue_item(first.id).is_open())
+        QTest.mouseClick(window.queue_item(second.id).progress, Qt.LeftButton)
+        self.assertEqual(window.source.tid, second.id)
+        self.assertFalse(window.queue_item(first.id).is_open())
+        self.assertTrue(window.queue_item(second.id).is_open())
+
+    def test_the_cancel_button_does_not_open_the_item(self):
+        record = self.transcript(name='a.mp4', status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        QTest.mouseClick(window.queue_item(record.id).cancel_button, Qt.LeftButton)
+        self.assertEqual(self.queue.cancelled, [record.id])
+        self.assertIsNone(window.source)
+
+
+class AutoScroll(Case):
+    """#80: while transcribing, a notice above the lines, and the list follows the new lines
+    unless the user has scrolled up."""
+
+    def running(self, n=40):
+        record = self.transcript(n=n, status=tstore.RUNNING)
+        self.queue.current = record.id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        APP.processEvents()
+        return record, window, window.panel.list.verticalScrollBar()
+
+    def append(self, record, window, count=3):
+        first = len(self.store.load(record.id).cues)
+        self.store.append_cues(record.id, cues(count, first=first), 3725.0 + 5 * first)
+        APP.processEvents()
+
+    def test_the_notice_is_above_the_lines_while_transcribing_and_gone_after(self):
+        record, window, _bar = self.running(n=2)
+        self.assertTrue(window.review_status.isVisible())
+        self.assertEqual(window.review_status.text(), '轉寫中，新的字幕會陸續出現')
+        self.assertLessEqual(window.review_status.mapTo(window, QPoint(0, 0)).y()
+                             + window.review_status.height(),
+                             window.panel.list.mapTo(window, QPoint(0, 0)).y())
+        self.queue.current = None
+        self.store.set_status(record.id, tstore.DONE)
+        APP.processEvents()
+        self.assertFalse(window.review_status.isVisible())
+
+    def test_new_lines_scroll_the_list_to_the_bottom(self):
+        record, window, bar = self.running()
+        self.assertGreater(bar.maximum(), 0, 'control: the lines do not fit the list')
+        self.assertEqual(bar.value(), bar.maximum(), 'opened at the newest line')
+        before = bar.maximum()
+        self.append(record, window)
+        self.assertGreater(bar.maximum(), before)
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_a_user_who_scrolled_up_is_left_where_they_are(self):
+        record, window, bar = self.running()
+        bar.setValue(bar.maximum() // 2)
+        stay = bar.value()
+        self.append(record, window)
+        self.assertEqual(bar.value(), stay)
+        self.assertLess(bar.value(), bar.maximum())
+
+    def test_scrolling_back_to_the_bottom_resumes_following(self):
+        record, window, bar = self.running()
+        bar.setValue(0)
+        self.append(record, window)
+        self.assertEqual(bar.value(), 0)
+        bar.setValue(bar.maximum())
+        self.append(record, window)
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_a_finished_transcript_opens_at_the_top(self):
+        record = self.transcript(n=40)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        APP.processEvents()
+        bar = window.panel.list.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        self.assertEqual(bar.value(), 0)
+
+
+class Responsive(Case):
+    """#80: two columns when the page is wide enough, one column otherwise, by the rule the
+    settings window's rows use (semantic_qt.RowLayout)."""
+
+    def wide_view(self):
+        record = self.transcript(n=3)
+        self.queue.current = self.transcript(name='run.mp4', status=tstore.RUNNING).id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        return window
+
+    def at(self, window, em_width):
+        window.resize(em(em_width), 900)
+        APP.processEvents()
+
+    def test_a_narrow_page_is_one_column_from_top_to_bottom(self):
+        window = self.wide_view()
+        self.at(window, tw.COLUMN_EM * 1.5)
+        self.assertFalse(window.two_columns())
+        left, right = window.queue_column, window.detail_column
+        self.assertGreaterEqual(right.mapTo(window, QPoint(0, 0)).y(),
+                                left.mapTo(window, QPoint(0, left.height())).y())
+
+    def test_a_wide_page_puts_the_queue_and_the_detail_side_by_side(self):
+        window = self.wide_view()
+        self.at(window, tw.COLUMN_EM * 3)
+        self.assertTrue(window.two_columns())
+        left, right = window.queue_column, window.detail_column
+        self.assertEqual(left.mapTo(window, QPoint(0, 0)).y(), right.mapTo(window, QPoint(0, 0)).y())
+        self.assertGreaterEqual(right.mapTo(window, QPoint(0, 0)).x(),
+                                left.mapTo(window, QPoint(left.width(), 0)).x())
+
+    def test_the_layout_follows_the_width_both_ways(self):
+        window = self.wide_view()
+        for width, two in ((3, True), (1.5, False), (3, True)):
+            with self.subTest(width=width):
+                self.at(window, tw.COLUMN_EM * width)
+                self.assertEqual(window.two_columns(), two)
+
+    def test_the_break_is_the_one_of_the_settings_rows(self):
+        from whisperwriter.semantic_qt import RowLayout
+        window = self.wide_view()
+        self.assertIsInstance(window.columns.row_layout, RowLayout)
+        column = window.columns.row_layout.column_width()
+        self.assertEqual(column, em(tw.COLUMN_EM), 'a column needs COLUMN_EM, whatever it holds')
+        gap = window.columns.row_layout.spacing()
+        self.at(window, 0)
+        window.resize(2 * column + gap - 1 + 2 * window.contentsMargins().left(), 900)
+        APP.processEvents()
+        self.assertFalse(window.two_columns())
+        window.resize(2 * column + gap + 2 * window.contentsMargins().left(), 900)
+        APP.processEvents()
+        self.assertTrue(window.two_columns())
+
+
+class PageIsBuiltOnce(Case):
+    """ui-design.md 'Pages are built once' (#88): showing the page again creates no widget."""
+
+    def test_showing_the_view_again_creates_no_widget(self):
+        record = self.transcript(n=5, status=tstore.RUNNING)
+        waiting = self.transcript(name='wait.mp4', status=tstore.QUEUED, n=0)
+        self.queue.current, self.queue.queued = record.id, [waiting.id]
+        self.transcript(name='old.mp4')
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.hide()
+        APP.processEvents()
+        before = set(QApplication.allWidgets())
+        window.show()
+        APP.processEvents()
+        made = [type(w).__name__ for w in QApplication.allWidgets() if w not in before]
+        self.assertEqual(made, [])
+        self.assertTrue(window.queue_item(record.id).isVisible(), 'control: the page is shown')
 
 
 class Source(Case):

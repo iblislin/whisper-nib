@@ -29,6 +29,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import transcripts_view as tv  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-4d1e-app-window'
 
@@ -205,40 +206,78 @@ class TranscriptsPage(unittest.TestCase):
         self.assertLess(self.w.transcripts_index, self.w.tabs.indexOf(self.w.tab_pages['model_options']))
         self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
 
-    def test_the_button_asks_main_to_open_the_window(self):
+    def test_there_is_no_button_that_opens_another_window(self):
+        self.assertIsNone(self.w.findChild(QPushButton, 'transcripts_open_window_button'))
+        self.assertFalse(hasattr(self.w.transcripts_page, 'summary'))
+
+    def test_the_first_visit_asks_for_the_content_and_the_page_then_hosts_it(self):
         seen = []
         self.w.transcriptsRequested.connect(lambda: seen.append(1))
-        button = self.w.findChild(QPushButton, 'transcripts_open_window_button')
-        self.assertEqual(button.text(), '開啟逐字稿視窗')
-        button.click()
+        self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.assertEqual(seen, [1])
+        view = self.view()
+        self.w.set_transcripts_view(view)
+        self.assertIs(self.w.transcripts_page.view, view)
+        self.assertTrue(self.w.transcripts_page.isAncestorOf(view))
+        self.w.tabs.setCurrentIndex(0)
+        self.w.tabs.setCurrentIndex(self.w.transcripts_index)
+        self.assertEqual(seen, [1], 'a page that has its content asks for nothing')
 
-    def test_the_summary_line_follows_the_provider_when_the_page_is_shown(self):
-        self.w.set_transcripts_summary_provider(lambda: '正在轉寫 1 個檔案')
+    def test_the_page_follows_the_window_width_by_the_settings_rule(self):
+        view = self.view()
+        self.w.set_transcripts_view(view)
         self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.w.show()
-        APP.processEvents()
         self.addCleanup(self.w.hide)
-        self.assertEqual(self.w.transcripts_page.summary.text(), '正在轉寫 1 個檔案')
+        for width, two in ((self.w.minimumWidth(), False), (2400, True),
+                           (self.w.minimumWidth(), False)):
+            with self.subTest(width=width):
+                self.w.resize(width, 1000)
+                APP.processEvents()
+                self.assertEqual(view.two_columns(), two)
 
-    def test_without_a_provider_the_line_says_nothing_is_running(self):
-        self.assertEqual(self.w.transcripts_page.summary.text(), '沒有進行中的轉寫')
-
-    def test_refresh_summary_re_reads_the_provider(self):
-        line = ['a']
-        self.w.set_transcripts_summary_provider(lambda: line[0])
+    def test_in_one_column_opening_an_item_scrolls_the_page_to_its_detail(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        view = self.view()
+        path = os.path.join(os.path.dirname(view.store.root), 'a.mp4')
+        with open(path, 'wb') as f:
+            f.write(b'x' * 100)
+        record = view.store.create(path, 60.0, 'm.bin', 'whisper.cpp')
+        view.store.append_cues(record.id, [tv.transcript_store.TranscriptCue(0.0, 2.0, f'line {i}')
+                                           for i in range(20)], 0.0)
+        view.queue.current = record.id
+        view.refresh_lists()
+        self.w.set_transcripts_view(view)
         self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.w.show()
-        APP.processEvents()
         self.addCleanup(self.w.hide)
-        line[0] = 'b'
-        self.assertEqual(self.w.transcripts_page.summary.text(), 'a')
-        self.w.refresh_transcripts_summary()
-        self.assertEqual(self.w.transcripts_page.summary.text(), 'b')
+        self.w.resize(self.w.minimumWidth(), 500)
+        APP.processEvents()
+        self.assertFalse(view.two_columns())
+        bar = self.w.tabs.widget(self.w.transcripts_index).verticalScrollBar()
+        self.assertEqual(bar.value(), 0)
+        QTest.mouseClick(view.queue_item(record.id).name_label, Qt.LeftButton)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertGreater(bar.value(), 0, 'the detail is under the fold until the page scrolls')
 
-    def test_the_button_carries_the_subtitles_icon(self):
-        button = self.w.findChild(QPushButton, 'transcripts_open_window_button')
-        self.assertFalse(button.icon().isNull())
+    def view(self):
+        from test_correction_popup import FakeStream
+        from test_transcripts_view import FakeQueue
+        from whisperwriter.audio_player import AudioPlayer
+        from whisperwriter.transcripts.store import TranscriptStore
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        view = tv.TranscriptsView(FakeQueue(), TranscriptStore(root=os.path.join(folder.name, 't')),
+                                  lambda: None, lambda: None, lambda: None,
+                                  ffmpeg=lambda: None,
+                                  player_factory=lambda: AudioPlayer(
+                                      stream_factory=lambda rate, channels, callback: FakeStream(
+                                          rate, channels, callback)))
+        self.addCleanup(dispose, view)
+        return view
 
 
 class VerticalColumn(unittest.TestCase):

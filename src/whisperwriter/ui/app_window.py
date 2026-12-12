@@ -31,7 +31,7 @@ from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table
 from whisperwriter.ui import motion
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
@@ -51,7 +51,6 @@ SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
-IDLE_SUMMARY = QT_TRANSLATE_NOOP('app_window', 'No transcription is running.')
 # rc.5 item 23: the overlay over the content area while the engine reloads
 RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
 # #51: the same overlay during the run's first load, which is not a reload
@@ -516,61 +515,25 @@ class CorrectionPage(QWidget):
 # -- 「逐字稿」 ---------------------------------------------------------------------------------
 
 class TranscriptsPage(QWidget):
-    """The entry to the Transcripts window from the main window (#14, plan open question 7),
-    mirroring the 「修正」 page: a button that opens the window and one line about the queue.
+    """The 「逐字稿」 page (#14; #80 moved the whole feature into it): the queue, the list and the
+    detail of a transcript, which are `ui.transcripts_view.TranscriptsView`.
 
-    The page knows nothing of the transcriber: the line comes from a provider main.py hands in,
-    so this page costs nothing at start-up and the transcript modules stay unloaded until the
-    user opens them."""
-    openWindowRequested = Signal()
+    The page knows nothing of the transcriber: main.py builds the view on the first visit and
+    hands it in with `set_view`, so this page costs nothing at start-up and the transcript
+    modules stay unloaded until the user opens the page. Built once, it is never rebuilt."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        base = _base(self)
-        self._provider = None
+        self.view = None
         layout = QVBoxLayout(self)
-        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        row = QHBoxLayout()
-        self.open_button = QPushButton(translate('app_window', 'Open the Transcripts window'))
-        self.open_button.setObjectName('transcripts_open_window_button')
-        self.open_button.setProperty(VARIANT, PRIMARY_VARIANT)
-        self.open_button.clicked.connect(self.openWindowRequested)
-        self.render_icon()
-        row.addWidget(self.open_button)
-        row.addStretch(1)
-        layout.addLayout(row)
-        self.summary = _label(translate('app_window', IDLE_SUMMARY))
-        self.summary.setObjectName('transcripts_summary')
-        layout.addWidget(self.summary)
-        layout.addStretch(1)
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, _base(self)))
 
-    def set_summary_provider(self, provider):
-        """`provider()` -> the line to show (already translated); None goes back to the idle text."""
-        self._provider = provider
-        self.refresh()
-
-    def refresh(self):
-        text = self._provider() if self._provider is not None else None
-        self.summary.setText(text or translate('app_window', IDLE_SUMMARY))
-
-    def render_icon(self, dpr=None):
-        """Phosphor `subtitles` before the button's text, 1 em, in the primary button's text
-        colour; the weight follows the physical size (ui-design.md)."""
-        side = _base(self.open_button)
-        self.open_button.setIconSize(QSize(side, side))
-        self.open_button.setIcon(icons.icon(
-            'subtitles', side, qcolor(theme.BUTTON_TEXT_INVERTED),
-            self.devicePixelRatioF() if dpr is None else dpr))
-
-    def event(self, event):
-        if event.type() == QEvent.DevicePixelRatioChange:
-            self.render_icon()
-        return super().event(event)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.render_icon()
-        self.refresh()                  # the queue moved on while the page was hidden
+    def set_view(self, view):
+        """Put the page's content in; calling it again with the same view does nothing."""
+        if view is self.view:
+            return
+        self.view = view
+        self.layout().addWidget(view)
 
 
 # -- the engine-reload overlay (rc.5 item 23) --------------------------------------------------
@@ -709,7 +672,7 @@ class AppWindow(SettingsWindow):
     modelReviewRequested = Signal()
     # the 「狀態」 page's 「重新下載這個模型」 (#62): main.py downloads the failed model again
     redownloadModelRequested = Signal()
-    # the 「逐字稿」 page's button: main.py builds (on first use) and opens the Transcripts window
+    # the 「逐字稿」 page is shown and has no content yet: main.py builds the queue and the view
     transcriptsRequested = Signal()
     # the dev-only menu of the 「診斷」 page armed a simulated failure (0.3.0 #69): main.py reloads
     # the engine for the `model-load` kind
@@ -738,9 +701,9 @@ class AppWindow(SettingsWindow):
         self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
         self.correction_index = self.tabs.insertTab(
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
-        # 「逐字稿」 (#14): the entry to the Transcripts window, after 「修正」 in the first group
+        # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, after 「修正」 in the first
+        # group; its content is handed in on the first visit (set_transcripts_view)
         self.transcripts_page = TranscriptsPage()
-        self.transcripts_page.openWindowRequested.connect(self.transcriptsRequested)
         self.transcripts_index = self.tabs.insertTab(
             2, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
         # 「診斷」 and 「關於」 are not settings (rc.8 item 9): they close the first group, About last
@@ -777,14 +740,14 @@ class AppWindow(SettingsWindow):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
         self.status_page.set_model_review(model, count)
 
-    def set_transcripts_summary_provider(self, provider):
-        """`provider()` -> the 「逐字稿」 page's one line about the queue (#14)."""
-        self.transcripts_page.set_summary_provider(provider)
+    def set_transcripts_view(self, view):
+        """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""
+        self.transcripts_page.set_view(view)
 
-    def refresh_transcripts_summary(self):
-        """Re-read that line now (the queue changed); a page nobody sees refreshes when shown."""
-        if self.transcripts_page.isVisible():
-            self.transcripts_page.refresh()
+    def show_transcripts(self):
+        """Bring the window up on the 「逐字稿」 page (the tray's item comes here)."""
+        self.bring_to_front()
+        self.tabs.setCurrentIndex(self.transcripts_index)
 
     def set_status_provider(self, provider):
         """`provider()` -> {'activation_key', 'mode', 'model', 'device', 'last_transcription_s',
@@ -890,5 +853,7 @@ class AppWindow(SettingsWindow):
                 return
 
     def _tab_changed(self, index):
+        if index == getattr(self, 'transcripts_index', None) and self.transcripts_page.view is None:
+            self.transcriptsRequested.emit()
         if index == getattr(self, 'diagnostics_index', None):
             self.diagnostics_page.refresh()

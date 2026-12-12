@@ -1,12 +1,12 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The Transcripts window wired into the application (#14, plan Task 11): built lazily, fed the
+The 「逐字稿」 page wired into the application (#14, plan Task 11; #80): its view built lazily, fed the
 engine's state, progress on the tray, a notice when a job ends, and a question before an exit
 that would stop one.
 
 The host is a `WhisperWriterApp` made without `__init__` (as test_deferred_window does), with a
-real TranscriptStore over a temp folder and the real window under the zh_TW translation; the
+real TranscriptStore over a temp folder and the real view under the zh_TW translation; the
 queue's jobs are never run (the queue itself is tested in test_transcripts_queue.py).
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcripts_wiring -v
@@ -76,7 +76,7 @@ class HostCase(unittest.TestCase):
         self.addCleanup(self.close_window)
 
     def close_window(self):
-        window = getattr(self.host, 'transcripts_window', None)
+        window = getattr(self.host, 'transcripts_view', None)
         if window is not None:
             window.hide()
             window.deleteLater()
@@ -88,7 +88,7 @@ class HostCase(unittest.TestCase):
         return path
 
     def new_transcript(self, name='會議 錄影.mp4'):
-        self.host._ensure_transcripts_window()
+        self.host._ensure_transcripts_view()
         return self.host.transcripts_store.create(self.media_file(name), None, 'model.bin', 'whisper.cpp')
 
 
@@ -101,7 +101,7 @@ PROBE = textwrap.dedent('''
     def transcript_modules():
         return sorted(m for m in sys.modules
                       if m.startswith('whisperwriter.transcripts')
-                      or m in ('whisperwriter.ui.transcripts_window',
+                      or m in ('whisperwriter.ui.transcripts_view',
                                'whisperwriter.ui.transcript_source',
                                'whisperwriter.ui.export_dialog'))
 
@@ -146,23 +146,39 @@ class Lazy(unittest.TestCase):
 
 
 class Building(HostCase):
-    def test_the_window_is_built_on_first_use_and_only_once(self):
-        self.assertFalse(hasattr(self.host, 'transcripts_window') and self.host.transcripts_window)
-        window = self.host._ensure_transcripts_window()
-        self.assertIs(self.host._ensure_transcripts_window(), window)
+    def test_the_view_is_built_on_first_use_and_only_once(self):
+        self.assertFalse(hasattr(self.host, 'transcripts_view') and self.host.transcripts_view)
+        window = self.host._ensure_transcripts_view()
+        self.assertIs(self.host._ensure_transcripts_view(), window)
         self.assertIs(window.queue, self.host.transcripts_queue)
         self.assertIs(window.store, self.host.transcripts_store)
 
     def test_the_queue_is_given_the_running_engine(self):
-        self.host._ensure_transcripts_window()
+        self.host._ensure_transcripts_view()
         self.assertIs(self.host.transcripts_queue._engine(), self.host.local_model)
         self.host.local_model = None
         self.assertIsNone(self.host.transcripts_queue._engine())
 
-    def test_opening_shows_the_window(self):
-        self.host.open_transcripts_window()
+    def test_opening_brings_the_main_window_up_on_the_page_and_gives_it_the_view(self):
+        window = self.host.settings_window = mock.MagicMock(name='settings window')
+        self.host.open_transcripts_page()
         self.addCleanup(self.close_window)
-        self.assertTrue(self.host.transcripts_window.isVisible())
+        window.set_transcripts_view.assert_called_with(self.host.transcripts_view)
+        window.show_transcripts.assert_called_once_with()
+
+    def test_the_view_is_given_to_a_window_that_is_built_after_it(self):
+        view = self.host._ensure_transcripts_view()
+        window = mock.MagicMock(name='settings window')
+        self.host.settings_window = window
+        self.host.resource_sampler = mock.Mock()
+        self.host.model_controller = mock.Mock()
+        self.host.attach_window()
+        window.set_transcripts_view.assert_called_once_with(view)
+
+    def test_a_built_window_gets_the_view_as_it_is_made(self):
+        window = self.host.settings_window = mock.MagicMock(name='settings window')
+        view = self.host._ensure_transcripts_view()
+        window.set_transcripts_view.assert_called_once_with(view)
 
     def test_new_transcripts_record_the_model_and_backend(self):
         with mock.patch.object(self.host, 'status_facts', return_value={'model': 'm.bin'}):
@@ -223,16 +239,16 @@ class EngineStatus(HostCase):
         self.host._engine_loading = True
         self.assertIsNone(self.host._transcripts_engine_status())
 
-    def test_refresh_follows_the_engine_without_building_the_window(self):
-        main._refresh_transcripts_engine(self.host)     # no window yet: nothing to do, no error
-        self.assertIsNone(getattr(self.host, 'transcripts_window', None))
-        window = self.host._ensure_transcripts_window()
+    def test_refresh_follows_the_engine_without_building_the_view(self):
+        main._refresh_transcripts_engine(self.host)     # no view yet: nothing to do, no error
+        self.assertIsNone(getattr(self.host, 'transcripts_view', None))
+        window = self.host._ensure_transcripts_view()
         with mock.patch.object(window, 'refresh_engine') as refresh:
             main._refresh_transcripts_engine(self.host)
         refresh.assert_called_once_with()
 
     def test_an_engine_rebuild_or_a_model_download_refreshes_the_window(self):
-        window = self.host._ensure_transcripts_window()
+        window = self.host._ensure_transcripts_view()
         self.host._show_reloading = mock.Mock()
         self.host.reload_backend_if_pending = mock.Mock()
         self.host.attach_backend_notices = mock.Mock()
@@ -264,14 +280,6 @@ class Progress(HostCase):
         self.host.transcripts_queue.jobProgress.emit(tid, 30.0, 120.0)
         self.host.tray.set_extra_line.assert_called_with('逐字稿：會議 錄影.mp4 25%')
 
-    def test_the_main_windows_percent_is_the_transcription_not_the_decode(self):
-        tid = self.new_transcript().id
-        self.host.transcripts_queue.current_id = lambda: tid
-        self.host.transcripts_queue.queued_ids = lambda: []
-        self.host.transcripts_queue.phase = lambda: 'decoding'
-        self.host.transcripts_queue.jobProgress.emit(tid, 90.0, 120.0)
-        self.assertEqual(self.host._transcripts_summary(), '正在轉寫 會議 錄影.mp4（0%）。')
-
     def test_the_percent_is_clamped_and_a_zero_length_is_zero(self):
         tid = self.new_transcript().id
         self.host.transcripts_queue.jobProgress.emit(tid, 500.0, 120.0)
@@ -284,18 +292,6 @@ class Progress(HostCase):
         self.host.transcripts_queue.jobProgress.emit(tid, 30.0, 120.0)
         self.host.transcripts_queue.jobFinished.emit(tid, 'done')
         self.host.tray.set_extra_line.assert_called_with(None)
-
-    def test_the_main_windows_line_names_the_running_file(self):
-        self.assertIsNone(self.host._transcripts_summary())     # not built: the page's own text
-        tid = self.new_transcript().id
-        self.host.transcripts_queue.current_id = lambda: tid
-        self.host.transcripts_queue.queued_ids = lambda: []
-        self.host.transcripts_queue.jobProgress.emit(tid, 60.0, 120.0)
-        self.assertEqual(self.host._transcripts_summary(), '正在轉寫 會議 錄影.mp4（50%）。')
-        self.host.transcripts_queue.queued_ids = lambda: ['a', 'b']
-        self.assertEqual(self.host._transcripts_summary(), '正在轉寫 會議 錄影.mp4（50%），另有 2 個檔案在等候。')
-        self.host.transcripts_queue.current_id = lambda: None
-        self.assertIsNone(self.host._transcripts_summary())
 
 
 class Finished(HostCase):
@@ -471,23 +467,17 @@ class Actions(HostCase):
 
 
 class Entry(HostCase):
-    def test_the_tray_and_the_main_window_open_the_transcripts_window(self):
-        calls = []
+    def test_the_tray_opens_the_page_and_the_first_visit_builds_the_view(self):
         with mock.patch.object(main, 'Tray') as tray_class:
             self.host.update_controller = None
             self.host.create_tray_icon()
         kwargs = tray_class.call_args.kwargs
-        self.assertEqual(kwargs['on_transcripts'], self.host.open_transcripts_window)
+        self.assertEqual(kwargs['on_transcripts'], self.host.open_transcripts_page)
         window = mock.MagicMock(name='settings window')
         self.host.settings_window = window
         self.host.connect_window()
-        window.transcriptsRequested.connect.assert_called_once_with(self.host.open_transcripts_window)
-        window.reset_mock()
-        self.host.resource_sampler = mock.Mock()
-        self.host.model_controller = mock.Mock()
-        self.host.attach_window()
-        window.set_transcripts_summary_provider.assert_called_once_with(self.host._transcripts_summary)
-        self.assertEqual(calls, [])
+        window.transcriptsRequested.connect.assert_called_once_with(
+            self.host._ensure_transcripts_view)
 
 
 if __name__ == '__main__':

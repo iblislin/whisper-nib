@@ -409,6 +409,13 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
+- **The 逐字稿 page holds the whole transcripts feature; it never opens a window of its own**
+  (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is built by main.py on the
+  first visit, so start-up loads none of it. A queue item is two rows (the file name alone, its
+  full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
+  detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
+  the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
+  A list that grows while it is read follows its newest row unless the user has scrolled up.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
 

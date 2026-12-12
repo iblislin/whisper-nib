@@ -253,10 +253,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>逐字稿</translation>
     </message>
     <message>
-        <source>No transcription is running.</source>
-        <translation>沒有進行中的轉寫</translation>
-    </message>
-    <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
     </message>
@@ -343,10 +339,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
         <translation>浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
-    </message>
-    <message>
-        <source>Open the Transcripts window</source>
-        <translation>開啟逐字稿視窗</translation>
     </message>
 </context>
 <context>
@@ -2267,14 +2259,6 @@ Takes effect after the program restarts.</source>
         <translation>逐字稿失敗：{name}（{reason}）</translation>
     </message>
     <message>
-        <source>Transcribing {name} ({percent}%).</source>
-        <translation>正在轉寫 {name}（{percent}%）。</translation>
-    </message>
-    <message>
-        <source>Transcribing {name} ({percent}%); {count} more waiting.</source>
-        <translation>正在轉寫 {name}（{percent}%），另有 {count} 個檔案在等候。</translation>
-    </message>
-    <message>
         <source>Transcript in progress</source>
         <translation>逐字稿轉寫中</translation>
     </message>
@@ -3588,14 +3572,6 @@ Takes effect after the program restarts.</source>
         <translation>檔案</translation>
     </message>
     <message>
-        <source>Progress</source>
-        <translation>進度</translation>
-    </message>
-    <message>
-        <source>Time left</source>
-        <translation>剩餘時間</translation>
-    </message>
-    <message>
         <source>Date</source>
         <translation>日期</translation>
     </message>
@@ -3614,14 +3590,6 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Reading audio</source>
         <translation>讀取音訊中</translation>
-    </message>
-    <message>
-        <source>No transcripts yet. Add a recording, or drop it on this window.</source>
-        <translation>還沒有逐字稿。請加入錄音檔，或把檔案拖到這個視窗。</translation>
-    </message>
-    <message>
-        <source>Open a transcript on the left to read and correct it.</source>
-        <translation>在左邊開啟一份逐字稿，就能閱讀並修正。</translation>
     </message>
     <message>
         <source>No subtitles yet</source>
@@ -3660,8 +3628,16 @@ Takes effect after the program restarts.</source>
         <translation>找不到 FFmpeg</translation>
     </message>
     <message>
-        <source>Reading recordings needs FFmpeg. Install the ffmpeg package of your distribution, then reopen this window.</source>
-        <translation>讀取錄音檔需要 FFmpeg。請安裝發行版的 ffmpeg 套件，再重新開啟這個視窗。</translation>
+        <source>No transcripts yet. Add a recording, or drop it on this page.</source>
+        <translation>還沒有逐字稿。請加入錄音檔，或把檔案拖到這一頁。</translation>
+    </message>
+    <message>
+        <source>Click a transcript to read and correct it.</source>
+        <translation>點選一份逐字稿，就能閱讀並修正。</translation>
+    </message>
+    <message>
+        <source>Reading recordings needs FFmpeg. Install the ffmpeg package of your distribution, then restart the program.</source>
+        <translation>讀取錄音檔需要 FFmpeg。請安裝發行版的 ffmpeg 套件，再重新啟動程式。</translation>
     </message>
     <message>
         <source>Reading recordings needs FFmpeg, which the installer includes. Reinstall the program to restore it.</source>
@@ -3674,6 +3650,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>About {time} left.</source>
         <translation>預估還需 {time}。</translation>
+    </message>
+    <message>
+        <source>About {time} left</source>
+        <translation>預估還需 {time}</translation>
     </message>
     <message>
         <source>Settings changed; later sentences use the new settings.</source>
@@ -3724,8 +3704,8 @@ Takes effect after the program restarts.</source>
         <translation>轉寫已取消</translation>
     </message>
     <message>
-        <source>Still transcribing; new subtitles appear here.</source>
-        <translation>還在轉寫中，新的字幕會陸續出現在這裡。</translation>
+        <source>Transcribing; new subtitles will keep appearing.</source>
+        <translation>轉寫中，新的字幕會陸續出現</translation>
     </message>
     <message>
         <source>The text is kept, but there is no audio to play until you point to the recording again.</source>
