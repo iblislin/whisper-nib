@@ -65,7 +65,8 @@ Constructor `ResultThread(local_model=None)`; after construction:
 
 Sets `is_recording = False` under the mutex. Emits nothing. This is how the user ends a manual
 recording (second press in `press_to_toggle`, key release in `hold_to_record`). The recording loop
-notices it the next time it wakes up (see §5.3).
+notices it the next time the loop's wait ends, at most `LISTEN_TIMEOUT_S` later even when the
+device delivers nothing (see §5.3).
 
 ### 3.3 `stop() -> None`
 
@@ -112,7 +113,7 @@ followed by `resultSignal('')`. The report comes BEFORE `'error'`, so the label 
 when it is told to show the error; it is made also when `stop()` was called meanwhile (a card
 that is gone fails whoever pressed stop). The continuous recorder reports the same way: a
 segment whose `transcribe()` raises (stage `'transcribe'`) and a session that cannot open the
-microphone (stage `'recording'`).
+microphone, or whose stream delivers nothing (§5.3), (stage `'recording'`).
 
 Always, on every exit path (including step 1): `is_recording` is set to `False` at the end
 (a `finally`).
@@ -125,7 +126,7 @@ Normal signal sequences:
 | too short | recording, idle | none |
 | `stop()` while recording | recording, idle (from `stop`) | none |
 | `stop()` while transcribing | recording, transcribing, idle (from `stop`) | none |
-| exception before transcribing | recording, error | `''` |
+| exception before transcribing (a stream that cannot open, or delivers nothing for 2 s, #76) | recording, error | `''` |
 | exception in `transcribe()` | recording, transcribing, error | `''` |
 | `is_running` false at start | none | none |
 
@@ -154,6 +155,11 @@ start of each recording:
 A sounddevice `InputStream` used as a context manager, opened with exactly: `samplerate=16000`,
 `channels=1`, `dtype='int16'`, `blocksize=480` (30 ms), `device=<resolved device>`, and a callback.
 The stream is closed when the loop ends (context exit), before the duration check.
+
+(0.3.0, #76) With `--simulate-error dead-mic` armed (`simulate.take('dead-mic')`, spent once),
+the stream is `simulate.DeadInputStream` instead: the same keyword arguments, opens, and never
+calls the callback. The same in `ContinuousRecorder`. It is how the watchdog below is shown
+without the device that caused it.
 
 Derived constants:
 
@@ -188,9 +194,29 @@ While `is_running` and `is_recording` are both true:
 
 When the loop ends, any partial frame still in the buffer is discarded.
 
-**[QUIRK]** the wait has no timeout, and the flags are only re-checked after a wake-up. If the
-device stops delivering audio, neither `stop_recording()` nor `stop()` can end the loop; `stop()`
-then blocks its caller in `wait()`. (Not pinned by a test: it would have to hang.)
+**(0.3.0, #76) The wait has a timeout.** It used to be a **[QUIRK]**: the wait had none, and the
+flags were only re-checked after a wake-up, so a device that opened and never delivered audio
+(on Windows, a game controller's headset jack that became the default input) held up both
+`stop_recording()` and `stop()`, and `stop()` blocks the GUI thread in `QThread.wait()`: the whole
+app froze until the device was unplugged. The loop now waits `LISTEN_TIMEOUT_S` (0.25 s, the
+value `ContinuousRecorder` already used for the same reason; both classes carry it as an
+attribute) and re-reads `is_running` / `is_recording` after every wait, woken or timed out. A
+quirk that was recorded as "not pinned: it would have to hang" is pinned now by a spec test
+(`test_the_loop_waits_with_a_timeout`) and by `tests/test_dead_microphone.py`, which runs a stream
+that never calls back and ends it with `stop_recording()` and with `stop()`.
+
+**No-audio watchdog.** A stream that has delivered **no callback at all** by the time
+`NO_AUDIO_TIMEOUT_S` (2 s) worth of waits have timed out is given up: the loop raises
+`NoAudioError(device_name)` (an `OSError` with `no_audio = True` and the device's name, read from
+`sd.query_devices` only at that moment, `None` when it cannot be read). It goes down the normal
+error path of §3.4 (`stage 'recording'`): `error_log` classifies it as category `microphone`,
+code `no-audio`, keeps `device` in the entry, and the toast, the REC label's reason (「麥克風錯誤」)
+and the 診斷 page say it in plain words with the device's name. The time is counted in timed-out
+waits, not read from a clock (so `time` stays the tests' one clock for the transcription), and a
+stop already requested wins over it. A stream that delivered even one block and then went quiet
+is **not** reported: the user stops it. `ContinuousRecorder` has the same watchdog (it counts the
+timed-out `queue.get`s); a session it gives up on is reported like a microphone that cannot be
+opened.
 
 ### 5.4 Recording modes
 
@@ -231,7 +257,8 @@ An empty recording (0 samples) is always discarded.
   thread by Qt's queued connections. The tests call `run()` directly on the test thread.
 - `stop_recording()` and `stop()` are called from the GUI thread while `run()` executes; the two
   flags are guarded by a `QMutex` when written. The loop reads them without the mutex.
-- No sleeps or timeouts; the pace is set by the 30 ms audio blocks.
+- No sleeps; the pace is set by the 30 ms audio blocks. The one timeout is the loop's wait
+  (`LISTEN_TIMEOUT_S`, §5.3, #76), there so that the flags are read when no block comes.
 
 ## 8. Logging
 

@@ -188,7 +188,7 @@ class DevSwitch(unittest.TestCase):
             main._arm_simulated_errors(['--simulate-error', 'cuda-oomm'], {})
         self.assertEqual(caught.exception.code, 2)
         written = ''.join(call.args[0] for call in stderr.write.call_args_list)
-        self.assertIn('cuda-oom|cuda-device|model-load|paste|network', written)
+        self.assertIn('cuda-oom|cuda-device|model-load|paste|network|dead-mic', written)
         self.assertEqual(simulate.armed(), [])
 
 

@@ -60,9 +60,10 @@ STANDALONE_STAGES = ('model_load', 'paste')
 CUDA_OOM = 'cuda-oom'
 CUDA_DEVICE = 'cuda-device'
 CUDA_OTHER = 'cuda-other'
+NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (result_thread.NoAudioError, #76)
 CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
-         'network', MICROPHONE)
+         'network', MICROPHONE, NO_AUDIO)
 
 _CUDA = re.compile(r'cuda|cudnn|cublas|cufft|curand|cusparse|cusolver|nvrtc', re.I)
 _OUT_OF_MEMORY = re.compile(r'out of memory|alloc_failed|memory allocation', re.I)
@@ -104,6 +105,7 @@ _TITLES = {
     'paste': QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     'network': QT_TRANSLATE_NOOP('error_log', 'Server unreachable'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone unavailable'),
+    NO_AUDIO: QT_TRANSLATE_NOOP('error_log', 'No sound from the microphone'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -118,6 +120,8 @@ _SUMMARIES = {
     'paste': QT_TRANSLATE_NOOP('error_log', 'The text could not be typed or pasted'),
     'network': QT_TRANSLATE_NOOP('error_log', 'The server could not be reached'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'The microphone could not be opened'),
+    NO_AUDIO: QT_TRANSLATE_NOOP(
+        'error_log', 'The microphone opened but sent no sound: {device}'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -134,6 +138,9 @@ _ADVICE = {
         'error_log', 'Check the network and the server address in the settings'),
     MICROPHONE: QT_TRANSLATE_NOOP(
         'error_log', 'Check the input device in the settings, and that no other program has it'),
+    NO_AUDIO: QT_TRANSLATE_NOOP(
+        'error_log', 'Check that "{device}" is the microphone you mean, or choose another one '
+        'in the settings'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -146,7 +153,11 @@ _HINTS = {
     'paste': QT_TRANSLATE_NOOP('error_log', 'Check the input method'),
     'network': QT_TRANSLATE_NOOP('error_log', 'Check the network'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Check the input device'),
+    NO_AUDIO: QT_TRANSLATE_NOOP(
+        'error_log', '"{device}": check it, or choose another microphone in the settings'),
 }
+# stands for the device's name when PortAudio would not say (the sentences above carry {device})
+UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
 # the same, when the take was retried on the CPU and went through
 _FALLBACK_HINTS = {
     CUDA_OOM: QT_TRANSLATE_NOOP('error_log', 'Switched to the CPU'),
@@ -172,39 +183,48 @@ def category_name(category):
     return tr(_NAMES[category])
 
 
-def code_title(code):
-    return tr(_TITLES[code])
+def _say(table, code, device=None):
+    """The sentence of `code` from `table`, with `{device}` (only the no-audio code has one)
+    filled in: the device's name, or UNKNOWN_DEVICE."""
+    text = tr(table[code])
+    if '{device}' in text:
+        text = text.replace('{device}', device or tr(UNKNOWN_DEVICE))
+    return text
 
 
-def code_summary(code):
-    return tr(_SUMMARIES[code])
+def code_title(code, device=None):
+    return _say(_TITLES, code, device)
 
 
-def code_advice(code):
-    return tr(_ADVICE[code])
+def code_summary(code, device=None):
+    return _say(_SUMMARIES, code, device)
 
 
-def code_hint(code):
-    return tr(_HINTS[code])
+def code_advice(code, device=None):
+    return _say(_ADVICE, code, device)
+
+
+def code_hint(code, device=None):
+    return _say(_HINTS, code, device)
 
 
 def entry_title(entry):
-    return code_title(entry['code'])
+    return code_title(entry['code'], entry.get('device'))
 
 
 def entry_summary(entry):
-    return code_summary(entry['code'])
+    return code_summary(entry['code'], entry.get('device'))
 
 
 def entry_advice(entry):
-    return code_advice(entry['code'])
+    return code_advice(entry['code'], entry.get('device'))
 
 
 def entry_hint(entry):
     """The toast's one line: the retry on the CPU when there was one, else what to do."""
     if entry.get('fallback') == FALLBACK_CPU and entry['code'] in _FALLBACK_HINTS:
         return tr(_FALLBACK_HINTS[entry['code']])
-    return code_hint(entry['code'])
+    return code_hint(entry['code'], entry.get('device'))
 
 
 def entry_fallback_note(entry):
@@ -244,7 +264,10 @@ def classify(exc, stage=None):
     chain = _chain(exc)
     if any(getattr(error, 'cpu_retry_failed', False) for error in chain):
         return TRANSCRIBE, CPU_FAILED       # the CUDA error in its chain is not the whole story
-    text = ' | '.join(str(error) for error in chain)
+    if any(getattr(error, 'no_audio', False) for error in chain):
+        return MICROPHONE, NO_AUDIO         # #76: the stream opened and never delivered; its
+        # message holds a device name, which no pattern below may read as a CUDA or network error
+    text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):
             return GPU, CUDA_DEVICE
@@ -353,12 +376,16 @@ class ErrorLog:
     def make_entry(self, exc, stage=None, fallback=None):
         category, code = classify(exc, stage)
         formatted = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-        return {
+        entry = {
             'time': self._wall(), 'category': category, 'code': code, 'stage': stage,
             'error_type': type(exc).__name__, 'message': _cut(exc, MESSAGE_LIMIT),
             'traceback': _cut(formatted, TRACEBACK_LIMIT, keep_end=True),
             'fallback': fallback,
         }
+        device = getattr(exc, 'device', None)       # the no-audio code names its microphone (#76)
+        if code == NO_AUDIO and device:
+            entry['device'] = _cut(device, MESSAGE_LIMIT)
+        return entry
 
     def report(self, exc, stage=None, fallback=None):
         """Record one failure and tell the listeners; returns the entry. Never raises."""

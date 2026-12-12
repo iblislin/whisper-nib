@@ -5,7 +5,7 @@ Dev-only switch that makes the next failure of one kind happen on purpose (0.3.0
 path of the error handling can be shown and tested without touching the real GPU, the network or
 the clipboard.
 
-    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network
+    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic
     WHISPERNIB_SIMULATE_ERROR=paste,network        (the environment form; comma-separated)
 
 An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
@@ -16,7 +16,11 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `model-load`: the next build of the local engine (transcription._load_faster_whisper_model);
 - `paste`: the next typing / pasting of a non-empty text (input_simulation);
 - `network`: the next take, where the engine is chosen (transcription.transcribe), in either mode:
-  a local engine has no connection to lose, but the path can then be shown without a server.
+  a local engine has no connection to lose, but the path can then be shown without a server;
+- `dead-mic` (#76): the next recording opens a stream that never calls back (`DeadInputStream`)
+  instead of the real one, like a device that opens and delivers nothing. It raises nothing
+  here: the recorders' no-audio watchdog (result_thread.py) is what then reports the error.
+  The sites call `take()`, not `fire()`.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -33,7 +37,7 @@ import os
 import sys
 import threading
 
-KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network')
+KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -114,6 +118,33 @@ def armed():
     """The kinds waiting to fire, in the order they were armed."""
     with _lock:
         return list(_armed)
+
+
+def take(kind):
+    """For a kind that changes what a site does instead of raising (`dead-mic`): True, and the
+    kind is spent, when it is armed; False otherwise, which is every run without the switch."""
+    if not _armed:
+        return False
+    with _lock:
+        if kind in _armed:
+            _armed.remove(kind)
+            return True
+    return False
+
+
+class DeadInputStream:
+    """`sounddevice.InputStream` for the `dead-mic` kind: opens, and the callback is never
+    called, as with a device that is present and silent (issue #76: a game controller's headset
+    jack that became the default input). Takes the real stream's keyword arguments."""
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
 
 
 def exception_for(kind):
