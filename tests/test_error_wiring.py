@@ -118,6 +118,18 @@ class Reporting(Scene):
         self.indicator.set_error_reason.assert_not_called()
         self.indicator.updateStatus.assert_not_called()
 
+    def test_a_refused_replace_is_listed_without_a_second_toast_or_an_error_label(self):
+        from whisperwriter.correction_paste import ReplaceRefused
+        self.log.report(ReplaceRefused('disarmed (a key was pressed after the paste)'),
+                        stage='replace')
+        pump(lambda: self.window.refresh_recent_errors.called)
+        self.window.refresh_recent_errors.assert_called()
+        self.assertEqual(self.log.entries()[-1]['code'], 'replace-refused')
+        self.assertEqual(self.log.entries()[-1]['category'], 'paste')
+        self.assertFalse(self.toasters and self.toaster().notify.called)
+        self.indicator.set_error_reason.assert_not_called()
+        self.indicator.updateStatus.assert_not_called()
+
     def test_the_open_window_re_reads_its_list(self):
         self.log.report(raised(RuntimeError(OOM)), stage='transcribe')
         pump(lambda: self.window.refresh_recent_errors.called)

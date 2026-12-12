@@ -480,7 +480,10 @@ def _prefetch_server_version():
 
 def _backend_reports_activity(listener):
     backend = getattr(listener, 'active_backend', None)
-    return bool(getattr(backend, 'reports_activity', False))
+    # `listening` is the backend's own word that its listeners are running now (#84); one that
+    # does not say (a test stub) is taken at its `reports_activity`
+    return bool(getattr(backend, 'reports_activity', False)
+                and getattr(backend, 'listening', True))
 
 
 def _clock_of(host):
@@ -723,6 +726,7 @@ class WhisperWriterApp(QObject):
     def show_error(self, entry):
         """GUI thread: one logged failure becomes the toast (counted up when the same category
         failed within a minute), a refreshed list on the open 診斷 page and the label's reason.
+        A quiet code (`error_log.QUIET_CODES`: the user was already told, #84) is only listed.
 
         The label says the reason of a failure the recorder reports itself (the 'error' status
         follows from the recorder: set_error_reason only tells it what to say). A paste or an
@@ -732,12 +736,14 @@ class WhisperWriterApp(QObject):
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
-        self._ensure_error_toaster().notify(entry)
+        quiet = entry.get('code') in error_log.QUIET_CODES
+        if not quiet:
+            self._ensure_error_toaster().notify(entry)
         refresh = getattr(getattr(self, 'settings_window', None), 'refresh_recent_errors', None)
         if callable(refresh):
             refresh()
         indicator = getattr(self, 'rec_indicator', None)
-        if not indicator or entry.get('fallback'):
+        if quiet or not indicator or entry.get('fallback'):
             return
         reason = error_log.category_label(entry['category'])
         if entry.get('stage') not in error_log.STANDALONE_STAGES:
@@ -1432,7 +1438,8 @@ class WhisperWriterApp(QObject):
     def paste_correction(self, text, target):
         paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
                          ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
-                         self.announce_paste)
+                         self.announce_paste,
+                         lambda error: error_log.report(error, stage='replace'))
 
     def announce_paste(self, kind, message):
         gui_thread.assert_gui_thread('WhisperWriterApp.announce_paste')
@@ -1947,19 +1954,21 @@ class WhisperWriterApp(QObject):
         session, self._session = getattr(self, '_session', None), None
         if not isinstance(session, SessionBuffer) or not session:
             return
-        self.typist.submit(self._deliver_session, session.target, session.text())
+        self.typist.submit(self._deliver_session, session.target, session.text(),
+                           session.segment_count)
 
-    def _deliver_session(self, target, text):
+    def _deliver_session(self, target, text, segments=1):
         """The typing worker's job for a session's paste. A start window that has been closed
         since gets nothing: the text is on the clipboard (the simulator put it there), the
         correction window is opened, and the exception goes on to the worker's handler, which
-        reports it as a paste failure (the toast, the 診斷 page)."""
+        reports it as a paste failure (the toast, the 診斷 page). `segments` is how many dictations
+        the text holds: Shift+Enter in the correction window replaces a paste of one (#84)."""
         try:
             self.input_simulator.paste_into(target, text)
         except TargetWindowGone:
             _run_on_gui(self, self.open_correction_popup)
             raise
-
+        self.input_simulator.last_paste.note_session_paste(segments)
         def completed():
             if ConfigManager.get_config_value('misc', 'noise_on_completion'):
                 self.chime.play()

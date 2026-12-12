@@ -64,8 +64,12 @@ CUDA_OTHER = 'cuda-other'
 NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (result_thread.NoAudioError, #76)
 CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
+REPLACE_REFUSED = 'replace-refused'     # Shift+Enter could not replace, so it pasted new text (#84)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
-         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT)
+         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED)
+# Codes that are only listed on the diagnostics page: the user was already told at the time
+# (the correction paste's own notice), so no second toast and no error label.
+QUIET_CODES = (REPLACE_REFUSED,)
 
 _CUDA = re.compile(r'cuda|cudnn|cublas|cufft|curand|cusparse|cusolver|nvrtc', re.I)
 _OUT_OF_MEMORY = re.compile(r'out of memory|alloc_failed|memory allocation', re.I)
@@ -112,6 +116,7 @@ _TITLES = {
     NO_AUDIO: QT_TRANSLATE_NOOP('error_log', 'No sound from the microphone'),
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The window was closed'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
+    REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -132,6 +137,9 @@ _SUMMARIES = {
         'error_log', 'The window the dictation started in was closed, so the text was not pasted'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'The program\'s font could not be loaded, so the system font is used'),
+    REPLACE_REFUSED: QT_TRANSLATE_NOOP(
+        'error_log', 'Shift+Enter could not replace the last paste, so the corrected text was '
+        'pasted as new text'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -157,6 +165,8 @@ _ADVICE = {
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'Nothing needs doing: dictation works. Restart the program; if the font '
         'fails again, reinstall it'),
+    REPLACE_REFUSED: QT_TRANSLATE_NOOP(
+        'error_log', 'Delete the old text by hand; the details say why the replace was refused'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -173,6 +183,7 @@ _HINTS = {
         'error_log', '"{device}": check it, or choose another microphone in the settings'),
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
+    REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -287,6 +298,8 @@ def classify(exc, stage=None):
         # message holds a device name, which no pattern below may read as a CUDA or network error
     if any(getattr(error, 'target_gone', False) for error in chain):
         return PASTE, TARGET_GONE           # #75: its message names a window, not a cause to read
+    if any(getattr(error, 'replace_refused', False) for error in chain):
+        return PASTE, REPLACE_REFUSED       # #84: its message is the guard's reason, not an OS error
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

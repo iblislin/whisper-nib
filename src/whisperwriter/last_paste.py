@@ -49,6 +49,10 @@ META_HOLD_TTL = 3.0
 # Refuse to BackSpace over more than this many characters; a dictation is a sentence or two.
 MAX_REPLACE_CHARS = 1000
 
+# The start of replace_blocker()'s answer when the input method can never replace a paste;
+# correction_paste.py turns it into the one plain sentence the user is shown.
+NOT_SUPPORTED = 'not-supported'
+
 MODIFIER_KEYS = frozenset({
     KeyCode.CTRL_LEFT, KeyCode.CTRL_RIGHT, KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT,
     KeyCode.ALT_LEFT, KeyCode.ALT_RIGHT, KeyCode.META_LEFT, KeyCode.META_RIGHT,
@@ -93,6 +97,10 @@ class LastPaste:
         self.correction_of = None
         self.armed = False
         self.disarm_reason = 'nothing pasted yet'
+        # Why this input method can never replace (set once, by the simulator), else None.
+        self.unsupported = None
+        # How many dictations the last paste held: more than one is a continuous session's.
+        self.session_segments = 1
         self._depth = 0
         self._quiet_until = 0.0
         self._meta_down = {}
@@ -104,6 +112,25 @@ class LastPaste:
             self.text, self.target, self.armed, self.disarm_reason = text, target, True, None
             # A fresh paste is a correction of nothing until mark_correction_of() says so.
             self.correction_of = None
+            self.session_segments = 1
+
+    def mark_unsupported(self, reason):
+        """The input method in use can never replace a paste (it types or hands the text to
+        another tool, and there is no BackSpace burst): say so instead of "nothing pasted"."""
+        with self._lock:
+            self.unsupported = reason
+            self._disarm_locked(reason)
+
+    def note_session_paste(self, segments):
+        """The paste just made was a whole continuous session of `segments` dictations.
+
+        The popup's newest entry is only the LAST segment, so the pasted text is never what
+        Shift+Enter would delete; a session of one segment is an ordinary dictation.
+        """
+        if segments > 1:
+            with self._lock:
+                self.session_segments = segments
+                self._disarm_locked('the last paste was a whole session')
 
     def mark_correction_of(self, original):
         """Record that the text just pasted was a correction of the dictation `original`.
@@ -213,12 +240,19 @@ class LastPaste:
         the corrected text will go to.
         """
         with self._lock:
+            if self.unsupported:
+                # first: for any row and whatever else is true, this is the real reason
+                return f'{NOT_SUPPORTED} ({self.unsupported})'
             if row != 0:
                 return 'not-newest-row (only the newest dictation can be replaced)'
             if self.text is None:
                 return 'nothing-pasted (no dictation has been pasted since start)'
             if not self.monitor_ok():
                 return 'no-activity-monitor (the key backend cannot see keystrokes)'
+            if self.session_segments > 1:
+                return (f'session-paste (the last paste was a whole session of '
+                        f'{self.session_segments} dictations, not one; only a single dictation '
+                        f'can be replaced)')
             if not self.armed:
                 return f'disarmed ({self.disarm_reason})'
             if expected_text != self.text:

@@ -32,10 +32,10 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from whisperwriter import input_simulation
+from whisperwriter import error_log, input_simulation
 from whisperwriter import last_paste as lp
 from whisperwriter.ui import correction_popup as cp
-from whisperwriter.correction_paste import paste_correction
+from whisperwriter.correction_paste import ReplaceRefused, paste_correction
 from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
@@ -69,6 +69,7 @@ class Rig:
     def __init__(self, test, clock=None):
         self.events = []
         self.messages = []  # what the user was told (announce)
+        self.refusals = []  # what went to error_log (report)
         self.console = []  # the simulator's own chatter
         self.active = '111'
         self.returncodes = {}  # tuple(argv) -> returncode
@@ -119,7 +120,8 @@ class Rig:
     def correct(self, text='fixed text', target='111', row=0, verified=True,
                 original='測試句子編號11 hello 11', add_space=True):
         sub = cp.Submission(verified, row, original)
-        paste_correction(self.sim, text, target, sub, add_space, self.announce)
+        paste_correction(self.sim, text, target, sub, add_space, self.announce,
+                         self.refusals.append)
 
     def key(self, code=KeyCode.A, press=True, activation=False):
         self.sim.last_paste.on_activity('key', code, press, activation)
@@ -654,6 +656,21 @@ class BackendTests(unittest.TestCase):
         from whisperwriter.key_listener import EvdevBackend
         self.assertFalse(EvdevBackend.reports_activity)
 
+    def test_it_is_listening_only_while_both_listeners_really_run(self):
+        backend = self.make_backend()
+        self.assertFalse(backend.listening)  # never started
+        keyboard = SimpleNamespace(running=True, is_alive=lambda: True, stop=lambda: None)
+        mouse = SimpleNamespace(running=True, is_alive=lambda: True, stop=lambda: None)
+        backend.keyboard_listener, backend.mouse_listener = keyboard, mouse
+        self.assertTrue(backend.listening)
+        keyboard.running = False  # stopped, or its callback raised
+        self.assertFalse(backend.listening)
+        keyboard.running = True
+        mouse.is_alive = lambda: False  # the hook thread died
+        self.assertFalse(backend.listening)
+        backend.stop()
+        self.assertFalse(backend.listening)
+
     def test_a_restart_stops_the_old_listeners_only_after_the_new_ones_listen(self):
         backend = self.make_backend()
         backend.keyboard = SimpleNamespace(Listener=lambda **kw: FakeListener('kb2', **kw))
@@ -685,6 +702,383 @@ class BackendTests(unittest.TestCase):
             started = time.monotonic()
             backend.start()
         self.assertLess(time.monotonic() - started, 1.0)  # not the 3 s each wait() takes
+
+
+class FakeWindowsKeyboard:
+    """The pynput Controller on Windows. Like the low-level keyboard hook, it reports every key
+    it sends to the activity handler (when the rig's `echo` is on)."""
+
+    CODES = {input_simulation.Key.backspace: KeyCode.BACKSPACE,
+             input_simulation.Key.ctrl: KeyCode.CTRL_LEFT, 'v': KeyCode.V}
+
+    def __init__(self, rig):
+        self.rig = rig
+        self.fail_on = None
+
+    def press(self, key):
+        if key == self.fail_on:
+            raise OSError('SendInput failed')
+        self.rig.armed_at_press.append(self.rig.sim.last_paste.armed)
+        self.rig.events.append(('press', key))
+        self.rig.echo_key(self.CODES.get(key), True)
+
+    def release(self, key):
+        self.rig.events.append(('release', key))
+        self.rig.echo_key(self.CODES.get(key), False)
+
+    @contextlib.contextmanager
+    def pressed(self, *keys):
+        for key in keys:
+            self.press(key)
+        try:
+            yield
+        finally:
+            for key in reversed(keys):
+                self.release(key)
+
+
+class WindowsRig:
+    """An InputSimulator on a fake Windows: pynput for the keys, no subprocess, no user32."""
+
+    HWND = '4242'
+
+    def __init__(self, test):
+        self.events = []
+        self.messages = []
+        self.refusals = []
+        self.echo = True
+        self.popup_open = False
+        self.focus = [self.HWND]  # what the foreground window is, one answer per read
+        self.on_foreground = None  # called on every read of the foreground window
+        self.armed_at_press = []  # was the paste still armed when each of our keys went out
+        self.clock = FakeClock()
+
+        sim = InputSimulator.__new__(InputSimulator)
+        sim.input_method = 'clipboard'
+        sim.dotool_process = None
+        sim.target_window_id = self.HWND
+        sim.last_paste = LastPaste(popup_active=lambda: self.popup_open,
+                                   monitor_ok=lambda: True, clock=self.clock.now)
+        sim.keyboard = FakeWindowsKeyboard(self)
+        self.sim = sim
+
+        def foreground():
+            if self.on_foreground:
+                self.on_foreground()
+            return self.focus.pop(0) if len(self.focus) > 1 else self.focus[0]
+
+        patches = [
+            mock.patch.object(input_simulation.sys, 'platform', 'win32'),
+            mock.patch.object(input_simulation.subprocess, 'run',
+                              mock.Mock(side_effect=AssertionError('no subprocess on Windows'))),
+            mock.patch.object(input_simulation, 'active_window_id', foreground),
+            mock.patch.object(input_simulation, 'activate_window', lambda hwnd: None),
+            mock.patch.object(input_simulation, 'window_class', lambda hwnd: ''),
+            mock.patch.object(input_simulation, 'read_clipboard_for_restore', lambda: 'OLD'),
+            mock.patch.object(input_simulation.pyperclip, 'copy',
+                              lambda t: self.events.append(('copy', t))),
+            mock.patch.object(input_simulation.time, 'sleep', lambda s: None),
+            mock.patch.object(ConfigManager, 'get_config_value', lambda *a, **k: 0.0),
+            mock.patch.object(ConfigManager, 'console_print', lambda m: None),
+        ]
+        for patch in patches:
+            patch.start()
+            test.addCleanup(patch.stop)
+
+    def echo_key(self, code, is_press):
+        if self.echo:
+            self.sim.last_paste.on_activity('key', code, is_press, False)
+
+    def keys(self):
+        """The copies and the keys sent, in order."""
+        return [e for e in self.events if e[0] in ('copy', 'press', 'release')]
+
+    def backspaces(self):
+        return [e for e in self.events if e == ('press', input_simulation.Key.backspace)]
+
+    def announce(self, kind, message):
+        self.messages.append(f'[{kind}] {message}')
+
+    def correct(self, text='fixed text', target=HWND, row=0, original='測試句子編號11 hello 11'):
+        sub = cp.Submission(True, row, original)
+        paste_correction(self.sim, text, target, sub, True, self.announce, self.refusals.append)
+
+    def key(self, code=KeyCode.A):
+        """A key the user really pressed (the hook reports it; nothing of ours is sending)."""
+        self.sim.last_paste.on_activity('key', code, True, False)
+
+    def dictate(self, text=NEWEST):
+        self.sim.typewrite(text)
+        self.clock.advance(1.0)  # the user acts well after the paste's echo window
+        self.events.clear()
+        self.messages.clear()
+
+
+CTRL_V = [('press', input_simulation.Key.ctrl), ('press', 'v'), ('release', 'v'),
+          ('release', input_simulation.Key.ctrl)]
+
+
+class WindowsReplaceTests(unittest.TestCase):
+    """#84: Shift+Enter replaces the last paste on Windows, with pynput and a fake keyboard."""
+
+    def setUp(self):
+        self.rig = WindowsRig(self)
+
+    def test_a_dictation_paste_arms_with_the_text_and_the_foreground_window(self):
+        self.rig.sim.target_window_id = None
+        self.rig.focus = ['777']
+        self.rig.sim.typewrite(NEWEST)
+        last = self.rig.sim.last_paste
+        self.assertEqual((last.text, last.target, last.armed), (NEWEST, '777', True))
+        self.assertEqual(self.rig.keys(), [('copy', NEWEST), *CTRL_V, ('copy', 'OLD')])
+
+    def test_our_own_keys_do_not_disarm_even_when_the_hook_reports_them_late(self):
+        self.rig.sim.typewrite(NEWEST)
+        self.assertTrue(self.rig.sim.last_paste.armed)  # the echo came while pasting
+        self.rig.clock.advance(lp.SUPPRESS_MARGIN / 2)
+        self.rig.key(KeyCode.V)  # the hook thread is a little behind
+        self.assertTrue(self.rig.sim.last_paste.armed)
+
+    def test_a_key_pressed_after_the_paste_disarms(self):
+        self.rig.dictate()
+        self.rig.key(KeyCode.A)
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_enter_after_the_paste_refuses_the_replace_and_deletes_nothing(self):
+        # Windows Terminal: Enter runs the command, the caret is on a new line, and N
+        # BackSpaces would eat the new prompt.
+        self.rig.dictate()
+        self.rig.key(KeyCode.ENTER)
+        self.rig.correct()
+        self.assertEqual(self.rig.backspaces(), [])
+        self.assertEqual(self.rig.keys(), [('copy', 'fixed text '), *CTRL_V, ('copy', 'OLD')])
+        self.assertIn('a key was pressed after the paste', self.rig.messages[0])
+        self.assertEqual(len(self.rig.refusals), 1)
+
+    def test_typing_in_the_popup_keeps_the_paste_armed_and_the_replace_goes_ahead(self):
+        self.rig.dictate()
+        self.rig.popup_open = True
+        for code in (KeyCode.A, KeyCode.BACKSPACE, KeyCode.ENTER):
+            self.rig.key(code)
+        self.rig.correct()
+        self.assertEqual(len(self.rig.backspaces()), len(NEWEST))
+        self.assertEqual(self.rig.messages, [f'[replaced] replaced {len(NEWEST)} chars'])
+        self.assertEqual(self.rig.refusals, [])
+
+    def test_typing_outside_the_popup_disarms(self):
+        self.rig.dictate()
+        self.rig.popup_open = False
+        self.rig.key(KeyCode.A)
+        self.rig.correct()
+        self.assertEqual(self.rig.backspaces(), [])
+
+    def test_replace_sends_n_backspaces_then_ctrl_v(self):
+        self.rig.dictate()
+        self.rig.correct()
+        backspace = input_simulation.Key.backspace
+        self.assertEqual(self.rig.keys(), [
+            ('copy', 'fixed text '),
+            *[(action, backspace) for _ in NEWEST for action in ('press', 'release')],
+            *CTRL_V, ('copy', 'OLD')])
+        self.assertEqual(len(self.rig.backspaces()), len(NEWEST))
+
+    def test_our_own_backspaces_do_not_disarm_while_they_are_sent(self):
+        self.rig.dictate()
+        self.rig.correct()
+        # N BackSpaces and the Ctrl+V: the paste is armed at the moment every one goes out
+        self.assertEqual(self.rig.armed_at_press[-(len(NEWEST) + 2):],
+                         [True] * (len(NEWEST) + 2))
+
+    def test_a_key_typed_between_the_decision_and_the_first_backspace_wins(self):
+        self.rig.dictate()
+        self.rig.on_foreground = lambda: self.rig.key(KeyCode.A)  # during the focus read-back
+        self.rig.correct()
+        self.assertEqual(self.rig.backspaces(), [])
+        self.assertIn('the guard changed before the first BackSpace', self.rig.messages[0])
+        self.assertIn('disarmed', self.rig.messages[0])
+
+    def test_our_own_backspaces_and_paste_do_not_disarm_and_the_new_text_is_replaceable(self):
+        self.rig.dictate()
+        self.rig.correct()
+        last = self.rig.sim.last_paste
+        self.assertEqual((last.text, last.armed), ('fixed text ', True))
+        self.rig.events.clear()
+        self.rig.messages.clear()
+        self.rig.correct('second fix')  # the same entry again replaces the correction
+        self.assertEqual(len(self.rig.backspaces()), len('fixed text '))
+        self.assertEqual(self.rig.messages, [f'[replaced] replaced {len("fixed text ")} chars'])
+
+    def test_a_key_after_a_replace_disarms_the_new_paste(self):
+        self.rig.dictate()
+        self.rig.correct()
+        self.rig.clock.advance(lp.SUPPRESS_MARGIN * 3)
+        self.rig.key(KeyCode.A)
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_no_backspace_if_the_foreground_window_changed_before_the_first_one(self):
+        self.rig.dictate()
+        # the read after activation still says the target; the one inside the guarded
+        # bracket, right before the first BackSpace, says another window took the focus
+        self.rig.focus = [self.rig.HWND, '9999']
+        self.rig.correct()
+        self.assertEqual(self.rig.backspaces(), [])
+        self.assertIn('the guard changed before the first BackSpace', self.rig.messages[0])
+        self.assertIn('focus', self.rig.messages[0])
+
+    def test_no_backspace_if_the_target_did_not_take_focus(self):
+        self.rig.dictate()
+        self.rig.focus = ['9999']
+        self.rig.correct()
+        self.assertEqual(self.rig.backspaces(), [])
+        self.assertIn('the target window did not take focus', self.rig.messages[0])
+
+    def test_the_existing_guards_still_apply(self):
+        for reason, kwargs in (('not-newest-row', dict(row=2)),
+                               ('target-mismatch', dict(target='5555')),
+                               ('text-mismatch', dict(original='something else entirely'))):
+            with self.subTest(reason=reason):
+                self.rig.dictate()
+                self.rig.correct(**kwargs)
+                self.assertEqual(self.rig.backspaces(), [])
+                self.assertIn(reason, self.rig.messages[0])
+        self.rig.dictate('e\u0301 ')  # a combining accent: one BackSpace may remove both
+        self.rig.correct(original='e\u0301')
+        self.assertIn('unsafe-text', self.rig.messages[0])
+
+    def test_a_text_over_the_length_cap_is_not_replaced(self):
+        original = 'a' * lp.MAX_REPLACE_CHARS
+        self.rig.dictate(original + ' ')
+        self.rig.correct(original=original)
+        self.assertEqual(self.rig.backspaces(), [])
+        self.assertIn('too-long', self.rig.messages[0])
+
+    def test_without_a_keystroke_monitor_the_replace_is_refused_and_says_so(self):
+        self.rig.dictate()
+        self.rig.sim.last_paste.monitor_ok = lambda: False
+        self.rig.correct()
+        self.assertEqual(self.rig.backspaces(), [])
+        self.assertIn('no-activity-monitor', self.rig.messages[0])
+
+    def test_a_key_that_fails_to_send_leaves_nothing_armed(self):
+        self.rig.sim.keyboard.fail_on = 'v'
+        with self.assertRaises(OSError):
+            self.rig.sim.typewrite(NEWEST)
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+    def test_a_failure_part_way_through_the_backspaces_disarms(self):
+        self.rig.dictate()
+        presses = []
+        real_press = self.rig.sim.keyboard.press
+
+        def flaky(key):
+            presses.append(key)
+            if len(presses) == 3:
+                raise OSError('SendInput failed')
+            real_press(key)
+
+        self.rig.sim.keyboard.press = flaky
+        with self.assertRaises(OSError):
+            self.rig.correct()
+        self.assertFalse(self.rig.sim.last_paste.armed)
+
+
+class RefusalNoticeTests(unittest.TestCase):
+    """#84: a refused replace says the TRUE reason, and the event lands in error_log."""
+
+    def setUp(self):
+        self.rig = Rig(self)
+
+    def type_with(self, method):
+        self.rig.sim.input_method = method
+        with mock.patch.object(input_simulation, 'run_command_or_exit_on_failure'):
+            self.rig.sim.typewrite('typed ')
+        self.rig.events.clear()
+
+    def test_a_method_that_cannot_replace_says_so_plainly_not_nothing_pasted(self):
+        self.type_with('ydotool')
+        self.rig.correct(original='typed')
+        self.assertEqual(len(self.rig.messages), 1)
+        self.assertIn('replace is not supported here; delete the old text by hand',
+                      self.rig.messages[0])
+        self.assertNotIn('nothing-pasted', self.rig.messages[0])
+        self.assertIn('ydotool', str(self.rig.refusals[0]))
+
+    def test_the_unsupported_notice_wins_over_the_row_guard(self):
+        self.type_with('ydotool')
+        self.rig.correct(original='typed', row=3)
+        self.assertIn('not supported here', self.rig.messages[0])
+
+    def test_nothing_pasted_yet_still_says_so(self):
+        self.rig.correct()
+        self.assertIn('nothing-pasted', self.rig.messages[0])
+
+    def test_every_refusal_is_reported_to_error_log_as_a_paste_event(self):
+        self.rig.dictate()
+        self.rig.key(KeyCode.A)
+        self.rig.correct()
+        self.assertEqual(len(self.rig.refusals), 1)
+        error = self.rig.refusals[0]
+        self.assertIsInstance(error, ReplaceRefused)
+        self.assertIn('a key was pressed after the paste', str(error))
+        self.assertEqual(error_log.classify(error, stage='replace'),
+                         ('paste', 'replace-refused'))
+
+    def test_a_refusal_found_inside_the_guarded_bracket_is_reported_too(self):
+        self.rig.dictate()
+        self.rig.active = '999'
+        self.rig.correct()
+        self.assertEqual(len(self.rig.refusals), 1)
+        self.assertIn('the target window did not take focus', str(self.rig.refusals[0]))
+
+    def test_a_replace_that_went_through_reports_nothing(self):
+        self.rig.dictate()
+        self.rig.correct()
+        self.assertEqual(self.rig.refusals, [])
+
+    def test_a_plain_enter_reports_nothing(self):
+        self.rig.dictate()
+        self.rig.key(KeyCode.A)
+        self.rig.correct(verified=False)
+        self.assertEqual(self.rig.refusals, [])
+        self.assertEqual(self.rig.messages, [])
+
+    def test_the_error_code_has_every_sentence(self):
+        self.assertIn('replace-refused', error_log.CODES)
+        for sentence in (error_log.code_title, error_log.code_summary, error_log.code_advice,
+                         error_log.code_hint):
+            self.assertTrue(sentence('replace-refused'))
+        self.assertIn('by hand', error_log.code_advice('replace-refused'))
+
+
+class SessionPasteReplaceTests(unittest.TestCase):
+    """#84 (follow-up of #75): only a session that pasted ONE segment can be replaced."""
+
+    def setUp(self):
+        self.rig = Rig(self)
+
+    def test_a_single_segment_session_paste_is_replaceable(self):
+        self.rig.sim.paste_into('111', NEWEST)
+        self.rig.sim.last_paste.note_session_paste(1)
+        self.rig.clock.advance(1.0)
+        self.rig.events.clear()
+        self.rig.correct()
+        self.assertEqual(self.rig.sends()[1:3], [('run', BACKSPACE), ('run', PASTE)])
+
+    def test_a_session_of_several_segments_is_refused_with_the_reason(self):
+        whole = '第一段 第二段 第三段 '
+        with mock.patch.object(input_simulation, 'window_exists', lambda target: True):
+            self.rig.sim.paste_into('111', whole)
+        self.rig.sim.last_paste.note_session_paste(3)
+        self.rig.clock.advance(1.0)
+        self.rig.events.clear()
+        self.rig.correct(original='第三段')
+        self.assertEqual(self.rig.sends(), [
+            ('copy', 'fixed text '), ('run', PASTE), ('copy', 'OLD')])
+        message = self.rig.messages[0]
+        self.assertIn('3', message)
+        self.assertIn('whole session', message)
+        self.assertNotIn('text-mismatch', message)
+        self.assertEqual(len(self.rig.refusals), 1)
 
 
 class NoticeBadgeTests(unittest.TestCase):
