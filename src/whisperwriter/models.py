@@ -17,8 +17,9 @@ install is replaced. Everything about where a model lives and how it gets there 
 - `resolve_model()`: the model in use -- the configured path, else the newest model of the
   models directory, else the model bundled by the full MSI; None is a NORMAL state ("no model
   yet"), never an error (`model_missing()` is the question the app asks);
-- `fetch_listing()` / `list_models()`: the models of the models release (MODELS_TAG) through the
-  GitHub API, in the order of MODEL_ASSETS, with their size and a short description;
+- `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r4 is
+  the newest and recommended, r3.2 stays listed as older) through the GitHub API, in the order of
+  MODEL_ASSETS, with their size, a short description and the SHA256SUMS.txt of their own release;
 - `check_local()` / `DigestCache` (rc.6 item 16): hash the local candidates (the models directory
   and an rc.5 install's bundled model) and compare them with the release's SHA256SUMS.txt;
   digests are cached by (path, size, mtime), and the caller runs it on a worker thread;
@@ -26,8 +27,9 @@ install is replaced. Everything about where a model lives and how it gets there 
   atomic rename; a failed or cancelled download leaves no partial file;
 - `preserve_bundled_model()`: the copy made before the updater runs the app-only MSI.
 
-MODELS_TAG and MODEL_ASSETS are THE constant the CI workflow and the app share (packaging/
-windows/ci.py imports this module); nothing else spells a model name out. The HTTP side is
+ROUNDS, MODELS_TAG (the newest round's release, which the MSI bundles) and MODEL_ASSETS are THE
+constant the CI workflow and the app share (packaging/windows/ci.py imports this module); nothing
+else spells a model name out. The HTTP side is
 `updater.Updater` (same read-only token, redirects followed by hand, token never logged): the
 client passed to the functions below is an Updater, or anything with its `release_by_tag`,
 `open_asset` and `fetch_verified`.
