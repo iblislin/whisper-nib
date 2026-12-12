@@ -159,6 +159,16 @@ class Building(HostCase):
         self.host.local_model = None
         self.assertIsNone(self.host.transcripts_queue._engine())
 
+    def test_the_queue_reads_the_low_priority_setting_when_a_job_starts(self):
+        self.host._ensure_transcripts_window()
+        ask = self.host.transcripts_queue._low_priority
+        with mock.patch.object(main.ConfigManager, 'get_config_value',
+                               return_value=False) as get:
+            self.assertIs(ask(), False)
+        get.assert_called_once_with('misc', 'transcripts_low_priority')
+        with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=True):
+            self.assertIs(ask(), True)
+
     def test_opening_shows_the_window(self):
         self.host.open_transcripts_window()
         self.addCleanup(self.close_window)

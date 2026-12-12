@@ -192,6 +192,10 @@ def _model_options():
     return ConfigManager.get_config_section('model_options')
 
 
+def _transcripts_low_priority():
+    return bool(ConfigManager.get_config_value('misc', 'transcripts_low_priority'))
+
+
 def _recording_mode():
     return ConfigManager.get_config_value('recording_options', 'recording_mode')
 
@@ -1560,7 +1564,7 @@ class WhisperWriterApp(QObject):
         self.transcripts_queue = transcript_queue.TranscriptQueue(
             self.transcripts_store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
             unavailable=self._transcripts_unavailable, engine_info=self._transcripts_engine_info,
-            parent=self)
+            low_priority=_transcripts_low_priority, parent=self)
         queue = self.transcripts_queue
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)

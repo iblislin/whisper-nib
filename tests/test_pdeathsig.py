@@ -120,11 +120,32 @@ class RealProcesses(unittest.TestCase):
 class RaceGuard(unittest.TestCase):
     """The parent may be gone before prctl runs; the child then exits instead of lingering."""
 
-    def run_preexec(self, ppid, parent_pid=100, prctl_result=0):
+    def run_preexec(self, ppid, parent_pid=100, prctl_result=0, **over):
         prctl = mock.Mock(return_value=prctl_result)
         exit_ = mock.Mock()
-        pdeathsig.make_preexec(parent_pid, prctl=prctl, getppid=lambda: ppid, exit_=exit_)()
+        pdeathsig.make_preexec(parent_pid, prctl=prctl, getppid=lambda: ppid, exit_=exit_,
+                               **over)()
         return prctl, exit_
+
+    def test_nice_is_set_for_the_child_itself_when_asked(self):
+        setpriority = mock.Mock()
+        self.run_preexec(ppid=100, nice=10, setpriority=setpriority)
+        setpriority.assert_called_once_with(0, 0, 10)      # PRIO_PROCESS, this process, nice 10
+
+    def test_nice_is_set_even_when_prctl_fails(self):
+        setpriority = mock.Mock()
+        self.run_preexec(ppid=100, prctl_result=-1, nice=10, setpriority=setpriority)
+        setpriority.assert_called_once_with(0, 0, 10)
+
+    def test_no_nice_is_asked_by_default(self):
+        setpriority = mock.Mock()
+        self.run_preexec(ppid=100, setpriority=setpriority)
+        setpriority.assert_not_called()
+
+    def test_a_refused_nice_does_not_stop_the_child(self):
+        prctl, _exit = self.run_preexec(ppid=100, nice=10,
+                                        setpriority=mock.Mock(side_effect=PermissionError))
+        prctl.assert_called_once()
 
     def test_requests_sigterm_on_parent_death(self):
         prctl, exit_ = self.run_preexec(ppid=100)
@@ -150,6 +171,29 @@ class OtherPlatforms(unittest.TestCase):
             with mock.patch.object(pdeathsig.sys, 'platform', platform):
                 self.assertEqual(pdeathsig.spawn(popen, ['x'], stdin=1), 'proc')
             popen.assert_called_once_with(['x'], stdin=1)   # no preexec_fn: Windows rejects it
+
+    def test_child_nice_is_not_a_popen_argument_off_linux(self):
+        popen = mock.Mock(return_value='proc')
+        with mock.patch.object(pdeathsig.sys, 'platform', 'win32'):
+            pdeathsig.spawn(popen, ['x'], child_nice=10)
+        popen.assert_called_once_with(['x'])
+
+
+class NiceThroughSpawn(unittest.TestCase):
+    def test_spawn_gives_the_nice_to_the_preexec(self):
+        popen = mock.Mock(return_value='proc')
+        with mock.patch.object(pdeathsig.sys, 'platform', 'linux'), \
+                mock.patch.object(pdeathsig, 'make_preexec', return_value='pre') as make:
+            pdeathsig.spawn(popen, ['x'], child_nice=10)
+        make.assert_called_once_with(os.getpid(), nice=10)
+        popen.assert_called_once_with(['x'], preexec_fn='pre')
+
+    def test_no_nice_asked_is_what_it_was(self):
+        popen = mock.Mock(return_value='proc')
+        with mock.patch.object(pdeathsig.sys, 'platform', 'linux'), \
+                mock.patch.object(pdeathsig, 'make_preexec', return_value='pre') as make:
+            pdeathsig.spawn(popen, ['x'])
+        make.assert_called_once_with(os.getpid(), nice=None)
 
 
 class ServerUsesTheGuard(unittest.TestCase):

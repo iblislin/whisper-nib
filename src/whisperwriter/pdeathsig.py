@@ -54,7 +54,8 @@ def _libc_prctl():
     return prctl
 
 
-def make_preexec(parent_pid, sig=signal.SIGTERM, prctl=None, getppid=os.getppid, exit_=os._exit):
+def make_preexec(parent_pid, sig=signal.SIGTERM, prctl=None, getppid=os.getppid, exit_=os._exit,
+                 nice=None, setpriority=getattr(os, 'setpriority', None)):
     """
     The `preexec_fn` for the child: die with `sig` when the parent dies.
 
@@ -63,15 +64,25 @@ def make_preexec(parent_pid, sig=signal.SIGTERM, prctl=None, getppid=os.getppid,
             returns the parent process's pid whichever thread forked it.
         prctl (callable | None): prctl(option, arg2, ...) -> int; libc's by default.
         getppid, exit_: injectable for the race-guard test.
+        nice (int | None): also lower the child's priority by this much (#79: the batch
+            transcriber's FFmpeg). The child is a single thread, so `setpriority(PRIO_PROCESS,
+            0, nice)` is the child itself, not the spawner thread the parent forked from.
+        setpriority: os.setpriority, injectable.
 
-    Failing to set the signal is not fatal (the server still works, only the SIGKILL case is
-    uncovered), and nothing can be logged from here, so it just returns.
+    Failing to set the signal or the nice is not fatal (the server still works, only the
+    SIGKILL case is uncovered, or the child keeps normal priority), and nothing can be logged
+    from here, so it just returns.
     """
     if prctl is None:
         prctl = _libc_prctl()
     signum = int(sig)
 
     def preexec():
+        if nice is not None:
+            try:
+                setpriority(0, 0, nice)         # 0 = PRIO_PROCESS
+            except OSError:
+                pass
         if prctl(PR_SET_PDEATHSIG, signum, 0, 0, 0) != 0:
             return
         if getppid() != parent_pid:
@@ -111,15 +122,17 @@ class _Spawner:
 _spawner = _Spawner()
 
 
-def spawn(popen, *args, **kwargs):
+def spawn(popen, *args, child_nice=None, **kwargs):
     """
     `popen(*args, **kwargs)`, with the child set to die when this process does.
 
-    On Linux the call runs on the spawner thread with a PDEATHSIG `preexec_fn` added;
-    elsewhere it is exactly `popen(*args, **kwargs)`. Whatever `popen` raises (an OSError
-    for a missing binary, say) is raised to the caller.
+    On Linux the call runs on the spawner thread with a PDEATHSIG `preexec_fn` added (and,
+    when `child_nice` is given, the child's nice set by it); elsewhere it is exactly
+    `popen(*args, **kwargs)` and `child_nice` is ignored (Windows takes its priority as a
+    creation flag instead). Whatever `popen` raises (an OSError for a missing binary, say) is
+    raised to the caller.
     """
     if not supported():
         return popen(*args, **kwargs)
-    kwargs['preexec_fn'] = make_preexec(os.getpid())
+    kwargs['preexec_fn'] = make_preexec(os.getpid(), nice=child_nice)
     return _spawner.run(lambda: popen(*args, **kwargs))

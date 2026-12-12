@@ -117,7 +117,7 @@ def _attempt(audio, engine, unavailable, transcribe, context):
 
 
 def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=None, events,
-            cancelled, resume_after_s=0.0):
+            cancelled, resume_after_s=0.0, low_priority=False):
     """Transcribe `source_path`, reporting through `events`; always ends with `finished`.
 
     `engine()` returns the running engine or None, `unavailable()` says why it is None (see the
@@ -125,7 +125,8 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     transcription.transcribe_timed, `gate` to engine_gate.GATE. `cancelled()` is polled
     everywhere the job waits. `resume_after_s` skips the sentences that end at or before it
     (a resumed, interrupted job): the whole file is still decoded and cut, so the sentences
-    are exactly those of the first run.
+    are exactly those of the first run. `low_priority` (#79) runs the FFmpeg probe and decode
+    at low CPU priority (the thread's own priority is the caller's: queue._thread_main).
 
     The error in `finished` is a MediaError's text (`no_audio`, `decode_failed: <ffmpeg's last
     line>`, `no_ffmpeg: ...`) or `<ExceptionName>: <message>`.
@@ -140,13 +141,13 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     samples = None
     try:
         events.phase.emit(PHASE_DECODING)
-        total = media.probe_duration(source_path, ffmpeg) or 0.0
+        total = media.probe_duration(source_path, ffmpeg, low_priority=low_priority) or 0.0
         events.progress.emit(0.0, total)
         pcm_path = media.temp_pcm_path()
         count = media.decode_to_pcm(
             source_path, ffmpeg, pcm_path,
             lambda seconds: events.progress.emit(min(seconds, total) if total else seconds, total),
-            cancelled)
+            cancelled, low_priority=low_priority)
         if count > 0:
             samples = np.memmap(pcm_path, dtype=np.int16, mode='r')
             _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
