@@ -62,13 +62,13 @@ class JobCase(unittest.TestCase):
         self.spans = segmenter.split_sentences(self.samples)
 
     def run_job(self, ffmpeg=None, *, engine=lambda: 'model-a', unavailable=lambda: None,
-                transcribe=None, cancelled=lambda: False, resume_after_s=0.0):
+                transcribe=None, cancelled=lambda: False, resume_after_s=0.0, **extra):
         ffmpeg = ffmpeg or self.ffmpeg_dir.make(self.pcm, duration_s=len(self.samples) / RATE)
         events = job.JobEvents()
         recorder = support.Recorder(events)
         job.run_job('in.mp4', ffmpeg=ffmpeg, engine=engine, unavailable=unavailable,
                     transcribe=transcribe or support.FakeTranscribe(), gate=self.gate,
-                    events=events, cancelled=cancelled, resume_after_s=resume_after_s)
+                    events=events, cancelled=cancelled, resume_after_s=resume_after_s, **extra)
         return recorder
 
     def temp_files(self):
@@ -293,6 +293,27 @@ class Resume(JobCase):
         rec = self.run_job(transcribe=fake, resume_after_s=self.spans[-1].end / RATE)
         self.assertEqual(fake.calls, [])
         self.assertEqual(rec.of('finished'), [('done', None)])
+
+
+class LowPriority(JobCase):
+    """#79: the FFmpeg runs (probe and decode) get the job's flag."""
+
+    def flags(self, **over):
+        with mock.patch.object(job.media, 'probe_duration', wraps=job.media.probe_duration) as probe, \
+                mock.patch.object(job.media, 'decode_to_pcm', wraps=job.media.decode_to_pcm) as decode:
+            rec = self.run_job(**over)
+        self.assertEqual(rec.of('finished'), [('done', None)])
+        return probe.call_args.kwargs, decode.call_args.kwargs
+
+    def test_the_flag_reaches_the_probe_and_the_decode(self):
+        probe, decode = self.flags(low_priority=True)
+        self.assertIs(probe['low_priority'], True)
+        self.assertIs(decode['low_priority'], True)
+
+    def test_off_is_off(self):
+        probe, decode = self.flags(low_priority=False)
+        self.assertIs(probe['low_priority'], False)
+        self.assertIs(decode['low_priority'], False)
 
 
 if __name__ == '__main__':

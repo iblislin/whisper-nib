@@ -540,6 +540,21 @@ Runs on the processor. The next recording uses the new choice.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.transcripts_low_priority</name>
+    <message>
+        <source>Transcribe files at low priority</source>
+        <translation>以低優先權轉寫檔案</translation>
+    </message>
+    <message>
+        <source>Transcribing a recording file (the Transcripts window) runs at a lower priority than dictation, so dictating while a file is being transcribed stays responsive. Decoding the file with FFmpeg and the transcribing thread get a lower processor priority.
+
+This helps most when the processor does the transcribing. It does not change the graphics card: there the file waits between its sentences while you dictate, with this setting on or off. The next file uses the new choice.</source>
+        <translation>在「逐字稿」視窗轉寫錄音檔時，優先權比聽寫低，所以轉寫檔案的同時聽寫仍然反應迅速。用 FFmpeg 解碼檔案的程序與轉寫的執行緒都會降低處理器優先權。
+
+由處理器（CPU）轉寫時效果最明顯。顯示卡不受影響：在顯示卡上，不論這個選項開或關，你聽寫時檔案都會在兩句之間先讓出。下一個檔案就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.ui_language</name>
     <message>
         <source>Interface language</source>
