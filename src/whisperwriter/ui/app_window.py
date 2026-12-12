@@ -355,6 +355,8 @@ class DiagnosticsPage(QWidget):
         self._runtime = lambda: {}
         self._open_logs = None
         self.sections = []
+        self._shown = []        # #88: the table rows on screen, to see what a refresh changes
+        self._tables = []       # one Table per shown section
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         intro = _label(translate(
@@ -396,12 +398,37 @@ class DiagnosticsPage(QWidget):
         self.errors.refresh()
         self.sections = diagnostics.collect_current(ConfigManager.get_config_section(),
                                                     self._runtime() or {})
+        shown = [(title, self._table_rows(rows)) for title, rows in self.sections]
+        if shown == self._shown:
+            return        # #88: nothing changed since the last visit, so nothing is touched
+        shape = [(title, len(rows[0]) if rows else 0, len(rows)) for title, rows in shown]
+        if shape == [(title, len(rows[0]) if rows else 0, len(rows))
+                     for title, rows in self._shown] and self._tables:
+            # #88: same sections, same row counts: rewrite only the cells whose text changed
+            for table, (_, rows), (_, old) in zip(self._tables, shown, self._shown):
+                for r, (row, old_row) in enumerate(zip(rows, old)):
+                    for c, (value, old_value) in enumerate(zip(row, old_row)):
+                        if value != old_value:
+                            table.set_text(r, c, value)
+        else:
+            self._rebuild(shown)
+        self._shown = shown
+
+    @staticmethod
+    def _table_rows(rows):
+        """A section's rows as the strings its table shows, padded to the table's columns."""
+        columns = 3 if any(len(row) == 3 for row in rows) else 2
+        return [tuple(str(v) for v in row) + ('',) * (columns - len(row)) for row in rows]
+
+    def _rebuild(self, shown):
+        """Build the section blocks from scratch (first visit, or the sections' shape changed)."""
         while self.body_layout.count():
             widget = self.body_layout.takeAt(0).widget()
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        for title, rows in self.sections:
+        self._tables = []
+        for title, rows in shown:
             block = QWidget()
             block_layout = QVBoxLayout(block)
             block_layout.setContentsMargins(0, 0, 0, 0)
@@ -412,10 +439,10 @@ class DiagnosticsPage(QWidget):
             with_source = any(len(row) == 3 for row in rows)
             headers = [tr(NAME_HEADER), tr(VALUE_HEADER)] + ([tr(SOURCE_HEADER)] if with_source else [])
             table = Table(headers, stretch=(2, 5, 2) if with_source else (2, 7))
-            table.set_rows([tuple(str(v) for v in row) + ('',) * (len(headers) - len(row))
-                            for row in rows])
+            table.set_rows(rows)
             block_layout.addWidget(table)
             self.body_layout.addWidget(block)
+            self._tables.append(table)
 
     def text(self):
         if not self.sections:

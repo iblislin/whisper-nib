@@ -411,6 +411,65 @@ class Diagnostics(unittest.TestCase):
         w.diagnostics_page.findChild(QPushButton, 'diagnostics_copy_button').click()
         self.assertNotIn('\u200b', QApplication.clipboard().text())
 
+    # #88: the body is built once; a later visit only touches what changed
+    def sections(self, value='1', extra_row=False, title='Alpha'):
+        rows = [('name a', value, 'src'), ('name b', 'fixed', 'src')]
+        if extra_row:
+            rows.append(('name c', 'more', 'src'))
+        return [(title, rows), ('Beta', [('only', 'runtime')])]
+
+    def refresh_with(self, w, sections):
+        with mock.patch.object(aw.diagnostics, 'collect_current', return_value=sections):
+            w.diagnostics_page.refresh()
+
+    def test_88_an_unchanged_refresh_keeps_every_widget_and_rewrites_nothing(self):
+        from whisperwriter.semantic_qt import Table
+        w = build(self)
+        page = w.diagnostics_page
+        self.refresh_with(w, self.sections())
+        before = [t for _, t in self.sections_tables(page)]
+        cells = [t.cell(0, 1) for t in before]
+        with mock.patch.object(Table, 'set_rows', autospec=True) as set_rows, \
+                mock.patch.object(Table, 'set_text', autospec=True) as set_text:
+            self.refresh_with(w, self.sections())
+        # 「最近的錯誤」 is the page's own table and reads its log on every refresh
+        self.assertEqual([c for c in set_rows.call_args_list
+                          if c.args[0] is not page.errors.table], [])
+        set_text.assert_not_called()
+        self.assertEqual([t for _, t in self.sections_tables(page)], before)
+        self.assertEqual([t.cell(0, 1) for t in before], cells)
+
+    def sections_tables(self, page):
+        from whisperwriter.semantic_qt import Table
+        return [(None, t) for t in page.findChildren(Table) if t is not page.errors.table]
+
+    def test_88_a_changed_value_updates_the_cell_in_place(self):
+        w = build(self)
+        page = w.diagnostics_page
+        self.refresh_with(w, self.sections('1'))
+        table = self.sections_tables(page)[0][1]
+        cell = table.cell(0, 1)
+        self.refresh_with(w, self.sections('2'))
+        self.assertIs(self.sections_tables(page)[0][1], table)
+        self.assertIs(table.cell(0, 1), cell)
+        self.assertEqual(cell.toolTip(), '2')
+        self.assertEqual(table.cell(1, 1).toolTip(), 'fixed')
+        self.assertEqual(page.sections, self.sections('2'))
+
+    def test_88_a_changed_row_count_or_title_rebuilds_to_the_new_shape(self):
+        w = build(self)
+        page = w.diagnostics_page
+        self.refresh_with(w, self.sections())
+        self.refresh_with(w, self.sections(extra_row=True))
+        table = self.sections_tables(page)[0][1]
+        self.assertEqual(table.row_count(), 3)
+        self.assertEqual(table.cell(2, 0).toolTip(), 'name c')
+        self.refresh_with(w, self.sections(title='Gamma'))
+        self.assertEqual(len(self.sections_tables(page)), 2)
+        self.assertEqual(self.sections_tables(page)[0][1].row_count(), 2)
+        self.assertIn(aw.diagnostics.section_title('Gamma'), texts(page))
+        self.assertNotIn(aw.diagnostics.section_title('Alpha'), texts(page))
+
     def test_open_log_folder(self):
         w = build(self)
         opener = mock.MagicMock()
