@@ -2220,6 +2220,10 @@ Takes effect after the program restarts.</source>
         <translation>模型載入中，請稍候</translation>
     </message>
     <message>
+        <source>The new model was not downloaded (another download is running, or this build cannot download models). Use the model list in Settings.</source>
+        <translation>沒有開始下載新模型（另一個下載正在進行，或這個版本無法下載模型）。請到設定的模型清單操作。</translation>
+    </message>
+    <message>
         <source>The completion sound cannot be played ({reason}); this is shown once</source>
         <translation>無法播放完成提示音（{reason}）；這則通知只會顯示一次</translation>
     </message>
@@ -3750,6 +3754,26 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Update</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>New model</source>
+        <translation>有新的模型</translation>
+    </message>
+    <message>
+        <source>There is a new model: &lt;b&gt;{name}&lt;/b&gt;.&lt;br&gt;&lt;br&gt;Download it here, then switch to it with 「Use」 in the model list.</source>
+        <translation>有新的模型：&lt;b&gt;{name}&lt;/b&gt;。&lt;br&gt;&lt;br&gt;可以在這裡下載，之後到「可用的模型」按「使用」切換。</translation>
+    </message>
+    <message>
+        <source>Model card</source>
+        <translation>模型說明</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍後</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下載</translation>
     </message>
     <message>
         <source>Downloading {file}…</source>
