@@ -2426,6 +2426,14 @@ Takes effect after the program restarts.</source>
         <translation>無法從這裡下載模型</translation>
     </message>
     <message>
+        <source>Newest</source>
+        <translation>最新</translation>
+    </message>
+    <message>
+        <source>Older</source>
+        <translation>舊版</translation>
+    </message>
+    <message>
         <source>WhisperNib</source>
         <translation>WhisperNib</translation>
     </message>
@@ -2447,6 +2455,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Please download a model first, or switch to API mode in Settings</source>
         <translation>請先下載模型，或在設定改用 API 模式</translation>
+    </message>
+    <message>
+        <source>An older round; {newest} is the newer one</source>
+        <translation>舊版；較新的是 {newest}</translation>
     </message>
     <message>
         <source>Recommended: smaller and faster, accurate enough for everyday dictation</source>

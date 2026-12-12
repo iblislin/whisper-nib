@@ -43,7 +43,6 @@ import threading
 
 # --- the constant shared by CI and the app --------------------------------------------------
 
-MODELS_TAG = 'models-whisper-turbo-zhtw-r3.2'   # the release holding the models
 SUMS_FILE = 'SHA256SUMS.txt'
 VAD_FILE = 'ggml-silero-v6.2.0.bin'             # small; bundled by both MSIs
 BUNDLED_FILE = 'ggml-whisper-turbo-zhtw.bin'    # the full MSI's model, under a variant-neutral name
@@ -51,11 +50,52 @@ BUNDLED_RELATIVE = 'models/' + BUNDLED_FILE     # what the shipped default confi
 FULL_VARIANT = 'q8_0'                           # the model the full MSI carries
 APP_VARIANT = 'app'                             # the app-only MSI's name in file names
 
-ModelAsset = collections.namedtuple('ModelAsset', 'key file recommended')
-MODEL_ASSETS = (
-    ModelAsset('q8_0', 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin', True),
-    ModelAsset('f16', 'ggml-whisper-turbo-zhtw-r3.2-f16.bin', False),
+# --- the rounds of the model (#78) -----------------------------------------------------------------
+# Every round of whisper-turbo-zhtw is its own GitHub release with its own SHA256SUMS.txt and its own
+# file names; several are listed at once, the newest first and the only one recommended. A round
+# is never removed from here (an installed copy, a tag and a file name stay recognised for ever,
+# docs/model-rename-design.md): a new round is one new entry at the front of ROUNDS and one new
+# block of MODEL_ASSETS, and the older ones become "older" by position alone.
+ModelRound = collections.namedtuple('ModelRound', 'key name tag card')
+CARD_BASE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/models/'
+ROUNDS = (
+    ModelRound('r4', 'whisper-turbo-zhtw r4', 'models-whisper-turbo-zhtw-r4',
+               CARD_BASE + 'whisper-turbo-zhtw-r4.md'),
+    ModelRound('r3.2', 'whisper-turbo-zhtw r3.2', 'models-whisper-turbo-zhtw-r3.2',
+               CARD_BASE + 'whisper-turbo-zhtw-r3.2.md'),
 )
+LEGACY_ROUND = 'r3.2'           # the round that went by the names of LEGACY_* below
+NEWEST = ROUNDS[0]
+MODELS_TAG = NEWEST.tag         # the newest round's release: what the MSI bundles and CI fetches
+
+# key: the row's identity (the first round predates the scheme and keeps its bare variant, 'q8_0';
+# every later round's is '<round>-<variant>'), variant: the file's quantisation, round: ROUNDS key
+ModelAsset = collections.namedtuple('ModelAsset', 'key file recommended round variant')
+MODEL_ASSETS = (
+    ModelAsset('r4-q8_0', 'ggml-whisper-turbo-zhtw-r4-q8_0.bin', True, 'r4', 'q8_0'),
+    ModelAsset('r4-f16', 'ggml-whisper-turbo-zhtw-r4-f16.bin', False, 'r4', 'f16'),
+    ModelAsset('q8_0', 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin', False, 'r3.2', 'q8_0'),
+    ModelAsset('f16', 'ggml-whisper-turbo-zhtw-r3.2-f16.bin', False, 'r3.2', 'f16'),
+)
+
+
+def round_of(spec):
+    """The ModelRound a ModelAsset belongs to."""
+    return next(r for r in ROUNDS if r.key == spec.round)
+
+
+def is_newest(spec):
+    return spec.round == NEWEST.key
+
+
+def assets_of(round_key):
+    """The MODEL_ASSETS of one round, in order."""
+    return tuple(a for a in MODEL_ASSETS if a.round == round_key)
+
+
+def bundle_asset(variant=FULL_VARIANT):
+    """The asset the full MSI bundles for `variant`: the newest round's."""
+    return next((a for a in assets_of(NEWEST.key) if a.variant == variant), None)
 
 # --- the names the same model had before #42 (breeze-turbo r3.2), recognised for ever ----------
 # Installed 0.2.0 binaries carry these names as constants: they read the release LEGACY_MODELS_TAG
@@ -74,8 +114,11 @@ LEGACY_FILES = {
 
 
 def asset_names(spec):
-    """Every file name the model of `spec` (a ModelAsset) has had: the current one first."""
-    return (spec.file,) + LEGACY_FILES.get(spec.key, ())
+    """Every file name the model of `spec` (a ModelAsset) has had: the current one first. Only
+    the round of LEGACY_ROUND had an earlier name (#42): a later round never did."""
+    if spec.round != LEGACY_ROUND:
+        return (spec.file,)
+    return (spec.file,) + LEGACY_FILES.get(spec.variant, ())
 
 
 def short_name(spec):
@@ -95,7 +138,8 @@ def catalogue_key(path, frozen=None, executable=None):
         if name in asset_names(spec):
             return spec.key
     if any(_same_path(path, b) for b in bundled_model_paths(frozen, executable)):
-        return _bundled_variant(frozen, executable)
+        bundled = _bundled_asset(frozen, executable, name)
+        return bundled.key if bundled else None
     return None
 
 # Free space kept beyond the model itself while downloading or copying one.
@@ -253,8 +297,11 @@ def no_model_notice():
 
 # --- the models release ---------------------------------------------------------------------
 
-class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size')):
-    """One model of the models release: its constant entry, the GitHub asset, the size in bytes."""
+class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums',
+                                         defaults=(None,))):
+    """One model of a models release: its constant entry, the GitHub asset, the size in bytes
+    and the SHA256SUMS.txt asset of ITS release (each round has its own; None where a caller
+    builds one by hand, then `Listing.sums` is used)."""
     __slots__ = ()
 
     @property
@@ -272,53 +319,83 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size')):
     @property
     def description(self):
         from whisperwriter.i18n import translate
-        if self.spec.key == 'q8_0':
+        if not is_newest(self.spec):
+            return translate('models', 'An older round; {newest} is the newer one').format(
+                newest=NEWEST.key)
+        if self.spec.variant == 'q8_0':
             return translate('models', 'Recommended: smaller and faster, accurate enough for '
                                        'everyday dictation')
-        if self.spec.key == 'f16':
+        if self.spec.variant == 'f16':
             return translate('models', 'More accurate, but larger: needs about 0.7 GB more GPU '
                                        'memory')
         return ''
 
 
+# models: every RemoteModel of every round listed, newest round first; sums: the SHA256SUMS.txt
+# asset of the first release that answered (a RemoteModel carries its own)
 Listing = collections.namedtuple('Listing', 'models sums')
 
 
-def list_models(release):
-    """
-    The downloadable models of a GitHub release JSON: Listing(models, sums asset).
-
-    Only the assets named in MODEL_ASSETS are offered, in that order, and only once uploaded; the
-    VAD, the checksums and anything else in the release are not. A model whose current name is
-    not in the release is offered under a legacy name of it (`asset_names`) -- the release
-    LEGACY_MODELS_TAG lists the same models that way -- and is still saved under the current
-    name. A release without SHA256SUMS.txt offers nothing (a download that cannot be verified is
-    not offered). Raises UpdateError for the wrong shape, no checksums or no model.
-    """
+def _release_assets(release):
+    """{name: asset} of the uploaded assets of a release JSON; UpdateError for a wrong shape."""
     from whisperwriter import updater
     from whisperwriter.i18n import translate
     if not isinstance(release, dict) or not isinstance(release.get('assets'), list):
         raise updater.UpdateError(translate(
             'models', 'GitHub returned a model release of the wrong shape'))
-    assets = {a.get('name'): a for a in release['assets']
-              if isinstance(a, dict) and a.get('state', 'uploaded') == 'uploaded'}
+    return {a.get('name'): a for a in release['assets']
+            if isinstance(a, dict) and a.get('state', 'uploaded') == 'uploaded'}
+
+
+def list_models(release, specs=None):
+    """
+    The downloadable models of a GitHub release JSON: Listing(models, sums asset).
+
+    Only the assets of `specs` (default: every MODEL_ASSETS entry, so the release of any one
+    round lists that round's, the names being distinct) are offered, in their order, and only
+    once uploaded; the VAD, the checksums and anything else in the release are not. A model whose
+    current name is not in the release is offered under a legacy name of it (`asset_names`) -- the
+    release LEGACY_MODELS_TAG lists the same models that way -- and is still saved under the
+    current name. A release without SHA256SUMS.txt offers nothing (a download that cannot be
+    verified is not offered). Raises UpdateError for the wrong shape, no checksums or no model.
+    """
+    from whisperwriter import updater
+    from whisperwriter.i18n import translate
+    assets = _release_assets(release)
     sums = assets.get(SUMS_FILE)
     if sums is None:
         raise updater.UpdateError(translate(
             'models', 'The models release has no SHA256SUMS.txt, so no model can be verified'))
     found = []
-    for spec in MODEL_ASSETS:
+    for spec in (MODEL_ASSETS if specs is None else specs):
         name = next((n for n in asset_names(spec) if n in assets), None)
         if name is not None:
-            found.append(RemoteModel(spec, assets[name], int(assets[name].get('size') or 0)))
+            found.append(RemoteModel(spec, assets[name], int(assets[name].get('size') or 0), sums))
     if not found:
         raise updater.UpdateError(translate('models', 'The models release lists no model'))
     return Listing(found, sums)
 
 
 def fetch_listing(client):
-    """The models release's Listing, through the updater's client (token, redirects)."""
-    return list_models(client.release_by_tag(MODELS_TAG))
+    """
+    The Listing of every round's release (ROUNDS, newest first), through the updater's client
+    (token, redirects): the models of all of them, so the list shows the newest round recommended
+    and the older ones beside it.
+
+    A round whose release cannot be read (not published, no network for that one) is left out and
+    printed; the listing is an error only when NO round could be listed (the first round's error,
+    which is the one that names the newest release).
+    """
+    listings, first_error = [], None
+    for rnd in ROUNDS:
+        try:
+            listings.append(list_models(client.release_by_tag(rnd.tag), assets_of(rnd.key)))
+        except Exception as e:        # noqa: BLE001 -- one release failing must not hide the others
+            print(f'models: release {rnd.tag} could not be listed: {type(e).__name__}: {e}')
+            first_error = first_error or e
+    if not listings:
+        raise first_error
+    return Listing([m for lst in listings for m in lst.models], listings[0].sums)
 
 
 def is_installed(remote, environ=None):
@@ -397,17 +474,29 @@ def local_candidates(remote, environ=None, frozen=None, executable=None):
             if _is_model_file(path):
                 found.append(path)
     bundled = bundled_model_path(frozen, executable)
-    if (_is_model_file(bundled) and _bundled_variant(frozen, executable) == remote.key
+    here = _bundled_asset(frozen, executable)
+    if (_is_model_file(bundled) and here is not None and here.key == remote.key
             and not any(_same_path(bundled, p) for p in found)):
         found.append(bundled)
     return found
 
 
 def fetch_expected(client, listing):
-    """{file name: sha256} from the release's SHA256SUMS.txt, through the updater's client."""
+    """{file name: sha256} from the SHA256SUMS.txt of every release of the listing (each round
+    has its own, and its own file names, so the union loses nothing), through the updater's
+    client."""
     from whisperwriter import updater
-    with client.open_asset(listing.sums) as r:
-        return updater.parse_sums(r.read(1 << 20).decode('utf-8', 'replace'))
+    assets, seen = [], set()
+    for asset in [m.sums for m in listing.models if m.sums] + [listing.sums]:
+        ident = asset.get('id') if asset is not None and asset.get('id') is not None else id(asset)
+        if asset is not None and ident not in seen:
+            seen.add(ident)
+            assets.append(asset)
+    expected = {}
+    for asset in assets:
+        with client.open_asset(asset) as r:
+            expected.update(updater.parse_sums(r.read(1 << 20).decode('utf-8', 'replace')))
+    return expected
 
 
 def check_local(remote, expected, cache=None, environ=None, frozen=None, executable=None,
@@ -469,7 +558,8 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
     if name is None:
         remove_partial_files(dest_dir)
     final = os.path.join(dest_dir, name or remote.file)
-    return client.fetch_verified(remote.asset, listing.sums, final, need=remote.size + DISK_SLACK,
+    sums = remote.sums or listing.sums         # the release the model itself is in
+    return client.fetch_verified(remote.asset, sums, final, need=remote.size + DISK_SLACK,
                                  progress=progress, cancel=cancel, disk_usage=disk_usage)
 
 
@@ -483,7 +573,22 @@ def _bundled_variant(frozen=None, executable=None):
             value = f.read().strip()
     except OSError:
         return None
-    return value if value in {a.key for a in MODEL_ASSETS} else None
+    return value if value in {a.variant for a in MODEL_ASSETS} else None
+
+
+def _bundled_asset(frozen=None, executable=None, name=None):
+    """The catalogue entry of the model bundled under the install dir (named by its variant.txt):
+    a file under a legacy name is what an rc.5 install left, the round of LEGACY_ROUND; one under
+    the variant-neutral BUNDLED_FILE is what the full MSI of this version stages, the newest
+    round's. `name` is the file's name (default: the one `bundled_model_path` finds). None when
+    variant.txt names no model."""
+    variant = _bundled_variant(frozen, executable)
+    if variant is None:
+        return None
+    if name is None:
+        name = os.path.basename(bundled_model_path(frozen, executable))
+    round_key = LEGACY_ROUND if name in LEGACY_BUNDLED_FILES else NEWEST.key
+    return next((a for a in assets_of(round_key) if a.variant == variant), None)
 
 
 def preserve_bundled_model(configured, environ=None, frozen=None, executable=None,
@@ -503,8 +608,7 @@ def preserve_bundled_model(configured, environ=None, frozen=None, executable=Non
     choice = resolve_model(configured, environ, frozen, executable)
     if choice.source != 'bundled':
         return None
-    variant = _bundled_variant(frozen, executable)
-    spec = next((a for a in MODEL_ASSETS if a.key == variant), None)
+    spec = _bundled_asset(frozen, executable, os.path.basename(choice.path))
     names = asset_names(spec) if spec else (BUNDLED_FILE,)
     folder = models_dir(environ)            # the only folder written to
     size = os.path.getsize(choice.path)

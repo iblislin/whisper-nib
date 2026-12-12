@@ -126,7 +126,7 @@ class Diagnose(unittest.TestCase):
 
 class Wording(unittest.TestCase):
     def found(self, kind, name='ggml-x.bin'):
-        spec = None if kind == model_check.OTHER else models.MODEL_ASSETS[0]
+        spec = None if kind == model_check.OTHER else next(a for a in models.MODEL_ASSETS if a.key == 'q8_0')
         return model_check.Diagnosis(kind, name, '/m/' + name, spec, ERROR)
 
     def test_corrupt(self):

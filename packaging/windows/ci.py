@@ -92,7 +92,9 @@ from whisperwriter import app_paths  # noqa: E402  (stdlib only; the folder rule
 
 # rc.5 item 22: the models release name and its asset list are one constant, src/whisperwriter/models.py,
 # shared by this script and the app.
-MODEL_NAME = {a.key: a.file for a in models.MODEL_ASSETS}
+# #78: the full MSI bundles the NEWEST round (models.MODELS_TAG): its file names by variant. The
+# older rounds are still listed in the app and still recognised, but no package carries them.
+MODEL_NAME = {a.variant: a.file for a in models.assets_of(models.NEWEST.key)}
 VAD_NAME = models.VAD_FILE
 INSTALLED_MODEL_NAME = models.BUNDLED_FILE           # see tools/make_windows_default_config.py
 APP_VARIANT = models.APP_VARIANT                     # the app-only MSI: no ggml model
@@ -210,7 +212,8 @@ def legacy_name(name):
     name, or the same name (the VAD); None for a file it did not have."""
     for spec in models.MODEL_ASSETS:
         if spec.file == name:
-            return next(iter(models.LEGACY_FILES.get(spec.key, ())), None)
+            # only the r3.2 round had an earlier name; r4's files are new bytes (None)
+            return next(iter(models.asset_names(spec)[1:]), None)
     return name if name in LEGACY_RELEASE else None
 
 
@@ -1437,7 +1440,7 @@ def make_newest(variant, environ=None):
 
 def legacy_model_names():
     """Every name a model had before #42, in the models folder or the install dir."""
-    names = [n for spec in models.MODEL_ASSETS for n in models.LEGACY_FILES.get(spec.key, ())]
+    names = [n for spec in models.MODEL_ASSETS for n in models.asset_names(spec)[1:]]
     return names + list(models.LEGACY_BUNDLED_FILES)
 
 
