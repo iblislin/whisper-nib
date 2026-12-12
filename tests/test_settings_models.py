@@ -107,6 +107,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'misc.playful_status_text',    # 0.2.2 #70
                             'misc.status_opacity',    # 0.2.2 #10
                             'misc.streaming_partials',    # #66 M0 (hidden without the capability)
+                            'misc.transcript_font',    # #89
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83

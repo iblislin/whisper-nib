@@ -407,10 +407,14 @@ REC_WAVE_INSET_EM = 0.25
 # PULSE_MIN_OPACITY; Fomantic has no such thing. At most PARTIAL_MAX_CHARS of the newest text show.
 PARTIAL_TEXT_OPACITY = 0.6
 PARTIAL_MAX_CHARS = 16
-# What a continuous session has said so far (#75) is drawn under the REC row in the label's text
-# colour, wrapped to the row's width; only the newest SESSION_TEXT_MAX_LINES lines show (WhisperNib's
-# own choice: the label grows taller, never wider, and must stay a small badge).
+# What a continuous session has said so far (#75) is drawn in a transcript box of its own beside
+# the REC label (#89), wrapped to the screen's width; only the newest SESSION_TEXT_MAX_LINES lines
+# show (WhisperNib's own choice). The box is the default `ui label` (LABEL_BACKGROUND at the
+# opacity setting, LABEL_PADDING_EM, the label's grey text) and sits a `.ui.labels > .label`
+# margin (LABELS_GAP_EM) from the REC label.
 SESSION_TEXT_MAX_LINES = 5
+TRANSCRIPT_BOX_TEXT = LABEL_TEXT
+TRANSCRIPT_BOX_GAP_EM = LABELS_GAP_EM
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

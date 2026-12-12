@@ -1,12 +1,10 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#75: the floating label shows what a continuous session has said so far, on as many lines as it
-needs, under the REC row, while the user is still talking (nothing is pasted until the end).
-
-The label keeps the width the REC row gives it and grows TALLER; the text wraps inside that width
-(a Han text anywhere, a Latin one at word boundaries) and only the newest SESSION_TEXT_MAX_LINES
-lines show. The REC row stays where it is, at the top.
+#75, #89: the line wrapping of the continuous session's text (`wrap_lines`, ui/transcript_box.py): a
+Han text breaks anywhere, a Latin one at word boundaries, and a closing mark never starts a line
+nor an opening one ends it. Where the text is shown -- the transcript box beside the REC label --
+is tests/test_transcript_box.py; the label itself keeps its size whatever the session said.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rec_indicator_session
 """
@@ -23,7 +21,6 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from whisperwriter.ui.rec_indicator import RecIndicator, wrap_lines  # noqa: E402
-from whisperwriter.ui.theme import SESSION_TEXT_MAX_LINES  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 6
 LATIN = 'the quick brown fox jumps over the lazy dog and keeps running through the field ' * 4
@@ -65,125 +62,31 @@ class A_Wrapping(unittest.TestCase):
 
 
 class B_The_label(unittest.TestCase):
+    """The label no longer holds the session's text (#89: it has a box of its own, tests/test_transcript_box.py)."""
+
     def setUp(self):
         self.badge = RecIndicator()
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
+        self.addCleanup(self.badge.transcript_box().hide)
 
-    def recording(self):
+    def test_the_session_text_does_not_change_the_labels_size_in_any_state(self):
+        for status in ('recording', 'transcribing', 'error'):
+            self.badge.set_session_text('')
+            self.badge.updateStatus(status)
+            before = self.badge.sizeHint()
+            self.badge.set_session_text(HAN)
+            self.assertEqual(self.badge.sizeHint(), before, status)
+
+    def test_the_text_is_kept_across_the_labels_states(self):
         self.badge.updateStatus('recording')
-
-    def test_it_starts_with_no_session_text(self):
-        self.assertEqual(self.badge.session_text(), '')
-        self.recording()
-        self.assertEqual(self.badge.session_lines(), [])
-
-    def test_while_recording_the_label_grows_taller_and_keeps_its_width(self):
-        self.recording()
-        before = self.badge.sizeHint()
-        self.badge.set_session_text(HAN)
-        after = self.badge.sizeHint()
-        self.assertEqual(after.width(), before.width())
-        self.assertGreater(after.height(), before.height())
-        self.assertEqual((self.badge.width(), self.badge.height()), (after.width(), after.height()))
-
-    def test_each_visible_line_adds_one_line_of_height(self):
-        self.recording()
-        base = self.badge.sizeHint().height()
-        self.badge.set_session_text('今天')                      # one line
-        one = self.badge.sizeHint().height()
-        self.badge.set_session_text(HAN)                         # many, capped
-        many = self.badge.sizeHint().height()
-        line = QFontMetrics(self.badge.font()).height()
-        self.assertEqual(len(self.badge.session_lines()), SESSION_TEXT_MAX_LINES)
-        self.assertEqual(many - one, (SESSION_TEXT_MAX_LINES - 1) * line)
-        self.assertGreater(one - base, line)        # a line and the padding under it
-
-    def test_only_the_newest_lines_show(self):
-        self.recording()
-        everything = wrap_lines(HAN, self.badge.font(), self.badge.session_wrap_width())
-        self.assertGreater(len(everything), SESSION_TEXT_MAX_LINES)
-        self.badge.set_session_text(HAN)
-        self.assertEqual(self.badge.session_lines(), everything[-SESSION_TEXT_MAX_LINES:])
-        self.assertTrue(self.badge.session_lines()[-1].endswith('。'))
-
-    def test_the_lines_fit_inside_the_label(self):
-        self.recording()
-        self.badge.set_session_text(HAN)
-        for line in self.badge.session_lines():
-            self.assertLessEqual(QFontMetrics(self.badge.font()).horizontalAdvance(line),
-                                 self.badge.session_wrap_width())
-        self.assertLessEqual(self.badge.session_wrap_width(), self.badge.width())
-
-    def test_whitespace_is_collapsed(self):
-        self.recording()
-        self.badge.set_session_text('  one \n two   three ')
-        self.assertEqual(self.badge.session_text(), 'one two three')
-
-    def test_the_rec_row_stays_at_the_top(self):
-        self.recording()
-        baseline = self.badge._text_baseline()
-        centre = self.badge.text_ink_center_y()
-        self.badge.set_session_text(HAN)
-        self.assertEqual(self.badge._text_baseline(), baseline)
-        self.assertEqual(self.badge.text_ink_center_y(), centre)
-
-    def test_the_text_is_painted_below_the_row_and_only_with_text(self):
-        self.recording()
-        row = self.badge._row_height()
-        blank = self.painted_below(row)
-        self.assertEqual(blank, 0)
-        self.badge.set_session_text(HAN)
-        self.assertGreater(self.badge._row_height(), 0)
-        self.assertEqual(self.badge._row_height(), row)
-        self.assertGreater(self.painted_below(row), 50)
-
-    def painted_below(self, row):
-        """Opaque white pixels (REC's text colour) in the part of the label under the REC row."""
-        image = self.badge.grab().toImage()
-        return sum(1 for x in range(image.width()) for y in range(row, image.height())
-                   if image.pixelColor(x, y).alpha() >= 200
-                   and image.pixelColor(x, y).red() > 240 and image.pixelColor(x, y).green() > 240)
-
-    def test_it_is_not_drawn_and_adds_no_height_when_not_recording(self):
         self.badge.set_session_text(HAN)
         self.badge.updateStatus('transcribing')
-        plain = RecIndicator()
-        self.addCleanup(plain.deleteLater)
-        plain.updateStatus('transcribing')
-        self.assertEqual(self.badge.sizeHint(), plain.sizeHint())
-        self.assertEqual(self.badge.session_lines(), [])
-        self.assertEqual(self.badge.session_text(), HAN)             # kept for REC to come back
-
-    def test_a_mid_session_error_does_not_lose_it(self):
-        self.recording()
-        self.badge.set_session_text('已經說的話')
-        self.badge.updateStatus('error')
-        self.badge.updateStatus('recording')
-        self.assertEqual(self.badge.session_lines(), ['已經說的話'])
-
-    def test_hiding_the_label_ends_the_session_text(self):
-        self.recording()
-        self.badge.set_session_text('舊的話')
+        self.assertEqual(self.badge.session_text(), HAN)
         self.badge.hide()
+        self.assertEqual(self.badge.session_text(), HAN)       # only end_session_text() ends it
+        self.badge.end_session_text()
         self.assertEqual(self.badge.session_text(), '')
-        self.recording()
-        self.assertEqual(self.badge.session_lines(), [])
-
-    def test_an_empty_text_takes_the_block_away_again(self):
-        self.recording()
-        base = self.badge.sizeHint()
-        self.badge.set_session_text(HAN)
-        self.badge.set_session_text('')
-        self.assertEqual(self.badge.sizeHint(), base)
-
-    def test_the_label_stays_where_it_is_anchored_while_growing(self):
-        self.recording()
-        top = self.badge.geometry().top()
-        centre = self.badge.geometry().center().x()
-        self.badge.set_session_text(HAN)
-        self.assertEqual(self.badge.geometry().top(), top)       # 'top': it grows downwards
-        self.assertEqual(self.badge.geometry().center().x(), centre)
 
 
 if __name__ == '__main__':

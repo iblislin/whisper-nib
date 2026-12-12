@@ -843,8 +843,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
 
 ### 17.4 `stop_result_thread()`
 
-`result_thread.stop()` if the thread exists and is running; otherwise nothing. (Nothing in `src/`
-calls it any more; the continuous-mode tests use it.)
+`result_thread.stop()` if the thread exists and is running (and then, #89, the transcript box beside
+the REC label closes: `rec_indicator.end_session_text()`, since a cancelled session pastes nothing);
+otherwise nothing. (Nothing in `src/` calls it any more; the continuous-mode tests use it.)
 
 ### 17.5 `on_transcription_complete(result)` — the thread's `resultSignal`
 
@@ -861,7 +862,8 @@ In this order:
    completion chime below also plays then. **While a continuous session runs (`_session` is a
    `SessionBuffer`, #75) nothing is typed**: the result is added to the buffer (a blank one adds
    nothing) and `rec_indicator.set_session_text(buffer.text())` shows what the session has said
-   so far; steps 3 and the counts (`record_daily_stats`) still happen per segment, step 4 does not.
+   so far (#89: in the transcript box beside the REC label, no longer inside it; it stays through
+   Transcribing and closes only at §17.5a); steps 3 and the counts (`record_daily_stats`) still happen per segment, step 4 does not.
 3. `correction_popup.refresh()` (the history file already has the new line).
 4. If no session is running and `misc.noise_on_completion` is truthy: `chime.play()` — a call
    with no arguments that returns at once. (A session chimes once, for its paste, §17.5a.)
@@ -889,9 +891,14 @@ Now the segments pile up (§17.5) and are pasted once, here.
    worker's `on_error`, which reports it as a paste failure (the toast says the window was closed
    and the text is on the clipboard; the 診斷 page lists it). Otherwise play the chime, on the GUI
    thread, when `misc.noise_on_completion` is truthy.
+4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
+   `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
+   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once.
+   While the session's last segment is still being transcribed (the label says Transcribing) the
+   box stays with the text so far, and that segment's text is appended when it arrives (§17.5).
 
 A cancelled session (`stop()`) emits no `sessionEndedSignal` and pastes nothing; its segments are
-in the correction history like every other transcription.
+in the correction history like every other transcription, and `stop_result_thread()` closes the box.
 
 ## 18. The `if __name__ == '__main__'` block
 

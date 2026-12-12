@@ -81,6 +81,7 @@ TABLE = {
     'misc.status_position': (LIVE, 'RecIndicator reads it every time a label is shown'),
     'misc.playful_status_text': (LIVE, 'RecIndicator reads it every time Transcribing starts'),
     'misc.status_opacity': (LIVE, 'RecIndicator reads it at every paint'),
+    'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
     'misc.noise_on_completion': (LIVE, 'main.on_transcription_complete per dictation'),
     'misc.save_recordings': (LIVE, 'transcription.transcribe per dictation'),
@@ -108,7 +109,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 61)     # control: the review covers all 61 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1)
+        self.assertEqual(len(TABLE), 62)     # control: the review covers all 62 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #89: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -186,6 +187,8 @@ PROOFS = {
         ('test_status_phrases:TheLabel.test_the_default_reads_the_setting',),
     'misc.status_opacity':
         ('test_status_opacity:TheLabel.test_the_default_reads_the_setting',),
+    'misc.transcript_font':
+        ('test_transcript_box:E_Font.test_the_default_source_is_the_setting',),
     'misc.streaming_partials':
         ('test_streaming_partials:StartForTake.test_each_take_reads_the_setting_again',),
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),

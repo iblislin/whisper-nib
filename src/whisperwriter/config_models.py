@@ -1571,6 +1571,21 @@ class Misc(Section):
             'How opaque the status window is, as the background of its label. The text, the '
             'icon and the waveform always stay fully opaque. At 100% the desktop does not show '
             'through at all.'))
+    # #89: a new key with a default needs no schema step (like status_position).
+    transcript_font: Literal['label', 'interface'] = Field(
+        'label', title='Transcript box font',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON],
+            option_labels={
+                'label': QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Label font'),
+                'interface': QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Interface font')}),
+        description=(
+            'The font of the box that shows, in continuous mode, what you have said so far.\n'
+            '• Label font: the Iansui-based font of the status window; it has every character.\n'
+            '• Interface font: the font the windows of the program use.\n\n'
+            'A character the chosen font lacks is drawn from another font of the system. The next '
+            'text shown uses the new choice.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

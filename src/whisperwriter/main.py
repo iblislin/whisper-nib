@@ -272,6 +272,15 @@ def _run_on_gui(host, job):
         host.guiJob.emit(job)
 
 
+def _end_session_text(host):
+    """GUI thread: a continuous session is over (pasted, or it had nothing to paste), so the
+    transcript box beside the REC label closes (#89). A module function, like _run_on_gui, so the
+    stub hosts that borrow on_session_ended need nothing new."""
+    indicator = getattr(host, 'rec_indicator', None)
+    if indicator:
+        indicator.end_session_text()
+
+
 def _adopt_on_gui_thread(qobject):
     """Move a QObject made on another thread (the key listener's) to the GUI thread, from the
     thread it lives in, before anything is connected to or started on it."""
@@ -1895,6 +1904,7 @@ class WhisperWriterApp(QObject):
     def stop_result_thread(self):
         if _thread_running(self.result_thread):
             self.result_thread.stop()
+            _end_session_text(self)     # a cancelled session pastes nothing: the box has no paste to wait for
 
     def record_daily_stats(self, text):
         """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
@@ -1946,6 +1956,7 @@ class WhisperWriterApp(QObject):
         was reported by the recorder."""
         session, self._session = getattr(self, '_session', None), None
         if not isinstance(session, SessionBuffer) or not session:
+            _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
             return
         self.typist.submit(self._deliver_session, session.target, session.text())
 
@@ -1953,12 +1964,15 @@ class WhisperWriterApp(QObject):
         """The typing worker's job for a session's paste. A start window that has been closed
         since gets nothing: the text is on the clipboard (the simulator put it there), the
         correction window is opened, and the exception goes on to the worker's handler, which
-        reports it as a paste failure (the toast, the 診斷 page)."""
+        reports it as a paste failure (the toast, the 診斷 page). Whatever the paste did, the
+        transcript box beside the label closes after it (#89)."""
         try:
             self.input_simulator.paste_into(target, text)
         except TargetWindowGone:
             _run_on_gui(self, self.open_correction_popup)
             raise
+        finally:
+            _run_on_gui(self, lambda: _end_session_text(self))
 
         def completed():
             if ConfigManager.get_config_value('misc', 'noise_on_completion'):

@@ -540,6 +540,33 @@ Runs on the processor. The next recording uses the new choice.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.transcript_font</name>
+    <message>
+        <source>Label font</source>
+        <translation>標籤字型</translation>
+    </message>
+    <message>
+        <source>Interface font</source>
+        <translation>介面字型</translation>
+    </message>
+    <message>
+        <source>Transcript box font</source>
+        <translation>逐字稿框字型</translation>
+    </message>
+    <message>
+        <source>The font of the box that shows, in continuous mode, what you have said so far.
+• Label font: the Iansui-based font of the status window; it has every character.
+• Interface font: the font the windows of the program use.
+
+A character the chosen font lacks is drawn from another font of the system. The next text shown uses the new choice.</source>
+        <translation>連續模式中，顯示到目前為止說了什麼的文字框所用的字型。
+• 標籤字型：狀態視窗用的芫荽（Iansui）字型，收錄全部的字。
+• 介面字型：程式各視窗用的字型。
+
+所選字型沒有的字，會改用系統的其他字型顯示。下一次顯示的文字就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.ui_language</name>
     <message>
         <source>Interface language</source>

@@ -1,6 +1,6 @@
 ﻿Copyright 2025 The Iansui Project Authors (https://github.com/ButTaiwan/iansui).
 Modifications Copyright 2026 DTTO, CMUH.
-Subset for the WhisperNib floating label, 2026, as a further Modified Version named "WhisperNib Label".
+Renamed for the WhisperNib floating label and transcript box, 2026, as a further Modified Version named "WhisperNib Label" (every glyph is kept).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

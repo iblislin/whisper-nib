@@ -120,6 +120,8 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.streaming_partials', 'While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends.\n\nRuns on the processor. The next recording uses the new choice.'),
     QT_TRANSLATE_NOOP('config:misc.status_opacity', 'Opacity'),
     QT_TRANSLATE_NOOP('config:misc.status_opacity', 'How opaque the status window is, as the background of its label. The text, the icon and the waveform always stay fully opaque. At 100% the desktop does not show through at all.'),
+    QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Transcript box font'),
+    QT_TRANSLATE_NOOP('config:misc.transcript_font', 'The font of the box that shows, in continuous mode, what you have said so far.\n• Label font: the Iansui-based font of the status window; it has every character.\n• Interface font: the font the windows of the program use.\n\nA character the chosen font lacks is drawn from another font of the system. The next text shown uses the new choice.'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short chime once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),

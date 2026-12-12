@@ -2,21 +2,24 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Build assets/fonts/WhisperNibLabel-Light.ttf (issue #71): the Iansui-derived Light font cut down
-to the characters the floating label can show, and named so it is not confused with the full font.
+Build assets/fonts/WhisperNibLabel-Light.ttf (issues #71, #89): the Iansui-derived Light font,
+named so it is not confused with the original. It ships WHOLE (#89, maintainer 2026-12-12: the
+transcript box shows whatever was said, so a cut-down font would drop characters); the cut-down
+form of #71 (only the characters the floating label can show, 218 KB) stays available as a mode.
 
     ~/venv/whisper-writer/bin/python tools/subset_label_font.py <IansuiDTTO-Light.ttf> [--out PATH]
-    ~/venv/whisper-writer/bin/python tools/subset_label_font.py --list     # the characters only
+    ~/venv/whisper-writer/bin/python tools/subset_label_font.py <IansuiDTTO-Light.ttf> --subset
+    ~/venv/whisper-writer/bin/python tools/subset_label_font.py --list     # the label's characters only
 
 The source font is SIL OFL 1.1 without a Reserved Font Name, so a Modified Version may be made
 and shipped under any name that is not the original's; this one is named `WhisperNib Label`. The
 OFL asks that every existing notice stays: nameID 0 (copyright), 9, 10 (the description of the
-earlier modification), 13 and 14 (the licence) are kept, a sentence about this subset is appended
-to nameID 10, and assets/fonts/OFL.txt (the upstream licence file, verbatim, plus one line for
-this subset) ships next to the font.
+earlier modification), 13 and 14 (the licence) are kept, a sentence about this renaming (or, with
+`--subset`, this subset) is appended to nameID 10, and assets/fonts/OFL.txt (the upstream licence
+file, verbatim, plus one line for this renaming) ships next to the font.
 
-Which characters: EVERY character the label can show, read from the sources of truth rather
-than typed in here --
+With `--subset`, which characters: EVERY character the label can show, read from the sources of
+truth rather than typed in here --
   - the status texts of rec_indicator.STYLES ('REC', and the source texts of Transcribing and
     Error) and their translations in translations/*.ts (context `rec_indicator`),
   - the playful phrases of ui/status_phrases.py, both languages,
@@ -41,8 +44,11 @@ FAMILY = 'WhisperNib Label'
 STYLE = 'Light'
 FULL_NAME = f'{FAMILY} {STYLE}'
 POSTSCRIPT = 'WhisperNibLabel-Light'
-VERSION_STRING = 'Version 1.012;WhisperNib subset 1'
+VERSION_STRING = 'Version 1.012;WhisperNib label 2'
+SUBSET_VERSION_STRING = 'Version 1.012;WhisperNib subset 1'
 UNIQUE_ID = '1.012;WhisperNib;WhisperNibLabel-Light'
+FULL_NOTE = (' Renamed WhisperNib Label for the WhisperNib floating label and transcript box, 2026: '
+             'every glyph is kept. Not endorsed by the original authors.')
 SUBSET_NOTE = (' Subset for the WhisperNib floating label, 2026: only the glyphs the label can '
                'show are kept, renamed WhisperNib Label. Not endorsed by the original authors.')
 
@@ -111,11 +117,13 @@ def _set_name(table, name_id, text):
         table.setName(text, name_id, 3, 1, 0x409)
 
 
-def rename(font):
-    """Give the subset its own identity (nameID 1/2/3/4/5/6/16/17), keep the notices (0, 9, 10
-    with a sentence added, 13, 14) and drop the sample text (19), which belongs to the full font."""
+def rename(font, subset=False):
+    """Give the font its own identity (nameID 1/2/3/4/5/6/16/17), keep the notices (0, 9, 10
+    with a sentence added, 13, 14) and drop the sample text (19), which belongs to the original.
+    `subset` picks the sentence and version string of the cut-down font."""
     table = font['name']
     description = table.getDebugName(NAME_ID_DESCRIPTION) or ''
+    note = SUBSET_NOTE if subset else FULL_NOTE
     table.names = [r for r in table.names if r.nameID != NAME_ID_SAMPLE]
     # One family name for every platform: ID 1 is the name Windows and older Qt look up, ID 16 the
     # typographic family a newer reader prefers; both say `WhisperNib Label`, the weight is the
@@ -124,41 +132,45 @@ def rename(font):
     _set_name(table, NAME_ID_STYLE, 'Regular')
     _set_name(table, NAME_ID_UNIQUE, UNIQUE_ID)
     _set_name(table, NAME_ID_FULL, FULL_NAME)
-    _set_name(table, NAME_ID_VERSION, VERSION_STRING)
+    _set_name(table, NAME_ID_VERSION, SUBSET_VERSION_STRING if subset else VERSION_STRING)
     _set_name(table, NAME_ID_POSTSCRIPT, POSTSCRIPT)
     _set_name(table, NAME_ID_TYPO_FAMILY, FAMILY)
     _set_name(table, NAME_ID_TYPO_STYLE, STYLE)
-    if SUBSET_NOTE.strip() not in description:
-        _set_name(table, NAME_ID_DESCRIPTION, description + SUBSET_NOTE)
+    if note.strip() not in description:
+        _set_name(table, NAME_ID_DESCRIPTION, description + note)
 
 
-def build(source, out):
-    """Subset `source` to label_characters(), rename it and write `out`. Returns (bytes, count)."""
-    from fontTools import subset
+def build(source, out, subset=False):
+    """Rename `source` and write it to `out`: with every glyph (the shipped font) or, with
+    `subset`, only label_characters(). Returns (bytes, character count)."""
+    from fontTools import subset as font_subset
     from fontTools.ttLib import TTFont
 
-    characters = label_characters()
-    options = subset.Options()
-    options.name_IDs = ['*']            # keep every name record: the notices must survive
-    options.name_languages = ['*']
-    options.notdef_outline = True
-    options.glyph_names = False
-    options.hinting = True
-    options.drop_tables += ['BASE', 'vhea', 'vmtx']     # no vertical text in a one-line label
     font = TTFont(source)
-    subsetter = subset.Subsetter(options)
-    subsetter.populate(unicodes=[ord(c) for c in characters])
-    subsetter.subset(font)
-    rename(font)
+    if subset:
+        characters = label_characters()
+        options = font_subset.Options()
+        options.name_IDs = ['*']            # keep every name record: the notices must survive
+        options.name_languages = ['*']
+        options.notdef_outline = True
+        options.glyph_names = False
+        options.hinting = True
+        options.drop_tables += ['BASE', 'vhea', 'vmtx']     # no vertical text in a one-line label
+        subsetter = font_subset.Subsetter(options)
+        subsetter.populate(unicodes=[ord(c) for c in characters])
+        subsetter.subset(font)
+    rename(font, subset)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     font.save(out)
-    return os.path.getsize(out), len(characters)
+    return os.path.getsize(out), len(font.getBestCmap())
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('source', nargs='?', help='IansuiDTTO-Light.ttf (the full Light font)')
     parser.add_argument('--out', default=DEFAULT_OUT, help='default: assets/fonts/WhisperNibLabel-Light.ttf')
+    parser.add_argument('--subset', action='store_true',
+                        help='keep only the characters the label can show (default: every glyph)')
     parser.add_argument('--list', action='store_true', help='print the characters and exit')
     args = parser.parse_args(argv)
     if args.list:
@@ -166,7 +178,7 @@ def main(argv=None):
         return 0
     if not args.source:
         parser.error('the source font is required')
-    size, count = build(args.source, args.out)
+    size, count = build(args.source, args.out, subset=args.subset)
     print(f'{args.out}: {size} bytes, {count} characters')
     return 0
 
