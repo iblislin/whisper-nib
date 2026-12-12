@@ -76,10 +76,22 @@ def write_manifest(path, rows):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-def make_source_tree(root):
+def make_source_tree(root, extras=False):
     """The Common Voice part of the GPU machine's data/ layout, in miniature: 6 train rows (the last
-    carries a personal-data pattern, row 2 a doubled full-width mark) and 9 dev rows."""
+    carries a personal-data pattern, row 2 a doubled full-width mark) and 9 dev rows. With
+    `extras`, also what cv_extra.py adds: 3 dev-extra rows and 4 "other" rows (one with a URL), by
+    two further speakers."""
     cv_ids = ["a" * 128, "b" * 128, "c" * 128]
+    if extras:
+        for name, n, ids in (("dev-extra", 3, ["d" * 128]), ("other", 4, ["e" * 128, "f" * 128])):
+            d = os.path.join(root, "cv-zhtw", name)
+            rows = []
+            for i in range(n):
+                make_wav(os.path.join(d, "wav", f"cv_{name}_{i}.wav"), 1.2, 300 + i)
+                text = f"額外的第{i}句話。" if not (name == "other" and i == 3) else "請看 https://example.com/x 這一頁。"
+                rows.append({"audio": f"wav/cv_{name}_{i}.wav", "text": text, "duration": 1.2, "speaker": ids[i % len(ids)]})
+            write_manifest(os.path.join(d, "manifest.jsonl"), rows)
+        cv_ids += ["d" * 128, "e" * 128, "f" * 128]
     for split, n in (("train", 6), ("dev", 9)):
         d = os.path.join(root, "cv-zhtw", split)
         crows = []
@@ -110,7 +122,9 @@ def make_old_synth(root):
 
 def extract_all(package_dir, target_root):
     """What the notebook does after downloading: untar every shard next to its manifest."""
-    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
+    subs = [os.path.join("cv-zhtw", n) for n in ("train", "dev", "dev-extra", "other")
+            if os.path.isdir(os.path.join(package_dir, "cv-zhtw", n))]
+    for sub in subs:
         src = os.path.join(package_dir, sub)
         dst = os.path.join(target_root, sub)
         os.makedirs(dst, exist_ok=True)
@@ -133,11 +147,14 @@ class PackageDatasetTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def build(self, *extra):
+    def build(self, *extra, extras=False):
         argv = ["build",
                 "--cv-train-manifest", os.path.join(self.root, "cv-zhtw", "train", "manifest.jsonl"),
                 "--cv-dev-manifest", os.path.join(self.root, "cv-zhtw", "dev", "manifest.jsonl"),
                 "--dev-sample-n", "4", "--out", self.out, *extra]
+        if extras:
+            argv += ["--cv-dev-extra-manifest", os.path.join(self.root, "cv-zhtw", "dev-extra", "manifest.jsonl"),
+                     "--cv-other-manifest", os.path.join(self.root, "cv-zhtw", "other", "manifest.jsonl")]
         buf = io.StringIO()
         old, sys.stdout = sys.stdout, buf
         try:
@@ -261,6 +278,75 @@ class PackageDatasetTests(unittest.TestCase):
         self.assertEqual(pk.pii_flags("身分證 A123456789"), ["national_id"])
         for clean in ("今天天氣很好。", "在 2026 年 12 月 12 日開會", "價格是 1234567 元", "BERT-large 340M"):
             self.assertEqual(pk.pii_flags(clean), [], clean)
+
+
+class PackageExtrasTests(unittest.TestCase):
+    """The extra subsets of cv_extra.py: cv-zhtw/dev-extra and cv-zhtw/other."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, "data")
+        make_source_tree(self.root, extras=True)
+        self.out = os.path.join(self.tmp.name, "package")
+        cv = os.path.join(self.root, "cv-zhtw")
+        buf, old = io.StringIO(), sys.stdout
+        sys.stdout = buf
+        try:
+            rc = pk.main(["build", "--cv-train-manifest", os.path.join(cv, "train", "manifest.jsonl"),
+                          "--cv-dev-manifest", os.path.join(cv, "dev", "manifest.jsonl"),
+                          "--cv-dev-extra-manifest", os.path.join(cv, "dev-extra", "manifest.jsonl"),
+                          "--cv-other-manifest", os.path.join(cv, "other", "manifest.jsonl"),
+                          "--dev-sample-n", "4", "--out", self.out])
+        finally:
+            sys.stdout = old
+        self.assertEqual(rc, 0)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_extra_folders_are_there_verified_and_listed(self):
+        for name, rows in (("dev-extra", 3), ("other", 3)):                   # other: 4 minus the URL row
+            self.assertEqual(len(jlines(os.path.join(self.out, "cv-zhtw", name, "manifest.jsonl"))), rows, name)
+        self.assertEqual(pk.verify(self.out), [])
+        report = jload(os.path.join(self.out, "packaging-report.json"))
+        self.assertEqual(report["cv_selection"]["flagged_by_pattern"]["other"], {"url": 1})
+        self.assertEqual(report["cv_selection"]["flagged_rows_left_out"], 2)     # one train row and one other row
+        # a stray folder in the package is caught by the checksums
+        touch(os.path.join(self.out, "cv-zhtw", "other", "extra.txt"), "x")
+        self.assertTrue(any("not in SHA256SUMS" in p for p in pk.verify(self.out)))
+
+    def test_one_anonymous_numbering_over_every_subset(self):
+        ids = {}
+        for sub in ("train", "dev", "dev-extra", "other"):
+            for r in jlines(os.path.join(self.out, "cv-zhtw", sub, "manifest.jsonl")):
+                self.assertRegex(r["speaker"], r"^cv-\d{4}$")
+                ids.setdefault(r["speaker"], set()).add(sub)
+        self.assertEqual(jload(os.path.join(self.out, "packaging-report.json"))["cv_selection"]["speakers"], 6)
+        for root, _d, files in os.walk(self.out):
+            for name in files:
+                if not name.endswith(".tar"):
+                    for cid in ("d" * 128, "e" * 128, "f" * 128):
+                        self.assertNotIn(cid, slurp(os.path.join(root, name)))
+
+    def test_the_card_lists_the_extras_and_explains_how_other_was_chosen(self):
+        card = slurp(os.path.join(self.out, "README.md"))
+        self.assertIn("cv-zhtw/dev-extra/", card)
+        self.assertIn("cv-zhtw/other/", card)
+        self.assertIn("How `other` was selected", card)
+        self.assertIn("test split", card)
+        self.assertIn("license: cc0-1.0", card)
+
+    def test_without_the_extras_the_package_is_the_old_one(self):
+        out = os.path.join(self.tmp.name, "plain")
+        cv = os.path.join(self.root, "cv-zhtw")
+        old, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            pk.main(["build", "--cv-train-manifest", os.path.join(cv, "train", "manifest.jsonl"),
+                     "--cv-dev-manifest", os.path.join(cv, "dev", "manifest.jsonl"), "--dev-sample-n", "4", "--out", out])
+        finally:
+            sys.stdout = old
+        self.assertEqual(sorted(os.listdir(os.path.join(out, "cv-zhtw"))), ["dev", "train"])
+        self.assertNotIn("How `other` was selected", slurp(os.path.join(out, "README.md")))
 
 
 def make_ntuml_parquet(directory, n_per_shard, seed=0):
@@ -414,11 +500,13 @@ class RealMixTests(unittest.TestCase):
     def test_the_notebook_command_builds_a_mix_from_the_extracted_package(self):
         with tempfile.TemporaryDirectory() as tmp:
             src_root = os.path.join(tmp, "src")
-            make_source_tree(src_root)
+            make_source_tree(src_root, extras=True)
             package = os.path.join(tmp, "package")
             rc = pk.main(["build",
                           "--cv-train-manifest", os.path.join(src_root, "cv-zhtw", "train", "manifest.jsonl"),
                           "--cv-dev-manifest", os.path.join(src_root, "cv-zhtw", "dev", "manifest.jsonl"),
+                          "--cv-dev-extra-manifest", os.path.join(src_root, "cv-zhtw", "dev-extra", "manifest.jsonl"),
+                          "--cv-other-manifest", os.path.join(src_root, "cv-zhtw", "other", "manifest.jsonl"),
                           "--out", package])
             self.assertEqual(rc, 0)
             paths = ch.plan_paths("local", "e2e", home=os.path.join(tmp, "home"))
@@ -431,10 +519,12 @@ class RealMixTests(unittest.TestCase):
             cmd = ch.mix_command(HERE, paths, python=sys.executable)
             self.assertEqual(run(cmd), (0, ""))
             summary = jload(os.path.join(paths.mix_work, "mix_summary.json"))
-            self.assertEqual(summary["n_cv_train"], 5)                  # 6 minus the personal-data row
+            self.assertEqual(summary["n_cv_train"], 5 + 3 + 3)          # train 6-1, dev-extra 3, other 4-1 (personal-data rows out)
+            self.assertEqual({k: v["n"] for k, v in summary["cv_per_manifest"].items()},
+                             {"train": 5, "dev-extra": 3, "other": 3})
             self.assertEqual(summary["n_ntuml_after_sample"], 5)
             self.assertEqual(summary["n_user_in_mix"], 0)
-            self.assertEqual(summary["n_total_training_samples"], 10)
+            self.assertEqual(summary["n_total_training_samples"], 16)
             self.assertEqual(summary["n_dev_rows_written"], 9)          # --dev-sample-n 300 > 9 dev rows
             for row in jlines(os.path.join(paths.mix_work, "train_mix.jsonl")):
                 self.assertTrue(os.path.isfile(row["audio"]))
@@ -447,7 +537,8 @@ class RealMixTests(unittest.TestCase):
             self.assertEqual(run(cmd), (0, ""))
             self.assertEqual(jload(os.path.join(paths.mix_work, "mix_summary.json"))["n_ntuml_after_sample"], 0)
             # and an empty Common Voice manifest is refused, not silently trained on NTUML alone
-            touch(os.path.join(paths.data, "cv-zhtw", "train", "manifest.jsonl"))
+            for name in ("train", "dev-extra", "other"):
+                touch(os.path.join(paths.data, "cv-zhtw", name, "manifest.jsonl"))
             code, err = run(cmd)
             self.assertNotEqual(code, 0)
             self.assertIn("Common Voice train manifest is empty", err)

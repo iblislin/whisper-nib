@@ -174,9 +174,13 @@ class CommandsMatchTheRecipe(unittest.TestCase):
         self.assertEqual(t['--seed'], ['0'])
         self.assertEqual(t['--timestamp-fraction'], ['0.5'])
         self.assertEqual(t['--prompt-fraction'], ['0.5'])
-        # 1,150 steps of 32 over the 10,113 real rows = the 3.6 passes round 3.2 made (1,793 steps over 15,931 rows)
-        self.assertEqual(t['--max-steps'], ['1150'])
-        self.assertAlmostEqual(1150 * 32 / 10113, 1793 * 32 / 15931, delta=0.05)
+        # the default is the number of steps that makes the SAME 3.6 passes round 3.2 made (1,793 steps
+        # of 32 over 15,931 rows) over the real-speech mix
+        rows = sum(ch.MIX_ROWS.values())
+        self.assertEqual(t['--max-steps'], [str(ch.steps_for(rows))])
+        self.assertAlmostEqual(ch.RECIPE['max_steps'] * 32 / rows, 1793 * 32 / 15931, delta=0.02)
+        self.assertAlmostEqual(ch.steps_for(15931), 1793, delta=1)      # the control: the formula gives r3.2's own number
+        self.assertEqual(ch.MIX_ROWS['cv_train'] + ch.MIX_ROWS['ntuml'], 10113)     # the real rows of r3.2's mix
         self.assertEqual(t['--warmup-steps'], ['200'])
         self.assertEqual(t['--dev-loss-every'], ['250'])
         # ... as the pipeline that trained r3.2 / r4 states them

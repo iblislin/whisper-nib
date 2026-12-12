@@ -18,7 +18,7 @@ explanations; this page is the map and the FAQ.*
 
 * **還沒有人在真正的 Colab T4 上跑過。** notebook 的邏輯（每一格怎麼接、斷線後怎麼接續、各種錯誤訊息）已經用假的 GPU 與假的網路
   在本機逐格執行驗證過（`tools/gpu-train/test_notebook_rehearsal.py`）；真正的套件安裝、T4 的記憶體是否夠用、
-  訓練速度，都**沒有量過**。文件裡的時間（每步 20 到 35 秒、1,150 步共 6 到 11 小時）是由 V100 的實測（每步約 11 秒）推估的。
+  訓練速度，都**沒有量過**。文件裡的時間（每步 20 到 35 秒、4,961 步共 28 到 48 小時）是由 V100 的實測（每步約 11 秒）推估的。
   由維護者以「第一次使用」的身分照著做一遍，才算驗收（見最後一節）。
 * **資料集還沒公開。** 第 5 步要下載的 Hugging Face 資料集在維護者核准之前不存在（打包腳本已備好，見
   [`train-data-licences.md`](train-data-licences.md)）；在那之前第 5 步會明白說「下載失敗」。
@@ -30,7 +30,8 @@ explanations; this page is the map and the FAQ.*
 
 1. 一個 **Google 帳號**，免費版就夠，不需要另外申請或付費。
 2. 雲端硬碟約 **12 GB** 的空間（免費帳號有 15 GB；先到 <https://drive.google.com> 看用量）。
-3. **時間**：全部訓練約 6 到 11 小時（估計），免費版會被中斷、也有每日用量上限，所以要分成幾次；每次中斷後自動接續。
+3. **時間**：預設 4,961 步（資料 44,097 筆看 3.6 輪）約 28 到 48 小時（估計），免費版會被中斷、也有每日用量上限，所以要分成好幾天；每次中斷後自動接續。
+   **想少花時間就把第 3 步的 `MAX_STEPS` 調小**（每 100 步約 0.6 到 1 小時；續訓時也可以改）。資料下載約 2 GB（Common Voice）加 4 GB（NTUML）。
 4. 一台能開瀏覽器的電腦（建議 Chrome），訓練期間分頁不要關、電腦不要睡眠。
 
 ## 全程地圖 · The whole path
@@ -45,7 +46,7 @@ explanations; this page is the map and the FAQ.*
 | 5 | 下載資料 | 5 到 15 分鐘 | 等 |
 | 6 | （選用）放你自己的錄音 | 幾秒 | 見下面 |
 | 7 | 詞彙檔與訓練資料 | 2 到 5 分鐘 | （選用）先改雲端硬碟上的 `vocab/*.txt` |
-| 8 | **訓練** | **6 到 11 小時（可分次）** | 等；斷線就照下面的「斷線之後」 |
+| 8 | **訓練** | **28 到 48 小時（可分次，預設值）** | 等；斷線就照下面的「斷線之後」 |
 | 9 | 合併、轉成 CTranslate2 | 10 到 20 分鐘 | 等 |
 | 10 | 轉成 ggml | 10 到 15 分鐘 | 等（只用 Linux 可跳過） |
 | 11 | 取得成果、在 WhisperNib 裡安裝 | 幾分鐘 | 從雲端硬碟下載，照印出的步驟安裝 |
@@ -160,6 +161,7 @@ checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WA
 | `tools/gpu-train/colab_helpers.py` | 不需要 GPU 就能決定的邏輯（路徑、GPU 檢查、指令列、續訓狀態、進度、核對）；有單元測試 |
 | `tools/gpu-train/fetch_ntuml_subset.py` | 從原處下載 NTUML2021 的 3,000 段 |
 | `tools/gpu-train/package_dataset.py` | 把公開資料打包成 Hugging Face 資料集（維護者用，不上傳） |
+| `tools/gpu-train/cv_extra.py` | 額外的 Common Voice 資料：dev 多出來的錄音，以及未驗證的 `other` 經「語音辨識回讀檢查」後留下的錄音（排除 CV test 的說話者與句子）；細節與數字見 `train-data-licences.md` |
 | `tools/gpu-train/example_hotwords.txt`、`example_terms.txt` | 中性的範例詞彙（r3.2 原本用維護者的個人詞彙，沒有放進 repo） |
 | `tools/gpu-train/build_train_mix_real.py` | 組訓練資料：r3.2／r4 資料裡的真人部分，沒有合成語音（有測試證明與舊的 `build_train_mix_r4.py` 逐列相同） |
 | `train_lora_r32.py`、`merge_and_convert.sh` | 訓練、合併轉換（r3.2 / r4 / r5t 用的同一組腳本） |

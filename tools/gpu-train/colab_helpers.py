@@ -70,11 +70,34 @@ RECIPE = {
     "timestamp_fraction": 0.5,
     "prompt_fraction": 0.5,
     "dev_loss_every": 250,
-    # Round 3.2 ran 1,793 steps of 32 over a mix of 15,931 rows = 3.6 epochs. The real-speech mix has
-    # 10,113 rows (7,113 Common Voice + 3,000 NTUML2021), so the same 3.6 epochs is 1,138 steps:
-    # 1,150 keeps the number of passes over each real clip from growing (a choice, not a measurement).
-    "max_steps": 1150,
+    "max_steps": None,       # filled below from the size of the mix (steps_for)
 }
+# Common Voice zh-TW subsets of the real-speech mix, in the order the notebook passes them to
+# build_train_mix_real.py (cv_extra.py makes the last two).
+CV_SUBSETS = ("train", "dev-extra", "other")
+
+# Rows of the real-speech mix (counted 2026-12-12 with cv_extra.py, docs/train-data-licences.md):
+# Common Voice train, the NTUML2021 sample, the dev clips beyond the 300 loss-logging ones, and the
+# unvalidated "other" clips that passed the read-back check.
+MIX_ROWS = {"cv_train": 7113, "ntuml": 3000, "dev_extra": 4682, "other": 29302}
+PASSES = 3.6        # round 3.2: 1,793 steps x 32 over 15,931 rows
+DATASET_GB = 2.0    # size of the hosted Common Voice dataset (FLAC), measured with package_dataset.py
+
+
+def steps_for(rows, passes=PASSES, batch=32):
+    """Optimizer steps for `passes` passes over `rows` training rows at an effective batch of `batch`."""
+    return round(passes * rows / batch)
+
+
+RECIPE["max_steps"] = steps_for(sum(MIX_ROWS.values()))
+
+SECONDS_PER_STEP = (20, 35)     # estimated for a T4 from the V100's ~11 s (16 x 2 on Breeze); not measured on a T4
+
+
+def train_hours(steps, seconds=SECONDS_PER_STEP):
+    """(low, high) hours for `steps` optimizer steps at the estimated seconds per step."""
+    return steps * seconds[0] / 3600.0, steps * seconds[1] / 3600.0
+
 # Round 3.2's effective batch is 32 sequences per optimizer step. 4 x 8 is the default that is
 # expected to fit a 15 GB T4 with the 32-layer large-v3 decoder; it is an estimate, not a
 # measurement on a T4 (the V100 runs used 16 x 2 on a different base).
@@ -251,9 +274,10 @@ def judge_gpu(gpus, platform="colab"):
 # ---------------------------------------------------------------------------------------------
 
 def mix_command(repo_tools, paths, python="python3", user_manifest=None, user_audio_root=None,
-                user_copies=1, cap_total=None):
+                user_copies=1, cap_total=None, cv_subsets=CV_SUBSETS):
     """build_train_mix_real.py: the REAL rows of round 3.2's mix (no synthetic speech), with its
-    sampling and label treatment (no label is printed).
+    sampling and label treatment, plus the extra Common Voice subsets (`cv_subsets`: train, and
+    since 2026-12-12 dev-extra and other, see cv_extra.py). No label is printed.
 
     The builder always wants an NTUML2021 manifest; a user who skips that download gets an EMPTY
     manifest file (a valid input: the slice is then simply absent)."""
@@ -263,7 +287,7 @@ def mix_command(repo_tools, paths, python="python3", user_manifest=None, user_au
            "--ntuml-train-manifest", os.path.join(d, "ntuml2021", "train", "manifest.jsonl"),
            "--ntuml-audio-root", os.path.join(d, "ntuml2021", "train"),
            "--ntuml-sample-n", "3000",
-           "--cv-train-manifest", os.path.join(d, "cv-zhtw", "train", "manifest.jsonl"),
+           "--cv-train-manifest", *[os.path.join(d, "cv-zhtw", s, "manifest.jsonl") for s in cv_subsets],
            "--dev-manifest", os.path.join(d, "cv-zhtw", "dev", "manifest.jsonl"),
            "--dev-sample-n", "300", "--seed", "0",
            "--out-mix", os.path.join(paths.mix_work, "train_mix.jsonl"),

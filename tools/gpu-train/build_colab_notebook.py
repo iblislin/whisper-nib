@@ -28,15 +28,41 @@ NOTEBOOK = os.path.join(REPO, "notebooks", "train_lora_colab.ipynb")
 COLAB_URL = "https://colab.research.google.com/github/iblislin/whisper-nib/blob/main/notebooks/train_lora_colab.ipynb"
 BADGE = f"[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)]({COLAB_URL})"
 
+sys.path.insert(0, HERE)
+import colab_helpers as ch  # noqa: E402
+
+# The numbers that follow from the size of the mix are computed, never typed: they are replaced in
+# every cell text (a @@NAME@@ token), so the notebook cannot disagree with colab_helpers.
+_STEPS = ch.RECIPE["max_steps"]
+_LO, _HI = ch.train_hours(_STEPS)
+_ROWS = sum(ch.MIX_ROWS.values())
+SUBS = {
+    "@@STEPS@@": f"{_STEPS:,}", "@@STEPS_RAW@@": str(_STEPS),
+    "@@HOURS@@": f"{_LO:.0f} 到 {_HI:.0f}", "@@HOURS_EN@@": f"{_LO:.0f} to {_HI:.0f}",
+    "@@ROWS@@": f"{_ROWS:,}", "@@ROWS_APPROX@@": f"{round(_ROWS, -2):,}",
+    "@@OTHER@@": f"{ch.MIX_ROWS['other']:,}", "@@DEV_EXTRA@@": f"{ch.MIX_ROWS['dev_extra']:,}",
+    "@@CV_TRAIN@@": f"{ch.MIX_ROWS['cv_train']:,}", "@@NTUML@@": f"{ch.MIX_ROWS['ntuml']:,}",
+    "@@PASSES@@": str(ch.PASSES),
+    "@@PCT640@@": f"{100 * 640 / _STEPS:.1f}",
+    "@@DL_GB@@": f"{ch.DATASET_GB:.1f}",
+}
+
 CELLS = []
 
 
+def _sub(text):
+    for token, value in SUBS.items():
+        text = text.replace(token, value)
+    assert "@@" not in text, "an unreplaced @@TOKEN@@ in a cell text"
+    return text
+
+
 def md(text):
-    CELLS.append(("markdown", textwrap.dedent(text).strip("\n")))
+    CELLS.append(("markdown", _sub(textwrap.dedent(text).strip("\n"))))
 
 
 def code(text):
-    CELLS.append(("code", textwrap.dedent(text).strip("\n")))
+    CELLS.append(("code", _sub(textwrap.dedent(text).strip("\n"))))
 
 
 # =============================================================================================
@@ -68,9 +94,9 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 
 1. **一個 Google 帳號。** 免費版就夠，不需要另外申請或付費。 *A Google account; the free tier is enough.*
 2. **雲端硬碟至少約 12 GB 的空間**（免費帳號有 15 GB）：存訓練進度與成果。 *About 12 GB free on Google Drive.*
-3. **時間與耐心。** 我們**預估**（尚未在 T4 上實測）每個訓練步驟約 20 到 35 秒，全部 1,150 步約 6 到 11 小時。
+3. **時間與耐心。** 我們**預估**（尚未在 T4 上實測）每個訓練步驟約 20 到 35 秒，全部 @@STEPS@@ 步約 @@HOURS@@ 小時。
    免費版的 GPU 會被中斷、也有每日用量上限，所以通常要分成好幾次、好幾天完成；**每次中斷後都會自動從上次的進度接續**
-   （看下面的「斷線之後」）。 *Estimated, not yet measured on a T4: 20 to 35 s per step, 6 to 11 hours for the 1,150 steps. The free
+   （看下面的「斷線之後」）。 *Estimated, not yet measured on a T4: 20 to 35 s per step, @@HOURS_EN@@ hours for the @@STEPS@@ steps. The free
    tier disconnects and has a daily quota, so it takes several sessions; every disconnect resumes where it stopped.*
 4. **瀏覽器的這個分頁要一直開著**，電腦不要睡眠。 *Keep this browser tab open and the computer awake.*
 
@@ -85,7 +111,7 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 | 5 | 下載訓練資料 *download the data* | 5 到 15 分鐘 |
 | 6 | （選用）你自己的錄音 *optional: your own recordings* | 幾秒 |
 | 7 | 準備詞彙、組出訓練資料 *vocabulary and the training mix* | 2 到 5 分鐘 |
-| 8 | **訓練** *train* | **6 到 11 小時（可分次）** |
+| 8 | **訓練** *train* | **@@HOURS@@ 小時（可分次）** |
 | 9 | 合併並轉成 CTranslate2 *merge and convert to CTranslate2* | 10 到 20 分鐘 |
 | 10 | 轉成 ggml *convert to ggml* | 10 到 15 分鐘 |
 | 11 | 取得成果、在 WhisperNib 裡安裝 *get the files, install in WhisperNib* | 幾分鐘 |
@@ -215,7 +241,7 @@ md(r"""
 | `RUN_NAME` | 這次訓練的名字，也是雲端硬碟裡的資料夾名。**同一次訓練斷線後重來，請用同一個名字**，才會接續；想重頭開始就換一個新名字。 |
 | `SMOKE_TEST` | 打勾＝只訓練 20 步來測試整條路，估計約 1 小時。測完請取消勾選並換新的 `RUN_NAME`。 |
 | `BASE_MODEL` | 起點模型，預設 `openai/whisper-large-v3`（Apache-2.0 授權，美國）。 |
-| `MAX_STEPS` | 總共訓練幾步，預設 1,150：資料只有 r3.2 的真人部分（約 10,100 筆），1,150 步讓每筆資料被看的次數和 r3.2 一樣（約 3.6 輪）。 |
+| `MAX_STEPS` | 總共訓練幾步，預設 @@STEPS@@：資料約 @@ROWS_APPROX@@ 筆，@@STEPS@@ 步讓每筆資料被看的次數和 r3.2 一樣（約 @@PASSES@@ 輪）。**想少花時間可以調小**：每少 100 步約少 0.6 到 1 小時，只是看的輪數變少；這個值可以在續訓時改（它不在不能改的清單裡）。 |
 | `BATCH_SIZE` × `GRAD_ACCUM` | 每步的樣本數必須是 32（4×8、8×4、16×2…）。**T4 的記憶體小，預設 4×8；若第 8 步說記憶體不足，改成 2×16。** 注意：開始訓練之後再改這兩個，會被拒絕接續（見常見問題）。 |
 | `CHECKPOINT_EVERY` | 每幾步存一次進度到雲端硬碟，預設 100（約 40 分鐘）。 |
 | `DATASET_REPO` | 公開資料的位置（Hugging Face）。 |
@@ -238,7 +264,7 @@ code(r'''
 RUN_NAME = "real-large-v3"  #@param {type:"string"}
 SMOKE_TEST = False  #@param {type:"boolean"}
 BASE_MODEL = "openai/whisper-large-v3"  #@param {type:"string"}
-MAX_STEPS = 1150  #@param {type:"integer"}
+MAX_STEPS = @@STEPS_RAW@@  #@param {type:"integer"}
 BATCH_SIZE = 4  #@param {type:"integer"}
 GRAD_ACCUM = 8  #@param {type:"integer"}
 CHECKPOINT_EVERY = 100  #@param {type:"integer"}
@@ -306,13 +332,15 @@ md(r"""
 ## 第 5 步 · 下載訓練資料 · Step 5: download the training data
 
 訓練資料是兩份公開的真人語音。**第一份（Common Voice 17.0 台灣華語，CC0）**已經整理成一個公開的 Hugging Face 資料集
-（`DATASET_REPO`），這一格直接下載、核對檢查碼、解壓縮，約 0.4 GB。**第二份（臺大機器學習課程錄音 NTUML2021）**
+（`DATASET_REPO`；裡面有 train、dev 多出來的 @@DEV_EXTRA@@ 段、以及未驗證錄音中通過「語音辨識回讀檢查」的 @@OTHER@@ 段，
+挑法見 `docs/train-data-licences.md`），這一格直接下載、核對檢查碼、解壓縮，約 @@DL_GB@@ GB。**第二份（臺大機器學習課程錄音 NTUML2021）**
 依授權說明不由本專案轉發，這一格改從**原作者的位置**下載 13 個檔案、每次只留一個、最後只保留需要的 3,000 段（約 4 GB 下載，5 到 15 分鐘）；
 抽出的結果會存一份到雲端硬碟，**斷線重來時不必再下載一次**。每一份的來源與授權、以及為什麼**不用合成語音**，
 寫在 [`docs/train-data-licences.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/train-data-licences.md)。
 
 *The data is two public real-speech sources. Common Voice 17.0 zh-TW (CC0) is hosted as one public Hugging Face dataset;
-this cell downloads, checksums and extracts it (about 0.4 GB). NTUML2021 is not redistributed by the project: the
+this cell downloads, checksums and extracts it (about @@DL_GB@@ GB; besides train it holds the dev clips beyond the 300
+loss-logging ones and the unvalidated clips that a read-back check kept, @@DEV_EXTRA@@ and @@OTHER@@ clips). NTUML2021 is not redistributed by the project: the
 cell fetches it from its original location, one shard at a time, and keeps only the 3,000 clips the recipe uses
 (about 4 GB of download). The extracted slice is cached on Drive so a reconnect does not download it again. Synthetic
 speech is no longer used; the reason is in the licence document.*
@@ -337,9 +365,11 @@ if not os.path.isfile(marker):
     if problems:
         raise RuntimeError("檢查碼不符，檔案可能損壞，請刪掉 /content/work/data 後重新執行這一格： " + "; ".join(problems[:5]))
     print(f"檢查碼全部相符（{ok} 個檔案）。 All {ok} checksums match.")
-    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
-        n = ch.extract_shards(os.path.join(paths.data, sub))
-        print(f"  {sub}: 解壓縮 {n} 個檔案 · extracted {n} files")
+    for sub in ["train", "dev"] + list(ch.CV_SUBSETS[1:]):
+        folder = os.path.join(paths.data, "cv-zhtw", sub)
+        if os.path.isdir(folder):
+            n = ch.extract_shards(folder)
+            print(f"  cv-zhtw/{sub}: 解壓縮 {n} 個檔案 · extracted {n} files")
 else:
     print("公開資料已經在這台電腦上。 The public data is already here.")
 
@@ -418,7 +448,8 @@ md(r"""
 再執行這一格。**開始訓練之後不要再改它們**（改了就不能接續，原因見常見問題）；檔案已存在時這一格不會覆蓋它們。
 格式見 [`tools/gpu-train/README.md`](https://github.com/iblislin/whisper-nib/blob/main/tools/gpu-train/README.md)。
 
-**組出訓練資料。** 這一格把兩份真人語音混在一起（Common Voice 7,113 筆加 NTUML2021 的 3,000 筆，共約 10,100 筆；抽樣與 r3.2 相同），
+**組出訓練資料。** 這一格把兩份真人語音混在一起（Common Voice：train @@CV_TRAIN@@、dev 多出來的 @@DEV_EXTRA@@、過濾後的 other @@OTHER@@；
+加 NTUML2021 的 @@NTUML@@ 筆，共約 @@ROWS_APPROX@@ 筆；NTUML 與 Common Voice train 的抽樣與 r3.2 相同），
 做標點與空白的正規化，並跑兩道檢查，**只印筆數**。沒有合成語音，所以資料裡的標點比 r3.2 少，訓練出來的模型也可能比 r3.2 少加標點。
 組好的清單存一份到雲端硬碟；斷線重來時會重組並**核對跟上次是否完全相同**（不同就不能接續，這一格會直接告訴你）。
 
@@ -444,16 +475,22 @@ for path, text in ((paths.hotwords_file, hot), (paths.terms_file, terms)):
         print(f"沿用既有的詞彙檔 · keeping {path}")
 
 # --- the mix ----------------------------------------------------------------------------------
+subsets = [s for s in ch.CV_SUBSETS if os.path.isfile(os.path.join(paths.data, "cv-zhtw", s, "manifest.jsonl"))]
+if subsets != list(ch.CV_SUBSETS):
+    print("⚠ 資料集裡沒有 " + ", ".join(set(ch.CV_SUBSETS) - set(subsets)) + "：這次的訓練資料比預設少。 Some Common Voice subsets are missing from the dataset.")
 cmd = ch.mix_command(TOOLS, paths, python=sys.executable, user_manifest=USER_MANIFEST,
-                     user_audio_root=USER_AUDIO_ROOT, user_copies=USER_COPIES, cap_total=CAP_TOTAL)
+                     user_audio_root=USER_AUDIO_ROOT, user_copies=USER_COPIES, cap_total=CAP_TOTAL, cv_subsets=subsets)
 code_, tail = ch.run_logged(cmd, os.path.join(paths.logs_dir, "build-mix.log"), tail=6)
 if code_ != 0:
     print("\n".join(tail))
     raise RuntimeError("組訓練資料失敗，錯誤在上面（也存在雲端硬碟的 logs/build-mix.log）。 Building the mix failed.")
 with open(os.path.join(paths.mix_work, "mix_summary.json"), encoding="utf-8") as f:
     s = json.load(f)
-print(f"訓練資料 {s['n_total_training_samples']} 筆：Common Voice {s['n_cv_train']}、NTUML2021 {s['n_ntuml_after_sample']}、"
-      f"你的錄音 {s['n_user_in_mix']}；開發集 {s['n_dev_rows_written']}")
+per = ", ".join(k + " " + str(v["n"]) for k, v in s["cv_per_manifest"].items())
+print(f"訓練資料 {s['n_total_training_samples']} 筆：Common Voice {s['n_cv_train']}（{per}）、"
+      f"NTUML2021 {s['n_ntuml_after_sample']}、你的錄音 {s['n_user_in_mix']}；開發集 {s['n_dev_rows_written']}")
+passes = MAX_STEPS * 32 / max(1, s["n_total_training_samples"])
+print(f"{MAX_STEPS} 步 × 32 ＝ 看完整份資料 {passes:.1f} 輪 · {MAX_STEPS} steps of 32 = {passes:.1f} passes over the mix")
 
 # --- the two gates of the round 3.2 pipeline (counts only) -------------------------------------
 for script in ("clean_labels.py", "label_norm_r31.py"):
@@ -485,7 +522,7 @@ md(r"""
 按 ▶ 之後，這一格會一直「執行中」，直到訓練完成（或被斷線）。它每分鐘更新一行進度，形如：
 
 ```
-03:41:12  第 640/1150 步 (55.7%) | loss 1.234 | 預計還要 2 小時 33 分 | （從第 500 步接續） | 最近的 checkpoint：第 500 步
+03:41:12  第 640/@@STEPS_RAW@@ 步 (@@PCT640@@%) | loss 1.234 | 預計還要 2 小時 33 分 | （從第 500 步接續） | 最近的 checkpoint：第 500 步
 ```
 
 * **loss** 應該慢慢下降（一開始可能大於 1，之後會到 0.3 左右）；若變成 `nan` 或一直不動，請停止並回報。

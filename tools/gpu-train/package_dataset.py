@@ -15,9 +15,13 @@ The BreezyVoice speech of earlier rounds ("synth4") is NOT packaged and is not u
 (decision of 2026-12-12: the generator contains CosyVoice weights, docs/train-data-licences.md),
 and NTUML2021 is not redistributed (the notebook fetches it, fetch_ntuml_subset.py).
 
-Input layout (the layout of the GPU machine's data/ directory, 16 kHz mono 16-bit wav):
-  data/cv-zhtw/train/manifest.jsonl   Common Voice 17.0 zh-TW train, speaker = client_id
-  data/cv-zhtw/dev/manifest.jsonl     Common Voice 17.0 zh-TW dev (300 are sampled, like the mix does)
+Input (manifests of 16 kHz mono 16-bit wav; every row {audio (relative to the manifest's folder),
+text, duration, speaker = client_id}): the GPU machine's data/cv-zhtw/train and data/cv-zhtw/dev, or
+the folders `cv_extra.py manifests` writes (wav/train, wav/dev_loss, wav/dev_extra, wav/other):
+  --cv-train-manifest        Common Voice 17.0 zh-TW train
+  --cv-dev-manifest          Common Voice 17.0 zh-TW dev (300 are sampled, like the mix does)
+  --cv-dev-extra-manifest    optional: the dev clips beyond the 300 (cv_extra.py)
+  --cv-other-manifest        optional: the unvalidated clips that passed the read-back check (cv_extra.py)
 
 Output layout (extracting every wav-*.tar next to its manifest recreates that layout, so the
 notebook calls build_train_mix_real.py on it directly):
@@ -25,7 +29,7 @@ notebook calls build_train_mix_real.py on it directly):
   SHA256SUMS                          every other file
   packaging-report.json               counts only
   cv-zhtw/train/manifest.jsonl, cv-zhtw/train/wav-00000.tar ...   members "wav/<name>.flac"
-  cv-zhtw/dev/manifest.jsonl,   cv-zhtw/dev/wav-00000.tar ...
+  cv-zhtw/dev/, cv-zhtw/dev-extra/, cv-zhtw/other/                the same shape
 
 Decisions made here, each with its reason:
   * FLAC, not wav: lossless (verify decodes every file and compares the samples with the source
@@ -158,10 +162,16 @@ def drop_flagged(rows, keep_flagged=False):
     return kept, flagged, n_left_out
 
 
-def select_cv(train_manifest, dev_manifest, dev_sample_n, seed, keep_flagged=False):
-    """Common Voice rows with the client_id replaced by cv-NNNN. The dev sample is drawn like
-    the mix builders draw it (random.Random(seed).sample over the manifest rows, BEFORE any row is
-    left out), so the 300 clips are the very clips round 3.2 logged its dev loss on."""
+EXTRA_SUBSETS = ("dev-extra", "other")      # folders cv-zhtw/dev-extra and cv-zhtw/other (cv_extra.py makes them)
+
+
+def select_cv(train_manifest, dev_manifest, dev_sample_n, seed, keep_flagged=False, extra_manifests=None):
+    """Common Voice rows with the client_id replaced by cv-NNNN (one numbering over every subset,
+    in the order train, dev, then the extras). The dev sample is drawn like the mix builders draw it
+    (random.Random(seed).sample over the manifest rows, BEFORE any row is left out), so the 300 clips
+    are the very clips round 3.2 logged its dev loss on. `extra_manifests` = {"dev-extra": path,
+    "other": path}, taken whole. -> (train, dev, {name: rows}, counts)."""
+    extra_manifests = extra_manifests or {}
     train = read_jsonl(train_manifest)
     dev = read_jsonl(dev_manifest)
     n_train_before, n_dev_before = len(train), len(dev)
@@ -170,6 +180,18 @@ def select_cv(train_manifest, dev_manifest, dev_sample_n, seed, keep_flagged=Fal
     n_dev_sampled = len(dev)
     train, flagged_train, out_train = drop_flagged(train, keep_flagged)
     dev, flagged_dev, out_dev = drop_flagged(dev, keep_flagged)
+    counts = {"flagged_by_pattern": {"train": flagged_train, "dev": flagged_dev}}
+    left_out = out_train + out_dev
+    extras = {}
+    for name, path in extra_manifests.items():
+        rows = read_jsonl(path)
+        counts[f"{name.replace('-', '_')}_rows_in_manifest"] = len(rows)
+        rows, flagged, n_out = drop_flagged(rows, keep_flagged)
+        counts["flagged_by_pattern"][name] = flagged
+        left_out += n_out
+        for r in rows:
+            r["_root"] = os.path.dirname(os.path.abspath(path))
+        extras[name] = rows
     ids = {}
 
     def anon(r):
@@ -178,22 +200,42 @@ def select_cv(train_manifest, dev_manifest, dev_sample_n, seed, keep_flagged=Fal
             ids[sp] = f"cv-{len(ids) + 1:04d}"
         return ids[sp]
 
-    for r in train + dev:
+    for r in train + dev + [r for rows in extras.values() for r in rows]:
         r["speaker"] = anon(r)
     for r in train:
         r["_root"] = os.path.dirname(os.path.abspath(train_manifest))
     for r in dev:
         r["_root"] = os.path.dirname(os.path.abspath(dev_manifest))
-    return train, dev, {"train_rows_in_manifest": n_train_before, "train_rows": len(train),
-                        "dev_rows_in_manifest": n_dev_before, "dev_rows_sampled": n_dev_sampled,
-                        "dev_rows": len(dev), "speakers": len(ids),
-                        "flagged_by_pattern": {"train": flagged_train, "dev": flagged_dev},
-                        "flagged_rows_left_out": out_train + out_dev}
+    counts.update({"train_rows_in_manifest": n_train_before, "train_rows": len(train),
+                   "dev_rows_in_manifest": n_dev_before, "dev_rows_sampled": n_dev_sampled,
+                   "dev_rows": len(dev), "speakers": len(ids), "flagged_rows_left_out": left_out})
+    return train, dev, extras, counts
 
 
 def card_text(repo_id, report):
     tr, dv = report["cv-zhtw/train"], report["cv-zhtw/dev"]
     hours = lambda x: f"{x['hours']:.2f}"  # noqa: E731
+    extra_rows = ""
+    if "cv-zhtw/dev-extra" in report:
+        x = report["cv-zhtw/dev-extra"]
+        extra_rows += (f"| `cv-zhtw/dev-extra/` | Common Voice 17.0 zh-TW, the dev clips that are not the 300 loss-logging "
+                       f"clips (validated; no speaker of CV test) | {x['rows']} | {hours(x)} | {x['speakers']} | CC0 1.0 |\n")
+    if "cv-zhtw/other" in report:
+        x = report["cv-zhtw/other"]
+        extra_rows += (f"| `cv-zhtw/other/` | Common Voice 17.0 zh-TW, unvalidated (\"other\") clips kept after a "
+                       f"read-back check (see below; no speaker of CV test) | {x['rows']} | {hours(x)} | {x['speakers']} | CC0 1.0 |\n")
+    extra_text = ""
+    if "cv-zhtw/other" in report:
+        extra_text = """
+## How `other` was selected
+
+The unvalidated clips have fewer votes than Common Voice asks for, so their labels are less certain.
+They were kept only when a stock OpenAI Whisper model (`large-v3-turbo`, run on CPU) reads them back close
+to their label; the threshold, the control measurements and the counts are in
+`docs/train-data-licences.md` of the repository. Clips of speakers who appear in Common Voice's test split,
+and clips whose sentence is a test sentence, were removed from `dev-extra` and `other`, so the test split
+stays clean for evaluation.
+"""
     return f"""---
 license: cc0-1.0
 language:
@@ -202,15 +244,15 @@ pretty_name: Common Voice 17.0 zh-TW, training subset for WhisperNib
 task_categories:
 - automatic-speech-recognition
 size_categories:
-- 1K<n<10K
+- 10K<n<100K
 viewer: false
 ---
 
 # {repo_id}
 
 Real Taiwan-Mandarin speech for training [WhisperNib](https://github.com/iblislin/whisper-nib)
-models: a repackaging of **Mozilla Common Voice 17.0, zh-TW** (train, plus 300 dev clips for loss
-logging). It is what `notebooks/train_lora_colab.ipynb` downloads. The other real-speech source of the
+models: a repackaging of **Mozilla Common Voice 17.0, zh-TW** (train, 300 dev clips for loss logging, and
+the extra dev and "other" clips listed below). It is what `notebooks/train_lora_colab.ipynb` downloads. The other real-speech source of the
 recipe, NTUML2021, is **not** here: the notebook fetches it from its original location. There is no
 synthetic speech in this dataset.
 
@@ -218,7 +260,7 @@ synthetic speech in this dataset.
 |---|---|---|---|---|---|
 | `cv-zhtw/train/` | Common Voice 17.0 zh-TW, train | {tr['rows']} | {hours(tr)} | {tr['speakers']} | CC0 1.0 |
 | `cv-zhtw/dev/` | Common Voice 17.0 zh-TW, dev (the 300 clips used for loss logging only) | {dv['rows']} | {hours(dv)} | {dv['speakers']} | CC0 1.0 |
-
+{extra_rows}
 Format: `manifest.jsonl` (one `{{"audio", "text", "duration", "speaker"}}` per line) and
 `wav-NNNNN.tar` shards of lossless FLAC, 16 kHz mono. Extract every shard in the folder of its
 manifest (`tar -xf wav-00000.tar`); the manifest's `audio` paths are then correct. `SHA256SUMS`
@@ -233,7 +275,7 @@ Thank you to the Common Voice contributors and to Mozilla. The copy used is the
 from Hugging Face. Speaker ids (`client_id` hashes) were replaced by `cv-0001` ... so the contributors
 cannot be looked up; please do not try to identify them. Rows whose text looks like it contains a
 personal data pattern (e-mail address, URL, phone number, national ID number) were left out.
-
+{extra_text}
 ## Takedown
 
 If a sentence here is your text, or you recognise your voice or personal data, open an issue at
@@ -253,13 +295,18 @@ def build(args):
     if os.path.exists(out) and os.listdir(out):
         raise SystemExit(f"{out} exists and is not empty; choose a new --out (nothing is overwritten)")
     os.makedirs(out, exist_ok=True)
-    cv_train, cv_dev, cv_counts = select_cv(args.cv_train_manifest, args.cv_dev_manifest,
-                                            args.dev_sample_n, args.seed, keep_flagged=args.keep_flagged)
+    extra_manifests = {name: getattr(args, "cv_" + name.replace("-", "_") + "_manifest") for name in EXTRA_SUBSETS
+                       if getattr(args, "cv_" + name.replace("-", "_") + "_manifest")}
+    cv_train, cv_dev, cv_extras, cv_counts = select_cv(args.cv_train_manifest, args.cv_dev_manifest,
+                                                       args.dev_sample_n, args.seed, keep_flagged=args.keep_flagged,
+                                                       extra_manifests=extra_manifests)
     root_of = lambda r: r["_root"]  # noqa: E731
     report = {
         "cv-zhtw/train": _write_subset(out, os.path.join("cv-zhtw", "train"), cv_train, root_of, args.shard_bytes),
         "cv-zhtw/dev": _write_subset(out, os.path.join("cv-zhtw", "dev"), cv_dev, root_of, args.shard_bytes),
     }
+    for name, rows in cv_extras.items():
+        report[f"cv-zhtw/{name}"] = _write_subset(out, os.path.join("cv-zhtw", name), rows, root_of, args.shard_bytes)
     report["cv_selection"] = cv_counts
     with open(os.path.join(out, "packaging-report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1, sort_keys=True)
@@ -267,7 +314,7 @@ def build(args):
         f.write(card_text(args.repo_id, report))
     write_sums(out)
     print(json.dumps({k: v for k, v in report.items() if k.endswith("selection")}, ensure_ascii=False))
-    for k in ("cv-zhtw/train", "cv-zhtw/dev"):
+    for k in [k for k in report if k.startswith("cv-zhtw/")]:
         print(f"{k}: {report[k]['rows']} rows, {report[k]['hours']} h, {len(report[k]['shards'])} shard(s)")
     print(f"wrote {out}; review it, then publish by hand (docs/train-data-licences.md). Nothing was uploaded.")
     return 0
@@ -316,7 +363,9 @@ def verify(directory, source_manifests=None):
             if rel != "SHA256SUMS" and rel not in listed:
                 problems.append(f"not in SHA256SUMS: {rel}")
     n_rows = 0
-    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
+    present = [os.path.join("cv-zhtw", n) for n in EXTRA_SUBSETS
+               if os.path.isdir(os.path.join(directory, "cv-zhtw", n))]
+    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev"), *present):
         d = os.path.join(directory, sub)
         mpath = os.path.join(d, "manifest.jsonl")
         if not os.path.isfile(mpath):
@@ -363,6 +412,8 @@ def main(argv=None):
     b = sub.add_parser("build", help="write the dataset folder (never uploads)")
     b.add_argument("--cv-train-manifest", required=True)
     b.add_argument("--cv-dev-manifest", required=True)
+    b.add_argument("--cv-dev-extra-manifest", default=None, help="cv_extra.py: the dev clips that are not the 300")
+    b.add_argument("--cv-other-manifest", default=None, help="cv_extra.py: the unvalidated clips that passed the read-back check")
     b.add_argument("--dev-sample-n", type=int, default=300)
     b.add_argument("--seed", type=int, default=0)
     b.add_argument("--out", required=True, help="a new or empty directory")

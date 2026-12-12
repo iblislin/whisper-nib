@@ -49,7 +49,12 @@ def build(args):
         ntuml_rows = random.Random(args.seed).sample(ntuml_rows, args.ntuml_sample_n)
     ntuml_abs = to_abs(ntuml_rows, args.ntuml_audio_root)
 
-    cv_abs = read_jsonl_abs(args.cv_train_manifest, clean_labels=args.clean_cjk_labels)
+    cv_abs, cv_per_manifest = [], {}
+    for path in args.cv_train_manifest:
+        rows = read_jsonl_abs(path, clean_labels=args.clean_cjk_labels)
+        cv_abs += rows
+        cv_per_manifest[os.path.basename(os.path.dirname(os.path.abspath(path)))] = {
+            "n": len(rows), "hours": round(sum(r.get("duration", 0.0) for r in rows) / 3600.0, 4)}
 
     user_abs, n_user_distinct = [], 0
     if args.user_manifest or args.user_audio_root:
@@ -106,6 +111,7 @@ def build(args):
         "n_cv_train": len(cv_abs),
         "cv_hours": round(sum(r.get("duration", 0.0) for r in cv_abs) / 3600.0, 4),
         "cv_distinct_speakers": _distinct_speaker_count(cv_abs),
+        "cv_per_manifest": cv_per_manifest,
         "n_user_distinct": n_user_distinct,
         "user_copies": args.user_copies if args.user_manifest else 0,
         "n_user_in_mix": n_user_in_mix,
@@ -128,7 +134,9 @@ def main(argv=None):
                     help="NTUML2021 train manifest (fetch_ntuml_subset.py's output; an EMPTY file = leave NTUML out)")
     ap.add_argument("--ntuml-audio-root", required=True)
     ap.add_argument("--ntuml-sample-n", type=int, default=3000)
-    ap.add_argument("--cv-train-manifest", required=True, help="Common Voice zh-TW train, wholesale")
+    ap.add_argument("--cv-train-manifest", required=True, nargs="+",
+                    help="Common Voice zh-TW manifests, each taken wholesale: train, and since 2026-12-12 "
+                         "also dev-extra and other (cv_extra.py)")
     ap.add_argument("--dev-manifest", required=True, help="Common Voice zh-TW dev: the loss-logging dev set is sampled from it")
     ap.add_argument("--dev-sample-n", type=int, default=300)
     ap.add_argument("--seed", type=int, default=0)

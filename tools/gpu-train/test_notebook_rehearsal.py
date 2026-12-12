@@ -184,11 +184,13 @@ def make_checkpoint(root, step, reason="periodic"):
 def make_world(test, tmp):
     """Source data -> the hosted package -> local NTUML shards: what the internet would serve."""
     src = os.path.join(tmp, "src")
-    td.make_source_tree(src)
+    td.make_source_tree(src, extras=True)
     package = os.path.join(tmp, "package")
     rc = pk.main(["build",
                   "--cv-train-manifest", os.path.join(src, "cv-zhtw", "train", "manifest.jsonl"),
                   "--cv-dev-manifest", os.path.join(src, "cv-zhtw", "dev", "manifest.jsonl"),
+                  "--cv-dev-extra-manifest", os.path.join(src, "cv-zhtw", "dev-extra", "manifest.jsonl"),
+                  "--cv-other-manifest", os.path.join(src, "cv-zhtw", "other", "manifest.jsonl"),
                   "--out", package])
     test.assertEqual(rc, 0)
     shards = os.path.join(tmp, "shards")
@@ -232,6 +234,11 @@ class NotebookRehearsal(unittest.TestCase):
         self.assertIn("從原作者的位置下載 NTUML2021", s.text)
         self.assertIn("已存一份到雲端硬碟", s.text)
         self.assertIn("沒有使用自己的錄音", s.text)
+        self.assertIn("cv-zhtw/dev-extra: 解壓縮", s.text)
+        self.assertIn("cv-zhtw/other: 解壓縮", s.text)
+        self.assertIn("train 5, dev-extra 3, other 3", s.text)          # the three subsets reached the mix
+        self.assertNotIn("資料集裡沒有", s.text)                          # no "subset missing" warning
+        self.assertRegex(s.text, r"步 × 32 ＝ 看完整份資料 \d+\.\d 輪")
         self.assertIn("通過 OK  clean_labels.py train_mix.jsonl", s.text)
         self.assertIn("通過 OK  label_norm_r31.py dev.jsonl", s.text)
         self.assertIn("訓練資料清單已存到雲端硬碟", s.text)
