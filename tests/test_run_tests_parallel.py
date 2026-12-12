@@ -439,6 +439,9 @@ class OrderDependenceTest(unittest.TestCase):
         # test_settings_rc4d left settings windows that were only deleteLater()'d; their live
         # timers made test_debug_trace count a second stall for the one block it makes
         ('test_settings_rc4d', 'test_debug_trace'),
+        # test_reload_overlay's failed reloads made the host show an ErrorToaster that nobody
+        # hid; test_rec_indicator's first QTest.qWait painted it and froze fomantic-qt's em
+        ('test_reload_overlay', 'test_rec_indicator'),
     )
 
     def run_pair(self, first, second):
