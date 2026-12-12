@@ -65,11 +65,12 @@ def save(w):
 class G4SaveWithInvalidNotApplicableValue(unittest.TestCase):
     def test_a_hidden_invalid_value_is_saved_without_raising(self):
         w = window(self)      # use_api off: the api section is hidden
-        w.settings['model_options.api.base_url'].widget.setText('')   # stored as null
+        w.settings['model_options.api.base_url'].widget.setText('not-a-url')   # no scheme
         self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
         save_config = save(w)
         save_config.assert_called_once()
-        self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+        self.assertEqual(ConfigManager.get_config_value('model_options', 'api', 'base_url'),
+                         'not-a-url')
 
 
 def rc3_entries():

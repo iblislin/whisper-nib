@@ -54,6 +54,11 @@ NEUTRALISED_IN_TEMPLATES = (('model_options', 'common', 'hotwords'),
                             ('post_processing', 'replacements'))
 TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
 
+# #86: a stored old default that loads as the new default (config_defaults.HISTORICAL_DEFAULTS).
+# The golden value is the old default for the sources that stored it; there the loaded value is
+# the new one (null: OpenAI's address, the same thing). Any other stored value is compared as is.
+OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None)}
+
 
 def asking_step(config, ask):
     config['speed_mode'] = ask(Question(
@@ -138,6 +143,13 @@ class NoEffectiveValueChanges(Case):
                     section, key = path.split('.')
                     self.assertEqual(now[section].pop(key), ADDED_AFTER_THE_GOLDEN_FILE[path], path)
                 expected = json.loads(json.dumps(self.golden[name]['config']))
+                for keys, (old, new) in OLD_DEFAULT_NOW_NEW.items():
+                    *parents, key = keys
+                    golden = expected
+                    for part in parents:
+                        golden = golden[part]
+                    if golden[key] == old:
+                        golden[key] = new
                 if name in TEMPLATES:
                     with open(source, encoding='utf-8-sig') as f:
                         raw = yaml.safe_load(f)
