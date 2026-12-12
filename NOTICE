@@ -32,3 +32,9 @@ TrueType (Qt on Windows cannot decode WOFF2) and renamed "FQT Latin", as the OFL
 modified Reserved Font Name (the files are FQTLatin-Regular/Bold/Italic.ttf). Their licence text
 travels with fomantic-qt (and in the Windows installer's THIRD_PARTY_NOTICES.txt). Chinese text
 is drawn in a font the operating system provides; none is shipped for it.
+
+Project-drawn icons. assets/icons/ holds the Santa-hat icon (santa-hat.svg, santa-hat-thin.svg),
+drawn by this project (Apache-2.0, Copyright 2026 Iblis Lin; licence text in assets/icons/LICENSE).
+It is not a Phosphor icon: it follows Phosphor's grid and stroke widths only, and sits beside
+the unmodified Phosphor snowflake (assets/phosphor/, MIT) in the floating label's icons for 20
+to 30 December.

@@ -61,6 +61,10 @@ datas = [
     # plus the licence notice.
     (os.path.join(ASSETS, 'phosphor', '*.svg'), os.path.join('assets', 'phosphor')),
     (os.path.join(ASSETS, 'phosphor', 'LICENSE'), os.path.join('assets', 'phosphor')),
+    # The project's own icons (Apache-2.0, #82): the Santa hat icons.svg_path reads at run time
+    # for the REC label's 20-30 December icons; ship their notice with them.
+    (os.path.join(ASSETS, 'icons', '*.svg'), os.path.join('assets', 'icons')),
+    (os.path.join(ASSETS, 'icons', 'LICENSE'), os.path.join('assets', 'icons')),
     # The app logo (Apache-2.0): logo.svg is read at run time for the indicator's engraved
     # glyph; ship its notice with it.
     (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
