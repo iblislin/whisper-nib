@@ -379,5 +379,62 @@ class ModuleImportTest(unittest.TestCase):
             self.assertIn('no_such_module_for_issue_24', proc.stdout)
 
 
+class OrderDependenceTest(unittest.TestCase):
+    """Real test modules that must give the same result after each other in one shard process
+    as each does alone. Each pair is one `--worker` process in the shard's own isolated HOME,
+    modules in the order given (the parent's longest-first balancing would otherwise decide)."""
+
+    PAIRS = (
+        # Fit built a toaster and left it shown; test_max_duration's first `processEvents`
+        # painted it, which froze fomantic-qt's em before the form's theme could configure it
+        ('test_error_toast', 'test_max_duration'),
+        # test_transcript_job made a QCoreApplication, the process's only application, and
+        # test_status_preview's first widget aborted the shard ("Cannot create a QWidget
+        # without QApplication", exit -6)
+        ('test_transcript_job', 'test_status_preview'),
+        # the other two modules that used to make a QCoreApplication
+        ('test_transcript_queue', 'test_status_preview'),
+        ('test_transcript_store', 'test_status_preview'),
+    )
+
+    def run_pair(self, first, second):
+        with tempfile.TemporaryDirectory() as d:
+            env = rtp.isolated_env(os.environ, os.path.join(d, 'shard'))
+            result = os.path.join(d, 'result.json')
+            proc = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--worker', '--result', result, '--', first, second],
+                cwd=REPO, env=env, capture_output=True, text=True, timeout=600)
+            try:
+                with open(result, encoding='utf-8') as handle:
+                    report = json.load(handle)
+            except (OSError, ValueError):
+                report = None
+            return proc, report
+
+    def test_a_module_gives_the_same_result_after_another_in_the_same_process(self):
+        try:
+            import PySide6  # noqa: F401
+            import fomantic_qt  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 / fomantic_qt are not installed in this interpreter')
+        for first, second in self.PAIRS:
+            with self.subTest(first=first, second=second):
+                proc, report = self.run_pair(first, second)
+                self.assertIsNotNone(report, f'no result; exit {proc.returncode}\n'
+                                     + proc.stderr[-3000:])
+                # control: both modules really ran, so "no failures" is not an empty read
+                self.assertTrue(report.get('complete'), proc.stderr[-3000:])
+                self.assertEqual(list(report['modules']), [first, second])
+                for name in (first, second):
+                    entry = report['modules'][name]
+                    self.assertGreater(entry['run'], 0, name)
+                    self.assertEqual(
+                        (entry['failures'], entry['errors']), ([], []),
+                        f'{name} after {first}: ' + '\n'.join(
+                            item['traceback'] for item in entry['failures'] + entry['errors']))
+                self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
+
+
 if __name__ == '__main__':
     unittest.main()

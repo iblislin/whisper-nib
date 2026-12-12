@@ -20,7 +20,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from PySide6.QtCore import QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QFontMetricsF  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -48,14 +48,23 @@ class Clock:
         return self.now
 
 
+def dispose(toaster):
+    """Hide the toaster and really delete it now. A shown toaster left behind (hidden by nobody,
+    its deleteLater never run: unittest has no event loop) is repainted by the next module's
+    `processEvents`, and that paint is fomantic-qt's first read of its root em, which freezes
+    the configuration before the module has applied its own theme."""
+    toaster.hide()
+    toaster.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         themed(self)        # the application's em first: fomantic-qt freezes it at its first widget
         self.clock = Clock()
         self.toaster = error_toast.ErrorToaster(
             clock=self.clock, screen_source=lambda: SCREEN, compositor_probe=lambda: True)
-        self.addCleanup(self.toaster.deleteLater)
-        self.addCleanup(self.toaster.hide)
+        self.addCleanup(dispose, self.toaster)
 
 
 class Showing(Base):
@@ -166,9 +175,9 @@ class Fit(unittest.TestCase):
         # a logical length: the device pixel ratio scales text and box together, so what fits at
         # 1.0 fits at 1.5 (the screenshots of the task show both)
         themed(self)
-        toaster =error_toast.ErrorToaster(
+        toaster = error_toast.ErrorToaster(
             screen_source=lambda: SCREEN, compositor_probe=lambda: True)
-        self.addCleanup(toaster.deleteLater)
+        self.addCleanup(dispose, toaster)
         for code, category in self.CASES:
             for fallback in (None, 'cpu'):
                 with self.subTest(code=code, fallback=fallback):

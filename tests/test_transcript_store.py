@@ -15,13 +15,16 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')    # a QApplication needs a platform
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer  # noqa: E402
+from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from whisperwriter.transcripts import store  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue  # noqa: E402
 
-_APP = QCoreApplication.instance() or QCoreApplication([])
+# A QApplication, never a QCoreApplication: see tests/test_transcript_job.py.
+_APP = QApplication.instance() or QApplication([])
 
 
 class FakeClock:
