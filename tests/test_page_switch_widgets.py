@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -42,13 +43,18 @@ class PagesAreBuiltOnce(unittest.TestCase):
         os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, cls.root)
 
         import semantic_gap as gap
-        from whisperwriter import i18n
+        from whisperwriter import error_log, i18n
         from whisperwriter.ui import theme
         cls.app = QApplication.instance() or QApplication(sys.argv)
+        cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
+                         cls.app.style().objectName())
         i18n.install('zh_TW', cls.app, [os.path.join(REPO, 'translations')])
         theme.apply_theme(cls.app)
         cls.scenes = gap.Scenes()
-        cls.patches = cls.scenes.patches()
+        # the 診斷 page lists the process-wide error log; an earlier module's reports would make
+        # it a different page from the one a user with no failures sees
+        cls.patches = [*cls.scenes.patches(), mock.patch.object(
+            error_log, '_default', error_log.ErrorLog(os.path.join(cls.root, 'errors.json')))]
         for patch in cls.patches:
             patch.start()
         cls.window = probe.build_window(cls.app, cls.scenes)
@@ -62,6 +68,11 @@ class PagesAreBuiltOnce(unittest.TestCase):
         cls.scenes.close()
         cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # unittest runs no event loop
         theme.remove_theme_helpers(cls.app)
+        font, palette, sheet, style = cls.saved_app    # what apply_theme changed on the application
+        cls.app.setStyleSheet(sheet)
+        cls.app.setPalette(palette)
+        cls.app.setFont(font)
+        cls.app.setStyle(style)
         i18n.uninstall(cls.app)
         os.environ.clear()
         os.environ.update(cls.saved_env)
