@@ -52,7 +52,8 @@ TRANSCRIBE = 'transcribe'
 PASTE = 'paste'
 NETWORK = 'network'
 MICROPHONE = 'microphone'       # the input stream could not be opened or broke (stage 'recording')
-CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE)
+FONT = 'font'                   # the UI font could not be loaded at start-up (stage 'font', ui/theme.py)
+CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
 STANDALONE_STAGES = ('model_load', 'paste')
@@ -64,7 +65,7 @@ NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (resul
 CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
-         'network', MICROPHONE, NO_AUDIO, TARGET_GONE)
+         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT)
 
 _CUDA = re.compile(r'cuda|cudnn|cublas|cufft|curand|cusparse|cusolver|nvrtc', re.I)
 _OUT_OF_MEMORY = re.compile(r'out of memory|alloc_failed|memory allocation', re.I)
@@ -85,6 +86,7 @@ _LABELS = {
     PASTE: QT_TRANSLATE_NOOP('error_log', 'Paste failed'),
     NETWORK: QT_TRANSLATE_NOOP('error_log', 'Network error'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone error'),
+    FONT: QT_TRANSLATE_NOOP('error_log', 'Font error'),
 }
 # the diagnostics table's category column
 _NAMES = {
@@ -94,6 +96,7 @@ _NAMES = {
     PASTE: QT_TRANSLATE_NOOP('error_log', 'Paste'),
     NETWORK: QT_TRANSLATE_NOOP('error_log', 'Network'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone'),
+    FONT: QT_TRANSLATE_NOOP('error_log', 'Font'),
 }
 # the toast's title
 _TITLES = {
@@ -108,6 +111,7 @@ _TITLES = {
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone unavailable'),
     NO_AUDIO: QT_TRANSLATE_NOOP('error_log', 'No sound from the microphone'),
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The window was closed'),
+    FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -126,6 +130,8 @@ _SUMMARIES = {
         'error_log', 'The microphone opened but sent no sound: {device}'),
     TARGET_GONE: QT_TRANSLATE_NOOP(
         'error_log', 'The window the dictation started in was closed, so the text was not pasted'),
+    FONT: QT_TRANSLATE_NOOP(
+        'error_log', 'The program\'s font could not be loaded, so the system font is used'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -148,6 +154,9 @@ _ADVICE = {
     TARGET_GONE: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it'),
+    FONT: QT_TRANSLATE_NOOP(
+        'error_log', 'Nothing needs doing: dictation works. Restart the program; if the font '
+        'fails again, reinstall it'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -163,6 +172,7 @@ _HINTS = {
     NO_AUDIO: QT_TRANSLATE_NOOP(
         'error_log', '"{device}": check it, or choose another microphone in the settings'),
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
+    FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -290,6 +300,8 @@ def classify(exc, stage=None):
         return MODEL_LOAD, 'model-load'
     if stage == 'paste':
         return PASTE, 'paste'
+    if stage == FONT:
+        return FONT, FONT
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

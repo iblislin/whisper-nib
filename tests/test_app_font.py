@@ -8,6 +8,8 @@ PingFang TC (the order of the account pages' font stack, #39). The names live in
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_app_font
 """
+import contextlib
+import io
 import os
 import re
 import sys
@@ -152,6 +154,120 @@ class FontFilesInTheFrozenApp(unittest.TestCase):
                 text = f.read()
             self.assertIn('fomantic-qt', text.lower().replace('fomantic_qt', 'fomantic-qt'), name)
             self.assertRegex(text, r'(?s)Lato.{0,600}(desktop|桌面)', name)
+
+
+class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
+    """0.3.0-rc.5, the update test of the Windows MSI job: the program msiexec started again after
+    an in-app update died in `theme.app_font_families` with "RuntimeError: Qt could not load font
+    ...LatoLatin-Regular.woff2". A typeface is not worth the program: a failed load is retried
+    a few times (a file just written, or still being scanned), then the platform's UI font takes
+    Lato's place, the failure is written to the log, and it is reported through error_log (#69)
+    once."""
+
+    def setUp(self):
+        theme.reset_font_state()
+        self.addCleanup(theme.reset_font_state)
+        self.sleeps = []
+        self.lines = []
+        self.reports = []
+
+    def run_it(self, load):
+        return theme.lato_family(load=load, sleep=self.sleeps.append, log=self.lines.append,
+                                 report=lambda exc, **kw: self.reports.append((exc, kw)))
+
+    @staticmethod
+    def never():
+        def load():
+            raise RuntimeError('Qt could not load font C:/x/LatoLatin-Regular.woff2')
+        return load
+
+    def test_a_load_that_works_is_the_family_and_reports_nothing(self):
+        self.assertEqual(self.run_it(lambda: 'LatoLatin'), 'LatoLatin')
+        self.assertEqual((self.sleeps, self.reports), ([], []))
+
+    def test_a_failure_that_clears_up_is_retried_and_not_reported(self):
+        calls = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise RuntimeError('locked')
+            return 'LatoLatin'
+        self.assertEqual(self.run_it(flaky), 'LatoLatin')
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(self.sleeps), 2)
+        self.assertEqual(self.reports, [])
+
+    def test_a_failure_that_stays_gives_no_family_and_is_reported_once(self):
+        self.assertIsNone(self.run_it(self.never()))
+        self.assertEqual(len(self.sleeps), theme.FONT_LOAD_TRIES - 1)
+        self.assertGreater(sum(self.sleeps), 0)
+        self.assertEqual(len(self.reports), 1)
+        exc, kw = self.reports[0]
+        self.assertIsInstance(exc, RuntimeError)
+        self.assertEqual(kw, {'stage': 'font'})
+        self.assertTrue(any('LatoLatin-Regular.woff2' in line for line in self.lines), self.lines)
+
+    def test_the_answer_is_remembered_so_apply_theme_twice_reports_once(self):
+        load = self.never()
+        self.run_it(load)
+        self.run_it(load)
+        self.run_it(lambda: 'LatoLatin')        # not asked again
+        self.assertEqual(len(self.reports), 1)
+
+    def test_a_reporter_that_raises_does_not_take_the_program_down(self):
+        def broken(exc, **kw):
+            raise OSError('disk full')
+        self.assertIsNone(theme.lato_family(load=self.never(), sleep=lambda s: None,
+                                            log=self.lines.append, report=broken))
+
+    def test_the_families_then_start_with_the_platform_font_and_keep_the_cjk_fallbacks(self):
+        families = theme.app_font_families(load=self.never(), sleep=lambda s: None,
+                                           log=lambda line: None, report=lambda *a, **k: None)
+        self.assertEqual(families[1:], list(theme.CJK_FALLBACK_FAMILIES))
+        self.assertNotEqual(families[0], 'LatoLatin')
+        self.assertTrue(families[0])
+
+    def test_apply_theme_survives_a_font_that_cannot_load(self):
+        import fomantic_qt
+        font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
+
+        def restore():
+            theme.remove_theme_helpers(APP)
+            APP.setStyleSheet(sheet)
+            APP.setPalette(palette)
+            APP.setFont(font)
+        self.addCleanup(restore)
+        real = fomantic_qt.load_fonts
+        fomantic_qt.load_fonts = self.never()
+        self.addCleanup(setattr, fomantic_qt, 'load_fonts', real)
+        old_sleep = theme.FONT_LOAD_DELAY_S
+        theme.FONT_LOAD_DELAY_S = 0
+        self.addCleanup(setattr, theme, 'FONT_LOAD_DELAY_S', old_sleep)
+        from whisperwriter import error_log
+        seen = []
+        real_report = error_log.report
+        error_log.report = lambda exc, stage=None, fallback=None: seen.append((exc, stage))
+        self.addCleanup(setattr, error_log, 'report', real_report)
+        with contextlib.redirect_stdout(io.StringIO()):
+            base_px = theme.apply_theme(APP)
+        self.assertGreater(base_px, 0)
+        self.assertEqual(APP.font().families()[1:], list(theme.CJK_FALLBACK_FAMILIES))
+        self.assertNotEqual(APP.font().family(), 'LatoLatin')
+        self.assertEqual([stage for _, stage in seen], ['font'])
+
+
+class FontFailureInTheErrorLog(unittest.TestCase):
+    def test_a_font_failure_is_its_own_category_and_code(self):
+        from whisperwriter import error_log
+        self.assertEqual(error_log.classify(RuntimeError('Qt could not load font x.woff2'),
+                                            stage='font'), ('font', 'font'))
+        self.assertIn('font', error_log.CATEGORIES)
+        self.assertIn('font', error_log.CODES)
+        for text in (error_log.code_title('font'), error_log.code_summary('font'),
+                     error_log.code_advice('font'), error_log.code_hint('font'),
+                     error_log.category_label('font'), error_log.category_name('font')):
+            self.assertTrue(text)
 
 
 if __name__ == '__main__':

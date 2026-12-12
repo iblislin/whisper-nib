@@ -54,11 +54,99 @@ MENU_FONT_PT = BASE_FONT_PT
 CJK_FALLBACK_FAMILIES = ('Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC')
 
 
-def app_font_families():
+# A font that fails to load must never keep the program from starting (0.3.0-rc.5: the program
+# msiexec started again after an in-app update died on "Qt could not load font ...woff2" at its
+# first line of UI). Lato is tried FONT_LOAD_TRIES times, FONT_LOAD_DELAY_S apart (a file that
+# was written a moment ago may still be held by the installer or a virus scanner); if it never
+# loads, the platform's own UI font takes its place for this run, the cause goes to the log with
+# what the files look like, and error_log (#69) gets one entry, stage 'font'.
+FONT_LOAD_TRIES = 4
+FONT_LOAD_DELAY_S = 0.75
+_NOT_ASKED = object()
+_lato = _NOT_ASKED          # the answer of the first `lato_family` call: the family, or None
+
+
+def reset_font_state():
+    """Forget the remembered answer of `lato_family` (tests; the program never needs it)."""
+    global _lato
+    _lato = _NOT_ASKED
+
+
+def _describe_fonts():
+    """One line on fomantic-qt's Lato files as this process sees them: whether each exists, its
+    size, whether it can be read, and whether Qt takes the same bytes from memory. Said in the
+    log when a load failed, because the path-based load and the file are two different suspects."""
+    from fomantic_qt import fonts as fqt_fonts
+    from PySide6.QtGui import QFontDatabase
+    parts = []
+    for name in fqt_fonts.FONT_FILES:
+        path = os.path.join(fqt_fonts.FONT_DIR, name)
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+            size = f'{len(data)} bytes, readable'
+            from_memory = QFontDatabase.addApplicationFontFromData(data)
+            size += f', from memory id {from_memory}'
+        except OSError as e:
+            size = f'not readable: {e!r}'
+        parts.append(f'{name}: {size}')
+    return f'{fqt_fonts.FONT_DIR} ({"; ".join(parts)})'
+
+
+def lato_family(load=None, sleep=None, log=print, report=None, diagnose=None):
+    """fomantic-qt's Lato family name, or None when Lato cannot be loaded (see FONT_LOAD_TRIES).
+    The answer is remembered: the failure is logged and reported to error_log once, however
+    often `apply_theme` runs. `load`, `sleep`, `log`, `report` and `diagnose` are the seams the
+    tests use; the program passes none."""
+    global _lato
+    if _lato is not _NOT_ASKED:
+        return _lato
+    if load is None:
+        from fomantic_qt import load_fonts as load
+        diagnose = diagnose or _describe_fonts
+    if sleep is None:
+        import time
+        sleep = time.sleep
+    error = None
+    for attempt in range(FONT_LOAD_TRIES):
+        if attempt:
+            sleep(FONT_LOAD_DELAY_S)
+        try:
+            _lato = load()
+            if attempt:
+                log(f'fonts: Lato loaded on try {attempt + 1} of {FONT_LOAD_TRIES}; the first '
+                    f'failed with {error!r}')
+            return _lato
+        except Exception as e:      # fomantic-qt raises RuntimeError; anything else is as fatal
+            error = e
+    _lato = None
+    try:
+        log(f'fonts: Lato did not load after {FONT_LOAD_TRIES} tries ({error}); this run uses the '
+            'platform UI font')
+        if diagnose is not None:
+            log(f'fonts: {diagnose()}')
+        if report is None:
+            from whisperwriter import error_log
+            report = error_log.report
+        report(error, stage='font')
+    except Exception as e:      # the diagnosis must not turn one failure into a crash
+        try:
+            log(f'fonts: could not report the failure: {e!r}')
+        except Exception:
+            pass
+    return _lato
+
+
+def app_font_families(**seams):
     """The application font's families, first to last: fomantic-qt's Lato, then the CJK
-    fallbacks. Registers Lato with Qt on the first call (needs a QGuiApplication)."""
-    from fomantic_qt import load_fonts
-    return [load_fonts(), *CJK_FALLBACK_FAMILIES]
+    fallbacks. Registers Lato with Qt on the first call (needs a QGuiApplication). When Lato
+    cannot be loaded the platform's UI font comes first instead (`lato_family`); `seams` go to
+    it."""
+    lato = lato_family(**seams)
+    if lato is None:
+        from PySide6.QtGui import QFontDatabase
+        lato = QFontDatabase.systemFont(QFontDatabase.GeneralFont).family()
+    return [lato, *CJK_FALLBACK_FAMILIES]
 
 # rc.5 item 26, the correction list's continuous sessions (docs/ui-theme.md): the line on the
 # left of a session's rows is Semantic's coloured edge (`.ui.blue.segment` 2px solid #2185D0, at

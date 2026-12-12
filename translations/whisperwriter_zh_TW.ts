@@ -1901,6 +1901,10 @@ Takes effect after the program restarts.</source>
         <translation>麥克風錯誤</translation>
     </message>
     <message>
+        <source>Font error</source>
+        <translation>字型錯誤</translation>
+    </message>
+    <message>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
@@ -1923,6 +1927,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Microphone</source>
         <translation>麥克風</translation>
+    </message>
+    <message>
+        <source>Font</source>
+        <translation>字型</translation>
     </message>
     <message>
         <source>GPU memory is full</source>
@@ -1963,6 +1971,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The window was closed</source>
         <translation>視窗已關閉</translation>
+    </message>
+    <message>
+        <source>The font did not load</source>
+        <translation>字型沒有載入</translation>
     </message>
     <message>
         <source>The GPU ran out of memory</source>
@@ -2009,6 +2021,10 @@ Takes effect after the program restarts.</source>
         <translation>開始錄音時的視窗已經關閉，所以文字沒有貼上</translation>
     </message>
     <message>
+        <source>The program&apos;s font could not be loaded, so the system font is used</source>
+        <translation>程式的字型無法載入，改用系統字型</translation>
+    </message>
+    <message>
         <source>Close other programs that use the GPU, or reload the model</source>
         <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
     </message>
@@ -2053,6 +2069,10 @@ Takes effect after the program restarts.</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
     </message>
     <message>
+        <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
+        <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2091,6 +2111,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The text is on the clipboard</source>
         <translation>文字已放進剪貼簿</translation>
+    </message>
+    <message>
+        <source>The system font is used</source>
+        <translation>改用系統字型</translation>
     </message>
     <message>
         <source>unknown device</source>
