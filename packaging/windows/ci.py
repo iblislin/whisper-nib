@@ -2382,6 +2382,15 @@ def cmd_update_test(args):
     report = os.path.join(os.path.abspath(args.log_dir), 'update-from-file.json')
     app_log = os.path.join(app_paths.user_data_dir(), app_paths.LOG_FILE)
     log_start = os.path.getsize(app_log) if os.path.exists(app_log) else 0
+    # 2b. what a NORMAL start of the installed program looks like to Qt's font loader: the
+    # baseline the relaunched program's `fonts:` lines in its log are compared with
+    font_report = os.path.join(os.path.abspath(args.log_dir), 'font-diag-normal.txt')
+    subprocess.run([exe, '--font-diag', font_report], timeout=120)
+    if os.path.exists(font_report):
+        with open(font_report, encoding='utf-8', errors='replace') as f:
+            print('--- font-diag, normal start ---\n' + f.read(), flush=True)
+    else:
+        print('--- font-diag, normal start: no report written ---', flush=True)
     # 3. the installed program's own install step
     cmd = [exe, updater.CLI_INSTALL_FLAG, msi, '--sums', sums, '--version', args.new_version,
            '--report', report]

@@ -73,24 +73,10 @@ def reset_font_state():
 
 
 def _describe_fonts():
-    """One line on fomantic-qt's Lato files as this process sees them: whether each exists, its
-    size, whether it can be read, and whether Qt takes the same bytes from memory. Said in the
-    log when a load failed, because the path-based load and the file are two different suspects."""
-    from fomantic_qt import fonts as fqt_fonts
-    from PySide6.QtGui import QFontDatabase
-    parts = []
-    for name in fqt_fonts.FONT_FILES:
-        path = os.path.join(fqt_fonts.FONT_DIR, name)
-        try:
-            with open(path, 'rb') as f:
-                data = f.read()
-            size = f'{len(data)} bytes, readable'
-            from_memory = QFontDatabase.addApplicationFontFromData(data)
-            size += f', from memory id {from_memory}'
-        except OSError as e:
-            size = f'not readable: {e!r}'
-        parts.append(f'{name}: {size}')
-    return f'{fqt_fonts.FONT_DIR} ({"; ".join(parts)})'
+    """What this process looks like (`font_diag.collect`: Qt platform, environment, session,
+    whether Qt takes the Lato files from path and from memory), said in the log when a load failed."""
+    from whisperwriter import font_diag
+    return font_diag.collect()
 
 
 def lato_family(load=None, sleep=None, log=print, report=None, diagnose=None):
@@ -124,7 +110,8 @@ def lato_family(load=None, sleep=None, log=print, report=None, diagnose=None):
         log(f'fonts: Lato did not load after {FONT_LOAD_TRIES} tries ({error}); this run uses the '
             'platform UI font')
         if diagnose is not None:
-            log(f'fonts: {diagnose()}')
+            for line in diagnose():
+                log(f'fonts: {line}')
         if report is None:
             from whisperwriter import error_log
             report = error_log.report

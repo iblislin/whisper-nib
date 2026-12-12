@@ -1962,6 +1962,9 @@ if __name__ == '__main__':
     elif '--update-from-file' in sys.argv:      # CI only (#77): updater.cli_install_main
         from whisperwriter import updater
         sys.exit(updater.cli_install_main(sys.argv[1:]))
+    elif '--font-diag' in sys.argv:             # CI only: font_diag.cli_main
+        from whisperwriter import font_diag
+        sys.exit(font_diag.cli_main(sys.argv[1:]))
     else:
         # the dev switch (#69): one simulated failure for the next take, read before the app starts
         _arm_simulated_errors()
