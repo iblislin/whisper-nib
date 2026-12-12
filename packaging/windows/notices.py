@@ -20,7 +20,7 @@ Two parts:
    font subset (SIL OFL 1.1), and the model weights.
    A model's licence is written only when it was verified at its source or a file in this
    repository states it; what is not settled (the fine-tuned weights' own licence) is said to
-   be not settled, pointing at the model card docs/models/whisper-turbo-zhtw-r3.2.md -- never a
+   be not settled, pointing at the model card docs/models/whisper-turbo-zhtw-r4.md -- never a
    guess.
 
 The workflow runs `ci.py notices` before PyInstaller and fails when a locked package is
@@ -39,7 +39,9 @@ SEE_MODEL_CARD = 'licence: see model card'
 # #41: the bundled model's card, and the licence line written for it (every fact behind it is cited
 # in the card). Change the line when the maintainer chooses a licence for the weights.
 # #42: renamed from docs/models/breeze-turbo-r32.md, which stays as a pointer (0.2.0 links to it).
-MODEL_CARD_PATH = 'docs/models/whisper-turbo-zhtw-r3.2.md'
+# #78: the MSI bundles the newest round (r4), so the entry and the link are r4's; the r3.2 card
+# stays in the repository (the app still lists that round, and 0.2.x links to it).
+MODEL_CARD_PATH = 'docs/models/whisper-turbo-zhtw-r4.md'
 MODEL_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + MODEL_CARD_PATH
 MODEL_CARD_LICENCE = ('fine-tuned weights Apache-2.0; base model MIT (Copyright (c) 2022 OpenAI); '
                       'training data and their licences: ' + SEE_MODEL_CARD)
@@ -379,10 +381,11 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
         # #41: MODEL_CARD_PATH is the model card. The base is MIT; the maintainer has not chosen a
         # licence for the fine-tuned weights yet, so the entry says so instead of guessing. Not
         # derived from Breeze-ASR-25 (only the comparison baseline), which is therefore not
-        # listed: it is not distributed. #42: named breeze-turbo r3.2 up to 0.2.0.
-        Entry('Model: ggml-whisper-turbo-zhtw-r3.2 (bundled speech model, formerly breeze-turbo '
-              'r3.2; LoRA fine-tune of whisper-large-v3-turbo, not derived from MediaTek '
-              'Breeze-ASR-25)', 'r3.2',
+        # listed: it is not distributed. #42: r3.2 was named breeze-turbo r3.2 up to 0.2.0; #78:
+        # the MSI bundles r4 now (same recipe and public data, plus the maintainer's own
+        # recordings, which are not distributed).
+        Entry('Model: ggml-whisper-turbo-zhtw-r4 (bundled speech model; LoRA fine-tune of '
+              'whisper-large-v3-turbo, not derived from MediaTek Breeze-ASR-25)', 'r4',
               MODEL_CARD_LICENCE, openai_mit, MODEL_CARD_URL),
         # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
         # 2020-present Silero Team".

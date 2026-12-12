@@ -307,7 +307,10 @@ jobs:
           Get-ChildItem build/dist/WhisperNib/_internal -Filter 'build-info.json' | Select-Object Name, Length
 
       # The models release and its file names come from src/whisperwriter/models.py, the constant the app
-      # shares (rc.5 item 22); nothing here spells them out.
+      # shares (rc.5 item 22); nothing here spells them out. #78: that is the NEWEST round's release
+      # (r4), so the MSIs bundle r4; the older rounds are listed in the app but no package carries
+      # them. The downloaded files are verified against that release's SHA256SUMS.txt here, and the
+      # model each full MSI installs is compared with the same file (install-test --sums).
       - name: Download and verify models
         env:
           GH_TOKEN: ${{ github.token }}
@@ -428,7 +431,7 @@ jobs:
       - name: Install the q8_0 MSI and run it
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh
+        run: python packaging/windows/ci.py install-test --msi out/WhisperNib-$env:VERSION-q8_0.msi --variant q8_0 --log logs/install-q8_0.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-q8_0.json --fresh --sums models/SHA256SUMS.txt
 
       # ---- app-only: stage, MSI, install over the full one, no-model selftest -----------------
       # The package without the ggml model (the silero VAD stays). Installing it over the full
@@ -552,7 +555,7 @@ jobs:
         if: steps.f16.outputs.build == 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
-        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --load-only --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json
+        run: python packaging/windows/ci.py install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16 --load-only --log logs/install-f16.log --wav wcpp-out/samples/jfk.wav --report logs/selftest-installed-f16.json --sums models/SHA256SUMS.txt
 
       - name: Uninstall
         env:

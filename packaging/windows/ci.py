@@ -39,6 +39,8 @@ Subcommands:
     no-model-test                    the installed app-only app with no model: the no-model selftest
     models-dir-test                  the installed app finds and uses a model in a models folder
     install-test --fresh             ... and the models folder holds no legacy model name (#42)
+    install-test --sums FILE         ... and a full MSI's installed model has the sha256 the models
+                                     release's SHA256SUMS.txt lists for it (#78)
     previous-upgrade-test            the previous PUBLIC release of this repository (its app-only and
                                      full MSIs, verified), then this build's MSIs over it: an
                                      upgrade and not a second install, the shim at the old path
@@ -1431,6 +1433,24 @@ def check_model_kept(variant, environ=None):
     ok(f'{os.path.basename(path)} is in the models folder ({os.path.getsize(path)} bytes)')
 
 
+def check_model_matches_release(variant, sums_path, environ=None):
+    """#78: the model the full MSI of `variant` installed into the models folder has the sha256 the
+    models release lists for it (`sums_path` is the SHA256SUMS.txt `fetch-models` downloaded), so
+    the package carries exactly what the release published, not merely a file of the right name."""
+    path = model_in_folder(variant, environ)
+    if not os.path.isfile(path):
+        fail(f'{path} is missing: nothing to compare with the release')
+    with open(sums_path, encoding='utf-8') as f:
+        sums = parse_sums(f.read())
+    name = os.path.basename(path)
+    if name not in sums:
+        fail(f'{name} is not listed in {sums_path}')
+    got = sha256(path)
+    if got != sums[name]:
+        fail(f'{name}: the installed model has sha256 {got}, the release lists {sums[name]}')
+    ok(f'{name} sha256 {got} is the one the release lists ({os.path.getsize(path)} bytes)')
+
+
 def make_newest(variant, environ=None):
     """Touch the model of `variant` so the app picks it (the newest model of the folder wins):
     an f16 install lands next to the q8_0 model that is still there, and the selftest must be
@@ -1497,6 +1517,8 @@ def cmd_install_test(args):
         model = args.variant if args.variant != APP_VARIANT else args.keeps_model
         if args.variant == APP_VARIANT and model:
             check_model_kept(model)
+        if args.sums and args.variant != APP_VARIANT:
+            check_model_matches_release(args.variant, args.sums)       # #78
         if args.fresh:
             check_no_legacy_names()
             # #44 Q3: nothing older was ever installed here, so the MSI put no shim at the old path
@@ -2714,6 +2736,9 @@ def main(argv=None):
     p.add_argument('--keeps-model', choices=sorted(MODEL_NAME),
                    help='app-only MSI over a full install: the model of this variant must still be '
                         'in the models folder, and the app must use it')
+    p.add_argument('--sums',
+                   help='the models release\'s SHA256SUMS.txt (what fetch-models downloaded): a full '
+                        'MSI\'s installed model must have the sha256 it lists (#78)')
     p.add_argument('--load-only', action='store_true',
                    help='the installed app starts its engine and stops: no transcription (#12)')
     p.add_argument('--fresh', action='store_true',

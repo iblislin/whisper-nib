@@ -43,8 +43,12 @@ sys.dont_write_bytecode = True
 import ci  # noqa: E402
 from whisperwriter import models  # noqa: E402
 
-Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
-F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
+# #78: the full MSI bundles the NEWEST round of the model (r4); r3.2 is still listed in the app
+# but no package carries it, so the files CI fetches and installs are r4's
+Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
+F16 = 'ggml-whisper-turbo-zhtw-r4-f16.bin'
+R32_Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
+R32_F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'           # #42: the name up to 0.2.0
 OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
 
@@ -200,9 +204,12 @@ class LegacyModels(unittest.TestCase):
             self.assertRegex(digest, r'^[0-9a-f]{64}$')
 
     def test_the_legacy_name_of_each_new_file(self):
-        self.assertEqual(ci.legacy_name(Q8), OLD_Q8)
-        self.assertEqual(ci.legacy_name(F16), OLD_F16)
+        self.assertEqual(ci.legacy_name(R32_Q8), OLD_Q8)
+        self.assertEqual(ci.legacy_name(R32_F16), OLD_F16)
         self.assertEqual(ci.legacy_name(models.VAD_FILE), models.VAD_FILE)
+        # #78: r4 is a new model, it never had a legacy name and shares no bytes with one
+        self.assertIsNone(ci.legacy_name(Q8))
+        self.assertIsNone(ci.legacy_name(F16))
         self.assertIsNone(ci.legacy_name('ggml-something-new.bin'))
 
     def sums(self, lines):
@@ -212,7 +219,7 @@ class LegacyModels(unittest.TestCase):
         return path
 
     def test_the_new_release_must_carry_the_legacy_bytes(self):
-        same = {Q8: ci.LEGACY_RELEASE[OLD_Q8][1], F16: ci.LEGACY_RELEASE[OLD_F16][1],
+        same = {R32_Q8: ci.LEGACY_RELEASE[OLD_Q8][1], R32_F16: ci.LEGACY_RELEASE[OLD_F16][1],
                 models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -221,6 +228,17 @@ class LegacyModels(unittest.TestCase):
         for name in same:
             with self.subTest(name=name), self.assertRaises(SystemExit):
                 quiet(ci.check_same_bytes_as_legacy, self.sums(dict(same, **{name: 'f' * 64})))
+
+    def test_the_newest_rounds_release_has_its_own_bytes_but_the_same_vad(self):
+        # r4's SHA256SUMS.txt: new digests for the models (no legacy file to match), the VAD
+        # unchanged; a changed VAD is still caught
+        r4 = {Q8: 'a' * 64, F16: 'b' * 64, models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ci.check_same_bytes_as_legacy(self.sums(r4))
+        self.assertEqual(out.getvalue().count('ok: '), 1)           # only the VAD had a legacy file
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_same_bytes_as_legacy, self.sums(dict(r4, **{models.VAD_FILE: 'f' * 64})))
 
     def runner(self, assets, sums_text):
         def run(cmd, check=False, capture_output=False, text=False):
@@ -428,6 +446,51 @@ class InstallSteps(unittest.TestCase):
         self.models_with(Q8)
         quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', False), self.env)   # control
 
+    def release_sums(self, name, data):
+        import hashlib
+        path = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(f'{hashlib.sha256(data).hexdigest()}  {name}\n{"1" * 64}  other.bin\n')
+        return path
+
+    def test_the_installed_model_must_be_the_releases_file(self):
+        # #78: the MSI's bundled model has the sha256 the models release lists
+        write(os.path.join(models.models_dir(self.env), Q8), b'the release bytes')
+        sums = self.release_sums(Q8, b'the release bytes')
+        quiet(ci.check_model_matches_release, 'q8_0', sums, self.env)
+        write(os.path.join(models.models_dir(self.env), Q8), b'another build')
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_model_matches_release, 'q8_0', sums, self.env)
+
+    def test_the_release_must_list_the_installed_model_and_the_file_must_be_there(self):
+        write(os.path.join(models.models_dir(self.env), Q8), b'm')
+        bare = os.path.join(self.tmp.name, 'SHA256SUMS.txt')
+        with open(bare, 'w', encoding='utf-8') as f:
+            f.write(f'{"1" * 64}  something-else.bin\n')
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_model_matches_release, 'q8_0', bare, self.env)
+        os.remove(os.path.join(models.models_dir(self.env), Q8))
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_model_matches_release, 'q8_0', self.release_sums(Q8, b'm'), self.env)
+
+    def test_install_test_takes_the_release_sums(self):
+        from unittest import mock
+        seen = []
+        with mock.patch.object(ci, 'cmd_install_test', seen.append):
+            ci.main(['install-test', '--msi', 'a.msi', '--variant', 'q8_0', '--log', 'l',
+                     '--sums', 'S'])
+            ci.main(['install-test', '--msi', 'a.msi', '--variant', 'q8_0', '--log', 'l'])
+        self.assertEqual([a.sums for a in seen], ['S', None])
+
+    def test_install_test_checks_the_installed_model_only_when_given_the_sums(self):
+        # the checks of cmd_install_test that need Windows are out of reach here: assert on the
+        # source that the release check is wired to `--sums` and to a full variant only
+        import inspect
+        source = inspect.getsource(ci.cmd_install_test)
+        self.assertIn('args.sums', source)
+        self.assertIn('check_model_matches_release(args.variant, args.sums)', source)
+        self.assertIn('args.variant != APP_VARIANT', source)
+
     def test_check_model_kept_wants_the_variants_file_and_not_an_empty_one(self):
         with self.assertRaises(SystemExit):
             quiet(ci.check_model_kept, 'q8_0', self.env)
@@ -621,6 +684,18 @@ class Workflow(unittest.TestCase):
                 self.assertIn(f'ci.py model-file --variant {variant}', run)
                 self.assertIn('-d "ModelFile=$modelFile"', run)
         self.assertNotIn('ModelFile', self.run_of('Build the app-only MSI'))
+
+    def test_each_full_msis_installed_model_is_compared_with_the_releases_sums(self):
+        # #78: the models come from the newest round's release (models.MODELS_TAG, through
+        # ci.py fetch-models, verified there) and the model each full MSI installed is compared
+        # with the same SHA256SUMS.txt
+        self.assertIn('ci.py fetch-models --out models', self.run_of('Download and verify models'))
+        for prefix in ('Install the q8_0 MSI and run it', 'Install the f16 MSI over the full one'):
+            with self.subTest(step=prefix):
+                self.assertIn('--sums models/SHA256SUMS.txt', self.run_of(prefix))
+        # the app-only MSI carries no model, so there is nothing to compare
+        self.assertNotIn('--sums', self.run_of('Install the app-only MSI'))
+        self.assertNotIn('whisper-turbo-zhtw-r4', self.text)    # models.py names the round, not the YAML
 
     def test_the_uninstall_smoke_asserts_the_model_remains(self):
         run = self.run_of('Uninstall')
