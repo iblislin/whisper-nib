@@ -5,6 +5,12 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## Unreleased
+
+- **whisper.cpp 的「可用的模型」同時列出多輪模型：r4 為建議，r3.2 保留為舊版**（#78）：清單分成「最新」（whisper-turbo-zhtw **r4**，q8_0 建議、f16 較準但較大）與「舊版」（r3.2）兩組，每一列各自下載、驗證與「使用」。每一輪是自己的 GitHub release（`models-whisper-turbo-zhtw-r4`、`models-whisper-turbo-zhtw-r3.2`）和自己的 `SHA256SUMS.txt`，下載時用該檔所屬 release 的檢查碼核對；某一輪的 release 讀不到只會少那一組，不會讓整個清單失敗。**舊的一切照舊**：已下載的 r3.2（含 0.2.0 以前的舊檔名 `ggml-breeze-turbo-r32-*.bin`）仍被辨識、驗證，不會重複下載；舊 tag（`models-r32`、`models-whisper-turbo-zhtw-r3.2`）與舊檔名永遠不刪（相容規則見 `docs/model-rename-design.md`）。新增一輪只要在 `models.py` 的 `ROUNDS` 前面加一筆。
+- **用著舊一輪模型的人會收到一次「有新的模型」通知**（#78）：目前使用的 whisper.cpp 模型是清單中舊一輪的（例如 r3.2）、而且最新一輪的建議檔案還不在這台電腦上時，啟動並載入完第一個引擎後跳出「有新的模型 whisper-turbo-zhtw r4」，附 model card 連結，可選［下載］或［稍後］。**每一輪只提醒一次**：顯示時就記下來（存在使用者資料夾的 `ui-state.json`，不是設定檔），所以［稍後］、［下載］、按 Esc 或關掉視窗都不會再提醒同一輪；下一輪則是新的通知。［下載］開啟「模型」頁的清單並開始下載建議的檔案（沿用既有的下載與 SHA-256 核對）。API 模式、ctranslate2 後端、自己放的模型檔、已經在用最新一輪的人都不會收到。程式不寫入設定；模型路徑留空時，清單的「使用中」是資料夾裡最新的檔案，所以下載完成後新的那個就會是使用中（這是既有的規則，不是新增的）。
+- **Windows 安裝檔改內附 r4 q8_0**（#78）：CI 從 r4 的 release（`models.MODELS_TAG`，現在是最新一輪）下載模型並用它的 `SHA256SUMS.txt` 核對；每個完整版 MSI 安裝後，模型資料夾裡的模型檔也會再與同一份檢查碼比對（`ci.py install-test --sums`）。THIRD_PARTY_NOTICES 改列 r4 與它的 model card。**已安裝的使用者升級時不會被換模型**：程式內更新只裝純程式版，設定不動；只有手動把完整版 MSI 裝在舊的完整版上，模型資料夾才會多一份 r4。
+
 ## 0.3.0-rc.6
 
 第六個 0.3.0 候選版（測試版）：修正 rc.5 的 Windows 安裝檔問題（rc.5 沒有發佈 MSI，rc.5 的所有內容都包含在這一版），Windows 上的介面字型第一次真正載入成功。

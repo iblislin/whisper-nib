@@ -77,6 +77,9 @@ FOLDER = QT_TRANSLATE_NOOP('model_list', 'Download location: {folder}')
 OPEN_FOLDER = QT_TRANSLATE_NOOP('model_list', 'Open folder')
 NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded from here')
 DASH = '—'
+# short on purpose: a group's title sits in the name column, which must not widen the page
+GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
+GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 
 
 def tr(text):
@@ -243,9 +246,14 @@ class ModelList(QWidget):
         return (0,)
 
     def groups(self):
-        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has one
-        group without a title."""
-        return [(None, self.specs)]
+        """[(a title row's text or None, the specs under it)]; the whisper.cpp list has the newest
+        round under 「最新」 and every older one under 「舊版」 (#78; the first group only when
+        the catalogue has an older round at all, so a one-round catalogue stays untitled)."""
+        newest = [s for s in self.specs if models.is_newest(s)]
+        older = [s for s in self.specs if not models.is_newest(s)]
+        if not older:
+            return [(None, self.specs)]
+        return [(tr(GROUP_NEWEST), newest), (tr(GROUP_OLDER), older)]
 
     def row_name(self, spec):
         return models.short_name(spec)

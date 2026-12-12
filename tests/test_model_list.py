@@ -132,7 +132,7 @@ class Listing(ControllerCase):
         self.ctl.ensure_listing()
         pump(lambda: False, limit=10)
         tags = [p for p, _a in self.gh.seen if 'tags/' in p]
-        self.assertEqual(len(tags), 1)
+        self.assertEqual(len(tags), len(models.ROUNDS))        # one release per round, once
         self.assertEqual([r.key for r in self.ctl.listing.models], ['q8_0', 'f16'])
 
     def test_a_failed_listing_is_kept_as_its_reason_and_retried_later(self):
@@ -209,10 +209,14 @@ class Checks(ControllerCase):
 
     def test_the_full_msis_bundled_model_is_checked_too(self):
         install = os.path.join(self.root, 'install')
-        bundled = self.put(models.BUNDLED_FILE, self.gh.model, os.path.join(install, 'models'))
+        # an rc.5 install: the legacy-named file is the r3.2 model (the neutral name is r4's)
+        bundled = self.put(models.LEGACY_BUNDLED_FILES[0], self.gh.model,
+                           os.path.join(install, 'models'))
         with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
             f.write('q8_0\n')
-        with mock.patch('whisperwriter.app_paths.install_dir', lambda frozen=None, executable=None: install):
+        with mock.patch('whisperwriter.app_paths.install_dir', lambda frozen=None, executable=None: install), \
+                mock.patch.object(models, 'bundled_model_path', lambda frozen=None, executable=None: bundled), \
+                mock.patch.object(models, 'bundled_model_paths', lambda frozen=None, executable=None: [bundled]):
             self.listed()
             self.assertTrue(self.settled('q8_0'))
         self.assertEqual(self.ctl.check('q8_0'), models.LocalCheck('verified', bundled))
@@ -300,7 +304,7 @@ class Download(ControllerCase):
 class Names(unittest.TestCase):
     def test_a_short_name_per_catalogue_model(self):
         self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
-                         ['r3.2 q8_0', 'r3.2 f16'])
+                         ['r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
 
     def test_the_catalogue_key_of_a_path(self):
         self.assertEqual(models.catalogue_key(os.path.join('x', Q8)), 'q8_0')
@@ -343,8 +347,9 @@ class Placement(ListCase):
         self.assertIsInstance(self.list, ModelList)
         self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
         self.assertEqual(self.list.title.text(), '可用的模型')
-        self.assertEqual(self.list.table.cell(0, 0).toolTip(), Q8)
-        self.assertIn('r3.2 q8_0', self.list.table.cell(0, 0).text())
+        row = self.list.row_of['q8_0']
+        self.assertEqual(self.list.table.cell(row, 0).toolTip(), Q8)
+        self.assertIn('r3.2 q8_0', self.list.table.cell(row, 0).text())
 
     def test_the_list_is_its_own_block_right_under_the_field(self):
         # the field's hover and focus highlight covers the path input only (#65 follow-up)
@@ -370,12 +375,13 @@ class Placement(ListCase):
         # a space or a hyphen; the size is never broken
         from PySide6.QtWidgets import QGridLayout
         grid = self.list.table.findChild(QGridLayout)
-        size = self.list.table.cell(0, 1)
+        row = self.list.row_of['q8_0']
+        size = self.list.table.cell(row, 1)
         size.setWordWrap(False)
         unwrapped = size.sizeHint().width()
         size.setWordWrap(True)
         self.assertGreaterEqual(grid.columnMinimumWidth(1), unwrapped)
-        name = self.list.table.cell(0, 0)
+        name = self.list.table.cell(row, 0)
         words = [w for w in name.text().split(' ') if w]
         self.assertGreater(len(words), 1)                   # control: 「r3.2 q8_0」 has a break
         longest = max(name.fontMetrics().horizontalAdvance(w) for w in words)
@@ -423,7 +429,8 @@ class Placement(ListCase):
     def test_showing_the_tab_fetches_the_listing_and_the_sizes(self):
         self.assertEqual(self.gh.seen, [], 'nothing before the list is shown')
         self.show_list()
-        self.assertTrue(pump(lambda: self.list.table.cell(1, 1).text() == '1.00 GB'))
+        row = self.list.row_of['f16']
+        self.assertTrue(pump(lambda: self.list.table.cell(row, 1).text() == '1.00 GB'))
 
 
 class States(ListCase):
@@ -442,6 +449,31 @@ class States(ListCase):
         self.assertEqual(self.state('q8_0'), 'in_use')
         self.assertEqual(self.list.status_text('q8_0'), '使用中')
         self.assertTrue(self.list.button('q8_0').isHidden())
+
+    def test_an_r4_file_is_the_r4_row_and_an_r3_2_file_still_the_r3_2_row(self):
+        # #78: both rounds are in the list; the file's name decides the row, never its size
+        self.put('ggml-whisper-turbo-zhtw-r4-q8_0.bin', b'r4')
+        self.put(Q8, b'r32')
+        os.utime(os.path.join(self.dir, Q8), (1, 1))         # the r4 file is the newest
+        self.list.refresh()
+        self.assertEqual(self.state('r4-q8_0'), 'in_use')
+        self.assertEqual(self.state('q8_0'), 'downloaded')
+        self.assertEqual(self.state('r4-f16'), 'absent')
+        self.assertEqual(self.state('f16'), 'absent')
+
+    def test_the_newest_round_comes_first_under_its_own_title_and_the_older_one_below(self):
+        self.assertEqual([self.list.table.cell(r, 0).text() for r in self.list.group_rows],
+                         ['最新', '舊版'])
+        self.assertEqual(sorted(self.list.group_members.values()),
+                         sorted([['r4-q8_0', 'r4-f16'], ['q8_0', 'f16']]))
+        self.assertLess(self.list.row_of['r4-q8_0'], self.list.row_of['r4-f16'])
+        self.assertLess(self.list.row_of['r4-f16'], self.list.row_of['q8_0'])
+
+    def test_only_the_recommended_row_gets_the_primary_download_button(self):
+        from whisperwriter.ui import theme
+        primary = {k for k in self.list.keys()
+                   if self.list.button(k).property(theme.VARIANT) == theme.PRIMARY_VARIANT}
+        self.assertEqual(primary, {'r4-q8_0'})
 
     def test_a_downloaded_model_not_in_use_offers_use(self):
         self.put(Q8, self.gh.model)

@@ -46,10 +46,20 @@ class FromAGgmlFile(unittest.TestCase):
                          ModelId(R32 + '-f16', R32))
 
     def test_the_bundled_variant_neutral_names_are_the_full_msi_variant(self):
-        for name in (models.BUNDLED_FILE,) + models.LEGACY_BUNDLED_FILES:
+        # #78: the legacy-named file is an rc.5 install's (r3.2); the neutral name is what the
+        # full MSI stages now, the newest round's
+        for name, family in ((models.BUNDLED_FILE, 'whisper-turbo-zhtw-r4'),
+                             (models.LEGACY_BUNDLED_FILES[0], R32)):
             with self.subTest(name=name):
                 self.assertEqual(self.ids('/install/models/' + name),
-                                 ModelId(R32 + '-' + models.FULL_VARIANT, R32))
+                                 ModelId(family + '-' + models.FULL_VARIANT, family))
+
+    def test_the_r4_round_is_its_own_family_and_has_no_alias(self):
+        self.assertEqual(self.ids('/m/ggml-whisper-turbo-zhtw-r4-q8_0.bin'),
+                         ModelId('whisper-turbo-zhtw-r4-q8_0', 'whisper-turbo-zhtw-r4'))
+        from whisperwriter import model_ids
+        self.assertNotIn('whisper-turbo-zhtw-r4', model_ids.ALIASES)
+        self.assertNotIn('whisper-turbo-zhtw-r4-q8_0', model_ids.ALIASES)
 
     def test_known_quantisation_suffixes_are_taken_off(self):
         for suffix in ('q5_0', 'q5_1', 'q4_0', 'f16', 'f32', 'q4_k', 'q6_k', 'q4_k_m'):
