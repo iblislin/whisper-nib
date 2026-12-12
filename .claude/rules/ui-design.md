@@ -108,6 +108,10 @@ extend this section rather than styling a page by hand.
   strokes fall to ≈0.5 px at 16 px and render as faint grey). No Fill weight. Keep the source SVGs
   in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (flat, simpler,
   heavier strokes at 16/20 px; engraved C2-high from 24 px).
+  **The one exception to "Phosphor only"** (#82, maintainer 2026-12-12): the Santa hat of the REC label's
+  20-30 December icons is drawn by this project to Phosphor's specification (256 grid, stroke 16 / 8, round
+  caps and joins) and lives in `assets/icons/`, never in `assets/phosphor/`, which holds Phosphor's files
+  unmodified; it follows the same weight rule.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a

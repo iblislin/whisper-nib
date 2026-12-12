@@ -14,6 +14,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `microphone` | tray icon while recording, status window |
 | `pencil-simple` | tray icon while transcribing, status window; correction popup list: edited (blue) |
 | `record` | recording indicator: Recording (white, pulsing) |
+| `snowflake` | recording indicator, 20 to 30 December: Recording, in half of the takes, in place of `record` (#82) |
 | `warning-circle` | recording indicator: Error |
 | `play` | correction popup: play button |
 | `pause` | correction popup: pause button |
