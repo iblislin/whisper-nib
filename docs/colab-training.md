@@ -5,20 +5,20 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/iblislin/whisper-nib/blob/main/notebooks/train_lora_colab.ipynb)
 
-這份指南帶**從來沒用過 Colab** 的人，用免費的 Google Colab 訓練一個 WhisperNib 的 `whisper-large-v3` LoRA 模型（r3.2 配方：
-只有公開與合成資料、沒有任何人的聲音），再裝進 WhisperNib。notebook 本身每一格都有同樣的說明；這裡是整體的地圖與常見問題。
+這份指南帶**從來沒用過 Colab** 的人，用免費的 Google Colab 訓練一個 WhisperNib 的 `whisper-large-v3` LoRA 模型（r3.2 的訓練設定，
+資料只用公開的真人語音：Common Voice 台灣華語加臺大機器學習課程錄音；**沒有合成語音**，原因見 [`train-data-licences.md`](train-data-licences.md)），再裝進 WhisperNib。notebook 本身每一格都有同樣的說明；這裡是整體的地圖與常見問題。
 相關：issue #74（這件事的來由）、[`train-data-licences.md`](train-data-licences.md)（資料的授權與託管）、
 [`model-lineage.md`](model-lineage.md)（這個模型在系譜裡的位置）、[`../tools/gpu-train/README.md`](../tools/gpu-train/README.md)（訓練腳本與續訓機制）。
 
 *A guide for someone who has never used Colab: train a WhisperNib `whisper-large-v3` LoRA model on free Google Colab with the r3.2
-recipe (public and synthetic data only, no one's voice), then install it in WhisperNib. Every notebook cell carries the same
+training settings on public real speech only (no synthetic speech, see the licence document), then install it in WhisperNib. Every notebook cell carries the same
 explanations; this page is the map and the FAQ.*
 
 ## 誠實的前提 · What has and has not been checked
 
 * **還沒有人在真正的 Colab T4 上跑過。** notebook 的邏輯（每一格怎麼接、斷線後怎麼接續、各種錯誤訊息）已經用假的 GPU 與假的網路
   在本機逐格執行驗證過（`tools/gpu-train/test_notebook_rehearsal.py`）；真正的套件安裝、T4 的記憶體是否夠用、
-  訓練速度，都**沒有量過**。文件裡的時間（每步 20 到 35 秒、全部 10 到 17 小時）是由 V100 的實測（每步約 11 秒）推估的。
+  訓練速度，都**沒有量過**。文件裡的時間（每步 20 到 35 秒、1,150 步共 6 到 11 小時）是由 V100 的實測（每步約 11 秒）推估的。
   由維護者以「第一次使用」的身分照著做一遍，才算驗收（見最後一節）。
 * **資料集還沒公開。** 第 5 步要下載的 Hugging Face 資料集在維護者核准之前不存在（打包腳本已備好，見
   [`train-data-licences.md`](train-data-licences.md)）；在那之前第 5 步會明白說「下載失敗」。
@@ -30,7 +30,7 @@ explanations; this page is the map and the FAQ.*
 
 1. 一個 **Google 帳號**，免費版就夠，不需要另外申請或付費。
 2. 雲端硬碟約 **12 GB** 的空間（免費帳號有 15 GB；先到 <https://drive.google.com> 看用量）。
-3. **時間**：全部訓練約 10 到 17 小時（估計），免費版會被中斷、也有每日用量上限，所以要分成幾次；每次中斷後自動接續。
+3. **時間**：全部訓練約 6 到 11 小時（估計），免費版會被中斷、也有每日用量上限，所以要分成幾次；每次中斷後自動接續。
 4. 一台能開瀏覽器的電腦（建議 Chrome），訓練期間分頁不要關、電腦不要睡眠。
 
 ## 全程地圖 · The whole path
@@ -45,7 +45,7 @@ explanations; this page is the map and the FAQ.*
 | 5 | 下載資料 | 5 到 15 分鐘 | 等 |
 | 6 | （選用）放你自己的錄音 | 幾秒 | 見下面 |
 | 7 | 詞彙檔與訓練資料 | 2 到 5 分鐘 | （選用）先改雲端硬碟上的 `vocab/*.txt` |
-| 8 | **訓練** | **10 到 17 小時（可分次）** | 等；斷線就照下面的「斷線之後」 |
+| 8 | **訓練** | **6 到 11 小時（可分次）** | 等；斷線就照下面的「斷線之後」 |
 | 9 | 合併、轉成 CTranslate2 | 10 到 20 分鐘 | 等 |
 | 10 | 轉成 ggml | 10 到 15 分鐘 | 等（只用 Linux 可跳過） |
 | 11 | 取得成果、在 WhisperNib 裡安裝 | 幾分鐘 | 從雲端硬碟下載，照印出的步驟安裝 |
@@ -69,7 +69,7 @@ explanations; this page is the map and the FAQ.*
 
 ## 放你自己的錄音（選用）· Your own recordings (optional)
 
-預設只用公開與合成資料；訓練出來的模型沒有任何人的聲音。想讓模型更習慣你的聲音與用詞：
+預設只用公開的真人語音；訓練出來的模型沒有你不知道的人的私人聲音。想讓模型更習慣你的聲音與用詞：
 
 1. 在雲端硬碟建一個資料夾，裡面放 `wav/`（每段一個 **16 kHz 單聲道 wav**，**不超過 30 秒**）與 `user_set.jsonl`
    （每行 `{"audio": "檔名.wav", "text": "這段說了什麼", "duration": 秒數}`，`audio` 只寫檔名）。
@@ -148,7 +148,8 @@ checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WA
 **我關掉分頁了。** 執行階段會在幾分鐘到幾十分鐘後被收回，進度停在最近一次 checkpoint。重新打開、「全部執行」即可接續。
 
 **怎麼知道訓練得好不好？** notebook 不做評估。把模型裝進 WhisperNib 實際聽寫幾段，與原版 `whisper-large-v3` 比較。loss 應該從 1 以上慢慢降到 0.3 左右
-（這是 r3.2 在 turbo 上的經驗值，large-v3 沒有量過）。
+（這是 r3.2 在 turbo 上的經驗值，large-v3 沒有量過）。**預期它加標點的能力比 r3.2 弱**：r3.2 的標點是從合成句子學來的，
+現在沒有那份資料；這是沒有量過的推測，不是結果。
 
 ## 這個 notebook 用到什麼 · What is behind it
 
@@ -160,7 +161,8 @@ checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WA
 | `tools/gpu-train/fetch_ntuml_subset.py` | 從原處下載 NTUML2021 的 3,000 段 |
 | `tools/gpu-train/package_dataset.py` | 把公開資料打包成 Hugging Face 資料集（維護者用，不上傳） |
 | `tools/gpu-train/example_hotwords.txt`、`example_terms.txt` | 中性的範例詞彙（r3.2 原本用維護者的個人詞彙，沒有放進 repo） |
-| `train_lora_r32.py`、`build_train_mix_r4.py`、`merge_and_convert.sh` | 訓練、組資料、合併轉換（r3.2 / r4 / r5t 用的同一組腳本） |
+| `tools/gpu-train/build_train_mix_real.py` | 組訓練資料：r3.2／r4 資料裡的真人部分，沒有合成語音（有測試證明與舊的 `build_train_mix_r4.py` 逐列相同） |
+| `train_lora_r32.py`、`merge_and_convert.sh` | 訓練、合併轉換（r3.2 / r4 / r5t 用的同一組腳本） |
 
 **固定的版本：** `transformers==4.57.6`、`peft==0.21.0`、`ctranslate2==4.8.2`、`faster-whisper==1.2.1`（訓練 r3.2 的環境，見 PLAN P2 一列），
 ggml 轉換用 whisper.cpp `v1.9.6`（與 r3.2 發佈檔相同）。`torch` 不固定，用 Colab 內建的。

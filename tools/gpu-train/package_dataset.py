@@ -1,42 +1,40 @@
 #!/usr/bin/env python3
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Package the PUBLIC part of the r3.2 training data as a Hugging Face dataset folder (#74 step 2).
+"""Package the PUBLIC part of the training data as a Hugging Face dataset folder (#74 step 2):
+Common Voice 17.0 zh-TW, nothing else.
 
-    package_dataset.py build  --synth4-manifest M --cv-train-manifest M --cv-dev-manifest M --out DIR
+    package_dataset.py build  --cv-train-manifest M --cv-dev-manifest M --out DIR
     package_dataset.py verify DIR
 
 This script only writes a local folder. It never uploads anything and has no network code: the
 maintainer reviews DIR and publishes it by hand (the upload command is in docs/train-data-licences.md).
 What goes in, and why the rest does not, is decided in that document.
 
+The BreezyVoice speech of earlier rounds ("synth4") is NOT packaged and is not used any more
+(decision of 2026-12-12: the generator contains CosyVoice weights, docs/train-data-licences.md),
+and NTUML2021 is not redistributed (the notebook fetches it, fetch_ntuml_subset.py).
+
 Input layout (the layout of the GPU machine's data/ directory, 16 kHz mono 16-bit wav):
-  data/synth4/manifest.jsonl          BreezyVoice speech of FineWeb2 sentences
-  data/synth4/wav/*.wav               (the manifest also carries "source" rows: old single-speaker
-                                      clips from earlier rounds, which round 3.2 dropped)
   data/cv-zhtw/train/manifest.jsonl   Common Voice 17.0 zh-TW train, speaker = client_id
   data/cv-zhtw/dev/manifest.jsonl     Common Voice 17.0 zh-TW dev (300 are sampled, like the mix does)
 
-Output layout (extracting every wav-*.tar next to its manifest recreates the layout above, so
-the notebook calls build_train_mix_r4.py with the same arguments as pipeline_r4.sh):
-  README.md                           the dataset card (licences, attribution, counts)
+Output layout (extracting every wav-*.tar next to its manifest recreates that layout, so the
+notebook calls build_train_mix_real.py on it directly):
+  README.md                           the dataset card (licence, attribution, counts)
   SHA256SUMS                          every other file
   packaging-report.json               counts only
-  synth4/manifest.jsonl, synth4/wav-00000.tar ...        members "wav/<name>.flac"
-  cv-zhtw/train/manifest.jsonl, cv-zhtw/train/wav-00000.tar ...
+  cv-zhtw/train/manifest.jsonl, cv-zhtw/train/wav-00000.tar ...   members "wav/<name>.flac"
   cv-zhtw/dev/manifest.jsonl,   cv-zhtw/dev/wav-00000.tar ...
 
 Decisions made here, each with its reason:
   * FLAC, not wav: lossless (verify decodes every file and compares the samples with the source
     wav), about half the size.
-  * The synthetic sentences get the same treatment the training mix gives them (rows with a
-    "source" key dropped, CJK-space-CJK whitespace removed, duplicates by text removed), so the
-    hosted set IS the pool the mix draws from.
   * Rows whose text matches a personal-data pattern (e-mail address, URL, phone number, national
-    ID number) are LEFT OUT by default (--keep-flagged turns that off). FineWeb2 anonymises only
-    e-mails and public IPs and says PII remains (its card, "Personal and Sensitive Information").
-  * Common Voice speaker ids (client_id hashes) are replaced by cv-0001, cv-0002, ...; the
-    synthetic speakers are already anonymous (spk000 ...).
+    ID number) are LEFT OUT by default (--keep-flagged turns that off). The Common Voice
+    sentences are a public-domain collection and a hit is rare, but the check is kept for any web
+    text a later version of this package might carry.
+  * Common Voice speaker ids (client_id hashes) are replaced by cv-0001, cv-0002, ...
 """
 import argparse
 import hashlib
@@ -49,10 +47,9 @@ import sys
 import tarfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_train_mix_r4 import dedupe_by_text, read_jsonl  # noqa: E402
-from clean_labels import clean_cjk_spacing  # noqa: E402
+from build_train_mix_r4 import read_jsonl  # noqa: E402
 
-DEFAULT_REPO_ID = "iblislin/whisper-turbo-zhtw-train-r32"
+DEFAULT_REPO_ID = "iblislin/whisper-zhtw-train-real"
 SHARD_BYTES = 400 * 1000 * 1000
 
 PII_PATTERNS = {
@@ -147,46 +144,32 @@ def _write_subset(out_dir, subdir, rows, audio_root_of, shard_bytes):
             "speakers": len({r["speaker"] for r in out_rows})}
 
 
-def select_synth(manifest_path, keep_flagged=False):
-    """The pool build_train_mix_r4.py draws its synthetic rows from, minus rows with personal-data
-    patterns. -> (rows, counts)."""
-    root = os.path.dirname(os.path.abspath(manifest_path))
-    rows = read_jsonl(manifest_path)
-    counts = {"manifest_rows": len(rows)}
-    rows = [r for r in rows if "source" not in r]
-    counts["after_dropping_source_rows"] = len(rows)
+def drop_flagged(rows, keep_flagged=False):
+    """Leave out rows whose text matches a personal-data pattern. -> (kept rows, {pattern: n}, n left out)."""
+    flagged, kept, n_left_out = {}, [], 0
     for r in rows:
-        r["text"] = clean_cjk_spacing(r.get("text", ""))
-        r["_root"] = root
-    rows, n_dup = dedupe_by_text(rows)
-    counts["duplicates_by_text_dropped"] = n_dup
-    counts["after_dedupe"] = len(rows)
-    flagged = {}
-    kept = []
-    n_left_out = 0
-    for r in rows:
-        flags = pii_flags(r["text"])
+        flags = pii_flags(r.get("text", ""))
         for fl in flags:
             flagged[fl] = flagged.get(fl, 0) + 1
         if flags and not keep_flagged:
             n_left_out += 1
             continue
         kept.append(r)
-    counts["flagged_by_pattern"] = flagged
-    counts["flagged_rows_left_out"] = n_left_out
-    counts["packaged"] = len(kept)
-    return kept, counts
+    return kept, flagged, n_left_out
 
 
-def select_cv(train_manifest, dev_manifest, dev_sample_n, seed):
+def select_cv(train_manifest, dev_manifest, dev_sample_n, seed, keep_flagged=False):
     """Common Voice rows with the client_id replaced by cv-NNNN. The dev sample is drawn like
-    build_train_mix_r4.py draws it (random.Random(seed).sample over the manifest rows), so the
-    300 clips are the very clips round 3.2 logged its dev loss on."""
+    the mix builders draw it (random.Random(seed).sample over the manifest rows, BEFORE any row is
+    left out), so the 300 clips are the very clips round 3.2 logged its dev loss on."""
     train = read_jsonl(train_manifest)
     dev = read_jsonl(dev_manifest)
-    n_dev_before = len(dev)
+    n_train_before, n_dev_before = len(train), len(dev)
     if dev_sample_n is not None and dev_sample_n < len(dev):
         dev = random.Random(seed).sample(dev, dev_sample_n)
+    n_dev_sampled = len(dev)
+    train, flagged_train, out_train = drop_flagged(train, keep_flagged)
+    dev, flagged_dev, out_dev = drop_flagged(dev, keep_flagged)
     ids = {}
 
     def anon(r):
@@ -201,35 +184,38 @@ def select_cv(train_manifest, dev_manifest, dev_sample_n, seed):
         r["_root"] = os.path.dirname(os.path.abspath(train_manifest))
     for r in dev:
         r["_root"] = os.path.dirname(os.path.abspath(dev_manifest))
-    return train, dev, {"train_rows": len(train), "dev_rows_before_sample": n_dev_before,
-                        "dev_rows": len(dev), "speakers": len(ids)}
+    return train, dev, {"train_rows_in_manifest": n_train_before, "train_rows": len(train),
+                        "dev_rows_in_manifest": n_dev_before, "dev_rows_sampled": n_dev_sampled,
+                        "dev_rows": len(dev), "speakers": len(ids),
+                        "flagged_by_pattern": {"train": flagged_train, "dev": flagged_dev},
+                        "flagged_rows_left_out": out_train + out_dev}
 
 
 def card_text(repo_id, report):
-    s, tr, dv = report["synth4"], report["cv-zhtw/train"], report["cv-zhtw/dev"]
+    tr, dv = report["cv-zhtw/train"], report["cv-zhtw/dev"]
     hours = lambda x: f"{x['hours']:.2f}"  # noqa: E731
     return f"""---
-license: odc-by
+license: cc0-1.0
 language:
 - zh
-pretty_name: whisper-turbo-zhtw r3.2 training data (public part)
+pretty_name: Common Voice 17.0 zh-TW, training subset for WhisperNib
 task_categories:
 - automatic-speech-recognition
 size_categories:
-- 10K<n<100K
+- 1K<n<10K
 viewer: false
 ---
 
 # {repo_id}
 
-The **public** part of the training data of the r3.2 Taiwan-Mandarin speech-recognition recipe of
-[WhisperNib](https://github.com/iblislin/whisper-nib): synthetic speech plus Common Voice zh-TW.
-It is what `notebooks/train_lora_colab.ipynb` downloads. A third source of the recipe, NTUML2021,
-is **not** here: the notebook fetches it from its original location.
+Real Taiwan-Mandarin speech for training [WhisperNib](https://github.com/iblislin/whisper-nib)
+models: a repackaging of **Mozilla Common Voice 17.0, zh-TW** (train, plus 300 dev clips for loss
+logging). It is what `notebooks/train_lora_colab.ipynb` downloads. The other real-speech source of the
+recipe, NTUML2021, is **not** here: the notebook fetches it from its original location. There is no
+synthetic speech in this dataset.
 
 | Folder | What | Rows | Hours | Speakers | Licence |
 |---|---|---|---|---|---|
-| `synth4/` | speech synthesised by BreezyVoice from FineWeb2 `cmn_Hani` sentences | {s['rows']} | {hours(s)} | {s['speakers']} (synthetic) | ODC-By 1.0 (the sentences), see below |
 | `cv-zhtw/train/` | Common Voice 17.0 zh-TW, train | {tr['rows']} | {hours(tr)} | {tr['speakers']} | CC0 1.0 |
 | `cv-zhtw/dev/` | Common Voice 17.0 zh-TW, dev (the 300 clips used for loss logging only) | {dv['rows']} | {hours(dv)} | {dv['speakers']} | CC0 1.0 |
 
@@ -240,30 +226,13 @@ lists every file.
 
 ## Licence and attribution
 
-**The dataset as a whole is offered under the Open Data Commons Attribution License (ODC-By) v1.0**
-(<https://opendatacommons.org/licenses/by/1-0/>), because of the sentences in `synth4/`. The
-`cv-zhtw/` folders are additionally CC0 1.0 and may be taken on their own under CC0.
-
-* **FineWeb2.** `synth4/` sentences are excerpts of web pages from FineWeb2
-  (<https://huggingface.co/datasets/HuggingFaceFW/fineweb-2>, `cmn_Hani`), which is released under
-  ODC-By 1.0 and "subject to CommonCrawl's Terms of Use". *Contains information from FineWeb2
-  (<https://huggingface.co/datasets/HuggingFaceFW/fineweb-2>), which is made available under the
-  ODC Attribution License (<https://opendatacommons.org/licenses/by/1-0/>).* The ODC-By licence
-  covers the database, not the copyright of the individual pages the sentences come from
-  (ODC-By 1.0, section 2.4); those remain with their authors. The pages were filtered per
-  document for explicit content before any sentence was used, short sentences (8 to 60
-  characters) were taken, and rows that look like they contain a personal data pattern
-  (e-mail address, URL, phone number, national ID number) were left out.
-* **BreezyVoice.** The audio was generated with MediaTek Research's BreezyVoice
-  (<https://huggingface.co/MediaTek-Research/BreezyVoice>, Apache-2.0; partially derived from
-  CosyVoice, Apache-2.0). Neither project's licence text restricts the generated audio. The
-  voice prompts were clips from Common Voice zh-TW (CC0), one per speaker; the synthetic speakers
-  are named `spk000`, `spk001`, ... and carry no identifier of the person.
-* **Common Voice.** Mozilla Common Voice 17.0, zh-TW, released under CC0 1.0
-  (<https://creativecommons.org/publicdomain/zero/1.0/>). The copy used is the
-  `fsicoli/common_voice_17_0` mirror (its card states `cc0-1.0`); Mozilla no longer serves this
-  release from Hugging Face. Speaker ids (`client_id` hashes) were replaced by `cv-0001` ... so the
-  contributors cannot be looked up; please do not try to identify them.
+Mozilla Common Voice 17.0, zh-TW, released under **CC0 1.0**
+(<https://creativecommons.org/publicdomain/zero/1.0/>): no conditions, attribution is a courtesy.
+Thank you to the Common Voice contributors and to Mozilla. The copy used is the
+`fsicoli/common_voice_17_0` mirror (its card states `cc0-1.0`); Mozilla no longer serves this release
+from Hugging Face. Speaker ids (`client_id` hashes) were replaced by `cv-0001` ... so the contributors
+cannot be looked up; please do not try to identify them. Rows whose text looks like it contains a
+personal data pattern (e-mail address, URL, phone number, national ID number) were left out.
 
 ## Takedown
 
@@ -272,10 +241,9 @@ If a sentence here is your text, or you recognise your voice or personal data, o
 
 ## Intended use and limits
 
-Training and evaluating speech recognition for Taiwan Mandarin with English code-switching.
-`synth4/` is synthetic speech of web text: it carries the punctuation style of web prose and a
-text-to-speech voice, not natural conversation. Common Voice is read speech. Neither covers noisy
-environments or spontaneous speech well. The recipe is documented in the repository:
+Training and evaluating speech recognition for Taiwan Mandarin. Common Voice is read speech by
+volunteers: it covers spontaneous speech, noisy environments and technical vocabulary poorly, and its
+sentences carry little punctuation. The recipe is documented in the repository:
 `docs/train-data-licences.md` and `docs/colab-training.md`.
 """
 
@@ -285,16 +253,13 @@ def build(args):
     if os.path.exists(out) and os.listdir(out):
         raise SystemExit(f"{out} exists and is not empty; choose a new --out (nothing is overwritten)")
     os.makedirs(out, exist_ok=True)
-    synth_rows, synth_counts = select_synth(args.synth4_manifest, keep_flagged=args.keep_flagged)
     cv_train, cv_dev, cv_counts = select_cv(args.cv_train_manifest, args.cv_dev_manifest,
-                                            args.dev_sample_n, args.seed)
+                                            args.dev_sample_n, args.seed, keep_flagged=args.keep_flagged)
     root_of = lambda r: r["_root"]  # noqa: E731
     report = {
-        "synth4": _write_subset(out, "synth4", synth_rows, root_of, args.shard_bytes),
         "cv-zhtw/train": _write_subset(out, os.path.join("cv-zhtw", "train"), cv_train, root_of, args.shard_bytes),
         "cv-zhtw/dev": _write_subset(out, os.path.join("cv-zhtw", "dev"), cv_dev, root_of, args.shard_bytes),
     }
-    report["synth4_selection"] = synth_counts
     report["cv_selection"] = cv_counts
     with open(os.path.join(out, "packaging-report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1, sort_keys=True)
@@ -302,7 +267,7 @@ def build(args):
         f.write(card_text(args.repo_id, report))
     write_sums(out)
     print(json.dumps({k: v for k, v in report.items() if k.endswith("selection")}, ensure_ascii=False))
-    for k in ("synth4", "cv-zhtw/train", "cv-zhtw/dev"):
+    for k in ("cv-zhtw/train", "cv-zhtw/dev"):
         print(f"{k}: {report[k]['rows']} rows, {report[k]['hours']} h, {len(report[k]['shards'])} shard(s)")
     print(f"wrote {out}; review it, then publish by hand (docs/train-data-licences.md). Nothing was uploaded.")
     return 0
@@ -351,7 +316,7 @@ def verify(directory, source_manifests=None):
             if rel != "SHA256SUMS" and rel not in listed:
                 problems.append(f"not in SHA256SUMS: {rel}")
     n_rows = 0
-    for sub in ("synth4", os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
+    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
         d = os.path.join(directory, sub)
         mpath = os.path.join(d, "manifest.jsonl")
         if not os.path.isfile(mpath):
@@ -360,7 +325,7 @@ def verify(directory, source_manifests=None):
         rows = {r["audio"]: r for r in read_jsonl(mpath)}
         n_rows += len(rows)
         seen = set()
-        for name in sorted(os.listdir(d)):   # one shard at a time: the synthetic set is ~1 GB
+        for name in sorted(os.listdir(d)):   # one shard at a time, not the whole set in memory
             if not name.endswith(".tar"):
                 continue
             with tarfile.open(os.path.join(d, name)) as t:
@@ -396,7 +361,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="write the dataset folder (never uploads)")
-    b.add_argument("--synth4-manifest", required=True)
     b.add_argument("--cv-train-manifest", required=True)
     b.add_argument("--cv-dev-manifest", required=True)
     b.add_argument("--dev-sample-n", type=int, default=300)

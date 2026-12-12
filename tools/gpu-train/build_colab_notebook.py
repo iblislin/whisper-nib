@@ -46,13 +46,15 @@ md(f"""
 {BADGE}
 
 **這份 notebook 做什麼。** 它用 LoRA 把 OpenAI 的 `whisper-large-v3` 微調成「台灣華語＋中英夾雜」的聽寫模型
-（WhisperNib 的 **r3.2 配方**：只用公開資料與合成語音，**沒有任何人的聲音**），訓練完把結果轉成
+（WhisperNib 的 **r3.2 訓練設定**，資料只用公開的**真人語音**：Common Voice 台灣華語加臺大機器學習課程錄音，
+**沒有合成語音，也沒有任何你不知道的人的私人聲音**），訓練完把結果轉成
 WhisperNib 能用的兩種格式（CTranslate2 與 ggml），存在你的 Google 雲端硬碟。你**不需要**會寫程式，
 也**不需要**用過 Colab：照著每一格上面的說明，從上往下按「執行」就好。
 
 **What this does.** It fine-tunes OpenAI's `whisper-large-v3` with LoRA into a Taiwan-Mandarin (with English
-code-switching) dictation model, using WhisperNib's *r3.2 recipe* (public and synthetic data only, no one's
-voice), converts it to the two formats WhisperNib reads (CTranslate2 and ggml) and saves them to your Google
+code-switching) dictation model with WhisperNib's *r3.2 training settings* on public real speech only (Common Voice
+zh-TW and the NTU machine-learning course recordings; no synthetic speech, and no private voice unless you add your
+own), converts it to the two formats WhisperNib reads (CTranslate2 and ggml) and saves them to your Google
 Drive. You do not need to program, and you do not need any Colab experience: read the note above each cell and
 run the cells from top to bottom.
 
@@ -66,9 +68,9 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 
 1. **一個 Google 帳號。** 免費版就夠，不需要另外申請或付費。 *A Google account; the free tier is enough.*
 2. **雲端硬碟至少約 12 GB 的空間**（免費帳號有 15 GB）：存訓練進度與成果。 *About 12 GB free on Google Drive.*
-3. **時間與耐心。** 我們**預估**（尚未在 T4 上實測）每個訓練步驟約 20 到 35 秒，全部 1,793 步約 10 到 17 小時。
+3. **時間與耐心。** 我們**預估**（尚未在 T4 上實測）每個訓練步驟約 20 到 35 秒，全部 1,150 步約 6 到 11 小時。
    免費版的 GPU 會被中斷、也有每日用量上限，所以通常要分成好幾次、好幾天完成；**每次中斷後都會自動從上次的進度接續**
-   （看下面的「斷線之後」）。 *Estimated, not yet measured on a T4: 20 to 35 s per step, 10 to 17 hours in total. The free
+   （看下面的「斷線之後」）。 *Estimated, not yet measured on a T4: 20 to 35 s per step, 6 to 11 hours for the 1,150 steps. The free
    tier disconnects and has a daily quota, so it takes several sessions; every disconnect resumes where it stopped.*
 4. **瀏覽器的這個分頁要一直開著**，電腦不要睡眠。 *Keep this browser tab open and the computer awake.*
 
@@ -83,7 +85,7 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 | 5 | 下載訓練資料 *download the data* | 5 到 15 分鐘 |
 | 6 | （選用）你自己的錄音 *optional: your own recordings* | 幾秒 |
 | 7 | 準備詞彙、組出訓練資料 *vocabulary and the training mix* | 2 到 5 分鐘 |
-| 8 | **訓練** *train* | **10 到 17 小時（可分次）** |
+| 8 | **訓練** *train* | **6 到 11 小時（可分次）** |
 | 9 | 合併並轉成 CTranslate2 *merge and convert to CTranslate2* | 10 到 20 分鐘 |
 | 10 | 轉成 ggml *convert to ggml* | 10 到 15 分鐘 |
 | 11 | 取得成果、在 WhisperNib 裡安裝 *get the files, install in WhisperNib* | 幾分鐘 |
@@ -118,9 +120,9 @@ Found progress from last time: the checkpoint at step 900. Training will continu
 在 Kaggle 上：Kaggle 沒有雲端硬碟，進度存在 `/kaggle/working`；session 結束後要把上次的輸出加為這個 notebook 的 Input，
 並在第 3 步填 `KAGGLE_PREVIOUS_OUTPUT`。細節見 [`docs/colab-training.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/colab-training.md)。
 
-**隱私 · Privacy.** 預設的資料全部是公開或合成的。若你在第 6 步加入自己的錄音，它們只會留在你自己的雲端硬碟與這個
+**隱私 · Privacy.** 預設的資料全部是公開的。若你在第 6 步加入自己的錄音，它們只會留在你自己的雲端硬碟與這個
 Colab 執行階段（Google 的機器），不會上傳到別處；但訓練出來的模型可能「記住」錄音裡的字句，所以**請不要公開發佈**含有私人錄音的模型。
-*The default data is public or synthetic. Your own recordings, if you add them in step 6, stay in your Drive and
+*The default data is public. Your own recordings, if you add them in step 6, stay in your Drive and
 in this Google-run Colab runtime; they are uploaded nowhere else. A model trained on private recordings can memorise
 phrases from them, so do not publish it.*
 """)
@@ -212,8 +214,8 @@ md(r"""
 |---|---|
 | `RUN_NAME` | 這次訓練的名字，也是雲端硬碟裡的資料夾名。**同一次訓練斷線後重來，請用同一個名字**，才會接續；想重頭開始就換一個新名字。 |
 | `SMOKE_TEST` | 打勾＝只訓練 20 步來測試整條路，估計約 1 小時。測完請取消勾選並換新的 `RUN_NAME`。 |
-| `BASE_MODEL` | 起點模型，預設 `openai/whisper-large-v3`（MIT 授權，美國）。 |
-| `MAX_STEPS` | 總共訓練幾步，預設 1,793（r3.2 的設定）。 |
+| `BASE_MODEL` | 起點模型，預設 `openai/whisper-large-v3`（Apache-2.0 授權，美國）。 |
+| `MAX_STEPS` | 總共訓練幾步，預設 1,150：資料只有 r3.2 的真人部分（約 10,100 筆），1,150 步讓每筆資料被看的次數和 r3.2 一樣（約 3.6 輪）。 |
 | `BATCH_SIZE` × `GRAD_ACCUM` | 每步的樣本數必須是 32（4×8、8×4、16×2…）。**T4 的記憶體小，預設 4×8；若第 8 步說記憶體不足，改成 2×16。** 注意：開始訓練之後再改這兩個，會被拒絕接續（見常見問題）。 |
 | `CHECKPOINT_EVERY` | 每幾步存一次進度到雲端硬碟，預設 100（約 40 分鐘）。 |
 | `DATASET_REPO` | 公開資料的位置（Hugging Face）。 |
@@ -233,14 +235,14 @@ started makes the trainer refuse to resume. `SMOKE_TEST` runs 20 steps to test t
 
 code(r'''
 #@title 3. 設定 · Settings
-RUN_NAME = "r32-large-v3"  #@param {type:"string"}
+RUN_NAME = "real-large-v3"  #@param {type:"string"}
 SMOKE_TEST = False  #@param {type:"boolean"}
 BASE_MODEL = "openai/whisper-large-v3"  #@param {type:"string"}
-MAX_STEPS = 1793  #@param {type:"integer"}
+MAX_STEPS = 1150  #@param {type:"integer"}
 BATCH_SIZE = 4  #@param {type:"integer"}
 GRAD_ACCUM = 8  #@param {type:"integer"}
 CHECKPOINT_EVERY = 100  #@param {type:"integer"}
-DATASET_REPO = "iblislin/whisper-turbo-zhtw-train-r32"  #@param {type:"string"}
+DATASET_REPO = "iblislin/whisper-zhtw-train-real"  #@param {type:"string"}
 USE_NTUML = True  #@param {type:"boolean"}
 USER_RECORDINGS_DIR = ""  #@param {type:"string"}
 USER_COPIES = 1  #@param {type:"integer"}
@@ -303,23 +305,25 @@ print("安裝完成。 Done.")
 md(r"""
 ## 第 5 步 · 下載訓練資料 · Step 5: download the training data
 
-r3.2 配方用三份資料。**公開的兩份**（合成語音、Common Voice 台灣華語）已經整理成一個公開的 Hugging Face 資料集
-（`DATASET_REPO`），這一格直接下載、核對檢查碼、解壓縮，約 1.2 GB。**第三份（臺大機器學習課程錄音 NTUML2021）**
+訓練資料是兩份公開的真人語音。**第一份（Common Voice 17.0 台灣華語，CC0）**已經整理成一個公開的 Hugging Face 資料集
+（`DATASET_REPO`），這一格直接下載、核對檢查碼、解壓縮，約 0.4 GB。**第二份（臺大機器學習課程錄音 NTUML2021）**
 依授權說明不由本專案轉發，這一格改從**原作者的位置**下載 13 個檔案、每次只留一個、最後只保留需要的 3,000 段（約 4 GB 下載，5 到 15 分鐘）；
-抽出的結果會存一份到雲端硬碟，**斷線重來時不必再下載一次**。每一份的來源與授權寫在 [`docs/train-data-licences.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/train-data-licences.md)。
+抽出的結果會存一份到雲端硬碟，**斷線重來時不必再下載一次**。每一份的來源與授權、以及為什麼**不用合成語音**，
+寫在 [`docs/train-data-licences.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/train-data-licences.md)。
 
-*Two of the three sources (synthetic speech, Common Voice zh-TW) are hosted as one public Hugging Face dataset; this
-cell downloads, checksums and extracts it (about 1.2 GB). The third, NTUML2021, is not redistributed by the project: the
+*The data is two public real-speech sources. Common Voice 17.0 zh-TW (CC0) is hosted as one public Hugging Face dataset;
+this cell downloads, checksums and extracts it (about 0.4 GB). NTUML2021 is not redistributed by the project: the
 cell fetches it from its original location, one shard at a time, and keeps only the 3,000 clips the recipe uses
-(about 4 GB of download). The extracted slice is cached on Drive so a reconnect does not download it again.*
+(about 4 GB of download). The extracted slice is cached on Drive so a reconnect does not download it again. Synthetic
+speech is no longer used; the reason is in the licence document.*
 """)
 
 code(r'''
 #@title 5. 下載資料 · Download the data
 import os, shutil, subprocess, sys, tarfile
 
-# --- the public data set: synthetic speech and Common Voice zh-TW ----------------------------
-marker = os.path.join(paths.data, "synth4", ".extracted")
+# --- the public data set: Common Voice zh-TW ----------------------------------------------------
+marker = os.path.join(paths.data, "cv-zhtw", "dev", ".extracted")
 if not os.path.isfile(marker):
     from huggingface_hub import snapshot_download
     print(f"下載 {DATASET_REPO} …")
@@ -333,7 +337,7 @@ if not os.path.isfile(marker):
     if problems:
         raise RuntimeError("檢查碼不符，檔案可能損壞，請刪掉 /content/work/data 後重新執行這一格： " + "; ".join(problems[:5]))
     print(f"檢查碼全部相符（{ok} 個檔案）。 All {ok} checksums match.")
-    for sub in ("synth4", os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
+    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
         n = ch.extract_shards(os.path.join(paths.data, sub))
         print(f"  {sub}: 解壓縮 {n} 個檔案 · extracted {n} files")
 else:
@@ -345,7 +349,7 @@ os.makedirs(ntuml_dir, exist_ok=True)
 ntuml_cache = os.path.join(paths.cache_dir, "ntuml2021-subset.tar")
 if not USE_NTUML:
     open(os.path.join(ntuml_dir, "manifest.jsonl"), "w").close()      # an empty manifest: the slice is simply absent
-    print("沒有使用 NTUML2021（USE_NTUML 沒勾）：訓練資料會和 r3.2 的配方不同。 NTUML2021 skipped: the mix differs from r3.2.")
+    print("沒有使用 NTUML2021（USE_NTUML 沒勾）：訓練資料會少掉這份真人語音。 NTUML2021 skipped: the mix has no NTUML2021 clips.")
 elif os.path.isfile(os.path.join(ntuml_dir, "manifest.jsonl")):
     print("NTUML2021 已經在這台電腦上。 Already here.")
 elif os.path.isfile(ntuml_cache):
@@ -402,7 +406,7 @@ if USER_RECORDINGS_DIR.strip():
     USER_MANIFEST, USER_AUDIO_ROOT = os.path.join(folder, "user_set.jsonl"), os.path.join(folder, "wav")
     print(f"找到 {n_rows} 段錄音，格式都正確；訓練資料裡會放 {USER_COPIES} 份。 {n_rows} recordings, format OK, x{USER_COPIES} in the mix.")
 else:
-    print("沒有使用自己的錄音（USER_RECORDINGS_DIR 是空的）。這是預設，也是 r3.2 的配方。 Not using own recordings (the default).")
+    print("沒有使用自己的錄音（USER_RECORDINGS_DIR 是空的）。這是預設。 Not using own recordings (the default).")
 ''')
 
 # =============================================================================================
@@ -414,13 +418,15 @@ md(r"""
 再執行這一格。**開始訓練之後不要再改它們**（改了就不能接續，原因見常見問題）；檔案已存在時這一格不會覆蓋它們。
 格式見 [`tools/gpu-train/README.md`](https://github.com/iblislin/whisper-nib/blob/main/tools/gpu-train/README.md)。
 
-**組出訓練資料。** 這一格把三份資料依 r3.2 的配方混在一起（約 15,900 筆；其中約三成的合成語音會接成多句），做標點與空白的正規化，
-並跑兩道檢查，**只印筆數**。組好的清單存一份到雲端硬碟；斷線重來時會重組並**核對跟上次是否完全相同**（不同就不能接續，這一格會直接告訴你）。
+**組出訓練資料。** 這一格把兩份真人語音混在一起（Common Voice 7,113 筆加 NTUML2021 的 3,000 筆，共約 10,100 筆；抽樣與 r3.2 相同），
+做標點與空白的正規化，並跑兩道檢查，**只印筆數**。沒有合成語音，所以資料裡的標點比 r3.2 少，訓練出來的模型也可能比 r3.2 少加標點。
+組好的清單存一份到雲端硬碟；斷線重來時會重組並**核對跟上次是否完全相同**（不同就不能接續，這一格會直接告訴你）。
 
 *Vocabulary: two example files are created on Drive (`vocab/hotwords.txt`, `vocab/terms.txt`). To use your own words, edit them BEFORE
 training starts; never after (a resume is refused when they change). Existing files are never overwritten. The mix:
-the three sources are combined per the r3.2 recipe, normalised and checked (counts only). A copy is kept on Drive and a
-rebuild after a reconnect is compared with it.*
+the two real-speech sources are combined (the same sampling as r3.2), normalised and checked (counts only). Without
+synthetic speech the labels carry less punctuation than in r3.2, so the model may punctuate less. A copy is kept on Drive
+and a rebuild after a reconnect is compared with it.*
 """)
 
 code(r'''
@@ -446,8 +452,8 @@ if code_ != 0:
     raise RuntimeError("組訓練資料失敗，錯誤在上面（也存在雲端硬碟的 logs/build-mix.log）。 Building the mix failed.")
 with open(os.path.join(paths.mix_work, "mix_summary.json"), encoding="utf-8") as f:
     s = json.load(f)
-print(f"訓練資料 {s['n_total_training_samples']} 筆：合成 {s['n_synth_in_mix']}（其中多句 {s['n_multi_in_mix']}）、"
-      f"真人 {s['n_real_in_mix']}；你的錄音 {s.get('n_user_in_mix', 0)}；開發集 {s['n_dev_rows_written']}")
+print(f"訓練資料 {s['n_total_training_samples']} 筆：Common Voice {s['n_cv_train']}、NTUML2021 {s['n_ntuml_after_sample']}、"
+      f"你的錄音 {s['n_user_in_mix']}；開發集 {s['n_dev_rows_written']}")
 
 # --- the two gates of the round 3.2 pipeline (counts only) -------------------------------------
 for script in ("clean_labels.py", "label_norm_r31.py"):
@@ -479,7 +485,7 @@ md(r"""
 按 ▶ 之後，這一格會一直「執行中」，直到訓練完成（或被斷線）。它每分鐘更新一行進度，形如：
 
 ```
-03:41:12  第 640/1793 步 (35.7%) | loss 1.234 | 預計還要 2 小時 33 分 | （從第 500 步接續） | 最近的 checkpoint：第 500 步
+03:41:12  第 640/1150 步 (55.7%) | loss 1.234 | 預計還要 2 小時 33 分 | （從第 500 步接續） | 最近的 checkpoint：第 500 步
 ```
 
 * **loss** 應該慢慢下降（一開始可能大於 1，之後會到 0.3 左右）；若變成 `nan` 或一直不動，請停止並回報。

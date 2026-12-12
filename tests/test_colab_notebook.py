@@ -127,6 +127,15 @@ class NotebookStructure(unittest.TestCase):
         for s in scripts:
             self.assertTrue(os.path.isfile(os.path.join(TOOLS, s)), s)
 
+    def test_no_synthetic_speech_anywhere_in_the_notebook(self):
+        """Decision of 2026-12-12: BreezyVoice speech (CosyVoice weights inside) is not used any more."""
+        code = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
+        for banned in ('synth4', 'BreezyVoice', 'fineweb', 'FineWeb'):
+            self.assertNotIn(banned, code, banned)
+        text = '\n'.join(source(c) for c in self.cells)
+        self.assertIn('沒有合成語音', text)
+        self.assertIn('docs/train-data-licences.md', text)         # where the reason is written down
+
     def test_nothing_is_uploaded_and_no_credential_is_asked_for(self):
         text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
         for banned in ('upload', 'push_to_hub', 'create_repo', 'login(', 'userdata', 'getpass', 'HF_TOKEN', 'password'):

@@ -187,7 +187,6 @@ def make_world(test, tmp):
     td.make_source_tree(src)
     package = os.path.join(tmp, "package")
     rc = pk.main(["build",
-                  "--synth4-manifest", os.path.join(src, "synth4", "manifest.jsonl"),
                   "--cv-train-manifest", os.path.join(src, "cv-zhtw", "train", "manifest.jsonl"),
                   "--cv-dev-manifest", os.path.join(src, "cv-zhtw", "dev", "manifest.jsonl"),
                   "--out", package])
@@ -217,7 +216,7 @@ class NotebookRehearsal(unittest.TestCase):
     def session(self):
         return Session(self, self.home, self.package, self.shards)
 
-    def paths(self, run="r32-large-v3"):
+    def paths(self, run="real-large-v3"):
         return ch.plan_paths("local", run, home=self.home)
 
     # --------------------------------------------------------------------------------------
@@ -239,16 +238,16 @@ class NotebookRehearsal(unittest.TestCase):
         p = self.paths()
         for must in (p.hotwords_file, p.terms_file, os.path.join(p.mix_dir, "train_mix.jsonl"),
                      os.path.join(p.cache_dir, "ntuml2021-subset.tar"),
-                     os.path.join(p.data, "synth4", "wav"), os.path.join(p.data, "ntuml2021", "train", "wavs")):
+                     os.path.join(p.data, "cv-zhtw", "train", "wav"), os.path.join(p.data, "ntuml2021", "train", "wavs")):
             self.assertTrue(os.path.exists(must), must)
         self.assertEqual(ch.verify_sha256sums(p.data)[1], [])
         s.run(8, 9, 10, 11)
-        names = ch.output_names("r32-large-v3")
+        names = ch.output_names("real-large-v3")
         for key in ("ct2", "ggml_q8"):
             self.assertTrue(os.path.exists(os.path.join(p.outputs_dir, names[key])), key)
         self.assertFalse(os.path.exists(os.path.join(p.outputs_dir, names["ggml_f16"])))      # not requested
         self.assertIn("Windows", s.text)
-        self.assertIn("whisper-profile r32-large-v3", s.text)
+        self.assertIn("whisper-profile real-large-v3", s.text)
         self.assertIn(names["ggml_q8"], s.text)
         self.assertEqual([c for c in s.calls if c[0] == "snapshot_download"], [("snapshot_download", ch.DEFAULT_DATASET_REPO)])
         # the trainer was started with the resumable flags on a Drive checkpoint directory
@@ -314,14 +313,14 @@ class NotebookRehearsal(unittest.TestCase):
 
     def test_the_smoke_test_runs_20_steps_on_a_capped_mix_under_its_own_name(self):
         s = self.session().run(1, 2, 3, 5, 6, 7, SMOKE_TEST=True)
-        self.assertEqual(s.ns["RUN_NAME"], "r32-large-v3-smoke")
+        self.assertEqual(s.ns["RUN_NAME"], "real-large-v3-smoke")
         self.assertEqual((s.ns["MAX_STEPS"], s.ns["CHECKPOINT_EVERY"], s.ns["CAP_TOTAL"]), (20, 10, 400))
         s.run(8, SMOKE_TEST=True)
         cmd = s.trainer["cmd"]
         self.assertEqual(cmd[cmd.index("--max-steps") + 1], "20")
         self.assertEqual(cmd[cmd.index("--checkpoint-every") + 1], "10")
         self.assertEqual(cmd[cmd.index("--warmup-steps") + 1], "2")
-        self.assertTrue(os.path.isdir(self.paths("r32-large-v3-smoke").persist))
+        self.assertTrue(os.path.isdir(self.paths("real-large-v3-smoke").persist))
         self.assertFalse(os.path.exists(self.paths().persist))           # the real run's folder is untouched
 
     def test_skipping_ntuml_builds_the_mix_without_it(self):
@@ -357,7 +356,7 @@ class NotebookRehearsal(unittest.TestCase):
         self.assertNotIn(SECRET, str(ctx.exception) + s.text)
 
     def test_corrupted_download_is_caught_by_the_checksums(self):
-        shard = os.path.join(self.package, "synth4", "wav-00000.tar")
+        shard = os.path.join(self.package, "cv-zhtw", "train", "wav-00000.tar")
         with open(shard, "r+b") as f:
             f.seek(700)
             b = f.read(1)
@@ -416,7 +415,7 @@ class NotebookRehearsal(unittest.TestCase):
     def test_both_ggml_files_when_asked(self):
         s = self.session().run(*FIRST_RUN, MAKE_GGML_F16=True)
         s.run(8, 9, 10, 11)
-        names = ch.output_names("r32-large-v3")
+        names = ch.output_names("real-large-v3")
         for key in ("ggml_f16", "ggml_q8"):
             self.assertTrue(os.path.isfile(os.path.join(self.paths().outputs_dir, names[key])), key)
         with open(os.path.join(self.paths().outputs_dir, names["ggml_q8"]), "rb") as f:
@@ -431,7 +430,7 @@ class NotebookRehearsal(unittest.TestCase):
         s.run(8, 9)                                                   # CT2 done, ggml not yet
         shutil.rmtree(self.paths().work)                              # disconnect
         s2 = self.session().run(1, 2, 3, 5, 6, 7, 9, 10)
-        names = ch.output_names("r32-large-v3")
+        names = ch.output_names("real-large-v3")
         self.assertTrue(os.path.isfile(os.path.join(self.paths().outputs_dir, names["ggml_q8"])))
         merges = [c for c in s2.calls if c[0] == "run" and "merge_and_convert.sh" in " ".join(c[1])]
         self.assertEqual(len(merges), 1)                              # the merge is redone because ggml needs it

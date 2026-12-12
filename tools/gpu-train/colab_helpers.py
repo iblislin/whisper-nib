@@ -12,8 +12,8 @@ What is here
     checkpoints, the mix, the results);
   * the GPU check and its verdict;
   * the exact command lines of the data mix and of train_lora_r32.py, so the recipe lives in one
-    place (it is the round 3.2 recipe of tools/gpu-train/pipeline_r4.sh, with an optional
-    user-recordings slot);
+    place (the round 3.2 hyper-parameters of tools/gpu-train/pipeline_r4.sh on a REAL-speech mix:
+    no BreezyVoice speech, see build_train_mix_real.py; with an optional user-recordings slot);
   * resume status and progress.json formatting, and `run_and_watch`, which runs the trainer and
     prints a progress line while it works;
   * integrity checks (SHA256SUMS of the hosted dataset, the layout of a user's recordings folder,
@@ -33,11 +33,12 @@ import tarfile
 import time
 
 # ---------------------------------------------------------------------------------------------
-# What the recipe is (round 3.2, tools/gpu-train/pipeline_r4.sh) and what it is pinned to
+# What the recipe is (round 3.2's hyper-parameters, pipeline_r4.sh, on real speech) and what it is pinned to
 # ---------------------------------------------------------------------------------------------
 
 DEFAULT_BASE_MODEL = "openai/whisper-large-v3"
-DEFAULT_DATASET_REPO = "iblislin/whisper-turbo-zhtw-train-r32"
+# Common Voice zh-TW only (CC0): the synthetic speech of earlier rounds is not used any more
+DEFAULT_DATASET_REPO = "iblislin/whisper-zhtw-train-real"
 DEFAULT_REPO_URL = "https://github.com/iblislin/whisper-nib"
 NTUML_REPO = "ky552/ML2021_ASR_ST"
 
@@ -69,7 +70,10 @@ RECIPE = {
     "timestamp_fraction": 0.5,
     "prompt_fraction": 0.5,
     "dev_loss_every": 250,
-    "max_steps": 1793,
+    # Round 3.2 ran 1,793 steps of 32 over a mix of 15,931 rows = 3.6 epochs. The real-speech mix has
+    # 10,113 rows (7,113 Common Voice + 3,000 NTUML2021), so the same 3.6 epochs is 1,138 steps:
+    # 1,150 keeps the number of passes over each real clip from growing (a choice, not a measurement).
+    "max_steps": 1150,
 }
 # Round 3.2's effective batch is 32 sequences per optimizer step. 4 x 8 is the default that is
 # expected to fit a 15 GB T4 with the 32-layer large-v3 decoder; it is an estimate, not a
@@ -100,7 +104,7 @@ def detect_platform(environ=None, modules=None, isdir=os.path.isdir):
 class Paths:
     """Every directory the notebook uses.
 
-    `work` is the fast local disk of the runtime: the downloaded data and the multi-sentence clips.
+    `work` is the fast local disk of the runtime: the downloaded data and the merge/convert scratch.
     It is empty again after a disconnect and is rebuilt (the mix is deterministic).
     `persist` survives: Google Drive on Colab, /kaggle/working on Kaggle (until the session ends;
     see docs/colab-training.md for resuming a Kaggle run in a new session).
@@ -113,7 +117,6 @@ class Paths:
         self.persist = persist
         self.data = os.path.join(work, "data")
         self.mix_work = os.path.join(work, "mix")
-        self.multi_wav = os.path.join(work, "multi_wav")
         self.merge_work = os.path.join(work, "merge")
         self.checkpoint_dir = os.path.join(persist, "checkpoints")
         self.models_dir = os.path.join(persist, "models")
@@ -249,25 +252,20 @@ def judge_gpu(gpus, platform="colab"):
 
 def mix_command(repo_tools, paths, python="python3", user_manifest=None, user_audio_root=None,
                 user_copies=1, cap_total=None):
-    """build_train_mix_r4.py with the round 3.2 arguments of pipeline_r4.sh (no label is printed).
+    """build_train_mix_real.py: the REAL rows of round 3.2's mix (no synthetic speech), with its
+    sampling and label treatment (no label is printed).
 
-    Without `user_manifest` this is round 3.2's mix exactly (build_train_mix_r4.py's own
-    docstring). The builder always wants an NTUML2021 manifest; a user who skips that download
-    gets an EMPTY manifest file (a valid input: the slice is then simply absent and the mix
-    differs from r3.2)."""
+    The builder always wants an NTUML2021 manifest; a user who skips that download gets an EMPTY
+    manifest file (a valid input: the slice is then simply absent)."""
     d = paths.data
-    cmd = [python, os.path.join(repo_tools, "build_train_mix_r4.py"),
-           "--synth-manifests-drop-source", os.path.join(d, "synth4", "manifest.jsonl"),
-           "--dedupe-synth-by-text", "--clean-cjk-labels", "--no-oversample",
+    cmd = [python, os.path.join(repo_tools, "build_train_mix_real.py"),
+           "--clean-cjk-labels", "--normalise-labels",
            "--ntuml-train-manifest", os.path.join(d, "ntuml2021", "train", "manifest.jsonl"),
            "--ntuml-audio-root", os.path.join(d, "ntuml2021", "train"),
            "--ntuml-sample-n", "3000",
-           "--extra-real-manifests-raw", os.path.join(d, "cv-zhtw", "train", "manifest.jsonl"),
-           "--dev-manifest-external", os.path.join(d, "cv-zhtw", "dev", "manifest.jsonl"),
-           "--dev-sample-n", "300", "--dev-holdout", "0", "--seed", "0",
-           "--normalise-labels",
-           "--multi-fraction", "0.3", "--multi-wav-dir", paths.multi_wav,
-           "--multi-max-seconds", "28", "--multi-gap-seconds", "0.3", "--multi-seed", "31",
+           "--cv-train-manifest", os.path.join(d, "cv-zhtw", "train", "manifest.jsonl"),
+           "--dev-manifest", os.path.join(d, "cv-zhtw", "dev", "manifest.jsonl"),
+           "--dev-sample-n", "300", "--seed", "0",
            "--out-mix", os.path.join(paths.mix_work, "train_mix.jsonl"),
            "--out-dev", os.path.join(paths.mix_work, "dev.jsonl"),
            "--out-summary", os.path.join(paths.mix_work, "mix_summary.json")]

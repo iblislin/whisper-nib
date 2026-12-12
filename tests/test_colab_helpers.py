@@ -62,7 +62,7 @@ class PlatformAndPaths(unittest.TestCase):
         self.assertEqual(p.persist, '/content/drive/MyDrive/whisper-nib-train/r32-v3')
         for kept in (p.checkpoint_dir, p.models_dir, p.mix_dir, p.vocab_dir, p.outputs_dir, p.logs_dir):
             self.assertTrue(kept.startswith(p.persist + '/'), kept)
-        for scratch in (p.data, p.mix_work, p.multi_wav, p.merge_work):
+        for scratch in (p.data, p.mix_work, p.merge_work):
             self.assertTrue(scratch.startswith('/content/work/'), scratch)
             self.assertFalse(scratch.startswith(p.persist), scratch)
         self.assertEqual(p.progress_file, p.persist + '/checkpoints/progress.json')
@@ -162,7 +162,7 @@ class CommandsMatchTheRecipe(unittest.TestCase):
         train = self.pairs(ch.train_command(TOOLS, self.paths))
         self.assertLessEqual(set(train), self.flags_of('train_lora_r32.py') | {'--gradient-checkpointing'})
         mix = self.pairs(ch.mix_command(TOOLS, self.paths, user_manifest='/m', user_audio_root='/w'))
-        self.assertLessEqual(set(mix), self.flags_of('build_train_mix_r4.py'))
+        self.assertLessEqual(set(mix), self.flags_of('build_train_mix_real.py'))
 
     def test_train_command_has_the_round_3_2_hyperparameters(self):
         t = self.pairs(ch.train_command(TOOLS, self.paths))
@@ -174,12 +174,14 @@ class CommandsMatchTheRecipe(unittest.TestCase):
         self.assertEqual(t['--seed'], ['0'])
         self.assertEqual(t['--timestamp-fraction'], ['0.5'])
         self.assertEqual(t['--prompt-fraction'], ['0.5'])
-        self.assertEqual(t['--max-steps'], ['1793'])
+        # 1,150 steps of 32 over the 10,113 real rows = the 3.6 passes round 3.2 made (1,793 steps over 15,931 rows)
+        self.assertEqual(t['--max-steps'], ['1150'])
+        self.assertAlmostEqual(1150 * 32 / 10113, 1793 * 32 / 15931, delta=0.05)
         self.assertEqual(t['--warmup-steps'], ['200'])
         self.assertEqual(t['--dev-loss-every'], ['250'])
         # ... as the pipeline that trained r3.2 / r4 states them
         for needle in ('--lr 1e-4', '--lora-r 32 --lora-alpha 64 --lora-dropout 0.05', '--seed 0',
-                       '--timestamp-fraction 0.5', '--prompt-fraction 0.5', 'MAX_STEPS=1793',
+                       '--timestamp-fraction 0.5', '--prompt-fraction 0.5',
                        'WARMUP_STEPS=200', 'DEV_LOSS_EVERY=250'):
             self.assertIn(needle, pipeline)
 
@@ -203,22 +205,32 @@ class CommandsMatchTheRecipe(unittest.TestCase):
         t = self.pairs(ch.train_command(TOOLS, self.paths, max_steps=20))
         self.assertEqual(t['--warmup-steps'], ['2'])
 
-    def test_mix_command_is_pipeline_r4s_build_step(self):
-        """Every (flag, value) of pipeline_r4.sh's build_mix that is not a path is in ours."""
+    def test_mix_command_keeps_the_real_rows_sampling_of_pipeline_r4s_build_step(self):
+        """The sampling and label flags both builders share are the same as in pipeline_r4.sh; the
+        flags that only shaped the synthetic pool are gone (build_train_mix_real.py has none)."""
         pipeline = read(os.path.join(TOOLS, 'pipeline_r4.sh'))
         block = pipeline.split('python3 /work/train/build_train_mix_r4.py', 1)[1].split('"${USER_ARGS[@]}"', 1)[0]
         block = block.replace('\\\n', ' ')
         theirs = self.pairs(['x', 'x'] + shlex.split(block))
         ours = self.pairs(ch.mix_command(TOOLS, self.paths))
         compared = 0
-        for flag, vals in theirs.items():
-            if flag in ('--out-mix', '--out-dev', '--out-summary', '--multi-wav-dir') or any('$' in v for v in vals):
-                continue
+        for flag in ('--clean-cjk-labels', '--normalise-labels', '--ntuml-sample-n', '--dev-sample-n', '--seed'):
             self.assertIn(flag, ours, flag)
-            self.assertEqual(ours[flag], vals, flag)
+            self.assertEqual(ours[flag], theirs[flag], flag)
             compared += 1
-        self.assertGreaterEqual(compared, 12)    # the control: the comparison really looked at the recipe
-        self.assertEqual(ours['--no-oversample'], [])
+        self.assertEqual(compared, 5)
+        for gone in ('--no-oversample', '--multi-fraction', '--dedupe-synth-by-text', '--synth-manifests-drop-source',
+                     '--multi-wav-dir'):
+            self.assertIn(gone, theirs, f'control: pipeline_r4.sh does use {gone}')
+            self.assertNotIn(gone, ours, gone)
+        self.assertNotIn('synth', ' '.join(ch.mix_command(TOOLS, self.paths)))
+
+    def test_nothing_of_the_hosted_or_fetched_data_is_synthetic(self):
+        self.assertEqual(ch.DEFAULT_DATASET_REPO, 'iblislin/whisper-zhtw-train-real')
+        text = read(os.path.join(TOOLS, 'package_dataset.py'))
+        self.assertNotIn('--synth', text)                     # no option to package it
+        self.assertNotIn('select_synth', text)
+        self.assertNotIn('"license: odc-by"', text)
 
     def test_the_user_slot_and_the_cap_are_opt_in(self):
         plain = ch.mix_command(TOOLS, self.paths)
@@ -564,7 +576,8 @@ class AfterTraining(unittest.TestCase):
 class HelperScriptsAreWired(unittest.TestCase):
     def test_every_script_the_notebook_runs_compiles(self):
         for name in ('colab_helpers.py', 'package_dataset.py', 'fetch_ntuml_subset.py',
-                     'build_colab_notebook.py', 'train_lora_r32.py', 'build_train_mix_r4.py'):
+                     'build_colab_notebook.py', 'train_lora_r32.py', 'build_train_mix_r4.py',
+                     'build_train_mix_real.py'):
             ast.parse(read(os.path.join(TOOLS, name)), name)     # no bytecode file is written
 
 

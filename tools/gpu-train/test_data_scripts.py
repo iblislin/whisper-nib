@@ -1,15 +1,17 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-"""Tests of package_dataset.py and fetch_ntuml_subset.py (#74), on tiny synthetic data.
+"""Tests of package_dataset.py, fetch_ntuml_subset.py and build_train_mix_real.py (#74), on tiny
+synthetic fixtures.
 
-Needs numpy, soundfile and pyarrow (and huggingface_hub is NOT needed: the Hub source is not
-exercised, a local one stands in). No network, no GPU, no real recording:
+Needs numpy, soundfile and pyarrow (huggingface_hub is NOT needed: the Hub source is not exercised,
+a local one stands in). No network, no GPU, no real recording:
 
     python -m unittest -v test_data_scripts            (in tools/gpu-train)
 
-The last test runs the real build_train_mix_r4.py with the notebook's own command line over the
-extracted packages, which is what proves the hosted layout and the fetched NTUML layout fit the
-recipe.
+The last tests run the real mix builder with the notebook's own command line over the extracted
+package, which proves the hosted layout and the fetched NTUML layout fit the recipe, and that the
+real-speech mix is the real rows of the round-3.2/round-4 builder (build_train_mix_r4.py), row for
+row.
 """
 import io
 import json
@@ -37,6 +39,7 @@ except ImportError:      # pragma: no cover - reported loudly by the missing-dep
     pa = pq = None
 
 SR = 16000
+FLAGGED_TEXT = "請寄信到 someone@example.com 詢問。"       # a personal-data pattern: left out of the package
 
 
 def make_wav(path, seconds, seed):
@@ -67,51 +70,47 @@ def touch(path, text=""):
 
 
 def write_manifest(path, rows):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-SYNTH_TEXTS = {
-    "a": "今天天氣很好。",
-    "b": "他畢業於舉 世聞名的學校。",       # spaced CJK, cleaned by the mix builder too
-    "c": "請寄信到 someone@example.com 詢問。",   # personal-data pattern: left out
-    "d": "今天天氣很好。",                 # duplicate text of "a"
-    "e": "我們明天開會討論計畫。",
-    "f": "這個函式回傳一個字串。",
-    "g": "請打電話 0912-345-678 預約。",     # personal-data pattern: left out
-    "h": "天氣預報說明天會下雨。",
-}
-
-
 def make_source_tree(root):
-    """The GPU machine's data/ layout in miniature."""
-    synth = os.path.join(root, "synth4")
-    rows = []
-    for i, (key, text) in enumerate(SYNTH_TEXTS.items()):
-        make_wav(os.path.join(synth, "wav", f"{key}.wav"), 1.0 + 0.1 * i, i)
-        rows.append({"audio": f"wav/{key}.wav", "text": text, "duration": round(1.0 + 0.1 * i, 3),
-                     "speaker": f"spk{i:03d}", "sent_idx": i})
-    for j in range(2):   # old single-speaker seed rows: carry "source" and must be dropped
-        make_wav(os.path.join(root, "synth", "wav", f"s{j}.wav"), 1.0, 90 + j)
-        rows.append({"audio": f"../synth/wav/s{j}.wav", "text": f"舊的句子{j}。", "duration": 1.0,
-                     "speaker": "spk900", "source": "synth3"})
-    write_manifest(os.path.join(synth, "manifest.jsonl"), rows)
+    """The Common Voice part of the GPU machine's data/ layout, in miniature: 6 train rows (the last
+    carries a personal-data pattern, row 2 a doubled full-width mark) and 9 dev rows."""
     cv_ids = ["a" * 128, "b" * 128, "c" * 128]
     for split, n in (("train", 6), ("dev", 9)):
         d = os.path.join(root, "cv-zhtw", split)
         crows = []
         for i in range(n):
             make_wav(os.path.join(d, "wav", f"cv_{split}_{i}.wav"), 1.2, 200 + i)
-            crows.append({"audio": f"wav/cv_{split}_{i}.wav", "text": f"第{i}句話。", "duration": 1.2,
+            text = f"第{i}句話。"
+            if i == 2:
+                text = "第2句話！！"
+            if split == "train" and i == 5:
+                text = FLAGGED_TEXT
+            crows.append({"audio": f"wav/cv_{split}_{i}.wav", "text": text, "duration": 1.2,
                           "speaker": cv_ids[i % 3]})
         write_manifest(os.path.join(d, "manifest.jsonl"), crows)
     return cv_ids
 
 
+def make_old_synth(root):
+    """Only for the equivalence test against the old builder, which still wants a synthetic pool:
+    a few clips of an arbitrary tone-like noise (this fixture is not BreezyVoice and not data)."""
+    synth = os.path.join(root, "synth4")
+    rows = []
+    for i, text in enumerate(("今天天氣很好。", "他畢業於舉 世聞名的學校。", "我們明天開會討論計畫。", "這個函式回傳一個字串。")):
+        make_wav(os.path.join(synth, "wav", f"s{i}.wav"), 1.0 + 0.1 * i, 900 + i)
+        rows.append({"audio": f"wav/s{i}.wav", "text": text, "duration": round(1.0 + 0.1 * i, 3), "speaker": f"spk{i:03d}"})
+    write_manifest(os.path.join(synth, "manifest.jsonl"), rows)
+    return os.path.join(synth, "manifest.jsonl")
+
+
 def extract_all(package_dir, target_root):
     """What the notebook does after downloading: untar every shard next to its manifest."""
-    for sub in ("synth4", os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
+    for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev")):
         src = os.path.join(package_dir, sub)
         dst = os.path.join(target_root, sub)
         os.makedirs(dst, exist_ok=True)
@@ -136,7 +135,6 @@ class PackageDatasetTests(unittest.TestCase):
 
     def build(self, *extra):
         argv = ["build",
-                "--synth4-manifest", os.path.join(self.root, "synth4", "manifest.jsonl"),
                 "--cv-train-manifest", os.path.join(self.root, "cv-zhtw", "train", "manifest.jsonl"),
                 "--cv-dev-manifest", os.path.join(self.root, "cv-zhtw", "dev", "manifest.jsonl"),
                 "--dev-sample-n", "4", "--out", self.out, *extra]
@@ -152,40 +150,38 @@ class PackageDatasetTests(unittest.TestCase):
     def read_manifest(self, sub):
         return jlines(os.path.join(self.out, sub, "manifest.jsonl"))
 
-    def test_synth_selection_matches_the_mix_pool_minus_personal_data(self):
+    def test_only_common_voice_goes_in_and_a_personal_data_row_is_left_out(self):
         self.build()
-        rows = self.read_manifest("synth4")
-        texts = [r["text"] for r in rows]
-        # 8 real rows - 1 duplicate ("d") - 2 personal-data rows ("c" e-mail, "g" phone) = 5; the
-        # two "source" rows are gone; spaced CJK is cleaned
-        self.assertEqual(len(rows), 5, texts)
-        self.assertIn("他畢業於舉世聞名的學校。", texts)
-        self.assertEqual(texts.count("今天天氣很好。"), 1)
-        self.assertFalse(any("@" in t or "0912" in t for t in texts))
-        self.assertFalse(any(r["speaker"] == "spk900" for r in rows))
+        self.assertEqual(sorted(os.listdir(self.out)),
+                         ["README.md", "SHA256SUMS", "cv-zhtw", "packaging-report.json"])     # no synth4/ folder
+        train = self.read_manifest(os.path.join("cv-zhtw", "train"))
+        self.assertEqual(len(train), 5)
+        self.assertFalse(any("@" in r["text"] for r in train))
         report = jload(os.path.join(self.out, "packaging-report.json"))
-        sel = report["synth4_selection"]
-        self.assertEqual((sel["manifest_rows"], sel["after_dropping_source_rows"], sel["duplicates_by_text_dropped"],
-                          sel["flagged_rows_left_out"], sel["packaged"]), (10, 8, 1, 2, 5))
-        self.assertEqual(sel["flagged_by_pattern"], {"email": 1, "phone": 1})
+        sel = report["cv_selection"]
+        self.assertEqual((sel["train_rows_in_manifest"], sel["train_rows"], sel["dev_rows_in_manifest"],
+                          sel["dev_rows_sampled"], sel["dev_rows"], sel["flagged_rows_left_out"]), (6, 5, 9, 4, 4, 1))
+        self.assertEqual(sel["flagged_by_pattern"], {"train": {"email": 1}, "dev": {}})
+        self.assertNotIn("synth4", " ".join(report))
 
-    def test_keep_flagged_keeps_them(self):
+    def test_keep_flagged_keeps_it(self):
         self.build("--keep-flagged")
-        self.assertEqual(len(self.read_manifest("synth4")), 7)
+        self.assertEqual(len(self.read_manifest(os.path.join("cv-zhtw", "train"))), 6)
+
+    def test_there_is_no_way_to_package_synthetic_speech(self):
+        with self.assertRaises(SystemExit):
+            pk.main(["build", "--synth4-manifest", "x", "--cv-train-manifest", "x", "--cv-dev-manifest", "x",
+                     "--out", self.out])
 
     def test_flac_is_lossless_and_the_package_verifies(self):
         self.build()
-        src = {"synth4": lambda r: os.path.join(self.root, "synth4", "wav",
-                                                  os.path.basename(r["audio"]).replace(".flac", ".wav")),
-               os.path.join("cv-zhtw", "train"): lambda r: os.path.join(
-                   self.root, "cv-zhtw", "train", "wav", os.path.basename(r["audio"]).replace(".flac", ".wav")),
-               os.path.join("cv-zhtw", "dev"): lambda r: os.path.join(
-                   self.root, "cv-zhtw", "dev", "wav", os.path.basename(r["audio"]).replace(".flac", ".wav"))}
-        problems = pk.verify(self.out, source_manifests=src)
-        self.assertEqual(problems, [])
+        src = {sub: (lambda r, sub=sub: os.path.join(self.root, sub, "wav",
+                                                      os.path.basename(r["audio"]).replace(".flac", ".wav")))
+               for sub in (os.path.join("cv-zhtw", "train"), os.path.join("cv-zhtw", "dev"))}
+        self.assertEqual(pk.verify(self.out, source_manifests=src), [])
         # a control that the sample comparison can fail: point one source at different audio
         bad = dict(src)
-        bad["synth4"] = lambda r: os.path.join(self.root, "cv-zhtw", "train", "wav", "cv_train_0.wav")
+        bad[os.path.join("cv-zhtw", "dev")] = lambda r: os.path.join(self.root, "cv-zhtw", "train", "wav", "cv_train_0.wav")
         self.assertTrue(any("samples differ" in p for p in pk.verify(self.out, source_manifests=bad)))
 
     def test_common_voice_speaker_ids_are_anonymised_everywhere(self):
@@ -200,8 +196,7 @@ class PackageDatasetTests(unittest.TestCase):
                 text = slurp(os.path.join(root, name))
                 for cid in self.cv_ids:
                     self.assertNotIn(cid, text, f"{name} leaks a client_id")
-        report = jload(os.path.join(self.out, "packaging-report.json"))
-        self.assertEqual(report["cv_selection"]["speakers"], 3)
+        self.assertEqual(jload(os.path.join(self.out, "packaging-report.json"))["cv_selection"]["speakers"], 3)
 
     def test_dev_sample_is_the_one_the_mix_builder_would_draw(self):
         self.build()
@@ -218,12 +213,13 @@ class PackageDatasetTests(unittest.TestCase):
 
     def test_small_shards_roll_over_and_extract_into_the_original_layout(self):
         self.build("--shard-bytes", "30000")
-        shards = [n for n in os.listdir(os.path.join(self.out, "synth4")) if n.endswith(".tar")]
+        sub = os.path.join("cv-zhtw", "train")
+        shards = [n for n in os.listdir(os.path.join(self.out, sub)) if n.endswith(".tar")]
         self.assertGreater(len(shards), 1)
         target = os.path.join(self.tmp.name, "extracted")
         extract_all(self.out, target)
-        for r in self.read_manifest("synth4"):
-            self.assertTrue(os.path.isfile(os.path.join(target, "synth4", r["audio"])), r["audio"])
+        for r in self.read_manifest(sub):
+            self.assertTrue(os.path.isfile(os.path.join(target, sub, r["audio"])), r["audio"])
         self.assertEqual(pk.verify(self.out), [])
 
     def test_shards_are_reproducible(self):
@@ -237,7 +233,7 @@ class PackageDatasetTests(unittest.TestCase):
     def test_verify_catches_corruption_and_stray_files(self):
         self.build()
         self.assertEqual(pk.verify(self.out), [])
-        shard = os.path.join(self.out, "synth4", "wav-00000.tar")
+        shard = os.path.join(self.out, "cv-zhtw", "train", "wav-00000.tar")
         with open(shard, "r+b") as f:
             f.seek(700)
             b = f.read(1)
@@ -247,15 +243,16 @@ class PackageDatasetTests(unittest.TestCase):
         touch(os.path.join(self.out, "stray.txt"), "x")
         self.assertTrue(any("not in SHA256SUMS: stray.txt" in p for p in pk.verify(self.out)))
 
-    def test_card_carries_the_attribution_the_licences_require(self):
+    def test_card_is_cc0_real_speech_with_a_takedown_channel(self):
         self.build()
         card = slurp(os.path.join(self.out, "README.md"))
-        self.assertIn("license: odc-by", card)
-        self.assertIn("Contains information from FineWeb2", card)       # ODC-By 1.0 section 4.3 wording
-        self.assertIn("https://opendatacommons.org/licenses/by/1-0/", card)
-        self.assertIn("CC0", card)
-        self.assertIn("BreezyVoice", card)
+        self.assertIn("license: cc0-1.0", card)
+        self.assertIn("There is no synthetic speech in this dataset", " ".join(card.split()))   # the card wraps lines
         self.assertIn("Takedown", card)
+        self.assertIn("https://github.com/iblislin/whisper-nib/issues", card)
+        self.assertIn("client_id", card)
+        for gone in ("odc-by", "ODC-By", "FineWeb", "BreezyVoice", "synth4"):
+            self.assertNotIn(gone, card, gone)
 
     def test_pii_patterns_positive_and_negative_controls(self):
         self.assertEqual(pk.pii_flags("寫信到 a.b@c.org"), ["email"])
@@ -267,7 +264,7 @@ class PackageDatasetTests(unittest.TestCase):
 
 
 def make_ntuml_parquet(directory, n_per_shard, seed=0):
-    """Two shards that look like ky552/ML2021_ASR_ST: audio {bytes, path}, transcription, translation, file."""
+    """Shards that look like ky552/ML2021_ASR_ST: audio {bytes, path}, transcription, translation, file."""
     os.makedirs(directory, exist_ok=True)
     idx = 0
     for s, n in enumerate(n_per_shard):
@@ -355,7 +352,7 @@ class FetchNtumlTests(unittest.TestCase):
         needed = {s for s, (lo, size) in enumerate(zip([0, 7, 12], sizes)) if any(lo <= i < lo + size for i in wanted)}
         self.assertEqual(len(src.fetched), len(needed))
 
-    def test_manifest_works_as_input_of_the_mix_builder_path_and_is_in_dataset_order(self):
+    def test_manifest_is_in_dataset_order(self):
         self.run_fetch(10)
         rows = jlines(os.path.join(self.out, "manifest.jsonl"))
         idxs = [int(r["audio"].split("/")[-1].split("_")[0]) for r in rows]
@@ -366,17 +363,60 @@ class FetchNtumlTests(unittest.TestCase):
         self.assertEqual(n, self.n)
 
 
-@unittest.skipIf(pa is None, "pyarrow is required")
-class EndToEndMixTest(unittest.TestCase):
-    """package -> extract -> fetch NTUML -> the notebook's mix command -> the real builder."""
+def run(cmd):
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    return done.returncode, done.stderr[-2000:]
 
-    def test_the_notebook_command_builds_a_mix_from_the_extracted_data(self):
+
+@unittest.skipIf(pa is None, "pyarrow is required")
+class RealMixTests(unittest.TestCase):
+    """build_train_mix_real.py: the real rows of the old builder, and the notebook's command over the package."""
+
+    def test_the_real_mix_is_the_real_rows_of_the_round_3_2_and_round_4_builder_row_for_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = os.path.join(tmp, "data")
+            make_source_tree(data)
+            synth_manifest = make_old_synth(data)
+            shards = os.path.join(tmp, "shards")
+            make_ntuml_parquet(shards, [6, 6, 6])
+            ntuml = os.path.join(data, "ntuml2021", "train")
+            fn.fetch(fn.LocalSource(shards), ntuml, 12, 0, log=lambda *_: None)       # 12 clips on disk
+            mine = os.path.join(tmp, "user")                                             # the round-4 slot
+            for i in range(2):
+                make_wav(os.path.join(mine, "wav", f"u{i}.wav"), 1.5, 500 + i)
+            write_manifest(os.path.join(mine, "user_set.jsonl"),
+                           [{"audio": f"u{i}.wav", "text": f"我的第{i}句 test！！", "duration": 1.5} for i in range(2)])
+            common = ["--clean-cjk-labels", "--normalise-labels",
+                      "--ntuml-train-manifest", os.path.join(ntuml, "manifest.jsonl"), "--ntuml-audio-root", ntuml,
+                      "--ntuml-sample-n", "5", "--dev-sample-n", "4", "--seed", "0",
+                      "--user-manifest", os.path.join(mine, "user_set.jsonl"), "--user-audio-root", os.path.join(mine, "wav"),
+                      "--user-copies", "3"]
+            cv_train = os.path.join(data, "cv-zhtw", "train", "manifest.jsonl")
+            cv_dev = os.path.join(data, "cv-zhtw", "dev", "manifest.jsonl")
+            old = [sys.executable, os.path.join(HERE, "build_train_mix_r4.py"),
+                   "--synth-manifests-drop-source", synth_manifest, "--dedupe-synth-by-text", "--no-oversample",
+                   "--extra-real-manifests-raw", cv_train, "--dev-manifest-external", cv_dev, "--dev-holdout", "0",
+                   "--out-mix", os.path.join(tmp, "old-mix.jsonl"), "--out-dev", os.path.join(tmp, "old-dev.jsonl")] + common
+            new = [sys.executable, os.path.join(HERE, "build_train_mix_real.py"),
+                   "--cv-train-manifest", cv_train, "--dev-manifest", cv_dev,
+                   "--out-mix", os.path.join(tmp, "new-mix.jsonl"), "--out-dev", os.path.join(tmp, "new-dev.jsonl")] + common
+            self.assertEqual(run(old), (0, ""))
+            self.assertEqual(run(new), (0, ""))
+            old_mix, new_mix = jlines(os.path.join(tmp, "old-mix.jsonl")), jlines(os.path.join(tmp, "new-mix.jsonl"))
+            old_real = [r for r in old_mix if "/synth4/" not in r["audio"]]
+            self.assertEqual(len(old_real), 5 + 6 + 2 * 3)                     # NTUML sample + CV train + user x3
+            self.assertEqual(len(old_mix) - len(old_real), 4)                  # the control: the old mix had synthetic rows
+            self.assertEqual(new_mix, old_real)                                # same rows, same order, same labels
+            self.assertEqual(jlines(os.path.join(tmp, "new-dev.jsonl")), jlines(os.path.join(tmp, "old-dev.jsonl")))
+            self.assertFalse(any("！！" in r["text"] for r in new_mix))        # normalised, as before
+            self.assertTrue(any(r["text"].startswith("我的第0句 test") for r in new_mix))
+
+    def test_the_notebook_command_builds_a_mix_from_the_extracted_package(self):
         with tempfile.TemporaryDirectory() as tmp:
             src_root = os.path.join(tmp, "src")
             make_source_tree(src_root)
             package = os.path.join(tmp, "package")
             rc = pk.main(["build",
-                          "--synth4-manifest", os.path.join(src_root, "synth4", "manifest.jsonl"),
                           "--cv-train-manifest", os.path.join(src_root, "cv-zhtw", "train", "manifest.jsonl"),
                           "--cv-dev-manifest", os.path.join(src_root, "cv-zhtw", "dev", "manifest.jsonl"),
                           "--out", package])
@@ -389,27 +429,45 @@ class EndToEndMixTest(unittest.TestCase):
             fn.fetch(fn.LocalSource(shards), os.path.join(paths.data, "ntuml2021", "train"), 5, 0,
                      log=lambda *_: None)
             cmd = ch.mix_command(HERE, paths, python=sys.executable)
-            done = subprocess.run(cmd, capture_output=True, text=True)
-            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            self.assertEqual(run(cmd), (0, ""))
             summary = jload(os.path.join(paths.mix_work, "mix_summary.json"))
-            self.assertEqual(summary["n_synth_snapshot"], 5)            # 5 packaged synthetic rows
+            self.assertEqual(summary["n_cv_train"], 5)                  # 6 minus the personal-data row
             self.assertEqual(summary["n_ntuml_after_sample"], 5)
-            self.assertEqual(summary["n_extra_real_total"], 6)          # all CV train rows
+            self.assertEqual(summary["n_user_in_mix"], 0)
+            self.assertEqual(summary["n_total_training_samples"], 10)
             self.assertEqual(summary["n_dev_rows_written"], 9)          # --dev-sample-n 300 > 9 dev rows
-            self.assertEqual(summary["n_multi_in_mix"], summary["n_multi_planned"])
-            self.assertGreater(summary["n_multi_in_mix"], 0)
-            # every audio path of the mix exists on disk (the multi-sentence clips were rendered)
             for row in jlines(os.path.join(paths.mix_work, "train_mix.jsonl")):
                 self.assertTrue(os.path.isfile(row["audio"]))
             # the mix is deterministic: building it again gives the same bytes
             first = ch.file_sha256(os.path.join(paths.mix_work, "train_mix.jsonl"))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertEqual(run(cmd), (0, ""))
             self.assertEqual(ch.file_sha256(os.path.join(paths.mix_work, "train_mix.jsonl")), first)
-            # and the user who skips NTUML hands the builder an empty manifest: it still works
+            # a user who skips NTUML hands the builder an empty manifest: it still works
             touch(os.path.join(paths.data, "ntuml2021", "train", "manifest.jsonl"))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
-            summary = jload(os.path.join(paths.mix_work, "mix_summary.json"))
-            self.assertEqual(summary["n_ntuml_after_sample"], 0)
+            self.assertEqual(run(cmd), (0, ""))
+            self.assertEqual(jload(os.path.join(paths.mix_work, "mix_summary.json"))["n_ntuml_after_sample"], 0)
+            # and an empty Common Voice manifest is refused, not silently trained on NTUML alone
+            touch(os.path.join(paths.data, "cv-zhtw", "train", "manifest.jsonl"))
+            code, err = run(cmd)
+            self.assertNotEqual(code, 0)
+            self.assertIn("Common Voice train manifest is empty", err)
+
+    def test_the_cap_is_a_dry_run_option(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = os.path.join(tmp, "data")
+            make_source_tree(data)
+            shards = os.path.join(tmp, "shards")
+            make_ntuml_parquet(shards, [8])
+            ntuml = os.path.join(data, "ntuml2021", "train")
+            fn.fetch(fn.LocalSource(shards), ntuml, 8, 0, log=lambda *_: None)
+            out = os.path.join(tmp, "m.jsonl")
+            cmd = [sys.executable, os.path.join(HERE, "build_train_mix_real.py"),
+                   "--ntuml-train-manifest", os.path.join(ntuml, "manifest.jsonl"), "--ntuml-audio-root", ntuml,
+                   "--cv-train-manifest", os.path.join(data, "cv-zhtw", "train", "manifest.jsonl"),
+                   "--dev-manifest", os.path.join(data, "cv-zhtw", "dev", "manifest.jsonl"),
+                   "--out-mix", out, "--out-dev", os.path.join(tmp, "d.jsonl"), "--cap-total", "7"]
+            self.assertEqual(run(cmd), (0, ""))
+            self.assertEqual(len(jlines(out)), 7)
 
 
 class DependencyTest(unittest.TestCase):

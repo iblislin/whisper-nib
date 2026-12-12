@@ -19,11 +19,12 @@ repository.
 | `label_norm_r31.py` | label normalisation (`！` to `。`, U+FFFD removal, collapsing runs of marks) plus its gate; `--selftest`, `--check-jsonl` |
 | `deadline_util.py` | `parse_deadline()`: ISO-8601 deadline that must carry a UTC offset (a naive string is refused) |
 | `build_colab_notebook.py` | generates `notebooks/train_lora_colab.ipynb` (#74); the cell texts live in this file, `--check` fails when the committed notebook is stale. Guide: `docs/colab-training.md` |
-| `colab_helpers.py` | everything the notebook decides without a GPU: paths on Colab / Kaggle / local, GPU check, the trainer and mix command lines (the r3.2 recipe), resume status, progress, checksums, install text. Standard library only; tested by `tests/test_colab_helpers.py` |
+| `colab_helpers.py` | everything the notebook decides without a GPU: paths on Colab / Kaggle / local, GPU check, the trainer and mix command lines (the r3.2 hyper-parameters on the real-speech mix), resume status, progress, checksums, install text. Standard library only; tested by `tests/test_colab_helpers.py` |
 | `fetch_ntuml_subset.py` | downloads the 3,000 NTUML2021 clips of the r3.2 mix from their original location, one parquet shard at a time (the project does not redistribute NTUML2021) |
-| `package_dataset.py` | writes the PUBLIC part of the r3.2 data (synthetic speech, Common Voice zh-TW) as a Hugging Face dataset folder with card, checksums and counts; never uploads. Licences and hosting plan: `docs/train-data-licences.md` |
+| `build_train_mix_real.py` | the REAL-speech mix for models trained from 2026-12-12 on: the real rows of round 3.2 / round 4 (NTUML2021 sample, Common Voice train, optional user clips), same sampling and order, no synthetic speech (BreezyVoice speech is excluded: its generator contains CosyVoice weights, see `docs/train-data-licences.md`). `build_train_mix_r31.py` / `build_train_mix_r4.py` stay as the record of how r3.2, r4 and r5t were made |
+| `package_dataset.py` | writes the PUBLIC data (Common Voice zh-TW only, CC0) as a Hugging Face dataset folder with card, checksums and counts; never uploads. Licences and hosting plan: `docs/train-data-licences.md` |
 | `example_hotwords.txt`, `example_terms.txt` | neutral placeholder vocabulary for the notebook (the vocabulary files section below) |
-| `test_data_scripts.py`, `test_notebook_rehearsal.py` | tests of the two scripts above, and a rehearsal that EXECUTES the notebook's cells against fakes (see "Checks") |
+| `test_data_scripts.py`, `test_notebook_rehearsal.py` | tests of the data scripts above (including that the real mix equals the real rows of `build_train_mix_r4.py`), and a rehearsal that EXECUTES the notebook's cells against fakes (see "Checks") |
 
 The helpers are imported by file location (`sys.path` is set to the script's own directory), so
 keep them next to the scripts that use them.
