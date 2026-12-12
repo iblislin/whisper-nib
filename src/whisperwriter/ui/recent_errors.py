@@ -52,6 +52,7 @@ _KIND_TITLES = {
     'dead-mic': QT_TRANSLATE_NOOP('recent_errors', 'dead-mic: the microphone sends no sound'),
     'target-gone': QT_TRANSLATE_NOOP(
         'recent_errors', 'target-gone: the window of a continuous dictation was closed'),
+    'font': QT_TRANSLATE_NOOP('recent_errors', 'font: the interface font does not load'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -71,6 +72,8 @@ _KIND_NOTES = {
     'target-gone': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next continuous dictation finds the window it started in closed when it pastes.'),
+    'font': QT_TRANSLATE_NOOP(
+        'recent_errors', 'The next start of the program cannot load its font and uses the system one.'),
 }
 
 

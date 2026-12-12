@@ -215,6 +215,29 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         self.run_it(lambda: 'LatoLatin')        # not asked again
         self.assertEqual(len(self.reports), 1)
 
+    def test_the_simulate_switch_makes_the_real_loader_fail_on_every_try(self):
+        from whisperwriter import simulate
+        simulate.disarm()
+        self.addCleanup(simulate.disarm)
+        simulate.arm('font')
+        family = theme.lato_family(sleep=self.sleeps.append, log=self.lines.append,
+                                   report=lambda exc, **kw: self.reports.append((exc, kw)))
+        self.assertIsNone(family)
+        self.assertEqual(len(self.sleeps), theme.FONT_LOAD_TRIES - 1)     # failed on every try
+        self.assertEqual(len(self.reports), 1)
+        exc, kw = self.reports[0]
+        self.assertTrue(getattr(exc, 'simulated', False))
+        self.assertEqual(kw, {'stage': 'font'})
+        self.assertEqual(simulate.armed(), [])                            # spent: one start only
+
+    def test_without_the_switch_the_real_loader_gives_lato(self):
+        from whisperwriter import simulate
+        simulate.disarm()
+        self.assertEqual(theme.lato_family(sleep=self.sleeps.append, log=self.lines.append,
+                                           report=lambda *a, **k: self.reports.append(a)),
+                         'LatoLatin')
+        self.assertEqual(self.reports, [])
+
     def test_a_reporter_that_raises_does_not_take_the_program_down(self):
         def broken(exc, **kw):
             raise OSError('disk full')

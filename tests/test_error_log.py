@@ -269,13 +269,13 @@ class Simulate(unittest.TestCase):
     def test_an_unknown_kind_is_refused_loudly(self):
         with self.assertRaises(ValueError) as caught:
             simulate.parse(['--simulate-error', 'cuda-oomm'], {})
-        self.assertIn('cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone',
+        self.assertIn('cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone|font',
                       str(caught.exception))
 
-    def test_the_kinds_are_the_five_of_the_issue_the_dead_microphone_of_76_and_75s_gone_window(self):
+    def test_the_kinds_are_the_five_of_the_issue_the_dead_microphone_of_76_the_gone_window_of_75_and_the_font(self):
         self.assertEqual(simulate.KINDS,
                          ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network',
-                          'dead-mic', 'target-gone'))
+                          'dead-mic', 'target-gone', 'font'))
 
     def test_dev_mode_is_off_unless_asked_for(self):
         self.assertFalse(simulate.dev_mode([], {}))

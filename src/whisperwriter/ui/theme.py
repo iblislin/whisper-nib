@@ -88,7 +88,14 @@ def lato_family(load=None, sleep=None, log=print, report=None, diagnose=None):
     if _lato is not _NOT_ASKED:
         return _lato
     if load is None:
-        from fomantic_qt import load_fonts as load
+        from fomantic_qt import load_fonts
+        from whisperwriter import simulate
+        simulated = simulate.take('font')       # `--simulate-error font`: every try fails
+
+        def load():
+            if simulated:
+                raise simulate.exception_for('font')
+            return load_fonts()
         diagnose = diagnose or _describe_fonts
     if sleep is None:
         import time

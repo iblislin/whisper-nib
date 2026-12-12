@@ -2578,6 +2578,10 @@ Takes effect after the program restarts.</source>
         <translation>target-gone：連續模式開始時的視窗已關閉</translation>
     </message>
     <message>
+        <source>font: the interface font does not load</source>
+        <translation>font：介面字型無法載入</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -2604,6 +2608,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The next continuous dictation finds the window it started in closed when it pastes.</source>
         <translation>下一次連續模式貼上時，會發現開始錄音時的視窗已經關閉。</translation>
+    </message>
+    <message>
+        <source>The next start of the program cannot load its font and uses the system one.</source>
+        <translation>下次啟動程式時無法載入字型，改用系統字型。</translation>
     </message>
 </context>
 <context>
