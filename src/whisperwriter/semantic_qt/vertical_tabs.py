@@ -118,6 +118,9 @@ class _Header(QWidget):
 
 class VerticalTabs(QWidget):
     currentChanged = Signal(int)
+    # emitted just BEFORE the page of a real change is switched in (with its index), so a
+    # listener can time the whole switch, show events and layout included
+    switching = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -322,6 +325,8 @@ class VerticalTabs(QWidget):
 
     def _select(self, index):
         changed = index != self._current
+        if changed:
+            self.switching.emit(index)
         self._current = index
         self._stack.setCurrentIndex(index)
         self._sync_checks()

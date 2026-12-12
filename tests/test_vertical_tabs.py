@@ -67,6 +67,13 @@ class Tabs(unittest.TestCase):
         self.tabs.setCurrentIndex(2)
         self.assertEqual(seen, [2], 'no signal when nothing changed')
 
+    def test_switching_is_said_before_the_page_changes_and_only_for_a_real_change(self):
+        seen = []
+        self.tabs.switching.connect(lambda index: seen.append((index, self.tabs.currentIndex())))
+        self.tabs.setCurrentIndex(2)
+        self.tabs.setCurrentIndex(2)
+        self.assertEqual(seen, [(2, 0)], 'announced with the OLD current index still in force')
+
     def test_clicking_a_tab_selects_it(self):
         self.tabs.tab_button(1).click()
         self.assertEqual(self.tabs.currentIndex(), 1)

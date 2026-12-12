@@ -13,6 +13,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
+import logging
 import time
 
 from PySide6.QtCore import (
@@ -617,6 +618,61 @@ class ReloadOverlay(QObject):
         self.window.unlock_action_bar()
 
 
+# -- how long a page switch takes ---------------------------------------------------------------
+
+log = logging.getLogger('app_window')
+
+
+class PageSwitchTimer(QObject):
+    """Logs a page switch that is slow to show: `ui: page '<name>' shown in N ms (first
+    visit|revisit)`, one line in the application log, when the time from the click (the tab
+    column's `switching` signal, before the page is switched in) to the end of the page's first
+    paint is over `THRESHOLD_MS`. For measuring on a machine the developers do not have
+    (tools/tab_switch_probe.py is the Linux counterpart). A switch of a window nobody sees never
+    paints, so it is dropped at the next one."""
+    THRESHOLD_MS = 100
+
+    def __init__(self, tabs, clock=time.perf_counter, logger=None):
+        super().__init__(tabs)
+        self.tabs = tabs
+        self.clock = clock
+        self.logger = logger if logger is not None else log
+        self.visited = set()
+        self.pending = None         # (index, started, first visit, the widget watched)
+        tabs.switching.connect(self.begin)
+
+    def begin(self, index):
+        self.cancel()
+        page = self.tabs.widget(index)
+        target = page.viewport() if hasattr(page, 'viewport') else page
+        self.pending = (index, self.clock(), index not in self.visited, target)
+        self.visited.add(index)
+        target.installEventFilter(self)
+
+    def cancel(self):
+        if self.pending is not None:
+            self.pending[3].removeEventFilter(self)
+            self.pending = None
+
+    def eventFilter(self, obj, event):
+        if self.pending is not None and obj is self.pending[3] and event.type() == QEvent.Paint:
+            pending = self.pending
+            obj.removeEventFilter(self)
+            # the filter runs before the paint is done: finish after it, from the event loop
+            QTimer.singleShot(0, lambda: self.finish(pending))
+        return False
+
+    def finish(self, pending):
+        if pending is not self.pending:
+            return                  # another switch began meanwhile
+        index, started, first, _target = pending
+        self.pending = None
+        elapsed = (self.clock() - started) * 1000
+        if elapsed > self.THRESHOLD_MS:
+            self.logger.info("ui: page '%s' shown in %d ms (%s)", self.tabs.tabText(index),
+                             round(elapsed), 'first visit' if first else 'revisit')
+
+
 # -- the window --------------------------------------------------------------------------------
 
 class AppWindow(SettingsWindow):
@@ -680,6 +736,7 @@ class AppWindow(SettingsWindow):
         self.refresh_tabs()     # the tab now has something of its own to show
         self.tabs.currentChanged.connect(self._tab_changed)
         self.tabs.setCurrentIndex(self.status_index)
+        self.page_timer = PageSwitchTimer(self.tabs)    # after the first page: only later switches
         self.reload_overlay = ReloadOverlay(self)
         # again, now that the column and the extra tab titles need room too
         self.fit_to_screen()

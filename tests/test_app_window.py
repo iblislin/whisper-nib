@@ -426,5 +426,92 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(calls, [1])
 
 
+class FakeClock:
+    """A clock that answers the given readings in turn (seconds), then the last one."""
+
+    def __init__(self, *readings):
+        self.readings = list(readings)
+
+    def __call__(self):
+        return self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
+
+
+class PageSwitchTimerSpec(unittest.TestCase):
+    """A page that is slow to show is logged once, with how long and whether it was the first
+    visit (the maintainer measures this on Windows, where the probe cannot run)."""
+
+    def setUp(self):
+        from whisperwriter.semantic_qt import VerticalTabs
+        self.tabs = VerticalTabs()
+        self.addCleanup(dispose, self.tabs)
+        for name in ('One', 'Two', 'Three'):
+            self.tabs.addTab(QLabel(name), name)
+        self.tabs.show()
+        APP.processEvents()
+        self.logger = mock.MagicMock()
+
+    def timer(self, *readings):
+        return aw.PageSwitchTimer(self.tabs, clock=FakeClock(*readings), logger=self.logger)
+
+    def switch(self, index):
+        self.tabs.setCurrentIndex(index)
+        for _ in range(5):
+            APP.processEvents()
+
+    def test_a_slow_first_visit_is_logged_with_page_and_milliseconds(self):
+        self.timer(10.0, 10.25)
+        self.switch(1)
+        self.logger.info.assert_called_once_with(
+            "ui: page '%s' shown in %d ms (%s)", 'Two', 250, 'first visit')
+
+    def test_a_slow_second_visit_says_revisit(self):
+        self.timer(10.0, 10.25, 20.0, 20.5, 30.0, 30.4)
+        self.switch(1)
+        self.switch(0)
+        self.switch(1)
+        self.assertEqual(self.logger.info.call_args.args[1:],
+                         ('Two', 400, 'revisit'))
+
+    def test_a_fast_switch_logs_nothing(self):
+        self.timer(10.0, 10.05)
+        self.switch(2)
+        self.logger.info.assert_not_called()
+
+    def test_the_threshold_is_100_ms_exclusive(self):
+        self.timer(0.0, 0.1)        # exactly 100.0 ms (from 0, so no rounding in the difference)
+        self.switch(2)
+        self.logger.info.assert_not_called()
+
+    def test_selecting_the_current_page_again_logs_nothing(self):
+        self.timer(10.0, 11.0)
+        self.switch(0)
+        self.logger.info.assert_not_called()
+
+    def test_one_switch_is_one_line_however_many_paints_follow(self):
+        self.timer(10.0, 10.5)
+        self.switch(1)
+        self.tabs.widget(1).update()
+        APP.processEvents()
+        self.assertEqual(self.logger.info.call_count, 1)
+
+    def test_a_switch_nobody_sees_is_dropped_at_the_next_one(self):
+        self.tabs.hide()
+        APP.processEvents()
+        timer = self.timer(10.0, 11.0, 12.0, 12.5)
+        self.tabs.setCurrentIndex(1)        # hidden: no paint
+        APP.processEvents()
+        self.logger.info.assert_not_called()
+        self.assertIsNotNone(timer.pending)
+        self.tabs.show()
+        self.switch(2)
+        self.assertEqual(self.logger.info.call_count, 1)
+        self.assertEqual(self.logger.info.call_args.args[1], 'Three')
+
+    def test_the_main_window_carries_one(self):
+        w = build(self)
+        self.assertIsInstance(w.page_timer, aw.PageSwitchTimer)
+        self.assertEqual(w.page_timer.THRESHOLD_MS, 100)
+
+
 if __name__ == '__main__':
     unittest.main()
