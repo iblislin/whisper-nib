@@ -398,7 +398,8 @@ class ContinuousRecorder(QThread):
 
     Same two signals as `ResultThread` (`statusSignal`: 'recording', 'transcribing', 'idle',
     'error'; `resultSignal`: the text of one segment), so `main.py` wires either the same way.
-    `resultSignal` fires once per segment.
+    `resultSignal` fires once per segment; `sessionEndedSignal` once when the session is over
+    (#75: main.py collects the segments and pastes them then).
 
     - `stop_recording()`: the user ends the session. The segment being recorded is closed
       where it is (kept when speech was heard in it and it is long enough), every queued
@@ -420,6 +421,10 @@ class ContinuousRecorder(QThread):
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
     partialSignal = Signal(int, str)    # #66 (M0): (take id, the segment so far), as ResultThread's
+    # #75: the session is over (True: it ended on a failure, False: the user stopped it). Emitted
+    # once, after the last `resultSignal`, so the receiver has every segment when it arrives;
+    # never for a cancelled session (`stop()`), which delivers nothing.
+    sessionEndedSignal = Signal(bool)
 
     LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
@@ -491,6 +496,8 @@ class ContinuousRecorder(QThread):
                 self.statusSignal.emit('transcribing')
             for thread in threads:
                 thread.join()
+        if self.is_running:
+            self.sessionEndedSignal.emit(failed)        # #75, after every result was emitted
         if failed:
             self.statusSignal.emit('error')
         elif self.is_running:

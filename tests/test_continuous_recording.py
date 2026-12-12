@@ -221,8 +221,12 @@ class Base(unittest.TestCase):
         recorder = ContinuousRecorder('MODEL', **kwargs)
         self.recorders.append(recorder)
         self.statuses, self.results = [], []
+        self.ended, self.order = [], []         # #75: the session's end, and results + end in arrival order
         recorder.statusSignal.connect(self.statuses.append)
         recorder.resultSignal.connect(self.results.append)
+        recorder.sessionEndedSignal.connect(self.ended.append)
+        recorder.resultSignal.connect(lambda text: self.order.append(('result', text)))
+        recorder.sessionEndedSignal.connect(lambda failed: self.order.append(('ended', failed)))
         patcher = mock.patch.object(rt_mod, 'sd', self.audio)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -483,6 +487,58 @@ class D_Stopping_drains_the_queue(Base):
             recorder.start()
             self.finish(recorder)
         self.assertEqual(statuses, ['recording', 'error'])
+
+
+class L_The_end_of_the_session_is_announced(Base):
+    """#75: main.py pastes the whole session once, so the recorder says when it is over: after
+    the last result, never before; not at all when the session was cancelled."""
+
+    def test_it_comes_once_after_the_last_result(self):
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment()
+        self.transcriber.gate(seg1)
+        recorder = self.start(seg1 + seg2)
+        wait_until(lambda: recorder.segments_cut == 2, 'two segments')
+        recorder.stop_recording()
+        self.assertFalse(recorder.wait(300))        # segment 1 still blocks the thread ...
+        APP.processEvents()
+        self.assertEqual(self.ended, [])            # ... so the session has not ended
+        self.transcriber.release(seg1)
+        self.finish(recorder)
+        self.assertEqual(self.order, [('result', f'T{key(seg1)}'), ('result', f'T{key(seg2)}'),
+                                      ('ended', False)])
+
+    def test_a_session_that_heard_nothing_still_ends(self):
+        recorder = self.start([])
+        wait_until(lambda: recorder.isRunning(), 'the thread to start')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.ended, [False])
+
+    def test_a_cancelled_session_does_not_announce_an_end(self):
+        s = Stream()
+        recorder = self.start(s.segment())
+        wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+        recorder.stop()
+        APP.processEvents()
+        self.assertEqual(self.ended, [])
+
+    def test_a_session_ended_by_a_microphone_error_says_it_failed(self):
+        audio = FakeAudio([])
+
+        def refuse(**kwargs):
+            raise OSError('no microphone')
+
+        audio.InputStream = refuse
+        recorder = ContinuousRecorder('MODEL')
+        self.recorders.append(recorder)
+        ended = []
+        recorder.sessionEndedSignal.connect(ended.append)
+        with mock.patch.object(rt_mod, 'sd', audio), \
+                mock.patch.object(rt_mod.traceback, 'print_exc'):
+            recorder.start()
+            self.finish(recorder)
+        self.assertEqual(ended, [True])
 
 
 class E_Context_only_when_the_setting_is_on(Base):
@@ -768,6 +824,7 @@ class FakeThread:
         self.statusSignal = mock.MagicMock()
         self.resultSignal = mock.MagicMock()
         self.timingSignal = mock.MagicMock()
+        self.sessionEndedSignal = mock.MagicMock()      # #75
         self.finished = mock.MagicMock()
         FakeThread.instances.append(self)
 
@@ -789,6 +846,7 @@ class Host:
     on_activation = main.WhisperWriterApp.on_activation
     start_result_thread = main.WhisperWriterApp.start_result_thread
     on_transcription_complete = main.WhisperWriterApp.on_transcription_complete
+    on_session_ended = main.WhisperWriterApp.on_session_ended
     stop_result_thread = main.WhisperWriterApp.stop_result_thread
 
     def __init__(self):
@@ -843,12 +901,20 @@ class J_The_app_wiring(unittest.TestCase):
         self.assertEqual(self.host.result_thread.calls, ['stop_recording'])
 
     def test_a_result_does_not_start_a_new_recording_in_continuous_mode(self):
-        self.host.result_thread = FakeThread()
+        self.host.start_result_thread()
         self.host.on_transcription_complete('text')
-        self.assertTrue(self.host.typist.drain(WAIT))           # typed by the worker (item 17)
-        self.host.input_simulator.typewrite.assert_called_once_with('text')
+        self.assertTrue(self.host.typist.drain(WAIT))
+        # #75: nothing is typed while the session runs (tests/test_session_paste.py has the rest)
+        self.host.input_simulator.typewrite.assert_not_called()
         self.assertEqual(len(FakeThread.instances), 1)          # only the one made above
         self.host.key_listener.start.assert_not_called()
+
+    def test_a_result_with_no_session_is_still_typed_by_the_worker(self):
+        # (item 17) the typing worker, in arrival order, never on the calling thread
+        self.host.result_thread = FakeThread()
+        self.host.on_transcription_complete('text')
+        self.assertTrue(self.host.typist.drain(WAIT))
+        self.host.input_simulator.typewrite.assert_called_once_with('text')
 
     def test_a_result_outside_continuous_mode_re_arms_the_key_listener(self):
         self.mode = 'press_to_toggle'

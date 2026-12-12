@@ -80,7 +80,8 @@ from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator  # noqa: E402
+from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
+from whisperwriter.input_simulation import InputSimulator, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.semantic_qt import Modal  # noqa: E402
@@ -1820,8 +1821,15 @@ class WhisperWriterApp(QObject):
             return
         if _recording_mode() == 'continuous':
             thread = ContinuousRecorder(self.local_model)
+            # #75: the session's text piles up here and is pasted once, into the window that has
+            # the focus NOW (on_activation remembered it before calling this), when it ends
+            simulator = getattr(self, 'input_simulator', None)
+            self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
+            if self.rec_indicator:
+                self.rec_indicator.set_session_text('')
         else:
             thread = ResultThread(self.local_model)
+            self._session = None
         # A QObject belongs to the thread that made it, and here that is the key listener's.
         # Its home is the GUI thread, like every other object the application holds (#52).
         _adopt_on_gui_thread(thread)
@@ -1839,6 +1847,8 @@ class WhisperWriterApp(QObject):
             if hasattr(thread, 'progressSignal'):
                 thread.progressSignal.connect(self.rec_indicator.set_progress)
         thread.resultSignal.connect(self.on_transcription_complete)
+        if self._session is not None:
+            thread.sessionEndedSignal.connect(self.on_session_ended)
         # #26: both recorders time each transcription with the length of the audio it was given
         thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
@@ -1868,17 +1878,53 @@ class WhisperWriterApp(QObject):
         # The 「最近一次轉寫」 figures arrive separately, through note_transcription_timing (#26).
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
-        self.typist.submit(self.input_simulator.typewrite, result)
+        session = getattr(self, '_session', None)
+        if session is not None:
+            # #75: a continuous session types nothing while it runs: the segment joins the
+            # session's text, which the label shows and on_session_ended() pastes once
+            session.add(result)
+            indicator = getattr(self, 'rec_indicator', None)
+            if indicator:
+                indicator.set_session_text(session.text())
+        else:
+            self.typist.submit(self.input_simulator.typewrite, result)
         if getattr(self, 'daily_stats', None) is not None:      # none for a guest (--replay)
             self.record_daily_stats(result)
         popup = getattr(self, 'correction_popup', None)
         if popup is not None:       # one still to be built reads the history when it is
             popup.refresh()
-        if ConfigManager.get_config_value('misc', 'noise_on_completion'):
-            self.chime.play()
+        if session is None and ConfigManager.get_config_value('misc', 'noise_on_completion'):
+            self.chime.play()       # (a session chimes once, for its paste)
         if _recording_mode() != 'continuous':
             # Re-arm the listener; a continuous session delivers many results and ends itself.
             self.key_listener.start()
+
+    def on_session_ended(self, failed=False):
+        """The continuous recorder's `sessionEndedSignal` (#75): every segment has arrived, so
+        paste the whole session's text once, on the typing worker, into the window the session
+        started in. A session that heard nothing pastes nothing; one that ended on a failure
+        (`failed`, a microphone that broke) still pastes what was heard, and the failure itself
+        was reported by the recorder."""
+        session, self._session = getattr(self, '_session', None), None
+        if session is None or not session:
+            return
+        self.typist.submit(self._deliver_session, session.target, session.text())
+
+    def _deliver_session(self, target, text):
+        """The typing worker's job for a session's paste. A start window that has been closed
+        since gets nothing: the text is on the clipboard (the simulator put it there), the
+        correction window is opened, and the exception goes on to the worker's handler, which
+        reports it as a paste failure (the toast, the 診斷 page)."""
+        try:
+            self.input_simulator.paste_into(target, text)
+        except TargetWindowGone:
+            _run_on_gui(self, self.open_correction_popup)
+            raise
+
+        def completed():
+            if ConfigManager.get_config_value('misc', 'noise_on_completion'):
+                self.chime.play()
+        _run_on_gui(self, completed)        # the chime is Qt's: the GUI thread plays it
 
 
 if __name__ == '__main__':

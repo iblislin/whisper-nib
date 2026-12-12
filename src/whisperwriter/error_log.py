@@ -62,8 +62,9 @@ CUDA_DEVICE = 'cuda-device'
 CUDA_OTHER = 'cuda-other'
 NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (result_thread.NoAudioError, #76)
 CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
+TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
-         'network', MICROPHONE, NO_AUDIO)
+         'network', MICROPHONE, NO_AUDIO, TARGET_GONE)
 
 _CUDA = re.compile(r'cuda|cudnn|cublas|cufft|curand|cusparse|cusolver|nvrtc', re.I)
 _OUT_OF_MEMORY = re.compile(r'out of memory|alloc_failed|memory allocation', re.I)
@@ -106,6 +107,7 @@ _TITLES = {
     'network': QT_TRANSLATE_NOOP('error_log', 'Server unreachable'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone unavailable'),
     NO_AUDIO: QT_TRANSLATE_NOOP('error_log', 'No sound from the microphone'),
+    TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The window was closed'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -122,6 +124,8 @@ _SUMMARIES = {
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'The microphone could not be opened'),
     NO_AUDIO: QT_TRANSLATE_NOOP(
         'error_log', 'The microphone opened but sent no sound: {device}'),
+    TARGET_GONE: QT_TRANSLATE_NOOP(
+        'error_log', 'The window the dictation started in was closed, so the text was not pasted'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -141,6 +145,9 @@ _ADVICE = {
     NO_AUDIO: QT_TRANSLATE_NOOP(
         'error_log', 'Check that "{device}" is the microphone you mean, or choose another one '
         'in the settings'),
+    TARGET_GONE: QT_TRANSLATE_NOOP(
+        'error_log', 'The text is on the clipboard and in the correction window: paste it where '
+        'you want it'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -155,6 +162,7 @@ _HINTS = {
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Check the input device'),
     NO_AUDIO: QT_TRANSLATE_NOOP(
         'error_log', '"{device}": check it, or choose another microphone in the settings'),
+    TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -267,6 +275,8 @@ def classify(exc, stage=None):
     if any(getattr(error, 'no_audio', False) for error in chain):
         return MICROPHONE, NO_AUDIO         # #76: the stream opened and never delivered; its
         # message holds a device name, which no pattern below may read as a CUDA or network error
+    if any(getattr(error, 'target_gone', False) for error in chain):
+        return PASTE, TARGET_GONE           # #75: its message names a window, not a cause to read
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):

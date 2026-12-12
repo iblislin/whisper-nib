@@ -83,6 +83,19 @@ class PasteResult(NamedTuple):
     note: Optional[str]
 
 
+class TargetWindowGone(Exception):
+    """The window a continuous session was started in no longer exists when its text is pasted
+    (#75). The text has been put on the clipboard instead; error_log reports it as a paste
+    failure with its own code (the exception says what it is, `target_gone`)."""
+
+    target_gone = True
+
+    def __init__(self, target=None):
+        self.target = target
+        super().__init__(f'the window {target} the dictation started in is gone; '
+                         f'the text is on the clipboard')
+
+
 class ReplaceRequest(NamedTuple):
     """Ask the clipboard paste to first erase `chars` characters with BackSpace.
 
@@ -206,6 +219,17 @@ def active_window_id():
     return _xdotool('getactivewindow') or None
 
 
+def window_exists(window_id):
+    """Whether `window_id` (as active_window_id() gave it) is still a window: False for nothing,
+    and for a window that has been closed since (#75). The one platform seam of that check."""
+    if not window_id:
+        return False
+    if sys.platform == 'win32':
+        return bool(_user32.IsWindow(int(window_id)))
+    # xdotool fails for an id the X server no longer knows; an empty name is still a window
+    return _xdotool('getwindowname', window_id) is not None
+
+
 def window_class(window_id):
     """Lower-case class name of `window_id`, or '' when unknown."""
     if not window_id:
@@ -285,6 +309,22 @@ class InputSimulator:
         """
         with _TYPING_LOCK:
             return self._typewrite(text, replace)
+
+    def paste_into(self, target, text):
+        """Insert a whole continuous session's `text` into `target`, the window that had the focus
+        when the session started (#75); returns the PasteResult.
+
+        When that window is gone nothing is typed: `text` goes to the clipboard and
+        TargetWindowGone is raised (the typing worker reports it). A `target` of None (the
+        platform would not name the window) cannot be checked and is pasted to the focus, as
+        every dictation was before.
+        """
+        with _TYPING_LOCK:
+            if target and not window_exists(target):
+                pyperclip.copy(text)
+                raise TargetWindowGone(target)
+            self.target_window_id = target
+            return self._typewrite(text, None)
 
     def _typewrite(self, text, replace):
         if not text or not text.strip():

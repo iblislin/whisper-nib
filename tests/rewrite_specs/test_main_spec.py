@@ -2847,6 +2847,7 @@ class FakeThread:
         self.levelSignal = mock_signal()
         self.partialSignal = mock_signal()      # #66 (M0): both real recorders have it
         self.timingSignal = mock_signal()
+        self.sessionEndedSignal = mock_signal()     # #75: only the continuous recorder has it
         self.finished = mock_signal()
         FakeThread.instances.append(self)
 
@@ -2922,6 +2923,17 @@ class RecordingThreadSpec(Base):
         t.finished.connect.assert_called_once_with(host.reload_backend_if_pending)
         t.levelSignal.connect.assert_not_called()
         t.partialSignal.connect.assert_not_called()
+
+    def test_only_the_continuous_recorders_session_end_is_wired(self):
+        # #75: a continuous session pastes its text once, when it ends; the one-take modes
+        # have nothing to wait for
+        host = self.make('continuous')
+        host.start_result_thread()
+        host.result_thread.sessionEndedSignal.connect.assert_called_once_with(host.on_session_ended)
+        for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
+            host = self.make(mode)
+            host.start_result_thread()
+            host.result_thread.sessionEndedSignal.connect.assert_not_called()
 
     def test_every_recorder_reports_its_timing_to_the_app(self):
         # #26: both recorders, with or without the REC label (the continuous one is the default)
