@@ -369,6 +369,47 @@ class ModuleImportTest(unittest.TestCase):
                 order = list(json.load(handle)['modules'])
             self.assertLess(order.index('test_a_freezes'), order.index('test_b_configures'))
 
+    def test_what_a_module_scheduled_with_deletelater_is_deleted_before_the_next_module(self):
+        # unittest runs no event loop, so `addCleanup(widget.deleteLater)` kept the widget (and
+        # its timers) alive into the next module of the shard
+        try:
+            import PySide6.QtCore  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(
+                d,
+                test_a_schedules='''
+                    import sys
+                    import unittest
+                    from PySide6.QtCore import QCoreApplication, QObject
+
+                    APP = QCoreApplication.instance() or QCoreApplication(sys.argv)
+                    GONE = []
+                    KEPT = []       # the wrapper stays alive, as a widget held by a window does
+
+                    class T(unittest.TestCase):
+                        def test_schedule_a_deletion(self):
+                            leftover = QObject()
+                            KEPT.append(leftover)
+                            leftover.destroyed.connect(lambda *_: GONE.append(True))
+                            self.addCleanup(leftover.deleteLater)
+                            sys.modules['scheduled_deletion_probe'] = GONE
+                ''',
+                test_b_checks='''
+                    import sys
+                    import unittest
+
+                    class T(unittest.TestCase):
+                        def test_it_was_deleted(self):
+                            self.assertEqual(sys.modules['scheduled_deletion_probe'], [True])
+                ''')
+            order = os.path.join(d, 'logs', 'shard-01.json')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            with open(order, encoding='utf-8') as handle:
+                names = list(json.load(handle)['modules'])
+            self.assertLess(names.index('test_a_schedules'), names.index('test_b_checks'))
+
     def test_a_genuine_import_error_is_still_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             proc = self.run_tree(d, test_broken='import no_such_module_for_issue_24\n')
@@ -395,6 +436,9 @@ class OrderDependenceTest(unittest.TestCase):
         # the other two modules that used to make a QCoreApplication
         ('test_transcript_queue', 'test_status_preview'),
         ('test_transcript_store', 'test_status_preview'),
+        # test_settings_rc4d left settings windows that were only deleteLater()'d; their live
+        # timers made test_debug_trace count a second stall for the one block it makes
+        ('test_settings_rc4d', 'test_debug_trace'),
     )
 
     def run_pair(self, first, second):
