@@ -213,6 +213,33 @@ class Inputs(unittest.TestCase):
         self.assertEqual(short.property('semanticRole'), 'textarea')
 
 
+class SpinBoxShowAnnouncement(unittest.TestCase):
+    """#88: showing a spin box announces its text only when the show rewrote it (a validator
+    would keep a stale verdict); a settled text announced on every show ran the whole settings
+    validation three times when the Recording tab opened."""
+
+    def shown(self, widget, before=None):
+        seen = []
+        widget.lineEdit().textChanged.connect(seen.append)
+        if before is not None:
+            widget.lineEdit().setText(before)    # half-typed text the value does not match
+            seen.clear()
+        widget.show()
+        APP.processEvents()
+        widget.hide()
+        return seen
+
+    def test_a_settled_text_is_not_announced_on_show(self):
+        self.assertEqual(self.shown(NumberInput(0, 100, 1, 50)), [])
+        self.assertEqual(self.shown(DecimalInput(0.0, 1.0, 0.1, 2, 0.5)), [])
+
+    def test_a_rewritten_text_is_announced_on_show(self):
+        number = NumberInput(0, 100, 1, 50)
+        self.assertEqual(self.shown(number, before='500'), ['50'])   # above the range
+        decimal = DecimalInput(0.0, 1.0, 0.1, 2, 0.5)
+        self.assertEqual(self.shown(decimal, before='7'), ['0.50'])
+
+
 class FieldStates(unittest.TestCase):
     def test_error_state_and_prompt(self):
         edit = QLineEdit()
