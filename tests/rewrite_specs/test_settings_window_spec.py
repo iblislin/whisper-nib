@@ -1599,12 +1599,13 @@ class Validation(Case):
     def test_the_url_check_is_the_loaders(self):
         w = self.make()
         s = w.settings[BASE_URL]
-        for text in ('', 'ftp://example.com', 'example.com', 'https://'):
+        for text in ('ftp://example.com', 'example.com', 'https://', '  '):
             s.widget.setText(text)
             self.assertEqual(s.validate(), config_models.url_error(text), text)
             self.assertTrue(s.validate(), text)
-        s.widget.setText('https://example.com/v1')
-        self.assertIsNone(s.validate())
+        for text in ('', 'https://example.com/v1'):     # #86: empty is OpenAI's address
+            s.widget.setText(text)
+            self.assertIsNone(s.validate(), text)
 
     def test_a_list_reports_its_first_bad_row(self):
         w = self.make()
@@ -1694,7 +1695,7 @@ class Validation(Case):
         w = self.make()
         s = w.settings[BASE_URL]
         self.assertTrue(s.field.isHidden())
-        s.widget.setText('')
+        s.widget.setText('not-a-url')      # #86: empty is valid now (empty = OpenAI)
         self.assertTrue(s.field.error())
         self.assertEqual(w.invalid_settings(), [])
         self.assertTrue(w.ok_button.isEnabled())
@@ -1770,7 +1771,7 @@ class Unapplied(Case):
         self.assertEqual(set(values), {(s.category, s.sub_category, s.key)
                                        for s in w.settings.values()})
         self.assertIs(values[('misc', None, 'print_to_terminal')], True)
-        self.assertEqual(values[('model_options', 'api', 'base_url')], 'https://api.openai.com/v1')
+        self.assertEqual(values[('model_options', 'api', 'base_url')], '')    # #86: empty by default
         self.assertEqual(values[('recording_options', None, 'silence_duration')], '900')
 
     def test_an_edit_is_unapplied_until_edited_back_and_changed_paths_follow_the_order(self):
@@ -2022,9 +2023,12 @@ class Applying(Case):
 
     def test_the_form_is_validated_as_a_whole_so_a_hidden_invalid_value_is_stored(self):
         w = self.make()
-        w.settings[BASE_URL].widget.setText('')              # hidden: the API is off
+        # hidden: the API is off. #86: an empty address is now valid (empty = OpenAI), so the
+        # invalid example is an address without a scheme.
+        w.settings[BASE_URL].widget.setText('not-a-url')
         self.assertEqual(w.apply_settings(), 'live')
-        self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+        self.assertEqual(ConfigManager.get_config_value('model_options', 'api', 'base_url'),
+                         'not-a-url')
 
 
 class OkButton(Case):

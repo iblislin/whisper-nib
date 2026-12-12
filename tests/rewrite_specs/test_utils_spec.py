@@ -866,7 +866,7 @@ class ValidationSpec(Case):
     def test_the_same_value_becomes_a_problem_once_its_section_applies(self):
         cm, _ = self.load({'model_options': {'use_api': True, 'api': {'base_url': 'ftp://nowhere'}}})
         self.assertEqual([p for p, _ in cm.problems], ['model_options.api.base_url'])
-        self.assertEqual(cm.config['model_options']['api']['base_url'], 'https://api.openai.com/v1')
+        self.assertIsNone(cm.config['model_options']['api']['base_url'])   # #86: empty is the default
 
     def test_two_settings_that_clash_are_kept_listed_as_warnings_and_not_as_problems(self):
         cm, lines = self.load_on_windows({'recording_options': {'activation_key': 'f13, meta+q'}})

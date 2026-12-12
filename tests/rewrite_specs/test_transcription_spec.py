@@ -695,6 +695,14 @@ class ApiSpec(Base):
                                          'base_url': 'https://api.openai.com/v1',
                                          'timeout': 15.0, 'max_retries': 3})
 
+    def test_an_empty_or_null_url_goes_to_openais_address_and_a_custom_one_is_unchanged(self):
+        # #86: null is the default; an emptied field and an old file's '' mean the same
+        for empty in (None, ''):
+            self.assertEqual(self.call(empty)['client']['base_url'], 'https://api.openai.com/v1')
+            self.assertIsNone(self.call(empty)['request']['extra_body'])
+        self.assertEqual(self.call('http://10.0.0.5:8000/v1')['client']['base_url'],
+                         'http://10.0.0.5:8000/v1')
+
     def test_empty_key_and_url_fall_back(self):
         rec = self.call('', env_key='')
         self.assertIsNone(rec['client']['api_key'])

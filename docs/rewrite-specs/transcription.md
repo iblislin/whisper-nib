@@ -321,7 +321,9 @@ off when missing.
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
 
 1. Client: `OpenAI(api_key=<OPENAI_API_KEY, or None if unset or empty>, base_url=<api.base_url, or
-   'https://api.openai.com/v1' if empty>, timeout=15.0, max_retries=3)`. A new client per call.
+   'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
+   call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
+   as the empty field's placeholder.)
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
    resent instead of hanging for the SDK's 600 s default.
 2. Body: the samples written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile

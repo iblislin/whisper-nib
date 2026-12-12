@@ -103,7 +103,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 - **運算裝置**：選 CPU 就完全用處理器。Flash attention 預設 `auto`（在 Intel 內顯上關閉，其他開啟）；執行緒數、VAD 過濾（把沒人說話的部分切掉，避免長停頓讓模型編出字）、抑制非語音標記，通常不用動。
 - **模型路徑**：預設（留空或維持預設值）時程式自己找模型：先找 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；完整版內附的模型與程式內下載的模型都在這裡），再找 rc.5 完整版留在安裝資料夾 `models\` 的檔案；想換自己的 ggml 模型才需要改。
 
-**API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設是 OpenAI（`https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存檔時寫進 `.env` 檔的 `OPENAI_API_KEY`，不寫進設定檔。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
+**API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設留白，代表 OpenAI（欄位以提示文字顯示 `https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存檔時寫進 `.env` 檔的 `OPENAI_API_KEY`，不寫進設定檔。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
 
 ## 後處理：自訂詞彙、固定替換、OpenCC
 

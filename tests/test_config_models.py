@@ -57,13 +57,21 @@ def as_list(text):
     return [part.strip() for part in (text or '').split(',') if part.strip()]
 
 
+# Defaults changed after rc.3: the models' value, where it is not the fixture's. #86: the API
+# base URL is empty (null) and the window shows OpenAI's address as a placeholder.
+CHANGED_SINCE_RC3 = {'model_options.api.base_url': None}
+
+
 def rc3_entries():
     """{dotted path: entry} for every setting of the rc.3 fixture the models still have, the list
-    settings in their rc.8 form (a list of the same items)."""
+    settings in their rc.8 form (a list of the same items), the changed defaults as they are now."""
     with open(RC3_SETTINGS, encoding='utf-8') as f:
         found = json.load(f)
     assert all(path in found for path in REMOVED_SINCE_RC3)   # control: the fixture has them
     out = {path: dict(entry) for path, entry in found.items() if path not in REMOVED_SINCE_RC3}
+    for path, value in CHANGED_SINCE_RC3.items():
+        assert out[path]['value'] != value     # control: the fixture still has the old default
+        out[path]['value'] = value
     for path in LISTS_SINCE_RC3:
         assert out[path]['type'] == 'str' and 'list' in out[path]   # control: rc.3 had a string
         out[path]['type'] = 'list'
@@ -458,10 +466,18 @@ class B3UrlFormat(unittest.TestCase):
         urls = [p for p, e in rc3_entries().items() if e.get('format') == 'url']
         self.assertEqual(urls, ['model_options.api.base_url'])   # control
         keys = urls[0].split('.')
-        for good in ('https://api.openai.com/v1', 'http://127.0.0.1:8000/v1'):
+        # #86: empty (null, or an emptied field) is valid: it means OpenAI's own address
+        for good in ('https://api.openai.com/v1', 'http://127.0.0.1:8000/v1', None, ''):
             self.assertIsNone(field_error(keys, good), good)
-        for bad in ('ftp://example.com/v1', 'api.openai.com/v1', 'https://', ''):
+        for bad in ('ftp://example.com/v1', 'api.openai.com/v1', 'https://', '   '):
             self.assertIsNotNone(field_error(keys, bad), bad)
+
+    def test_the_base_url_is_empty_by_default_and_its_placeholder_is_openais_address(self):
+        from whisperwriter.config_models import Config
+        self.assertIsNone(Config().model_options.api.base_url)
+        entry = generated_entries()['model_options.api.base_url']
+        self.assertIsNone(entry['value'])
+        self.assertEqual(entry['placeholder'], 'https://api.openai.com/v1')
 
 
 class B4ReplacementsDsl(unittest.TestCase):
@@ -863,8 +879,7 @@ class A9NotApplicableBadValueIsAWarning(FacadeCase):
         cm = self.load({'model_options': {'use_api': True,
                                           'api': {'base_url': 'ftp://example.com'}}})
         self.assertEqual([p for p, _ in cm.get_problems()], ['model_options.api.base_url'])
-        self.assertEqual(cm.get_config_value('model_options', 'api', 'base_url'),
-                         'https://api.openai.com/v1')
+        self.assertIsNone(cm.get_config_value('model_options', 'api', 'base_url'))
 
 
 class D1DuplicateActivationKeys(unittest.TestCase):

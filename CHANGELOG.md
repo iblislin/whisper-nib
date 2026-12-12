@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **API 模式的「Base URL」欄位預設留白，OpenAI 的位址只當提示文字顯示**（#86）：以前「模型」頁選 API 時，這個欄位預先填好 `https://api.openai.com/v1`，看起來像是你自己寫上去的值。現在欄位預設是空的，灰色的提示文字顯示 `https://api.openai.com/v1`；留白就代表使用 OpenAI，填了自己的伺服器位址則照舊使用該位址。設定檔的預設值從 `https://api.openai.com/v1` 改成 `null`（`config.zh-TW.yaml` 與 Windows 安裝版的預設設定一併改了）。舊設定檔裡存的 `https://api.openai.com/v1` 照常運作，不需要升級設定檔版本：設定視窗把這個值顯示成空白（提示文字出現），下次按「套用」才改存成 `null`；自架伺服器的位址完全不動。
+
 ## 0.3.0-rc.6
 
 第六個 0.3.0 候選版（測試版）：修正 rc.5 的 Windows 安裝檔問題（rc.5 沒有發佈 MSI，rc.5 的所有內容都包含在這一版），Windows 上的介面字型第一次真正載入成功。
