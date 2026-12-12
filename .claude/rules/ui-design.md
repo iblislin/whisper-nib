@@ -108,6 +108,10 @@ extend this section rather than styling a page by hand.
   strokes fall to ≈0.5 px at 16 px and render as faint grey). No Fill weight. Keep the source SVGs
   in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (flat, simpler,
   heavier strokes at 16/20 px; engraved C2-high from 24 px).
+  **The one exception to "Phosphor only"** (#82, maintainer 2026-12-12): the Santa hat of the REC label's
+  20-30 December icons is drawn by this project to Phosphor's specification (256 grid, stroke 16 / 8, round
+  caps and joins) and lives in `assets/icons/`, never in `assets/phosphor/`, which holds Phosphor's files
+  unmodified; it follows the same weight rule.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a
@@ -407,6 +411,16 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   background.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
+
+## Pages are built once (#88)
+
+- **Build, then update in place.** A page builds its widgets when it is constructed (or on its first
+  refresh, for content known only then). Showing it or switching tabs only updates content (cell text,
+  labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
+- **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
+  switch: do it on a worker thread and show a placeholder until it returns.
+- **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`.
+- **Guard.** `tests/test_page_switch_widgets.py` fails when a revisit of any page creates a widget.
 
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 

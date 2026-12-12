@@ -19,6 +19,10 @@ log = logging.getLogger('icons')
 # The smallest physical size (px) that is drawn in the Thin weight.
 THIN_MIN_PX = 24
 
+# Icons drawn by this project (Apache-2.0, assets/icons/), in the same two weights and on
+# Phosphor's grid; every other name is a Phosphor icon.
+PROJECT_ICONS = ('santa-hat',)
+
 _warned_no_qtsvg = False
 
 
@@ -36,9 +40,11 @@ def weight_for(logical_px, dpr):
 
 
 def svg_path(name, weight):
-    """The bundled SVG of a Phosphor icon, named as in @phosphor-icons/core."""
+    """The bundled SVG of an icon: a Phosphor icon (assets/phosphor/, named as in
+    @phosphor-icons/core) or one of the project's own (PROJECT_ICONS, assets/icons/)."""
     file_name = f'{name}.svg' if weight == 'regular' else f'{name}-{weight}.svg'
-    return os.path.join(app_paths.bundle_dir(), 'assets', 'phosphor', file_name)
+    folder = 'icons' if name in PROJECT_ICONS else 'phosphor'
+    return os.path.join(app_paths.bundle_dir(), 'assets', folder, file_name)
 
 
 def _application_dpr():

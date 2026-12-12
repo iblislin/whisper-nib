@@ -53,9 +53,15 @@ tools/subset_label_font.py) at normal weight; with it off the label is exactly w
 the system font in bold 700. The font is chosen every time a label is shown, so a changed setting
 applies to the next label without a restart. The label's height always comes from the plain
 font's metrics, so it is the same in both modes (the subset's line is shorter).
+
+From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `record` icon is
+a snowflake or a Santa hat, half of the takes each, drawn once when a take starts and kept until
+it ends (a continuous session's error and return to REC keep it); blinking, colours and
+everything else are unchanged.
 """
 import logging
 import os
+import random
 import time
 from collections import deque
 
@@ -72,6 +78,7 @@ import shiboken6
 from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
+from whisperwriter import seasonal
 from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
@@ -279,7 +286,8 @@ def x11_compositor_running():
 class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
-                 opacity_source=None, cursor_source=None, clock=None):
+                 opacity_source=None, cursor_source=None, clock=None, today_source=None,
+                 random_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -290,7 +298,9 @@ class RecIndicator(QWidget):
         setting; the settings window's preview passes the slider's value); cursor_source: a
         callable returning the pointer's global position (default: QCursor.pos) and clock: one
         returning seconds (default: time.monotonic), both for the fade under the pointer (#11),
-        which tests drive by hand."""
+        which tests drive by hand; today_source: a callable returning today's local date (default:
+        seasonal.today) and random_source: one returning a float in [0, 1) (default: random.random),
+        the two inputs of the seasonal REC icon (#82), which tests pin."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -338,6 +348,9 @@ class RecIndicator(QWidget):
         self._opacity_source = opacity_source or self._configured_opacity
         self._cursor_source = cursor_source or QCursor.pos
         self._clock = clock or time.monotonic
+        self._today_source = today_source or seasonal.today
+        self._random_source = random_source or random.random
+        self._take_icon = None                       # the REC icon drawn for the take in progress (#82)
         self._hover = 0.0                            # 0: as shown, 1: faded to LABEL_HOVER_OPACITY (#11)
         self._hover_from = 0.0                       # where the running fade started ...
         self._hover_to = 0.0                         # ... where it is going ...
@@ -384,11 +397,18 @@ class RecIndicator(QWidget):
         if status not in STYLES:
             self._status = None
             self._error_reason = None
+            self._take_icon = None
             self._wave = False
             self.hide()
             return
         text, *style = STYLES[status]
         recording = status == 'recording'
+        if recording:
+            if self._take_icon is None:     # a take starts: draw once, keep it until it ends (#82)
+                self._take_icon = seasonal.take_icon(self._today_source(), self._random_source)
+            style[0] = self._take_icon
+        elif status == 'transcribing':
+            self._take_icon = None
         text = self._status_text(status, text)
         if status == 'error' and self._error_reason:
             text = self._error_reason       # #69: the short reason, not the bare word
@@ -951,6 +971,7 @@ class RecIndicator(QWidget):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
         self._partial = ''      # and so is its partial text (#66)
+        self._take_icon = None  # and the take's seasonal icon: the next take draws again (#82)
         self._session_text = ''     # and the continuous session's text so far (#75)
         self._reset_hover()    # the next label starts unfaded, wherever the pointer is
         self._progress = None   # and without the last transcription's bar

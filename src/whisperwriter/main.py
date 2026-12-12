@@ -282,8 +282,9 @@ def _adopt_on_gui_thread(qobject):
 
 
 def _arm_simulated_errors(argv=None, environ=None):
-    """The dev switch (#69, simulate.py): `--simulate-error KIND` or WHISPERNIB_SIMULATE_ERROR arms
-    one simulated failure. A kind that does not exist ends the start with the list of those that
+    """The dev switches (#69, simulate.py): `--simulate-error KIND` or WHISPERNIB_SIMULATE_ERROR arms
+    one simulated failure, and `--simulate-date YYYY-MM-DD` (#82) sets the day the seasonal REC
+    icon sees. A kind or a date that does not exist ends the start with the list of those that
     do, instead of a run in which nothing happens and nobody knows why."""
     try:
         simulate.install_from_command_line(argv, environ)

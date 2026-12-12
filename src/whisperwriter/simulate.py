@@ -37,8 +37,14 @@ Giving the flag (or `--dev`, or WHISPERNIB_DEV=1) is "dev mode": the 診斷 page
 menu that arms a kind from the window (`ui/recent_errors.py`). Without any of them nothing here
 runs: `fire()` finds nothing armed and returns. No settings key, no window.
 
+A second, unrelated preview switch lives here too (#82): `--simulate-date YYYY-MM-DD` (or
+`WHISPERNIB_SIMULATE_DATE=YYYY-MM-DD`) makes `seasonal.today()` return that day, so the
+maintainer can see the Dec 20-30 Christmas icons of the REC label without changing the system
+date. It arms no error and does not turn on dev mode; without it nothing changes.
+
 Nothing here imports Qt, so main.py may read the command line before the heavy imports.
 """
+import datetime
 import os
 import sys
 import threading
@@ -49,6 +55,8 @@ FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
 DEV_ENV_VAR = 'WHISPERNIB_DEV'
+DATE_FLAG = '--simulate-date'
+DATE_ENV_VAR = 'WHISPERNIB_SIMULATE_DATE'
 
 # kind -> (the base class the real failure has, the message the real failure has)
 _SHAPES = {
@@ -63,6 +71,7 @@ _SHAPES = {
 
 _armed = []
 _lock = threading.Lock()
+_date = []      # [the simulated "today"], or empty
 
 
 def _split(raw):
@@ -104,9 +113,51 @@ def dev_mode(argv=None, environ=None):
 def install_from_command_line(argv=None, environ=None):
     """Arm what the command line / environment ask for; returns the kinds armed."""
     kinds = parse(argv, environ)
+    install_date_from_command_line(argv, environ)
     for kind in kinds:
         arm(kind)
     return kinds
+
+
+def parse_date(argv=None, environ=None):
+    """The day `--simulate-date YYYY-MM-DD` / `--simulate-date=YYYY-MM-DD` (the command line
+    first) or WHISPERNIB_SIMULATE_DATE asks for, a `datetime.date`; None when neither is given.
+    ValueError for a missing or malformed date."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    environ = os.environ if environ is None else environ
+    raw = None
+    for index, item in enumerate(argv):
+        if item == DATE_FLAG:
+            raw = argv[index + 1] if index + 1 < len(argv) else ''
+        elif item.startswith(DATE_FLAG + '='):
+            raw = item[len(DATE_FLAG) + 1:]
+        if raw is not None:
+            break
+    if raw is None:
+        raw = environ.get(DATE_ENV_VAR)
+    if raw is None:
+        return None
+    try:
+        return datetime.date.fromisoformat(raw.strip())
+    except ValueError:
+        raise ValueError(f'{DATE_FLAG} wants a date like 2026-12-24, not {raw!r}') from None
+
+
+def install_date_from_command_line(argv=None, environ=None):
+    """Make `simulated_date()` return what the command line / environment ask for (None: the
+    real date again); returns it."""
+    day = parse_date(argv, environ)
+    with _lock:
+        del _date[:]
+        if day is not None:
+            _date.append(day)
+    return day
+
+
+def simulated_date():
+    """The day to pretend it is, or None, which is every run without the switch."""
+    with _lock:
+        return _date[0] if _date else None
 
 
 def arm(kind):
