@@ -57,7 +57,8 @@ def split_ggml(file_name):
 def _alias_table():
     """{old id: current id} for the variant and family ids of every legacy file name."""
     table = {}
-    assets = {spec.key: spec.file for spec in models.MODEL_ASSETS}
+    # only the round that had the legacy names (#42); a later round never did
+    assets = {spec.variant: spec.file for spec in models.assets_of(models.LEGACY_ROUND)}
     for key, legacy_names in models.LEGACY_FILES.items():
         if key not in assets:
             continue
@@ -89,8 +90,14 @@ def _bundled_names():
     return {models.BUNDLED_FILE, *models.LEGACY_BUNDLED_FILES}
 
 
-def _full_variant_file():
-    return next(spec.file for spec in models.MODEL_ASSETS if spec.key == models.FULL_VARIANT)
+def _full_variant_file(bundled_name=None):
+    """The catalogue file the bundled file stands for: a legacy-named one is an rc.5 install's
+    (the LEGACY_ROUND model), the variant-neutral name is what the full MSI stages now (the
+    newest round's)."""
+    round_key = (models.LEGACY_ROUND if bundled_name in models.LEGACY_BUNDLED_FILES
+                 else models.NEWEST.key)
+    return next(spec.file for spec in models.assets_of(round_key)
+                if spec.variant == models.FULL_VARIANT)
 
 
 def model_id(model_options, resolve=None):
@@ -116,7 +123,7 @@ def model_id(model_options, resolve=None):
             return None
         file_name = _base_name(path)
         if file_name in _bundled_names():
-            file_name = _full_variant_file()
+            file_name = _full_variant_file(file_name)
         return _canonical_id(*split_ggml(file_name))
     path = local.get('model_path')
     path = path.strip() if isinstance(path, str) else ''

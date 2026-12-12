@@ -128,6 +128,9 @@ ENGINE_RELOADING = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine is reloading; try again in a moment.')
 # The activation chord was pressed while the first engine of this run is still being built (#50).
 ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
+NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
+    'main', 'The new model was not downloaded (another download is running, or this build '
+            'cannot download models). Use the model list in Settings.')
 # The REC label's icon for that notice (assets/phosphor).
 ENGINE_LOADING_ICON = 'dots-three-circle'
 # The REC label's icon for the "the server is older than this app" notice (assets/phosphor).
@@ -410,6 +413,33 @@ def _close_engine(model):
     close = getattr(model, 'close', None)
     if callable(close):
         close()
+
+
+def _offer_new_model(host):
+    """GUI thread, once the first engine is in place (#78, model_notice.py): a user whose model is
+    an older round of the catalogue is told ONCE that a newer one is out. It is recorded as
+    shown before the question is asked, so 「稍後」, Esc and 「下載」 alike end it for that round.
+    「下載」 opens the model list at its newest round and starts the recommended download through
+    the ordinary verified download; nothing is switched or written to the configuration here, the
+    user switches with 「使用」 in the list. Not for a guest, a run whose engine failed or one
+    that is shutting down."""
+    if (getattr(host, 'guest', False) or getattr(host, '_shutting_down', False)
+            or getattr(host, '_engine_error', None) is not None):
+        return
+    from whisperwriter import model_notice
+    from whisperwriter import update_ui
+    rnd = model_notice.pending(_model_options())
+    if rnd is None:
+        return
+    model_notice.dismiss(rnd.key)
+    if not update_ui.ask_new_model(rnd):
+        return
+    show = getattr(host._ensure_settings_window(), 'show_model_settings', None)
+    if callable(show):
+        show()
+    controller = getattr(host, 'model_controller', None)
+    if controller is None or not controller.download(model_notice.recommended_asset().key):
+        host.notify(TRAY_HINT_TITLE, tr(NEW_MODEL_NOT_STARTED))
 
 
 def _run_logged(what, function):
@@ -746,6 +776,12 @@ class WhisperWriterApp(QObject):
         # builds an engine of its own.
         self._engine_loading = True
         self._engine_ready_callbacks = []
+        # #78: after the first engine (never during its load), the one-time "new model" notice;
+        # a callback, so _engine_loaded() itself is unchanged. A guest never shows it.
+        if not self.guest:
+            self._engine_ready_callbacks.append(
+                lambda: QTimer.singleShot(0, lambda: _run_logged(
+                    'the new-model notice', lambda: _offer_new_model(self))))
         # The error of the last failed engine build (first load or rebuild), None once one
         # succeeds: while set, an activation shows it instead of recording with no engine.
         self._engine_error = None

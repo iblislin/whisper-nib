@@ -50,6 +50,36 @@ def confirm_update(update, installed, parent=None):
         modal.deleteLater()
 
 
+NEW_MODEL_TITLE = QT_TRANSLATE_NOOP('update_ui', 'New model')
+NEW_MODEL_TEXT = QT_TRANSLATE_NOOP(
+    'update_ui', 'There is a new model: <b>{name}</b>.<br><br>'
+                 'Download it here, then switch to it with 「Use」 in the model list.')
+NEW_MODEL_CARD = QT_TRANSLATE_NOOP('update_ui', 'Model card')
+
+
+def new_model_modal(rnd, parent=None):
+    """The one-time notice that round `rnd` (a models.ModelRound) of the model is out (#78,
+    model_notice.py): its name, a link to its model card, 「稍後」 and the primary 「下載」."""
+    import html
+    text = translate('update_ui', NEW_MODEL_TEXT).format(name=html.escape(rnd.name))
+    text += '<br><br><a href="{url}">{label}</a>'.format(
+        url=html.escape(rnd.card, quote=True), label=translate('update_ui', NEW_MODEL_CARD))
+    modal = Modal(tr(NEW_MODEL_TITLE), text, parent)
+    modal.add_action(translate('update_ui', 'Later'), REJECT)
+    modal.add_action(translate('update_ui', 'Download'), ACCEPT, primary=True)
+    return modal
+
+
+def ask_new_model(rnd, parent=None):
+    """Show the new-model notice; True when 「下載」 was chosen, False for 「稍後」, Esc or a
+    closed window."""
+    modal = new_model_modal(rnd, parent)
+    try:
+        return modal.exec() == Modal.Accepted
+    finally:
+        modal.deleteLater()
+
+
 class DownloadModal(Modal):
     """The download in progress: a Progress and 「取消」 (Esc too); on failure the bar turns
     red with the reason and the only action is 「關閉」."""

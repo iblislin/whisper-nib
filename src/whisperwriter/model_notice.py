@@ -1,0 +1,105 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The one-time notice that a newer round of the model is out (#78).
+
+A user whose whisper.cpp model is a catalogue model of an OLDER round (r3.2 once r4 is the
+newest, `models.ROUNDS`) is told once: 「有新的模型 whisper-turbo-zhtw r4［下載］［稍後］」 with a link
+to the model card. This module decides WHO gets it and remembers that they did; the dialog is
+update_ui.ask_new_model and the wiring main._offer_new_model.
+
+- `pending(model_options)`: the ModelRound to offer, or None. Only for the local whisper.cpp
+  engine with a model of an older round in use (the model in use is what
+  `models.resolve_model` picks: the configured file, else the newest of the models folder);
+  never for API mode, the CTranslate2 backend, a file the user named themselves, a user already
+  on the newest round, a user with no model at all, or one who already has the newest round's
+  recommended file on this computer (they know it exists);
+- once per round: `dismiss(round_key)` is called when the notice is SHOWN, so 「稍後」, 「下載」,
+  Esc and closing the window all end it, and it never comes back for that round. A later round
+  is a new notice. The state is a list of round keys under STATE_KEY in the per-user
+  ui-state.json (`app_paths.ui_state_path`), next to the other remembered window choices:
+  UI state, not a setting (no schema, not exported, no upgrade step). A file that cannot be read
+  means "not dismissed"; a file that cannot be written is printed and ignored, so the notice
+  may then come again rather than the app breaking.
+
+Nothing here writes the configuration or switches the model: the user switches with 「使用」 in
+the model list (ui/model_list.py).
+
+Importing needs the standard library, app_paths and models.
+"""
+import json
+import os
+
+from whisperwriter import app_paths
+from whisperwriter import models
+
+STATE_KEY = 'model_notice_dismissed'
+
+
+def load_state(environ=None):
+    """The round keys already dismissed (a list of str); [] when there is no usable record: no
+    file, unreadable, not a JSON object, or a value that is not a list."""
+    try:
+        with open(app_paths.ui_state_path(environ), encoding='utf-8') as f:
+            value = json.load(f)[STATE_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def is_dismissed(round_key, state):
+    return round_key in (state or ())
+
+
+def dismiss(round_key, environ=None):
+    """Record that the notice of `round_key` was shown, keeping the other keys of the file.
+    Best effort: failing to write is printed, never raised."""
+    path = app_paths.ui_state_path(environ)
+    try:
+        try:
+            with open(path, encoding='utf-8') as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = {}
+        if not isinstance(state, dict):
+            state = {}
+        keys = state.get(STATE_KEY)
+        keys = [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
+        if round_key not in keys:
+            keys.append(round_key)
+        state[STATE_KEY] = keys
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(state, f)
+    except OSError as e:
+        print(f'model notice: could not remember that it was shown: {e}')
+
+
+def recommended_asset():
+    """The catalogue entry the notice offers: the recommended file of the newest round."""
+    return next(a for a in models.assets_of(models.NEWEST.key) if a.recommended)
+
+
+def pending(model_options, state=None, environ=None, frozen=None, executable=None):
+    """The ModelRound to tell the user about, or None (see the module docstring). `state` is
+    the dismissed round keys (default: read from ui-state.json)."""
+    options = model_options if isinstance(model_options, dict) else {}
+    if options.get('use_api'):
+        return None
+    local = options.get('local')
+    if not isinstance(local, dict) or local.get('backend') != 'whispercpp':
+        return None
+    newest = models.NEWEST
+    if is_dismissed(newest.key, load_state(environ) if state is None else state):
+        return None
+    choice = models.resolve_model(models.configured_model_path(options), environ, frozen,
+                                  executable)
+    if choice.path is None:
+        return None
+    key = models.catalogue_key(choice.path, frozen, executable)
+    in_use = next((a for a in models.MODEL_ASSETS if a.key == key), None)
+    if in_use is None or models.is_newest(in_use):
+        return None
+    if models.is_installed(models.RemoteModel(recommended_asset(), None, 0), environ):
+        return None
+    return newest
