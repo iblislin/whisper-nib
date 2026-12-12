@@ -63,7 +63,11 @@ def ui(**meta):
                      created first), 'install_models' (<install dir>/models, the bundled VAD) or
                      'install_whispercpp' (<install dir>/whisper.cpp, whisper-server)
       secret         password echo
-      format         'url': validated as an http(s) URL
+      format         'url': validated as an http(s) URL; empty is valid
+      placeholder    a text line edit's grey hint while it is empty, shown as it is (not
+                     translated: an address). A stored value equal to it is shown empty
+                     (#86: the stored OpenAI address of an older file), and the next Apply
+                     stores null
       display_after  show this setting right after another of the same tab: "sub.key" within
                      its own category, or the full dotted path ("category.sub.key") of one that
                      belongs to another category
@@ -307,8 +311,10 @@ TAB_TITLES = {
 
 def url_error(text):
     """Why `text` is not an http(s) URL (in the interface language), or None. Shared with the
-    settings window."""
-    text = (text or '').strip()
+    settings window. Empty (None or '') is valid: the setting's default says what it means."""
+    if not text:
+        return None
+    text = text.strip()
     if not text:
         return translate('config_models', 'Enter an address, e.g. https://api.openai.com/v1')
     parts = urlsplit(text)
@@ -1016,9 +1022,11 @@ class Api(Section):
         description=(
             "The model name sent with each request. Pick one of OpenAI's names, or type the "
             'name your own server expects.'))
-    base_url: str = Field(
-        'https://api.openai.com/v1', title='Base URL',
-        json_schema_extra=ui(apply='live', portability=MACHINE, format='url'),
+    base_url: Optional[str] = Field(
+        None, title='Base URL',
+        # empty (null) means OpenAI's own address; the window shows it as the placeholder (#86)
+        json_schema_extra=ui(apply='live', portability=MACHINE, format='url',
+                             placeholder='https://api.openai.com/v1'),
         description=(
             "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
             'point it at a server of your own (for example on your network).'))

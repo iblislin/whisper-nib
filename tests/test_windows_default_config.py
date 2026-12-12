@@ -144,7 +144,7 @@ class DefaultConfig(unittest.TestCase):
         self.assertTrue(wc['suppress_nst'])
         # a string after the YAML round trip, not YAML 1.1's bare-on/off boolean
         self.assertEqual(wc['flash_attn'], 'auto')
-        self.assertNotIn('127.0.0.1', mo['api']['base_url'])
+        self.assertIsNone(mo['api']['base_url'])    # not the template's tunnel; empty = OpenAI (#86)
 
     def test_windows_keys_from_the_template_survive(self):
         ro = self.config['recording_options']

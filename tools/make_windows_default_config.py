@@ -44,7 +44,7 @@ SERVER_FILE = 'whisper.cpp/whisper-server.exe'
 OVERRIDES = {
     'model_options': {
         'use_api': False,
-        'api': {'base_url': 'https://api.openai.com/v1'},   # the template's is an ssh tunnel
+        'api': {'base_url': None},   # the template's is an ssh tunnel; empty = OpenAI (#86)
         'local': {'backend': 'whispercpp', 'vad_filter': True},
         'whispercpp': {
             'server_path': SERVER_FILE,

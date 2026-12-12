@@ -425,7 +425,7 @@ class Setting:
         self.extra_option = None
         self.label = setting_text(self.path, meta.get('title') or setting_label(key))
 
-        stored = window.get_config_value(category, sub_category, key, meta)
+        stored = self.unplaced(window.get_config_value(category, sub_category, key, meta))
         fixed = meta.get('type') == 'str' and 'options' in meta and not meta.get('options_from')
         # #51: options that follow another setting (`option_when`): one widget kind for every
         # value of it, the options shown updated live (refresh_options)
@@ -797,6 +797,8 @@ class Setting:
             editor.set_value(stored)
             return editor
         edit = QLineEdit('' if stored is None else str(stored))
+        if meta.get('placeholder'):
+            edit.setPlaceholderText(meta['placeholder'])
         if meta.get('secret'):
             edit.setEchoMode(QLineEdit.Password)
             edit.setText(os.getenv('OPENAI_API_KEY') or edit.text())
@@ -896,8 +898,15 @@ class Setting:
             return self.raw()
         return self.raw() or None
 
+    def unplaced(self, value):
+        """A stored value equal to the setting's placeholder is shown empty: the placeholder is
+        the address an empty field stands for (#86), so the field must not look typed."""
+        placeholder = self.meta.get('placeholder')
+        return None if placeholder and value == placeholder else value
+
     def set_value(self, value):
         kind, widget = self.kind, self.widget
+        value = self.unplaced(value)
         if value is None and kind not in ('dropdown', 'button_group', 'sound_device', 'list',
                                           'hotkey_list', 'hotkey'):
             value = self.meta.get('value')
