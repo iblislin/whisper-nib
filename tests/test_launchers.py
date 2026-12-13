@@ -63,7 +63,9 @@ class Shape(unittest.TestCase):
                 self.assertTrue(len(assigned[0].value.value) > 80, 'a real description, not a stub')
 
     def test_no_python_file_of_bin_still_has_a_home_shebang(self):
-        names = sorted(os.listdir(os.path.join(REPO, 'bin')))
+        # Files only: a git-ignored bin/__pycache__ (left by importing a launcher) is no launcher.
+        names = sorted(name for name in os.listdir(os.path.join(REPO, 'bin'))
+                       if os.path.isfile(path_of(name)))
         self.assertGreaterEqual(len(names), len(LAUNCHERS) + 2, 'control: the whole of bin/ is seen')
         for name in names:
             with open(path_of(name), encoding='utf-8') as f:
