@@ -17,11 +17,11 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QGridLayout, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import Table, tokens  # noqa: E402
+from whisperwriter.semantic_qt import Span, Table, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_theme import themed  # noqa: E402
 
@@ -223,6 +223,50 @@ class Indent(unittest.TestCase):
         self.table.set_rows(ROWS)
         self.assertIsNone(self.table.detail_widget(1))
         self.assertEqual(self.table.row_count(), 4)
+
+
+class SpanRows(unittest.TestCase):
+    """A Span row is ONE cell across all the columns (a group's title): left-aligned, bold if
+    asked, and no part in the widths of the columns."""
+
+    def setUp(self):
+        themed(self)
+        self.table = Table(['Name', 'Value', 'Source'], stretch=(2, 5, 2))
+        self.addCleanup(dispose, self.table)
+
+    def grid_span(self, widget):
+        grid = self.table.findChild(QGridLayout)
+        _row, column, _rows, columns = grid.getItemPosition(grid.indexOf(widget))
+        return column, columns
+
+    def test_a_span_row_is_one_cell_across_every_column_and_the_values_keep_their_columns(self):
+        self.table.set_rows([Span('Newest'), ROWS[0]])
+        title = self.table.cell(0, 0)
+        self.assertEqual(self.table.row_count(), 2)
+        self.assertEqual(title.text(), 'Newest')
+        self.assertTrue(all(self.table.cell(0, c) is title for c in range(3)))
+        self.assertEqual(self.grid_span(title), (0, 3))
+        self.assertEqual(self.table.cell(1, 1).text(), ROWS[0][1])
+
+    def test_the_title_is_left_aligned_and_bold_when_asked(self):
+        self.table.set_rows([Span('Newest', bold=True), Span('Plain')])
+        bold, plain = self.table.cell(0, 0), self.table.cell(1, 0)
+        self.assertTrue(bold.alignment() & Qt.AlignLeft)
+        self.assertTrue(bold.font().bold())
+        self.assertFalse(plain.font().bold())
+
+    def test_a_long_title_does_not_widen_the_columns(self):
+        self.table.set_rows(ROWS)
+        before = self.table.minimumSizeHint().width()
+        self.table.set_rows([Span('W' * 400, bold=True)] + ROWS)
+        self.assertEqual(self.table.minimumSizeHint().width(), before)
+
+    def test_a_span_row_is_hovered_with_its_row(self):
+        self.table.set_rows([Span('Newest'), ROWS[0]])
+        enter(self.table.cell(0, 0))
+        self.assertTrue(self.table.cell(0, 0).property('semanticHover'))
+        self.assertFalse(self.table.cell(1, 0).property('semanticHover'))
+        leave(self.table.cell(0, 0))
 
 
 if __name__ == '__main__':

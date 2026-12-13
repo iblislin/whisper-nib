@@ -37,7 +37,8 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QGridLayout  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -468,6 +469,30 @@ class States(ListCase):
                          sorted([['r4-q8_0', 'r4-f16'], ['q8_0', 'f16']]))
         self.assertLess(self.list.row_of['r4-q8_0'], self.list.row_of['r4-f16'])
         self.assertLess(self.list.row_of['r4-f16'], self.list.row_of['q8_0'])
+
+    def test_a_group_title_is_one_bold_left_aligned_cell_across_every_column(self):
+        self.show_list()
+        table = self.list.table
+        last = table.column_count() - 1
+        for r in self.list.group_rows:
+            title = table.cell(r, 0)
+            self.assertTrue(all(table.cell(r, c) is title for c in range(table.column_count())))
+            self.assertTrue(title.font().bold())
+            self.assertFalse(title.font().italic())
+            self.assertTrue(title.alignment() & Qt.AlignLeft)
+            first_model = table.cell(r + 1, 0).geometry()
+            last_model = table.cell(r + 1, last).geometry()
+            self.assertEqual(title.geometry().left(), first_model.left())
+            self.assertEqual(title.geometry().right(), last_model.right())
+
+    def test_a_bold_group_title_never_widens_the_name_column(self):
+        grid = self.list.table.findChild(QGridLayout)
+        widths = [grid.columnMinimumWidth(c) for c in range(self.list.table.column_count())]
+        for r in self.list.group_rows:
+            self.list.table.cell(r, 0).setText('W' * 300)
+        self.list.refresh()
+        self.assertEqual([grid.columnMinimumWidth(c)
+                          for c in range(self.list.table.column_count())], widths)
 
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
         from whisperwriter.ui import theme

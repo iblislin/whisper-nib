@@ -53,6 +53,16 @@ class _HoverFilter(QObject):
         return False
 
 
+class Span:
+    """A row that is ONE cell across every column (a group's title), left-aligned and bold when
+    `bold`. It takes no part in the widths of the columns: it is laid out in the grid's rows
+    like any cell, so a long title wraps across the table and never widens it."""
+
+    def __init__(self, text, bold=False):
+        self.text = text
+        self.bold = bold
+
+
 class Table(QFrame):
     def __init__(self, headers, stretch=None, parent=None):
         super().__init__(parent)
@@ -94,15 +104,57 @@ class Table(QFrame):
         label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         return label
 
+    def _add_cells(self, row, r, grid_row, indents):
+        cells, given = [], []
+        for column in range(self._columns):
+            value = row[column] if column < len(row) else ''
+            if isinstance(value, QWidget):
+                cell = QFrame()
+                cell.setProperty(ROLE, 'table-cell')
+                cell.setProperty('semanticFirst', column == 0)
+                layout = QVBoxLayout(cell)
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.addWidget(value, 0, Qt.AlignLeft | Qt.AlignVCenter)
+                given.append(value)
+            else:
+                cell = self._label(value, 'table-cell', column)
+                cell.setToolTip(str(value))
+                given.append(None)
+            if column == 0 and indents is not None and r < len(indents) and indents[r]:
+                cell.setProperty('semanticIndent', int(indents[r]))
+            cell.setProperty('semanticStripe', r % 2 == 1)
+            cell.setProperty('semanticHover', False)
+            cell.installEventFilter(self._filter)
+            self._row_of[cell] = r
+            self._grid.addWidget(cell, grid_row, column)
+            cells.append(cell)
+        return cells, given
+
+    def _add_span(self, span, r, grid_row):
+        label = self._label(span.text, 'table-cell', 0)
+        label.setToolTip(str(span.text))
+        label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        if span.bold:
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+        label.setProperty('semanticStripe', r % 2 == 1)
+        label.setProperty('semanticHover', False)
+        label.installEventFilter(self._filter)
+        self._row_of[label] = r
+        self._grid.addWidget(label, grid_row, 0, 1, self._columns)
+        return [label] * self._columns, [None] * self._columns
+
     def set_rows(self, rows, indents=None, details=None):
         """Replace the body. A row is a sequence of one value per column: a string, or a QWidget
-        shown as it is in a cell of the same look. `indents` (optional): one level per row,
+        shown as it is in a cell of the same look; or a `Span`, one cell across all the columns
+        (a group's title). `indents` (optional): one level per row,
         0 = none; the first cell of a row at level n starts n * TABLE_INDENT_EM further in
         (a process listed under its total). `details` (optional, 0.3.0): {row index: QWidget},
         the row expanded in place: the widget fills one cell across all the columns right under
         its row, in that row's stripe, and the row's hover covers it (`detail_widget`)."""
         for cells in self._rows:        # a row's detail frame is one of its cells
-            for cell in cells:
+            for cell in set(cells):     # a span row's cell is listed once per column
                 self._grid.removeWidget(cell)
                 cell.setParent(None)
                 cell.deleteLater()
@@ -110,29 +162,10 @@ class Table(QFrame):
         self._detail_frames, self._detail_values = {}, {}
         grid_row = 1                    # the header is grid row 0
         for r, row in enumerate(rows):
-            cells, given = [], []
-            for column in range(self._columns):
-                value = row[column] if column < len(row) else ''
-                if isinstance(value, QWidget):
-                    cell = QFrame()
-                    cell.setProperty(ROLE, 'table-cell')
-                    cell.setProperty('semanticFirst', column == 0)
-                    layout = QVBoxLayout(cell)
-                    layout.setContentsMargins(0, 0, 0, 0)
-                    layout.addWidget(value, 0, Qt.AlignLeft | Qt.AlignVCenter)
-                    given.append(value)
-                else:
-                    cell = self._label(value, 'table-cell', column)
-                    cell.setToolTip(str(value))
-                    given.append(None)
-                if column == 0 and indents is not None and r < len(indents) and indents[r]:
-                    cell.setProperty('semanticIndent', int(indents[r]))
-                cell.setProperty('semanticStripe', r % 2 == 1)
-                cell.setProperty('semanticHover', False)
-                cell.installEventFilter(self._filter)
-                self._row_of[cell] = r
-                self._grid.addWidget(cell, grid_row, column)
-                cells.append(cell)
+            if isinstance(row, Span):
+                cells, given = self._add_span(row, r, grid_row)
+            else:
+                cells, given = self._add_cells(row, r, grid_row, indents)
             self._rows.append(cells)
             self._values.append(given)
             grid_row += 1
