@@ -223,6 +223,20 @@ def _revoke(accounts_url, key, http):
     return response.status_code in (200, 204, 401)
 
 
+def _expiry_text(value):
+    """The expiry as the app keeps it: an ISO UTC timestamp. The account service sends epoch
+    seconds (a number); a text is kept as it is. None for anything else."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return datetime.datetime.fromtimestamp(
+                value, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
+
+
 def _read_token(response):
     """(key, key_id, prefix, expires) of a /app/token reply, or SignInFailed."""
     if response.status_code != 200:
@@ -234,9 +248,9 @@ def _read_token(response):
     if not isinstance(body, dict):
         raise SignInFailed('bad_reply')
     key, key_id = body.get('key'), body.get('key_id')
-    prefix, expires = body.get('prefix'), body.get('expires')
+    prefix, expires = body.get('prefix'), _expiry_text(body.get('expires'))
     if (not isinstance(key, str) or not key or not isinstance(key_id, int) or isinstance(key_id, bool)
-            or not isinstance(prefix, str) or not isinstance(expires, str)):
+            or not isinstance(prefix, str) or expires is None):
         raise SignInFailed('bad_reply')
     return key, key_id, prefix, expires
 

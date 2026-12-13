@@ -435,9 +435,12 @@ class ConsentSwapTest(AppCase):
     same browser (another tab, a page that opens the link) replaces the transaction in the
     session cookie; a click on the page that was already open must not approve the replacement."""
 
-    EVIL = {'redirect_uri': 'http://127.0.0.1:50000/callback', 'state': 'E' * 32,
-            'device_name': 'Evil laptop',
-            'code_challenge': oidc.pkce_challenge('e' * 64)}
+    @property
+    def EVIL(self):          # (built when used: `oidc` is not imported where the server's
+        #                     dependencies are missing, and this module must still import there)
+        return {'redirect_uri': 'http://127.0.0.1:50000/callback', 'state': 'E' * 32,
+                'device_name': 'Evil laptop',
+                'code_challenge': oidc.pkce_challenge('e' * 64)}
 
     def test_the_form_carries_a_transaction_id_that_differs_between_requests(self):
         self.app_sign_in()

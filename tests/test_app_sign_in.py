@@ -246,6 +246,14 @@ class FinishTest(SignInCase):
         self.assertEqual((account.key_id, account.prefix, account.expires, account.via),
                          (42, 'wn_SENTINE', '2027-06-09T00:00:00Z', 'app'))
 
+    def test_an_expiry_in_epoch_seconds_is_kept_as_an_utc_timestamp(self):
+        # the account service sends `expires` as epoch seconds (server/accounts/app.py), found by
+        # the end-to-end test (X1): the app keeps every expiry as an ISO UTC timestamp
+        self.server.token = (200, dict(TOKEN_REPLY, expires=1_800_000_000))
+        account = self.finish()
+        self.assertEqual(account.expires, '2027-01-15T08:00:00Z')
+        self.assertEqual(app_sign_in.account(BASE).expires, '2027-01-15T08:00:00Z')
+
     def test_the_account_is_remembered_without_the_key(self):
         self.finish()
         meta = app_sign_in.account(BASE)
@@ -362,6 +370,13 @@ class FailureTest(SignInCase):
     def test_a_reply_without_a_key_is_a_failure(self):
         for body in ({'key_id': 1}, {'key': ''}, {'key': 7}, ['key'], {'key': KEY, 'key_id': 'x'}):
             self.assertEqual(self.failing(200, body).reason, 'bad_reply', body)
+
+    def test_an_expiry_that_is_neither_text_nor_a_time_is_a_bad_reply(self):
+        for expires in (None, True, [1], {'a': 1}, 10 ** 30, -10 ** 30):
+            with self.subTest(expires=expires):
+                self.assertEqual(self.failing(200, dict(TOKEN_REPLY, expires=expires)).reason,
+                                 'bad_reply')
+        self.assertIsNone(credentials.get(BASE))
 
     def test_a_server_that_cannot_be_reached_is_offline(self):
         self.server.offline = True
