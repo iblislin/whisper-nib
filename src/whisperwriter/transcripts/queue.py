@@ -29,6 +29,7 @@ import time
 from PySide6.QtCore import QObject, Signal, Slot
 
 from whisperwriter.transcripts import job as job_module
+from whisperwriter.transcripts import priority
 from whisperwriter.transcripts import store
 
 CHANGED = 'changed'
@@ -58,8 +59,10 @@ class _Running:
 class TranscriptQueue(QObject):
     """GUI thread only. `engine()` / `unavailable()` are the callables run_job takes;
     `engine_info()` gives the (model, backend) labels recorded on a new transcript; `ffmpeg` is
-    a path or a callable returning one (looked up when a job starts); `transcribe`, `gate` and
-    `runner` default to transcription.transcribe_timed, engine_gate.GATE and job.run_job."""
+    a path or a callable returning one (looked up when a job starts); `low_priority()` says
+    whether the job's thread and FFmpeg run at low CPU priority (#79; asked when a job starts,
+    default: yes); `transcribe`, `gate` and `runner` default to transcription.transcribe_timed,
+    engine_gate.GATE and job.run_job."""
 
     queueChanged = Signal()
     jobProgress = Signal(str, float, float)     # transcript id, processed_s, total_s
@@ -67,7 +70,8 @@ class TranscriptQueue(QObject):
     engineNotice = Signal(str)
 
     def __init__(self, transcript_store, *, ffmpeg, engine, unavailable, engine_info=None,
-                 transcribe=None, gate=None, runner=None, monotonic=time.monotonic, parent=None):
+                 transcribe=None, gate=None, runner=None, low_priority=None,
+                 monotonic=time.monotonic, parent=None):
         super().__init__(parent)
         self._store = transcript_store
         self._ffmpeg = ffmpeg
@@ -77,6 +81,7 @@ class TranscriptQueue(QObject):
         self._transcribe = transcribe
         self._gate = gate
         self._runner = runner or job_module.run_job
+        self._low_priority = low_priority or (lambda: True)
         self._monotonic = monotonic
         self._pending = collections.deque()
         self._current = None
@@ -196,15 +201,20 @@ class TranscriptQueue(QObject):
         running = _Running(entry, events)
         self._current = running
         ffmpeg = self._ffmpeg() if callable(self._ffmpeg) else self._ffmpeg
+        low_priority = bool(self._low_priority())
         kwargs = dict(ffmpeg=ffmpeg, engine=self._engine, unavailable=self._unavailable,
                       transcribe=self._transcribe, gate=self._gate, events=events,
-                      cancelled=running.cancel.is_set, resume_after_s=entry.resume_after_s)
-        threading.Thread(target=self._thread_main, args=(transcript.source_path, kwargs, events),
+                      cancelled=running.cancel.is_set, resume_after_s=entry.resume_after_s,
+                      low_priority=low_priority)
+        threading.Thread(target=self._thread_main,
+                         args=(transcript.source_path, kwargs, events, low_priority),
                          name='transcript-job', daemon=True).start()
         self.queueChanged.emit()
 
-    def _thread_main(self, source_path, kwargs, events):
+    def _thread_main(self, source_path, kwargs, events, low_priority):
         try:
+            if low_priority:
+                priority.lower_current_thread()     # from inside the thread: it is per-thread
             self._runner(source_path, **kwargs)
         except BaseException as e:      # run_job reports its own failures; this is a bug net
             events.finished.emit(store.FAILED, f'{type(e).__name__}: {e}')

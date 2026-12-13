@@ -36,6 +36,7 @@ from whisperwriter.semantic_qt import Message  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 LIVE_KEY = 'misc.print_to_terminal'            # apply: live
@@ -413,6 +414,72 @@ class TheAppWindow(Base):
         window = AppWindow()
         self.addCleanup(self.dispose, window)
         self.assertEqual(window.findChild(QPushButton, 'settings_ok_button').text(), '確定')
+
+
+class UnappliedMarks(Base):
+    """#94: a tab with changes Apply would write shows an orange dot, and each such field a
+    colour bar; both follow Apply's own rule (has_unsaved_changes) and clear with it."""
+    POST_TAB = 'post_processing'
+    LIVE_A = 'post_processing.remove_trailing_period'     # apply: live, on the 後處理 tab
+    LIVE_B = 'post_processing.add_trailing_space'
+
+    def mark(self, category):
+        return self.w.tabs.tab_mark(self.w.tabs.indexOf(self.w.tab_pages[category]))
+
+    def tip(self, category):
+        return self.w.tabs.tab_button(self.w.tabs.indexOf(self.w.tab_pages[category])).toolTip()
+
+    def page_of(self, path):
+        field = self.w.settings[path].field
+        pages = [page for page in self.w.tab_pages.values() if page.isAncestorOf(field)]
+        self.assertEqual(len(pages), 1, path)
+        return pages[0]
+
+    def test_a_live_change_marks_its_tab_and_field(self):
+        self.toggle(self.LIVE_A)
+        self.assertEqual(self.mark(self.POST_TAB), theme.ORANGE)
+        self.assertEqual(self.w.settings[self.LIVE_A].field.bar_colour(), theme.ORANGE)
+        for category in self.w.tab_categories:
+            if category != self.POST_TAB:
+                self.assertIsNone(self.mark(category), category)
+        self.assertIsNone(self.w.settings[self.LIVE_B].field.bar_colour())
+
+    def test_the_dot_sits_on_the_tab_that_shows_the_field(self):
+        self.toggle('model_options.use_api')            # apply: reload_backend
+        page = self.page_of('model_options.use_api')
+        for category, shown in self.w.tab_pages.items():
+            self.assertEqual(self.mark(category) == theme.ORANGE, shown is page, category)
+
+    def test_the_tooltip_counts_the_changes_on_the_tab(self):
+        self.toggle(self.LIVE_A)
+        self.toggle(self.LIVE_B)
+        self.assertEqual(self.tip(self.POST_TAB), '有 2 項修改尚未套用')
+        self.toggle(self.LIVE_B)
+        self.assertEqual(self.tip(self.POST_TAB), '有 1 項修改尚未套用')
+
+    def test_changing_a_value_back_clears_the_dot_and_the_bar(self):
+        self.toggle(self.LIVE_A)
+        self.toggle(self.LIVE_A)
+        self.assertIsNone(self.mark(self.POST_TAB))
+        self.assertIsNone(self.w.settings[self.LIVE_A].field.bar_colour())
+        self.assertEqual(self.tip(self.POST_TAB), '')
+
+    def test_apply_clears_the_dot_and_the_bars(self):
+        self.toggle(self.LIVE_A)
+        self.toggle(self.LIVE_B)
+        self.button('apply').click()
+        self.assertIsNone(self.mark(self.POST_TAB))
+        self.assertIsNone(self.w.settings[self.LIVE_A].field.bar_colour())
+        self.assertIsNone(self.w.settings[self.LIVE_B].field.bar_colour())
+
+    def test_the_marks_agree_with_the_apply_button(self):
+        self.toggle(self.LIVE_A)
+        marked = [c for c in self.w.tab_categories if self.mark(c) is not None]
+        self.assertEqual(marked, [self.POST_TAB])
+        self.assertTrue(self.button('apply').isEnabled())
+        self.button('apply').click()
+        self.assertEqual([c for c in self.w.tab_categories if self.mark(c) is not None], [])
+        self.assertFalse(self.button('apply').isEnabled())
 
 
 class TheBarDoesNotCrowdTheWindow(Base):

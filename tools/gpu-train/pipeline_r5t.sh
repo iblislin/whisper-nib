@@ -44,6 +44,17 @@
 #   --deadline-hours H  training safety deadline, H hours after this script
 #                       starts (default 10; trial: 0.5). --max-steps is the
 #                       intended stop.
+#   --checkpoint-dir D  where the resumable training checkpoints go (default:
+#                       <models dir>/<run name>/checkpoints).
+#
+# Resuming (#74): a crashed or interrupted run is continued by launching the SAME command again.
+# train_lora_r32.py is started with --resume auto: it continues from the latest complete
+# checkpoint in the checkpoint dir (optimizer, scheduler, GradScaler, RNG and data position
+# included, so the continued run equals an uninterrupted one) and refuses, listing what differs,
+# when the base model, the mix or the key hyperparameters changed. When a checkpoint exists and
+# the mix from the earlier launch is still on disk, the mix is NOT rebuilt (its hash is part of
+# the compatibility check, so the identical file is what must be trained on). To start over,
+# remove or rename the checkpoint dir. Layout: tools/gpu-train/README.md.
 #
 # Privacy: nothing here prints a training label. The build summary, the gates
 # and the train log are counts only (verify_items_r32.py is run with
@@ -63,8 +74,10 @@ USER_COPIES=1
 BASE_MODEL="MediaTek-Research/Breeze-ASR-25"
 BATCH_SIZE=""
 GRAD_ACCUM_ARG=""
+CKPT_DIR=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --checkpoint-dir) CKPT_DIR="${2:?--checkpoint-dir needs a directory}"; shift ;;
     --trial) TRIAL=1 ;;
     --checks-only) CHECKS_ONLY=1 ;;
     --single-gpu) NPROC=1 ;;
@@ -131,6 +144,12 @@ fi
 if [[ -z "$DEADLINE_HOURS" ]]; then
   if [[ "$TRIAL" == "1" ]]; then DEADLINE_HOURS=0.5; else DEADLINE_HOURS=10; fi
 fi
+: "${CKPT_DIR:=$MODELS_DIR/$RUN_NAME/checkpoints}"
+# True when an earlier launch left at least one COMPLETE checkpoint (a ckpt-<step> directory with
+# its meta.json; an interrupted write is only ever a ckpt-<step>.tmp and does not count).
+has_checkpoint() {
+  compgen -G "$CKPT_DIR/ckpt-*/meta.json" > /dev/null
+}
 
 mkdir -p "$RUN_ROOT" "$LOG_DIR" || { echo "cannot create $RUN_ROOT / $LOG_DIR" >&2; exit 2; }
 if [[ "$CHECKS_ONLY" != "1" ]]; then mkdir -p "$MODELS_DIR"; fi
@@ -190,9 +209,20 @@ phase_end() {
   echo "$phase=$dt" >> "$PHASE_WALLCLOCK_FILE"
 }
 
-log "pipeline_r5t.sh starting, base_model=$BASE_MODEL batch=${BATCH_SIZE:-default} grad_accum=${GRAD_ACCUM_ARG:-default}, uid=$(id -u) gid=$(id -g) trial=$TRIAL checks_only=$CHECKS_ONLY nproc=$NPROC run_name=$RUN_NAME run_root=$RUN_ROOT user_manifest=${USER_MANIFEST:-none}"
+log "pipeline_r5t.sh starting, base_model=$BASE_MODEL batch=${BATCH_SIZE:-default} grad_accum=${GRAD_ACCUM_ARG:-default}, uid=$(id -u) gid=$(id -g) trial=$TRIAL checks_only=$CHECKS_ONLY nproc=$NPROC run_name=$RUN_NAME run_root=$RUN_ROOT user_manifest=${USER_MANIFEST:-none} checkpoint_dir=$CKPT_DIR"
 if [[ "$(id -u)" == "0" ]]; then
   fail "startup" "running as root; launch_r5t.sh must pass --user \$(id -u):\$(id -g)"
+fi
+if [[ "$TRIAL" == "1" && "$CHECKS_ONLY" != "1" ]] && has_checkpoint; then
+  # A trial is a disposable smoke run: never resume it, start it fresh (the old one is kept).
+  PREV="${CKPT_DIR}.prev-$(date +%s)"
+  mv "$CKPT_DIR" "$PREV" || fail "startup" "cannot move the previous trial's checkpoints to $PREV"
+  log "trial: moved the previous trial's checkpoints to $PREV"
+fi
+RESUMING=0
+if [[ "$TRIAL" != "1" && "$CHECKS_ONLY" != "1" ]] && has_checkpoint; then
+  RESUMING=1
+  log "RESUME: complete checkpoint(s) found in $CKPT_DIR; train_lora_r32.py continues from the latest"
 fi
 
 # ---------------------------------------------------------------------------
@@ -240,6 +270,12 @@ MIX_MANIFEST="$RUN_ROOT/train_mix.jsonl"
 DEV_MANIFEST="$RUN_ROOT/dev.jsonl"
 MIX_SUMMARY_JSON="$RUN_ROOT/mix_summary.json"
 MULTI_WAV_DIR="$RUN_ROOT/multi_wav"
+REUSE_MIX=0
+if [[ "$RESUMING" == "1" && -s "$MIX_MANIFEST" && -s "$DEV_MANIFEST" && -s "$MIX_SUMMARY_JSON" ]]; then
+  REUSE_MIX=1
+  log "build_mix: RESUME, reusing the mix written by the earlier launch ($MIX_MANIFEST); the gates below still run on it"
+fi
+if [[ "$REUSE_MIX" != "1" ]]; then   # (body below is not re-indented, to keep the diff small)
 
 CAP_ARGS=()
 if [[ "$TRIAL" == "1" ]]; then
@@ -279,6 +315,7 @@ if [[ -n "$USER_MANIFEST" ]]; then
     fail "build_mix" "a user manifest was given but n_user_in_mix=$N_USER"
   fi
 fi
+fi   # REUSE_MIX != 1
 phase_end "build_mix"
 
 # ---------------------------------------------------------------------------
@@ -358,7 +395,7 @@ if [[ "$TRIAL" == "1" ]]; then
   MAX_STEPS=20
 else
   DEV_LOSS_EVERY=250
-  CHECKPOINT_EVERY=500
+  CHECKPOINT_EVERY=250      # a full checkpoint is the resume point: at most 250 steps are lost
   WARMUP_STEPS=200
   MAX_STEPS=1793
 fi
@@ -391,6 +428,7 @@ log "train: base_model=$BASE_MODEL nproc=$NPROC batch=$BATCH grad_accum=$GRAD_AC
   --warmup-steps "$WARMUP_STEPS" \
   --dev-loss-every "$DEV_LOSS_EVERY" \
   --checkpoint-every "$CHECKPOINT_EVERY" \
+  --checkpoint-dir "$CKPT_DIR" --resume auto --keep-checkpoints 2 \
   --deadline-epoch "$TRAIN_DEADLINE_EPOCH" \
   --max-steps "$MAX_STEPS" \
   --lora-r 32 --lora-alpha 64 --lora-dropout 0.05 \

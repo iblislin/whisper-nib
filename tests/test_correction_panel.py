@@ -21,14 +21,16 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QScrollArea  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
+from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from test_correction_popup import (  # noqa: E402
     WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
@@ -575,6 +577,60 @@ class DictationSourceFlags(unittest.TestCase):
         edit.assert_called_once_with('a.wav', 'x', 'y')
         self.assertEqual(ok.call_count, 3)
         weak.assert_called_once_with('a.wav', 'x')
+
+
+class TextAreasShareTheHeight(Case):
+    """#96: on the 修正 page the result box (`committed`) and the correction box (`edit`) share
+    the height the window leaves over, equally; the history list keeps its height; the popup's
+    two boxes are equal too."""
+
+    def setUp(self):
+        super().setUp()
+        self.page = CorrectionPage(self.state)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setWidget(self.page)
+
+    def tearDown(self):
+        self.scroll.close()
+        super().tearDown()
+
+    def fit(self, height):
+        """Show the page as the main window does: in its scroll area, `height` px tall."""
+        self.scroll.resize(QSize(theme.px(40, 16), height))
+        self.scroll.show()
+        for _ in range(5):
+            APP.processEvents()
+
+    def test_a_taller_page_splits_the_rest_equally(self):
+        self.fit(1200)
+        panel = self.page.panel
+        self.assertLessEqual(abs(panel.committed.height() - panel.edit.height()), 1)
+        self.assertGreater(panel.committed.height(), panel.committed.minimumHeight())
+        bottom = self.page.height() - self.page.layout().contentsMargins().bottom()
+        self.assertEqual(panel.geometry().bottom() + 1, bottom, 'the boxes fill the rest')
+
+    def test_the_list_keeps_its_height_at_every_size(self):
+        panel = self.page.panel
+        self.fit(1200)
+        tall = panel.list.height()
+        self.assertEqual(tall, panel.visible_rows() * panel.row_px() + 2 * panel.list.frameWidth())
+        self.fit(600)
+        self.assertEqual(panel.list.height(), tall)
+
+    def test_the_smallest_page_keeps_each_box_at_its_minimum(self):
+        self.fit(100)
+        panel = self.page.panel
+        self.assertEqual(panel.committed.height(), panel.committed.minimumHeight())
+        self.assertEqual(panel.edit.height(), panel.edit.minimumHeight())
+
+    def test_the_popup_boxes_are_equal(self):
+        self.popup.show()
+        for _ in range(5):
+            APP.processEvents()
+        panel = self.popup.panel
+        self.assertLessEqual(abs(panel.committed.height() - panel.edit.height()), 1)
 
 
 if __name__ == '__main__':

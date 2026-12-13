@@ -18,6 +18,25 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
+
+_TODAY = []
+
+
+def setUpModule():  # noqa: N802
+    """The preview asserts the normal `record` icon: pin the date outside the Dec 20-30
+    Christmas icons (#82)."""
+    import datetime
+    from whisperwriter import seasonal
+    patcher = mock.patch.object(seasonal, 'today', lambda: datetime.date(2026, 6, 15))
+    patcher.start()
+    _TODAY.append(patcher)
+
+
+def tearDownModule():  # noqa: N802
+    while _TODAY:
+        _TODAY.pop().stop()
+
+
 zh_tw_module(globals())
 
 from PySide6.QtCore import QPoint, QRect  # noqa: E402

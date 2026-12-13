@@ -116,6 +116,15 @@ The window's class name in lower case, or `''`.
   `''`.
 - Windows: `GetClassNameW` into a 256-character buffer, lower-cased.
 
+### 4.5a `window_exists(window_id) -> bool` (0.3.0, #75)
+
+Whether `window_id` is still a window; the one platform seam of the continuous session's paste.
+
+- A falsy `window_id` returns `False` without consulting the system.
+- Windows: `bool(IsWindow(int(window_id)))`.
+- X11: `xdotool getwindowname <id>` through `_xdotool`; a failure (`None`) → `False`, any answer,
+  an empty name included → `True`.
+
 ### 4.6 `activate_window(window_id) -> None`
 
 Gives the window keyboard focus and waits until it has it.
@@ -182,6 +191,8 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
 1. **Blank text.** If `text` is empty or whitespace only: print `Nothing to insert; skipping.` via
    `ConfigManager.console_print`, do nothing else (no clipboard change, no keystroke, no change to
    `last_paste`), and return `PasteResult(False, 0, None)`.
+1a. (0.3.0, #69) `simulate.fire('paste')`: the dev switch's failed paste (`--simulate-error paste`)
+   raises here, once, for a non-blank text; with nothing armed it does nothing.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
 3. Dispatch on `input_method`:
@@ -194,14 +205,39 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    - `dotool` → write two lines to the dotool child's stdin, `typedelay D` and `type <text>` (same
      `D` formatting), then flush.
    - any other value → nothing is typed (see the quirk below).
-4. For every non-clipboard method: call `last_paste.disarm('input_method <m> cannot be replaced')`,
-   then return `PasteResult(True, 0, note)` where `note` is `'input_method is <m>, not clipboard'`
+4. For every non-clipboard method: call `last_paste.mark_unsupported('input_method <m> cannot be
+   replaced')` (#84; it used to be `disarm(...)`, which left `LastPaste.text` unset so a later
+   Shift+Enter reported `nothing-pasted`, a wrong reason: the tracker now says `not-supported`
+   and the popup tells the user replace is not supported here), then return
+   `PasteResult(True, 0, note)` where `note` is `'input_method is <m>, not clipboard'`
    if a replace was requested, else `None`. A requested replace is therefore never honoured by
    these methods; no BackSpaces are sent.
 
 - **[QUIRK]** An unrecognised `input_method` types nothing but still reports `pasted=True`.
 - **[QUIRK]** The `dotool` method writes the text verbatim after `type `; a newline inside the text
   ends the dotool command early and the remainder is interpreted as a new dotool command.
+
+### 5.3a `paste_into(target, text) -> PasteResult` (0.3.0, #75)
+
+Inserts a whole continuous session's text into `target`, the window `remember_target_window()` saw
+when the session started (`main.py` keeps it in the session's `SessionBuffer`, so a later
+`remember_target_window()` or a correction paste, which sets `target_window_id`, cannot change it).
+Holds the same lock as `typewrite`. In order:
+
+1. `target` truthy and (`simulate.take('target-gone')` or not `window_exists(target)`): put `text` on
+   the clipboard (`pyperclip.copy`), send no keystroke, raise `TargetWindowGone(target)` (its
+   `target_gone` attribute is true; `error_log.classify` calls it `('paste', 'target-gone')`). The
+   dev switch `--simulate-error target-gone` spends its kind here.
+2. Otherwise `target_window_id = target` and `_typewrite(text, None)`: everything of §5.3 and §6
+   applies, with the target being `target`. A `target` of `None` (the platform would not name the
+   window) is not checked: the paste goes to whatever has the focus, as `typewrite` does.
+
+The paste arms `last_paste` with the WHOLE session text, but the correction popup's newest entry is
+only the last segment, so Shift+Enter would find `text-mismatch`. `main.py` therefore calls
+`last_paste.note_session_paste(segments)` after a successful `paste_into` (#84): a session of one
+segment is an ordinary dictation and stays replaceable; more than one makes `replace_blocker`
+answer `session-paste (the last paste was a whole session of N dictations, not one; only a single
+dictation can be replaced)`. No whole-session replace exists.
 
 ### 5.4 `cleanup() -> None`
 
@@ -255,16 +291,33 @@ Notes:
 
 Platform: `sys.platform == 'win32'`. Same steps 1–7 as §6 (modifier wait returns immediately,
 clipboard read uses pyperclip unless Qt owns it, activation uses the Windows API), with these
-differences:
+differences (changed in 0.3.0, #84: a Windows paste used to disarm at once with `'replace is not
+supported on Windows'` and never arm, so Shift+Enter in the correction popup always fell back to a
+plain paste and named the wrong reason (`nothing-pasted`); it now replaces like X11 does):
 
-- A requested replace is never honoured: note `'replace needs xdotool, which Windows lacks'`
-  (checked before the "no target" and focus checks).
-- The paste is sent with the pynput controller: hold Ctrl (as a context), press and release `v`.
-  `pasted` is always `True`, `replaced` is 0.
-- `last_paste.disarm('replace is not supported on Windows')`; never armed. No `synthetic` bracket
-  and no xdotool.
+- Step 5 (the replace decision) has no Windows exception: no target → `'no target window is
+  known'`; `active_window_id()` (the foreground window handle, read after activation) differs from
+  `target` → `'the target window did not take focus'`; otherwise the replace goes ahead.
+- The keys are sent with the pynput controller, in the same two brackets as §6 steps 8–9:
+  - if the replace goes ahead (and `chars` is non-zero): enter `last_paste.synthetic(guard)`, where
+    `guard` is `replace.guard()` and, if that allows, a re-read of `active_window_id()` that must
+    still be `target` (else the reason `'the target window lost the focus'`). A refusal sends
+    nothing and becomes the note `'the guard changed before the first BackSpace: <reason>'`;
+    otherwise press and release `Key.backspace` `chars` times, sleeping `BACKSPACE_DELAY_MS` ms
+    after each; `replaced = chars`;
+  - inside `last_paste.synthetic()` (no guard): hold Ctrl (as a context), press and release `v`;
+    then `last_paste.arm(text, target)`. `pasted` is always `True`.
+  - if any key raises, `last_paste.disarm('the paste did not go out cleanly')` and the exception
+    goes on; nothing stays armed.
+- The activity monitor is the pynput keyboard and mouse listener of the key listener's
+  `PynputBackend` (key_listener.md §7): every real key outside the correction popup disarms (so
+  Enter in Windows Terminal after the paste refuses the replace), keys inside the popup do not
+  (`LastPaste.popup_active`), our own keys do not (the `synthetic` brackets and the echo window).
+  `LastPaste.monitor_ok` is true only while both listeners really run (key_listener.md §7).
 - **[QUIRK]** `PASTE_KEY_BY_WINDOW_CLASS` is consulted and logged but the keystroke sent is always
   Ctrl+V.
+- **[QUIRK]** `LastPaste.SUPPRESS_MARGIN` (100 ms) was measured on X11 only; the Windows echo of our
+  own SendInput keys is assumed to fit in it (to be confirmed on a real Windows machine).
 - Previous clipboard restored exactly as in §6 step 10.
 
 ## 8. Timing summary

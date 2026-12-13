@@ -26,7 +26,24 @@ WhisperNib logo (the repository's own, see assets/whispernib-logo.png) and the p
 stylesheet.
 
 Desktop font. From 0.3.0-rc.5 the desktop app draws its Latin text and digits in Lato (SIL OFL
-1.1, same copyright and Reserved Font Name as above): the unmodified LatoLatin faces that the
-fomantic-qt package carries, loaded through that package. Their licence text travels with
-fomantic-qt (and in the Windows installer's THIRD_PARTY_NOTICES.txt). Chinese text is drawn in
-a font the operating system provides; none is shipped for it.
+1.1, same copyright as above) through the fomantic-qt package. Since fomantic-qt 0.3.1 the
+package carries those faces as a Modified Version: the same Lato converted from WOFF2 to
+TrueType (Qt on Windows cannot decode WOFF2) and renamed "FQT Latin", as the OFL requires of a
+modified Reserved Font Name (the files are FQTLatin-Regular/Bold/Italic.ttf). Their licence text
+travels with fomantic-qt (and in the Windows installer's THIRD_PARTY_NOTICES.txt). Chinese text
+in the windows is drawn in a font the operating system provides; none is shipped for it.
+
+Floating label and transcript box font. assets/fonts/WhisperNibLabel-Light.ttf is the whole
+Iansui Light font (SIL OFL 1.1; Copyright 2025 The Iansui Project Authors; the Light derivative's
+modifications Copyright 2026 DTTO, CMUH), with no Reserved Font Name, renamed "WhisperNib Label"
+as a further Modified Version; every glyph is kept (before 0.3.0 only a subset of it shipped).
+The REC label's playful status text and the transcript box of continuous mode use it. The
+upstream notices are kept in the font's name table, and assets/fonts/OFL.txt (the licence text
+and copyright notices, plus one line for the renaming) travels with it, also in the Windows
+installer's THIRD_PARTY_NOTICES.txt. tools/subset_label_font.py makes it from the Light font.
+
+Project-drawn icons. assets/icons/ holds the Santa-hat icon (santa-hat.svg, santa-hat-thin.svg),
+drawn by this project (Apache-2.0, Copyright 2026 Iblis Lin; licence text in assets/icons/LICENSE).
+It is not a Phosphor icon: it follows Phosphor's grid and stroke widths only, and sits beside
+the unmodified Phosphor snowflake (assets/phosphor/, MIT) in the floating label's icons for 20
+to 30 December.

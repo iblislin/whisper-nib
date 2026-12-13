@@ -75,7 +75,7 @@ model_options:
 
   api:
     model: whisper-1
-    base_url: https://api.openai.com/v1
+    base_url: null
     api_key: null
 
   local:

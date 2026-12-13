@@ -8,7 +8,11 @@ the component CSS file it comes from, and README.md maps components to their Sem
 counterparts. Lengths Semantic gives in em/rem are kept in those units here and converted
 against the application's base font pixel size by `px()`, so the proportions stay
 Semantic's at any font size.
+
+One group is not Semantic's: the floating label's progress bar takes the LOGO's colours
+(PROGRESS_GROOVE_*), imported from `whisperwriter.icons`, the module that draws the logo.
 """
+from whisperwriter import icons as _icons
 
 # Semantic UI sizes everything against html { font-size: 14px }; 1rem is 14 px there.
 SEMANTIC_REM_PX = 14
@@ -333,11 +337,22 @@ WAVE_GAP_PX = 1
 WAVE_PLAYHEAD_PX = 1
 # Recording indicator (a painted `ui label`):
 EMPTY_CIRCLE_EM = 0.5                    # label.css `.ui.empty.circular.label` (@emptyCircleSize)
+FIELD_BAR_EM = 0.25                      # the unapplied-change bar at a field's left edge (our own)
 LABEL_ICON_GAP_EM = 0.75                # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
 ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius, at the 14 px rem
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
+# The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user
+# 2026-12-10): a groove lit from above, its colours the LOGO's, not Fomantic's. They are the
+# logo's own constants (icons.LOGO_FLOOR / LOGO_SHADOW / LOGO_HIGHLIGHT, which
+# tests/test_logo_banner.py holds to assets/logo/make_logo.py), imported rather than copied, so a
+# new logo colour reaches the bar by itself. Windows keep Fomantic's `ui progress`
+# (PROGRESS_BAR, PROGRESS_TRACK above); only the floating label takes this.
+PROGRESS_GROOVE_FLOOR = _icons.LOGO_FLOOR            # the filled part's floor (colours "2c")
+PROGRESS_GROOVE_WALL = _icons.LOGO_SHADOW            # the groove's upper inner wall
+PROGRESS_GROOVE_RIM = _icons.LOGO_HIGHLIGHT          # the lit rim below it (white)
+PROGRESS_GROOVE_TRACK_INK = ENGRAVE_INK              # the unfilled track: the label's engraved grey
 # The big logo at the top of the 狀態 and 診斷 pages (rc.6 item 4): 96 logical px at the base font
 # of the reference screen, 13 pt = 17 px at 96 dpi, kept as em so it follows the font like every
 # length. WhisperWriter's own choice (Fomantic has no such thing).
@@ -363,6 +378,10 @@ DURATION_EXTRA_SLOW_MS = 2400
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
 EASE = (0.25, 0.1, 0.25, 1.0)
 EASE_OUT = (0.0, 0.0, 0.58, 1.0)
+# How long a failure's toast stays up (#69, 0.3.0): WhisperNib's own. Fomantic's default
+# `displayTime` is 3000 ms, enough for a word and not for a reason and a link to read; hovering
+# the toast still pauses it (the module's `pauseOnHover`). 8 s, the time a sentence takes.
+TOAST_DISPLAY_MS = 8000
 # The status page logo's easter egg (#75): a click spins the pen nib one turn about the
 # vertical axis through its own centre. WhisperWriter's own, Fomantic has no such thing; one step of the duration scale.
 LOGO_SPIN_MS = DURATION_SLOW_MS
@@ -389,6 +408,24 @@ REC_WAVE_INSET_EM = 0.25
 # PULSE_MIN_OPACITY; Fomantic has no such thing. At most PARTIAL_MAX_CHARS of the newest text show.
 PARTIAL_TEXT_OPACITY = 0.6
 PARTIAL_MAX_CHARS = 16
+# What a continuous session has said so far (#75) is drawn in a transcript box of its own beside
+# the REC label (#89), wrapped to the screen's width; only the newest SESSION_TEXT_MAX_LINES lines
+# show (WhisperNib's own choice). The box is the default `ui label` (LABEL_BACKGROUND at the
+# opacity setting, LABEL_PADDING_EM, the label's grey text) and touches the REC label with no gap
+# (#93). While it is shown, REC's shared edge fades from the box colour into REC's red over
+# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice; the maintainer asked for 25 %
+# after trying 12 %, 2026-12-13).
+SESSION_TEXT_MAX_LINES = 5
+TRANSCRIPT_BOX_TEXT = LABEL_TEXT
+JOIN_GRADIENT_FRACTION = 0.25
+# The typing effect of the transcript box (#89 follow-up): new text appears one user-perceived
+# character at a time. TYPING_CHAR_MS is WhisperNib's own choice (the maintainer asked 50 or 100 ms,
+# 2026-12-13): 50 ms types a 40-character segment in 2 s, before the next segment usually arrives.
+# When more characters are waiting than can be typed at that speed within TYPING_CATCH_UP_MS, the
+# step shortens so the backlog is typed in TYPING_CATCH_UP_MS (the box never lags far behind speech).
+# The dev override WHISPERNIB_TYPING_MS (0 = no typing effect) is read in transcript_box.py.
+TYPING_CHAR_MS = 50
+TYPING_CATCH_UP_MS = DURATION_BASE_MS
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at
@@ -396,6 +433,35 @@ PARTIAL_MAX_CHARS = 16
 PRIMARY_DISABLED = '#9BC8EA'
 PRIMARY_DISABLED_TEXT = '#FFFFFF'
 DISABLED_BUTTON_OPACITY = 0.45
+
+# -- button.css: .ui.red.button (#103, the 刪除 button of the transcripts page) ------------------
+# `.ui.red.button` is RED (#DB2828) with white text; :hover #d01919, :focus #ca1010, :active
+# #b21e1e. Disabled is `opacity: .45`, precomputed like PRIMARY_DISABLED: RED at .45 over white.
+RED_HOVER = '#d01919'
+RED_FOCUS = '#ca1010'
+RED_ACTIVE = '#b21e1e'
+RED_DISABLED = '#EF9E9E'
+
+# -- the colour swatches of the export toolbox (#103): Fomantic has no swatch, WhisperNib's own --
+SWATCH_EM = 1.7                          # one swatch's side, about a button's height
+SWATCH_GAP_EM = 0.4                      # between two swatches
+SWATCH_RING_EM = 0.18                    # the selected swatch's ring (PRIMARY)
+
+# -- the subtitle preview of the export toolbox (#103): a picture standing for the video --------
+# The frame is Fomantic's @grey (a mid tone, so that a black background box and white text both
+# show); the sample line is 1.3em at the medium size and follows the three sizes' ratio.
+PREVIEW_FRAME = GREY
+PREVIEW_HEIGHT_EM = 6.5
+PREVIEW_TEXT_EM = 1.3
+
+# -- the drop zone of the transcripts page (#98) -------------------------------------------------
+# A `ui placeholder segment` (BODY_BACKGROUND, the segment border) in a dashed border; its icon is
+# the `ui icon header`'s 3em icon over a .5em gap (header.css `.ui.icon.header .icon`), the slim
+# strip one line with a 1.5em icon.
+DROP_ZONE_ICON_EM = 3.0
+DROP_ZONE_ICON_GAP_EM = 0.5
+DROP_ZONE_STRIP_ICON_EM = 1.5
+DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
 
 # -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
 MESSAGE_BACKGROUND = '#F8F8F9'

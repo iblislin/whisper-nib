@@ -65,11 +65,12 @@ def save(w):
 class G4SaveWithInvalidNotApplicableValue(unittest.TestCase):
     def test_a_hidden_invalid_value_is_saved_without_raising(self):
         w = window(self)      # use_api off: the api section is hidden
-        w.settings['model_options.api.base_url'].widget.setText('')   # stored as null
+        w.settings['model_options.api.base_url'].widget.setText('not-a-url')   # no scheme
         self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
         save_config = save(w)
         save_config.assert_called_once()
-        self.assertIsNone(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+        self.assertEqual(ConfigManager.get_config_value('model_options', 'api', 'base_url'),
+                         'not-a-url')
 
 
 def rc3_entries():
@@ -106,8 +107,11 @@ class H1WidgetsByRule(unittest.TestCase):
                             'misc.playful_status_text',    # 0.2.2 #70
                             'misc.status_opacity',    # 0.2.2 #10
                             'misc.streaming_partials',    # #66 M0 (hidden without the capability)
+                            'misc.transcript_font',    # #89
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'recording_options.max_duration',    # 0.2.1 #60
+                            'recording_options.normalise_audio',    # #83
+                            'misc.transcripts_low_priority',    # #79
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():
@@ -155,7 +159,9 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
                 continue    # another platform's setting (rc.4 wave D)
             self.assertTrue(field.control.isEnabled(), path)
             # the description in the field's own translation context (rc.4 wave F)
-            expected = sw.setting_text(path, w.settings[path].meta['description'])
+            # (#55: a setting with option_help also has its option list in the tooltip)
+            expected = sw.setting_tooltip(path, w.settings[path].meta,
+                                          w.settings[path].tip_options())
             self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
                                 w.settings[path].meta['description'], path)   # translated
             self.assertEqual(field.control.toolTip(), expected, path)

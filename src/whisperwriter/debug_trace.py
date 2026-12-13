@@ -440,6 +440,22 @@ def _wrap_typing_and_chime(host):
 
         _originals.append((typist, 'submit', submit))
         typist.submit = timed_submit
+    complete = getattr(host, 'on_transcription_complete', None)
+    if complete is not None:
+        @functools.wraps(complete)
+        def timed_complete(result, *args, **kwargs):
+            # #75: while a continuous session runs the result is not typed (no job above): it is
+            # held for the session's one paste, so its line is written now, without paste/chime
+            if hasattr(getattr(host, '_session', None), 'target') and isinstance(result, str):
+                timing = _take(result)
+                if timing is not None:
+                    timing.typing = 'suppressed' if _typing_mode == 'suppressed' else 'held'
+                    timing.expect('held')
+                    timing.part_done('held', 0.0)
+            return complete(result, *args, **kwargs)
+
+        _originals.append((host, 'on_transcription_complete', complete))
+        host.on_transcription_complete = timed_complete
     chime = getattr(host, 'chime', None)
     if chime is not None:
         play = chime.play
@@ -659,6 +675,14 @@ class Replay:
         say(f'replay: result {self.suppressed} not typed ({len(text or "")} characters)')
         return types.SimpleNamespace(pasted=False, replaced=0, note=None)
 
+    def paste_into(self, target, text):
+        """Stands in for `InputSimulator.paste_into` (#75): the one paste a continuous session
+        makes when it ends. Counts it, pastes nothing, and never looks at the window."""
+        self.suppressed += 1
+        say(f'replay: result {self.suppressed} not typed ({len(text or "")} characters, '
+            f'the whole session)')
+        return types.SimpleNamespace(pasted=False, replaced=0, note=None)
+
     def _patch(self, owner, attribute, value):
         self._patches.append((owner, attribute, getattr(owner, attribute)))
         setattr(owner, attribute, value)
@@ -670,6 +694,7 @@ class Replay:
         simulator = getattr(host, 'input_simulator', None)
         if simulator is not None:
             self._patch(simulator, 'typewrite', self.typewrite)
+            self._patch(simulator, 'paste_into', self.paste_into)
         listener = getattr(host, 'key_listener', None)
         if listener is not None:
             try:

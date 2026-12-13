@@ -13,6 +13,7 @@ The one WhisperWriter window (rc.4 wave E): the settings window with
 main.py owns the behaviour behind it (the updater, the log folder,
 runtime facts) and hands it in with the set_* methods; the window only shows it.
 """
+import logging
 import time
 
 from PySide6.QtCore import (
@@ -30,11 +31,13 @@ from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table
 from whisperwriter.ui import motion
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
+from whisperwriter.ui.label_stats import LabelStats
+from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
 from whisperwriter.utils import ConfigManager
 
@@ -49,7 +52,6 @@ SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
-IDLE_SUMMARY = QT_TRANSLATE_NOOP('app_window', 'No transcription is running.')
 # rc.5 item 23: the overlay over the content area while the engine reloads
 RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
 # #51: the same overlay during the run's first load, which is not a reload
@@ -342,12 +344,19 @@ class UpdatesBlock(QWidget):
 # -- 「診斷」 -----------------------------------------------------------------------------------
 
 class DiagnosticsPage(QWidget):
-    def __init__(self, parent=None):
+    # the dev-only 「觸發測試錯誤」 menu armed a simulated failure (0.3.0 #69, simulate.py)
+    simulateRequested = Signal(str)
+
+    def __init__(self, parent=None, error_log_source=None, dev_mode=None):
+        """error_log_source: a callable returning the ErrorLog behind 「最近的錯誤」 (default:
+        the app's); dev_mode: whether the test-error menu shows (default: simulate.dev_mode())."""
         super().__init__(parent)
         base = _base(self)
         self._runtime = lambda: {}
         self._open_logs = None
         self.sections = []
+        self._shown = []        # #88: the table rows on screen, to see what a refresh changes
+        self._tables = []       # one Table per shown section
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         intro = _label(translate(
@@ -367,6 +376,11 @@ class DiagnosticsPage(QWidget):
         buttons.addWidget(logs)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        # 0.3.0 #69: the failures come first, they are what someone opening this page is after
+        self.errors = RecentErrorsBlock(
+            log=error_log_source() if error_log_source is not None else None, dev_mode=dev_mode)
+        self.errors.simulateRequested.connect(self.simulateRequested)
+        layout.addWidget(self.errors)
         self.body = QWidget()
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setContentsMargins(0, 0, 0, 0)
@@ -381,14 +395,40 @@ class DiagnosticsPage(QWidget):
         self._open_logs = opener
 
     def refresh(self):
+        self.errors.refresh()
         self.sections = diagnostics.collect_current(ConfigManager.get_config_section(),
                                                     self._runtime() or {})
+        shown = [(title, self._table_rows(rows)) for title, rows in self.sections]
+        if shown == self._shown:
+            return        # #88: nothing changed since the last visit, so nothing is touched
+        shape = [(title, len(rows[0]) if rows else 0, len(rows)) for title, rows in shown]
+        if shape == [(title, len(rows[0]) if rows else 0, len(rows))
+                     for title, rows in self._shown] and self._tables:
+            # #88: same sections, same row counts: rewrite only the cells whose text changed
+            for table, (_, rows), (_, old) in zip(self._tables, shown, self._shown):
+                for r, (row, old_row) in enumerate(zip(rows, old)):
+                    for c, (value, old_value) in enumerate(zip(row, old_row)):
+                        if value != old_value:
+                            table.set_text(r, c, value)
+        else:
+            self._rebuild(shown)
+        self._shown = shown
+
+    @staticmethod
+    def _table_rows(rows):
+        """A section's rows as the strings its table shows, padded to the table's columns."""
+        columns = 3 if any(len(row) == 3 for row in rows) else 2
+        return [tuple(str(v) for v in row) + ('',) * (columns - len(row)) for row in rows]
+
+    def _rebuild(self, shown):
+        """Build the section blocks from scratch (first visit, or the sections' shape changed)."""
         while self.body_layout.count():
             widget = self.body_layout.takeAt(0).widget()
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        for title, rows in self.sections:
+        self._tables = []
+        for title, rows in shown:
             block = QWidget()
             block_layout = QVBoxLayout(block)
             block_layout.setContentsMargins(0, 0, 0, 0)
@@ -399,10 +439,10 @@ class DiagnosticsPage(QWidget):
             with_source = any(len(row) == 3 for row in rows)
             headers = [tr(NAME_HEADER), tr(VALUE_HEADER)] + ([tr(SOURCE_HEADER)] if with_source else [])
             table = Table(headers, stretch=(2, 5, 2) if with_source else (2, 7))
-            table.set_rows([tuple(str(v) for v in row) + ('',) * (len(headers) - len(row))
-                            for row in rows])
+            table.set_rows(rows)
             block_layout.addWidget(table)
             self.body_layout.addWidget(block)
+            self._tables.append(table)
 
     def text(self):
         if not self.sections:
@@ -437,7 +477,23 @@ class CorrectionPage(QWidget):
         base = _base(self)
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        row = QHBoxLayout()
+        # The toolbar (#105): the floating-window button and the label statistics, which sit beside
+        # the button while both fit the page's width, and on a line of their own under it otherwise
+        # (`_fit_toolbar`). Two rows, so the statistics can move between them.
+        self._gap = theme.px(theme.ACTION_GAP_EM, base)
+        self._line_gap = theme.px(theme.LABELS_GAP_EM, base)
+        toolbar = QWidget()
+        toolbar.setAttribute(Qt.WA_TranslucentBackground, True)
+        self._toolbar_layout = QVBoxLayout(toolbar)
+        self._toolbar_layout.setContentsMargins(0, 0, 0, 0)
+        self._toolbar_layout.setSpacing(self._line_gap)
+        self._button_row = QHBoxLayout()
+        self._button_row.setContentsMargins(0, 0, 0, 0)
+        self._button_row.setSpacing(self._gap)
+        self._stats_row = QHBoxLayout()
+        self._stats_row.setContentsMargins(0, 0, 0, 0)
+        self._toolbar_layout.addLayout(self._button_row)
+        self._toolbar_layout.addLayout(self._stats_row)
         self.popup_button = QPushButton(translate('app_window', 'Open as a floating window'))
         self.popup_button.setObjectName('correction_open_popup_button')
         self.popup_button.setToolTip(translate(
@@ -445,12 +501,16 @@ class CorrectionPage(QWidget):
                           'were dictating into; this page only records the label.'))
         self.popup_button.clicked.connect(self.openPopupRequested)
         self.render_icon()
-        row.addWidget(self.popup_button)
-        row.addStretch(1)
-        layout.addLayout(row)
+        self._button_row.addWidget(self.popup_button)
+        self._button_row.addStretch(1)      # keeps the button at its size; the statistics go before it
+        self.label_stats = LabelStats(state)
+        # a stretch factor: the statistics take the whole row, so their flow lays out in one line
+        # whenever the line is wide enough, not in the width of their size hint
+        self._stats_row.addWidget(self.label_stats, 1)
+        self._stats_beside = False
+        layout.addWidget(toolbar)
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
-        layout.addWidget(self.panel)
-        layout.addStretch(1)
+        layout.addWidget(self.panel, 1)
 
     def render_icon(self, dpr=None):
         """Phosphor `arrow-square-out` before the button's text (rc.6 item 18d): 1 em, in the
@@ -467,6 +527,30 @@ class CorrectionPage(QWidget):
             self.render_icon()
         return super().event(event)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_toolbar()
+
+    def _fit_toolbar(self):
+        """The statistics beside the button while the two fit the page's width, else on a line of
+        their own under it, where they take the whole width and wrap inside it (#105). They are
+        moved between the rows, not left in one row to be squeezed: a row that cannot give them
+        their natural width would clip them, and a row that asks for it widens the whole page."""
+        margins = self.layout().contentsMargins()
+        width = self.width() - margins.left() - margins.right()
+        needed = self.popup_button.sizeHint().width() + self._gap + self.label_stats.sizeHint().width()
+        beside = width >= needed
+        if beside == self._stats_beside:
+            return
+        self._stats_beside = beside
+        self._button_row.removeWidget(self.label_stats)
+        self._stats_row.removeWidget(self.label_stats)
+        if beside:
+            self._button_row.insertWidget(1, self.label_stats, 1)
+        else:
+            self._stats_row.insertWidget(0, self.label_stats, 1)
+        self._toolbar_layout.setSpacing(0 if beside else self._line_gap)
+
     def showEvent(self, event):
         super().showEvent(event)
         self.render_icon()              # the screen, and so its pixel ratio, is known only now
@@ -476,61 +560,25 @@ class CorrectionPage(QWidget):
 # -- 「逐字稿」 ---------------------------------------------------------------------------------
 
 class TranscriptsPage(QWidget):
-    """The entry to the Transcripts window from the main window (#14, plan open question 7),
-    mirroring the 「修正」 page: a button that opens the window and one line about the queue.
+    """The 「逐字稿」 page (#14; #80 moved the whole feature into it): the queue, the list and the
+    detail of a transcript, which are `ui.transcripts_view.TranscriptsView`.
 
-    The page knows nothing of the transcriber: the line comes from a provider main.py hands in,
-    so this page costs nothing at start-up and the transcript modules stay unloaded until the
-    user opens them."""
-    openWindowRequested = Signal()
+    The page knows nothing of the transcriber: main.py builds the view on the first visit and
+    hands it in with `set_view`, so this page costs nothing at start-up and the transcript
+    modules stay unloaded until the user opens the page. Built once, it is never rebuilt."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        base = _base(self)
-        self._provider = None
+        self.view = None
         layout = QVBoxLayout(self)
-        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        row = QHBoxLayout()
-        self.open_button = QPushButton(translate('app_window', 'Open the Transcripts window'))
-        self.open_button.setObjectName('transcripts_open_window_button')
-        self.open_button.setProperty(VARIANT, PRIMARY_VARIANT)
-        self.open_button.clicked.connect(self.openWindowRequested)
-        self.render_icon()
-        row.addWidget(self.open_button)
-        row.addStretch(1)
-        layout.addLayout(row)
-        self.summary = _label(translate('app_window', IDLE_SUMMARY))
-        self.summary.setObjectName('transcripts_summary')
-        layout.addWidget(self.summary)
-        layout.addStretch(1)
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, _base(self)))
 
-    def set_summary_provider(self, provider):
-        """`provider()` -> the line to show (already translated); None goes back to the idle text."""
-        self._provider = provider
-        self.refresh()
-
-    def refresh(self):
-        text = self._provider() if self._provider is not None else None
-        self.summary.setText(text or translate('app_window', IDLE_SUMMARY))
-
-    def render_icon(self, dpr=None):
-        """Phosphor `subtitles` before the button's text, 1 em, in the primary button's text
-        colour; the weight follows the physical size (ui-design.md)."""
-        side = _base(self.open_button)
-        self.open_button.setIconSize(QSize(side, side))
-        self.open_button.setIcon(icons.icon(
-            'subtitles', side, qcolor(theme.BUTTON_TEXT_INVERTED),
-            self.devicePixelRatioF() if dpr is None else dpr))
-
-    def event(self, event):
-        if event.type() == QEvent.DevicePixelRatioChange:
-            self.render_icon()
-        return super().event(event)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.render_icon()
-        self.refresh()                  # the queue moved on while the page was hidden
+    def set_view(self, view):
+        """Put the page's content in; calling it again with the same view does nothing."""
+        if view is self.view:
+            return
+        self.view = view
+        self.layout().addWidget(view)
 
 
 # -- the engine-reload overlay (rc.5 item 23) --------------------------------------------------
@@ -605,6 +653,61 @@ class ReloadOverlay(QObject):
         self.window.unlock_action_bar()
 
 
+# -- how long a page switch takes ---------------------------------------------------------------
+
+log = logging.getLogger('app_window')
+
+
+class PageSwitchTimer(QObject):
+    """Logs a page switch that is slow to show: `ui: page '<name>' shown in N ms (first
+    visit|revisit)`, one line in the application log, when the time from the click (the tab
+    column's `switching` signal, before the page is switched in) to the end of the page's first
+    paint is over `THRESHOLD_MS`. For measuring on a machine the developers do not have
+    (tools/tab_switch_probe.py is the Linux counterpart). A switch of a window nobody sees never
+    paints, so it is dropped at the next one."""
+    THRESHOLD_MS = 100
+
+    def __init__(self, tabs, clock=time.perf_counter, logger=None):
+        super().__init__(tabs)
+        self.tabs = tabs
+        self.clock = clock
+        self.logger = logger if logger is not None else log
+        self.visited = set()
+        self.pending = None         # (index, started, first visit, the widget watched)
+        tabs.switching.connect(self.begin)
+
+    def begin(self, index):
+        self.cancel()
+        page = self.tabs.widget(index)
+        target = page.viewport() if hasattr(page, 'viewport') else page
+        self.pending = (index, self.clock(), index not in self.visited, target)
+        self.visited.add(index)
+        target.installEventFilter(self)
+
+    def cancel(self):
+        if self.pending is not None:
+            self.pending[3].removeEventFilter(self)
+            self.pending = None
+
+    def eventFilter(self, obj, event):
+        if self.pending is not None and obj is self.pending[3] and event.type() == QEvent.Paint:
+            pending = self.pending
+            obj.removeEventFilter(self)
+            # the filter runs before the paint is done: finish after it, from the event loop
+            QTimer.singleShot(0, lambda: self.finish(pending))
+        return False
+
+    def finish(self, pending):
+        if pending is not self.pending:
+            return                  # another switch began meanwhile
+        index, started, first, _target = pending
+        self.pending = None
+        elapsed = (self.clock() - started) * 1000
+        if elapsed > self.THRESHOLD_MS:
+            self.logger.info("ui: page '%s' shown in %d ms (%s)", self.tabs.tabText(index),
+                             round(elapsed), 'first visit' if first else 'revisit')
+
+
 # -- the window --------------------------------------------------------------------------------
 
 class AppWindow(SettingsWindow):
@@ -614,8 +717,11 @@ class AppWindow(SettingsWindow):
     modelReviewRequested = Signal()
     # the 「狀態」 page's 「重新下載這個模型」 (#62): main.py downloads the failed model again
     redownloadModelRequested = Signal()
-    # the 「逐字稿」 page's button: main.py builds (on first use) and opens the Transcripts window
+    # the 「逐字稿」 page is shown and has no content yet: main.py builds the queue and the view
     transcriptsRequested = Signal()
+    # the dev-only menu of the 「診斷」 page armed a simulated failure (0.3.0 #69): main.py reloads
+    # the engine for the `model-load` kind
+    simulateErrorRequested = Signal(str)
 
     def __init__(self, environment=None):
         super().__init__(environment)
@@ -640,15 +746,16 @@ class AppWindow(SettingsWindow):
         self.correction_page.openPopupRequested.connect(self.correctionPopupRequested)
         self.correction_index = self.tabs.insertTab(
             1, _scrolling(self.correction_page), tr(CORRECTION_TAB), tab_icon('pencil-simple', base))
-        # 「逐字稿」 (#14): the entry to the Transcripts window, after 「修正」 in the first group
+        # 「逐字稿」 (#14, #80): the queue and the detail of a transcript, after 「修正」 in the first
+        # group; its content is handed in on the first visit (set_transcripts_view)
         self.transcripts_page = TranscriptsPage()
-        self.transcripts_page.openWindowRequested.connect(self.transcriptsRequested)
         self.transcripts_index = self.tabs.insertTab(
             2, _scrolling(self.transcripts_page), tr(TRANSCRIPTS_TAB), tab_icon('subtitles', base))
         # 「診斷」 and 「關於」 are not settings (rc.8 item 9): they close the first group, About last
         # as most programs have it, and the 「設定」 header comes after them.
         facts = app_info.current_facts(ConfigManager.get_config_section())
         self.diagnostics_page = DiagnosticsPage()
+        self.diagnostics_page.simulateRequested.connect(self.simulateErrorRequested)
         add_logo(self.diagnostics_page)
         self.diagnostics_index = self.tabs.insertTab(
             3, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
@@ -664,6 +771,7 @@ class AppWindow(SettingsWindow):
         self.refresh_tabs()     # the tab now has something of its own to show
         self.tabs.currentChanged.connect(self._tab_changed)
         self.tabs.setCurrentIndex(self.status_index)
+        self.page_timer = PageSwitchTimer(self.tabs)    # after the first page: only later switches
         self.reload_overlay = ReloadOverlay(self)
         # again, now that the column and the extra tab titles need room too
         self.fit_to_screen()
@@ -677,14 +785,14 @@ class AppWindow(SettingsWindow):
         """The 「狀態」 page's notice of `count` recommended settings for `model` (#13)."""
         self.status_page.set_model_review(model, count)
 
-    def set_transcripts_summary_provider(self, provider):
-        """`provider()` -> the 「逐字稿」 page's one line about the queue (#14)."""
-        self.transcripts_page.set_summary_provider(provider)
+    def set_transcripts_view(self, view):
+        """The 「逐字稿」 page's content (#80): main.py builds it on the first visit."""
+        self.transcripts_page.set_view(view)
 
-    def refresh_transcripts_summary(self):
-        """Re-read that line now (the queue changed); a page nobody sees refreshes when shown."""
-        if self.transcripts_page.isVisible():
-            self.transcripts_page.refresh()
+    def show_transcripts(self):
+        """Bring the window up on the 「逐字稿」 page (the tray's item comes here)."""
+        self.bring_to_front()
+        self.tabs.setCurrentIndex(self.transcripts_index)
 
     def set_status_provider(self, provider):
         """`provider()` -> {'activation_key', 'mode', 'model', 'device', 'last_transcription_s',
@@ -760,6 +868,18 @@ class AppWindow(SettingsWindow):
         """Switch to the Updates tab (「關於」's button comes here)."""
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.tab_pages['updates']))
 
+    def show_diagnostics(self):
+        """Bring the window up on the 「診斷」 page, at 「最近的錯誤」: the failure toast's 「詳細」
+        comes here (0.3.0 #69)."""
+        self.bring_to_front()
+        self.tabs.setCurrentIndex(self.diagnostics_index)
+        self.diagnostics_page.refresh()
+
+    def refresh_recent_errors(self):
+        """A failure was just logged: re-read the list when the page is showing it."""
+        if self.diagnostics_page.isVisible():
+            self.diagnostics_page.errors.refresh()
+
     def tab_has_extra(self, category):
         # the Updates tab always shows the version, even where the update settings are hidden
         return category == 'updates'
@@ -778,5 +898,7 @@ class AppWindow(SettingsWindow):
                 return
 
     def _tab_changed(self, index):
+        if index == getattr(self, 'transcripts_index', None) and self.transcripts_page.view is None:
+            self.transcriptsRequested.emit()
         if index == getattr(self, 'diagnostics_index', None):
             self.diagnostics_page.refresh()

@@ -591,6 +591,43 @@ class Validation(unittest.TestCase):
         save_config.assert_not_called()
 
 
+class BaseUrlPlaceholder(unittest.TestCase):
+    """#86: the API address is empty by default; OpenAI's address is only the placeholder."""
+    PATH = 'model_options.api.base_url'
+    OPENAI = 'https://api.openai.com/v1'
+
+    def url(self, **overrides):
+        w = window(self, **{'model_options.use_api': True, **overrides})
+        return w, w.settings[self.PATH]
+
+    def test_the_field_is_empty_and_shows_openais_address_as_its_placeholder(self):
+        w, url = self.url()
+        self.assertIsInstance(url.widget, QLineEdit)
+        self.assertEqual(url.widget.text(), '')
+        self.assertEqual(url.widget.placeholderText(), self.OPENAI)
+        self.assertEqual(w.changed_paths(), [])
+        self.assertIsNone(url.value())
+
+    def test_an_empty_field_is_valid_and_can_be_applied(self):
+        w, url = self.url()
+        url.widget.setText('http://10.0.0.5:8000/v1')
+        url.widget.setText('')
+        self.assertIsNone(url.validate())
+        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+
+    def test_a_stored_openai_address_shows_as_empty_and_is_not_an_unapplied_change(self):
+        w, url = self.url(**{self.PATH: self.OPENAI})
+        self.assertEqual(url.widget.text(), '')
+        self.assertEqual(w.changed_paths(), [])
+
+    def test_a_custom_address_is_shown_as_it_is(self):
+        for custom in ('http://127.0.0.1:8080/v1', 'https://api.openai.com/v1/'):
+            w, url = self.url(**{self.PATH: custom})
+            self.assertEqual(url.widget.text(), custom)
+            self.assertEqual(url.value(), custom)
+            self.assertEqual(w.changed_paths(), [])
+
+
 # -- sound device ------------------------------------------------------------------------------
 
 class FakeSd:

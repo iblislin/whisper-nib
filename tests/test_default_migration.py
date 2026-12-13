@@ -173,6 +173,25 @@ class AnOldDefaultFollowsTheNewOne(Case):
         self.assertEqual(cm.get_config_value(*MAX_DURATION), 120000)
 
 
+class TheApiBaseUrlDefaultIsEmpty(Case):
+    """#86: OpenAI's address, the old default, is what an empty (null) Base URL now means."""
+    BASE_URL = ('model_options', 'api', 'base_url')
+
+    def base_url_file(self, value):
+        return self.write({'schema_version': config_models.SCHEMA_VERSION,
+                           'model_options': {'api': {'base_url': value}}})
+
+    def test_the_old_openai_address_loads_as_empty(self):
+        cm, _ = self.load(self.base_url_file('https://api.openai.com/v1'))
+        self.assertIsNone(cm.get_config_value(*self.BASE_URL))
+        self.assertEqual([m.path for m in cm.default_migrations], ['model_options.api.base_url'])
+
+    def test_a_server_of_the_users_own_stays(self):
+        cm, _ = self.load(self.base_url_file('http://127.0.0.1:8080/v1'))
+        self.assertEqual(cm.get_config_value(*self.BASE_URL), 'http://127.0.0.1:8080/v1')
+        self.assertEqual(cm.default_migrations, [])
+
+
 class TheValueTypeMatters(unittest.TestCase):
     def test_a_bool_is_not_a_number(self):
         self.assertFalse(config_defaults.same_value(True, 1))

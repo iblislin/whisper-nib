@@ -1,72 +1,85 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The 「逐字稿」 (Transcripts) window (#14, plan Task 10, spec 5.5).
+The content of the main window's 「逐字稿」 page (#14, plan Task 10, spec 5.5; moved into the page
+in #80).
 
-Two areas side by side. On the left the queue and the list: 「加入檔案…」 (a native file dialog,
-or drop files on the window), the files waiting or being transcribed with their progress and
-remaining time, and the past transcripts, which can be opened, resumed when interrupted, and
-deleted several at a time after a confirmation. On the right the review: the same
-`CorrectionPanel` the dictation history uses, over a `TranscriptSource`, so every row is one
-subtitle with its time range, a click selects it, Shift+click a range, and the 「匯出…」 button
-writes all of it or the selected range through `ExportDialog`.
+Above them a drop zone (#98, `ui.drop_zone`): the whole page takes dropped recordings, and the zone
+says so, full while the queue is empty and a slim strip over the queue when it is not. 「選擇檔案」
+in it, the page's 「加入檔案…」 and a drop all go through `add_files`, which takes the types in
+`MEDIA_EXTENSIONS` and says 「不支援這種檔案」 about the rest.
 
-The window only shows and asks. The queue (`transcripts.queue.TranscriptQueue`) runs the jobs and
+Two areas. One holds the queue and the list: a `ui buttons` group of 「加入檔案…」 (a native file
+dialog) and the red 「刪除選取」 (enabled while a transcript is ticked), the files waiting or being
+transcribed (each two rows: the file name, then the progress, the time left and 「取消」, the one
+button; a click shows its detail), and the past transcripts, which can be opened, resumed when
+interrupted, and deleted several at a time after a confirmation. The other holds the review: the
+same `CorrectionPanel` the dictation history uses, over a `TranscriptSource`, so every row is one
+subtitle with its time range, a click selects it, Shift+click a range; above it the export
+toolbox (#103, `ui.export_toolbox`) writes all of it or the selected range in the chosen format
+and style. While the transcript being read is still running, a notice sits above its rows and the
+list follows the new rows to the bottom, unless the user has scrolled up.
+
+The two areas are columns of a `semantic_qt.FieldRow`, the settings window's own rule for a row
+of fields: side by side when each can have `COLUMN_EM`, otherwise stacked, the queue above its
+detail.
+
+The view only shows and asks. The queue (`transcripts.queue.TranscriptQueue`) runs the jobs and
 is the single writer of a running transcript; an edit made here goes through the store as well,
-on the same thread, so neither can overwrite the other. Closing the window hides it and the
-queue keeps running (spec 5.5).
+on the same thread, so neither can overwrite the other. Hiding the page (another tab, closing the
+window) keeps the queue running (spec 5.5) and saves a draft in progress.
 
 Starting needs the local engine and FFmpeg (spec 5.3.1). `engine_status()` says what is wrong:
 `'api'` (API mode), `'no_model'` (nothing to load) or None when it is fine; `'cpu'` is accepted as
-"fine, but slow" and shows the hint. The window opens in every case; only 「加入檔案…」, dropping
-files and 「繼續」 are disabled, with the reason and the action that fixes it.
+"fine, but slow" and shows the hint. The view is built in every case; only 「加入檔案…」, the drop
+zone, dropping files and 「繼續」 are disabled, with the reason and the action that fixes it.
 """
 import os
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFontMetrics
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout,
-    QWidget,
+    QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
+    QVBoxLayout, QWidget,
 )
 
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import DividingHeader, Message, Modal, Progress, Table
+from whisperwriter.semantic_qt import (
+    Buttons, DividingHeader, FieldRow, Message, Modal, Progress, Table,
+)
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.stylesheet import (
-    BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, ROLE, VARIANT,
+    BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
 )
 from whisperwriter.transcripts import media, store as transcript_store
-from whisperwriter.ui import theme
+from whisperwriter.ui import drop_zone, theme
 from whisperwriter.ui.correction_panel import CorrectionPanel
-from whisperwriter.ui.export_dialog import ExportDialog
+from whisperwriter.ui.drop_zone import DropZone
+from whisperwriter.ui.export_toolbox import ExportToolbox
 from whisperwriter.ui.transcript_source import TranscriptSource
-from whisperwriter.ui.window_base import Window, em
+from whisperwriter.ui.window_base import em
 
 CONTEXT = 'transcripts'
 
-WIDTH_EM = 78
-HEIGHT_EM = 46
-SCREEN_SHARE = 0.95         # never wider or taller than this much of the available screen
-LEFT_STRETCH, RIGHT_STRETCH = 6, 5
+COLUMN_EM = 30              # what a column needs: below twice this the two columns stack
 MEDIA_EXTENSIONS = ('mp4', 'mkv', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'flac', 'ogg', 'opus')
+AT_BOTTOM_PX = 2           # a list this close to its end counts as scrolled to the bottom
 
 # engine_status() values (the caller's words, not the queue's notice codes)
 API = 'api'
 NO_MODEL = 'no_model'
 CPU = 'cpu'
 BLOCKING = (API, NO_MODEL)
+LIVE = (transcript_store.RUNNING, transcript_store.QUEUED)      # a transcript still being made
 
-TITLE = QT_TRANSLATE_NOOP('transcripts', 'Transcripts')
 ADD_FILES = QT_TRANSLATE_NOOP('transcripts', 'Add files…')
 OPEN_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Add files')
 MEDIA_FILES = QT_TRANSLATE_NOOP('transcripts', 'Audio and video files')
 ALL_FILES = QT_TRANSLATE_NOOP('transcripts', 'All files')
-EXPORT = QT_TRANSLATE_NOOP('transcripts', 'Export…')
-OPEN = QT_TRANSLATE_NOOP('transcripts', 'Open')
+OPEN =QT_TRANSLATE_NOOP('transcripts', 'Open')
 RESUME = QT_TRANSLATE_NOOP('transcripts', 'Resume')
 CANCEL = QT_TRANSLATE_NOOP('transcripts', 'Cancel')
 DELETE_SELECTED = QT_TRANSLATE_NOOP('transcripts', 'Delete selected')
@@ -75,19 +88,16 @@ DELETE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Delete transcripts')
 DELETE_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Delete the {count} selected transcript(s)? This cannot be undone.')
 QUEUE_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Queue')
-PAST_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcripts')
 COL_FILE = QT_TRANSLATE_NOOP('transcripts', 'File')
-COL_PROGRESS = QT_TRANSLATE_NOOP('transcripts', 'Progress')
-COL_LEFT = QT_TRANSLATE_NOOP('transcripts', 'Time left')
 COL_DATE = QT_TRANSLATE_NOOP('transcripts', 'Date')
 COL_LENGTH = QT_TRANSLATE_NOOP('transcripts', 'Length')
 COL_CUES = QT_TRANSLATE_NOOP('transcripts', 'Lines')
 WAITING = QT_TRANSLATE_NOOP('transcripts', 'Waiting')
 DECODING = QT_TRANSLATE_NOOP('transcripts', 'Reading audio')
 EMPTY_HINT = QT_TRANSLATE_NOOP(
-    'transcripts', 'No transcripts yet. Add a recording, or drop it on this window.')
+    'transcripts', 'No transcripts yet. Add a recording, or drop it on this page.')
 REVIEW_HINT = QT_TRANSLATE_NOOP(
-    'transcripts', 'Open a transcript on the left to read and correct it.')
+    'transcripts', 'Click a transcript to read and correct it.')
 NO_SUBTITLES = QT_TRANSLATE_NOOP('transcripts', 'No subtitles yet')
 SELECT_FILES_TIP = QT_TRANSLATE_NOOP('transcripts', 'Choose one or more recordings to transcribe')
 
@@ -104,13 +114,14 @@ DOWNLOAD_MODEL = QT_TRANSLATE_NOOP('transcripts', 'Download model')
 NO_FFMPEG_HEADER = QT_TRANSLATE_NOOP('transcripts', 'FFmpeg not found')
 NO_FFMPEG_LINUX = QT_TRANSLATE_NOOP(
     'transcripts', 'Reading recordings needs FFmpeg. Install the ffmpeg package of your '
-                   'distribution, then reopen this window.')
+                   'distribution, then restart the program.')
 NO_FFMPEG_WINDOWS = QT_TRANSLATE_NOOP(
     'transcripts', 'Reading recordings needs FFmpeg, which the installer includes. Reinstall '
                    'the program to restore it.')
 CPU_HINT = QT_TRANSLATE_NOOP(
     'transcripts', 'Running on the CPU: transcribing is slow, and dictation still goes first.')
 ETA = QT_TRANSLATE_NOOP('transcripts', 'About {time} left.')
+ETA_LEFT = QT_TRANSLATE_NOOP('transcripts', 'About {time} left')    # a queue item's own label
 
 # engine notice codes of TranscriptQueue.engineNotice -> the line the window shows
 NOTICES = {
@@ -138,7 +149,7 @@ INTERRUPTED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing was interrup
 INTERRUPTED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The finished subtitles are kept. Use Resume in the list to continue.')
 CANCELLED_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Transcribing was cancelled')
-RUNNING_TEXT = QT_TRANSLATE_NOOP('transcripts', 'Still transcribing; new subtitles appear here.')
+RUNNING_TEXT = QT_TRANSLATE_NOOP('transcripts', 'Transcribing; new subtitles will keep appearing.')
 
 MISSING_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 MISSING_TEXT = QT_TRANSLATE_NOOP(
@@ -150,6 +161,8 @@ RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same record
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or length differs from the file that was transcribed.')
 RELOCATE_UNREADABLE = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this file')
+EXPORTED = QT_TRANSLATE_NOOP('transcripts', 'Exported to {name}')
+OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
 
 
 def hms(seconds):
@@ -162,13 +175,101 @@ def hms(seconds):
     return f'{hours}:{minutes:02d}:{secs:02d}'
 
 
-def _scrolling(page):
-    scroll = QScrollArea()
-    scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QFrame.NoFrame)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    scroll.setWidget(page)
-    return scroll
+class _Column(QWidget):
+    """One of the two columns of the page. Its width hint is `COLUMN_EM` whatever it holds, so
+    the switch between one and two columns is one number, not the size of a table's header."""
+
+    def sizeHint(self):
+        return QSize(em(COLUMN_EM, self.font()), super().sizeHint().height())
+
+
+class _ElidedLabel(QLabel):
+    """A one-line label that cuts its text in the middle (the extension of a file name stays)
+    to the width it has; `text()` is the whole text."""
+
+    def __init__(self, text='', parent=None):
+        super().__init__(parent)
+        self._whole = ''
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setText(text)
+
+    def text(self):
+        return self._whole
+
+    def setText(self, text):
+        self._whole = text
+        self._elide()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elide()
+
+    def _elide(self):
+        QLabel.setText(self, self.fontMetrics().elidedText(
+            self._whole, Qt.ElideMiddle, max(0, self.width())))
+
+
+class QueueItem(QFrame):
+    """A file waiting or being transcribed, in two rows: its name alone (the full path is the
+    tooltip), then the progress bar, the time left and 「取消」, the item's one button. A click
+    anywhere else on the item, or Enter on it, shows its detail (`clicked(tid)`)."""
+    clicked = Signal(str)
+
+    def __init__(self, tid, name, path, parent=None):
+        super().__init__(parent)
+        self.tid = tid
+        self.setObjectName('transcripts_queue_item')
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setProperty('open', False)
+        self.setStyleSheet(
+            f'QFrame#transcripts_queue_item {{ background: transparent;'
+            f' border-bottom: 1px solid {theme.TABLE_ROW_BORDER}; }}'
+            f'QFrame#transcripts_queue_item:hover {{ background: {theme.ROW_HOVER}; }}'
+            f'QFrame#transcripts_queue_item[open="true"] {{'
+            f' background: {theme.SELECTION_BACKGROUND}; }}')
+        base = max(1, self.fontInfo().pixelSize())
+        pad_v, pad_h = (theme.px(e, base) for e in theme.CELL_PADDING_EM)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(pad_h, pad_v, pad_h, pad_v)
+        layout.setSpacing(pad_v)
+        self.name_label = _ElidedLabel(name)
+        self.name_label.setToolTip(path)
+        layout.addWidget(self.name_label)
+        row = QHBoxLayout()
+        row.setSpacing(pad_h)
+        self.progress = Progress()
+        row.addWidget(self.progress, 1)
+        self.eta_label = QLabel()
+        self.eta_label.setProperty(ROLE, 'field-hint')
+        # as wide as its longest text, so the bars of all items end in one line
+        self.eta_label.setMinimumWidth(self.eta_label.fontMetrics().horizontalAdvance(
+            translate(CONTEXT, ETA_LEFT).format(time='0:00:00')))
+        self.eta_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(self.eta_label)
+        self.cancel_button = QPushButton(translate(CONTEXT, CANCEL))
+        row.addWidget(self.cancel_button)
+        layout.addLayout(row)
+
+    def is_open(self):
+        return bool(self.property('open'))
+
+    def set_open(self, on):
+        """Mark the item whose detail is shown."""
+        self.setProperty('open', bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit(self.tid)
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit(self.tid)
+        else:
+            super().keyPressEvent(event)
 
 
 def _filter_text():
@@ -177,7 +278,7 @@ def _filter_text():
             f"{translate(CONTEXT, ALL_FILES)} (*)")
 
 
-class TranscriptsWindow(Window):
+class TranscriptsView(QWidget):
     """`queue`: the TranscriptQueue; `store`: its TranscriptStore; `engine_status()`: None, 'api',
     'no_model' or 'cpu' (see the module docstring). `on_switch_to_local()` and
     `on_download_model()` are the actions of the two messages. `ffmpeg` (keyword) returns the
@@ -185,10 +286,7 @@ class TranscriptsWindow(Window):
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
                  parent=None, *, ffmpeg=None, player_factory=None):
-        width, height = em(WIDTH_EM), em(HEIGHT_EM)
-        super().__init__(translate(CONTEXT, TITLE), width, height)
-        if parent is not None:
-            self.setParent(parent, Qt.Window)
+        super().__init__(parent)
         self.queue = queue
         self.store = store
         self.engine_status = engine_status
@@ -199,31 +297,24 @@ class TranscriptsWindow(Window):
         self.source = None          # the TranscriptSource of the transcript being reviewed
         self.panel = None           # and its CorrectionPanel
         self._notice = ''           # the queue's last engine notice code
+        self._exported_path = None  # the file the last export wrote (its folder is opened)
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
-        self._progress = {}         # id -> the Progress widget of a queue row
+        self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
-        self._left_cells = {}       # id -> the queue table row of its remaining time
         self._ready_state = None
         self._last_dir = ''
+        self._scroll = None         # (following the newest row, scroll offset) of the open list
         self.setAcceptDrops(True)
-        screen = self.screen()
-        if screen is not None:
-            area = screen.availableGeometry()
-            self.resize(min(width, int(area.width() * SCREEN_SHARE)),
-                        min(height, int(area.height() * SCREEN_SHARE)))
         base = max(1, self.fontInfo().pixelSize())
         gap = theme.px(theme.FIELD_MARGIN_EM, base)
+        self.main_layout = QVBoxLayout(self)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(gap)
 
-        # toolbar and what stops us from starting --------------------------------------------
-        bar = QHBoxLayout()
-        self.add_button = QPushButton(translate(CONTEXT, ADD_FILES))
-        self.add_button.setObjectName('transcripts_add_button')
-        self.add_button.setProperty(VARIANT, PRIMARY_VARIANT)
-        self.add_button.clicked.connect(self.choose_files)
-        bar.addWidget(self.add_button)
-        bar.addStretch(1)
-        self.main_layout.addLayout(bar)
+        # the drop zone (#98) and what stops us from starting ---------------------------------
+        self.drop_zone = DropZone(MEDIA_EXTENSIONS)
+        self.drop_zone.chooseRequested.connect(self.choose_files)
+        self.main_layout.addWidget(self.drop_zone)
 
         self.requirement = Message(variant='warning')
         self.requirement.setObjectName('transcripts_requirement')
@@ -245,54 +336,68 @@ class TranscriptsWindow(Window):
         self.status_line.hide()
         self.main_layout.addWidget(self.status_line)
 
-        # left: the queue and the list --------------------------------------------------------
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, gap, 0)
+        # one column: the queue and the list --------------------------------------------------
+        self.queue_column = _Column()
+        left_layout = QVBoxLayout(self.queue_column)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        # #103: one `ui buttons` group, 「加入檔案…」 and the red 「刪除選取」 (greyed until a
+        # transcript is ticked)
+        self.file_buttons = Buttons()
+        self.add_button = QPushButton(translate(CONTEXT, ADD_FILES))
+        self.add_button.setObjectName('transcripts_add_button')
+        self.add_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.add_button.clicked.connect(self.choose_files)
+        self.delete_button = QPushButton(translate(CONTEXT, DELETE_SELECTED))
+        self.delete_button.setObjectName('transcripts_delete_button')
+        self.delete_button.setProperty(VARIANT, RED_VARIANT)
+        self.delete_button.clicked.connect(self.delete_selected)
+        self.file_buttons.add_button(self.add_button)
+        self.file_buttons.add_button(self.delete_button)
+        left_layout.addWidget(self.file_buttons, 0, Qt.AlignLeft)
         self.queue_header = DividingHeader(translate(CONTEXT, QUEUE_HEADER))
-        self.queue_table = Table([translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_PROGRESS),
-                                  translate(CONTEXT, COL_LEFT), ''], stretch=[4, 4, 2, 3])
+        self.queue_box = QWidget()
+        self.queue_layout = QVBoxLayout(self.queue_box)
+        self.queue_layout.setContentsMargins(0, 0, 0, 0)
+        self.queue_layout.setSpacing(0)
         left_layout.addWidget(self.queue_header)
-        left_layout.addWidget(self.queue_table)
-        self.past_header = DividingHeader(translate(CONTEXT, PAST_HEADER))
+        left_layout.addWidget(self.queue_box)
+        # no header over the list: the tab in the column on the left already says 「逐字稿」 (#103)
         self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
                                  translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
                                  ''], stretch=[0, 5, 5, 4, 2, 0])
-        left_layout.addWidget(self.past_header)
         left_layout.addWidget(self.past_table)
-        delete_row = QHBoxLayout()
-        self.delete_button = QPushButton(translate(CONTEXT, DELETE_SELECTED))
-        self.delete_button.setObjectName('transcripts_delete_button')
-        self.delete_button.clicked.connect(self.delete_selected)
-        delete_row.addWidget(self.delete_button)
-        delete_row.addStretch(1)
-        self.delete_row = QWidget()
-        self.delete_row.setLayout(delete_row)
-        delete_row.setContentsMargins(0, 0, 0, 0)
-        left_layout.addWidget(self.delete_row)
         self.empty_hint = QLabel(translate(CONTEXT, EMPTY_HINT))
         self.empty_hint.setProperty(ROLE, 'field-hint')
         self.empty_hint.setWordWrap(True)
         left_layout.addWidget(self.empty_hint)
         left_layout.addStretch(1)
 
-        # right: the review -------------------------------------------------------------------
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(gap, 0, 0, 0)
+        # the other: the review ---------------------------------------------------------------
+        self.detail_column = _Column()
+        right_layout = QVBoxLayout(self.detail_column)
+        right_layout.setContentsMargins(0, 0, 0, 0)
         head = QHBoxLayout()
         self.title_label = QLabel()
         self.title_label.setProperty(ROLE, 'field-label')
         self.title_label.setWordWrap(True)
         head.addWidget(self.title_label, 1)
-        self.export_button = QPushButton(translate(CONTEXT, EXPORT))
-        self.export_button.setObjectName('transcripts_export_button')
-        self.export_button.clicked.connect(self.export)
-        head.addWidget(self.export_button)
         self.review_head = QWidget()
         self.review_head.setLayout(head)
         head.setContentsMargins(0, 0, 0, 0)
         right_layout.addWidget(self.review_head)
+        # the export toolbox (#103), between the list and the sentences
+        self.toolbox = ExportToolbox()
+        self.export_button = self.toolbox.export_button
+        self.toolbox.exportRequested.connect(self.export)
+        right_layout.addWidget(self.toolbox)
+        self.export_notice = Message(variant='positive')
+        self.export_notice.setObjectName('transcripts_export_notice')
+        self.export_folder_button = QPushButton(translate(CONTEXT, OPEN_FOLDER))
+        self.export_folder_button.setProperty(VARIANT, BASIC_VARIANT)
+        self.export_folder_button.clicked.connect(self.open_export_folder)
+        self.export_notice.add_action(self.export_folder_button)
+        self.export_notice.hide()
+        right_layout.addWidget(self.export_notice)
         self.review_status = Message(variant='info')
         self.review_status.setObjectName('transcripts_review_status')
         right_layout.addWidget(self.review_status)
@@ -313,10 +418,12 @@ class TranscriptsWindow(Window):
         right_layout.addWidget(self.review_hint)
         right_layout.addStretch(1)
 
-        body = QHBoxLayout()
-        body.addWidget(_scrolling(left), LEFT_STRETCH)
-        body.addWidget(_scrolling(right), RIGHT_STRETCH)
-        self.main_layout.addLayout(body, 1)
+        # the settings rows' rule: side by side while each column can have COLUMN_EM
+        self.columns = FieldRow(gap * 2)
+        self.columns.add_field(self.queue_column)
+        self.columns.add_field(self.detail_column)
+        self.main_layout.addWidget(self.columns)
+        self.main_layout.addStretch(1)
 
         queue.queueChanged.connect(self._queue_changed)
         queue.jobProgress.connect(self._on_progress)
@@ -328,16 +435,21 @@ class TranscriptsWindow(Window):
         self.refresh_lists()
         self._show_review(None)
 
+    def two_columns(self):
+        """Whether the queue and the detail are side by side at the width the page has now."""
+        return self.columns.side_by_side()
+
     # -- icons -------------------------------------------------------------------------------
 
     def render_icons(self, dpr=None):
         side = max(1, self.fontInfo().pixelSize())
         ratio = self.devicePixelRatioF() if dpr is None else dpr
         for button, name, colour in (
-                (self.add_button, 'folder-open', theme.BUTTON_TEXT_INVERTED),
-                (self.export_button, 'arrow-square-out', theme.BUTTON_TEXT)):
+                (self.add_button, 'plus', theme.BUTTON_TEXT_INVERTED),
+                (self.delete_button, 'trash', theme.BUTTON_TEXT_INVERTED)):
             button.setIconSize(QSize(side, side))
             button.setIcon(icons.icon(name, side, qcolor(colour), ratio))
+        self.drop_zone.render_icons(ratio)
 
     def event(self, event):
         if event.type() == QEvent.DevicePixelRatioChange:
@@ -345,17 +457,20 @@ class TranscriptsWindow(Window):
         return super().event(event)
 
     def showEvent(self, event):
+        """Only the icons are redrawn (the screen, and so its pixel ratio, is known only now):
+        the lists, the notices and the review follow the queue and the store as they change, so
+        showing the page again builds nothing (ui-design.md, 'Pages are built once')."""
         super().showEvent(event)
-        self.render_icons()         # the screen, and so its pixel ratio, is known only now
-        self.refresh_engine()
-        self.refresh_lists()
-        self._refresh_review()
+        self.render_icons()
+        if self.panel is not None:
+            QTimer.singleShot(0, self._apply_scroll)    # the list is rebuilt once it shows
 
-    def closeEvent(self, event):
-        """Hide, never quit: the queue goes on and the tray shows its progress (spec 5.5)."""
+    def hideEvent(self, event):
+        """Another page, or the window closed: the queue goes on (spec 5.5) and a draft in
+        progress is saved."""
+        super().hideEvent(event)
         if self.source is not None:
             self.source.flush_drafts()
-        super().closeEvent(event)
 
     # -- what stops us from starting ---------------------------------------------------------
 
@@ -397,6 +512,7 @@ class TranscriptsWindow(Window):
         self.requirement.actions_widget.setVisible(blocker in (API, NO_MODEL))
         self.add_button.setEnabled(blocker is None)
         self.add_button.setToolTip(text if blocker else translate(CONTEXT, SELECT_FILES_TIP))
+        self.drop_zone.set_available(blocker is None, text)
         if blocker != self._ready_state:
             self._ready_state = blocker
             self.refresh_lists()        # 「繼續」 follows the same condition
@@ -449,11 +565,9 @@ class TranscriptsWindow(Window):
                 self._show_review(None)
 
     def refresh_lists(self):
-        """Rebuild the two tables from the queue and the store."""
+        """Rebuild the queue's items and the list from the queue and the store."""
         current = self.queue.current_id()
         active = ([current] if current is not None else []) + list(self.queue.queued_ids())
-        self._progress = {}
-        self._left_cells = {}
         rows = []
         for tid in active:
             try:
@@ -461,24 +575,21 @@ class TranscriptsWindow(Window):
             except (KeyError, OSError, ValueError):
                 continue
             rows.append((tid, transcript, tid == current))
-        table_rows = []
-        for index, (tid, transcript, running) in enumerate(rows):
-            if running:
-                bar = Progress()
-                self._progress[tid] = bar
-                progress_cell = bar
-                left = ''
-                self._left_cells[tid] = index
-            else:
-                progress_cell, left = translate(CONTEXT, WAITING), ''
-            table_rows.append([transcript.source_name, progress_cell, left,
-                               self._queue_actions(tid)])
-        self.queue_table.set_rows(table_rows)
-        self._fit_columns(self.queue_table, {2: '0:00:00'})
+        self._clear_queue()
+        for tid, transcript, running in rows:
+            item = QueueItem(tid, transcript.source_name, transcript.source_path)
+            item.clicked.connect(self.open_transcript)
+            item.cancel_button.clicked.connect(lambda _=False, t=tid: self.queue.cancel(t))
+            item.set_open(self.source is not None and self.source.tid == tid)
+            if not running:
+                item.progress.set_percent(0, translate(CONTEXT, WAITING))
+            self._items[tid] = item
+            self.queue_layout.addWidget(item)
         self._show_progress_now(current)
-        has_queue = bool(table_rows)
+        has_queue = bool(rows)
         self.queue_header.setVisible(has_queue)
-        self.queue_table.setVisible(has_queue)
+        self.queue_box.setVisible(has_queue)
+        self.drop_zone.set_compact(has_queue)       # the full zone while the queue is empty
 
         shown = [t for t in self.store.list() if t.id not in set(active)]
         self._checked &= {t.id for t in shown}
@@ -490,12 +601,24 @@ class TranscriptsWindow(Window):
                               self._past_actions(transcript)])
         self.past_table.set_rows(past_rows)
         self._fit_columns(self.past_table, {2: '0000-00-00', 3: '0:00:00', 4: '0000'})
-        self.past_header.setVisible(bool(past_rows))
         self.past_table.setVisible(bool(past_rows))
-        self.delete_row.setVisible(bool(past_rows))
         self.delete_button.setEnabled(bool(self._checked))
-        self.empty_hint.setVisible(not table_rows and not past_rows)
+        self.empty_hint.setVisible(not rows and not past_rows)
         self._update_status_line()
+
+    def _clear_queue(self):
+        for item in self._items.values():
+            self.queue_layout.removeWidget(item)
+            item.hide()
+            item.deleteLater()
+        self._items = {}
+
+    def queue_ids(self):
+        """The ids of the queue's items, from the top (the running file first)."""
+        return list(self._items)
+
+    def queue_item(self, tid):
+        return self._items.get(tid)
 
     def _fit_columns(self, table, samples):
         """Keep the short columns (date, length, count, time left) as wide as their longest
@@ -566,11 +689,6 @@ class TranscriptsWindow(Window):
             layout.addWidget(button)
         return host
 
-    def _queue_actions(self, tid):
-        return self._buttons([
-            ('eye', translate(CONTEXT, OPEN), lambda _=False, t=tid: self.open_transcript(t), True),
-            ('x', translate(CONTEXT, CANCEL), lambda _=False, t=tid: self.queue.cancel(t), True)])
-
     def _past_actions(self, transcript):
         tid = transcript.id
         entries = [('eye', translate(CONTEXT, OPEN),
@@ -584,26 +702,25 @@ class TranscriptsWindow(Window):
 
     def _on_progress(self, tid, processed_s, total_s):
         self._last_progress = {tid: (processed_s, total_s)}
-        bar = self._progress.get(tid)
-        if bar is not None:
-            self._show_progress(bar, tid, processed_s, total_s)
+        item = self._items.get(tid)
+        if item is not None:
+            self._show_progress(item, processed_s, total_s)
         self._update_status_line()
 
     def _show_progress_now(self, current):
-        """A rebuilt table starts from the last progress the running file reported."""
-        if current is None or current not in self._progress or current not in self._last_progress:
+        """Rebuilt items start from the last progress the running file reported."""
+        if current is None or current not in self._items or current not in self._last_progress:
             return
         processed_s, total_s = self._last_progress[current]
-        self._show_progress(self._progress[current], current, processed_s, total_s)
+        self._show_progress(self._items[current], processed_s, total_s)
 
-    def _show_progress(self, bar, tid, processed_s, total_s):
+    def _show_progress(self, item, processed_s, total_s):
         percent = 100.0 * processed_s / total_s if total_s and total_s > 0 else 0.0
         decoding = self.queue.phase() == 'decoding'
-        bar.set_percent(percent, translate(CONTEXT, DECODING) if decoding else '')
-        row = self._left_cells.get(tid)
-        if row is not None and row < self.queue_table.row_count():
-            left = None if decoding else self.queue.remaining_s()
-            self.queue_table.set_text(row, 2, hms(left))
+        item.progress.set_percent(percent, translate(CONTEXT, DECODING) if decoding else '')
+        left = None if decoding else self.queue.remaining_s()
+        item.eta_label.setText('' if left is None else translate(CONTEXT, ETA_LEFT).format(
+            time=hms(left)))
 
     # -- adding files ------------------------------------------------------------------------
 
@@ -615,13 +732,25 @@ class TranscriptsWindow(Window):
             self, translate(CONTEXT, OPEN_CAPTION), self._last_dir, _filter_text())
         return self.add_files(paths)
 
+    @staticmethod
+    def is_supported(path):
+        """Whether `path` has one of the types in `MEDIA_EXTENSIONS` (any case)."""
+        return os.path.splitext(path)[1].lower().lstrip('.') in MEDIA_EXTENSIONS
+
     def add_files(self, paths):
-        """Queue `paths` (files only) when we may start; returns the new transcript ids."""
-        paths = [p for p in paths if os.path.isfile(p)]
-        if not paths or not self.can_start():
+        """The one way into the queue: 「選擇檔案」, 「加入檔案…」 and a drop all end here. Queues
+        the files of `paths` of a supported type when we may start and returns the new transcript
+        ids; a file of another type is left out and the drop zone says 「不支援這種檔案」."""
+        files = [p for p in paths if os.path.isfile(p)]
+        if not files or not self.can_start():
             return []
-        self._last_dir = os.path.dirname(paths[-1])
-        return self.queue.add(paths)
+        supported = [p for p in files if self.is_supported(p)]
+        if len(supported) < len(files):
+            self.drop_zone.flash_refused()
+        if not supported:
+            return []
+        self._last_dir = os.path.dirname(supported[-1])
+        return self.queue.add(supported)
 
     @staticmethod
     def _dropped_paths(mime):
@@ -630,13 +759,25 @@ class TranscriptsWindow(Window):
         return [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
 
     def dragEnterEvent(self, event):
-        if self.can_start() and self._dropped_paths(event.mimeData()):
+        """A drag over the page (not only over the zone): the zone shows whether it will be taken."""
+        paths = self._dropped_paths(event.mimeData())
+        files = [p for p in paths if os.path.isfile(p)]
+        if not self.can_start() or not paths:
+            event.ignore()
+        elif any(self.is_supported(p) for p in files):
+            self.drop_zone.set_state(drop_zone.OVER)
             event.acceptProposedAction()
         else:
+            self.drop_zone.set_state(drop_zone.REFUSED)     # nothing here can be transcribed
             event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self.drop_zone.set_state(drop_zone.IDLE)
+        super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
         paths = self._dropped_paths(event.mimeData())
+        self.drop_zone.set_state(drop_zone.IDLE)
         if paths and self.can_start():
             event.acceptProposedAction()
             self.add_files(paths)
@@ -669,9 +810,23 @@ class TranscriptsWindow(Window):
         except (KeyError, OSError, ValueError):
             return False
         self._show_review(tid)
+        if not self.two_columns():
+            QTimer.singleShot(0, self._reveal_detail)
         return True
 
+    def _reveal_detail(self):
+        """In one column the detail sits under the queue and the list, below what the page
+        shows: scroll the page that hosts this view to it."""
+        area = self.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:
+            area.ensureWidgetVisible(self.detail_column, 0, 0)
+
     def _close_review(self):
+        self.export_notice.hide()
+        self.toolbox.flush()
+        self.toolbox.clear_source()
         if self.panel is not None:
             self.review_host.removeWidget(self.panel)
             self.panel.hide()
@@ -680,6 +835,7 @@ class TranscriptsWindow(Window):
             self.source.close()
             self.source.deleteLater()
         self.panel = self.source = None
+        self._scroll = None
 
     def _show_review(self, tid):
         self._close_review()
@@ -690,9 +846,20 @@ class TranscriptsWindow(Window):
                                          player=player)
             self.panel.empty_label.setText(translate(CONTEXT, NO_SUBTITLES))
             self.source.labelChanged.connect(self._row_label_changed)
+            transcript = self.source.transcript()
+            start = os.path.dirname(transcript.source_path)
+            self.toolbox.set_source(transcript.source_name, self._all_cues, self._selected_cues,
+                                    start if os.path.isdir(start) else '')
+            self.panel.list.itemSelectionChanged.connect(self.toolbox.refresh)
             self.review_host.addWidget(self.panel)
             self.panel.show()
             self.panel.show_history(select_newest=True)
+            # a transcript still being made opens at its newest line, a finished one at its first
+            self._scroll = (self.source.transcript().status in LIVE, 0)
+            self._apply_scroll()
+            QTimer.singleShot(0, self._apply_scroll)    # the list has its size only after this
+        for item_id, item in self._items.items():
+            item.set_open(item_id == tid)
         self._refresh_review()
 
     def _row_label_changed(self, key):
@@ -708,9 +875,28 @@ class TranscriptsWindow(Window):
         if self.source is None or tid != self.source.tid:
             return
         keys = self.panel.selected_keys()
-        if self.source.refresh() and len(keys) > 1:
-            self._reselect(keys)
+        self._remember_scroll()
+        changed = self.source.refresh()
+        if changed:
+            if len(keys) > 1:
+                self._reselect(keys)
+            self._apply_scroll()
         self._refresh_review()
+
+    # -- following the new lines -------------------------------------------------------------
+
+    def _remember_scroll(self):
+        """Where the list is before it is rebuilt: at the bottom (then it follows the new rows)
+        or the row offset the user scrolled to (then it stays there)."""
+        bar = self.panel.list.verticalScrollBar()
+        self._scroll = (bar.value() >= bar.maximum() - AT_BOTTOM_PX, bar.value())
+
+    def _apply_scroll(self):
+        if self.panel is None or self._scroll is None:
+            return
+        following, value = self._scroll
+        bar = self.panel.list.verticalScrollBar()
+        bar.setValue(bar.maximum() if following else value)
 
     def _reselect(self, keys):
         """A rebuild of the list keeps one selected row; give the Shift range back."""
@@ -724,6 +910,7 @@ class TranscriptsWindow(Window):
         """The title, the notices and the export button for the transcript shown."""
         has = self.source is not None
         self.review_head.setVisible(has)
+        self.toolbox.setVisible(has)
         self.review_hint.setVisible(not has)
         if not has:
             self.review_status.hide()
@@ -731,7 +918,7 @@ class TranscriptsWindow(Window):
             return
         transcript = self.source.transcript()
         self.title_label.setText(self._name_text(transcript))
-        self.export_button.setEnabled(bool(transcript.cues))
+        self.toolbox.refresh()          # the lines to write, and how many rows are selected
         status = transcript.status
         header = text = ''
         variant = 'info'
@@ -743,7 +930,7 @@ class TranscriptsWindow(Window):
                             translate(CONTEXT, INTERRUPTED_TEXT))
         elif status == transcript_store.CANCELLED:
             header = translate(CONTEXT, CANCELLED_HEADER)
-        elif status in (transcript_store.RUNNING, transcript_store.QUEUED):
+        elif status in LIVE:
             text = translate(CONTEXT, RUNNING_TEXT)
         self.review_status.set_variant(variant)
         self.review_status.set_header(header)
@@ -779,22 +966,31 @@ class TranscriptsWindow(Window):
 
     # -- exporting ---------------------------------------------------------------------------
 
-    def make_export_dialog(self):
-        """The export dialog for the transcript shown and the rows selected in its list."""
-        if self.source is None:
-            return None
-        transcript = self.source.transcript()
-        start = os.path.dirname(transcript.source_path)
-        return ExportDialog(transcript.source_name, self.source.cues(),
-                            self.source.cues(self.panel.selected_keys()), parent=self,
-                            start_dir=start if os.path.isdir(start) else '')
+    def _all_cues(self):
+        """Every line of the transcript shown, as it is now (the toolbox asks when it writes)."""
+        return self.source.cues() if self.source is not None else []
+
+    def _selected_cues(self):
+        """The lines of the rows selected in the list."""
+        if self.source is None or self.panel is None:
+            return []
+        return self.source.cues(self.panel.selected_keys())
 
     def export(self):
-        """「匯出…」: ask what and where, write the file; returns the path or None."""
-        dialog = self.make_export_dialog()
-        if dialog is None:
+        """「匯出…」: the toolbox asks where, in the platform's dialog, and writes the file;
+        returns the path or None. A written file is confirmed on the page with the folder
+        action."""
+        if self.source is None:
             return None
-        try:
-            return dialog.run()
-        finally:
-            dialog.deleteLater()
+        path = self.toolbox.export()
+        if path:
+            self._exported_path = path
+            self.export_notice.setText(translate(CONTEXT, EXPORTED).format(
+                name=os.path.basename(path)))
+            self.export_notice.show()
+        return path
+
+    def open_export_folder(self):
+        """「開啟資料夾」: the folder the last export was written to, in the file manager."""
+        if self._exported_path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(self._exported_path)))

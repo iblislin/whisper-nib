@@ -630,6 +630,7 @@ class LocalBackendSpec(Base):
 
     def test_transcribe_with_faster_whisper(self):
         rec = {}
+        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
         fw = fake_faster_whisper(rec)
         self.mo['common'].update(language='zh', initial_prompt='提示', hotwords='Kafka',
                                  temperature=0.4)
@@ -654,6 +655,7 @@ class LocalBackendSpec(Base):
 
     def test_transcribe_with_whispercpp(self):
         rec = {}
+        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
         self.mo['local']['backend'] = 'whispercpp'
         self.mo['whispercpp']['model_path'] = os.path.join(REPO, 'LICENSE')   # item 22: must exist
         module = fake_whispercpp_module(rec)
@@ -695,6 +697,14 @@ class ApiSpec(Base):
                                          'base_url': 'https://api.openai.com/v1',
                                          'timeout': 15.0, 'max_retries': 3})
 
+    def test_an_empty_or_null_url_goes_to_openais_address_and_a_custom_one_is_unchanged(self):
+        # #86: null is the default; an emptied field and an old file's '' mean the same
+        for empty in (None, ''):
+            self.assertEqual(self.call(empty)['client']['base_url'], 'https://api.openai.com/v1')
+            self.assertIsNone(self.call(empty)['request']['extra_body'])
+        self.assertEqual(self.call('http://10.0.0.5:8000/v1')['client']['base_url'],
+                         'http://10.0.0.5:8000/v1')
+
     def test_empty_key_and_url_fall_back(self):
         rec = self.call('', env_key='')
         self.assertIsNone(rec['client']['api_key'])
@@ -713,6 +723,7 @@ class ApiSpec(Base):
         self.assertIsNone(self.call('')['request']['extra_body'])
 
     def test_audio_is_uploaded_as_16k_wav(self):
+        self.cm.config['recording_options']['normalise_audio'] = False     # #83: off = as recorded
         name, data, mime = self.call('https://api.openai.com/v1')['file']
         self.assertEqual((name, mime), ('audio.wav', 'audio/wav'))
         self.assertEqual(data[:4], b'RIFF')

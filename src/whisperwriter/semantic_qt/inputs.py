@@ -34,11 +34,16 @@ class _WheelOnlyWhenFocused:
 class _ResyncOnShow:
     """Mixin for spin boxes: QAbstractSpinBox::showEvent rewrites the text from the value
     with its signals blocked, so a validator listening to textChanged would keep a stale
-    verdict on half-typed text that was just replaced; announce the rewritten text."""
+    verdict on half-typed text that was just replaced; announce the rewritten text. Only a
+    real rewrite is announced (#88): a settled text emitted on every show ran every listener,
+    the settings window's whole validation among them, each time a tab was opened."""
 
     def showEvent(self, event):
+        before = self.lineEdit().text()
         super().showEvent(event)
-        self.lineEdit().textChanged.emit(self.lineEdit().text())
+        after = self.lineEdit().text()
+        if after != before:
+            self.lineEdit().textChanged.emit(after)
 
 
 class NumberInput(_ResyncOnShow, _WheelOnlyWhenFocused, QSpinBox):

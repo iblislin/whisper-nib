@@ -66,6 +66,7 @@ class Host:
         self.note_status = mock.Mock()
         self.note_transcription_timing = mock.Mock()
         self.on_transcription_complete = mock.Mock()
+        self.on_session_ended = mock.Mock()         # #75
         # #13: the recommended-settings notice and review (tests/test_review_dialog.py)
         self.refresh_model_review = mock.Mock()
         self.open_model_review = mock.Mock()
@@ -92,7 +93,8 @@ class Wiring(unittest.TestCase):
         host = Host()
         host.settings_window = window = mock.MagicMock()
         host.on_window_closed = host.restart_app = host.open_correction_popup_from_tray = mock.Mock()
-        host.open_transcripts_window = mock.Mock()
+        host._ensure_transcripts_view = mock.Mock()
+        host.on_simulate_error = mock.Mock()        # 0.3.0 #69: the dev menu's arming
         main.WhisperWriterApp.connect_window(host)
         connected = [c.args[0] for c in window.settings_applied.connect.call_args_list]
         self.assertEqual(connected, [host.on_settings_applied])
@@ -100,6 +102,8 @@ class Wiring(unittest.TestCase):
         self.assertEqual(restart, [host.restart_app])
         popup = [c.args[0] for c in window.correctionPopupRequested.connect.call_args_list]
         self.assertEqual(popup, [host.open_correction_popup_from_tray])
+        simulated = [c.args[0] for c in window.simulateErrorRequested.connect.call_args_list]
+        self.assertEqual(simulated, [host.on_simulate_error])
         # saving no longer restarts the program by itself
         self.assertEqual(window.settings_saved.connect.call_args_list, [])
 
@@ -233,6 +237,7 @@ class Reloading(Base):
                 self.model = model
                 self.statusSignal = self.resultSignal = self.finished = mock.MagicMock()
                 self.timingSignal = mock.MagicMock()
+                self.sessionEndedSignal = mock.MagicMock()      # #75
                 FakeThread.instances.append(self)
 
             def isRunning(self):

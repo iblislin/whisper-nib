@@ -84,6 +84,7 @@ class AudioScript:
         self.entered = 0
         self.exited = 0
         self.waits = 0
+        self.timeouts = []          # the timeout of each wait() (#76: never None)
 
     # -- sounddevice ------------------------------------------------------------------------
     def InputStream(self, **kwargs):
@@ -114,6 +115,7 @@ class AudioScript:
 
             def wait(self, timeout=None):
                 script.waits += 1
+                script.timeouts.append(timeout)
                 if script.waits > 100000:
                     raise AssertionError('recording loop did not terminate')
                 if script.script:
@@ -619,6 +621,16 @@ class LifecycleSpec(Base):
         self.assertEqual(self.results, [''])
         self.assertIn('RuntimeError: model exploded', self.stderr)
         self.assertFalse(t.is_recording)
+
+    def test_the_loop_waits_with_a_timeout(self):
+        # #76 (was a [QUIRK]: the wait had no timeout, so a device that delivers nothing held
+        # stop_recording() and stop() up for ever). The wait now ends after LISTEN_TIMEOUT_S, and
+        # the flags are read again after each one.
+        t = self.make()
+        audio = self.run_with(t, frames(SPEECH, 4))
+        self.assertGreater(audio.waits, 0)
+        self.assertEqual(set(audio.timeouts), {ResultThread.LISTEN_TIMEOUT_S})
+        self.assertEqual(ResultThread.LISTEN_TIMEOUT_S, 0.25)
 
     def test_stream_open_error_emits_error_and_empty_result(self):
         t = self.make()

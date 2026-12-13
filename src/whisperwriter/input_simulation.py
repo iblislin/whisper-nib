@@ -7,7 +7,7 @@ Four delivery methods are supported, chosen by `post_processing.input_method`:
 
 - ``clipboard``: put the text on the clipboard, send the paste shortcut to the window that was
   focused when recording started, then put the user's previous clipboard back. This is the only
-  method that can replace the previous paste in place (BackSpace burst, X11 only).
+  method that can replace the previous paste in place (a BackSpace burst, on X11 and on Windows).
 - ``pynput``: synthesise one key press/release per character.
 - ``ydotool`` / ``dotool``: hand the text to the respective uinput tool.
 
@@ -29,6 +29,7 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
+from whisperwriter import simulate
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
 
@@ -80,6 +81,19 @@ class PasteResult(NamedTuple):
     pasted: bool
     replaced: int
     note: Optional[str]
+
+
+class TargetWindowGone(Exception):
+    """The window a continuous session was started in no longer exists when its text is pasted
+    (#75). The text has been put on the clipboard instead; error_log reports it as a paste
+    failure with its own code (the exception says what it is, `target_gone`)."""
+
+    target_gone = True
+
+    def __init__(self, target=None):
+        self.target = target
+        super().__init__(f'the window {target} the dictation started in is gone; '
+                         f'the text is on the clipboard')
 
 
 class ReplaceRequest(NamedTuple):
@@ -205,6 +219,17 @@ def active_window_id():
     return _xdotool('getactivewindow') or None
 
 
+def window_exists(window_id):
+    """Whether `window_id` (as active_window_id() gave it) is still a window: False for nothing,
+    and for a window that has been closed since (#75). The one platform seam of that check."""
+    if not window_id:
+        return False
+    if sys.platform == 'win32':
+        return bool(_user32.IsWindow(int(window_id)))
+    # xdotool fails for an id the X server no longer knows; an empty name is still a window
+    return _xdotool('getwindowname', window_id) is not None
+
+
 def window_class(window_id):
     """Lower-case class name of `window_id`, or '' when unknown."""
     if not window_id:
@@ -276,7 +301,7 @@ class InputSimulator:
     def typewrite(self, text, replace=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
 
-        Returns a PasteResult. Only the clipboard method on X11 can honour `replace`.
+        Returns a PasteResult. Only the clipboard method can honour `replace` (X11 and Windows).
 
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
         correction paste comes from the GUI thread). One insertion at a time, so the
@@ -285,10 +310,28 @@ class InputSimulator:
         with _TYPING_LOCK:
             return self._typewrite(text, replace)
 
+    def paste_into(self, target, text):
+        """Insert a whole continuous session's `text` into `target`, the window that had the focus
+        when the session started (#75); returns the PasteResult.
+
+        When that window is gone nothing is typed: `text` goes to the clipboard and
+        TargetWindowGone is raised (the typing worker reports it). A `target` of None (the
+        platform would not name the window) cannot be checked and is pasted to the focus, as
+        every dictation was before.
+        """
+        with _TYPING_LOCK:
+            # (--simulate-error target-gone spends its kind here: a live window counts as closed)
+            if target and (simulate.take('target-gone') or not window_exists(target)):
+                pyperclip.copy(text)
+                raise TargetWindowGone(target)
+            self.target_window_id = target
+            return self._typewrite(text, None)
+
     def _typewrite(self, text, replace):
         if not text or not text.strip():
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
+        simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
@@ -303,7 +346,7 @@ class InputSimulator:
             self._type_with_dotool(text, delay)
         # Any other method value sends nothing yet still reports success (spec quirk, kept).
 
-        self.last_paste.disarm(f'input_method {method} cannot be replaced')
+        self.last_paste.mark_unsupported(f'input_method {method} cannot be replaced')
         note = f'input_method is {method}, not clipboard' if replace is not None else None
         return PasteResult(True, 0, note)
 
@@ -334,7 +377,7 @@ class InputSimulator:
             time.sleep(_ACTIVATE_SETTLE_S)
 
         on_windows = sys.platform == 'win32'
-        erase, note = self._replace_plan(replace, target, on_windows)
+        erase, note = self._replace_plan(replace, target)
 
         paste_key = paste_key_for_window(target)
         ConfigManager.console_print(
@@ -347,11 +390,7 @@ class InputSimulator:
         if on_windows:
             # The per-class paste key is only logged here; Windows always gets Ctrl+V
             # (spec quirk, kept).
-            with self.keyboard.pressed(Key.ctrl):
-                self.keyboard.press('v')
-                self.keyboard.release('v')
-            pasted, replaced = True, 0
-            self.last_paste.disarm('replace is not supported on Windows')
+            pasted, replaced, note = self._paste_windows(text, target, erase, replace, note)
         else:
             pasted, replaced, note = self._paste_x11(text, target, paste_key, erase,
                                                      replace, note)
@@ -362,18 +401,54 @@ class InputSimulator:
         return PasteResult(pasted, replaced, note)
 
     @staticmethod
-    def _replace_plan(replace, target, on_windows):
+    def _replace_plan(replace, target):
         """Decide how many characters to erase first: returns (count, reason-if-refused)."""
         if replace is None:
             return 0, None
-        if on_windows:
-            return 0, 'replace needs xdotool, which Windows lacks'
         if not target:
             return 0, 'no target window is known'
         # Focus is read back after activation: erasing in the wrong window destroys text.
         if active_window_id() != target:
             return 0, 'the target window did not take focus'
         return replace.chars, None
+
+    def _paste_windows(self, text, target, erase, replace, note):
+        """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
+
+        Same shape as _paste_x11: every key we send is inside LastPaste.synthetic(), because
+        the keyboard hook that watches the user reports our own SendInput keys too, and the
+        paste is armed inside the bracket. The one difference is the guard: the foreground
+        window is read again inside the bracket, right before the first BackSpace.
+        """
+        replaced = 0
+        try:
+            if erase:
+                def guard():
+                    refusal = replace.guard() if replace.guard else None
+                    if refusal is None and active_window_id() != target:
+                        return 'the target window lost the focus'
+                    return refusal
+
+                with self.last_paste.synthetic(guard) as refusal:
+                    if refusal:
+                        note = f'the guard changed before the first BackSpace: {refusal}'
+                    else:
+                        for _ in range(erase):
+                            self.keyboard.press(Key.backspace)
+                            self.keyboard.release(Key.backspace)
+                            time.sleep(BACKSPACE_DELAY_MS / 1000)
+                        replaced = erase
+
+            with self.last_paste.synthetic():
+                with self.keyboard.pressed(Key.ctrl):
+                    self.keyboard.press('v')
+                    self.keyboard.release('v')
+                self.last_paste.arm(text, target)
+        except BaseException:
+            # A key that would not send leaves the caret anywhere: nothing may stay armed.
+            self.last_paste.disarm('the paste did not go out cleanly')
+            raise
+        return True, replaced, note
 
     def _paste_x11(self, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).

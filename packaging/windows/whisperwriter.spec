@@ -61,13 +61,17 @@ datas = [
     # plus the licence notice.
     (os.path.join(ASSETS, 'phosphor', '*.svg'), os.path.join('assets', 'phosphor')),
     (os.path.join(ASSETS, 'phosphor', 'LICENSE'), os.path.join('assets', 'phosphor')),
+    # The project's own icons (Apache-2.0, #82): the Santa hat icons.svg_path reads at run time
+    # for the REC label's 20-30 December icons; ship their notice with them.
+    (os.path.join(ASSETS, 'icons', '*.svg'), os.path.join('assets', 'icons')),
+    (os.path.join(ASSETS, 'icons', 'LICENSE'), os.path.join('assets', 'icons')),
     # The app logo (Apache-2.0): logo.svg is read at run time for the indicator's engraved
     # glyph; ship its notice with it.
     (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
     (os.path.join(ASSETS, 'logo', 'LICENSE'), os.path.join('assets', 'logo')),
-    # The floating label's font while the playful status text is on (#71): a subset of the
-    # Iansui-derived Light font, SIL OFL 1.1; rec_indicator loads it at run time. The OFL.txt
-    # (upstream notice + the subset's line) must ship with it.
+    # The floating label's font while the playful status text is on (#71) and the transcript
+    # box's (#89): the whole Iansui-derived Light font, SIL OFL 1.1; rec_indicator loads it at run
+    # time. The OFL.txt (upstream notice + the renaming's line) must ship with it.
     (os.path.join(ASSETS, 'fonts', 'WhisperNibLabel-Light.ttf'), os.path.join('assets', 'fonts')),
     (os.path.join(ASSETS, 'fonts', 'OFL.txt'), os.path.join('assets', 'fonts')),
     # The interface translation (rc.4 wave F, src/whisperwriter/i18n.py loads <bundle>/translations): our
@@ -85,7 +89,7 @@ binaries = collect_dynamic_libs('opencc')
 _pc_datas, _pc_binaries, _pc_hidden = collect_all('pydantic_core')
 datas += _pc_datas
 binaries += _pc_binaries
-# fomantic-qt (#16) reads its Lato fonts, Phosphor icons, check-mark font, divider image and flag
+# fomantic-qt (#16) reads its FQT Latin fonts (Lato as TrueType), Phosphor icons, check-mark font, divider image and flag
 # images from files next to its modules (assets/, icons/, noto/): collect them all, and list every
 # module as a hidden import (each family imports its own submodule, so none is found by analysis
 # until it is adopted). The selftest counts these files in the frozen app and CI fails the build

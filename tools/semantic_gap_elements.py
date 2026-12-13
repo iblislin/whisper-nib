@@ -118,7 +118,8 @@ ELEMENTS = [
     element('Right labeled number input',
             ['semantic_qt.NumberInput[labeled-input-control]',
              'semantic_qt.DecimalInput[labeled-input-control]', 'semantic_qt.LabeledInput',
-             'QLabel[input-label]'],
+             'QLabel[input-label]',
+             'QLineEdit[labeled-input-control]'],    # the read-only statistics of the 修正 page (#105)
             'elements/input: ui right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='the harness has the left labeled input; the right one is pending',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
@@ -293,8 +294,8 @@ ELEMENTS = [
     # -- containers (no look of their own) -------------------------------------------------------
     element('Pages, windows and composites',
             ['AboutPage', 'ActivityHeatmap', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
-             'Ct2ModelList', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'ListenWindow', 'ModelList',
-             'ReadWindow', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
+             'Ct2ModelList', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
+             'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
              'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',

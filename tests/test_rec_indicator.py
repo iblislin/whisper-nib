@@ -5,6 +5,7 @@ The recording indicator: a Fomantic label (Phosphor icon + text) that can never 
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rec_indicator
 """
+import datetime
 import os
 import sys
 import time
@@ -23,11 +24,16 @@ def setUpModule():  # noqa: N802
     """These tests pin the plain look (system font, bold, fixed text). A bare RecIndicator reads
     `misc.playful_status_text` from the loaded configuration, which another module of the same
     process may have loaded (default: on); pin it off here. The playful look is tested in
-    test_status_phrases.py and test_label_font.py."""
+    test_status_phrases.py and test_label_font.py. They also pin the normal `record` icon, so
+    the date is pinned to a day outside the Dec 20-30 Christmas icons (#82, test_seasonal_icon.py)."""
+    from whisperwriter import seasonal
     from whisperwriter.ui.rec_indicator import RecIndicator
     patcher = mock.patch.object(RecIndicator, '_configured_playful', staticmethod(lambda: False))
     patcher.start()
     _PLAIN.append(patcher)
+    today = mock.patch.object(seasonal, 'today', lambda: datetime.date(2026, 6, 15))
+    today.start()
+    _PLAIN.append(today)
 
 
 def tearDownModule():  # noqa: N802

@@ -149,6 +149,32 @@ class Render(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(out)), ['modal-confirm@1.0.png'])
             self.assertIn(os.path.join(out, 'modal-confirm@1.0.png'), done.stdout)
 
+    def test_lang_en_draws_the_same_scenes_with_english_texts(self):
+        """--lang en: the same number of pictures, each real, and the pictures differ from the
+        zh_TW ones (a run that ignored the option would write the same bytes)."""
+        with tempfile.TemporaryDirectory() as out:
+            done = run_tool('1.0', out, '--lang', 'en')
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            english = sorted(name for name in os.listdir(out) if name.endswith('.png'))
+            chinese = self.files('1.0')
+            self.assertGreaterEqual(len(english), 18)        # control: the walk saw the app
+            self.assertEqual(len(english), len(chinese))
+            self.assertIn('main-window--status@1.0.png', english)   # page names follow the language
+            self.assertNotIn('main-window--狀態@1.0.png', english)
+            # two scenes whose texts come from the catalogue (the modal / confirm and tray-menu
+            # scenes have Chinese texts hard-coded in tools/semantic_gap.py, so they are the
+            # same picture in both languages)
+            for name in ('correction-popup@1.0.png', 'modal-update-download@1.0.png'):
+                with open(os.path.join(out, name), 'rb') as a, \
+                        open(os.path.join(self.dirs['1.0'], name), 'rb') as b:
+                    self.assertFalse(a.read() == b.read(), f'{name}: same bytes in en and zh_TW')
+
+    def test_an_unknown_language_is_refused(self):
+        with tempfile.TemporaryDirectory() as out:
+            done = run_tool('1.0', out, '--lang', 'fr')
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(os.listdir(out), [])
+
     def test_an_unknown_scene_is_an_error_not_an_empty_set(self):
         with tempfile.TemporaryDirectory() as out:
             done = run_tool('1.0', out, '--scene', 'no such scene')

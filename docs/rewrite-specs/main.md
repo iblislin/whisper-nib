@@ -365,7 +365,10 @@ is built last, on a worker thread (§9.1).
    its own on the recorder thread — round 2), `_engine_ready_callbacks = []`,
    `_engine_error = None`, `_engine_lock = threading.Lock()`, `_arriving_engine = None`.
 2. `resource_sampler = ResourceSampler(parent=self)`; `input_simulator = InputSimulator()`;
-   `typist = OrderedWorker('typing')` (typing runs off the GUI thread).
+   `typist = OrderedWorker('typing', on_error=...)` (typing runs off the GUI thread; 0.3.0 #69:
+   a job that raises is reported to `error_log` as a failed paste, stage `paste`, through
+   `on_error`; the error log's listener, registered right after, shows the toast and the label's
+   reason: see "Failures" below).
 3. **`result_thread = None`, `_last_activation = -inf` and `local_model = None` are set before
    the key listener is created**: the listener can deliver a chord from the moment it exists
    (an explicitly configured backend — both shipped templates say `input_backend: pynput` — is
@@ -376,7 +379,9 @@ is built last, on a worker thread (§9.1).
    `self.on_activation`, `"on_deactivate"` → `self.on_deactivation`. The input simulator keeps a
    `last_paste` tracker; set `last_paste.monitor_ok` to a zero-argument function returning
    whether the listener's current backend (`key_listener.active_backend`, may be none) has a
-   truthy `reports_activity` attribute (missing attribute or no backend → `False`, always a
+   truthy `reports_activity` attribute and is not saying `listening` is false (a backend with no
+   `listening` attribute counts as listening; #84: monitor_ok is true only while the listener
+   really runs) (missing attribute or no backend → `False`, always a
    real `bool`); register `last_paste.on_activity` as callback `"on_activity"`.
 5. (until #69 `self.attach_key_capture()`; it now runs in `_attach_built_window()`, §8.1, since
    it needs the window.)
@@ -733,8 +738,11 @@ offered to the status page as the fact `last_api_timing`.
 - `open_correction_popup_from_tray()`: `self.open_correction_popup(input_simulator.target_window_id)`
   — the window of the last dictation, not the active one (the tray click has just moved focus).
 - `paste_correction(text, target)`: `paste_correction(input_simulator, text, target,
-  correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste)` using
-  the module-level function of that name.
+  correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste,
+  report)` using the module-level function of that name; `report(error)` is
+  `error_log.report(error, stage='replace')` (#84: a Shift+Enter that fell back to a plain paste is
+  recorded as a paste-category event, code `replace-refused`; `show_error` lists it on the 診斷
+  page without a second toast or label, `error_log.QUIET_CODES`).
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
@@ -828,7 +836,11 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
   `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
   emits only with `misc.streaming_partials` on); `resultSignal` →
-  `on_transcription_complete`; `timingSignal` → `note_transcription_timing` (#26, both
+  `on_transcription_complete`; **continuous mode only** (0.3.0, #75): `sessionEndedSignal` →
+  `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
+  holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just
+  remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
+  other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
   during the recording happens when it is over). The tray connection is unconditional: with the
   label off the tray icon is the only status feedback.
@@ -836,8 +848,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
 
 ### 17.4 `stop_result_thread()`
 
-`result_thread.stop()` if the thread exists and is running; otherwise nothing. (Nothing in `src/`
-calls it any more; the continuous-mode tests use it.)
+`result_thread.stop()` if the thread exists and is running (and then, #89, the transcript box beside
+the REC label closes: `rec_indicator.end_session_text()`, since a cancelled session pastes nothing);
+otherwise nothing. (Nothing in `src/` calls it any more; the continuous-mode tests use it.)
 
 ### 17.5 `on_transcription_complete(result)` — the thread's `resultSignal`
 
@@ -851,14 +864,48 @@ In this order:
 2. `typist.submit(input_simulator.typewrite, result)` — typing happens on the worker, in arrival
    order, never on the GUI thread (a long text takes about a second per 200 characters).
    **[QUIRK]** an empty string is submitted too (the thread emits `''` after an error), and the
-   completion chime below also plays then.
+   completion chime below also plays then. **While a continuous session runs (`_session` is a
+   `SessionBuffer`, #75) nothing is typed**: the result is added to the buffer (a blank one adds
+   nothing) and `rec_indicator.set_session_text(buffer.text())` shows what the session has said
+   so far (#89: in the transcript box beside the REC label, no longer inside it; it stays through
+   Transcribing and closes only at §17.5a); steps 3 and the counts (`record_daily_stats`) still happen per segment, step 4 does not.
 3. `correction_popup.refresh()` (the history file already has the new line).
-4. If `misc.noise_on_completion` is truthy: `chime.play()` — a call with no arguments that
-   returns at once.
+4. If no session is running and `misc.noise_on_completion` is truthy: `chime.play()` — a call
+   with no arguments that returns at once. (A session chimes once, for its paste, §17.5a.)
 5. If `recording_mode != 'continuous'`: `key_listener.start()` (re-arm: the listener replaces its
    previous OS-level listeners on every start, see `docs/rewrite-specs/key_listener.md`, and may
    wait up to a couple of seconds for the new ones, on the GUI thread). A continuous session
    delivers many results and ends by itself.
+
+### 17.5a `on_session_ended(failed=False)` — the continuous recorder's `sessionEndedSignal` (0.3.0, #75)
+
+Why: continuous mode used to type each segment into whatever window had the focus the moment it
+was ready, so a user who switched to a PDF while talking got the text in the PDF and lost the focus.
+Now the segments pile up (§17.5) and are pasted once, here.
+
+1. Take `_session` and set it to none; with none, or a buffer that holds nothing (the session
+   heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
+   session that ended on a failure still pastes what was heard (the recorder reported the failure).
+2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count)`. The text is the segments
+   stitched in order by plain concatenation (each keeps the spacing `post_processing` gave it, so
+   this is what the separate pastes added up to; a pair of marks that spans two segments is
+   whole, there being one paste).
+3. `_deliver_session(target, text, segments=1)`, on the typing worker: `input_simulator.paste_into(target,
+   text)` (input_simulation.md §5.3a). When it raises `TargetWindowGone`: open the correction
+   window on the GUI thread (`open_correction_popup()`), then let the exception go on to the
+   worker's `on_error`, which reports it as a paste failure (the toast says the window was closed
+   and the text is on the clipboard; the 診斷 page lists it). Otherwise call
+   `input_simulator.last_paste.note_session_paste(segments)` (#84: only a session of one segment
+   can be replaced by Shift+Enter) and play the chime, on the GUI
+   thread, when `misc.noise_on_completion` is truthy.
+4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
+   `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
+   from the typing worker's `finally`; a session with nothing to paste (step 1) closes it at once.
+   While the session's last segment is still being transcribed (the label says Transcribing) the
+   box stays with the text so far, and that segment's text is appended when it arrives (§17.5).
+
+A cancelled session (`stop()`) emits no `sessionEndedSignal` and pastes nothing; its segments are
+in the correction history like every other transcription, and `stop_result_thread()` closes the box.
 
 ## 18. The `if __name__ == '__main__'` block
 
@@ -949,7 +996,34 @@ the systemd units and the Windows MSI all start the main module directly (since 
 left the real application orphaned when the wrapper was signalled. Its three tests were removed
 together with this section.
 
-## 22. Not pinned (could not be, or would hang / touch a platform)
+## 22. Failures: the toast, the label's reason, the 診斷 page (0.3.0, #69)
+
+Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_errors.py.
+
+- `initialize_components()` registers `_error_reported` on `error_log` (`_error_listener`; removed in
+  `cleanup()`). A report from any thread reaches `show_error(entry)` on the GUI thread through
+  `_run_on_gui`, in the order made.
+- `show_error(entry)` (GUI thread; nothing once `_shutting_down`): `ErrorToaster.notify(entry)`
+  (not for an entry whose code is in `error_log.QUIET_CODES`, i.e. `replace-refused`, #84: the
+  correction paste has already told the user; such an entry only refreshes the list below and
+  sets no label)
+  (made on first use; its `detailsRequested` is `show_error_details`, which opens the 診斷 page,
+  `AppWindow.show_diagnostics()`); the open window re-reads its list (`refresh_recent_errors`);
+  then the REC label: nothing for an entry with a `fallback` (the take went through; the toast
+  says so); `set_error_reason(error_log.category_label(category))` for a failure the recorder
+  announces itself (the recorder's `'error'` status follows and uses the reason); for the stages
+  in `error_log.STANDALONE_STAGES` (`'model_load'`, `'paste'`), which have no such status, the
+  reason AND `updateStatus('error')`, except while a recording thread runs (the REC label is not
+  taken away; the toast says it).
+- Reports made by main.py: a failed first engine load and a failed rebuild (stage `'model_load'`,
+  beside the existing notice and tray state); the typing worker's `on_error` (stage `'paste'`).
+- `connect_window()` connects the window's `simulateErrorRequested` to `on_simulate_error(kind)`:
+  `'model-load'` rebuilds the engine now (`reload_backend()`), the other kinds wait for their take.
+- The `__main__` block calls `_arm_simulated_errors()` before the application is made:
+  `--simulate-error KIND` / WHISPERNIB_SIMULATE_ERROR arm one simulated failure; an unknown kind
+  prints the list of kinds to stderr and exits with status 2.
+
+## 23. Not pinned (could not be, or would hang / touch a platform)
 
 - Actual Windows behaviour of the `ctranslate2` pre-import and of the Win32 hotkey classes: only
   the call structure is tested, with fakes.

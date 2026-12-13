@@ -15,8 +15,10 @@ harmonics, separated by pauses longer than `silence_duration`) through
   `start_result_thread()`, `on_transcription_complete()` and the real `RecIndicator`, with the
   recorder's signals connected exactly as the application connects them;
 - a fake transcriber that takes `--latency` seconds and returns `--chars` characters;
-- a fake input simulator whose `typewrite` costs what the real one costs: one
-  `time.sleep(writing_key_press_delay)` per character.
+- a fake input simulator whose `typewrite` (and `paste_into`, the one paste a continuous session
+  makes when it ends, #75) costs what the real one costs: one `time.sleep(writing_key_press_delay)`
+  per character. Since #75 nothing is typed while the session runs, so the stall to look for is
+  the single long paste at its end: the probe measures that.
 
 Measured: (a) the GUI event loop's longest stall (a 16 ms QTimer's longest gap, minus the 16 ms),
 (b) the longest gap between two repaints of the waveform while it is shown, (c) audio-callback
@@ -115,6 +117,10 @@ class FakeSimulator:
             time.sleep(self.delay)
         self.typed.append((threading.get_ident(), started, time.perf_counter(), text))
         return types.SimpleNamespace(pasted=True, replaced=0, note=None)
+
+    def paste_into(self, target, text):
+        """A continuous session's one paste at its end (#75): the whole text, same cost."""
+        return self.typewrite(text)
 
     def cleanup(self):
         pass
@@ -241,7 +247,8 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
             if thread.isRunning():
                 return False
             drain = getattr(getattr(host, 'typist', None), 'drain', None)
-            return len(simulator.typed) >= bursts and (drain is None or drain(0))
+            # #75: a continuous session types nothing until it ends, then pastes all of it once
+            return len(simulator.typed) >= 1 and (drain is None or drain(0))
 
         def poll():
             if feed.finished.is_set() and not state['stop_sent']:
@@ -283,7 +290,9 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
         'elapsed_s': round(elapsed, 2),
         'segments_cut': recorder.segments_cut,
         'results_typed': len(typed),
-        'typed_in_order': typed_in_order == [segment_text(i + 1, chars) for i in range(len(typed))],
+        # one paste: every segment that was cut, in recording order
+        'typed_in_order': typed_in_order == [
+            ''.join(segment_text(i + 1, chars) for i in range(recorder.segments_cut))],
         'typed_on_gui_thread': sum(1 for ident, *_ in typed if ident == gui_ident),
         'gui_stall_ms': round(max([g * 1000 - GUI_TICK_MS for g in tick_gaps] + [0.0]), 1),
         'gui_gaps_over_50ms': sum(1 for g in tick_gaps if g * 1000 - GUI_TICK_MS > 50),

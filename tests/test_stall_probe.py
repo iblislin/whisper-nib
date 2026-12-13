@@ -92,6 +92,7 @@ class OrderedWorkerTests(unittest.TestCase):
 class MainDispatchesTypingToTheWorker(unittest.TestCase):
     def test_a_result_is_typed_by_the_worker_not_inline(self):
         host = mock.Mock()
+        host._session = None        # no continuous session: a one-take result is typed at once
         with mock.patch.object(ConfigManager, 'get_config_value', return_value=False), \
                 mock.patch.object(ConfigManager, 'console_print'):
             main.WhisperWriterApp.on_transcription_complete(host, 'hello')
@@ -197,20 +198,19 @@ class ProbeRuns(unittest.TestCase):
         self.addCleanup(app_paths.configure)
 
     def test_control_typing_on_the_gui_thread_freezes_the_event_loop(self):
-        # two bursts: the first result is typed while the second is still being recorded
+        # two bursts, one paste at the session's end (#75): 400 characters, on the GUI thread
         result = stall_probe.run_probe(latency=0.3, chars=200, typing='inline', bursts=2,
                                        app=APP)
-        self.assertEqual(result['results_typed'], 2)
-        self.assertEqual(result['typed_on_gui_thread'], 2)
-        self.assertGreater(result['gui_stall_ms'], 500, result)       # 200 x 5 ms
-        self.assertGreater(result['waveform_max_gap_ms'], 500, result)
+        self.assertEqual(result['results_typed'], 1)
+        self.assertEqual(result['typed_on_gui_thread'], 1)
+        self.assertGreater(result['gui_stall_ms'], 500, result)       # 400 x 5 ms
 
     def test_under_a_3s_transcriber_and_a_200_char_result_the_gui_never_stalls(self):
         result = stall_probe.run_probe(latency=3.0, chars=200, typing='worker', bursts=2,
                                        app=APP)
         self.assertEqual(result['segments_cut'], 2, result)
-        self.assertEqual(result['results_typed'], 2, result)
-        self.assertTrue(result['typed_in_order'], result)
+        self.assertEqual(result['results_typed'], 1, result)           # one paste (#75) ...
+        self.assertTrue(result['typed_in_order'], result)              # ... of both segments in order
         self.assertEqual(result['typed_on_gui_thread'], 0, result)
         self.assertLess(result['gui_stall_ms'], 50, result)
         self.assertLess(result['waveform_max_gap_ms'], 100, result)

@@ -29,6 +29,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
+from whisperwriter.ui import transcripts_view as tv  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-4d1e-app-window'
 
@@ -205,40 +206,78 @@ class TranscriptsPage(unittest.TestCase):
         self.assertLess(self.w.transcripts_index, self.w.tabs.indexOf(self.w.tab_pages['model_options']))
         self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
 
-    def test_the_button_asks_main_to_open_the_window(self):
+    def test_there_is_no_button_that_opens_another_window(self):
+        self.assertIsNone(self.w.findChild(QPushButton, 'transcripts_open_window_button'))
+        self.assertFalse(hasattr(self.w.transcripts_page, 'summary'))
+
+    def test_the_first_visit_asks_for_the_content_and_the_page_then_hosts_it(self):
         seen = []
         self.w.transcriptsRequested.connect(lambda: seen.append(1))
-        button = self.w.findChild(QPushButton, 'transcripts_open_window_button')
-        self.assertEqual(button.text(), '開啟逐字稿視窗')
-        button.click()
+        self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.assertEqual(seen, [1])
+        view = self.view()
+        self.w.set_transcripts_view(view)
+        self.assertIs(self.w.transcripts_page.view, view)
+        self.assertTrue(self.w.transcripts_page.isAncestorOf(view))
+        self.w.tabs.setCurrentIndex(0)
+        self.w.tabs.setCurrentIndex(self.w.transcripts_index)
+        self.assertEqual(seen, [1], 'a page that has its content asks for nothing')
 
-    def test_the_summary_line_follows_the_provider_when_the_page_is_shown(self):
-        self.w.set_transcripts_summary_provider(lambda: '正在轉寫 1 個檔案')
+    def test_the_page_follows_the_window_width_by_the_settings_rule(self):
+        view = self.view()
+        self.w.set_transcripts_view(view)
         self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.w.show()
-        APP.processEvents()
         self.addCleanup(self.w.hide)
-        self.assertEqual(self.w.transcripts_page.summary.text(), '正在轉寫 1 個檔案')
+        for width, two in ((self.w.minimumWidth(), False), (2400, True),
+                           (self.w.minimumWidth(), False)):
+            with self.subTest(width=width):
+                self.w.resize(width, 1000)
+                APP.processEvents()
+                self.assertEqual(view.two_columns(), two)
 
-    def test_without_a_provider_the_line_says_nothing_is_running(self):
-        self.assertEqual(self.w.transcripts_page.summary.text(), '沒有進行中的轉寫')
-
-    def test_refresh_summary_re_reads_the_provider(self):
-        line = ['a']
-        self.w.set_transcripts_summary_provider(lambda: line[0])
+    def test_in_one_column_opening_an_item_scrolls_the_page_to_its_detail(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        view = self.view()
+        path = os.path.join(os.path.dirname(view.store.root), 'a.mp4')
+        with open(path, 'wb') as f:
+            f.write(b'x' * 100)
+        record = view.store.create(path, 60.0, 'm.bin', 'whisper.cpp')
+        view.store.append_cues(record.id, [tv.transcript_store.TranscriptCue(0.0, 2.0, f'line {i}')
+                                           for i in range(20)], 0.0)
+        view.queue.current = record.id
+        view.refresh_lists()
+        self.w.set_transcripts_view(view)
         self.w.tabs.setCurrentIndex(self.w.transcripts_index)
         self.w.show()
-        APP.processEvents()
         self.addCleanup(self.w.hide)
-        line[0] = 'b'
-        self.assertEqual(self.w.transcripts_page.summary.text(), 'a')
-        self.w.refresh_transcripts_summary()
-        self.assertEqual(self.w.transcripts_page.summary.text(), 'b')
+        self.w.resize(self.w.minimumWidth(), 500)
+        APP.processEvents()
+        self.assertFalse(view.two_columns())
+        bar = self.w.tabs.widget(self.w.transcripts_index).verticalScrollBar()
+        self.assertEqual(bar.value(), 0)
+        QTest.mouseClick(view.queue_item(record.id).name_label, Qt.LeftButton)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertGreater(bar.value(), 0, 'the detail is under the fold until the page scrolls')
 
-    def test_the_button_carries_the_subtitles_icon(self):
-        button = self.w.findChild(QPushButton, 'transcripts_open_window_button')
-        self.assertFalse(button.icon().isNull())
+    def view(self):
+        from test_correction_popup import FakeStream
+        from test_transcripts_view import FakeQueue
+        from whisperwriter.audio_player import AudioPlayer
+        from whisperwriter.transcripts.store import TranscriptStore
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        view = tv.TranscriptsView(FakeQueue(), TranscriptStore(root=os.path.join(folder.name, 't')),
+                                  lambda: None, lambda: None, lambda: None,
+                                  ffmpeg=lambda: None,
+                                  player_factory=lambda: AudioPlayer(
+                                      stream_factory=lambda rate, channels, callback: FakeStream(
+                                          rate, channels, callback)))
+        self.addCleanup(dispose, view)
+        return view
 
 
 class VerticalColumn(unittest.TestCase):
@@ -376,6 +415,8 @@ class Diagnostics(unittest.TestCase):
         from whisperwriter.semantic_qt import Table
         out = []
         for table in w.diagnostics_page.findChildren(Table):
+            if table is w.diagnostics_page.errors.table:
+                continue        # 0.3.0 #69: 「最近的錯誤」 is the page's own, not a section
             rows = []
             for r in range(table.row_count()):
                 rows.append(tuple(table.cell(r, c).toolTip() for c in range(table.column_count())))
@@ -409,6 +450,65 @@ class Diagnostics(unittest.TestCase):
         w.diagnostics_page.findChild(QPushButton, 'diagnostics_copy_button').click()
         self.assertNotIn('\u200b', QApplication.clipboard().text())
 
+    # #88: the body is built once; a later visit only touches what changed
+    def sections(self, value='1', extra_row=False, title='Alpha'):
+        rows = [('name a', value, 'src'), ('name b', 'fixed', 'src')]
+        if extra_row:
+            rows.append(('name c', 'more', 'src'))
+        return [(title, rows), ('Beta', [('only', 'runtime')])]
+
+    def refresh_with(self, w, sections):
+        with mock.patch.object(aw.diagnostics, 'collect_current', return_value=sections):
+            w.diagnostics_page.refresh()
+
+    def test_88_an_unchanged_refresh_keeps_every_widget_and_rewrites_nothing(self):
+        from whisperwriter.semantic_qt import Table
+        w = build(self)
+        page = w.diagnostics_page
+        self.refresh_with(w, self.sections())
+        before = [t for _, t in self.sections_tables(page)]
+        cells = [t.cell(0, 1) for t in before]
+        with mock.patch.object(Table, 'set_rows', autospec=True) as set_rows, \
+                mock.patch.object(Table, 'set_text', autospec=True) as set_text:
+            self.refresh_with(w, self.sections())
+        # 「最近的錯誤」 is the page's own table and reads its log on every refresh
+        self.assertEqual([c for c in set_rows.call_args_list
+                          if c.args[0] is not page.errors.table], [])
+        set_text.assert_not_called()
+        self.assertEqual([t for _, t in self.sections_tables(page)], before)
+        self.assertEqual([t.cell(0, 1) for t in before], cells)
+
+    def sections_tables(self, page):
+        from whisperwriter.semantic_qt import Table
+        return [(None, t) for t in page.findChildren(Table) if t is not page.errors.table]
+
+    def test_88_a_changed_value_updates_the_cell_in_place(self):
+        w = build(self)
+        page = w.diagnostics_page
+        self.refresh_with(w, self.sections('1'))
+        table = self.sections_tables(page)[0][1]
+        cell = table.cell(0, 1)
+        self.refresh_with(w, self.sections('2'))
+        self.assertIs(self.sections_tables(page)[0][1], table)
+        self.assertIs(table.cell(0, 1), cell)
+        self.assertEqual(cell.toolTip(), '2')
+        self.assertEqual(table.cell(1, 1).toolTip(), 'fixed')
+        self.assertEqual(page.sections, self.sections('2'))
+
+    def test_88_a_changed_row_count_or_title_rebuilds_to_the_new_shape(self):
+        w = build(self)
+        page = w.diagnostics_page
+        self.refresh_with(w, self.sections())
+        self.refresh_with(w, self.sections(extra_row=True))
+        table = self.sections_tables(page)[0][1]
+        self.assertEqual(table.row_count(), 3)
+        self.assertEqual(table.cell(2, 0).toolTip(), 'name c')
+        self.refresh_with(w, self.sections(title='Gamma'))
+        self.assertEqual(len(self.sections_tables(page)), 2)
+        self.assertEqual(self.sections_tables(page)[0][1].row_count(), 2)
+        self.assertIn(aw.diagnostics.section_title('Gamma'), texts(page))
+        self.assertNotIn(aw.diagnostics.section_title('Alpha'), texts(page))
+
     def test_open_log_folder(self):
         w = build(self)
         opener = mock.MagicMock()
@@ -422,6 +522,93 @@ class Diagnostics(unittest.TestCase):
         w.set_runtime_provider(lambda: calls.append(1) or {})
         w.tabs.setCurrentIndex(tab_titles(w).index('診斷'))
         self.assertEqual(calls, [1])
+
+
+class FakeClock:
+    """A clock that answers the given readings in turn (seconds), then the last one."""
+
+    def __init__(self, *readings):
+        self.readings = list(readings)
+
+    def __call__(self):
+        return self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
+
+
+class PageSwitchTimerSpec(unittest.TestCase):
+    """A page that is slow to show is logged once, with how long and whether it was the first
+    visit (the maintainer measures this on Windows, where the probe cannot run)."""
+
+    def setUp(self):
+        from whisperwriter.semantic_qt import VerticalTabs
+        self.tabs = VerticalTabs()
+        self.addCleanup(dispose, self.tabs)
+        for name in ('One', 'Two', 'Three'):
+            self.tabs.addTab(QLabel(name), name)
+        self.tabs.show()
+        APP.processEvents()
+        self.logger = mock.MagicMock()
+
+    def timer(self, *readings):
+        return aw.PageSwitchTimer(self.tabs, clock=FakeClock(*readings), logger=self.logger)
+
+    def switch(self, index):
+        self.tabs.setCurrentIndex(index)
+        for _ in range(5):
+            APP.processEvents()
+
+    def test_a_slow_first_visit_is_logged_with_page_and_milliseconds(self):
+        self.timer(10.0, 10.25)
+        self.switch(1)
+        self.logger.info.assert_called_once_with(
+            "ui: page '%s' shown in %d ms (%s)", 'Two', 250, 'first visit')
+
+    def test_a_slow_second_visit_says_revisit(self):
+        self.timer(10.0, 10.25, 20.0, 20.5, 30.0, 30.4)
+        self.switch(1)
+        self.switch(0)
+        self.switch(1)
+        self.assertEqual(self.logger.info.call_args.args[1:],
+                         ('Two', 400, 'revisit'))
+
+    def test_a_fast_switch_logs_nothing(self):
+        self.timer(10.0, 10.05)
+        self.switch(2)
+        self.logger.info.assert_not_called()
+
+    def test_the_threshold_is_100_ms_exclusive(self):
+        self.timer(0.0, 0.1)        # exactly 100.0 ms (from 0, so no rounding in the difference)
+        self.switch(2)
+        self.logger.info.assert_not_called()
+
+    def test_selecting_the_current_page_again_logs_nothing(self):
+        self.timer(10.0, 11.0)
+        self.switch(0)
+        self.logger.info.assert_not_called()
+
+    def test_one_switch_is_one_line_however_many_paints_follow(self):
+        self.timer(10.0, 10.5)
+        self.switch(1)
+        self.tabs.widget(1).update()
+        APP.processEvents()
+        self.assertEqual(self.logger.info.call_count, 1)
+
+    def test_a_switch_nobody_sees_is_dropped_at_the_next_one(self):
+        self.tabs.hide()
+        APP.processEvents()
+        timer = self.timer(10.0, 11.0, 12.0, 12.5)
+        self.tabs.setCurrentIndex(1)        # hidden: no paint
+        APP.processEvents()
+        self.logger.info.assert_not_called()
+        self.assertIsNotNone(timer.pending)
+        self.tabs.show()
+        self.switch(2)
+        self.assertEqual(self.logger.info.call_count, 1)
+        self.assertEqual(self.logger.info.call_args.args[1], 'Three')
+
+    def test_the_main_window_carries_one(self):
+        w = build(self)
+        self.assertIsInstance(w.page_timer, aw.PageSwitchTimer)
+        self.assertEqual(w.page_timer.THRESHOLD_MS, 100)
 
 
 if __name__ == '__main__':

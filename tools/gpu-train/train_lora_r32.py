@@ -73,6 +73,7 @@ import hashlib
 import json
 import os
 import random
+import sys
 import time
 
 import torch
@@ -80,7 +81,6 @@ import torch.distributed as dist
 import torch.nn.functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import Dataset, DataLoader
-from torch.utils.data.distributed import DistributedSampler
 import soundfile as sf
 import librosa
 
@@ -89,6 +89,10 @@ from transformers import (
     WhisperProcessor,
 )
 from peft import LoraConfig, get_peft_model
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
+import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
 
 TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "out_proj", "fc1", "fc2"]
@@ -287,8 +291,9 @@ def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=4
 
 class WhisperASRDataset(Dataset):
     def __init__(self, rows, processor, max_label_len=448, timestamp_fraction=0.0, label_seed=0,
-                 prompt_fraction=0.0, term_vocab=None, live_text=None):
+                 prompt_fraction=0.0, term_vocab=None, live_text=None, charset=None):
         self.rows = rows
+        self.charset = charset      # ctc_aux.Charset when the CTC auxiliary loss is on, else None
         self.processor = processor
         self.max_label_len = max_label_len
         self.timestamp_fraction = timestamp_fraction
@@ -359,17 +364,21 @@ class WhisperASRDataset(Dataset):
         dec_in, labels = self.decoder_example(idx, len(audio) / 16000.0)
         assert len(dec_in) == len(labels)
 
-        return {
+        item = {
             "input_features": torch.tensor(input_features, dtype=torch.float32),
             "decoder_input_ids": torch.tensor(dec_in, dtype=torch.long),
             "labels": torch.tensor(labels, dtype=torch.long),
         }
+        if self.charset is not None:
+            item["ctc_ids"] = torch.tensor(self.charset.encode(row["text"]), dtype=torch.long)
+        return item
 
 
 def make_collate_fn(pad_token_id):
     """decoder_input_ids are right-padded with pad_token_id (== <|endoftext|>),
     labels with -100 (no loss on padded positions; the decoder is causal, so a
-    padded tail cannot influence any real position)."""
+    padded tail cannot influence any real position). Rows that carry `ctc_ids` (CTC
+    auxiliary loss on) also give `ctc_targets` (padded with ctc_aux.PAD) and `ctc_lengths`."""
     def collate(batch):
         input_features = torch.stack([b["input_features"] for b in batch])
         for b in batch:
@@ -381,7 +390,14 @@ def make_collate_fn(pad_token_id):
             n = len(b["labels"])
             dec_in[i, :n] = b["decoder_input_ids"]
             labels[i, :n] = b["labels"]
-        return {"input_features": input_features, "decoder_input_ids": dec_in, "labels": labels}
+        out = {"input_features": input_features, "decoder_input_ids": dec_in, "labels": labels}
+        if "ctc_ids" in batch[0]:
+            lengths = torch.tensor([len(b["ctc_ids"]) for b in batch], dtype=torch.long)
+            targets = torch.full((len(batch), max(int(lengths.max()), 1)), ctc_aux.PAD, dtype=torch.long)
+            for i, b in enumerate(batch):
+                targets[i, :len(b["ctc_ids"])] = b["ctc_ids"]
+            out.update(ctc_targets=targets, ctc_lengths=lengths)
+        return out
     return collate
 
 
@@ -432,6 +448,25 @@ def main():
                           "<|startofprev|> prompt (half term list, half previous text)")
     # The two vocabulary lists are the maintainer's personal terms and are NOT in
     # the repository; see tools/gpu-train/README.md for the file formats.
+    ap.add_argument("--ctc-weight", type=float, default=0.0,
+                     help="#91: weight of the CTC auxiliary loss on the encoder, total loss = "
+                          "(1 - w) * CE + w * CTC. 0 (default) = off: the run is exactly what it was "
+                          "without this option. 0.1 to 0.3 is the range to try")
+    ap.add_argument("--ctc-targets", choices=["chars"], default="chars",
+                     help="what the CTC head spells: chars = the characters of the training texts "
+                          "(CJK, letters, digits, punctuation). Only used when --ctc-weight > 0")
+    ap.add_argument("--checkpoint-dir", default=None,
+                     help="where the full resumable checkpoints (ckpt-<step>/) and progress.json go "
+                          "(default: <models-dir>/<run-name>/checkpoints). Point it at Google Drive "
+                          "on Colab. See tools/gpu-train/README.md")
+    ap.add_argument("--resume", default="auto",
+                     help="auto: continue from the latest complete checkpoint in --checkpoint-dir "
+                          "(start fresh if there is none); none: start fresh (refused if the "
+                          "directory already holds checkpoints); or a ckpt-<step> directory. A "
+                          "checkpoint made with a different base model, data or key "
+                          "hyperparameters is refused, with the differences listed")
+    ap.add_argument("--keep-checkpoints", type=int, default=2,
+                     help="keep the newest N periodic checkpoints (the final one is always kept)")
     ap.add_argument("--hotwords-file", default=os.environ.get("WW_HOTWORDS_FILE"),
                      help="the live hotwords string: one line, terms separated by commas "
                           "(default: $WW_HOTWORDS_FILE; required)")
@@ -445,6 +480,8 @@ def main():
             ap.error(f"{flag} is required (or set ${env}); see tools/gpu-train/README.md")
         if not os.path.isfile(value):
             ap.error(f"{flag}: no such file: {value} (see tools/gpu-train/README.md)")
+    if not 0.0 <= args.ctc_weight <= 1.0:
+        ap.error(f"--ctc-weight must be between 0 and 1, got {args.ctc_weight}")
 
     if args.checkpoint_every is None:
         args.checkpoint_every = args.eval_every
@@ -476,6 +513,23 @@ def main():
     if torch.cuda.is_available():
         log(f"cuda device: {torch.cuda.get_device_name(LOCAL_RANK)}")
 
+    # Full-state checkpoints (resumable_train.py). Every rank decides identically, so a refusal
+    # makes all ranks exit together.
+    ckpt_root = args.checkpoint_dir or os.path.join(out_dir, "checkpoints")
+    manager = rt.CheckpointManager(ckpt_root, keep_last=args.keep_checkpoints, rank=RANK,
+                                   world=WORLD_SIZE, barrier=dist.barrier if IS_DISTRIBUTED else None,
+                                   log=log)
+    manager.remove_stale_tmp()
+    try:
+        resume_dir = rt.resolve_resume(args.resume, manager)
+    except rt.ResumeRefused as e:
+        log(f"RESUME REFUSED: {e}")
+        if log_f is not None:
+            log_f.close()
+        sys.exit(3)
+    log(f"checkpoint dir: {ckpt_root} (keep {args.keep_checkpoints}); "
+        f"resume: {resume_dir or 'no, starting from step 0'}")
+
     log("loading processor + base model (fp16)...")
     processor = WhisperProcessor.from_pretrained(args.base_model, language="zh", task="transcribe")
     model = WhisperForConditionalGeneration.from_pretrained(args.base_model, torch_dtype=torch.float16)
@@ -506,6 +560,16 @@ def main():
     model = get_peft_model(model, lora_config)
     if IS_MAIN:
         model.print_trainable_parameters()
+    # What a resume is compared on (resumable_train.COMPAT_KEYS plus these). The architecture is
+    # read from the loaded model, so a different checkpoint of the same name is caught too.
+    base_cfg = model.config
+    fingerprint = rt.build_fingerprint(
+        args, WORLD_SIZE,
+        arch=[base_cfg.encoder_layers, base_cfg.decoder_layers, base_cfg.num_mel_bins,
+              base_cfg.d_model, base_cfg.vocab_size],
+        data_sha256=rt.files_digest(args.manifests),
+        hotwords_sha256=rt.file_sha256(args.hotwords_file),
+        terms_sha256=rt.file_sha256(args.terms_file))
     model.cuda(LOCAL_RANK)
     if IS_DISTRIBUTED:
         # find_unused_parameters=False: every LoRA + frozen-base parameter is
@@ -515,6 +579,21 @@ def main():
 
     rows = load_manifest_rows(args.manifests)
     log(f"loaded {len(rows)} training rows from {args.manifests}")
+
+    # CTC auxiliary loss (#91): the character set comes from the training texts, the head is a
+    # Linear on the encoder output kept OUTSIDE the Whisper module (so it can never be exported
+    # with it) and trained by the same optimizer. Off (weight 0): none of this exists.
+    charset = ctc_head = None
+    if args.ctc_weight > 0:
+        charset = ctc_aux.Charset.build(r["text"] for r in rows)
+        ctc_head = ctc_aux.make_head(base_cfg.d_model, charset).cuda(LOCAL_RANK)
+        if IS_DISTRIBUTED:
+            ctc_aux.sync_head_grads(ctc_head, WORLD_SIZE, dist)
+        fingerprint["ctc"] = {"weight": args.ctc_weight, "targets": args.ctc_targets,
+                              "classes": charset.num_classes, "charset_sha256": charset.sha256()}
+        log(f"CTC auxiliary loss: weight={args.ctc_weight} targets={args.ctc_targets} "
+            f"classes={charset.num_classes} (characters + blank), head {base_cfg.d_model} -> "
+            f"{charset.num_classes}")
 
     dev_rows = None
     if args.dev_manifest and IS_MAIN:
@@ -541,7 +620,7 @@ def main():
         f"(hotwords file {args.hotwords_file}, terms file {args.terms_file})")
     dataset = WhisperASRDataset(rows, processor, timestamp_fraction=args.timestamp_fraction,
                                 label_seed=args.seed, prompt_fraction=args.prompt_fraction,
-                                term_vocab=term_vocab, live_text=live_text)
+                                term_vocab=term_vocab, live_text=live_text, charset=charset)
     log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
         f"(fraction requested {args.timestamp_fraction})")
     log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
@@ -552,41 +631,27 @@ def main():
     # shm-size (64MB) is too small -- measured here as a DataLoader worker
     # dying with "Bus error" partway through the smoke run. The dataset is
     # tiny for this pilot, so single-process loading costs nothing.
-    sampler = None
-    if IS_DISTRIBUTED:
-        sampler = DistributedSampler(dataset, shuffle=True, seed=args.seed, drop_last=True)
-    loader = DataLoader(
-        dataset,
-        batch_size=args.batch_size,
-        shuffle=(sampler is None),
-        sampler=sampler,
-        collate_fn=collate,
-        num_workers=0,
-        drop_last=True,
-    )
+    # The sampler (one per rank, a pure function of seed/epoch/rank) and a DataLoader with its own
+    # generator make "epoch + batches consumed" a complete description of the data position, which
+    # is what lets a resumed run see exactly the batches the uninterrupted run would have.
+    sampler = rt.EpochSampler(len(dataset), seed=args.seed, rank=RANK, world=WORLD_SIZE)
+    loader = rt.make_loader(dataset, sampler, args.batch_size, collate)
 
     optimizer = torch.optim.AdamW(
-        [p for p in model.parameters() if p.requires_grad], lr=args.lr
+        [p for p in model.parameters() if p.requires_grad]
+        + ([] if ctc_head is None else list(ctc_head.parameters())), lr=args.lr
     )
     scaler = torch.cuda.amp.GradScaler()
-
-    def set_lr_for_step(step_num):
-        """Linear warmup from 0 -> args.lr over --warmup-steps steps, then
-        held constant. step_num is 1-indexed (the step about to run)."""
-        if args.warmup_steps and args.warmup_steps > 0:
-            scale = min(1.0, step_num / args.warmup_steps)
-        else:
-            scale = 1.0
-        lr_now = args.lr * scale
-        for g in optimizer.param_groups:
-            g["lr"] = lr_now
-        return lr_now
+    # Linear warmup from 0 -> args.lr over --warmup-steps steps, then held constant (the step
+    # about to run, 1-indexed, uses lr * min(1, step / warmup)); a scheduler object so that its
+    # state goes into the checkpoint.
+    scheduler = rt.make_warmup_scheduler(optimizer, args.warmup_steps)
 
     dev_loader = None
     if dev_rows is not None:
         dev_dataset = WhisperASRDataset(dev_rows, processor, timestamp_fraction=args.timestamp_fraction,
                                         label_seed=args.seed, prompt_fraction=args.prompt_fraction,
-                                        term_vocab=term_vocab, live_text=live_text)
+                                        term_vocab=term_vocab, live_text=live_text, charset=charset)
         dev_loader = DataLoader(
             dev_dataset,
             batch_size=args.batch_size,
@@ -597,13 +662,14 @@ def main():
         )
 
     def run_dev_loss():
-        """Mean loss over the full dev set, no_grad, model restored to train()
-        mode afterward. Used ONLY for logging -- never for checkpoint
-        selection or early stopping (the pilot evaluates the final checkpoint
-        only, per the pilot plan's hard rules). IS_MAIN-only when
+        """(mean loss, {part: mean}) over the full dev set, no_grad, model restored to train()
+        mode afterward. The parts (CE and CTC) are empty when the CTC loss is off. Used ONLY for
+        logging -- never for checkpoint selection or early stopping (the pilot evaluates the
+        final checkpoint only, per the pilot plan's hard rules). IS_MAIN-only when
         distributed -- see the dev_rows load-guard above."""
         model.eval()
         total_loss = 0.0
+        part_sums = {}
         total_batches = 0
         with torch.no_grad():
             for batch in dev_loader:
@@ -612,32 +678,49 @@ def main():
                 dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-                total_loss += out.loss.item()
+                    result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight)
+                if isinstance(result, tuple):
+                    result, parts = result
+                    for name, value in parts.items():
+                        part_sums[name] = part_sums.get(name, 0.0) + value.item()
+                total_loss += result.item()
                 total_batches += 1
         model.train()
         base_model = model.module if IS_DISTRIBUTED else model
         if args.gradient_checkpointing:
             base_model.config.use_cache = False
-        return total_loss / max(total_batches, 1)
+        n = max(total_batches, 1)
+        return total_loss / n, {name: total / n for name, total in part_sums.items()}
+
+    def dev_loss_text(loss, parts):
+        """`dev_loss=0.1234`; with CTC on, plus `dev_ce=` and `dev_ctc=` (dev_loss is then the
+        weighted total, dev_ce the number to compare with a run without CTC)."""
+        return f"dev_loss={loss:.4f}" + "".join(f" dev_{name}={v:.4f}" for name, v in parts.items())
 
     model.train()
-    step = 0
-    t_start = time.time()
-    epoch_counter = 0
-    if sampler is not None:
-        sampler.set_epoch(epoch_counter)
-    data_iter = iter(loader)
+    unwrapped = model.module if IS_DISTRIBUTED else model
 
-    def next_batch():
-        nonlocal data_iter, epoch_counter
+    # Resume: put the checkpoint into the live objects (adapter, optimizer, scheduler, scaler,
+    # data position, and last of all the RNG states).
+    start, resumed_final = (0, 0, 0), False
+    if resume_dir:
+        loaded = rt.load_checkpoint(resume_dir, rank=RANK)
         try:
-            return next(data_iter)
-        except StopIteration:
-            epoch_counter += 1
-            if sampler is not None:
-                sampler.set_epoch(epoch_counter)
-            data_iter = iter(loader)
-            return next(data_iter)
+            rt.check_compatible(loaded["meta"], fingerprint)
+        except rt.ResumeRefused as e:
+            log(f"RESUME REFUSED: {e}")
+            if log_f is not None:
+                log_f.close()
+            sys.exit(3)
+        start = rt.apply_resume(loaded, peft_model=unwrapped, optimizer=optimizer,
+                                scheduler=scheduler, scaler=scaler, sampler=sampler,
+                                batch_size=args.batch_size, log=log,
+                                extra_restore=None if ctc_head is None
+                                else (lambda st: ctc_head.load_state_dict(st["ctc_head"])))
+        resumed_final = loaded["meta"].get("reason") == "final"
+        log(f"RESUMED from {resume_dir}: step={start[0]} epoch={start[1]} "
+            f"batches_in_epoch={start[2]} (checkpoint written {loaded['meta'].get('saved_at')})")
+        del loaded
 
     torch.cuda.reset_peak_memory_stats()
 
@@ -659,58 +742,42 @@ def main():
         dist.broadcast(flag, src=0)
         return bool(flag.item())
 
-    stop_reason = "max_steps"
-    while True:
-        if step >= args.max_steps:
-            stop_reason = "max_steps"
-            break
-        if deadline_reached():
-            stop_reason = "deadline"
-            break
+    def forward_loss(batch):
+        input_features = batch["input_features"].cuda(LOCAL_RANK).half()
+        labels = batch["labels"].cuda(LOCAL_RANK)
+        dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
+        with torch.autocast(device_type="cuda", dtype=torch.float16):
+            out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
+            return ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight)
 
-        lr_now = set_lr_for_step(step + 1)
-        optimizer.zero_grad()
-        micro_loss_sum = 0.0
-        for micro in range(args.grad_accum):
-            batch = next_batch()
-            input_features = batch["input_features"].cuda(LOCAL_RANK).half()
-            labels = batch["labels"].cuda(LOCAL_RANK)
-            dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
+    def save_adapter(path):
+        unwrapped.save_pretrained(path)
+        processor.save_pretrained(path)
 
-            with torch.autocast(device_type="cuda", dtype=torch.float16):
-                out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-                loss = out.loss / args.grad_accum
-
-            scaler.scale(loss).backward()
-            micro_loss_sum += loss.item() * args.grad_accum
-
-        scaler.step(optimizer)
-        scaler.update()
-
-        step += 1
-        step_loss = micro_loss_sum / args.grad_accum
-        peak_mem = torch.cuda.max_memory_allocated() / (1024 ** 3)
-        elapsed = time.time() - t_start
-        log(f"step={step}/{args.max_steps} loss={step_loss:.4f} lr={lr_now:.6g} "
-            f"peak_vram_gb={peak_mem:.2f} elapsed_s={elapsed:.1f}")
-
+    def on_step(step, _loss, _lr):
         if dev_loader is not None and step % args.dev_loss_every == 0:
-            dev_loss = run_dev_loss()
-            log(f"step={step} DEV_LOSS dev_loss={dev_loss:.4f}")
+            dev_loss, dev_parts = run_dev_loss()
+            log(f"step={step} DEV_LOSS {dev_loss_text(dev_loss, dev_parts)}")
 
-        if IS_MAIN and step % args.checkpoint_every == 0:
-            ckpt_dir = os.path.join(out_dir, f"step-{step}")
-            to_save = model.module if IS_DISTRIBUTED else model
-            to_save.save_pretrained(ckpt_dir)
-            processor.save_pretrained(ckpt_dir)
-            log(f"saved checkpoint -> {ckpt_dir}")
+    # The step loop, checkpointing and progress.json live in resumable_train.run_training (also
+    # what test_resumable_train.py drives on a tiny CPU model).
+    step, stop_reason = rt.run_training(
+        forward_loss=forward_loss, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
+        loader=loader, sampler=sampler, grad_accum=args.grad_accum, batch_size=args.batch_size,
+        max_steps=args.max_steps, manager=manager, checkpoint_every=args.checkpoint_every,
+        fingerprint=fingerprint, args_for_meta=vars(args), save_adapter=save_adapter, log=log,
+        deadline_reached=deadline_reached, on_step=on_step, start=start,
+        resumed_final=resumed_final, is_main=IS_MAIN,
+        extra_state=None if ctc_head is None else (lambda: {"ctc_head": ctc_head.state_dict()}),
+        progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE),
+        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}")
 
     # Final dev loss at the stop point, regardless of whether it lands on a
     # --dev-loss-every boundary, so the report always has one to cite.
     final_dev_loss = None
     if dev_loader is not None:
-        final_dev_loss = run_dev_loss()
-        log(f"step={step} FINAL_DEV_LOSS dev_loss={final_dev_loss:.4f}")
+        final_dev_loss, final_dev_parts = run_dev_loss()
+        log(f"step={step} FINAL_DEV_LOSS {dev_loss_text(final_dev_loss, final_dev_parts)}")
 
     if IS_MAIN:
         final_dir = os.path.join(out_dir, "final")

@@ -644,7 +644,12 @@ class InitializeSpec(Base):
         self.assertIs(host.key_listener, self.listener)
         self.assertIs(host.correction_popup, self.popup)
         self.assertIn(('ResourceSampler', (), {'parent': host}), self.calls)
-        self.assertIn(('OrderedWorker', ('typing',), {}), self.calls)
+        # 0.3.0 #69: a job of the typing worker that raises is reported to the error log (a paste
+        # failure), so the worker gets a handler; the name and the one positional are unchanged
+        made = [call for call in self.calls if call[0] == 'OrderedWorker']
+        self.assertEqual([(name, args, set(kwargs)) for name, args, kwargs in made],
+                         [('OrderedWorker', ('typing',), {'on_error'})])
+        self.assertTrue(callable(made[0][2]['on_error']))
 
     def test_activation_state_exists_before_the_listener_does(self):
         self.init()
@@ -697,6 +702,11 @@ class InitializeSpec(Base):
         self.init()
         monitor = self.sim.last_paste.monitor_ok
         self.listener.active_backend = SimpleNamespace(reports_activity=True)
+        self.assertIs(monitor(), True)
+        # #84: a backend that claims to report but whose listeners are not running proves nothing
+        self.listener.active_backend = SimpleNamespace(reports_activity=True, listening=False)
+        self.assertIs(monitor(), False)
+        self.listener.active_backend = SimpleNamespace(reports_activity=True, listening=True)
         self.assertIs(monitor(), True)
         self.listener.active_backend = SimpleNamespace(reports_activity=0)
         self.assertIs(monitor(), False)
@@ -2365,7 +2375,12 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
         paste.assert_called_once_with('SIM', 'fixed text', 'TARGET', 'SUB', False,
-                                      host.announce_paste)
+                                      host.announce_paste, mock.ANY)
+        # #84: a refused replace goes to error_log as a paste-stage event
+        error = ValueError('why')
+        with mock.patch.object(main.error_log, 'report') as report:
+            paste.call_args.args[6](error)
+        report.assert_called_once_with(error, stage='replace')
 
     def announce(self, kind, indicator=True):
         host = self.host(tray_icon=mock.Mock(), rec_indicator=mock.Mock() if indicator else None)
@@ -2416,7 +2431,7 @@ class TraySpec(Base):
         self.assertEqual(kw['on_exit'], host.exit_app)
         self.assertEqual(kw['log_dir_text'], '/the/logs')
         # #14 (plan Task 11): the 「逐字稿」 item is the one addition to the rc.5 menu
-        self.assertEqual(kw['on_transcripts'], host.open_transcripts_window)
+        self.assertEqual(kw['on_transcripts'], host.open_transcripts_page)
         self.assertEqual(set(kw), {'on_open_window', 'on_correct', 'on_open_logs', 'on_exit',
                                    'add_update_actions', 'log_dir_text', 'on_transcripts'})
 
@@ -2842,6 +2857,7 @@ class FakeThread:
         self.levelSignal = mock_signal()
         self.partialSignal = mock_signal()      # #66 (M0): both real recorders have it
         self.timingSignal = mock_signal()
+        self.sessionEndedSignal = mock_signal()     # #75: only the continuous recorder has it
         self.finished = mock_signal()
         FakeThread.instances.append(self)
 
@@ -2917,6 +2933,17 @@ class RecordingThreadSpec(Base):
         t.finished.connect.assert_called_once_with(host.reload_backend_if_pending)
         t.levelSignal.connect.assert_not_called()
         t.partialSignal.connect.assert_not_called()
+
+    def test_only_the_continuous_recorders_session_end_is_wired(self):
+        # #75: a continuous session pastes its text once, when it ends; the one-take modes
+        # have nothing to wait for
+        host = self.make('continuous')
+        host.start_result_thread()
+        host.result_thread.sessionEndedSignal.connect.assert_called_once_with(host.on_session_ended)
+        for mode in ('voice_activity_detection', 'press_to_toggle', 'hold_to_record'):
+            host = self.make(mode)
+            host.start_result_thread()
+            host.result_thread.sessionEndedSignal.connect.assert_not_called()
 
     def test_every_recorder_reports_its_timing_to_the_app(self):
         # #26: both recorders, with or without the REC label (the continuous one is the default)

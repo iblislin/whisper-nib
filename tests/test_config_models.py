@@ -57,13 +57,21 @@ def as_list(text):
     return [part.strip() for part in (text or '').split(',') if part.strip()]
 
 
+# Defaults changed after rc.3: the models' value, where it is not the fixture's. #86: the API
+# base URL is empty (null) and the window shows OpenAI's address as a placeholder.
+CHANGED_SINCE_RC3 = {'model_options.api.base_url': None}
+
+
 def rc3_entries():
     """{dotted path: entry} for every setting of the rc.3 fixture the models still have, the list
-    settings in their rc.8 form (a list of the same items)."""
+    settings in their rc.8 form (a list of the same items), the changed defaults as they are now."""
     with open(RC3_SETTINGS, encoding='utf-8') as f:
         found = json.load(f)
     assert all(path in found for path in REMOVED_SINCE_RC3)   # control: the fixture has them
     out = {path: dict(entry) for path, entry in found.items() if path not in REMOVED_SINCE_RC3}
+    for path, value in CHANGED_SINCE_RC3.items():
+        assert out[path]['value'] != value     # control: the fixture still has the old default
+        out[path]['value'] = value
     for path in LISTS_SINCE_RC3:
         assert out[path]['type'] == 'str' and 'list' in out[path]   # control: rc.3 had a string
         out[path]['type'] = 'list'
@@ -98,7 +106,10 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.status_opacity': 80,                         # 0.2.2 #10
                    'post_processing.fullwidth_comma': True,           # postproc, 2026-12-10
                    'misc.streaming_partials': False,                  # #66 M0, 2026-12-11
-                   'recording_options.max_duration': 300000}          # 0.2.1 #60
+                   'misc.transcript_font': 'label',                   # #89
+                   'recording_options.max_duration': 300000,          # 0.2.1 #60
+                   'recording_options.normalise_audio': True,         # #83
+                   'misc.transcripts_low_priority': True}             # #79
 
 
 class K1KeysAndDefaults(unittest.TestCase):
@@ -458,10 +469,18 @@ class B3UrlFormat(unittest.TestCase):
         urls = [p for p, e in rc3_entries().items() if e.get('format') == 'url']
         self.assertEqual(urls, ['model_options.api.base_url'])   # control
         keys = urls[0].split('.')
-        for good in ('https://api.openai.com/v1', 'http://127.0.0.1:8000/v1'):
+        # #86: empty (null, or an emptied field) is valid: it means OpenAI's own address
+        for good in ('https://api.openai.com/v1', 'http://127.0.0.1:8000/v1', None, ''):
             self.assertIsNone(field_error(keys, good), good)
-        for bad in ('ftp://example.com/v1', 'api.openai.com/v1', 'https://', ''):
+        for bad in ('ftp://example.com/v1', 'api.openai.com/v1', 'https://', '   '):
             self.assertIsNotNone(field_error(keys, bad), bad)
+
+    def test_the_base_url_is_empty_by_default_and_its_placeholder_is_openais_address(self):
+        from whisperwriter.config_models import Config
+        self.assertIsNone(Config().model_options.api.base_url)
+        entry = generated_entries()['model_options.api.base_url']
+        self.assertIsNone(entry['value'])
+        self.assertEqual(entry['placeholder'], 'https://api.openai.com/v1')
 
 
 class B4ReplacementsDsl(unittest.TestCase):
@@ -556,7 +575,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 61)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + the unknown key
+        self.assertEqual(len(before), 64)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -820,6 +839,8 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'recording_options.activation_key': set(), 'recording_options.input_backend': set(),
         'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
         'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),
+        'recording_options.normalise_audio': set(),    # #83: always applies
+        'misc.transcripts_low_priority': set(),        # #79: always applies
         'recording_options.max_duration': set(),      # 0.2.1 #60: always applies
         'recording_options.silence_duration': {'recording_options.recording_mode'},
         'recording_options.use_previous_context': {'recording_options.recording_mode'},
@@ -839,6 +860,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.playful_status_text': {'misc.status_indicator'},    # 0.2.2 #70: the same
         'misc.status_opacity': {'misc.status_indicator'},    # 0.2.2 #10: the same
         'misc.streaming_partials': {'misc.status_indicator'},    # #66 M0: drawn in the label
+        'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'correction_popup.history_length': set(),   # rc.5 item 25: always applies
         'updates.auto_check': set(), 'updates.channel': set(),
@@ -847,7 +869,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 60)   # control: the review covers all 60
+        self.assertEqual(len(self.REVIEWED), 63)   # control: the review covers all 63
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -863,8 +885,7 @@ class A9NotApplicableBadValueIsAWarning(FacadeCase):
         cm = self.load({'model_options': {'use_api': True,
                                           'api': {'base_url': 'ftp://example.com'}}})
         self.assertEqual([p for p, _ in cm.get_problems()], ['model_options.api.base_url'])
-        self.assertEqual(cm.get_config_value('model_options', 'api', 'base_url'),
-                         'https://api.openai.com/v1')
+        self.assertIsNone(cm.get_config_value('model_options', 'api', 'base_url'))
 
 
 class D1DuplicateActivationKeys(unittest.TestCase):
@@ -983,7 +1004,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 61)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + the unknown key
+        self.assertEqual(len(leaves), 64)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

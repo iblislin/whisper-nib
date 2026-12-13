@@ -23,11 +23,11 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.semantic_qt import stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import (  # noqa: E402
-    BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, SECONDARY_VARIANT, VARIANT,
+    BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, SECONDARY_VARIANT, VARIANT,
 )
 from whisperwriter.ui import theme  # noqa: E402
 
-VARIANTS = (None, PRIMARY_VARIANT, SECONDARY_VARIANT, BASIC_VARIANT, ICON_VARIANT)
+VARIANTS = (None, PRIMARY_VARIANT, SECONDARY_VARIANT, RED_VARIANT, BASIC_VARIANT, ICON_VARIANT)
 
 
 def themed(testcase):
@@ -135,6 +135,32 @@ class BoxSizeDoesNotChange(unittest.TestCase):
         self.assertEqual(b.height(), height)
         self.assertEqual(self.painted_rows(b)[0], 0)      # the fill reaches the top...
         self.assertEqual(self.painted_rows(b)[1], b.height() - 1)   # ...and the bottom row
+
+
+class RedButton(unittest.TestCase):
+    """#103: `.ui.red.button` (button.css): #db2828, hover #d01919, focus #ca1010, active #b21e1e,
+    white text, and the disabled button is the red at opacity .45 over white."""
+
+    def test_the_values_are_the_ones_of_the_vendored_fomantic_css(self):
+        css = read('server', 'accounts', 'static', 'fomantic', 'fomantic.css')
+        for token, rule in ((tokens.RED, '.ui.red.button,.ui.red.buttons .button{background-color:'),
+                            (tokens.RED_HOVER, '.ui.red.button:hover,.ui.red.buttons .button:hover{background-color:'),
+                            (tokens.RED_FOCUS, '.ui.red.button:focus,.ui.red.buttons .button:focus{background-color:'),
+                            (tokens.RED_ACTIVE, '.ui.red.button:active,.ui.red.buttons .button:active{background-color:')):
+            self.assertIn(rule + token.lower(), css, (token, rule))
+
+    def test_the_disabled_colour_is_red_at_45_percent_over_white(self):
+        red = tuple(int(tokens.RED[i:i + 2], 16) for i in (1, 3, 5))
+        mixed = ''.join(f'{round(c * 0.45 + 255 * 0.55):02X}' for c in red)
+        self.assertEqual(tokens.RED_DISABLED, '#' + mixed)
+
+    def test_the_stylesheet_has_the_five_states(self):
+        sheet = stylesheet.build_stylesheet(17)
+        for suffix, colour in (('', tokens.RED), (':hover', tokens.RED_HOVER),
+                               (':focus', tokens.RED_FOCUS), (':pressed', tokens.RED_ACTIVE),
+                               (':disabled', tokens.RED_DISABLED)):
+            self.assertRegex(sheet, r'QPushButton\[semantic="red"\]' + suffix + r' \{[^}]*background-color: '
+                             + colour, suffix)
 
 
 class DocsAndRules(unittest.TestCase):

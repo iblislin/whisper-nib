@@ -44,7 +44,10 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.status_opacity': 80,          # 0.2.2 #10
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
-                               'recording_options.max_duration': 300000}   # 0.2.1 #60
+                               'misc.transcript_font': 'label',    # #89
+                               'recording_options.max_duration': 300000,   # 0.2.1 #60
+                               'recording_options.normalise_audio': True,   # #83
+                               'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
 # For the templates these three values must load exactly as the file states them (checked
@@ -53,6 +56,11 @@ NEUTRALISED_IN_TEMPLATES = (('model_options', 'common', 'hotwords'),
                             ('model_options', 'common', 'initial_prompt'),
                             ('post_processing', 'replacements'))
 TEMPLATES = ('template_zh_tw', 'template_zh_tw_windows')
+
+# #86: a stored old default that loads as the new default (config_defaults.HISTORICAL_DEFAULTS).
+# The golden value is the old default for the sources that stored it; there the loaded value is
+# the new one (null: OpenAI's address, the same thing). Any other stored value is compared as is.
+OLD_DEFAULT_NOW_NEW = {('model_options', 'api', 'base_url'): ('https://api.openai.com/v1', None)}
 
 
 def asking_step(config, ask):
@@ -138,6 +146,13 @@ class NoEffectiveValueChanges(Case):
                     section, key = path.split('.')
                     self.assertEqual(now[section].pop(key), ADDED_AFTER_THE_GOLDEN_FILE[path], path)
                 expected = json.loads(json.dumps(self.golden[name]['config']))
+                for keys, (old, new) in OLD_DEFAULT_NOW_NEW.items():
+                    *parents, key = keys
+                    golden = expected
+                    for part in parents:
+                        golden = golden[part]
+                    if golden[key] == old:
+                        golden[key] = new
                 if name in TEMPLATES:
                     with open(source, encoding='utf-8-sig') as f:
                         raw = yaml.safe_load(f)

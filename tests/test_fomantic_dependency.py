@@ -83,15 +83,15 @@ class InstalledPackage(unittest.TestCase):
         app = QApplication.instance() or QApplication(sys.argv)     # noqa: F841
         import fomantic_qt
         from fomantic_qt import fonts
-        # the Qt family name the Lato Latin subset registers (the plan said "Lato"; measured)
-        self.assertEqual(fomantic_qt.load_fonts(), 'LatoLatin')
+        # the Qt family name the bundled Lato (TrueType, renamed, 0.3.1) registers
+        self.assertEqual(fomantic_qt.load_fonts(), 'FQT Latin')
         self.assertTrue(Path(fonts.FONT_DIR).is_relative_to(package_dir()))
-        self.assertTrue((Path(fonts.FONT_DIR) / 'LatoLatin-Regular.woff2').is_file())
+        self.assertTrue((Path(fonts.FONT_DIR) / 'FQTLatin-Regular.ttf').is_file())
 
     def test_the_data_files_its_code_reads_are_inside_the_package(self):
         root = package_dir()
-        for rel in ('assets/fonts/lato/LatoLatin-Regular.woff2',
-                    'assets/fonts/lato/LatoLatin-Bold.woff2',
+        for rel in ('assets/fonts/lato/FQTLatin-Regular.ttf',
+                    'assets/fonts/lato/FQTLatin-Bold.ttf',
                     'assets/fonts/fomantic/Checkbox.woff',
                     'assets/images/fomantic/divider-horizontal.png'):
             self.assertTrue((root / rel).is_file(), rel)

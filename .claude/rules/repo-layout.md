@@ -10,6 +10,7 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 | A command a USER runs (directly, from systemd, from a shortcut) | `bin/` — executable, no extension, a short name (`whisperwriter`, `whisper-profile`) | `tools/`, the root |
 | A helper executable a `bin/` launcher puts on PATH, never run by a person (`fake-ibus/ibus-daemon`, the placeholder Qt's ibus plugin looks for) | `libexec/` | `bin/` (it is not a command), `tools/` (the user's launcher needs it, not a developer) |
 | A script a DEVELOPER runs (build, release, translation, logo, statistics, probes, replay) | `tools/` (`tools/gpu-train/` for the remote GPU box) | `bin/`, the root |
+| A notebook a USER opens in Colab or Kaggle (`notebooks/<name>.ipynb`, #74). It is a generated file when a script under `tools/` builds it (`tools/gpu-train/build_colab_notebook.py` builds `train_lora_colab.ipynb`; edit that script, never the `.ipynb`); its guide is `docs/<name>.md`, the logic it calls lives in `tools/` and is tested in `tests/` | `notebooks/` | the root, `tools/`, `docs/` |
 | Packaging and installers | `packaging/` (Windows MSI under `packaging/windows/`) | |
 | systemd units | `systemd/` | |
 | Plans, specs, ledgers, notes, ideas | `docs/` (rewrite specs under `docs/rewrite-specs/`) | the root |

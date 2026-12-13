@@ -76,6 +76,7 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 |---|---|
 | `misc.save_recordings` (int, 0 = off; falsy → 0) | `transcribe` |
 | `model_options.use_api` (bool) | `transcribe` |
+| `recording_options.normalise_audio` (bool, default true; #83) | `levelled`, called by `transcribe_local` and `transcribe_api` |
 | `model_options.local.backend` (`ctranslate2` / `whispercpp`, falsy → `ctranslate2`) | `local_backend` |
 | `model_options.local.{model, device, compute_type, model_path}` | `create_local_model` (faster-whisper) |
 | `model_options.local.{condition_on_previous_text, vad_filter, without_timestamps}` | `transcribe_local`, `transcribe_api` (first two) |
@@ -275,9 +276,17 @@ off when missing.
     (`model.model.device` / `.compute_type`, else the values passed), followed by
     ` (configured: device=… compute_type=…)` naming each configured value that differs.
   - log `Local model created.` and return the model.
+  - 0.3.0 (#69): `create_local_model()` first ends the CPU retry mode (`reset_cpu_fallback()`), see
+    `transcribe_local`; the CPU fallback above builds its engine with the same helper the retry
+    uses (`_build_cpu_whisper_model`, same arguments).
 
 `transcribe_local(audio_data, local_model=None) -> str`
 
+- **Added in #83**: the audio first goes through `levelled(audio_data)`: when
+  `recording_options.normalise_audio` is true (the default) it is `audio_gain.peak_normalise`d,
+  otherwise it is the very same array. Everything below receives that audio. `transcribe_api`
+  does the same before it writes the WAV (§5.8). The recording saved by `save_recording` is never
+  normalised (`transcribe` saves before any engine function runs).
 - If no model is given, one is created with `create_local_model()` (each call — the caller is
   expected to pass the resident model).
 - whisper.cpp: compute `parse_options(model_options)`; if it differs (`!=`) from the model's
@@ -290,14 +299,41 @@ off when missing.
   `bool(local.without_timestamps)`. The result is a pair whose first element iterates segments;
   return the concatenation of every segment's `.text` with no separator (leading spaces that the
   model emits are kept; post-processing strips them).
+- **The CPU retry (0.3.0, #69; tests/test_cpu_fallback.py).** A CUDA runtime failure
+  (`error_log.is_cuda_error`: the message names CUDA / cuBLAS / cuDNN, as `CUDA failed with error
+  out of memory` and `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal` did)
+  raised while decoding, at the call or while the segments are consumed, is not the end of the
+  take. The same audio is decoded again on a CPU engine: the configured model built with
+  `device='cpu'` (`_build_cpu_whisper_model`, the engine the failed-load fallback above builds
+  too; the retry's own `compute_type` is the CPU one), once, and kept. The take returns that text
+  and `error_log.report(error, stage='transcribe', fallback='cpu')` records it (the toast says
+  「已改用 CPU」). The next takes decode on that CPU engine without touching the card, until the
+  engine is replaced (`create_local_model()` resets the fallback; so does a different engine
+  object being passed) or the card answers again: every `GPU_RETRY_S` (300 s) one take is tried on
+  the card first; if it works the fallback ends, if it fails again that take goes to the CPU
+  engine at once and nothing new is reported. An engine that already reports `device == 'cpu'` is
+  retried as it is (the dev switch on a machine with no card). Any other exception propagates
+  unchanged and builds no CPU engine; the whisper.cpp backend and the API are not retried. If the
+  CPU decode (or building its engine) fails too, the exception is `CpuRetryFailed` (a
+  `RuntimeError` with `cpu_retry_failed = True`, `__cause__` the CPU error, its message naming both),
+  the CPU engine is dropped, and `error_log.classify` calls it a transcription failure
+  (`cpu-failed`), not a GPU one.
+- The dev switch (`simulate.py`, `--simulate-error`): `simulate.fire('cuda-oom', 'cuda-device')`
+  runs before the decode on the engine the configuration built (never on the retry's CPU engine),
+  `simulate.fire('model-load')` at the start of the faster-whisper load (outside the try that falls
+  back to the CPU) and `simulate.fire('network')` in `transcribe()` before the engine is chosen.
+  Nothing armed: nothing happens.
 
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
 
 1. Client: `OpenAI(api_key=<OPENAI_API_KEY, or None if unset or empty>, base_url=<api.base_url, or
-   'https://api.openai.com/v1' if empty>, timeout=15.0, max_retries=3)`. A new client per call.
+   'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
+   call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
+   as the empty field's placeholder.)
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
    resent instead of hanging for the SDK's 600 s default.
-2. Body: the samples written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
+2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
+   `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
 3. Extension fields (`extra_body`): sent only when `api.base_url` is non-empty **and** does not
    contain the substring `api.openai.com`. Then `extra_body` is a dict of strings:

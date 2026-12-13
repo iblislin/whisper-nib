@@ -9,7 +9,8 @@ Render a picture of every scene of the app, for before/after comparisons (#16, T
 
 writes `<out>/<scene>@<scale>.png`, one per scene of tools/semantic_gap.py `Scenes` and, for a
 scene that has pages (the main window's tabs), one per page: `main-window--<page>@1.5.png`.
-The scenes are the ones the semantic-gap walk builds, in zh-TW, from synthetic data in a
+The scenes are the ones the semantic-gap walk builds, in zh-TW (`--lang en`: in English; the
+page names in the file names then are the English tab titles), from synthetic data in a
 temporary directory (nothing of the machine's configuration or recordings is read).
 
 The window is shown at its natural size at device-pixel-ratio `--scale` (QT_SCALE_FACTOR; the
@@ -57,10 +58,11 @@ def page_stems(scene, titles):
     return stems
 
 
-def render(scale, out, scenes=None):
+def render(scale, out, scenes=None, language='zh_TW'):
     """Write the pictures of `scenes` (None: all; else names as the module docstring says) at
-    pixel ratio `scale` into the folder `out`. Returns the paths written. Must run in a process
-    that has no QApplication yet (the command line does)."""
+    pixel ratio `scale` into the folder `out`, with the UI in `language` ('zh_TW' / 'en').
+    Returns the paths written. Must run in a process that has no QApplication yet (the command
+    line does)."""
     root = tempfile.mkdtemp(prefix='window-shots-')
     try:
         # The scenes import the correction popup, so pynput, which connects to $DISPLAY when it
@@ -74,7 +76,7 @@ def render(scale, out, scenes=None):
         os.environ['QT_QPA_PLATFORM'] = shared.offscreen_platform(scale, root)
         os.environ['QT_SCALE_FACTOR'] = str(scale)
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        return _render(scale, out, scenes)
+        return _render(scale, out, scenes, language)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -98,7 +100,7 @@ def _settle(app, widgets):
     app.processEvents()
 
 
-def _render(scale, out, scenes):
+def _render(scale, out, scenes, language='zh_TW'):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
@@ -106,9 +108,9 @@ def _render(scale, out, scenes):
     from whisperwriter.ui import theme
     import semantic_gap as gap
 
-    loaded = i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
+    loaded = i18n.install(language, app, [os.path.join(REPO, 'translations')])
     if 'whisperwriter' not in loaded:
-        raise RuntimeError('translations/whisperwriter_zh_TW.qm did not load')
+        raise RuntimeError(f'translations/whisperwriter_{language}.qm did not load')
     theme.apply_theme(app)
 
     wanted = None if scenes is None else {slug(name) for name in scenes}
@@ -156,8 +158,11 @@ def main(argv=None):
     parser.add_argument('--out', required=True, help='the folder the PNGs go to')
     parser.add_argument('--scene', action='append', metavar='NAME',
                         help='render only this scene or page (repeatable)')
+    parser.add_argument('--lang', choices=('zh_TW', 'en'), default='zh_TW',
+                        help='the UI language of the pictures (default zh_TW); the page names '
+                             'in the file names and in --scene follow it, 狀態 in zh_TW')
     args = parser.parse_args(argv)
-    for path in render(args.scale, args.out, args.scene):
+    for path in render(args.scale, args.out, args.scene, args.lang):
         print(path)
     return 0
 

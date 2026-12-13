@@ -73,6 +73,13 @@ r3.2 實際使用的三支腳本都在 `tools/gpu-train/`：`build_train_mix_r31
 
 ## 訓練資料
 
+> **資料來源說明（2026-12-12 補註）。** 這個模型的訓練資料含有 **BreezyVoice 合成的語音**（下表第一、二列）。BreezyVoice 的產生器包含
+> CosyVoice（阿里巴巴，PRC）釋出的權重：論文（arXiv 2501.17790 §3.2.2）寫「We train only the LLM」，而它的 `flow.pt`、`hift.pt`、`speech_tokenizer_v1.onnx`、
+> `campplus.onnx` 與 `FunAudioLLM/CosyVoice-300M` 的同名檔案 sha256 完全相同。下表說「兩處都沒有對合成出來的音訊另訂條款」仍然成立（授權文字上沒有限制），
+> 但這代表模型權重雖然是從非 PRC 的 `whisper-large-v3-turbo` 微調而來，訓練資料有一部分是用 PRC 製造的權重產生的。
+> **2026-12-12 起訓練的新模型不再使用合成語音**；這個已發佈的版本維持不變。細節見 [`../train-data-licences.md`](../train-data-licences.md) 與
+> [`../model-lineage.md`](../model-lineage.md)。
+
 r3.2 用的資料組合與 r3 相同（PLAN「Round 3.1」：「same mix」；「Round 3 results」稽核了組成）。
 
 | 資料 | 用量 | 用途 | 授權（2026-12-07 查證） |

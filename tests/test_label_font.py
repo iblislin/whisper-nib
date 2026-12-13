@@ -130,8 +130,13 @@ class SubsetCoversTheLabel(unittest.TestCase):
             font.save(cut)
             self.assertEqual(missing_characters(cut, label_strings()), ['研'])
 
-    def test_the_font_is_small(self):
-        self.assertLess(os.path.getsize(FONT), 400 * 1024)
+    def test_the_shipped_font_is_the_whole_font_not_a_cut_down_one(self):
+        # #89 (maintainer 2026-12-12): every character a transcript can hold, rare ones included
+        cmap = TTFont(FONT, lazy=True).getBestCmap()
+        self.assertGreater(len(cmap), 12000)
+        self.assertGreater(os.path.getsize(FONT), 10 * 1024 * 1024)
+        for rare in '龘鱻犇矗麤驫鑫森爨':
+            self.assertIn(ord(rare), cmap, rare)
 
     def test_the_names(self):
         names = {(r.nameID): r.toUnicode() for r in TTFont(FONT)['name'].names if r.platformID == 3}
@@ -143,7 +148,9 @@ class SubsetCoversTheLabel(unittest.TestCase):
         # the notices the OFL asks to keep: the upstream copyright, the modification note, the licence
         self.assertTrue(names[0].startswith('Copyright 2025 The Iansui Project Authors'))
         self.assertIn('Modified Version of Iansui', names[10])
-        self.assertIn('Subset for the WhisperNib floating label', names[10])
+        self.assertIn('Renamed WhisperNib Label for the WhisperNib floating label', names[10])
+        self.assertIn('every glyph is kept', names[10])
+        self.assertNotIn('Subset for', names[10])
         self.assertIn('SIL Open Font License, Version 1.1', names[13])
         self.assertIn('OFL', names[14])
         self.assertNotIn(19, names)
@@ -154,6 +161,66 @@ class SubsetCoversTheLabel(unittest.TestCase):
         for forbidden in ('git-host', 'internal.example'):
             self.assertNotIn(forbidden.encode(), blob)
             self.assertNotIn(forbidden.encode('utf-16-be'), blob)
+
+
+@unittest.skipIf(TTFont is None, SKIP_REASON)
+class TheToolsModes(unittest.TestCase):
+    """The tool builds the shipped (whole) font by default and the cut-down one with `subset`;
+    checked on a tiny synthetic font, so the 15 MB source is not needed."""
+
+    def setUp(self):
+        from fontTools.fontBuilder import FontBuilder
+        from fontTools.pens.ttGlyphPen import TTGlyphPen
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        characters = 'A研龘'                  # the label can show the first two; 龘 only a transcript
+        names = ['.notdef'] + [f'uni{ord(c):04X}' for c in characters]
+        builder = FontBuilder(1000, isTTF=True)
+        builder.setupGlyphOrder(names)
+        builder.setupCharacterMap({ord(c): f'uni{ord(c):04X}' for c in characters})
+        pen = TTGlyphPen(None)
+        pen.moveTo((0, 0))
+        pen.lineTo((0, 500))
+        pen.lineTo((500, 500))
+        pen.closePath()
+        glyph = pen.glyph()
+        builder.setupGlyf({name: glyph for name in names})
+        builder.setupHorizontalMetrics({name: (600, 0) for name in names})
+        builder.setupHorizontalHeader(ascent=800, descent=-200)
+        builder.setupNameTable({'familyName': 'Iansui DTTO Light', 'styleName': 'Regular',
+                                'copyright': 'Copyright 2025 The Iansui Project Authors',
+                                'description': 'Modified Version of Iansui 1.012'})
+        builder.setupOS2(usWeightClass=300)
+        builder.setupPost()
+        self.source = os.path.join(self.directory.name, 'source.ttf')
+        builder.save(self.source)
+
+    def build(self, **options):
+        out = os.path.join(self.directory.name, 'out.ttf')
+        tool().build(self.source, out, **options)
+        return TTFont(out)
+
+    def test_by_default_every_glyph_is_kept_and_the_font_is_renamed(self):
+        font = self.build()
+        self.assertEqual(sorted(font.getBestCmap()), sorted(ord(c) for c in 'A研龘'))
+        names = {r.nameID: r.toUnicode() for r in font['name'].names if r.platformID == 3}
+        self.assertEqual((names[1], names[6]), ('WhisperNib Label', 'WhisperNibLabel-Light'))
+        self.assertIn('every glyph is kept', names[10])
+        self.assertTrue(names[0].startswith('Copyright 2025 The Iansui Project Authors'))
+
+    def test_subset_keeps_only_the_characters_the_label_can_show(self):
+        font = self.build(subset=True)
+        self.assertEqual(sorted(font.getBestCmap()), sorted(ord(c) for c in 'A研'))
+        names = {r.nameID: r.toUnicode() for r in font['name'].names if r.platformID == 3}
+        self.assertIn('Subset for the WhisperNib floating label', names[10])
+        self.assertNotIn('every glyph is kept', names[10])
+
+    def test_the_command_line_default_is_the_whole_font(self):
+        out = os.path.join(self.directory.name, 'cli.ttf')
+        self.assertEqual(tool().main([self.source, '--out', out]), 0)
+        self.assertIn(ord('龘'), TTFont(out).getBestCmap())
+        self.assertEqual(tool().main([self.source, '--out', out, '--subset']), 0)
+        self.assertNotIn(ord('龘'), TTFont(out).getBestCmap())
 
 
 ELLIPSIS_CHARACTERS = '…⋯‥︙⋮'      # horizontal and vertical ellipses, two-dot leader, mid-line ellipsis
@@ -214,24 +281,18 @@ class NoEllipsis(unittest.TestCase):
                     continue
                 self.assertFalse(any(c in line for c in ELLIPSIS_CHARACTERS), (name, line))
 
-    @unittest.skipIf(TTFont is None, SKIP_REASON)
-    def test_the_subset_has_no_glyph_for_it(self):
-        cmap = TTFont(FONT, lazy=True).getBestCmap()
-        self.assertIn(ord('研'), cmap)                   # control: the cmap was read
-        for c in ELLIPSIS_CHARACTERS:
-            self.assertNotIn(ord(c), cmap, c)
-
 
 class Licence(unittest.TestCase):
     def read(self, path):
         with open(path, encoding='utf-8-sig', newline='') as f:
             return f.read()
 
-    def test_the_ofl_text_carries_the_upstream_notice_and_one_line_for_the_subset(self):
+    def test_the_ofl_text_carries_the_upstream_notice_and_one_line_for_the_renaming(self):
         text = self.read(OFL)
         self.assertTrue(text.startswith('Copyright 2025 The Iansui Project Authors'))
         self.assertIn('Modifications Copyright 2026 DTTO, CMUH.', text)
-        self.assertIn('Subset for the WhisperNib floating label, 2026', text)
+        self.assertIn('Renamed for the WhisperNib floating label and transcript box, 2026', text)
+        self.assertNotIn('Subset for', text)
         self.assertIn('SIL OPEN FONT LICENSE Version 1.1', text)
         for forbidden in ('git-host', 'internal.example'):
             self.assertNotIn(forbidden, text)
@@ -350,7 +411,7 @@ class TheLabel(unittest.TestCase):
 
         self.addCleanup(restore)
         theme.apply_theme(APP)
-        self.assertIn('LatoLatin', APP.font().families())       # control: the theme is on
+        self.assertIn('FQT Latin', APP.font().families())       # control: the theme is on
         heights = {}
         for playful in (True, False):
             self.playful = playful

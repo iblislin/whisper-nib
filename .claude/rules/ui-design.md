@@ -108,6 +108,10 @@ extend this section rather than styling a page by hand.
   strokes fall to ≈0.5 px at 16 px and render as faint grey). No Fill weight. Keep the source SVGs
   in `assets/phosphor/` with its licence; the app logo's `.ico` carries per-size artwork (flat, simpler,
   heavier strokes at 16/20 px; engraved C2-high from 24 px).
+  **The one exception to "Phosphor only"** (#82, maintainer 2026-12-12): the Santa hat of the REC label's
+  20-30 December icons is drawn by this project to Phosphor's specification (256 grid, stroke 16 / 8, round
+  caps and joins) and lives in `assets/icons/`, never in `assets/phosphor/`, which holds Phosphor's files
+  unmodified; it follows the same weight rule.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a
@@ -318,6 +322,26 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   rather than `QToolTip.showText`.
 - Help must be true for every mode the field is visible in (e.g. a CPU-thread setting explains
   what it still affects when the GPU is on).
+- **Formatting of tooltip text** (#55, maintainer 2026-12-10). The text is still plain; the popup
+  reads two bits of structure (`ui/widgets/tip_body.py`): **a blank line is a paragraph break**
+  and **a line that starts with `• ` is a bullet item** (consecutive ones are one Fomantic `ui
+  bulleted list`, drawn by fomantic-qt's `List`). Write a description accordingly, in English
+  source and zh-TW alike (`tests/test_description_format.py` checks the structure of both):
+  - **a paragraph is short** (English at most 260 characters, zh-TW 140), a longer text is split
+    at a blank line into paragraphs that each say one thing;
+  - **parallel items are bullets**, one per line ("x: …, y: …, z: …" run into a sentence is the
+    thing to avoid): the modes of a setting, the backends a statement differs for, the cases of
+    a limit;
+  - **an option is named by its label** (`option_labels`) where the setting has one, never by the
+    stored value (`continuous`); an option with no label reads as its stored value;
+  - **a setting with `option_help` gets its option list in the tooltip automatically**: one
+    bullet per option in view, `<option label>: <option help>` in the interface language, after
+    the description's first paragraph and following the options that follow another setting
+    (compute type follows Device). It is built from the metadata (`settings_window.
+    setting_tooltip`), never by a setting's name; the description therefore is one intro
+    sentence and does not repeat the options.
+  A statement that depends on the backend says so per backend (the hotwords' head is kept by
+  ctranslate2, its tail by whispercpp).
 
 ## Windows and layout
 
@@ -340,6 +364,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - Progress uses the Semantic `ui progress` look (a `semantic_qt` component): rounded track,
   `PRIMARY` bar, percentage + "已下載 X / Y MB" label, the `active` sheen while running,
   `success` green when done, `error` red with the reason.
+- **The one exception to "progress uses the `ui progress` look" is the floating label's progress
+  bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
+  in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
+  label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
+  `ui progress`; do not give a window a groove or the label a blue bar.
 - Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
   content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets
@@ -364,6 +393,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   on the right one `ui buttons` group, 「套用」 (grey, stays open) then 「確定」 (PRIMARY, Enter, closes).
   **No Cancel**: the title-bar X closes, and when something edited since the last Apply is unapplied
   it asks 「有尚未套用的修改」 (套用並關閉 primary / 放棄修改 / 繼續編輯). Edits already applied stay.
+- **Unapplied marks** (#94): a tab with changes Apply would write (live settings included, since
+  they are written only by Apply) shows an orange empty circular dot at its item's right end
+  (tooltip 「有 N 項修改尚未套用」), and each such field a thin orange bar at its left edge. Both
+  follow Apply's own rule (`unapplied_settings()`), update in place with the Apply button's state,
+  and clear on Apply or when the value is changed back. The close prompt is unchanged.
 
 ## The main window's column and its pages (rc.5 items 16, 20, 21)
 
@@ -380,8 +414,62 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
+- **The 逐字稿 page holds the whole transcripts feature; it never opens a window of its own**
+  (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is built by main.py on the
+  first visit, so start-up loads none of it. A queue item is two rows (the file name alone, its
+  full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
+  detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
+  the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
+  A list that grows while it is read follows its newest row unless the user has scrolled up.
+- **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
+  The page carries no title of its own (the tab says it). On top is the **drop zone**
+  (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`
+  and a `ui icon header`): full while the queue is empty, a slim strip over the queue when it has
+  items, built once and re-arranged, never rebuilt. The WHOLE page is the drop target; the zone
+  shows the drag (a colour, a solid border and 「放開以加入佇列」; 「不支援這種檔案」 for files it does
+  not take). 「選擇檔案」, 「加入檔案…」 and a drop all end in `TranscriptsView.add_files`, which is the
+  one place that filters by `MEDIA_EXTENSIONS`. Over the file list sits one `ui buttons` group:
+  「加入檔案…」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the latter
+  greyed until a transcript is ticked. Export is **not a dialog**: the toolbox
+  (`ui/export_toolbox.py`) sits between the file list and the sentences, row one the format, the
+  range and 「匯出…」, row two the style (text colour, background colour, background opacity, font
+  size) and under them a live preview. **A format that cannot express an option greys it with the
+  reason** (`subtitles.support`: ASS and WebVTT all four, SRT the text colour only, TXT none), and the
+  value stays. The style is UI state in `ui-state.json` (key `export_style`), not a setting. Colours
+  are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
+  is not a themed window.
+- **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
+  height; the result box (`committed`, top) and the correction box (`edit`, bottom) of
+  `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the
+  page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
+  splits its fixed height the same way and never grows the popup. Guarded by
+  `tests/test_correction_panel.py::TextAreasShareTheHeight`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
+
+## Pages are built once (#88)
+
+- **Build, then update in place.** A page builds its widgets when it is constructed (or on its first
+  refresh, for content known only then). Showing it or switching tabs only updates content (cell text,
+  labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
+- **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
+  switch: do it on a worker thread and show a placeholder until it returns.
+- **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`.
+- **Guard.** `tests/test_page_switch_widgets.py` fails when a revisit of any page creates a widget.
+
+## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
+
+- Never the bare word "error": the floating label says the short reason (`error_log.category_label`:
+  「GPU 錯誤」, 「模型載入失敗」 ...), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
+  says the reason in plain words, what to do and a 「［詳細］」 link, and the 診斷 page lists the last 50
+  with the traceback (`ui/recent_errors.py`, a `semantic_qt.Table` whose rows expand in place).
+  The same category within 60 s is ONE toast with `×N`. The wording lives in `error_log.py`
+  (English sources, translated like every text), never in the widget that shows it.
+- A new kind of failure goes through `error_log.report(exc, stage=...)`; it never builds its own
+  toast, notice or message box. The toast is a window of its own that never takes focus.
+- Every failure path can be triggered without breaking anything real: `--simulate-error KIND`
+  (`simulate.py`), and in dev mode the 診斷 page's 「觸發測試錯誤」 menu. A new failure path adds its
+  kind there and a test that goes through the same switch.
 
 ## Verify
 

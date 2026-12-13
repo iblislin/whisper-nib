@@ -48,6 +48,12 @@ _CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' 
 if _CLAIM == single_instance.WOKE:
     sys.exit(0)         # the running copy came to the front; nothing was loaded or written
 
+# The start-up priority guard (#100): a launch below normal priority (Task Scheduler starts a task at
+# BelowNormal by default, and a child inherits its parent's class) is lifted to normal here, before
+# any heavy import and before whisper-server exists. Its INFO line is printed once the log is open.
+from whisperwriter import process_priority  # noqa: E402
+_PRIORITY_NOTE = process_priority.raise_startup_priority() if __name__ == '__main__' else None
+
 # On Windows the system's MSVC runtime has to be loaded before Qt brings its own, older copy,
 # or loading a CTranslate2 model crashes. The MSI ships without the package; that is fine.
 if os.name == 'nt':
@@ -64,6 +70,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import daily_stats  # noqa: E402
+from whisperwriter import error_log  # noqa: E402
+from whisperwriter import simulate  # noqa: E402
 from whisperwriter import token_rate  # noqa: E402
 from whisperwriter import debug_trace  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
@@ -78,7 +86,8 @@ from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator  # noqa: E402
+from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
+from whisperwriter.input_simulation import InputSimulator, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.semantic_qt import Modal  # noqa: E402
@@ -90,6 +99,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import AppWindow  # noqa: E402
 from whisperwriter.ui.correction_panel import CorrectionState  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
+from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
@@ -124,6 +134,9 @@ ENGINE_RELOADING = QT_TRANSLATE_NOOP(
     'main', 'The transcription engine is reloading; try again in a moment.')
 # The activation chord was pressed while the first engine of this run is still being built (#50).
 ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
+NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
+    'main', 'The new model was not downloaded (another download is running, or this build '
+            'cannot download models). Use the model list in Settings.')
 # The REC label's icon for that notice (assets/phosphor).
 ENGINE_LOADING_ICON = 'dots-three-circle'
 # The REC label's icon for the "the server is older than this app" notice (assets/phosphor).
@@ -131,16 +144,13 @@ SERVER_OLDER_ICON = 'warning-circle'
 CHIME_FAILED = QT_TRANSLATE_NOOP(
     'main', 'The completion sound cannot be played ({reason}); this is shown once')
 API_DEVICE = QT_TRANSLATE_NOOP('main', 'API (a remote server)')
-# The offline transcriber (#14): the tray's progress line, the notice when a job ends, the line
-# on the main window's page, and the question when an exit would stop a job.
+# The offline transcriber (#14): the tray's progress line, the notice when a job ends, and the
+# question when an exit would stop a job.
 TRANSCRIPT_PROGRESS = QT_TRANSLATE_NOOP('main', 'Transcript: {name} {percent}%')
 # While FFmpeg decodes: no percentage, or the tray would count to 100 % twice (decode, then transcribe)
 TRANSCRIPT_DECODING = QT_TRANSLATE_NOOP('main', 'Transcript: {name} (reading audio)')
 TRANSCRIPT_DONE = QT_TRANSLATE_NOOP('main', 'Transcript finished: {name}')
 TRANSCRIPT_FAILED = QT_TRANSLATE_NOOP('main', 'Transcript failed: {name} ({reason})')
-TRANSCRIPT_SUMMARY = QT_TRANSLATE_NOOP('main', 'Transcribing {name} ({percent}%).')
-TRANSCRIPT_SUMMARY_WAITING = QT_TRANSLATE_NOOP(
-    'main', 'Transcribing {name} ({percent}%); {count} more waiting.')
 TRANSCRIPT_EXIT_TITLE = QT_TRANSLATE_NOOP('main', 'Transcript in progress')
 TRANSCRIPT_EXIT_TEXT = QT_TRANSLATE_NOOP(
     'main', 'A transcript is still being made. Cancel it and exit?')
@@ -183,6 +193,10 @@ def keep_running_without_windows(app):
 
 def _model_options():
     return ConfigManager.get_config_section('model_options')
+
+
+def _transcripts_low_priority():
+    return bool(ConfigManager.get_config_value('misc', 'transcripts_low_priority'))
 
 
 def _recording_mode():
@@ -265,6 +279,15 @@ def _run_on_gui(host, job):
         host.guiJob.emit(job)
 
 
+def _end_session_text(host):
+    """GUI thread: a continuous session is over (pasted, or it had nothing to paste), so the
+    transcript box beside the REC label closes (#89). A module function, like _run_on_gui, so the
+    stub hosts that borrow on_session_ended need nothing new."""
+    indicator = getattr(host, 'rec_indicator', None)
+    if indicator:
+        indicator.end_session_text()
+
+
 def _adopt_on_gui_thread(qobject):
     """Move a QObject made on another thread (the key listener's) to the GUI thread, from the
     thread it lives in, before anything is connected to or started on it."""
@@ -272,6 +295,18 @@ def _adopt_on_gui_thread(qobject):
     move = getattr(qobject, 'moveToThread', None)
     if app is not None and callable(move) and not gui_thread.is_gui_thread():
         move(app.thread())
+
+
+def _arm_simulated_errors(argv=None, environ=None):
+    """The dev switches (#69, simulate.py): `--simulate-error KIND` or WHISPERNIB_SIMULATE_ERROR arms
+    one simulated failure, and `--simulate-date YYYY-MM-DD` (#82) sets the day the seasonal REC
+    icon sees. A kind or a date that does not exist ends the start with the list of those that
+    do, instead of a run in which nothing happens and nobody knows why."""
+    try:
+        simulate.install_from_command_line(argv, environ)
+    except ValueError as error:
+        print(f'WhisperNib: {error}', file=sys.stderr)
+        raise SystemExit(2)
 
 
 def _tray_status_if_any(host, status):
@@ -282,12 +317,12 @@ def _tray_status_if_any(host, status):
 
 
 def _refresh_transcripts_engine(host):
-    """The Transcripts window re-asks what stops it from starting (an engine switch, a model
-    download); a window that is not built has nothing to refresh. A module function rather than
+    """The 「逐字稿」 page's view re-asks what stops it from starting (an engine switch, a model
+    download); a view that is not built has nothing to refresh. A module function rather than
     a method, so the stub hosts that borrow on_settings_applied need nothing new."""
-    window = getattr(host, 'transcripts_window', None)
+    window = getattr(host, 'transcripts_view', None)
     if window is not None:
-        _run_logged('the transcripts window', window.refresh_engine)
+        _run_logged('the transcripts page', window.refresh_engine)
 
 
 def _sweep_transcript_temp():
@@ -397,6 +432,33 @@ def _close_engine(model):
         close()
 
 
+def _offer_new_model(host):
+    """GUI thread, once the first engine is in place (#78, model_notice.py): a user whose model is
+    an older round of the catalogue is told ONCE that a newer one is out. It is recorded as
+    shown before the question is asked, so 「稍後」, Esc and 「下載」 alike end it for that round.
+    「下載」 opens the model list at its newest round and starts the recommended download through
+    the ordinary verified download; nothing is switched or written to the configuration here, the
+    user switches with 「使用」 in the list. Not for a guest, a run whose engine failed or one
+    that is shutting down."""
+    if (getattr(host, 'guest', False) or getattr(host, '_shutting_down', False)
+            or getattr(host, '_engine_error', None) is not None):
+        return
+    from whisperwriter import model_notice
+    from whisperwriter import update_ui
+    rnd = model_notice.pending(_model_options())
+    if rnd is None:
+        return
+    model_notice.dismiss(rnd.key)
+    if not update_ui.ask_new_model(rnd):
+        return
+    show = getattr(host._ensure_settings_window(), 'show_model_settings', None)
+    if callable(show):
+        show()
+    controller = getattr(host, 'model_controller', None)
+    if controller is None or not controller.download(model_notice.recommended_asset().key):
+        host.notify(TRAY_HINT_TITLE, tr(NEW_MODEL_NOT_STARTED))
+
+
 def _run_logged(what, function):
     """Call function(); an exception is logged with `what`, never raised, so the caller's
     next steps still run."""
@@ -434,7 +496,10 @@ def _prefetch_server_version():
 
 def _backend_reports_activity(listener):
     backend = getattr(listener, 'active_backend', None)
-    return bool(getattr(backend, 'reports_activity', False))
+    # `listening` is the backend's own word that its listeners are running now (#84); one that
+    # does not say (a test stub) is taken at its `reports_activity`
+    return bool(getattr(backend, 'reports_activity', False)
+                and getattr(backend, 'listening', True))
 
 
 def _clock_of(host):
@@ -552,7 +617,8 @@ class WhisperWriterApp(QObject):
         window.settings_applied.connect(self.on_settings_applied)
         window.restart_requested.connect(self.restart_app)
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
-        window.transcriptsRequested.connect(self.open_transcripts_window)
+        window.transcriptsRequested.connect(self._ensure_transcripts_view)
+        window.simulateErrorRequested.connect(self.on_simulate_error)
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
@@ -631,7 +697,9 @@ class WhisperWriterApp(QObject):
             window.set_token_rate_source(self.token_rates.rates)
         window.set_model_controller(self.model_controller)
         window.set_ct2_model_controller(getattr(self, 'ct2_model_controller', None))
-        window.set_transcripts_summary_provider(self._transcripts_summary)
+        view = getattr(self, 'transcripts_view', None)
+        if view is not None:
+            window.set_transcripts_view(view)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
             window.set_update_controller(controller, '')
@@ -658,6 +726,61 @@ class WhisperWriterApp(QObject):
             tray.show_message(title, message)
 
     # ----------------------------------------------------------------------------------
+    # failures (0.3.0 #69): the toast, the label's reason, the 診斷 page
+    # ----------------------------------------------------------------------------------
+    def _error_reported(self, entry):
+        """error_log's listener: called on the thread that reported (a recorder, the typing
+        worker, an engine worker, the GUI thread). What it shows is Qt's, so it goes to the GUI
+        thread, in the order the reports were made."""
+        _run_on_gui(self, lambda: self.show_error(entry))
+
+    def _ensure_error_toaster(self):
+        toaster = getattr(self, 'error_toaster', None)
+        if toaster is None:
+            toaster = self.error_toaster = ErrorToaster()
+            toaster.detailsRequested.connect(self.show_error_details)
+        return toaster
+
+    def show_error(self, entry):
+        """GUI thread: one logged failure becomes the toast (counted up when the same category
+        failed within a minute), a refreshed list on the open 診斷 page and the label's reason.
+        A quiet code (`error_log.QUIET_CODES`: the user was already told, #84) is only listed.
+
+        The label says the reason of a failure the recorder reports itself (the 'error' status
+        follows from the recorder: set_error_reason only tells it what to say). A paste or an
+        engine load has no such status, so the label is shown here, unless a recording is on:
+        then the REC label is not taken away, and the toast says it. A take retried on the CPU
+        went through: a toast, no error label."""
+        gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
+        if getattr(self, '_shutting_down', False):
+            return          # Exit was chosen: the windows are going, a report now has nobody to show it
+        quiet = entry.get('code') in error_log.QUIET_CODES
+        if not quiet:
+            self._ensure_error_toaster().notify(entry)
+        refresh = getattr(getattr(self, 'settings_window', None), 'refresh_recent_errors', None)
+        if callable(refresh):
+            refresh()
+        indicator = getattr(self, 'rec_indicator', None)
+        if quiet or not indicator or entry.get('fallback'):
+            return
+        reason = error_log.category_label(entry['category'])
+        if entry.get('stage') not in error_log.STANDALONE_STAGES:
+            indicator.set_error_reason(reason)
+        elif not _thread_running(getattr(self, 'result_thread', None)):
+            indicator.set_error_reason(reason)
+            indicator.updateStatus('error')
+
+    def show_error_details(self):
+        """The toast's 「詳細」: the 診斷 page, where the failure is listed."""
+        self._ensure_settings_window().show_diagnostics()
+
+    def on_simulate_error(self, kind):
+        """The dev menu armed a simulated failure (simulate.py). The `model-load` one happens at
+        the next engine build, so the engine is rebuilt now; the others wait for their take."""
+        if kind == 'model-load':
+            self.reload_backend()
+
+    # ----------------------------------------------------------------------------------
     # components
     # ----------------------------------------------------------------------------------
     def initialize_components(self):
@@ -678,6 +801,12 @@ class WhisperWriterApp(QObject):
         # builds an engine of its own.
         self._engine_loading = True
         self._engine_ready_callbacks = []
+        # #78: after the first engine (never during its load), the one-time "new model" notice;
+        # a callback, so _engine_loaded() itself is unchanged. A guest never shows it.
+        if not self.guest:
+            self._engine_ready_callbacks.append(
+                lambda: QTimer.singleShot(0, lambda: _run_logged(
+                    'the new-model notice', lambda: _offer_new_model(self))))
         # The error of the last failed engine build (first load or rebuild), None once one
         # succeeds: while set, an activation shows it instead of recording with no engine.
         self._engine_error = None
@@ -695,7 +824,12 @@ class WhisperWriterApp(QObject):
         # takes are not the user's.
         self.token_rates = None if self.guest else token_rate.default()
         self.input_simulator = InputSimulator()
-        self.typist = OrderedWorker('typing')
+        # a job that raises (the paste) is a failure the user is told about (#69)
+        self.typist = OrderedWorker(
+            'typing', on_error=lambda error: error_log.report(error, stage='paste'))
+        # every failure, from whichever thread, comes out as a toast and the label's reason (#69)
+        self._error_listener = self._error_reported
+        error_log.add_listener(self._error_listener)
         steps.mark('workers')
 
         # The listener delivers chords from the moment it exists (an explicitly configured
@@ -795,6 +929,7 @@ class WhisperWriterApp(QObject):
             # Like a failed rebuild (§11.6): no engine until the next rebuild, and a notice;
             # activations show the failure instead of recording (on_activation).
             self._engine_error = error
+            error_log.report(error, stage='model_load')         # #69: the toast, the page
             log_startup_phase('engine failed')
             _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
@@ -951,6 +1086,7 @@ class WhisperWriterApp(QObject):
             # No retry: the program is left without an engine until the next rebuild, and an
             # activation shows this failure instead of recording (#50).
             self._engine_error = error
+            error_log.report(error, stage='model_load')         # #69: the toast, the page
             _tray_status_if_any(self, 'error')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
@@ -1259,7 +1395,7 @@ class WhisperWriterApp(QObject):
         model in use (models.resolve_model of the saved path: the newest download when no path
         is set, or the configured file replaced in place, #62); a model downloaded while
         another one is configured just waits for 「使用」 and 套用 (0.2.1 #65)."""
-        # the Transcripts window may have been waiting for a model (「下載模型」)
+        # the 「逐字稿」 page may have been waiting for a model (「下載模型」)
         _refresh_transcripts_engine(self)
         if ConfigManager.get_config_value('model_options', 'use_api'):
             return
@@ -1320,7 +1456,8 @@ class WhisperWriterApp(QObject):
     def paste_correction(self, text, target):
         paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
                          ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
-                         self.announce_paste)
+                         self.announce_paste,
+                         lambda error: error_log.report(error, stage='replace'))
 
     def announce_paste(self, kind, message):
         gui_thread.assert_gui_thread('WhisperWriterApp.announce_paste')
@@ -1340,7 +1477,7 @@ class WhisperWriterApp(QObject):
                          on_correct=self.open_correction_popup_from_tray,
                          on_open_logs=self.open_log_folder, on_exit=self.exit_app,
                          add_update_actions=adder, log_dir_text=app_paths.log_dir(),
-                         on_transcripts=self.open_transcripts_window)
+                         on_transcripts=self.open_transcripts_page)
         self.tray_icon, self.tray_icons = self.tray.icon, self.tray.icons
         self.tray.show()
 
@@ -1432,42 +1569,45 @@ class WhisperWriterApp(QObject):
     # leftover temp files, which needs only `transcripts.media` and runs on a worker after the
     # first engine is ready.
     # ----------------------------------------------------------------------------------
-    def _ensure_transcripts_window(self):
-        """The Transcripts window, with its store and queue, built now when it does not exist
-        yet. GUI thread; never returns None. Never called while the first engine loads (only a
-        user action reaches it)."""
-        window = getattr(self, 'transcripts_window', None)
-        if window is not None:
-            return window
+    def _ensure_transcripts_view(self):
+        """The content of the main window's 「逐字稿」 page, with its store and queue, built now
+        when it does not exist yet and put in the page when the window is there (a window built
+        later gets it in `attach_window`). GUI thread; never returns None. Never called while
+        the first engine loads (only a user action reaches it)."""
+        view = getattr(self, 'transcripts_view', None)
+        if view is not None:
+            return view
         from whisperwriter.transcripts import media
         from whisperwriter.transcripts import queue as transcript_queue
         from whisperwriter.transcripts import store as transcript_store
-        from whisperwriter.ui.transcripts_window import TranscriptsWindow
+        from whisperwriter.ui.transcripts_view import TranscriptsView
         steps = StartupSteps(min_s=0)
         self.transcripts_store = transcript_store.TranscriptStore(parent=self)
         self.transcripts_queue = transcript_queue.TranscriptQueue(
             self.transcripts_store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
             unavailable=self._transcripts_unavailable, engine_info=self._transcripts_engine_info,
-            parent=self)
+            low_priority=_transcripts_low_priority, parent=self)
         queue = self.transcripts_queue
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)
-        queue.queueChanged.connect(self._refresh_transcripts_summary)
-        window = self.transcripts_window = TranscriptsWindow(
+        view = self.transcripts_view = TranscriptsView(
             queue, self.transcripts_store, self._transcripts_engine_status,
             self._switch_transcripts_to_local, self._download_transcripts_model,
             ffmpeg=media.ffmpeg_path)
-        steps.mark('transcripts window')
-        log_startup_phase('transcripts window ready', steps.detail())
-        return window
+        window = getattr(self, 'settings_window', None)
+        if window is not None:
+            window.set_transcripts_view(view)
+        steps.mark('transcripts view')
+        log_startup_phase('transcripts view ready', steps.detail())
+        return view
 
-    def open_transcripts_window(self):
-        """The tray's and the main window's 「逐字稿」: build the window on first use and bring
-        it up."""
-        window = self._ensure_transcripts_window()
-        window.show()
-        window.raise_()
-        window.activateWindow()
+    def open_transcripts_page(self):
+        """The tray's 「逐字稿」: bring the main window up on its 「逐字稿」 page (the content is
+        built on the first visit)."""
+        view = self._ensure_transcripts_view()
+        window = self._ensure_settings_window()
+        window.set_transcripts_view(view)       # a window built before the components has no view yet
+        window.show_transcripts()
 
     def _transcripts_unavailable(self):
         """Why the queue's job has no engine right now (the codes of transcripts.job), None
@@ -1526,18 +1666,13 @@ class WhisperWriterApp(QObject):
     def _on_transcript_progress(self, tid, processed_s, total_s):
         percent = 0 if total_s <= 0 else max(0, min(100, int(processed_s / total_s * 100)))
         decoding = self.transcripts_queue.phase() == 'decoding'
-        # only the transcription's own progress is the percentage anyone sees (tray, main window)
-        self._transcript_percent = (tid, 0 if decoding else percent)
         name = self._transcript_name(tid)
         if name is not None:
             text = TRANSCRIPT_DECODING if decoding else TRANSCRIPT_PROGRESS
             self.tray.set_extra_line(tr(text).format(name=name, percent=percent))
-        self._refresh_transcripts_summary()
 
     @Slot(str, str)
     def _on_transcript_finished(self, tid, status):
-        if getattr(self, '_transcript_percent', (None,))[0] == tid:
-            self._transcript_percent = None
         if self.transcripts_queue.current_id() is None:
             self.tray.set_extra_line(None)      # a file cancelled while waiting leaves a running one's line
         name = self._transcript_name(tid)
@@ -1548,28 +1683,6 @@ class WhisperWriterApp(QObject):
         elif status == 'failed':
             reason = self.transcripts_store.load(tid).error or ''
             self.notify(TRAY_HINT_TITLE, tr(TRANSCRIPT_FAILED).format(name=name, reason=reason))
-        self._refresh_transcripts_summary()
-
-    def _transcripts_summary(self):
-        """The line of the main window's 「逐字稿」 page: what runs and how many wait; None when
-        nothing does (the page then says so itself)."""
-        queue = getattr(self, 'transcripts_queue', None)
-        current = queue.current_id() if queue is not None else None
-        if current is None:
-            return None
-        name = self._transcript_name(current) or ''
-        seen, percent = getattr(self, '_transcript_percent', None) or (None, 0)
-        percent = percent if seen == current else 0
-        waiting = len(queue.queued_ids())
-        if waiting:
-            return tr(TRANSCRIPT_SUMMARY_WAITING).format(name=name, percent=percent, count=waiting)
-        return tr(TRANSCRIPT_SUMMARY).format(name=name, percent=percent)
-
-    def _refresh_transcripts_summary(self):
-        refresh = getattr(getattr(self, 'settings_window', None),
-                          'refresh_transcripts_summary', None)
-        if callable(refresh):
-            refresh()
 
     def _confirm_transcripts_exit(self):
         """True to go on with an exit or restart. With a transcript running or waiting it asks
@@ -1578,7 +1691,7 @@ class WhisperWriterApp(QObject):
         queue = getattr(self, 'transcripts_queue', None)
         if queue is None or not queue.active():
             return True
-        window = getattr(self, 'transcripts_window', None)
+        window = getattr(self, 'transcripts_view', None)
         parent = window if window is not None and window.isVisible() else None
         if not Modal.confirm(parent, tr(TRANSCRIPT_EXIT_TITLE), tr(TRANSCRIPT_EXIT_TEXT),
                              yes=tr(TRANSCRIPT_EXIT_CANCEL), no=tr(TRANSCRIPT_EXIT_KEEP)):
@@ -1646,6 +1759,9 @@ class WhisperWriterApp(QObject):
         typist = getattr(self, 'typist', None)
         if typist:
             typist.close()
+        listener = getattr(self, '_error_listener', None)
+        if listener is not None:
+            error_log.remove_listener(listener)
         if self.input_simulator:
             self.input_simulator.cleanup()
         # The whisper.cpp backend owns a server process that must be gone before a restart.
@@ -1743,8 +1859,15 @@ class WhisperWriterApp(QObject):
             return
         if _recording_mode() == 'continuous':
             thread = ContinuousRecorder(self.local_model)
+            # #75: the session's text piles up here and is pasted once, into the window that has
+            # the focus NOW (on_activation remembered it before calling this), when it ends
+            simulator = getattr(self, 'input_simulator', None)
+            self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
+            if self.rec_indicator:
+                self.rec_indicator.set_session_text('')
         else:
             thread = ResultThread(self.local_model)
+            self._session = None
         # A QObject belongs to the thread that made it, and here that is the key listener's.
         # Its home is the GUI thread, like every other object the application holds (#52).
         _adopt_on_gui_thread(thread)
@@ -1762,6 +1885,8 @@ class WhisperWriterApp(QObject):
             if hasattr(thread, 'progressSignal'):
                 thread.progressSignal.connect(self.rec_indicator.set_progress)
         thread.resultSignal.connect(self.on_transcription_complete)
+        if self._session is not None:
+            thread.sessionEndedSignal.connect(self.on_session_ended)
         # #26: both recorders time each transcription with the length of the audio it was given
         thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
@@ -1771,6 +1896,7 @@ class WhisperWriterApp(QObject):
     def stop_result_thread(self):
         if _thread_running(self.result_thread):
             self.result_thread.stop()
+            _end_session_text(self)     # a cancelled session pastes nothing: the box has no paste to wait for
 
     def record_daily_stats(self, text):
         """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
@@ -1791,17 +1917,62 @@ class WhisperWriterApp(QObject):
         # The 「最近一次轉寫」 figures arrive separately, through note_transcription_timing (#26).
         # Typing runs on a worker, in arrival order; an empty string is submitted as well
         # (the thread emits one after an error) and the chime below still plays.
-        self.typist.submit(self.input_simulator.typewrite, result)
+        session = getattr(self, '_session', None)
+        if not isinstance(session, SessionBuffer):
+            session = None          # (a stub host that never started one has none)
+        if session is not None:
+            # #75: a continuous session types nothing while it runs: the segment joins the
+            # session's text, which the label shows and on_session_ended() pastes once
+            session.add(result)
+            indicator = getattr(self, 'rec_indicator', None)
+            if indicator:
+                indicator.set_session_text(session.text())
+        else:
+            self.typist.submit(self.input_simulator.typewrite, result)
         if getattr(self, 'daily_stats', None) is not None:      # none for a guest (--replay)
             self.record_daily_stats(result)
         popup = getattr(self, 'correction_popup', None)
         if popup is not None:       # one still to be built reads the history when it is
             popup.refresh()
-        if ConfigManager.get_config_value('misc', 'noise_on_completion'):
-            self.chime.play()
+        if session is None and ConfigManager.get_config_value('misc', 'noise_on_completion'):
+            self.chime.play()       # (a session chimes once, for its paste)
         if _recording_mode() != 'continuous':
             # Re-arm the listener; a continuous session delivers many results and ends itself.
             self.key_listener.start()
+
+    def on_session_ended(self, failed=False):
+        """The continuous recorder's `sessionEndedSignal` (#75): every segment has arrived, so
+        paste the whole session's text once, on the typing worker, into the window the session
+        started in. A session that heard nothing pastes nothing; one that ended on a failure
+        (`failed`, a microphone that broke) still pastes what was heard, and the failure itself
+        was reported by the recorder."""
+        session, self._session = getattr(self, '_session', None), None
+        if not isinstance(session, SessionBuffer) or not session:
+            _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
+            return
+        self.typist.submit(self._deliver_session, session.target, session.text(),
+                           session.segment_count)
+
+    def _deliver_session(self, target, text, segments=1):
+        """The typing worker's job for a session's paste. A start window that has been closed
+        since gets nothing: the text is on the clipboard (the simulator put it there), the
+        correction window is opened, and the exception goes on to the worker's handler, which
+        reports it as a paste failure (the toast, the 診斷 page). `segments` is how many dictations
+        the text holds: Shift+Enter in the correction window replaces a paste of one (#84).
+        Whatever the paste did, the transcript box beside the label closes after it (#89)."""
+        try:
+            self.input_simulator.paste_into(target, text)
+        except TargetWindowGone:
+            _run_on_gui(self, self.open_correction_popup)
+            raise
+        finally:
+            _run_on_gui(self, lambda: _end_session_text(self))
+        self.input_simulator.last_paste.note_session_paste(segments)
+
+        def completed():
+            if ConfigManager.get_config_value('misc', 'noise_on_completion'):
+                self.chime.play()
+        _run_on_gui(self, completed)        # the chime is Qt's: the GUI thread plays it
 
 
 if __name__ == '__main__':
@@ -1820,6 +1991,8 @@ if __name__ == '__main__':
         report_cannot_wake()
         sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
+    if _PRIORITY_NOTE:
+        print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:
@@ -1837,7 +2010,12 @@ if __name__ == '__main__':
     elif '--update-from-file' in sys.argv:      # CI only (#77): updater.cli_install_main
         from whisperwriter import updater
         sys.exit(updater.cli_install_main(sys.argv[1:]))
+    elif '--font-diag' in sys.argv:             # CI only: font_diag.cli_main
+        from whisperwriter import font_diag
+        sys.exit(font_diag.cli_main(sys.argv[1:]))
     else:
+        # the dev switch (#69): one simulated failure for the next take, read before the app starts
+        _arm_simulated_errors()
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)

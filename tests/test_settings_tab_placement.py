@@ -40,6 +40,7 @@ LINUX = ENVIRONMENTS['linux (all tools)']
 KEEPING = ('misc.save_recordings', 'misc.recordings_dir')
 FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator', 'misc.status_position',   # rc.8 item 4
             'misc.status_opacity',    # 0.2.2 #10
+            'misc.transcript_font',    # #89
             'misc.playful_status_text',    # 0.2.2 #70
             'misc.streaming_partials')    # #66 M0
 
@@ -115,7 +116,8 @@ class CorrectionTab(unittest.TestCase):
     def test_the_misc_tab_keeps_the_others_and_has_no_empty_header(self):
         order = tab_order(self.w, 'misc')
         fields = [path for kind, path in order if kind == 'field']
-        self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language'])
+        self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language',
+                                  'misc.transcripts_low_priority'])    # #79
         self.assertEqual([kind for kind, _ in order if kind == 'header'], [])
 
     def test_the_setting_keeps_its_configuration_keys(self):
@@ -145,10 +147,11 @@ class RecordingTab(unittest.TestCase):
 
     def test_the_feedback_section_ends_the_tab_in_the_order_beep_then_status_window(self):
         order = tab_order(self.w, 'recording_options')
-        tail = order[-7:]
+        tail = order[-8:]
         self.assertEqual(tail, [('header', '提示'), ('field', 'misc.noise_on_completion'),
                                 ('field', 'misc.status_indicator'), ('field', 'misc.status_position'),
                                 ('field', 'misc.status_opacity'),
+                                ('field', 'misc.transcript_font'),     # #89
                                 ('field', 'misc.playful_status_text'),
                                 ('field', 'misc.streaming_partials')])      # #66 M0
 
@@ -162,7 +165,7 @@ class RecordingTab(unittest.TestCase):
 
     def test_on_linux_too(self):
         w = env_window(self, LINUX)
-        self.assertEqual(tab_order(w, 'recording_options')[-7:][0], ('header', '提示'))
+        self.assertEqual(tab_order(w, 'recording_options')[-8:][0], ('header', '提示'))
         self.assertEqual(
             [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-2:],
             ['misc.save_recordings', 'misc.recordings_dir'])

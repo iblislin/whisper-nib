@@ -1147,6 +1147,24 @@ class Installer(unittest.TestCase):
         self.assertFalse(calls[1][1] & 0x01000000)
         self.assertNotIn('shell', calls[0][2])
 
+    def test_the_installer_starts_at_normal_priority_in_both_attempts(self):
+        # #100: msiexec and the program its MSI relaunches must not inherit a below-normal class.
+        calls = []
+
+        def popen(cmd, creationflags, **kw):
+            calls.append(creationflags)
+            if creationflags & 0x01000000:
+                raise PermissionError('access denied')
+            return SimpleNamespace(pid=7)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, 'msiexec.exe')
+            open(exe, 'wb').close()
+            updater.launch_installer([exe, '/i', 'a.msi'], popen=popen)
+        self.assertEqual(len(calls), 2)
+        for flags in calls:
+            self.assertEqual(flags & 0x00000020, 0x00000020, hex(flags))
+
     def test_a_missing_msiexec_is_not_retried(self):
         def popen(cmd, creationflags, **kw):
             raise FileNotFoundError(cmd[0])
@@ -1864,24 +1882,46 @@ class Wiring(unittest.TestCase):
         self.assertEqual(channel['type'], 'str')
         self.assertEqual(channel['options'], list(updater.CHANNELS))
         # English source string since rc.4 wave D (zh-TW comes with the i18n wave)
-        self.assertIn('stable offers released versions only', channel['description'])
-        self.assertIn('beta also offers release candidates', channel['description'])
+        self.assertIn('• stable: released versions only.', channel['description'])
+        self.assertIn('• beta: also release candidates', channel['description'])
         self.assertIn('-rc.N', channel['description'])
 
     def test_settings_window_offers_the_channel_as_a_button_group(self):
         # Two options: a Semantic button group (ui-design.md: fewer than 4 options).
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
+        from whisperwriter import app_paths
         from whisperwriter.semantic_qt import ButtonGroup
         from whisperwriter.ui.settings_window import SettingsWindow
         from whisperwriter.utils import ConfigManager
+        for patch in (mock.patch.object(ConfigManager, '_instance', None),
+                      mock.patch.dict(app_paths._configured)):
+            patch.start()
+            self.addCleanup(patch.stop)
         ConfigManager.initialize()
         win = SettingsWindow()
+        self.addCleanup(win.deleteLater)
         group = win.findChild(ButtonGroup, 'updates_channel_input')
         self.assertIsNotNone(group)
         self.assertEqual(group.options(), ['stable', 'beta'])
         self.assertEqual(group.value(), 'stable')
         win.close()
+
+    def test_the_settings_window_case_leaves_no_configuration_behind(self):
+        # #90: it used to leave the real ConfigManager singleton (misc.playful_status_text on)
+        # for every later module of the shard, which made a bare RecIndicator pick random
+        # Transcribing phrases and test_rec_indicator_session fail on their widths
+        from whisperwriter import app_paths
+        from whisperwriter.utils import ConfigManager
+        name = 'test_settings_window_offers_the_channel_as_a_button_group'
+        with mock.patch.object(ConfigManager, '_instance', None), \
+                mock.patch.dict(app_paths._configured):
+            folders = dict(app_paths._configured)
+            result = unittest.TestResult()
+            Wiring(name).run(result)
+            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+            self.assertIsNone(ConfigManager._instance)
+            self.assertEqual(app_paths._configured, folders)
 
     def test_main_passes_the_configured_channel(self):
         from whisperwriter import main

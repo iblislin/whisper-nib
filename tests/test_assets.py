@@ -96,6 +96,25 @@ LOGO = os.path.join(ASSETS, 'logo')
 ICO_SIZES = (16, 20, 24, 32, 48, 64, 128, 256)
 
 
+class ProjectIcons(unittest.TestCase):
+    """assets/icons/: the icons this project draws itself (#82), kept out of assets/phosphor/."""
+
+    def listed(self):
+        import re
+        with open(os.path.join(ASSETS, 'icons', 'README.md'), encoding='utf-8') as f:
+            return re.findall(r'^\| `([a-z-]+)` \|', f.read(), re.M)
+
+    def test_every_listed_icon_has_both_weights_and_nothing_is_unlisted(self):
+        names = self.listed()
+        self.assertEqual(names, ['santa-hat'], 'control: the README table was parsed')
+        files = sorted(f for f in os.listdir(os.path.join(ASSETS, 'icons')) if f.endswith('.svg'))
+        self.assertEqual(files, sorted(f'{n}{w}.svg' for n in names for w in ('', '-thin')))
+
+    def test_none_of_them_is_in_the_phosphor_folder(self):
+        for name in self.listed():
+            self.assertFalse(os.path.exists(phosphor(f'{name}.svg')), name)
+
+
 def ico_entries(path):
     """{size: QImage} for every entry of an .ico, read through Qt's ico plugin."""
     from PySide6.QtGui import QImageReader

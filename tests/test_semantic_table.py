@@ -17,11 +17,11 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QGridLayout, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import Table, tokens  # noqa: E402
+from whisperwriter.semantic_qt import Span, Table, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_theme import themed  # noqa: E402
 
@@ -185,6 +185,88 @@ class Indent(unittest.TestCase):
     def test_a_widget_in_the_first_column_is_indented_too(self):
         self.table.set_rows([(QLabel('x'), 'b')], indents=[1])
         self.assertEqual(self.table.cell(0, 0).property('semanticIndent'), 1)
+
+    # 0.3.0 #69: a row can be expanded in place -- its detail is one cell across the whole row,
+    # right under it, in the row's stripe and under its hover
+    def test_a_detail_spans_the_row_right_under_it(self):
+        detail = QLabel('Traceback (most recent call last): ...')
+        self.table.set_rows(ROWS, details={1: detail})
+        self.table.resize(420, 300)
+        self.table.show()
+        self.addCleanup(self.table.hide)
+        APP.processEvents()
+        self.table.resize(420, self.table.heightForWidth(420))
+        APP.processEvents()
+        frame = detail.parentWidget()
+        self.assertEqual(self.table.row_count(), 4, 'a detail is not a data row')
+        self.assertIs(self.table.detail_widget(1), detail)
+        self.assertIsNone(self.table.detail_widget(0))
+        row1, row2 = self.table.cell(1, 0), self.table.cell(2, 0)
+        self.assertEqual(frame.geometry().top(), row1.geometry().bottom() + 1)
+        self.assertEqual(row2.geometry().top(), frame.geometry().bottom() + 1)
+        self.assertEqual(frame.geometry().left(), 0)
+        self.assertGreaterEqual(frame.geometry().right(), self.table.cell(1, 2).geometry().right())
+
+    def test_a_detail_has_its_rows_stripe_and_joins_its_hover(self):
+        detail = QLabel('x')
+        self.table.set_rows(ROWS, details={1: detail})
+        frame = detail.parentWidget()
+        self.assertEqual(frame.property(ROLE), 'table-cell')
+        self.assertTrue(frame.property('semanticStripe'))
+        enter(frame)
+        self.assertTrue(all(self.table.cell(1, c).property('semanticHover') for c in range(3)))
+        leave(frame)
+
+    def test_the_next_set_rows_takes_the_detail_away(self):
+        detail = QLabel('x')
+        self.table.set_rows(ROWS, details={1: detail})
+        self.table.set_rows(ROWS)
+        self.assertIsNone(self.table.detail_widget(1))
+        self.assertEqual(self.table.row_count(), 4)
+
+
+class SpanRows(unittest.TestCase):
+    """A Span row is ONE cell across all the columns (a group's title): left-aligned, bold if
+    asked, and no part in the widths of the columns."""
+
+    def setUp(self):
+        themed(self)
+        self.table = Table(['Name', 'Value', 'Source'], stretch=(2, 5, 2))
+        self.addCleanup(dispose, self.table)
+
+    def grid_span(self, widget):
+        grid = self.table.findChild(QGridLayout)
+        _row, column, _rows, columns = grid.getItemPosition(grid.indexOf(widget))
+        return column, columns
+
+    def test_a_span_row_is_one_cell_across_every_column_and_the_values_keep_their_columns(self):
+        self.table.set_rows([Span('Newest'), ROWS[0]])
+        title = self.table.cell(0, 0)
+        self.assertEqual(self.table.row_count(), 2)
+        self.assertEqual(title.text(), 'Newest')
+        self.assertTrue(all(self.table.cell(0, c) is title for c in range(3)))
+        self.assertEqual(self.grid_span(title), (0, 3))
+        self.assertEqual(self.table.cell(1, 1).text(), ROWS[0][1])
+
+    def test_the_title_is_left_aligned_and_bold_when_asked(self):
+        self.table.set_rows([Span('Newest', bold=True), Span('Plain')])
+        bold, plain = self.table.cell(0, 0), self.table.cell(1, 0)
+        self.assertTrue(bold.alignment() & Qt.AlignLeft)
+        self.assertTrue(bold.font().bold())
+        self.assertFalse(plain.font().bold())
+
+    def test_a_long_title_does_not_widen_the_columns(self):
+        self.table.set_rows(ROWS)
+        before = self.table.minimumSizeHint().width()
+        self.table.set_rows([Span('W' * 400, bold=True)] + ROWS)
+        self.assertEqual(self.table.minimumSizeHint().width(), before)
+
+    def test_a_span_row_is_hovered_with_its_row(self):
+        self.table.set_rows([Span('Newest'), ROWS[0]])
+        enter(self.table.cell(0, 0))
+        self.assertTrue(self.table.cell(0, 0).property('semanticHover'))
+        self.assertFalse(self.table.cell(1, 0).property('semanticHover'))
+        leave(self.table.cell(0, 0))
 
 
 if __name__ == '__main__':

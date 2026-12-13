@@ -19,6 +19,7 @@ up at call time, so they stay patchable.
 open stream, many segments, the next segment recorded while the previous one is transcribed on a
 worker thread (tests/test_continuous_recording.py).
 """
+import math
 import queue
 import threading
 import time
@@ -33,6 +34,8 @@ from PySide6.QtCore import QMutex, QThread, Signal
 
 from whisperwriter import api_timing
 from whisperwriter import audio_stats
+from whisperwriter import error_log
+from whisperwriter import simulate
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
 from whisperwriter.config_models import SAMPLE_RATE
@@ -45,6 +48,54 @@ FRAME_MS = 30                 # one frame / one audio block
 IGNORED_START_MS = 150        # start of the take hidden from the detector
 VAD_AGGRESSIVENESS = 2
 VAD_MODES = ('continuous', 'voice_activity_detection')
+LISTEN_TIMEOUT_S = 0.25       # how often a silent device is checked for a stop request (both recorders)
+NO_AUDIO_TIMEOUT_S = 2.0      # a stream that has delivered no callback at all by then is dead (#76)
+
+
+class NoAudioError(OSError):
+    """The input stream opened and then delivered no audio at all for NO_AUDIO_TIMEOUT_S: a
+    device that is present and silent, such as a game controller's headset jack that Windows made
+    the default input (#76). error_log classifies it as a microphone error and keeps `device`
+    (its name, or None when PortAudio would not say) for the sentences."""
+
+    no_audio = True
+
+    def __init__(self, device=None):
+        self.device = device
+        super().__init__(f'no audio from the input device {device or "(unnamed)"} in '
+                         f'{NO_AUDIO_TIMEOUT_S:g} s')
+
+
+class _NoAudioWatch:
+    """The watchdog of one recording: `heard()` from the audio callback, `idle()` after each wait
+    that timed out. Counts the timed-out waits instead of reading a clock, so it needs nothing but
+    the wait's own timeout; the take ends when NO_AUDIO_TIMEOUT_S worth of them passed with no
+    callback ever having come. A stream that spoke and then went quiet is the user's to stop."""
+
+    def __init__(self, listen_s):
+        self.limit = max(1, math.ceil(NO_AUDIO_TIMEOUT_S / listen_s))
+        self.idle_waits = 0
+        self.audio_came = False
+
+    def heard(self):
+        self.audio_came = True
+
+    def idle(self):
+        """True when the stream has to be given up."""
+        if self.audio_came:
+            return False
+        self.idle_waits += 1
+        return self.idle_waits >= self.limit
+
+
+def _device_name(device):
+    """The name of the input device `device` (an index, or None for the default) for a message;
+    None when PortAudio cannot say."""
+    try:
+        info = sd.query_devices(device) if device is not None else sd.query_devices(kind='input')
+        return str(info['name'])
+    except Exception:
+        return None
 
 
 def max_duration_frames(options):
@@ -85,6 +136,8 @@ class ResultThread(QThread):
     # (transcription_timing.report_async), emitted from that module's worker after the result
     timingSignal = Signal(object)
 
+    LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # the loop's wait, so a stop is seen with a silent device
+
     def __init__(self, local_model=None):
         super().__init__()
         self.local_model = local_model
@@ -122,9 +175,12 @@ class ResultThread(QThread):
           `stop()` itself), and a transcription that finished meanwhile is dropped;
         - take too short: 'idle', no result;
         - success: 'idle', then the text exactly as `transcribe()` returned it;
-        - any exception: traceback to stderr, 'error', then an empty result.
+        - any exception: traceback to stderr, the failure into the error log (error_log, 0.3.0
+          #69: its listeners show the toast and tell the label the reason), 'error', then an
+          empty result.
         A thread whose `is_running` is already False returns without emitting anything.
         """
+        stage = 'recording'
         try:
             if not self.is_running:
                 return
@@ -139,6 +195,7 @@ class ResultThread(QThread):
                 self.statusSignal.emit('idle')
                 return
 
+            stage = 'transcribe'
             self.statusSignal.emit('transcribing')
             ConfigManager.console_print('Transcribing...')
             started = time.time()
@@ -159,8 +216,9 @@ class ResultThread(QThread):
             transcription_timing.report_async(
                 self.timingSignal.emit, elapsed, self.audio_seconds, text,
                 ConfigManager.get_config_section('model_options'), api=api)
-        except Exception:
+        except Exception as error:
             traceback.print_exc()
+            error_log.report(error, stage=stage)
             self.statusSignal.emit('error')
             self.resultSignal.emit('')
         finally:
@@ -194,9 +252,11 @@ class ResultThread(QThread):
 
         pending = _FrameBuffer(frame_len)
         wake = Event()
+        watch = _NoAudioWatch(self.LISTEN_TIMEOUT_S)
 
         def on_audio(indata, frame_count, time_info, status):
             # Runs on PortAudio's thread.
+            watch.heard()
             audio_stats.note_callback(status)
             self.levelSignal.emit(peak_level(indata))
             pending.push(indata[:, 0])
@@ -207,13 +267,18 @@ class ResultThread(QThread):
         # it gets each kept frame as well, the take itself is unchanged
         partials = streaming_partials.start_for_take(self.partialSignal.emit)
         try:
-            with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                                blocksize=frame_len, device=device, callback=on_audio):
-                # (spec quirk, kept) no timeout: if the device stops delivering audio, neither
-                # stop_recording() nor stop() can end this loop.
+            # #76: --simulate-error dead-mic swaps in a stream that never calls back
+            open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
+            with open_stream(samplerate=self.sample_rate, channels=1, dtype='int16',
+                             blocksize=frame_len, device=device, callback=on_audio):
+                # #76: the wait times out, so a device that delivers nothing cannot hold
+                # stop_recording() / stop() up (the flags are re-read after every timeout), and
+                # one that never delivers at all is given up on after NO_AUDIO_TIMEOUT_S.
                 while self.is_running and self.is_recording:
-                    wake.wait()
+                    woke = wake.wait(timeout=self.LISTEN_TIMEOUT_S)
                     wake.clear()
+                    if not woke and self.is_running and self.is_recording and watch.idle():
+                        raise NoAudioError(_device_name(device))
                     frame = pending.take_frame()
                     if frame is None:
                         continue
@@ -333,7 +398,8 @@ class ContinuousRecorder(QThread):
 
     Same two signals as `ResultThread` (`statusSignal`: 'recording', 'transcribing', 'idle',
     'error'; `resultSignal`: the text of one segment), so `main.py` wires either the same way.
-    `resultSignal` fires once per segment.
+    `resultSignal` fires once per segment; `sessionEndedSignal` once when the session is over
+    (#75: main.py collects the segments and pastes them then).
 
     - `stop_recording()`: the user ends the session. The segment being recorded is closed
       where it is (kept when speech was heard in it and it is long enough), every queued
@@ -355,8 +421,12 @@ class ContinuousRecorder(QThread):
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
     partialSignal = Signal(int, str)    # #66 (M0): (take id, the segment so far), as ResultThread's
+    # #75: the session is over (True: it ended on a failure, False: the user stopped it). Emitted
+    # once, after the last `resultSignal`, so the receiver has every segment when it arrives;
+    # never for a cancelled session (`stop()`), which delivers nothing.
+    sessionEndedSignal = Signal(bool)
 
-    LISTEN_TIMEOUT_S = 0.25      # how often a silent device is checked for a stop request
+    LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
 
     def __init__(self, local_model=None, workers=1):
@@ -412,9 +482,10 @@ class ContinuousRecorder(QThread):
                 thread.start()
             self._listening = True
             self._listen(options)
-        except Exception:
+        except Exception as error:
             traceback.print_exc()
             failed = True
+            error_log.report(error, stage='recording')      # #69
         finally:
             self._listening = False
             for _ in threads:
@@ -425,6 +496,8 @@ class ContinuousRecorder(QThread):
                 self.statusSignal.emit('transcribing')
             for thread in threads:
                 thread.join()
+        if self.is_running:
+            self.sessionEndedSignal.emit(failed)        # #75, after every result was emitted
         if failed:
             self.statusSignal.emit('error')
         elif self.is_running:
@@ -443,8 +516,11 @@ class ContinuousRecorder(QThread):
             max_frames=max_duration_frames(options))
         min_ms = options.get('min_duration') or 100
 
+        watch = _NoAudioWatch(self.LISTEN_TIMEOUT_S)
+
         def on_audio(indata, frame_count, time_info, status):
             # Runs on PortAudio's thread; the buffer is reused, so keep a copy.
+            watch.heard()
             audio_stats.note_callback(status)
             self.levelSignal.emit(peak_level(indata))
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
@@ -453,12 +529,17 @@ class ContinuousRecorder(QThread):
         # #66 option B (M0): partial text of the segment being recorded; starts over at each cut
         partials = streaming_partials.start_for_take(self.partialSignal.emit)
         try:
-            with sd.InputStream(samplerate=self.sample_rate, channels=1, dtype='int16',
-                                blocksize=frame_len, device=device, callback=on_audio):
+            # #76: --simulate-error dead-mic swaps in a stream that never calls back
+            open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
+            with open_stream(samplerate=self.sample_rate, channels=1, dtype='int16',
+                             blocksize=frame_len, device=device, callback=on_audio):
                 while self.is_running:
                     try:
                         block = self._blocks.get(timeout=self.LISTEN_TIMEOUT_S)
                     except queue.Empty:
+                        # #76: a stream that has delivered nothing at all is dead, not quiet
+                        if watch.idle():
+                            raise NoAudioError(_device_name(device))
                         continue
                     if block is None:
                         break
@@ -524,8 +605,9 @@ class ContinuousRecorder(QThread):
                 transcription_timing.report_async(
                     self.timingSignal.emit, elapsed, audio.size / self.sample_rate, text,
                     ConfigManager.get_config_section('model_options'), api=api)
-            except Exception:
+            except Exception as error:
                 traceback.print_exc()
+                error_log.report(error, stage='transcribe')      # #69
                 self.statusSignal.emit('error')
                 self._back_to_recording_later()
             self._deliver(sequence, text)

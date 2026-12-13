@@ -35,6 +35,9 @@ HISTORICAL_DEFAULTS = {
     # 0.2.1 #60 first shipped a 120 s limit in development builds; the release default is 300 s
     # (c4c7dca). Files saved by those builds hold 120000.
     'recording_options.max_duration': (120000,),
+    # #86: empty (null) now means OpenAI's address, which the window shows as a placeholder; the
+    # address every file saved before was written with is the same thing, so it becomes null.
+    'model_options.api.base_url': ('https://api.openai.com/v1',),
 }
 
 

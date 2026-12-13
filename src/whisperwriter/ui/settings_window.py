@@ -43,6 +43,7 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     number_with_unit,
 )
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
 from whisperwriter.semantic_qt.modal import REJECT  # noqa: E402
 from whisperwriter.ui.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
@@ -51,6 +52,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from whisperwriter.ui.rec_indicator import transcript_font  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -66,6 +68,10 @@ TAB_ICONS = {
     'model_options': 'cpu', 'recording_options': 'microphone', 'post_processing': 'magic-wand',
     'correction_popup': 'pencil-simple', 'misc': 'dots-three-circle', 'updates': 'arrows-clockwise',
 }
+
+# The sample line beside a font choice (#93): one Chinese and one Latin word, so both scripts show.
+# A specimen, not a sentence: it is not translated.
+FONT_SAMPLE_TEXT = '逐字稿範例 Transcript sample 123'
 
 # English source texts, translated where they are shown (context 'settings_window').
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
@@ -252,6 +258,32 @@ def option_help(path, meta, option):
     return translate(f'config:{path}', text) if text else ''
 
 
+def option_list(path, meta, options):
+    """The option list of a setting's tooltip (#55): one bullet per option in `options` (the ones
+    in view, in order), '<label>: <help>' in the interface language, as the tooltip text the
+    popup draws as a list (ui/widgets/tip_body.py). '' when the setting has no `option_help`."""
+    if not meta.get('option_help') or not options:
+        return ''
+    lines = []
+    for option in options:
+        text = option_help(path, meta, option)
+        if text:        # a stored value that is no offered option (bfloat16) has no help
+            lines.append(BULLET + translate('settings_window', '{label}: {help}').format(
+                label=option_label(path, meta, option), help=text))
+    return '\n'.join(lines)
+
+
+def setting_tooltip(path, meta, options):
+    """A setting's tooltip: its description, with the option list of `option_list` after the
+    first paragraph (#55). The description alone when the setting has no option help."""
+    description = setting_text(path, meta.get('description') or '')
+    options = option_list(path, meta, options)
+    if not options:
+        return description
+    first, _, rest = description.partition('\n\n')
+    return '\n\n'.join(part for part in (first, options, rest) if part)
+
+
 def _arrange(entries, meta_of, names_of):
     """`entries` in display order: the members of one section gathered at its first member,
     then each `display_after` entry moved right behind its target. `names_of(entry)` are the
@@ -398,7 +430,7 @@ class Setting:
         self.extra_option = None
         self.label = setting_text(self.path, meta.get('title') or setting_label(key))
 
-        stored = window.get_config_value(category, sub_category, key, meta)
+        stored = self.unplaced(window.get_config_value(category, sub_category, key, meta))
         fixed = meta.get('type') == 'str' and 'options' in meta and not meta.get('options_from')
         # #51: options that follow another setting (`option_when`): one widget kind for every
         # value of it, the options shown updated live (refresh_options)
@@ -428,7 +460,7 @@ class Setting:
                 raise TypeError(f'{self.path}: a {self.kind} widget has no slot for prefix_icon')
             self.widget.set_prefix_icon(meta['prefix_icon'])
         self.field = Field(None if self.kind == 'toggle' else self.label, self.widget,
-                           setting_text(self.path, meta.get('description') or ''),
+                           setting_tooltip(self.path, meta, self.tip_options()),
                            min_control_height=theme.row_min_height(),
                            stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
                                             or bool(meta.get('mode_switch'))))
@@ -440,6 +472,8 @@ class Setting:
         self.build_unlimited(stored)
         if meta.get('action'):      # rc.6 item 14: a button beside the control, from ui(action=...)
             setting_actions.attach(meta['action'], self.field)
+        if meta.get('font_sample'):     # #93: a sample line in the font the value names
+            self.build_font_sample()
         self.panel = None
         if meta.get('panel'):       # 0.2.1 #65: a block right after the field, from ui(panel=...)
             from whisperwriter.ui import model_list
@@ -456,6 +490,21 @@ class Setting:
         self.scope_toggle = None
         if meta.get('model_scoped'):
             self.build_scope()
+
+    # a font choice's sample line (#93) ----------------------------------------------------
+    def build_font_sample(self):
+        """Beside the control, a line of sample text drawn in the font its value names (the box's
+        font, `transcript_font`), redrawn at once whenever the control changes."""
+        sample = QLabel(FONT_SAMPLE_TEXT)
+        sample.setObjectName(f'{self.prefix}_sample')
+        self.font_sample = sample
+        self.field.add_beside(sample)
+        self.refresh_font_sample()
+        for signal in self.changed_signals():
+            signal.connect(self.refresh_font_sample)
+
+    def refresh_font_sample(self, *_):
+        self.font_sample.setFont(transcript_font(self.widget.value(), theme.BASE_FONT_PT))
 
     # the per-model scope (0.2.1 #13) -------------------------------------------------------
     def build_scope(self):
@@ -642,11 +691,28 @@ class Setting:
         return [o for i, o in enumerate(self._widget_options())
                 if not self.widget.view().isRowHidden(i)]
 
+    def tip_options(self):
+        """The options the tooltip's list names (#55): those in view, not the stored value that
+        is no option (it has no help)."""
+        if self.kind not in ('button_group', 'dropdown'):
+            return []
+        return [o for o in self.shown_options() if o != self.extra_option]
+
+    def refresh_tooltip(self):
+        """The tooltip names the options in view now."""
+        field = getattr(self, 'field', None)
+        if field is not None and self.meta.get('option_help'):
+            field.set_description(setting_tooltip(self.path, self.meta, self.tip_options()))
+
     def refresh_options(self):
         """Offer the options of the controlling setting's current value; the option selected
         stays in view. A kept stored value follows to the option it runs as now."""
         if self.option_controller is None or self.kind not in ('button_group', 'dropdown'):
             return
+        self.offer_current_options()
+        self.refresh_tooltip()
+
+    def offer_current_options(self):
         values = self.window.shown_value
         current = self.widget.value()
         selected = current
@@ -753,6 +819,8 @@ class Setting:
             editor.set_value(stored)
             return editor
         edit = QLineEdit('' if stored is None else str(stored))
+        if meta.get('placeholder'):
+            edit.setPlaceholderText(meta['placeholder'])
         if meta.get('secret'):
             edit.setEchoMode(QLineEdit.Password)
             edit.setText(os.getenv('OPENAI_API_KEY') or edit.text())
@@ -852,8 +920,15 @@ class Setting:
             return self.raw()
         return self.raw() or None
 
+    def unplaced(self, value):
+        """A stored value equal to the setting's placeholder is shown empty: the placeholder is
+        the address an empty field stands for (#86), so the field must not look typed."""
+        placeholder = self.meta.get('placeholder')
+        return None if placeholder and value == placeholder else value
+
     def set_value(self, value):
         kind, widget = self.kind, self.widget
+        value = self.unplaced(value)
         if value is None and kind not in ('dropdown', 'button_group', 'sound_device', 'list',
                                           'hotkey_list', 'hotkey'):
             value = self.meta.get('value')
@@ -951,6 +1026,7 @@ class SettingsWindow(Window):
         self.saved_values = None
         self.hotkey_connected = False
         self.category_fields = {}
+        self.category_settings = {}
         self.upgrade_asked = False
         self.build_schema_notice()
         self.build_tabs()
@@ -990,6 +1066,7 @@ class SettingsWindow(Window):
         current = None       # the section being built: only an entry with a section changes it
         row = None           # (container, name, FieldRow) while settings name the same `row`
         self.category_fields[tab] = []
+        self.category_settings[tab] = []
         entries = [entry for entry in tab_settings(self.schema, tab)
                    if widget_kind(entry[3]) is not None]
         switches = {'.'.join(part for part in entry[:3] if part) for entry in entries
@@ -1014,6 +1091,7 @@ class SettingsWindow(Window):
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
+            self.category_settings[tab].append(setting)
             if meta.get('row'):      # 0.2.1 #35: side by side with the neighbour of the same row
                 if row is None or row[:2] != (container, meta['row']):
                     holder = FieldRow(layout.spacing())
@@ -1313,6 +1391,7 @@ class SettingsWindow(Window):
                 setting=setting.label, message=message)
         self.apply_button.setToolTip(tip)
         self.ok_button.setToolTip(tip)
+        self.refresh_unapplied()
 
     # what is unapplied -----------------------------------------------------------------------
     def widget_values(self):
@@ -1339,8 +1418,33 @@ class SettingsWindow(Window):
         if setting.scope_toggle is not None:
             self.scoped_baseline[setting.keys] = setting.value()
 
+    def unapplied_settings(self):
+        """The settings whose widgets differ from the applied state: what Apply would write."""
+        if self.saved_values is None:
+            return []
+        values = self.widget_values()
+        missing = object()
+        return [s for s in self.settings.values()
+                if values[(s.category, s.sub_category, s.key)]
+                != self.saved_values.get((s.category, s.sub_category, s.key), missing)]
+
     def has_unsaved_changes(self):
-        return self.saved_values is not None and self.widget_values() != self.saved_values
+        return bool(self.unapplied_settings())
+
+    def refresh_unapplied(self):
+        """The unapplied marks (#94): an orange dot on each tab with some, and a bar on each such
+        field. Updated in place (pages are built once, #88), with each Apply-state refresh."""
+        changed = set(self.unapplied_settings())
+        for setting in self.settings.values():
+            setting.field.set_bar(theme.ORANGE if setting in changed else None)
+        for category in self.tab_categories:
+            count = sum(1 for setting in self.category_settings[category] if setting in changed)
+            index = self.tabs.indexOf(self.tab_pages[category])
+            if count:
+                self.tabs.set_tab_mark(index, theme.ORANGE, translate(
+                    'settings_window', '%n change(s) not applied yet', '', count))
+            else:
+                self.tabs.set_tab_mark(index, None)
 
     def changed_paths(self):
         self.flush_lists()

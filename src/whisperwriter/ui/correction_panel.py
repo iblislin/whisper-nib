@@ -36,7 +36,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
-    QPushButton, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QPushButton, QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 from whisperwriter import app_paths
@@ -60,6 +60,9 @@ ROW_EXTRA_EM = 0.3
 BOX_EXTRA_EM = 0.7
 COMMITTED_LINES = 2
 EDIT_LINES = 3
+# The two boxes share one minimum, the mean of the two above, and their size hint is that
+# minimum: they can then be equal at every size, and the popup's fixed height still fits them (#96).
+BOX_MIN_LINES = (COMMITTED_LINES + EDIT_LINES) / 2
 
 # Colours and lengths are theme tokens (sources in ui/tokens.py, docs/ui-theme.md):
 # the body behind the white boxes (BODY_BACKGROUND, `.ui.table thead th`), the read-only "last
@@ -296,7 +299,8 @@ def status_icon(action, size, device_pixel_ratio=1.0):
 
 
 def _last_row_by_wav(path, wavs):
-    """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about."""
+    """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about (every
+    wav when `wavs` is None)."""
     found = {}
     try:
         with open(path, encoding='utf-8') as f:
@@ -305,23 +309,26 @@ def _last_row_by_wav(path, wavs):
                     row = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if row.get('wav') in wavs and row.get('action'):
+                if (wavs is None or row.get('wav') in wavs) and row.get('action'):
                     found[row['wav']] = row
     except OSError:
         pass
     return found
 
 
-def _last_rows(wavs):
-    """wav -> last label row. corrections.jsonl wins; the weak file only fills gaps."""
-    wavs = set(wavs)
+def _last_rows(wavs=None):
+    """wav -> last label row. corrections.jsonl wins; the weak file only fills gaps. `wavs`
+    None means every labelled wav in the recordings (the label statistics, #105)."""
+    if wavs is not None:
+        wavs = set(wavs)
     rows = _last_row_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
     rows.update(_last_row_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'), wavs))
     return rows
 
 
-def label_statuses(wavs):
-    """wav -> action for the list. Read fresh on every open, so a new label shows."""
+def label_statuses(wavs=None):
+    """wav -> action. Read fresh on every call, so a new label shows. For the list, `wavs` is the
+    listed wavs; None reads every labelled clip (#105: the statistics count all of them)."""
     return {wav: row['action'] for wav, row in _last_rows(wavs).items()}
 
 
@@ -893,23 +900,29 @@ class CorrectionPanel(QWidget):
         # What was last SUBMITTED for the selected entry, read-only, so a correction can be
         # checked after the fact (user, 2026-10-23). Not focusable: Tab still goes
         # list <-> edit box, and it can never be typed into by mistake.
+        # The result box and the correction box share the height the page leaves over, equally
+        # (#96): one minimum for both, and a size hint of that minimum (Ignored) so that a
+        # parent that gives the panel no extra space sizes both boxes the same.
+        box_extra = theme.px(BOX_EXTRA_EM, base)
+        box_min = line * BOX_MIN_LINES + box_extra
         self.committed = QPlainTextEdit()
         self.committed.setReadOnly(True)
         self.committed.setFocusPolicy(Qt.NoFocus)
         self.committed.setFont(font)
-        box_extra = theme.px(BOX_EXTRA_EM, base)
-        self.committed.setFixedHeight(line * COMMITTED_LINES + box_extra)
+        self.committed.setMinimumHeight(box_min)
+        self.committed.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         self.committed.setPlaceholderText(tr(NOT_COMMITTED))
         self.committed.setStyleSheet(
             f'QPlainTextEdit {{ background: {READONLY_BACKGROUND}; color: {READONLY_TEXT}; }}')
-        layout.addWidget(self.committed)
+        layout.addWidget(self.committed, 1)
 
         self.edit = _TextEdit()
         self.edit.setFont(font)
-        self.edit.setFixedHeight(line * EDIT_LINES + box_extra)
+        self.edit.setMinimumHeight(box_min)
+        self.edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         # Tab must move focus to the list; the default would insert a tab character.
         self.edit.setTabChangesFocus(True)
-        layout.addWidget(self.edit)
+        layout.addWidget(self.edit, 1)
 
         # The recording: [play/pause] [waveform = scrubber] [0:03 / 0:12] [標註]. The play
         # button (inside the timeline) and the label button are NoFocus so Enter never

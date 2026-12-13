@@ -35,6 +35,11 @@ from whisperwriter import updater  # noqa: E402
 SENTINEL = 'github_pat_SENTINEL_0123456789abcdef'
 Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
+R4_Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'           # #78: the newest round
+R4_F16 = 'ggml-whisper-turbo-zhtw-r4-f16.bin'
+R4_TAG = 'models-whisper-turbo-zhtw-r4'
+R32_TAG = 'models-whisper-turbo-zhtw-r3.2'
+ASSET = {a.key: a for a in models.MODEL_ASSETS}          # 'q8_0' / 'f16' are the r3.2 rows
 # #42: the names the same model had up to 0.2.0 (release models-r32), recognised for ever
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
 OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
@@ -75,19 +80,20 @@ class SharedConstant(unittest.TestCase):
     """The models release name and asset list: one constant, shared by CI and the app."""
 
     def test_the_release_and_the_asset_list(self):
-        self.assertEqual(models.MODELS_TAG, 'models-whisper-turbo-zhtw-r3.2')
+        self.assertEqual(models.MODELS_TAG, R4_TAG)          # the newest round: what the MSI bundles
         self.assertEqual(models.BUNDLED_FILE, 'ggml-whisper-turbo-zhtw.bin')
         self.assertEqual(models.BUNDLED_RELATIVE, 'models/ggml-whisper-turbo-zhtw.bin')
-        self.assertEqual([a.key for a in models.MODEL_ASSETS], ['q8_0', 'f16'])
-        self.assertEqual([a.file for a in models.MODEL_ASSETS], [Q8, F16])
-        self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['q8_0'])
+        self.assertEqual([a.key for a in models.MODEL_ASSETS], ['r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
+        self.assertEqual([a.file for a in models.MODEL_ASSETS], [R4_Q8, R4_F16, Q8, F16])
+        self.assertEqual([a.key for a in models.MODEL_ASSETS if a.recommended], ['r4-q8_0'])
         self.assertEqual(models.VAD_FILE, 'ggml-silero-v6.2.0.bin')
         self.assertEqual(models.SUMS_FILE, 'SHA256SUMS.txt')
 
     def test_ci_takes_its_file_names_from_it(self):
         sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
         import ci
-        self.assertEqual(ci.MODEL_NAME, {a.key: a.file for a in models.MODEL_ASSETS})
+        # the full MSI bundles the NEWEST round: its files by variant
+        self.assertEqual(ci.MODEL_NAME, {'q8_0': R4_Q8, 'f16': R4_F16})
         self.assertEqual(ci.VAD_NAME, models.VAD_FILE)
         self.assertEqual(ci.INSTALLED_MODEL_NAME, models.BUNDLED_FILE)
 
@@ -234,11 +240,27 @@ class Listing(unittest.TestCase):
         listing = models.list_models(self.full())
         self.assertEqual([m.file for m in listing.models], [Q8, F16])
         self.assertEqual([m.size for m in listing.models], [833_000_000, 1_549_000_000])
-        self.assertEqual([m.recommended for m in listing.models], [True, False])
+        # the release of r3.2, an OLDER round: nothing in it is recommended any more (#78)
+        self.assertEqual([m.recommended for m in listing.models], [False, False])
         self.assertEqual(listing.sums['id'], 4)
         self.assertTrue(all(m.description for m in listing.models))
+        self.assertIn('舊', listing.models[0].description)         # marked as an older round
+        self.assertIn('r4', listing.models[0].description)         # and says which one is newer
+
+    def test_the_newest_round_lists_q8_0_recommended_and_f16_more_accurate(self):
+        rel = self.release(self.asset(1, R4_Q8, 833_000_000), self.asset(2, R4_F16, 1_549_000_000),
+                           self.asset(4, 'SHA256SUMS.txt', 300), tag=R4_TAG)
+        listing = models.list_models(rel)
+        self.assertEqual([m.file for m in listing.models], [R4_Q8, R4_F16])
+        self.assertEqual([m.key for m in listing.models], ['r4-q8_0', 'r4-f16'])
+        self.assertEqual([m.recommended for m in listing.models], [True, False])
         self.assertIn('建議', listing.models[0].description)       # q8_0 is the recommended one
         self.assertIn('準確', listing.models[1].description)       # f16 is more accurate
+        self.assertNotIn('舊', listing.models[0].description)
+
+    def test_each_model_carries_the_sums_of_its_own_release(self):
+        rel = self.release(self.asset(1, R4_Q8, 5), self.asset(9, 'SHA256SUMS.txt', 3), tag=R4_TAG)
+        self.assertEqual([m.sums['id'] for m in models.list_models(rel).models], [9])
 
     def test_the_vad_and_the_sums_are_not_offered_as_models(self):
         names = [m.file for m in models.list_models(self.full()).models]
@@ -304,7 +326,9 @@ class FakeModelsRelease:
         self.base = f'http://127.0.0.1:{self.api.server_address[1]}'
         digest = hashlib.sha256(self.model).hexdigest() if sums_ok else '0' * 64
         self.sums = (f'{digest}  {Q8}\n{"1" * 64}  {F16}\n').encode()
-        self.release = {'tag_name': models.MODELS_TAG, 'assets': [
+        # it serves ONE round's release (r3.2's: Q8 / F16); the newest round's tag is a 404, as
+        # when that round is not published, which fetch_listing must tolerate (#78)
+        self.release = {'tag_name': R32_TAG, 'assets': [
             {'id': 1, 'name': Q8, 'size': len(self.model), 'state': 'uploaded'},
             {'id': 2, 'name': F16, 'size': 10 ** 9, 'state': 'uploaded'},
             {'id': 3, 'name': models.VAD_FILE, 'size': 5, 'state': 'uploaded'},
@@ -317,12 +341,15 @@ class FakeModelsRelease:
 
     def route(self, h):
         prefix = f'/repos/{updater.SOURCES[0].repo}/releases/'
-        if h.path == prefix + f'tags/{models.MODELS_TAG}':
+        if h.path.startswith(prefix + 'tags/'):
             if self.tag_status != 200:
                 h.send_response(self.tag_status)
                 h.end_headers()
-                return
-            self._send(h, json.dumps(self.release).encode())
+            elif h.path == prefix + f'tags/{self.release["tag_name"]}':
+                self._send(h, json.dumps(self.release).encode())
+            else:
+                h.send_response(404)
+                h.end_headers()
         elif h.path.startswith(prefix + 'assets/'):
             aid = h.path.rsplit('/', 1)[1]
             h.send_response(302)
@@ -375,9 +402,11 @@ class Download(unittest.TestCase):
     def test_the_listing_comes_from_the_models_release_without_a_token(self):
         listing = self.listing()
         self.assertEqual([m.file for m in listing.models], [Q8, F16])
-        path, auth = self.gh.seen[0]
-        self.assertEqual(path, f'/repos/{updater.SOURCES[0].repo}/releases/tags/{models.MODELS_TAG}')
-        self.assertIsNone(auth, 'the shipped source is tokenless (#44), so no Authorization header')
+        paths = [p for p, _ in self.gh.seen]
+        prefix = f'/repos/{updater.SOURCES[0].repo}/releases/tags/'
+        self.assertEqual(paths[:2], [prefix + R4_TAG, prefix + R32_TAG], 'every round, newest first')
+        self.assertTrue(all(auth is None for _, auth in self.gh.seen[:2]),
+                        'the shipped source is tokenless (#44), so no Authorization header')
 
     def test_success_verifies_the_sha256_then_renames_atomically(self):
         seen_part = []
@@ -488,14 +517,14 @@ class Download(unittest.TestCase):
 
         real_open = self.client.open_asset
         self.client.open_asset = lambda asset: Broken() if asset['name'] == Q8 else real_open(asset)
-        remote = models.RemoteModel(models.MODEL_ASSETS[0], {'id': 1, 'name': Q8, 'size': 100}, 100)
+        remote = models.RemoteModel(ASSET['q8_0'], {'id': 1, 'name': Q8, 'size': 100}, 100)
         with self.assertRaises(updater.UpdateError) as cm:
             models.download_model(self.client, self.listing(), remote, self.lay.dir, disk_usage=plenty)
         self.assertIn('reset', str(cm.exception))
         self.assertEqual(self.models_dir_files(), [])
 
     def test_a_short_download_is_refused(self):
-        remote = models.RemoteModel(models.MODEL_ASSETS[0],
+        remote = models.RemoteModel(ASSET['q8_0'],
                                     {'id': 1, 'name': Q8, 'size': len(self.gh.model) + 7},
                                     len(self.gh.model) + 7)
         with self.assertRaises(updater.UpdateError):
@@ -566,17 +595,24 @@ class BundledModelCopy(unittest.TestCase):
         touch(os.path.join(self.lay.install, 'models', 'variant.txt'), (variant + '\n').encode())
 
     def test_the_bundled_model_in_use_is_copied_under_its_catalogue_name(self):
+        # the file under the variant-neutral name is the NEWEST round's (#78)
         self.bundle(b'bundled-model', 'q8_0')
         copied = self.preserve()
-        self.assertEqual(copied, os.path.join(self.lay.dir, Q8))
+        self.assertEqual(copied, os.path.join(self.lay.dir, R4_Q8))
         with open(copied, 'rb') as f:
             self.assertEqual(f.read(), b'bundled-model')
         self.assertTrue(os.path.isfile(self.lay.bundled), 'a copy, not a move')
-        self.assertEqual(sorted(os.listdir(self.lay.dir)), [Q8], 'no temp file is left')
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [R4_Q8], 'no temp file is left')
+
+    def test_an_rc5_install_copies_its_legacy_named_file_as_the_r3_2_model(self):
+        # the file under a legacy name is what an rc.5 install left: r3.2, whatever the newest is
+        touch(os.path.join(self.lay.install, 'models', OLD_BUNDLED), b'rc5-model')
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        self.assertEqual(self.preserve(), os.path.join(self.lay.dir, Q8))
 
     def test_the_f16_full_install_keeps_its_f16(self):
         self.bundle(b'f16-model', 'f16')
-        self.assertEqual(self.preserve(), os.path.join(self.lay.dir, F16))
+        self.assertEqual(self.preserve(), os.path.join(self.lay.dir, R4_F16))
 
     def test_the_f16_copy_has_the_f16_bytes_and_survives_the_app_only_msi(self):
         # the f16 transition (rc.5 item 22): an f16 install updated by the new updater to the
@@ -587,7 +623,7 @@ class BundledModelCopy(unittest.TestCase):
         with open(copied, 'rb') as f:
             self.assertEqual(f.read(), b'f16-model-bytes')
         self.assertTrue(os.path.isfile(self.lay.bundled), 'a copy, not a move')
-        self.assertEqual(sorted(os.listdir(self.lay.dir)), [F16])
+        self.assertEqual(sorted(os.listdir(self.lay.dir)), [R4_F16])
         os.remove(self.lay.bundled)                                  # what the app-only MSI does
         choice = self.lay.resolve()
         self.assertEqual((choice.path, choice.source), (copied, 'models_dir'))
@@ -665,8 +701,8 @@ class VerifyingLocalFiles(unittest.TestCase):
 
     def setUp(self):
         self.lay = Layout(self)
-        self.remote = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
-        self.f16 = models.RemoteModel(models.MODEL_ASSETS[1], {'name': F16}, 5)
+        self.remote = models.RemoteModel(ASSET['q8_0'], {'name': Q8}, 5)
+        self.f16 = models.RemoteModel(ASSET['f16'], {'name': F16}, 5)
 
     def candidates(self, remote=None):
         return models.local_candidates(remote or self.remote, self.lay.environ, True,
@@ -678,8 +714,13 @@ class VerifyingLocalFiles(unittest.TestCase):
         self.assertEqual(self.candidates(), [os.path.join(self.lay.dir, Q8)])
         touch(self.lay.bundled)
         touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
-        self.assertEqual(self.candidates(), [os.path.join(self.lay.dir, Q8), self.lay.bundled])
-        self.assertEqual(self.candidates(self.f16), [])          # the bundled one is q8_0, not f16
+        # the file under the neutral name is the newest round's, so it is r3.2's candidate no more
+        self.assertEqual(self.candidates(), [os.path.join(self.lay.dir, Q8)])
+        r4_q8 = models.RemoteModel(ASSET['r4-q8_0'], {'name': R4_Q8}, 5)
+        r4_f16 = models.RemoteModel(ASSET['r4-f16'], {'name': R4_F16}, 5)
+        self.assertEqual(self.candidates(r4_q8), [self.lay.bundled])
+        self.assertEqual(self.candidates(r4_f16), [])           # the bundled one is q8_0, not f16
+        self.assertEqual(self.candidates(self.f16), [])
 
     def test_an_empty_file_is_not_a_candidate(self):
         touch(os.path.join(self.lay.dir, Q8), b'')
@@ -742,12 +783,13 @@ class VerifyingLocalFiles(unittest.TestCase):
 
     def test_one_verified_candidate_is_enough_and_a_mismatch_needs_all_to_differ(self):
         good = hashlib.sha256(b'model').hexdigest()
+        rc5 = os.path.join(self.lay.install, 'models', OLD_BUNDLED)     # r3.2's bundled file
         touch(os.path.join(self.lay.dir, Q8), b'damaged')
-        touch(self.lay.bundled, b'model')
+        touch(rc5, b'model')
         touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
         verdict = self.verdict({Q8: good})
-        self.assertEqual((verdict.state, verdict.path), ('verified', self.lay.bundled))
-        touch(self.lay.bundled, b'damaged too')
+        self.assertEqual((verdict.state, verdict.path), ('verified', rc5))
+        touch(rc5, b'damaged too')
         self.assertEqual(self.verdict({Q8: good}).state, 'mismatch')
 
     def test_the_expected_digests_come_from_the_releases_sums_file(self):
@@ -768,8 +810,8 @@ class LegacyNames(unittest.TestCase):
 
     def setUp(self):
         self.lay = Layout(self)
-        self.q8 = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
-        self.f16 = models.RemoteModel(models.MODEL_ASSETS[1], {'name': F16}, 5)
+        self.q8 = models.RemoteModel(ASSET['q8_0'], {'name': Q8}, 5)
+        self.f16 = models.RemoteModel(ASSET['f16'], {'name': F16}, 5)
         self.old_bundled = os.path.join(self.lay.install, 'models', OLD_BUNDLED)
 
     def candidates(self, remote):
@@ -786,13 +828,16 @@ class LegacyNames(unittest.TestCase):
         self.assertEqual(models.LEGACY_FILES, {'q8_0': (OLD_Q8,), 'f16': (OLD_F16,)})
         self.assertEqual(models.LEGACY_BUNDLED_FILES, (OLD_BUNDLED,))
         self.assertEqual(models.LEGACY_BUNDLED_RELATIVES, ('models/' + OLD_BUNDLED,))
-        self.assertEqual(models.asset_names(models.MODEL_ASSETS[0]), (Q8, OLD_Q8))
-        self.assertEqual(models.asset_names(models.MODEL_ASSETS[1]), (F16, OLD_F16))
+        self.assertEqual(models.asset_names(ASSET['q8_0']), (Q8, OLD_Q8))
+        self.assertEqual(models.asset_names(ASSET['f16']), (F16, OLD_F16))
+        # a later round never had another name
+        self.assertEqual(models.asset_names(ASSET['r4-q8_0']), (R4_Q8,))
+        self.assertEqual(models.asset_names(ASSET['r4-f16']), (R4_F16,))
 
     def test_what_a_new_install_sees_carries_only_the_new_name(self):
         shown = [models.MODELS_TAG, models.BUNDLED_FILE, models.BUNDLED_RELATIVE] + [
             a.file for a in models.MODEL_ASSETS]
-        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 5)     # positive: N = all
+        self.assertEqual(sum('whisper-turbo-zhtw' in s for s in shown), 7)     # positive: N = all
         self.assertFalse([s for s in shown if 'breeze' in s])
         self.assertNotEqual(models.MODELS_TAG, models.LEGACY_MODELS_TAG)
 
@@ -913,17 +958,17 @@ class LegacyNames(unittest.TestCase):
         # while a model sits there; the rule "a same-size copy under ANY name counts" is checked
         # by pinning the choice to the bundled model (the guard against a second 0.8 GB copy).
         from unittest import mock
-        touch(self.lay.bundled, b'bundled')
+        touch(self.old_bundled, b'bundled')          # an rc.5 install: the r3.2 model
         touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
         old = touch(os.path.join(self.lay.dir, OLD_Q8), b'bundled')
         with mock.patch.object(models, 'resolve_model',
-                               return_value=models.ModelChoice(self.lay.bundled, 'bundled')):
+                               return_value=models.ModelChoice(self.old_bundled, 'bundled')):
             kept = self.preserve()
         self.assertEqual(kept, old)
         self.assertEqual(sorted(os.listdir(self.lay.dir)), [OLD_Q8], 'no second 0.8 GB copy')
         touch(old, b'other size')                    # a different file under the old name
         with mock.patch.object(models, 'resolve_model',
-                               return_value=models.ModelChoice(self.lay.bundled, 'bundled')):
+                               return_value=models.ModelChoice(self.old_bundled, 'bundled')):
             copied = self.preserve()
         self.assertEqual(copied, os.path.join(self.lay.dir, Q8))
 
@@ -938,7 +983,7 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
         self.lay = Layout(self)
         self.old = self.lay.legacy_dir                           # Local\WhisperWriter\models
         self.new = os.path.join(self.lay.local, 'WhisperNib', 'models')
-        self.q8 = models.RemoteModel(models.MODEL_ASSETS[0], {'name': Q8}, 5)
+        self.q8 = models.RemoteModel(ASSET['q8_0'], {'name': Q8}, 5)
         from whisperwriter import app_paths
         patch = mock.patch.object(app_paths, 'NEW_APP_DIR_NAME', 'WhisperNib')
         patch.start()
@@ -1003,15 +1048,15 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
         self.assertFalse(os.path.exists(self.new), 'the other folder is not even created')
 
     def test_the_bundled_copy_is_written_to_the_first_and_found_in_either(self):
-        touch(self.lay.bundled, b'bundled-model')
-        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')
+        bundled = touch(os.path.join(self.lay.install, 'models', OLD_BUNDLED), b'bundled-model')
+        touch(os.path.join(self.lay.install, 'models', 'variant.txt'), b'q8_0\n')   # rc.5: r3.2
 
         from unittest import mock
 
         def preserve():
             # a copy already in a folder makes resolve_model pick it, so pin "the bundled one is in use"
             with mock.patch.object(models, 'resolve_model',
-                                   return_value=models.ModelChoice(self.lay.bundled, 'bundled')):
+                                   return_value=models.ModelChoice(bundled, 'bundled')):
                 return models.preserve_bundled_model(
                     models.BUNDLED_RELATIVE, environ=self.lay.environ, frozen=True,
                     executable=self.lay.executable, disk_usage=plenty, log=lambda m: None)
@@ -1035,6 +1080,152 @@ class ModelDirsAcrossTheRename(unittest.TestCase):
         os.remove(os.path.join(self.new, Q8))
         self.assertEqual(preserve(), os.path.join(self.old, Q8))
         self.assertFalse(os.path.exists(os.path.join(self.new, Q8)))
+
+
+class Rounds(unittest.TestCase):
+    """#78: several rounds of the model are listed at once, each from its own release."""
+
+    SUMS = {R4_TAG: {'id': 41, 'name': 'SHA256SUMS.txt', 'size': 3, 'state': 'uploaded'},
+            R32_TAG: {'id': 32, 'name': 'SHA256SUMS.txt', 'size': 3, 'state': 'uploaded'}}
+    FILES = {R4_TAG: (R4_Q8, R4_F16), R32_TAG: (Q8, F16)}
+
+    @classmethod
+    def release(cls, tag):
+        assets = [{'id': i * 10 + n, 'name': name, 'size': 100 + n, 'state': 'uploaded'}
+                  for i, names in ((1, cls.FILES[tag]),) for n, name in enumerate(names)]
+        return {'tag_name': tag, 'assets': assets + [cls.SUMS[tag]]}
+
+    class Client:
+        """Answers release_by_tag from a dict of releases (or an exception per tag) and
+        open_asset from {asset id: bytes}."""
+
+        def __init__(self, releases, sums_text=None):
+            self.releases = releases
+            self.asked = []
+            self.sums_text = sums_text or {}
+
+        def release_by_tag(self, tag):
+            self.asked.append(tag)
+            got = self.releases[tag]
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        def open_asset(self, asset):
+            return io.BytesIO(self.sums_text[asset['id']].encode())
+
+    def client(self, **overrides):
+        releases = {R4_TAG: self.release(R4_TAG), R32_TAG: self.release(R32_TAG)}
+        releases.update(overrides)
+        return self.Client(releases)
+
+    def test_the_rounds_are_the_newest_first_and_each_names_its_release_and_card(self):
+        self.assertEqual([r.key for r in models.ROUNDS], ['r4', 'r3.2'])
+        self.assertEqual([r.tag for r in models.ROUNDS], [R4_TAG, R32_TAG])
+        self.assertEqual(models.ROUNDS[0].card,
+                         'https://github.com/iblislin/whisper-nib/blob/main/docs/models/'
+                         'whisper-turbo-zhtw-r4.md')
+        self.assertTrue(os.path.isfile(os.path.join(
+            REPO, 'docs', 'models', 'whisper-turbo-zhtw-r4.md')), 'the link points at a real file')
+        self.assertIs(models.NEWEST, models.ROUNDS[0])
+        self.assertEqual(models.MODELS_TAG, models.NEWEST.tag)
+
+    def test_the_old_tag_and_the_r3_2_file_names_are_never_dropped(self):
+        # compatibility: docs/model-rename-design.md. Every name any shipped binary reads stays.
+        self.assertEqual(models.LEGACY_MODELS_TAG, 'models-r32')
+        self.assertIn(R32_TAG, [r.tag for r in models.ROUNDS])
+        self.assertIn(Q8, [a.file for a in models.MODEL_ASSETS])
+        self.assertIn(F16, [a.file for a in models.MODEL_ASSETS])
+        self.assertEqual(models.LEGACY_FILES, {'q8_0': (OLD_Q8,), 'f16': (OLD_F16,)})
+
+    def test_only_the_newest_rounds_q8_0_is_recommended(self):
+        recommended = [a.key for a in models.MODEL_ASSETS if a.recommended]
+        self.assertEqual(recommended, ['r4-q8_0'])
+        self.assertTrue(models.is_newest(ASSET['r4-f16']))
+        self.assertFalse(models.is_newest(ASSET['q8_0']))
+
+    def test_the_listing_has_both_rounds_newest_first(self):
+        client = self.client()
+        listing = models.fetch_listing(client)
+        self.assertEqual(client.asked, [R4_TAG, R32_TAG])
+        self.assertEqual([m.file for m in listing.models], [R4_Q8, R4_F16, Q8, F16])
+        self.assertEqual([m.key for m in listing.models], ['r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
+        self.assertEqual([m.recommended for m in listing.models], [True, False, False, False])
+        # every model carries the sums of ITS release; the listing's is the newest round's
+        self.assertEqual([m.sums['id'] for m in listing.models], [41, 41, 32, 32])
+        self.assertEqual(listing.sums['id'], 41)
+
+    def test_a_round_whose_release_cannot_be_read_is_left_out_not_fatal(self):
+        for broken in (R4_TAG, R32_TAG):
+            with self.subTest(broken=broken), contextlib.redirect_stdout(io.StringIO()):
+                other = R32_TAG if broken == R4_TAG else R4_TAG
+                listing = models.fetch_listing(self.client(**{broken: updater.UpdateError('404')}))
+                self.assertEqual([m.file for m in listing.models], list(self.FILES[other]))
+
+    def test_with_no_release_readable_it_is_an_error_naming_the_newest_first(self):
+        client = self.client(**{R4_TAG: updater.UpdateError('r4 is gone'),
+                                R32_TAG: updater.UpdateError('r3.2 is gone')})
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(updater.UpdateError) as cm:
+            models.fetch_listing(client)
+        self.assertIn('r4 is gone', str(cm.exception))
+
+    def test_a_round_never_lists_another_rounds_file_under_its_name(self):
+        # asked for r4's files, r3.2's release lists none of them (and vice versa)
+        with self.assertRaises(updater.UpdateError):
+            models.list_models(self.release(R32_TAG), models.assets_of('r4'))
+        with self.assertRaises(updater.UpdateError):
+            models.list_models(self.release(R4_TAG), models.assets_of('r3.2'))
+        both = models.list_models(self.release(R4_TAG), models.assets_of('r4'))
+        self.assertEqual([m.file for m in both.models], [R4_Q8, R4_F16])
+
+    def test_the_expected_digests_are_the_union_of_every_releases_sums(self):
+        client = self.Client({}, {41: f'{"4" * 64}  {R4_Q8}\n', 32: f'{"3" * 64}  {Q8}\n'})
+        client.releases = {R4_TAG: self.release(R4_TAG), R32_TAG: self.release(R32_TAG)}
+        listing = models.fetch_listing(client)
+        self.assertEqual(models.fetch_expected(client, listing),
+                         {R4_Q8: '4' * 64, Q8: '3' * 64})
+
+    def test_a_download_is_verified_against_the_sums_of_the_models_own_release(self):
+        seen = {}
+
+        class Recording:
+            def fetch_verified(self, asset, sums, final, **kw):
+                seen.update(asset=asset['name'], sums=sums['id'], final=final)
+                return final
+        listing = models.fetch_listing(self.client())
+        lay = Layout(self)
+        for remote, sums_id in ((listing.models[0], 41), (listing.models[2], 32)):
+            seen.clear()
+            models.download_model(Recording(), listing, remote, lay.dir)
+            self.assertEqual((seen['asset'], seen['sums']), (remote.file, sums_id))
+
+    def test_an_r3_2_file_already_downloaded_is_still_recognised(self):
+        lay = Layout(self)
+        old = touch(os.path.join(lay.dir, OLD_Q8))          # downloaded by 0.2.0, under its old name
+        new = touch(os.path.join(lay.dir, F16))
+        listing = models.fetch_listing(self.client())
+        installed = {m.key: models.is_installed(m, lay.environ) for m in listing.models}
+        self.assertEqual(installed, {'r4-q8_0': False, 'r4-f16': False, 'q8_0': True, 'f16': True})
+        self.assertEqual(models.catalogue_key(old), 'q8_0')
+        self.assertEqual(models.catalogue_key(new), 'f16')
+
+    def test_the_catalogue_key_of_a_path_is_the_round_it_belongs_to(self):
+        self.assertEqual(models.catalogue_key('/m/' + R4_Q8), 'r4-q8_0')
+        self.assertEqual(models.catalogue_key('/m/' + R4_F16), 'r4-f16')
+        self.assertEqual(models.catalogue_key('/m/' + Q8), 'q8_0')
+        self.assertEqual(models.catalogue_key('/m/' + OLD_F16), 'f16')
+
+    def test_a_downloaded_r4_does_not_make_the_r3_2_row_installed(self):
+        lay = Layout(self)
+        touch(os.path.join(lay.dir, R4_Q8))
+        listing = models.fetch_listing(self.client())
+        installed = {m.key: models.is_installed(m, lay.environ) for m in listing.models}
+        self.assertEqual(installed, {'r4-q8_0': True, 'r4-f16': False, 'q8_0': False, 'f16': False})
+
+    def test_the_full_msi_bundles_the_newest_round_by_variant(self):
+        self.assertEqual(models.bundle_asset().file, R4_Q8)
+        self.assertEqual(models.bundle_asset('f16').file, R4_F16)
+        self.assertIsNone(models.bundle_asset('app'))
 
 
 if __name__ == '__main__':

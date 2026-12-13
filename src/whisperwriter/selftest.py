@@ -168,7 +168,7 @@ def fomantic_files():
         return {'error': str(e)}
     from pathlib import Path
     root = Path(fomantic_qt.__file__).resolve().parent
-    return {'fonts': len(list(Path(fonts.FONT_DIR).glob('*.woff2'))),
+    return {'fonts': len(list(Path(fonts.FONT_DIR).glob('*.ttf'))),
             'checkbox_font': (root / 'assets' / 'fonts' / 'fomantic' / 'Checkbox.woff').is_file(),
             'divider_image': (root / 'assets' / 'images' / 'fomantic' / 'divider-horizontal.png').is_file(),
             'icons': len(list((root / 'icons' / 'phosphor').rglob('*.svg'))),

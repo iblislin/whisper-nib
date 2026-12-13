@@ -1,0 +1,46 @@
+# Neutral example vocabulary for the training notebook (#74): one term per line.
+# These are placeholders so that the prompt-conditioning code has something to sample from.
+# Replace them with the words YOU say often (names of tools, products, projects), then run the
+# notebook; do not change the file after the first start of a run (a resume is refused when it
+# differs, see tools/gpu-train/README.md).
+# infrastructure
+Git
+GitLab
+Jenkins
+Terraform
+Ansible
+Nginx
+PostgreSQL
+MongoDB
+Redis
+Kafka
+Prometheus
+Grafana
+# programming
+JavaScript
+TypeScript
+Rust
+Java
+Node.js
+React
+Docker Compose
+pull request
+merge request
+commit
+branch
+# everyday
+Google
+Microsoft
+Teams
+Zoom
+PowerPoint
+Word
+PDF
+email
+LINE
+iPhone
+Android
+Chrome
+Firefox
+ChatGPT
+Claude

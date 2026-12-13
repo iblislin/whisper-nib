@@ -76,6 +76,14 @@ MediaTek Research 沒有任何關係；基底是 OpenAI 的 `openai/whisper-larg
 
 ## 訓練資料
 
+> **資料來源說明（2026-12-12 補註）。** 這個模型的訓練資料含有 **BreezyVoice 合成的語音**（下一段的「合成語音」）。BreezyVoice 的產生器包含
+> CosyVoice（阿里巴巴，PRC）釋出的權重：論文（arXiv 2501.17790 §3.2.2）寫「We train only the LLM」，而它的 `flow.pt`、`hift.pt`、`speech_tokenizer_v1.onnx`、
+> `campplus.onnx` 與 `FunAudioLLM/CosyVoice-300M` 的同名檔案 sha256 完全相同。模型的權重是從 OpenAI 的 `whisper-large-v3-turbo` 微調而來（非 PRC），
+> 但訓練資料有一部分是用 PRC 製造的權重產生的。**2026-12-12 起訓練的新模型不再使用合成語音**；這個已發佈的版本維持不變。
+> 細節見 [`../train-data-licences.md`](../train-data-licences.md) 與 [`../model-lineage.md`](../model-lineage.md)。
+> *Data provenance note: the training data includes speech synthesised with BreezyVoice, whose generator contains CosyVoice weights (PRC).
+> Models trained after 2026-12-12 exclude it; this published version is unchanged.*
+
 **公開資料**與 r3.2 完全相同（合成語音、Common Voice 17.0 zh-TW、NTUML2021 抽樣；各資料集的授權與
 出處見最後一節 r3.2 model card 的「訓練資料」）。
 

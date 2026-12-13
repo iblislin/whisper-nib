@@ -430,7 +430,7 @@ class Workflow(unittest.TestCase):
             text = ci.render_notes(template, version, 'abc', {'q8_0': '1', 'app': '2', 'f16': '3',
                                                               'portable': '4 GiB', 'portable_q8_0': '5 GiB'})
             self.assertIn(f'| `WhisperNib-{version}-portable.zip` | 無 | 4 GiB |', text)
-            self.assertIn(f'| `WhisperNib-{version}-q8_0-portable.zip` | whisper-turbo-zhtw r3.2 q8_0 | 5 GiB |', text)
+            self.assertIn(f'| `WhisperNib-{version}-q8_0-portable.zip` | whisper-turbo-zhtw r4 q8_0 | 5 GiB |', text)
         section = text.split('## 免安裝版（zip）')[1].split('## 第一次執行')[0]
         self.assertIn('解除封鎖', section)
         self.assertLess(section.index('解除封鎖'), section.index('解壓縮到任何資料夾'),

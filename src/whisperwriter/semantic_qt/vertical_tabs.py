@@ -17,7 +17,7 @@ The selected item is bold; its width is measured bold so the column never change
 the selection moves. Items take the keyboard focus with Tab only (a click selects without
 leaving a focus ring); Up / Down move the selection among the visible items.
 """
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
@@ -52,6 +52,7 @@ class _TabButton(QPushButton):
     def __init__(self, text, icon, owner):
         super().__init__(text)
         self._owner = owner
+        self._mark = None       # the colour of the dot at the right end (set_tab_mark)
         self.setProperty(ROLE, 'vtab')
         self.setCheckable(True)
         self.setFocusPolicy(Qt.TabFocus)
@@ -67,6 +68,22 @@ class _TabButton(QPushButton):
     def nextCheckState(self):
         # clicking the selected item keeps it selected (a tab is not a toggle)
         self.setChecked(True)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._mark is None:
+            return
+        # centred in the item's right padding, which the text never reaches
+        base = _base(self)
+        size = tokens.px(tokens.EMPTY_CIRCLE_EM, base)
+        padding = tokens.px(tokens.VTAB_PADDING_EM[1], base)
+        centre = QPointF(self.width() - 1 - padding / 2, self.height() / 2)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(self._mark))
+        painter.drawEllipse(QRectF(centre.x() - size / 2, centre.y() - size / 2, size, size))
+        painter.end()
 
     def bold_width(self):
         """The item's width with its text in bold (the selected look), so that the column does
@@ -118,6 +135,9 @@ class _Header(QWidget):
 
 class VerticalTabs(QWidget):
     currentChanged = Signal(int)
+    # emitted just BEFORE the page of a real change is switched in (with its index), so a
+    # listener can time the whole switch, show events and layout included
+    switching = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -232,6 +252,18 @@ class VerticalTabs(QWidget):
     def tab_button(self, index):
         return self._tabs()[index][2]
 
+    def set_tab_mark(self, index, colour, tooltip=''):
+        """A dot of `colour` at the right end of item `index` (Fomantic `ui empty circular
+        label`), with `tooltip` on the item while it is shown; `colour` None removes both."""
+        button = self._tabs()[index][2]
+        button._mark = colour or None
+        button.setToolTip(tooltip if colour else '')
+        button.update()
+
+    def tab_mark(self, index):
+        """The colour of item `index`'s dot, or None."""
+        return self._tabs()[index][2]._mark
+
     def column_scroll(self):
         return self._scroll
 
@@ -322,6 +354,8 @@ class VerticalTabs(QWidget):
 
     def _select(self, index):
         changed = index != self._current
+        if changed:
+            self.switching.emit(index)
         self._current = index
         self._stack.setCurrentIndex(index)
         self._sync_checks()

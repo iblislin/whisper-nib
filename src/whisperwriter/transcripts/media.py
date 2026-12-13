@@ -33,7 +33,7 @@ import uuid
 from whisperwriter import app_paths
 from whisperwriter import pdeathsig
 from whisperwriter import win_job
-
+from whisperwriter.transcripts import priority
 FFMPEG_ENV = 'WHISPERNIB_FFMPEG'
 BUNDLED_FFMPEG = ('ffmpeg', 'ffmpeg.exe')   # relative to the install dir, frozen build only
 
@@ -93,15 +93,23 @@ def _failure(stderr_text):
     return MediaError('decode_failed', _last_line(stderr_text) or 'ffmpeg failed')
 
 
-def _spawn(cmd, **kwargs):
+def _spawn(cmd, low_priority=False, **kwargs):
     """
     Start FFmpeg the way whisper-server is started: no console window on Windows, and gone
     with the app on Linux (pdeathsig) and on Windows (the app's kill-on-close job).
+
+    `low_priority` (#79, the batch transcriber): nice 10 on Linux, BELOW_NORMAL_PRIORITY_CLASS
+    on Windows (transcripts.priority).
     """
     if not cmd[0]:
         raise MediaError('no_ffmpeg', 'ffmpeg was not found')
     kwargs.setdefault('stdin', subprocess.DEVNULL)
     kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    if low_priority:
+        kwargs['creationflags'] |= priority.child_creationflags()
+        nice = priority.child_nice()
+        if nice is not None:
+            kwargs['child_nice'] = nice
     try:
         proc = pdeathsig.spawn(subprocess.Popen, cmd, **kwargs)
     except OSError as e:
@@ -132,14 +140,14 @@ def _remove(path):
         pass
 
 
-def probe_duration(path, ffmpeg):
+def probe_duration(path, ffmpeg, low_priority=False):
     """
     Length of the recording in seconds, or None when FFmpeg does not know (`Duration: N/A`).
 
     Raises MediaError('no_audio') when the file has no audio stream, ('decode_failed') when
     it cannot be read at all.
     """
-    proc = _spawn([ffmpeg, '-nostdin', '-hide_banner', '-i', path],
+    proc = _spawn([ffmpeg, '-nostdin', '-hide_banner', '-i', path], low_priority=low_priority,
                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         _, err = proc.communicate(timeout=PROBE_TIMEOUT_S)
@@ -158,14 +166,14 @@ def probe_duration(path, ffmpeg):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
 
 
-def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled):
+def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled, low_priority=False):
     """
     Decode the first audio stream of `path` to raw 16 kHz mono s16le in `out_path`.
 
     `on_progress(seconds)` gets the decoded position as FFmpeg reports it; `cancelled()` is
     polled every POLL_S, also while FFmpeg is silent, and a True stops FFmpeg (killed after
     KILL_AFTER_S) and raises MediaError('cancelled'). Returns the number of samples written.
-    On any failure the partial `out_path` is removed.
+    On any failure the partial `out_path` is removed. `low_priority`: see `_spawn`.
 
     `-y`: without it FFmpeg refuses to touch a file that already exists at `out_path` ("already
     exists. Exiting."; with `-nostdin` it cannot ask). 9.0 then exited 0 and left the old bytes,
@@ -176,7 +184,7 @@ def decode_to_pcm(path, ffmpeg, out_path, on_progress, cancelled):
     cmd = [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-y', '-i', path, '-map', '0:a:0',
            '-vn', '-ac', '1', '-ar', str(SAMPLE_RATE), '-f', 's16le', '-progress', 'pipe:1',
            '-nostats', out_path]
-    proc = _spawn(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = _spawn(cmd, low_priority=low_priority, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     progress = queue.Queue()
     stderr_lines = collections.deque(maxlen=STDERR_LINES)
 

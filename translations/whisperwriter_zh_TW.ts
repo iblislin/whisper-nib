@@ -253,10 +253,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>逐字稿</translation>
     </message>
     <message>
-        <source>No transcription is running.</source>
-        <translation>沒有進行中的轉寫</translation>
-    </message>
-    <message>
         <source>Reloading the engine…</source>
         <translation>正在重新載入引擎…</translation>
     </message>
@@ -344,10 +340,6 @@ The third-party components shipped with the program and the full texts of their 
         <source>The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
         <translation>浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
     </message>
-    <message>
-        <source>Open the Transcripts window</source>
-        <translation>開啟逐字稿視窗</translation>
-    </message>
 </context>
 <context>
     <name>config:correction_popup.history_length</name>
@@ -367,8 +359,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>快捷鍵</translation>
     </message>
     <message>
-        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q. If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
-        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q.
+
+If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。
+
+如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
     </message>
 </context>
 <context>
@@ -422,8 +418,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音資料夾</translation>
     </message>
     <message>
-        <source>Where saved recordings, index.tsv and the correction files go. Empty: the default folder shown. Recordings already saved stay in the old folder; move them yourself if you want them in the new one. The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.</source>
-        <translation>存放錄音、index.tsv 和修正檔的地方。空白：顯示的預設資料夾。已經存下的錄音會留在舊資料夾，想放到新資料夾請自己搬。設定了環境變數 WHISPER_RECORDINGS_DIR 時，以它為準。</translation>
+        <source>Where saved recordings, index.tsv and the correction files go. Empty: the default folder shown. Recordings already saved stay in the old folder; move them yourself if you want them in the new one.
+
+The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over this setting.</source>
+        <translation>存放錄音、index.tsv 和修正檔的地方。空白：顯示的預設資料夾。已經存下的錄音會留在舊資料夾，想放到新資料夾請自己搬。
+
+設定了環境變數 WHISPER_RECORDINGS_DIR 時，以它為準。</translation>
     </message>
 </context>
 <context>
@@ -433,8 +433,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>保留錄音數</translation>
     </message>
     <message>
-        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again. 0 keeps none. Unlimited (-1 in the configuration file) keeps all and never deletes one; a recording takes about 32 KB per second of audio.</source>
-        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。0 表示都不保留。「不限」（設定檔裡寫成 -1）會全部保留、絕不刪除；每秒錄音約佔 32 KB。</translation>
+        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.
+• 0: keeps none.
+• Unlimited (-1 in the configuration file): keeps all and never deletes one.
+
+A recording takes about 32 KB per second of audio.</source>
+        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
+• 0：都不保留。
+• 「不限」（設定檔裡寫成 -1）：全部保留，絕不刪除。
+
+每秒錄音約佔 32 KB。</translation>
     </message>
     <message>
         <source>Keep all</source>
@@ -448,8 +456,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>顯示狀態視窗</translation>
     </message>
     <message>
-        <source>Show a small floating label on the screen: Recording while you speak, Transcribing while the text is being made, Error when it failed. Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
-        <translation>在螢幕上顯示一個小小的浮動標籤：說話時顯示「錄音中」（REC）、轉寫時顯示「轉寫中」、出錯時顯示「錯誤」。滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。位置在下面的「狀態視窗位置」設定。</translation>
+        <source>Show a small floating label on the screen:
+• Recording: while you speak.
+• Transcribing: while the text is being made.
+• Error: when it failed.
+
+Mouse and keyboard pass through it, so it never takes the focus. The tray icon shows the same states either way.</source>
+        <translation>在螢幕上顯示一個小小的浮動標籤：
+• 錄音中：你說話的時候。
+• 轉寫中：文字還在產生的時候。
+• 錯誤：失敗的時候。
+
+滑鼠和鍵盤會穿過它，所以它不會搶走焦點。不論開或關，系統匣圖示都會顯示同樣的狀態。</translation>
     </message>
 </context>
 <context>
@@ -486,8 +504,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>狀態視窗位置</translation>
     </message>
     <message>
-        <source>Which edge of the screen the status window sits at. Top and bottom: horizontally centred; left and right: vertically centred. It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
-        <translation>狀態視窗放在螢幕的哪一邊。上方與下方：水平置中；左方與右方：垂直置中。它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
+        <source>Which edge of the screen the status window sits at.
+• Top and Bottom: horizontally centred.
+• Left and Right: vertically centred.
+
+It stays on the screen the pointer is on and never covers the taskbar. The next label shown uses the new place.</source>
+        <translation>狀態視窗放在螢幕的哪一邊。
+• 上方與下方：水平置中。
+• 左方與右方：垂直置中。
+
+它會出現在滑鼠所在的螢幕，而且不會蓋住工作列。下一次顯示的標籤就會用新的位置。</translation>
     </message>
 </context>
 <context>
@@ -497,8 +523,54 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音時顯示文字</translation>
     </message>
     <message>
-        <source>While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends. Runs on the processor. The next recording uses the new choice.</source>
-        <translation>說話時，狀態視窗會用灰字顯示一個小型串流模型目前聽到的內容。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。在處理器（CPU）上執行。下一次錄音就會採用新的選擇。</translation>
+        <source>While you speak, the status window shows in grey what a small streaming model has heard so far. It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
+
+Runs on the processor. The next recording uses the new choice.</source>
+        <translation>說話時，狀態視窗會用灰字顯示一個小型串流模型目前聽到的內容。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
+
+在處理器（CPU）上執行。下一次錄音就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.transcript_font</name>
+    <message>
+        <source>Label font</source>
+        <translation>標籤字型</translation>
+    </message>
+    <message>
+        <source>Interface font</source>
+        <translation>介面字型</translation>
+    </message>
+    <message>
+        <source>Transcript box font</source>
+        <translation>逐字稿框字型</translation>
+    </message>
+    <message>
+        <source>The font of the box that shows, in continuous mode, what you have said so far.
+• Label font: the Iansui-based font of the status window; it has every character.
+• Interface font: the font the windows of the program use.
+
+A character the chosen font lacks is drawn from another font of the system. The next text shown uses the new choice.</source>
+        <translation>連續模式中，顯示到目前為止說了什麼的文字框所用的字型。
+• 標籤字型：狀態視窗用的芫荽（Iansui）字型，收錄全部的字。
+• 介面字型：程式各視窗用的字型。
+
+所選字型沒有的字，會改用系統的其他字型顯示。下一次顯示的文字就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.transcripts_low_priority</name>
+    <message>
+        <source>Transcribe files at low priority</source>
+        <translation>以低優先權轉寫檔案</translation>
+    </message>
+    <message>
+        <source>Transcribing a recording file (the Transcripts window) runs at a lower priority than dictation, so dictating while a file is being transcribed stays responsive. Decoding the file with FFmpeg and the transcribing thread get a lower processor priority.
+
+This helps most when the processor does the transcribing. It does not change the graphics card: there the file waits between its sentences while you dictate, with this setting on or off. The next file uses the new choice.</source>
+        <translation>在「逐字稿」視窗轉寫錄音檔時，優先權比聽寫低，所以轉寫檔案的同時聽寫仍然反應迅速。用 FFmpeg 解碼檔案的程序與轉寫的執行緒都會降低處理器優先權。
+
+由處理器（CPU）轉寫時效果最明顯。顯示卡不受影響：在顯示卡上，不論這個選項開或關，你聽寫時檔案都會在兩句之間先讓出。下一個檔案就會採用新的選擇。</translation>
     </message>
 </context>
 <context>
@@ -508,8 +580,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>介面語言</translation>
     </message>
     <message>
-        <source>The language of the program&apos;s windows, menus and notifications. auto follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English. Takes effect after the program restarts.</source>
-        <translation>程式的視窗、選單和通知使用的語言。auto 跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。程式重新啟動後生效。</translation>
+        <source>The language of the program&apos;s windows, menus and notifications.
+• auto: follows the system&apos;s display language: Traditional Chinese (Taiwan, Hong Kong) gives zh_TW, anything else English.
+• zh_TW: Traditional Chinese (Taiwan).
+• en: English.
+
+Takes effect after the program restarts.</source>
+        <translation>程式的視窗、選單和通知使用的語言。
+• auto：跟著系統的顯示語言：繁體中文（台灣、香港）用 zh_TW，其他語言用英文。
+• zh_TW：繁體中文（台灣）。
+• en：英文。
+
+程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -552,8 +634,20 @@ The third-party components shipped with the program and the full texts of their 
         <translation>自訂詞彙（hotwords）</translation>
     </message>
     <message>
-        <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed. If the list is longer than the prompt can hold, the words at the start are kept, so put the important ones first. The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
-        <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。清單比提示詞容量長時，保留的是開頭的詞，所以重要的放前面。本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
+        <source>Words the model tends to mis-hear, given to it again for every 30-second window. Unlike the initial prompt, this list is never pushed out by text already transcribed.
+
+If the list is longer than the prompt can hold, which words are kept depends on the backend:
+• ctranslate2: the words at the start are kept, so put the important ones first.
+• whispercpp: the words at the end are kept, so put the important ones last.
+
+The local model always uses them; in API mode they are sent to any server except api.openai.com, whose API has no such field and does not receive them.</source>
+        <translation>模型容易聽錯的詞，每個 30 秒的片段都會重新提供給它。和初始提示詞不同，這份清單不會被已轉寫的文字擠掉。
+
+清單比提示詞的容量長時，保留哪些詞要看引擎：
+• ctranslate2：保留開頭的詞，所以重要的放前面。
+• whispercpp：保留結尾的詞，所以重要的放後面。
+
+本機模型一律會用；API 模式下會送給 api.openai.com 以外的伺服器（OpenAI 的 API 沒有這個欄位，不會收到）。</translation>
     </message>
 </context>
 <context>
@@ -574,8 +668,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>語言</translation>
     </message>
     <message>
-        <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording. There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
-        <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
+        <source>What the speech is in, as Whisper names languages (the ISO-639-1 code is stored). Auto-detect leaves the choice to Whisper for every recording.
+
+There is no separate Traditional Chinese entry: choose 中文（zh）; the zh-TW model and the OpenCC conversion on the Post processing tab then produce Traditional characters.</source>
+        <translation>說話的語言，用 Whisper 的語言名稱（存的是 ISO-639-1 代碼）。「自動偵測」讓 Whisper 每段錄音自己判斷。
+
+沒有另外的繁體中文選項：請選 中文（zh），zh-TW 模型和「後處理」分頁的 OpenCC 轉換會產生繁體字。</translation>
     </message>
 </context>
 <context>
@@ -596,8 +694,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>後端</translation>
     </message>
     <message>
-        <source>The engine that runs the local model. ctranslate2 is faster-whisper inside this program (NVIDIA CUDA or the processor). whispercpp starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD. The settings under the buttons are those of the backend selected.</source>
-        <translation>執行本機模型的引擎。ctranslate2 是在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。whispercpp 啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。按鈕下方是所選引擎的設定。</translation>
+        <source>The engine that runs the local model.
+• ctranslate2: faster-whisper inside this program (NVIDIA CUDA or the processor).
+• whispercpp: starts a whisper.cpp whisper-server that keeps the model loaded and can use any graphics card its build supports, such as Vulkan on AMD.
+
+The settings under the buttons are those of the backend selected.</source>
+        <translation>執行本機模型的引擎。
+• ctranslate2：在本程式內執行的 faster-whisper（NVIDIA CUDA 或處理器）。
+• whispercpp：啟動 whisper.cpp 的 whisper-server，讓模型保持載入，可以使用它的版本支援的任何顯示卡（例如 AMD 上的 Vulkan）。
+
+按鈕下方是所選引擎的設定。</translation>
     </message>
 </context>
 <context>
@@ -607,8 +713,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算精度</translation>
     </message>
     <message>
-        <source>Number format faster-whisper computes in. The options follow Device: on an NVIDIA card FP16 or INT8+FP16, on the processor INT8; FP32 everywhere is the slowest. Default keeps the format the model was saved in.</source>
-        <translation>faster-whisper 運算用的數字格式。選項依運算裝置而定：NVIDIA 顯示卡上是 FP16 或 INT8+FP16，處理器上是 INT8；FP32 在哪裡都最慢。「預設」沿用模型儲存時的格式。</translation>
+        <source>The number format faster-whisper computes in. The options offered follow Device: those for an NVIDIA card or those for the processor.</source>
+        <translation>faster-whisper 運算用的數字格式。提供哪些選項依運算裝置而定：NVIDIA 顯示卡用的，或處理器用的。</translation>
     </message>
     <message>
         <source>Default</source>
@@ -658,8 +764,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>以前文作為上下文（同一段錄音內）</translation>
     </message>
     <message>
-        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows. With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room. The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
-        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
+        <source>Within one recording, give the text of each 30-second window to the next one as context. Helps long dictations stay consistent; off stops a mistake from repeating into the following windows.
+
+With whispercpp the hotwords always come first and the previous text only fills the room they leave, so it never pushes them out; a hotword list near the limit leaves little or no room.
+
+The same idea from one segment to the next in continuous mode is &quot;Use previous text as context (previous segment)&quot; on the Recording options tab; the two work independently of each other.</source>
+        <translation>同一段錄音中，把每個 30 秒片段的文字當作下一段的上下文。長的口述比較一致；關閉可避免一個錯誤延續到後面的片段。
+
+使用 whispercpp 時，自訂詞彙一律放在最前面，前文只填入它們剩下的空間，所以永遠不會把自訂詞彙擠掉；自訂詞彙接近上限時，前文的空間就很少或沒有。
+
+連續模式下段與段之間的同一個概念，是「錄音」分頁的「以前文作為上下文（連續模式的前一段）」；兩個設定各自獨立運作。</translation>
     </message>
 </context>
 <context>
@@ -669,8 +783,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算裝置</translation>
     </message>
     <message>
-        <source>Where faster-whisper runs: cuda on an NVIDIA graphics card, cpu on the processor, auto to use the card when one is usable.</source>
-        <translation>faster-whisper 在哪裡執行：cuda 用 NVIDIA 顯示卡，cpu 用處理器，auto 在顯示卡可用時就用顯示卡。</translation>
+        <source>Where faster-whisper runs.
+• cuda: on an NVIDIA graphics card.
+• cpu: on the processor.
+• auto: on the card when one is usable, otherwise on the processor.</source>
+        <translation>faster-whisper 在哪裡執行。
+• cuda：用 NVIDIA 顯示卡。
+• cpu：用處理器。
+• auto：顯示卡可用時用顯示卡，否則用處理器。</translation>
     </message>
 </context>
 <context>
@@ -680,8 +800,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>模型路徑</translation>
     </message>
     <message>
-        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder. Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
-        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
+        <source>The folder of a faster-whisper (CTranslate2) model on this computer, the one that holds model.bin. Choose a model in the list below, or browse for your own folder.
+
+Empty: faster-whisper downloads the stock Whisper size named in the settings file (base unless changed) the first time it is used.</source>
+        <translation>這台電腦上 faster-whisper（CTranslate2）模型的資料夾，也就是放著 model.bin 的那個。可以從下方清單選一個模型，或瀏覽選擇你自己的資料夾。
+
+留空：第一次使用時，faster-whisper 會下載設定檔裡指定的標準 Whisper 大小（沒改過就是 base）。</translation>
     </message>
 </context>
 <context>
@@ -713,8 +837,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>辨識方式</translation>
     </message>
     <message>
-        <source>API: recordings are sent to a transcription API (OpenAI API or a compatible server). Local model: a Whisper model runs on this computer.</source>
-        <translation>API：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。本機模型：在這台電腦上執行 Whisper 模型。</translation>
+        <source>Where the recordings are transcribed.
+• Local model: a Whisper model runs on this computer.
+• API: recordings are sent to a transcription API (OpenAI API or a compatible server).</source>
+        <translation>錄音在哪裡轉寫。
+• 本機模型：在這台電腦上執行 Whisper 模型。
+• API：錄音送到轉寫 API（OpenAI API 或相容的伺服器）。</translation>
     </message>
     <message>
         <source>Local model</source>
@@ -740,8 +868,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>運算裝置</translation>
     </message>
     <message>
-        <source>Where whisper-server runs the model. GPU: the graphics API it was built for (CUDA, Vulkan, Metal). CPU: everything runs on the processor (-ng).</source>
-        <translation>whisper-server 在哪裡執行模型。GPU：用編譯時支援的圖形 API（CUDA、Vulkan、Metal）。CPU：全部在處理器上執行（-ng）。</translation>
+        <source>Where whisper-server runs the model.
+• GPU: the graphics API it was built for (CUDA, Vulkan, Metal).
+• CPU: everything runs on the processor (-ng).</source>
+        <translation>whisper-server 在哪裡執行模型。
+• GPU：用編譯時支援的圖形 API（CUDA、Vulkan、Metal）。
+• CPU：全部在處理器上執行（-ng）。</translation>
     </message>
 </context>
 <context>
@@ -762,8 +894,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>Flash attention</translation>
     </message>
     <message>
-        <source>whisper-server&apos;s flash attention. auto switches it off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe, and keeps the server&apos;s default (on) on other cards. on passes -fa, off passes -nfa. Applying the settings restarts the server, which applies it.</source>
-        <translation>whisper-server 的 flash attention。auto 在 Intel 顯示晶片上關閉它（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機），其他顯示卡維持伺服器的預設（開啟）。on 傳 -fa，off 傳 -nfa。套用設定會重新啟動伺服器，以套用這個設定。</translation>
+        <source>whisper-server&apos;s flash attention.
+• auto: off on Intel graphics, where it was slower and went with vk::DeviceLostError crashes on Iris Xe; the server&apos;s default (on) on other cards.
+• on: passes -fa.
+• off: passes -nfa.
+
+Applying the settings restarts the server, which applies it.</source>
+        <translation>whisper-server 的 flash attention。
+• auto：在 Intel 顯示晶片上關閉（在 Iris Xe 上較慢，還伴隨 vk::DeviceLostError 當機）；其他顯示卡維持伺服器的預設（開啟）。
+• on：傳 -fa。
+• off：傳 -nfa。
+
+套用設定會重新啟動伺服器，以套用這個設定。</translation>
     </message>
 </context>
 <context>
@@ -806,8 +948,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>執行緒數</translation>
     </message>
     <message>
-        <source>How many processor threads whisper-server uses (-t). While Device is GPU, the model itself runs on the graphics card and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram). With Device CPU they run the whole model.</source>
-        <translation>whisper-server 使用的處理器執行緒數（-t）。「運算裝置」選 GPU 時，模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。選 CPU 時，整個模型都由它們執行。</translation>
+        <source>How many processor threads whisper-server uses (-t).
+• Device GPU: the model itself runs on the graphics card, and these threads do the work that stays on the processor: the voice activity detector (always on the processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).
+• Device CPU: they run the whole model.</source>
+        <translation>whisper-server 使用的處理器執行緒數（-t）。
+• 「運算裝置」選 GPU：模型本身在顯示卡上執行，這些執行緒負責留在處理器上的工作：語音活動偵測（whisper.cpp v1.9.6 一律在處理器上）和音訊前處理（mel 頻譜）。
+• 「運算裝置」選 CPU：整個模型都由它們執行。</translation>
     </message>
 </context>
 <context>
@@ -861,8 +1007,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>驚嘆號改句號</translation>
     </message>
     <message>
-        <source>Turn exclamation marks into periods, for models that add ones nobody said. ！ becomes 。. A half-width ! becomes 。 when the character before it (not counting spaces) is Chinese or Japanese or a full-width punctuation mark, and . after anything else, such as Latin letters and digits. Other exclamation forms (﹗ ︕ ‼) are left alone. Exclamation marks that were meant are changed too.</source>
-        <translation>把驚嘆號換成句號，給會自己加上沒人說過的驚嘆號的模型用。「！」換成「。」；半形的「!」前面（不算空格）是中文、日文或全形標點時換成「。」，前面是其他字元（例如英文字母和數字）時換成「.」。其他的驚嘆號寫法（﹗ ︕ ‼）不會動。真的想講的驚嘆號也會一起被換掉。</translation>
+        <source>Turn exclamation marks into periods, for models that add ones nobody said. Exclamation marks that were meant are changed too.
+• ！ becomes 。
+• A half-width ! becomes 。 when the character before it (not counting spaces) is Chinese or Japanese or a full-width punctuation mark, and . after anything else, such as Latin letters and digits.
+• Other exclamation forms (﹗ ︕ ‼) are left alone.</source>
+        <translation>把驚嘆號換成句號，給會自己加上沒人說過的驚嘆號的模型用。真的想講的驚嘆號也會一起被換掉。
+• 「！」換成「。」
+• 半形的「!」前面（不算空格）是中文、日文或全形標點時換成「。」，前面是其他字元（例如英文字母和數字）時換成「.」。
+• 其他的驚嘆號寫法（﹗ ︕ ‼）不會動。</translation>
     </message>
 </context>
 <context>
@@ -872,8 +1024,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>全形逗號</translation>
     </message>
     <message>
-        <source>Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes Docker，然後 and 然後,Docker becomes 然後，Docker. A comma counts as next to such text when the character before it or the one after it (not counting spaces) is Chinese, Japanese or a full-width punctuation mark. Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces around a changed comma are removed. For models that write ASCII commas in Chinese text.</source>
-        <translation>緊鄰中文或日文的逗號寫成「，」：Docker, 然後 會變成 Docker，然後；然後,Docker 會變成 然後，Docker。逗號前面或後面的字元（不算空格）是中文、日文或全形標點時，才算緊鄰。英文字母與數字之間的逗號不動（a, b 與 1,000），在中文句子裡也一樣。改過的逗號兩旁的空格會一併移除。給會在中文裡寫半形逗號的模型用。</translation>
+        <source>Write a comma next to Chinese or Japanese text as ，: Docker, 然後 becomes Docker，然後 and 然後,Docker becomes 然後，Docker. For models that write ASCII commas in Chinese text.
+
+A comma counts as next to such text when the character before it or the one after it (not counting spaces) is Chinese, Japanese or a full-width punctuation mark.
+
+Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chinese sentence. The spaces around a changed comma are removed.</source>
+        <translation>緊鄰中文或日文的逗號寫成「，」：Docker, 然後 會變成 Docker，然後；然後,Docker 會變成 然後，Docker。給會在中文裡寫半形逗號的模型用。
+
+逗號前面或後面的字元（不算空格）是中文、日文或全形標點時，才算緊鄰。
+
+英文字母與數字之間的逗號不動（a, b 與 1,000），在中文句子裡也一樣。改過的逗號兩旁的空格會一併移除。</translation>
     </message>
 </context>
 <context>
@@ -883,8 +1043,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>輸入方式</translation>
     </message>
     <message>
-        <source>How the text gets into the other application. pynput types it key by key; ydotool and dotool (Linux) type it through the kernel and also work under Wayland; clipboard pastes it in one go.</source>
-        <translation>文字怎麼進到另一個程式。pynput 逐鍵打字；ydotool 和 dotool（Linux）透過核心打字，在 Wayland 下也能用；clipboard 一次貼上。</translation>
+        <source>How the text gets into the other application.
+• pynput: types it key by key.
+• ydotool and dotool (Linux): type it through the kernel and also work under Wayland.
+• clipboard: pastes it in one go.</source>
+        <translation>文字怎麼進到另一個程式。
+• pynput：逐鍵打字。
+• ydotool 和 dotool（Linux）：透過核心打字，在 Wayland 下也能用。
+• clipboard：一次貼上。</translation>
     </message>
 </context>
 <context>
@@ -894,8 +1060,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>OpenCC 轉換</translation>
     </message>
     <message>
-        <source>Convert the text between Simplified and Traditional Chinese with OpenCC. s2twp: to Traditional with Taiwan wording (程序 becomes 程式); s2tw: characters only; tw2sp / tw2s: the other way round; off: no conversion.</source>
-        <translation>用 OpenCC 在簡體和繁體中文之間轉換。s2twp：轉成繁體並換成台灣用語（程序 變成 程式）；s2tw：只轉字；tw2sp / tw2s：反方向；off：不轉換。</translation>
+        <source>Convert the text between Simplified and Traditional Chinese with OpenCC.
+• s2twp: to Traditional with Taiwan wording (程序 becomes 程式).
+• s2tw: to Traditional, characters only.
+• tw2sp / tw2s: the other way round.
+• off: no conversion.</source>
+        <translation>用 OpenCC 在簡體和繁體中文之間轉換。
+• s2twp：轉成繁體並換成台灣用語（程序 變成 程式）。
+• s2tw：轉成繁體，只轉字。
+• tw2sp / tw2s：反方向。
+• off：不轉換。</translation>
     </message>
 </context>
 <context>
@@ -905,8 +1079,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>OpenCC 保留詞</translation>
     </message>
     <message>
-        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes. A built-in list of words OpenCC is known to damage even when they are right (是只有 becomes 是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, together with this list: it ships with the program, is not shown or saved here, and grows with updates.</source>
-        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。另外有一份內建的詞表，收錄 OpenCC 即使在原文正確時也會改壞的詞（是只有 會變成 是隻有、說明了 會變成 說明瞭、別名表 會變成 別名錶），會與這份清單一併保留：它隨程式發佈，不會顯示或存在這裡，並隨更新增加。</translation>
+        <source>Words OpenCC must not change, written in Traditional characters, for example 文件 and 參數, which s2twp would turn into 檔案 and 引數. Both the word and its Simplified spelling are protected, whichever script the model writes.
+
+A built-in list of words OpenCC is known to damage even when they are right (是只有 becomes 是隻有, 說明了 becomes 說明瞭, 別名表 becomes 別名錶) is always kept as well, together with this list: it ships with the program, is not shown or saved here, and grows with updates.</source>
+        <translation>OpenCC 不能改的詞，用繁體字寫，例如 文件 和 參數（s2twp 會把它們換成 檔案 和 引數）。不論模型寫出的是哪種字體，這個詞和它的簡體寫法都會受到保護。
+
+另外有一份內建的詞表，收錄 OpenCC 即使在原文正確時也會改壞的詞（是只有 會變成 是隻有、說明了 會變成 說明瞭、別名表 會變成 別名錶），會與這份清單一併保留：它隨程式發佈，不會顯示或存在這裡，並隨更新增加。</translation>
     </message>
 </context>
 <context>
@@ -938,8 +1116,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>固定替換</translation>
     </message>
     <message>
-        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right. Latin patterns match whole words, case and spacing exactly; with Loose match on for a rule, case is ignored and a space may be missing or doubled (for Latin letters and digits only, not for Chinese). The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
-        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。英數字的規則比對整個詞，大小寫和空格都要完全相同；某條規則打開「寬鬆比對」後，不分大小寫，空格少一個或多一個也可以（只限英文字母和數字，中文不能用）。右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
+        <source>Fixed corrections for words the model gets wrong the same way every time: each rule replaces the wrong form (left) with the right one. Add only forms you have actually seen in the log; a guessed rule also changes text that was right.
+
+Latin patterns match whole words, case and spacing exactly; with Loose match on for a rule, case is ignored and a space may be missing or doubled (for Latin letters and digits only, not for Chinese).
+
+The right side is inserted as written. All rules: docs/replacements-dsl.md.</source>
+        <translation>修正模型每次都以同樣方式聽錯的詞：每條規則把錯的寫法（左）換成正確的寫法。只加你在記錄裡真的看過的寫法；用猜的規則也會改到原本正確的文字。
+
+英數字的規則比對整個詞，大小寫和空格都要完全相同；某條規則打開「寬鬆比對」後，不分大小寫，空格少一個或多一個也可以（只限英文字母和數字，中文不能用）。
+
+右邊照寫的插入。完整規則：docs/replacements-dsl.md。</translation>
     </message>
 </context>
 <context>
@@ -971,8 +1157,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>鍵盤監聽方式</translation>
     </message>
     <message>
-        <source>How the program sees key presses. evdev reads the keyboard devices directly and works under Wayland too (the user needs read access to /dev/input); pynput goes through the X server. auto takes evdev when it can and pynput otherwise.</source>
-        <translation>程式怎麼偵測按鍵。evdev 直接讀取鍵盤裝置，在 Wayland 下也能用（使用者需要 /dev/input 的讀取權限）；pynput 透過 X server。auto 能用 evdev 時就用 evdev，否則用 pynput。</translation>
+        <source>How the program sees key presses.
+• evdev: reads the keyboard devices directly and works under Wayland too (the user needs read access to /dev/input).
+• pynput: goes through the X server.
+• auto: evdev when it can, pynput otherwise.</source>
+        <translation>程式怎麼偵測按鍵。
+• evdev：直接讀取鍵盤裝置，在 Wayland 下也能用（使用者需要 /dev/input 的讀取權限）。
+• pynput：透過 X server。
+• auto：能用 evdev 時就用 evdev，否則用 pynput。</translation>
     </message>
 </context>
 <context>
@@ -986,8 +1178,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>最長錄音長度</translation>
     </message>
     <message>
-        <source>The longest a recording may run. When it is reached, Toggle and Hold end the recording there and transcribe it, as if the key had been pressed or let go; Auto stop does the same; Continuous cuts the segment there, transcribes it and keeps recording. Unlimited (0 in the configuration file): no limit. Must be longer than Min duration.</source>
-        <translation>一次錄音最長能錄多久。到了這個長度時，「按一下切換」和「按住錄音」會在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵；「語音偵測」也一樣；「連續」會在這裡切段、轉寫這一段，然後繼續錄音。「不限」（設定檔裡寫成 0）：不限制。必須比最短錄音長度長。</translation>
+        <source>The longest a recording may run. When it is reached:
+• Toggle, Hold and Auto stop: the recording ends there and is transcribed, as if the key had been pressed or let go.
+• Continuous: the segment is cut there and transcribed, and the recording goes on.
+
+Unlimited (0 in the configuration file): no limit. Must be longer than Min duration.</source>
+        <translation>一次錄音最長能錄多久。到了這個長度時：
+• 「按一下切換」、「按住錄音」和「語音偵測」：在這裡結束錄音並轉寫，就像再按一次或放開快捷鍵。
+• 「連續」：在這裡切段、轉寫這一段，然後繼續錄音。
+
+「不限」（設定檔裡寫成 0）：不限制。必須比最短錄音長度長。</translation>
     </message>
 </context>
 <context>
@@ -1002,14 +1202,33 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>config:recording_options.normalise_audio</name>
+    <message>
+        <source>Normalise volume</source>
+        <translation>自動調整音量</translation>
+    </message>
+    <message>
+        <source>Before a recording is transcribed, its whole volume is raised or lowered by one fixed amount so that its loudest moment sits just below the maximum (-1 dBFS).
+
+A quiet microphone is then heard as clearly as a loud one. The volume is never raised by more than 30 dB, so near silence is not turned into noise, and a silent recording is left alone.
+
+Each recording, and each segment in continuous mode, is set on its own. Saved recordings keep the original sound.</source>
+        <translation>轉寫之前，把整段錄音的音量以固定倍率調高或調低，讓最大聲的地方剛好落在上限之下（-1 dBFS）。
+
+這樣麥克風收音較小聲時，模型也能聽得和大聲時一樣清楚。音量最多只調高 30 dB，所以幾乎沒有聲音的錄音不會被放大成雜訊，完全靜音的錄音則不處理。
+
+每一段錄音（連續模式下是每一個片段）各自調整。儲存下來的錄音仍是原始聲音。</translation>
+    </message>
+</context>
+<context>
     <name>config:recording_options.recording_mode</name>
     <message>
         <source>Recording mode</source>
         <translation>錄音模式</translation>
     </message>
     <message>
-        <source>When a recording ends. continuous: at a pause in speech, after which a new recording starts by itself until the key is pressed again. voice_activity_detection: at a pause in speech. press_to_toggle: when the key is pressed a second time. hold_to_record: when the key is let go.</source>
-        <translation>錄音什麼時候結束。continuous：說話停頓時，之後自動開始新的錄音，直到再按一次快捷鍵。voice_activity_detection：說話停頓時。press_to_toggle：再按一次快捷鍵時。hold_to_record：放開快捷鍵時。</translation>
+        <source>How the activation key starts a recording and when the recording ends.</source>
+        <translation>快捷鍵怎麼開始錄音，以及錄音什麼時候結束。</translation>
     </message>
     <message>
         <source>Continuous</source>
@@ -1062,8 +1281,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>錄音裝置</translation>
     </message>
     <message>
-        <source>The microphone to record from; System default uses whatever the system&apos;s default input is at the moment. The name of the device is stored, so it is still found after USB devices come and go; a number stored by an older release is accepted too. If the device is missing when a recording starts, the system default is used.</source>
-        <translation>從哪個麥克風錄音；「系統預設」使用當下系統預設的輸入裝置。存的是裝置名稱，USB 裝置插拔後仍找得到；舊版存的編號也接受。開始錄音時找不到該裝置，就改用系統預設。</translation>
+        <source>The microphone to record from; System default uses whatever the system&apos;s default input is at the moment. If the device is missing when a recording starts, the system default is used.
+
+The name of the device is stored, so it is still found after USB devices come and go; a number stored by an older release is accepted too.</source>
+        <translation>從哪個麥克風錄音；「系統預設」使用當下系統預設的輸入裝置。開始錄音時找不到該裝置，就改用系統預設。
+
+存的是裝置名稱，USB 裝置插拔後仍找得到；舊版存的編號也接受。</translation>
     </message>
 </context>
 <context>
@@ -1073,8 +1296,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>以前文作為上下文（連續模式的前一段）</translation>
     </message>
     <message>
-        <source>In continuous mode, give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before. This covers the step from one segment to the next only; the same idea inside one recording (one take), from one 30-second window to the next, is &quot;Use previous text as context (in a take)&quot; on the Model options tab. The two work independently of each other.</source>
-        <translation>連續模式下，轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。這個設定只管段與段之間；同一段錄音內、從一個 30 秒片段到下一個片段，則由「模型」分頁的「以前文作為上下文（同一段錄音內）」管。兩個設定各自獨立運作。</translation>
+        <source>In continuous mode, give the model the text of the segment before as a hint while it transcribes the next one. It may make the wording more consistent from one segment to the next, but it can also repeat an error the model made before.
+
+This covers the step from one segment to the next only; the same idea inside one recording (one take), from one 30-second window to the next, is &quot;Use previous text as context (in a take)&quot; on the Model options tab. The two work independently of each other.</source>
+        <translation>連續模式下，轉寫下一段時，把前一段的文字交給模型當提示。可能讓前後段的用字更一致，但前一段的錯誤也可能被沿用、重複出現。
+
+這個設定只管段與段之間；同一段錄音內、從一個 30 秒片段到下一個片段，則由「模型」分頁的「以前文作為上下文（同一段錄音內）」管。兩個設定各自獨立運作。</translation>
     </message>
 </context>
 <context>
@@ -1111,8 +1338,12 @@ The third-party components shipped with the program and the full texts of their 
         <translation>自動檢查更新</translation>
     </message>
     <message>
-        <source>Look for a new version soon after start and then once a day. A new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item &apos;Check for updates&apos; checks at any time.</source>
-        <translation>啟動後不久檢查一次有沒有新版本，之後每天一次。有新版本時只會通知（一則通知和一個系統匣選單項目）；要等你選擇並確認後才會下載。系統匣的「檢查更新」隨時可以檢查。</translation>
+        <source>Look for a new version soon after start and then once a day.
+
+A new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item &apos;Check for updates&apos; checks at any time.</source>
+        <translation>啟動後不久檢查一次有沒有新版本，之後每天一次。
+
+有新版本時只會通知（一則通知和一個系統匣選單項目）；要等你選擇並確認後才會下載。系統匣的「檢查更新」隨時可以檢查。</translation>
     </message>
 </context>
 <context>
@@ -1122,8 +1353,16 @@ The third-party components shipped with the program and the full texts of their 
         <translation>更新管道</translation>
     </message>
     <message>
-        <source>stable offers released versions only; beta also offers release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them. Takes effect after the program restarts.</source>
-        <translation>stable 只提供正式版本；beta 也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。程式重新啟動後生效。</translation>
+        <source>Which versions are offered.
+• stable: released versions only.
+• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.
+
+Takes effect after the program restarts.</source>
+        <translation>提供哪些版本。
+• stable：只提供正式版本。
+• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。
+
+程式重新啟動後生效。</translation>
     </message>
 </context>
 <context>
@@ -1338,6 +1577,10 @@ The third-party components shipped with the program and the full texts of their 
 </context>
 <context>
     <name>correction_paste</name>
+    <message>
+        <source>replace is not supported here; delete the old text by hand</source>
+        <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
     <message>
         <source>replaced {count} chars</source>
         <translation>已取代 {count} 個字元</translation>
@@ -1689,6 +1932,285 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>error_log</name>
+    <message>
+        <source>GPU error</source>
+        <translation>GPU 錯誤</translation>
+    </message>
+    <message>
+        <source>Model load failed</source>
+        <translation>模型載入失敗</translation>
+    </message>
+    <message>
+        <source>Transcription failed</source>
+        <translation>轉寫失敗</translation>
+    </message>
+    <message>
+        <source>Paste failed</source>
+        <translation>貼上失敗</translation>
+    </message>
+    <message>
+        <source>Network error</source>
+        <translation>網路錯誤</translation>
+    </message>
+    <message>
+        <source>Microphone error</source>
+        <translation>麥克風錯誤</translation>
+    </message>
+    <message>
+        <source>Font error</source>
+        <translation>字型錯誤</translation>
+    </message>
+    <message>
+        <source>GPU</source>
+        <translation>GPU</translation>
+    </message>
+    <message>
+        <source>Model load</source>
+        <translation>模型載入</translation>
+    </message>
+    <message>
+        <source>Transcription</source>
+        <translation>轉寫</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>貼上</translation>
+    </message>
+    <message>
+        <source>Network</source>
+        <translation>網路</translation>
+    </message>
+    <message>
+        <source>Microphone</source>
+        <translation>麥克風</translation>
+    </message>
+    <message>
+        <source>Font</source>
+        <translation>字型</translation>
+    </message>
+    <message>
+        <source>GPU memory is full</source>
+        <translation>GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>GPU unavailable</source>
+        <translation>GPU 無法使用</translation>
+    </message>
+    <message>
+        <source>The GPU failed</source>
+        <translation>GPU 發生錯誤</translation>
+    </message>
+    <message>
+        <source>The model did not load</source>
+        <translation>模型沒有載入</translation>
+    </message>
+    <message>
+        <source>The CPU failed too</source>
+        <translation>改用 CPU 也失敗</translation>
+    </message>
+    <message>
+        <source>The text was not pasted</source>
+        <translation>文字沒有貼上</translation>
+    </message>
+    <message>
+        <source>Server unreachable</source>
+        <translation>連不上伺服器</translation>
+    </message>
+    <message>
+        <source>Microphone unavailable</source>
+        <translation>麥克風無法使用</translation>
+    </message>
+    <message>
+        <source>No sound from the microphone</source>
+        <translation>麥克風沒有收到聲音</translation>
+    </message>
+    <message>
+        <source>The window was closed</source>
+        <translation>視窗已關閉</translation>
+    </message>
+    <message>
+        <source>The font did not load</source>
+        <translation>字型沒有載入</translation>
+    </message>
+    <message>
+        <source>The old text was not replaced</source>
+        <translation>舊的文字沒有被取代</translation>
+    </message>
+    <message>
+        <source>The GPU ran out of memory</source>
+        <translation>GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>The GPU cannot be used: the driver does not match, or the card is gone</source>
+        <translation>GPU 無法使用：驅動版本不一致，或顯示卡不見了</translation>
+    </message>
+    <message>
+        <source>The GPU reported an error</source>
+        <translation>GPU 回報了錯誤</translation>
+    </message>
+    <message>
+        <source>The model could not be loaded</source>
+        <translation>無法載入模型</translation>
+    </message>
+    <message>
+        <source>The recording could not be transcribed</source>
+        <translation>這段錄音無法轉寫</translation>
+    </message>
+    <message>
+        <source>The recording failed on the GPU and again on the CPU</source>
+        <translation>這段錄音在 GPU 上失敗，改用 CPU 也失敗</translation>
+    </message>
+    <message>
+        <source>The text could not be typed or pasted</source>
+        <translation>文字無法輸入或貼上</translation>
+    </message>
+    <message>
+        <source>The server could not be reached</source>
+        <translation>連不上伺服器</translation>
+    </message>
+    <message>
+        <source>The microphone could not be opened</source>
+        <translation>無法開啟麥克風</translation>
+    </message>
+    <message>
+        <source>The microphone opened but sent no sound: {device}</source>
+        <translation>麥克風已開啟但沒有送出任何聲音：{device}</translation>
+    </message>
+    <message>
+        <source>The window the dictation started in was closed, so the text was not pasted</source>
+        <translation>開始錄音時的視窗已經關閉，所以文字沒有貼上</translation>
+    </message>
+    <message>
+        <source>The program&apos;s font could not be loaded, so the system font is used</source>
+        <translation>程式的字型無法載入，改用系統字型</translation>
+    </message>
+    <message>
+        <source>Shift+Enter could not replace the last paste, so the corrected text was pasted as new text</source>
+        <translation>Shift+Enter 無法取代上一次貼上的內容，修正後的文字已當成新文字貼上</translation>
+    </message>
+    <message>
+        <source>Close other programs that use the GPU, or reload the model</source>
+        <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
+    </message>
+    <message>
+        <source>Restart the computer</source>
+        <translation>請重新開機</translation>
+    </message>
+    <message>
+        <source>Reload the model, or restart the computer</source>
+        <translation>請重新載入模型，或重新開機</translation>
+    </message>
+    <message>
+        <source>Check the model in the settings, or download it again</source>
+        <translation>請檢查設定中的模型，或重新下載</translation>
+    </message>
+    <message>
+        <source>Try again; the details are below</source>
+        <translation>請再試一次；詳細資料在下方</translation>
+    </message>
+    <message>
+        <source>Restart the computer, then try again</source>
+        <translation>請重新開機後再試一次</translation>
+    </message>
+    <message>
+        <source>Check the input method in the settings</source>
+        <translation>請檢查設定中的輸入方式</translation>
+    </message>
+    <message>
+        <source>Check the network and the server address in the settings</source>
+        <translation>請檢查網路與設定中的伺服器位址</translation>
+    </message>
+    <message>
+        <source>Check the input device in the settings, and that no other program has it</source>
+        <translation>請檢查設定中的輸入裝置，並確認沒有其他程式佔用</translation>
+    </message>
+    <message>
+        <source>Check that &quot;{device}&quot; is the microphone you mean, or choose another one in the settings</source>
+        <translation>請確認「{device}」是你要用的麥克風，或到設定中選擇其他麥克風</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard and in the correction window: paste it where you want it</source>
+        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
+    </message>
+    <message>
+        <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
+        <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
+    </message>
+    <message>
+        <source>Delete the old text by hand; the details say why the replace was refused</source>
+        <translation>請自行刪除舊的文字；詳細資料會說明為什麼不能取代</translation>
+    </message>
+    <message>
+        <source>Close other GPU programs</source>
+        <translation>請關閉其他 GPU 程式</translation>
+    </message>
+    <message>
+        <source>Please restart the computer</source>
+        <translation>請重新開機</translation>
+    </message>
+    <message>
+        <source>Reload the model</source>
+        <translation>請重新載入模型</translation>
+    </message>
+    <message>
+        <source>Check the model in the settings</source>
+        <translation>請檢查設定中的模型</translation>
+    </message>
+    <message>
+        <source>Please try again</source>
+        <translation>請再試一次</translation>
+    </message>
+    <message>
+        <source>Check the input method</source>
+        <translation>請檢查輸入方式</translation>
+    </message>
+    <message>
+        <source>Check the network</source>
+        <translation>請檢查網路連線</translation>
+    </message>
+    <message>
+        <source>Check the input device</source>
+        <translation>請檢查輸入裝置</translation>
+    </message>
+    <message>
+        <source>&quot;{device}&quot;: check it, or choose another microphone in the settings</source>
+        <translation>「{device}」，請確認或在設定中選擇其他麥克風</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard</source>
+        <translation>文字已放進剪貼簿</translation>
+    </message>
+    <message>
+        <source>The system font is used</source>
+        <translation>改用系統字型</translation>
+    </message>
+    <message>
+        <source>Delete the old text by hand</source>
+        <translation>請自行刪除舊的文字</translation>
+    </message>
+    <message>
+        <source>unknown device</source>
+        <translation>未知的裝置</translation>
+    </message>
+    <message>
+        <source>Switched to the CPU</source>
+        <translation>已改用 CPU</translation>
+    </message>
+    <message>
+        <source>Switched to the CPU, restart soon</source>
+        <translation>已改用 CPU，建議重新開機</translation>
+    </message>
+    <message>
+        <source>This take was retried on the CPU and went through</source>
+        <translation>這段錄音已改用 CPU 重試並完成</translation>
+    </message>
+    <message>
+        <source>[Details]</source>
+        <translation>［詳細］</translation>
+    </message>
+</context>
+<context>
     <name>key_capture</name>
     <message>
         <source>Left {key}</source>
@@ -1702,6 +2224,37 @@ The third-party components shipped with the program and the full texts of their 
         <source> + </source>
         <comment>between the keys of a key combination</comment>
         <translation> ＋ </translation>
+    </message>
+</context>
+<context>
+    <name>label_stats</name>
+    <message>
+        <source>Labelled</source>
+        <translation>已標註</translation>
+    </message>
+    <message>
+        <source>dictations</source>
+        <translation>段</translation>
+    </message>
+    <message>
+        <source>Corrected</source>
+        <translation>修正過</translation>
+    </message>
+    <message>
+        <source>Exactly right</source>
+        <translation>完全正確</translation>
+    </message>
+    <message>
+        <source>Total audio</source>
+        <translation>錄音總長</translation>
+    </message>
+    <message>
+        <source>minutes</source>
+        <translation>分鐘</translation>
+    </message>
+    <message>
+        <source>({share})</source>
+        <translation>（{share}）</translation>
     </message>
 </context>
 <context>
@@ -1771,6 +2324,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>模型載入中，請稍候</translation>
     </message>
     <message>
+        <source>The new model was not downloaded (another download is running, or this build cannot download models). Use the model list in Settings.</source>
+        <translation>沒有開始下載新模型（另一個下載正在進行，或這個版本無法下載模型）。請到設定的模型清單操作。</translation>
+    </message>
+    <message>
         <source>The completion sound cannot be played ({reason}); this is shown once</source>
         <translation>無法播放完成提示音（{reason}）；這則通知只會顯示一次</translation>
     </message>
@@ -1793,14 +2350,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Transcript failed: {name} ({reason})</source>
         <translation>逐字稿失敗：{name}（{reason}）</translation>
-    </message>
-    <message>
-        <source>Transcribing {name} ({percent}%).</source>
-        <translation>正在轉寫 {name}（{percent}%）。</translation>
-    </message>
-    <message>
-        <source>Transcribing {name} ({percent}%); {count} more waiting.</source>
-        <translation>正在轉寫 {name}（{percent}%），另有 {count} 個檔案在等候。</translation>
     </message>
     <message>
         <source>Transcript in progress</source>
@@ -1977,6 +2526,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>無法從這裡下載模型</translation>
     </message>
     <message>
+        <source>Newest</source>
+        <translation>最新</translation>
+    </message>
+    <message>
+        <source>Older</source>
+        <translation>舊版</translation>
+    </message>
+    <message>
         <source>WhisperNib</source>
         <translation>WhisperNib</translation>
     </message>
@@ -1998,6 +2555,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Please download a model first, or switch to API mode in Settings</source>
         <translation>請先下載模型，或在設定改用 API 模式</translation>
+    </message>
+    <message>
+        <source>An older round; {newest} is the newer one</source>
+        <translation>舊版；較新的是 {newest}</translation>
     </message>
     <message>
         <source>Recommended: smaller and faster, accurate enough for everyday dictation</source>
@@ -2048,6 +2609,121 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Error</source>
         <translation>錯誤</translation>
+    </message>
+</context>
+<context>
+    <name>recent_errors</name>
+    <message>
+        <source>Recent errors</source>
+        <translation>最近的錯誤</translation>
+    </message>
+    <message>
+        <source>No errors recorded</source>
+        <translation>沒有錯誤紀錄</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>時間</translation>
+    </message>
+    <message>
+        <source>Category</source>
+        <translation>類別</translation>
+    </message>
+    <message>
+        <source>What happened</source>
+        <translation>發生了什麼</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>詳細</translation>
+    </message>
+    <message>
+        <source>Collapse</source>
+        <translation>收合</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>複製</translation>
+    </message>
+    <message>
+        <source>Clear the list</source>
+        <translation>清除紀錄</translation>
+    </message>
+    <message>
+        <source>Trigger a test error</source>
+        <translation>觸發測試錯誤</translation>
+    </message>
+    <message>
+        <source>{summary} ({note})</source>
+        <translation>{summary}（{note}）</translation>
+    </message>
+    <message>
+        <source>What to do: {advice}</source>
+        <translation>建議：{advice}</translation>
+    </message>
+    <message>
+        <source>cuda-oom: the GPU runs out of memory</source>
+        <translation>cuda-oom：GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>cuda-device: the GPU is not usable</source>
+        <translation>cuda-device：GPU 無法使用</translation>
+    </message>
+    <message>
+        <source>model-load: the model does not load</source>
+        <translation>model-load：模型載入失敗</translation>
+    </message>
+    <message>
+        <source>paste: the text cannot be pasted</source>
+        <translation>paste：文字無法貼上</translation>
+    </message>
+    <message>
+        <source>network: the connection is lost</source>
+        <translation>network：連線中斷</translation>
+    </message>
+    <message>
+        <source>dead-mic: the microphone sends no sound</source>
+        <translation>dead-mic：麥克風沒有聲音</translation>
+    </message>
+    <message>
+        <source>target-gone: the window of a continuous dictation was closed</source>
+        <translation>target-gone：連續模式開始時的視窗已關閉</translation>
+    </message>
+    <message>
+        <source>font: the interface font does not load</source>
+        <translation>font：介面字型無法載入</translation>
+    </message>
+    <message>
+        <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
+        <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
+    </message>
+    <message>
+        <source>The next transcription fails with an invalid device ordinal and is retried on the CPU.</source>
+        <translation>下一次轉寫會發生 GPU 裝置無效（invalid device ordinal），並改用 CPU 重試。</translation>
+    </message>
+    <message>
+        <source>The model is being reloaded now, and this load fails once.</source>
+        <translation>正在重新載入模型，這次載入會失敗一次。</translation>
+    </message>
+    <message>
+        <source>The next paste fails.</source>
+        <translation>下一次貼上會失敗。</translation>
+    </message>
+    <message>
+        <source>The next transcription fails as if the connection was lost.</source>
+        <translation>下一次轉寫會像斷線一樣失敗。</translation>
+    </message>
+    <message>
+        <source>The next recording opens a microphone that sends no sound, and ends after 2 seconds.</source>
+        <translation>下一次錄音會開啟一支不送出聲音的麥克風，2 秒後結束。</translation>
+    </message>
+    <message>
+        <source>The next continuous dictation finds the window it started in closed when it pastes.</source>
+        <translation>下一次連續模式貼上時，會發現開始錄音時的視窗已經關閉。</translation>
+    </message>
+    <message>
+        <source>The next start of the program cannot load its font and uses the system one.</source>
+        <translation>下次啟動程式時無法載入字型，改用系統字型。</translation>
     </message>
 </context>
 <context>
@@ -2539,6 +3215,10 @@ The third-party components shipped with the program and the full texts of their 
         <translation>無法套用：設定檔比本程式新，絕不會被覆寫。</translation>
     </message>
     <message>
+        <source>{label}: {help}</source>
+        <translation>{label}：{help}</translation>
+    </message>
+    <message>
         <source>Unlimited</source>
         <translation>不限</translation>
     </message>
@@ -2565,6 +3245,12 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Reset to saved settings</source>
         <translation>還原成已儲存的設定</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n change(s) not applied yet</source>
+        <translation>
+            <numerusform>有 %n 項修改尚未套用</numerusform>
+        </translation>
     </message>
     <message>
         <source>Apply</source>
@@ -2865,10 +3551,6 @@ The third-party components shipped with the program and the full texts of their 
 <context>
     <name>transcripts</name>
     <message>
-        <source>Export</source>
-        <translation>匯出</translation>
-    </message>
-    <message>
         <source>Format</source>
         <translation>格式</translation>
     </message>
@@ -2895,6 +3577,46 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>White</source>
+        <translation>白色</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <translation>黃色</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>青色</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>綠色</translation>
+    </message>
+    <message>
+        <source>Black</source>
+        <translation>黑色</translation>
+    </message>
+    <message>
+        <source>Dark grey</source>
+        <translation>深灰色</translation>
+    </message>
+    <message>
+        <source>Navy</source>
+        <translation>深藍色</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>小</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>中</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>大</translation>
     </message>
     <message>
         <source>Export…</source>
@@ -2925,16 +3647,80 @@ The third-party components shipped with the program and the full texts of their 
         <translation>純文字 (*.txt)</translation>
     </message>
     <message>
+        <source>Text colour</source>
+        <translation>文字顏色</translation>
+    </message>
+    <message>
+        <source>Background colour</source>
+        <translation>背景顏色</translation>
+    </message>
+    <message>
+        <source>Background opacity</source>
+        <translation>背景不透明度</translation>
+    </message>
+    <message>
+        <source>Font size</source>
+        <translation>字級</translation>
+    </message>
+    <message>
+        <source>The colour of the subtitle text.</source>
+        <translation>字幕文字的顏色。</translation>
+    </message>
+    <message>
+        <source>The colour of the box behind the text.</source>
+        <translation>文字後面色塊的顏色。</translation>
+    </message>
+    <message>
+        <source>How solid the box behind the text is. 0% draws no box.</source>
+        <translation>文字後面色塊的不透明程度。0% 表示不畫色塊。</translation>
+    </message>
+    <message>
+        <source>How large the subtitle text is.</source>
+        <translation>字幕文字的大小。</translation>
+    </message>
+    <message>
+        <source>A TXT file is plain text: it has no colours and no font size.</source>
+        <translation>TXT 是純文字，沒有顏色，也沒有字級。</translation>
+    </message>
+    <message>
+        <source>SRT cannot carry a background; the player decides it.</source>
+        <translation>SRT 無法記錄背景，由播放器決定。</translation>
+    </message>
+    <message>
+        <source>SRT cannot carry a font size; the player decides it.</source>
+        <translation>SRT 無法記錄字級，由播放器決定。</translation>
+    </message>
+    <message>
+        <source>SRT keeps only the text colour, as a font tag; some players ignore it.</source>
+        <translation>SRT 只保留文字顏色（以 font 標籤寫入），部分播放器會忽略。</translation>
+    </message>
+    <message>
+        <source>WebVTT keeps the style in the file; browsers show it, some desktop players ignore it.</source>
+        <translation>WebVTT 把樣式寫在檔案裡；瀏覽器會套用，部分桌面播放器會忽略。</translation>
+    </message>
+    <message>
+        <source>ASS keeps the style in the file; players that draw ASS follow it.</source>
+        <translation>ASS 把樣式寫在檔案裡；能繪製 ASS 的播放器會照著顯示。</translation>
+    </message>
+    <message>
+        <source>Plain text has no style.</source>
+        <translation>純文字沒有樣式。</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>This is how a subtitle looks</source>
+        <translation>字幕看起來像這樣</translation>
+    </message>
+    <message>
         <source>Source file not found</source>
         <translation>找不到原始檔</translation>
     </message>
     <message>
         <source>Cannot read this part of the source file</source>
         <translation>無法讀取原始檔的這一段</translation>
-    </message>
-    <message>
-        <source>Transcripts</source>
-        <translation>逐字稿</translation>
     </message>
     <message>
         <source>Add files…</source>
@@ -2985,14 +3771,6 @@ The third-party components shipped with the program and the full texts of their 
         <translation>檔案</translation>
     </message>
     <message>
-        <source>Progress</source>
-        <translation>進度</translation>
-    </message>
-    <message>
-        <source>Time left</source>
-        <translation>剩餘時間</translation>
-    </message>
-    <message>
         <source>Date</source>
         <translation>日期</translation>
     </message>
@@ -3013,16 +3791,28 @@ The third-party components shipped with the program and the full texts of their 
         <translation>讀取音訊中</translation>
     </message>
     <message>
-        <source>No transcripts yet. Add a recording, or drop it on this window.</source>
-        <translation>還沒有逐字稿。請加入錄音檔，或把檔案拖到這個視窗。</translation>
-    </message>
-    <message>
-        <source>Open a transcript on the left to read and correct it.</source>
-        <translation>在左邊開啟一份逐字稿，就能閱讀並修正。</translation>
-    </message>
-    <message>
         <source>No subtitles yet</source>
         <translation>還沒有字幕</translation>
+    </message>
+    <message>
+        <source>Drop recordings here to start transcribing</source>
+        <translation>把影音檔拖到這裡開始轉寫</translation>
+    </message>
+    <message>
+        <source>Release to add them to the queue</source>
+        <translation>放開以加入佇列</translation>
+    </message>
+    <message>
+        <source>This file type is not supported</source>
+        <translation>不支援這種檔案</translation>
+    </message>
+    <message>
+        <source>Audio and video files: {types}</source>
+        <translation>支援的影音檔：{types}</translation>
+    </message>
+    <message>
+        <source>Choose files</source>
+        <translation>選擇檔案</translation>
     </message>
     <message>
         <source>Choose one or more recordings to transcribe</source>
@@ -3057,8 +3847,24 @@ The third-party components shipped with the program and the full texts of their 
         <translation>找不到 FFmpeg</translation>
     </message>
     <message>
-        <source>Reading recordings needs FFmpeg. Install the ffmpeg package of your distribution, then reopen this window.</source>
-        <translation>讀取錄音檔需要 FFmpeg。請安裝發行版的 ffmpeg 套件，再重新開啟這個視窗。</translation>
+        <source>Exported to {name}</source>
+        <translation>已匯出到〈{name}〉</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
+        <source>No transcripts yet. Add a recording, or drop it on this page.</source>
+        <translation>還沒有逐字稿。請加入錄音檔，或把檔案拖到這一頁。</translation>
+    </message>
+    <message>
+        <source>Click a transcript to read and correct it.</source>
+        <translation>點選一份逐字稿，就能閱讀並修正。</translation>
+    </message>
+    <message>
+        <source>Reading recordings needs FFmpeg. Install the ffmpeg package of your distribution, then restart the program.</source>
+        <translation>讀取錄音檔需要 FFmpeg。請安裝發行版的 ffmpeg 套件，再重新啟動程式。</translation>
     </message>
     <message>
         <source>Reading recordings needs FFmpeg, which the installer includes. Reinstall the program to restore it.</source>
@@ -3071,6 +3877,10 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>About {time} left.</source>
         <translation>預估還需 {time}。</translation>
+    </message>
+    <message>
+        <source>About {time} left</source>
+        <translation>預估還需 {time}</translation>
     </message>
     <message>
         <source>Settings changed; later sentences use the new settings.</source>
@@ -3121,8 +3931,8 @@ The third-party components shipped with the program and the full texts of their 
         <translation>轉寫已取消</translation>
     </message>
     <message>
-        <source>Still transcribing; new subtitles appear here.</source>
-        <translation>還在轉寫中，新的字幕會陸續出現在這裡。</translation>
+        <source>Transcribing; new subtitles will keep appearing.</source>
+        <translation>轉寫中，新的字幕會陸續出現</translation>
     </message>
     <message>
         <source>The text is kept, but there is no audio to play until you point to the recording again.</source>
@@ -3170,6 +3980,26 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Update</source>
         <translation>更新</translation>
+    </message>
+    <message>
+        <source>New model</source>
+        <translation>有新的模型</translation>
+    </message>
+    <message>
+        <source>There is a new model: &lt;b&gt;{name}&lt;/b&gt;.&lt;br&gt;&lt;br&gt;Download it here, then switch to it with 「Use」 in the model list.</source>
+        <translation>有新的模型：&lt;b&gt;{name}&lt;/b&gt;。&lt;br&gt;&lt;br&gt;可以在這裡下載，之後到「可用的模型」按「使用」切換。</translation>
+    </message>
+    <message>
+        <source>Model card</source>
+        <translation>模型說明</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍後</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下載</translation>
     </message>
     <message>
         <source>Downloading {file}…</source>
