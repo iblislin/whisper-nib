@@ -15,14 +15,14 @@ font it has and where the label is: it hands all three to `place()`.
 """
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
-    QFont, QFontInfo, QFontMetrics, QFontMetricsF, QPainter, QPainterPath, QRegion, QTextLayout,
-    QTextOption,
+    QFont, QFontInfo, QFontMetrics, QFontMetricsF, QPainter, QTextLayout, QTextOption,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
-    SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_GAP_EM, TRANSCRIPT_BOX_TEXT,
+    SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
 )
 from whisperwriter.ui.widgets.colour import qcolor
 
@@ -72,6 +72,7 @@ class TranscriptBox(QWidget):
         self._lines = []
         self._wrap_width = 0
         self._wrapped = None        # ((text, font key, width), all the wrapped lines): kept
+        self._square = frozenset()  # the corners on the edge shared with REC (#93), square
 
     # -- what it holds ---------------------------------------------------------------------------
 
@@ -84,6 +85,11 @@ class TranscriptBox(QWidget):
 
     def text_color(self):
         return qcolor(TRANSCRIPT_BOX_TEXT)
+
+    def square_corners(self):
+        """The corners drawn square: the ones on the edge it shares with REC that lie under REC's
+        width (#93). Empty while the box is closed."""
+        return set(self._square)
 
     # -- geometry --------------------------------------------------------------------------------
 
@@ -116,12 +122,15 @@ class TranscriptBox(QWidget):
     # -- placing ---------------------------------------------------------------------------------
 
     def place(self, text, font, label_rect, above, screen):
-        """Show `text` in `font` next to the label at `label_rect` (global px): above it when
-        `above`, else below it, on `screen` (the available area of the label's screen). Nothing
-        to show closes the box. The width is the text's until it fills a line, then the whole
-        screen's less its margins, so a long text never makes the box jump as it grows."""
+        """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
+        when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
+        the label's screen). Nothing to show closes the box. The width is the text's until it fills
+        a line, then the whole screen's less its margins, so a long text never makes the box jump
+        as it grows; it is never narrower than the label, and starts at the label's left edge (it
+        grows to the right), unless the screen's edge moves it."""
         if not text:
             self._text, self._lines = '', []
+            self._square = frozenset()
             self.hide()
             return
         if font != self.font():
@@ -140,32 +149,55 @@ class TranscriptBox(QWidget):
             width = max_width
         else:
             width = min(max_width, metrics.horizontalAdvance(self._lines[0]) + 2 * pad_h)
+        width = max(width, label_rect.width())
         height = len(self._lines) * metrics.height() + 2 * pad_v
-        gap = round(TRANSCRIPT_BOX_GAP_EM * self._em())
         margin = self.screen_margin()
-        left = min(max(label_rect.center().x() - width // 2, screen.left() + margin),
+        left = min(max(label_rect.left(), screen.left() + margin),
                    screen.left() + screen.width() - margin - width)
-        top = label_rect.top() - gap - height if above else label_rect.bottom() + 1 + gap
+        top = label_rect.top() - height if above else label_rect.bottom() + 1
         top = min(max(top, screen.top()), screen.top() + screen.height() - height)
         self.setGeometry(left, top, width, height)
-        self.update()
+        self._square = self._joined_corners(label_rect, above)
+        self._refresh_shape()
         if not self.isVisible():
             self.show()
             self.raise_()
 
+    def _joined_corners(self, label_rect, above):
+        """The corners of the edge the box shares with the label that lie under the label's
+        width: square. A box corner beyond the label's width keeps its radius (#93)."""
+        left_corner, right_corner = EDGE_CORNERS['bottom' if above else 'top']
+        box = self.geometry()
+        square = set()
+        if label_rect.left() <= box.left() <= label_rect.right():
+            square.add(left_corner)
+        if label_rect.left() <= box.right() <= label_rect.right():
+            square.add(right_corner)
+        return frozenset(square)
+
+    def _refresh_shape(self):
+        """Repaint, and re-cut the window to the current shape when there is no compositor."""
+        if self.masked:
+            self.setMask(self.label_region())
+        self.update()
+
     # -- painting --------------------------------------------------------------------------------
+
+    def fill_color(self):
+        """The fill as painted: the label colour, at the opacity setting (unless the window is
+        masked: without a compositor an alpha fill would just darken to black)."""
+        fill = qcolor(LABEL_BACKGROUND)
+        if not self.masked:
+            fill.setAlphaF(fill.alphaF() * self._opacity_source())
+        return fill
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setFont(self.font())
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        fill = qcolor(LABEL_BACKGROUND)
-        if not self.masked:     # without a compositor an alpha fill would just darken to black
-            fill.setAlphaF(fill.alphaF() * self._opacity_source())
-        painter.setBrush(fill)
-        radius = self.corner_radius()
-        painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
+        painter.setBrush(self.fill_color())
+        painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(), self._square))
         pad_v, pad_h = self._padding()
         painter.setPen(self.text_color())
         metrics = QFontMetricsF(self.font())
@@ -177,11 +209,8 @@ class TranscriptBox(QWidget):
         painter.end()
 
     def label_region(self):
-        """The rounded box's shape as a QRegion (the mask when there is no compositor)."""
-        path = QPainterPath()
-        radius = self.corner_radius()
-        path.addRoundedRect(QRectF(self.rect()), radius, radius)
-        return QRegion(path.toFillPolygon().toPolygon())
+        """The box's shape as a QRegion (the mask when there is no compositor)."""
+        return rounded_region(self.rect(), self.corner_radius(), self._square)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

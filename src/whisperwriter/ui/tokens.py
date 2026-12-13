@@ -411,11 +411,12 @@ PARTIAL_MAX_CHARS = 16
 # What a continuous session has said so far (#75) is drawn in a transcript box of its own beside
 # the REC label (#89), wrapped to the screen's width; only the newest SESSION_TEXT_MAX_LINES lines
 # show (WhisperNib's own choice). The box is the default `ui label` (LABEL_BACKGROUND at the
-# opacity setting, LABEL_PADDING_EM, the label's grey text) and sits a `.ui.labels > .label`
-# margin (LABELS_GAP_EM) from the REC label.
+# opacity setting, LABEL_PADDING_EM, the label's grey text) and touches the REC label with no gap
+# (#93). While it is shown, REC's shared edge fades from the box colour into REC's red over
+# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice, 10 to 15 % in the issue).
 SESSION_TEXT_MAX_LINES = 5
 TRANSCRIPT_BOX_TEXT = LABEL_TEXT
-TRANSCRIPT_BOX_GAP_EM = LABELS_GAP_EM
+JOIN_GRADIENT_FRACTION = 0.12
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

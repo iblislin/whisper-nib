@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QFontInfo, QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 import shiboken6  # noqa: E402
@@ -38,7 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
-from whisperwriter.ui.theme import LABEL_TEXT, SESSION_TEXT_MAX_LINES  # noqa: E402
+from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
@@ -75,14 +75,18 @@ class FirstShown(QObject):
 class Case(unittest.TestCase):
     position = 'top'
     font_choice = 'label'
+    opacity = 80
+    masked = False          # True: X11 without a compositor, the window cut to its shape
 
     def setUp(self):
         self.screen = QRect(0, 0, 1600, 900)
         self.choice = self.font_choice
-        self.badge = RecIndicator(position_source=lambda: self.position,
+        self.badge = RecIndicator(platform_name='xcb' if self.masked else None,
+                                  compositor_probe=lambda: False,
+                                  position_source=lambda: self.position,
                                   playful_source=lambda: True,
                                   transcript_font_source=lambda: self.choice,
-                                  opacity_source=lambda: 80)
+                                  opacity_source=lambda: self.opacity)
         self.badge._screen_for_label = lambda: FakeScreen(self.screen)
         self.box = self.badge.transcript_box()
         self.addCleanup(self.badge.deleteLater)
@@ -140,12 +144,12 @@ class A_Placement(Case):
         self.assertEqual(self.box.width(), self.screen.width() - 2 * margin)
         self.assertEqual(self.box.geometry().left(), self.screen.left() + margin)
 
-    def test_a_short_text_is_narrower_and_centred_under_the_label(self):
+    def test_a_short_text_is_no_narrower_than_the_label_and_starts_at_its_left_edge(self):
         self.recording()
         self.badge.set_session_text(SHORT)
-        self.assertLess(self.box.width(), self.badge.width() * 2)
+        self.assertGreaterEqual(self.box.width(), self.badge.width())
         self.assertLess(self.box.width(), self.screen.width() // 2)
-        self.assertLessEqual(abs(self.box.geometry().center().x() - self.badge.geometry().center().x()), 1)
+        self.assertEqual(self.box.geometry().left(), self.badge.geometry().left())
 
     def test_on_a_second_screen_it_uses_that_screens_width_only(self):
         self.screen = QRect(1600, 0, 1000, 800)
@@ -193,11 +197,12 @@ class B_Inert(Case):
         self.assertEqual(self.box.focusPolicy(), Qt.NoFocus)
 
     def test_showing_it_activates_nothing(self):
+        focused = APP.focusWidget()     # another test module may leave a widget focused in this process
         self.recording()
         self.badge.set_session_text(SHORT)
         self.assertTrue(self.box.isVisible())
         self.assertFalse(self.box.isActiveWindow())
-        self.assertIsNone(APP.focusWidget())
+        self.assertIs(APP.focusWidget(), focused)
 
 
 class C_Look(Case):
@@ -417,6 +422,184 @@ class G_TheSetting(unittest.TestCase):
         setting = w.settings['misc.transcript_font']
         self.assertEqual(setting.kind, 'button_group')
         self.assertEqual(setting.field.label.text(), '逐字稿框字型')
+
+
+class F_Joined(Case):
+    """#93: the box touches the REC label with no gap, is never narrower than it and starts at its
+    left edge; the corners on the shared edge are square where the two join; REC fades into the
+    box in a gradient while the box is shown."""
+    opacity = 100          # exact colours in the pixel checks
+
+    def open(self, text):
+        self.recording()
+        self.badge.set_session_text(text)
+
+    def finish_morph(self):
+        self.badge.morph.setCurrentTime(self.badge.morph.duration())
+
+    def test_no_gap_with_the_box_above_the_label(self):
+        self.position = 'bottom'
+        self.open(HAN)
+        self.assertEqual(self.box.geometry().bottom() + 1, self.badge.geometry().top())
+
+    def test_no_gap_with_the_box_below_the_label(self):
+        self.open(HAN)
+        self.assertEqual(self.badge.geometry().bottom() + 1, self.box.geometry().top())
+
+    def test_a_short_text_gets_the_labels_width_and_left_edge(self):
+        self.open(SHORT)
+        self.assertGreaterEqual(self.box.width(), self.badge.width())
+        self.assertEqual(self.box.geometry().left(), self.badge.geometry().left())
+
+    def test_a_text_narrower_than_the_label_gives_the_box_the_labels_width(self):
+        self.open('a')
+        self.assertEqual(self.box.width(), self.badge.width())
+        self.assertEqual(self.box.geometry().left(), self.badge.geometry().left())
+
+    def test_equal_widths_square_the_shared_corners_on_both_windows_with_the_box_above(self):
+        self.position = 'bottom'
+        self.open('a')
+        self.assertEqual(self.box.square_corners(), {'bl', 'br'})
+        self.assertEqual(self.badge.square_corners(), {'tl', 'tr'})
+
+    def test_equal_widths_square_the_shared_corners_on_both_windows_with_the_box_below(self):
+        self.open('a')
+        self.assertEqual(self.box.square_corners(), {'tl', 'tr'})
+        self.assertEqual(self.badge.square_corners(), {'bl', 'br'})
+
+    def test_a_wider_box_squares_only_its_corner_within_the_label_and_the_label_keeps_both(self):
+        self.position = 'left'      # REC at the screen's left margin: the box grows to the right from its edge
+        self.open(HAN)
+        self.assertGreater(self.box.width(), self.badge.width())     # the precondition
+        self.assertEqual(self.box.geometry().left(), self.badge.geometry().left())
+        self.assertEqual(self.box.square_corners(), {'tl'})          # its right corner is beyond REC
+        self.assertEqual(self.badge.square_corners(), {'bl', 'br'})
+
+    def test_a_box_wider_than_a_centred_label_has_both_corners_rounded(self):
+        self.position = 'bottom'
+        self.open(HAN)
+        self.assertGreater(self.box.width(), self.badge.width())
+        self.assertEqual(self.box.square_corners(), set())           # screen-wide, clear of REC's span
+        self.assertEqual(self.badge.square_corners(), {'tl', 'tr'})
+
+    def test_with_no_box_the_label_has_four_rounded_corners_again(self):
+        self.open(HAN)
+        self.badge.end_session_text()
+        self.assertEqual(self.badge.square_corners(), set())
+        self.assertEqual(self.box.square_corners(), set())
+        self.assertFalse(self.box.isVisible())
+
+    def test_the_painted_corners_are_the_square_ones(self):
+        self.position = 'bottom'
+        self.open('a')
+        label = self.badge.grab().toImage()
+        self.assertEqual(label.pixelColor(0, 0).alpha(), 255)                      # REC top-left: square
+        self.assertLess(label.pixelColor(0, label.height() - 1).alpha(), 128)      # REC bottom-left: rounded
+        box = self.box.grab().toImage()
+        self.assertEqual(box.pixelColor(0, box.height() - 1).alpha(), 255)         # box bottom-left: square
+        self.assertLess(box.pixelColor(0, 0).alpha(), 128)                         # box top-left: rounded
+
+    def test_the_joined_corners_hold_while_transcribing_and_end_when_the_box_closes(self):
+        self.position = 'bottom'
+        self.open('a')
+        self.badge.updateStatus('transcribing')
+        self.finish_morph()
+        self.assertEqual(self.badge.square_corners(), {'tl', 'tr'})
+        self.assertEqual(self.box.square_corners(), {'bl', 'br'})
+        self.badge.end_session_text()
+        self.assertEqual(self.badge.square_corners(), set())
+
+    def test_the_gradient_is_there_only_while_the_box_is_shown(self):
+        self.position = 'bottom'
+        self.recording()
+        self.assertIsNone(self.badge.join_gradient())
+        self.badge.set_session_text(SHORT)
+        self.assertIsNotNone(self.badge.join_gradient())
+        self.badge.end_session_text()
+        self.assertIsNone(self.badge.join_gradient())
+
+    def test_the_gradient_is_about_twelve_percent_of_the_label_from_the_box_colour_to_red(self):
+        self.position = 'bottom'
+        self.open(HAN)
+        gradient = self.badge.join_gradient()
+        self.assertEqual(gradient.edge, 'top')
+        self.assertTrue(0.10 <= gradient.band / self.badge.height() <= 0.15, gradient.band)
+        self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(gradient.label, qcolor(RED)))
+
+    def test_the_gradient_is_drawn_into_rec_from_the_box_edge(self):
+        self.position = 'bottom'
+        self.open(HAN)
+        image = self.badge.grab().toImage()
+        band = self.badge.join_gradient().band
+        middle = image.width() // 2
+        self.assertTrue(near(image.pixelColor(middle, 0), qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(image.pixelColor(middle, band + 2), qcolor(RED)))
+
+    def test_without_the_box_rec_is_plain_red_at_its_edge(self):
+        self.position = 'bottom'
+        self.recording()
+        image = self.badge.grab().toImage()
+        self.assertTrue(near(image.pixelColor(image.width() // 2, 0), qcolor(RED)))
+
+    def test_in_transcribing_the_gradient_runs_from_the_labels_own_grey_to_the_box(self):
+        self.position = 'bottom'
+        self.open('a')
+        self.badge.updateStatus('transcribing')
+        self.finish_morph()
+        gradient = self.badge.join_gradient()
+        self.assertIsNotNone(gradient)
+        self.assertTrue(near(gradient.label, qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
+        self.badge.end_session_text()
+        self.assertIsNone(self.badge.join_gradient())
+
+
+class H_Masked(Case):
+    """Without a compositor the window is cut to its shape: the cut follows the joined corners."""
+    masked = True
+
+    def test_the_mask_leaves_the_shared_corners_square_on_both_windows(self):
+        self.position = 'bottom'
+        self.recording()
+        self.badge.set_session_text('a')
+        label, box = self.badge, self.box
+        self.assertTrue(label.mask().contains(QPoint(0, 0)))
+        self.assertFalse(label.mask().contains(QPoint(0, label.height() - 1)))
+        self.assertTrue(box.mask().contains(QPoint(0, box.height() - 1)))
+        self.assertFalse(box.mask().contains(QPoint(0, 0)))
+
+    def test_the_mask_rounds_the_label_again_when_the_box_closes(self):
+        self.position = 'bottom'
+        self.recording()
+        self.badge.set_session_text('a')
+        self.badge.end_session_text()
+        self.assertFalse(self.badge.mask().contains(QPoint(0, 0)))
+
+
+class I_FontSample(unittest.TestCase):
+    """#93: a sample line beside 逐字稿框字型 drawn in the chosen font, updated as the choice changes."""
+
+    def test_a_sample_line_in_the_chosen_font_follows_the_choice_live(self):
+        from test_settings_conformance import ENVIRONMENTS, env_window
+        w = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        setting = w.settings['misc.transcript_font']
+        sample = [c for c in setting.field.companions if c.objectName() == 'misc_transcript_font_sample']
+        self.assertEqual(len(sample), 1)
+        sample = sample[0]
+        self.assertTrue(any('\u4e00' <= c <= '\u9fff' for c in sample.text()))
+        self.assertTrue(any(c.isascii() and c.isalpha() for c in sample.text()))
+        self.assertEqual(QFontInfo(sample.font()).family(), LABEL_FAMILY)
+        setting.widget.set_value('interface')
+        self.assertNotEqual(QFontInfo(sample.font()).family(), LABEL_FAMILY)
+        setting.widget.set_value('label')
+        self.assertEqual(QFontInfo(sample.font()).family(), LABEL_FAMILY)
+
+
+def near(a, b, tolerance=12):
+    """Two colours within `tolerance` in each channel (a pixel is drawn, not exact)."""
+    return all(abs(x - y) <= tolerance for x, y in
+               ((a.red(), b.red()), (a.green(), b.green()), (a.blue(), b.blue())))
 
 
 if __name__ == '__main__':

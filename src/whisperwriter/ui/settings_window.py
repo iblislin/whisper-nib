@@ -52,6 +52,7 @@ from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.settings_widgets import (  # noqa: E402
     HotkeyListEditor, SettingPathField, SoundDeviceInput, WinHotkeyInput, WinHotkeyPanel,
 )
+from whisperwriter.ui.rec_indicator import transcript_font  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -67,6 +68,10 @@ TAB_ICONS = {
     'model_options': 'cpu', 'recording_options': 'microphone', 'post_processing': 'magic-wand',
     'correction_popup': 'pencil-simple', 'misc': 'dots-three-circle', 'updates': 'arrows-clockwise',
 }
+
+# The sample line beside a font choice (#93): one Chinese and one Latin word, so both scripts show.
+# A specimen, not a sentence: it is not translated.
+FONT_SAMPLE_TEXT = '逐字稿範例 Transcript sample 123'
 
 # English source texts, translated where they are shown (context 'settings_window').
 RESTART_BADGE = QT_TRANSLATE_NOOP('settings_window', 'Restart required')
@@ -467,6 +472,8 @@ class Setting:
         self.build_unlimited(stored)
         if meta.get('action'):      # rc.6 item 14: a button beside the control, from ui(action=...)
             setting_actions.attach(meta['action'], self.field)
+        if meta.get('font_sample'):     # #93: a sample line in the font the value names
+            self.build_font_sample()
         self.panel = None
         if meta.get('panel'):       # 0.2.1 #65: a block right after the field, from ui(panel=...)
             from whisperwriter.ui import model_list
@@ -483,6 +490,21 @@ class Setting:
         self.scope_toggle = None
         if meta.get('model_scoped'):
             self.build_scope()
+
+    # a font choice's sample line (#93) ----------------------------------------------------
+    def build_font_sample(self):
+        """Beside the control, a line of sample text drawn in the font its value names (the box's
+        font, `transcript_font`), redrawn at once whenever the control changes."""
+        sample = QLabel(FONT_SAMPLE_TEXT)
+        sample.setObjectName(f'{self.prefix}_sample')
+        self.font_sample = sample
+        self.field.add_beside(sample)
+        self.refresh_font_sample()
+        for signal in self.changed_signals():
+            signal.connect(self.refresh_font_sample)
+
+    def refresh_font_sample(self, *_):
+        self.font_sample.setFont(transcript_font(self.widget.value(), theme.BASE_FONT_PT))
 
     # the per-model scope (0.2.1 #13) -------------------------------------------------------
     def build_scope(self):

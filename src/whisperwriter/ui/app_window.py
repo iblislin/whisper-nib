@@ -488,8 +488,7 @@ class CorrectionPage(QWidget):
         row.addStretch(1)
         layout.addLayout(row)
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
-        layout.addWidget(self.panel)
-        layout.addStretch(1)
+        layout.addWidget(self.panel, 1)
 
     def render_icon(self, dpr=None):
         """Phosphor `arrow-square-out` before the button's text (rc.6 item 18d): 1 em, in the

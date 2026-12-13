@@ -64,10 +64,14 @@ ALLOWED_LITERALS = {
     ('ui/app_window.py', 'WhisperNib'): 'the program name as the window title',
     ('ui/correction_popup.py', 'WhisperNib correction'):
         'window title matched verbatim by a window-manager rule (awesome rc.lua)',
+    ('ui/settings_window.py', '逐字稿範例 Transcript sample 123'):
+        'the font specimen beside 逐字稿框字型 (#93): one line in both interface languages, not a sentence',
 }
 
 # (file, literal) -> reason: Han literals that are data, not interface text.
 ALLOWED_HAN = {
+    ('ui/settings_window.py', '逐字稿範例 Transcript sample 123'):
+        'the font specimen beside 逐字稿框字型 (#93), the same in both interface languages',
     ('whisper_languages.py', '中文'): 'endonym: the language list names zh in Chinese',
     ('whisper_languages.py', '日本語'): 'endonym of ja',
     ('whisper_languages.py', '粵語'): 'endonym of yue',

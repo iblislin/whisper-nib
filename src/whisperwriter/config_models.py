@@ -109,6 +109,9 @@ def ui(**meta):
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
+      font_sample    True: the value names a font (misc.transcript_font's label / interface); a
+                     line of sample text beside the control is drawn in that font and redrawn as
+                     the choice changes (#93)
       panel          'model_list' | 'ct2_model_list': a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
@@ -1576,7 +1579,7 @@ class Misc(Section):
         'label', title='Transcript box font',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON],
+            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON], font_sample=True,
             option_labels={
                 'label': QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Label font'),
                 'interface': QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Interface font')}),

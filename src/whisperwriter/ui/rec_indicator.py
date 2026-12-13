@@ -61,6 +61,11 @@ the label is at the bottom of the screen. This class owns the box: it hands it t
 (`misc.transcript_font`) and where the label is; it stays while the label changes state and closes
 on `end_session_text()`, after the session's one paste.
 
+While the box is shown it touches the label with no gap, and the two meet as one shape (#93): the
+corners on the shared edge are square where they join (ui/joined_shape.py), and REC's shared edge
+fades from the box's colour into REC's red over about 12 % of its height (JOIN_GRADIENT_FRACTION).
+Closing the box gives REC its four rounded corners back.
+
 From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `record` icon is
 a snowflake or a Santa hat, half of the takes each, drawn once when a take starts and kept until
 it ends (a continuous session's error and return to REC keep it); blinking, colours and
@@ -70,14 +75,14 @@ import logging
 import os
 import random
 import time
-from collections import deque
+from collections import deque, namedtuple
 
 from PySide6.QtCore import (
     QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
 )
 from PySide6.QtGui import (
-    QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication,
-    QImage, QPainter, QPainterPath, QRegion,
+    QBrush, QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
+    QGuiApplication, QImage, QLinearGradient, QPainter,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 import shiboken6
@@ -89,6 +94,7 @@ from whisperwriter import seasonal
 from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
+from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
 from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
@@ -96,11 +102,12 @@ from whisperwriter.ui import status_phrases
 from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines  # noqa: F401 (re-exported)
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
-    BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM,
-    LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS, PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS,
-    PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM, PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL,
-    PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM, PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY,
-    PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
+    BUTTON_TEXT_INVERTED, ENGRAVE_INK, JOIN_GRADIENT_FRACTION, LABEL_BACKGROUND,
+    LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM, LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS,
+    PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
+    PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
+    PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
+    REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
 )
 
 # Colours and lengths are theme tokens (ui/tokens.py, docs/ui-theme.md): RED is
@@ -190,16 +197,22 @@ TRANSCRIPT_FONTS = ('label', 'interface')
 DEFAULT_TRANSCRIPT_FONT = 'label'
 
 
-def transcript_font(choice):
+def transcript_font(choice, point_size=BASE_FONT_PT * FONT_SCALE):
     """The transcript box's font for `misc.transcript_font` (#89): `label`, the default and what
     any other value means, is WhisperNib Label; `interface` the application's own font. Both at
-    the label's size and normal weight (a paragraph reads badly in bold); the label font falls
-    back to the interface font when the bundled file cannot be loaded."""
+    the label's size (or `point_size`) and normal weight (a paragraph reads badly in bold); the
+    label font falls back to the interface font when the bundled file cannot be loaded."""
     family = label_font_family() if choice != 'interface' else None
     font = QFont(family) if family else QFont()
-    font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+    font.setPointSize(point_size)
     font.setBold(False)
     return font
+
+
+# The fade of REC's shared edge into the transcript box (#93): the box's colour at that edge, REC's
+# own colour where the fade ends `band` px in, on `edge` ('top' or 'bottom').
+JoinGradient = namedtuple('JoinGradient', 'edge box label band')
+
 # The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
 # the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
 # the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
@@ -564,12 +577,14 @@ class RecIndicator(QWidget):
     def _sync_box(self):
         """Show the session text in the box next to where the label is, or close the box when
         there is none. Waits for the first presentation of the label: before it there is no
-        screen and no place to be next to (the box is placed when the label is)."""
+        screen and no place to be next to (the box is placed when the label is). The label's own
+        corners follow the box (joined while it is shown, #93)."""
         if self._screen_rect is None:
             return
         font = transcript_font(self._transcript_font_source())
         self._box.place(self._session_text, font, self.geometry(), self._anchor[0] == 'bottom',
                         self._screen_rect)
+        self._refresh_shape()
 
     @staticmethod
     def _configured_transcript_font():
@@ -877,6 +892,25 @@ class RecIndicator(QWidget):
         layer.fill(Qt.transparent)
         return layer
 
+    def _label_fill(self):
+        """The label's fill as painted: its colour, at the background opacity (not the text's)
+        unless the window is masked (without a compositor an alpha fill would darken to black)."""
+        fill = self.background_color()
+        if not self.masked:
+            fill.setAlphaF(fill.alphaF() * self.background_opacity())
+        return fill
+
+    def _join_brush(self, gradient):
+        """The label's brush while the box is shown: the box's colour on the shared edge, fading
+        into the label's own colour over `gradient.band` px (#93)."""
+        top = gradient.edge == 'top'
+        start = 0 if top else self.height()
+        end = gradient.band if top else self.height() - gradient.band
+        fade = QLinearGradient(QPointF(0, start), QPointF(0, end))
+        fade.setColorAt(0, gradient.box)
+        fade.setColorAt(1, gradient.label)
+        return QBrush(fade)
+
     def _paint_label(self, painter):
         """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
         em = self._em()
@@ -887,13 +921,11 @@ class RecIndicator(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         # The label shape is all that is painted (solid labels have no border); outside its
         # rounded corners the translucent window stays fully transparent.
-        radius = self.corner_radius()
         painter.setPen(Qt.NoPen)
-        fill = self.background_color()
-        if not self.masked:    # without a compositor an alpha fill would just darken to black
-            fill.setAlphaF(fill.alphaF() * self.background_opacity())   # the fill only, not the text
-        painter.setBrush(fill)
-        painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
+        gradient = self.join_gradient()
+        painter.setBrush(self._label_fill() if gradient is None else self._join_brush(gradient))
+        painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(),
+                                      self.square_corners()))
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
         x = pad_h
         if self._icon_name:
@@ -932,12 +964,39 @@ class RecIndicator(QWidget):
                                  self._partial)
         self._paint_progress(painter)
 
+    def shared_edge(self):
+        """The edge of REC the transcript box touches (#93): the top while the box is above REC
+        (REC at the bottom of the screen), the bottom while it is below. None while no box is
+        shown."""
+        if not self._box.isVisible():
+            return None
+        return 'top' if self._anchor[0] == 'bottom' else 'bottom'
+
+    def square_corners(self):
+        """The corners drawn square: both corners of the shared edge while the box is shown (#93),
+        else none, so REC has four rounded corners."""
+        edge = self.shared_edge()
+        return set(EDGE_CORNERS[edge]) if edge else set()
+
+    def join_gradient(self):
+        """The fade of REC's shared edge into the box (#93, item 4): a JoinGradient while the
+        transcript box is shown, else None. The label colour is the one it is painted in now, so
+        while Transcribing the fade runs from the transcribing label's own grey."""
+        edge = self.shared_edge()
+        if edge is None:
+            return None
+        return JoinGradient(edge, self._box.fill_color(), self._label_fill(),
+                            round(JOIN_GRADIENT_FRACTION * self.height()))
+
     def label_region(self):
         """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
-        path = QPainterPath()
-        radius = self.corner_radius()
-        path.addRoundedRect(QRectF(self.rect()), radius, radius)
-        return QRegion(path.toFillPolygon().toPolygon())
+        return rounded_region(self.rect(), self.corner_radius(), self.square_corners())
+
+    def _refresh_shape(self):
+        """Repaint, and re-cut the window to the current shape when there is no compositor."""
+        if self.masked:
+            self.setMask(self.label_region())
+        self.update()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
