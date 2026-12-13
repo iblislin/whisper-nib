@@ -54,6 +54,10 @@ dependencies = [
     "pydantic==2.13.4 ; sys_platform != 'win32'",
     "pydantic==2.14.4 ; sys_platform == 'win32'",
     "python-dotenv==1.2.2",
+    # Where the API key is kept (#48, src/whisperwriter/credentials.py): Windows Credential Manager
+    # or the Linux Secret Service. Only get/set/delete_password are used; `keyrings.alt` (plain-text
+    # backends keyring would pick up silently) is deliberately not a dependency.
+    "keyring==25.7.0",
     "openai==2.52.0",
     # Traditional-Chinese conversion (module: opencc). Windows has no opencc command-line tool
     # and transcription.convert_with_opencc falls back to this package; on Linux the CLI is

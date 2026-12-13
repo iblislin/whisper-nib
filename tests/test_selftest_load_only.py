@@ -21,8 +21,10 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
+import fake_keyring  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import selftest  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
@@ -50,6 +52,8 @@ class LoadOnly(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+        # the selftest probes the credential store (#48 P1): never the real one of this machine
+        fake_keyring.install(self)
         self.hotwords_seen = None
         self.transcribed = []
 
@@ -70,6 +74,16 @@ class LoadOnly(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             _model, report = selftest.run(args)
         return report
+
+    def test_the_report_carries_the_keyring_backend_and_round_trip_in_both_kinds_of_run(self):
+        # #48 P1: the probe runs through the fake store set up above, never the machine's real one
+        import numpy as np
+        for load_only in (True, False):
+            with self.subTest(load_only=load_only), mock.patch.object(
+                    selftest, '_read_wav', lambda path: np.zeros(16000, dtype=np.int16)):
+                report = self.run_selftest(load_only=load_only)
+                self.assertEqual(report['keyring_backend'], 'FakeKeyring')
+                self.assertIs(report['keyring_roundtrip'], True)
 
     def test_a_load_only_run_sends_no_request_and_says_so(self):
         # the wav does not exist: a load-only run must not even read it

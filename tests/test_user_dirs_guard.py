@@ -48,6 +48,15 @@ class UserDirsAreASandbox(unittest.TestCase):
             self.assertTrue(inside(os.environ[name], self.root), f'{name}={os.environ[name]}')
         self.assertTrue(inside(os.path.expanduser('~'), self.root))
 
+    def test_no_test_can_reach_the_real_credential_store(self):
+        # #48: the app keeps API keys in the OS credential store; a settings test that applied a
+        # key would otherwise write the developer's real Secret Service / Credential Manager
+        # (HOME is not what that store is keyed by). The `fail` backend raises NoKeyringError, so
+        # credentials.py falls back to its file inside the sandbox.
+        import keyring
+        self.assertEqual(os.environ.get('PYTHON_KEYRING_BACKEND'), 'keyring.backends.fail.Keyring')
+        self.assertEqual(type(keyring.get_keyring()).__module__, 'keyring.backends.fail')
+
     def test_every_per_user_file_of_the_app_is_inside_it(self):
         for name in ('user_data_dir', 'load_times_path', 'daily_stats_path', 'token_rate_path',
                      'ui_state_path', 'default_log_dir', 'user_profiles_dir'):
@@ -66,6 +75,7 @@ class TheSandboxMakers(unittest.TestCase):
         root = user_dirs_sandbox.install(environ)
         self.addCleanup(shutil.rmtree, root, True)
         self.assertEqual(environ['WW_TEST_SANDBOX'], root)
+        self.assertEqual(environ['PYTHON_KEYRING_BACKEND'], 'keyring.backends.fail.Keyring')
         for name in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'):
             self.assertTrue(inside(environ[name], root), name)
             self.assertTrue(os.path.isdir(environ[name]), name)
@@ -85,6 +95,7 @@ class TheSandboxMakers(unittest.TestCase):
         with __import__('tempfile').TemporaryDirectory() as root:
             env = run_tests_parallel.isolated_env({'HOME': '/nonexistent-real-home'}, root)
             self.assertEqual(env['WW_TEST_SANDBOX'], root)
+            self.assertEqual(env['PYTHON_KEYRING_BACKEND'], 'keyring.backends.fail.Keyring')
             self.assertTrue(inside(env['HOME'], root))
 
 

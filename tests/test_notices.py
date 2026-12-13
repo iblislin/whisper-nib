@@ -578,5 +578,40 @@ class FomanticQtEntry(unittest.TestCase):
         self.assertTrue(any('NOTICE' in n for n in names), names)
 
 
+class CredentialStorePackages(unittest.TestCase):
+    """#48 P1: keyring and what it needs on Windows are in the MSI's notices with licence texts.
+    The Linux-only backends (SecretStorage, jeepney, cryptography) are in the lock for Linux
+    and are not shipped in the MSI. pywin32-ctypes (BSD-3-Clause, LICENSE.txt in its wheel's
+    dist-info, read from the locked wheel) is not installed on Linux, so only its lock line is
+    checked here; the rest are read from the real installed distributions."""
+    WINDOWS = ('keyring', 'jaraco-classes', 'jaraco-context', 'jaraco-functools', 'more-itertools',
+               'pywin32-ctypes')
+    LINUX_ONLY = ('secretstorage', 'jeepney', 'cryptography')
+
+    def locked(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            return notices.lock_packages(f.read())
+
+    def test_the_msi_lists_keyring_and_its_windows_dependencies(self):
+        names = [n for n, _v in self.locked()]
+        for name in self.WINDOWS:
+            self.assertIn(name, names)
+
+    def test_the_msi_does_not_list_the_linux_only_backends(self):
+        names = [n for n, _v in self.locked()]
+        for name in self.LINUX_ONLY:
+            self.assertNotIn(name, names)
+
+    def test_each_installed_one_has_a_licence_and_a_text_and_needs_no_fallback(self):
+        mine = [p for p in self.locked() if p[0] in self.WINDOWS and p[0] != 'pywin32-ctypes']
+        self.assertEqual(len(mine), len(self.WINDOWS) - 1)
+        entries, problems = notices.collect(mine, fallbacks={}, overrides={})
+        self.assertEqual(problems, [])
+        for entry in entries:
+            # License-Expression 'MIT'; jaraco.classes has only the classifier "MIT License"
+            self.assertIn(entry.licence, ('MIT', 'MIT License'), entry)
+            self.assertTrue(entry.texts, entry)
+
+
 if __name__ == '__main__':
     unittest.main()

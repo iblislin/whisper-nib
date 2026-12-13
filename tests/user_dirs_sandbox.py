@@ -16,6 +16,11 @@ import shutil
 import tempfile
 
 SANDBOX_ENV = 'WW_TEST_SANDBOX'
+# #48: the API key lives in the OS credential store, which HOME does not move. keyring reads this
+# variable to choose its backend; `fail` raises NoKeyringError, so a test that applies a key lands
+# in credentials.py's file fallback inside the sandbox, never in the developer's real store.
+KEYRING_ENV = 'PYTHON_KEYRING_BACKEND'
+KEYRING_BACKEND = 'keyring.backends.fail.Keyring'
 # (environment variable, sub-directory), the same set as run_tests_parallel.ISOLATED_DIRS
 HOMES = (('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_DATA_HOME', 'data'),
          ('XDG_CACHE_HOME', 'cache'))
@@ -40,5 +45,6 @@ def install(environ=None):
         os.makedirs(path, mode=0o700, exist_ok=True)
         environ[variable] = path
     environ[SANDBOX_ENV] = root
+    environ[KEYRING_ENV] = KEYRING_BACKEND
     atexit.register(shutil.rmtree, root, True)
     return root

@@ -24,7 +24,7 @@ configuration schema (`ConfigManager.get_schema()`, which `config_models.ui_sche
 one scrolling tab per top-level category, one field per setting, the widget of each field chosen by
 rule from the setting's type and metadata — never by the setting's name. It decides which settings
 are shown, greyed out or hidden for the current values and the current platform, validates what the
-widgets show, and writes the result to the configuration file (and the API key to `.env`) when the
+widgets show, and writes the result to the configuration file (and the API key to the credential store, #48) when the
 user presses 「套用」 / 「確定」. Closing with edits that were not applied asks what to do with them.
 
 `ui.app_window.AppWindow` subclasses it and adds the status, correction, about and diagnostics
@@ -51,17 +51,19 @@ Imported and used (their interfaces are fixed; do not copy their code):
   `main_layout`, `center_on_screen()`, the class attribute `FRAMELESS`);
   `ui.settings_widgets` (`HotkeyListEditor`, `SettingPathField`, `SoundDeviceInput`,
   `WinHotkeyInput`, `WinHotkeyPanel`, `make_list_editor`).
-- `utils.ConfigManager` (the facade over the configuration); `dotenv.set_key` / `load_dotenv`;
+- `utils.ConfigManager` (the facade over the configuration); `credentials` (the OS credential
+  store, #48: `store`, `peek`, `CredentialError`); `app_sign_in` (#48: `forget`);
   `app_paths` (lazily, for default folders); `whisper_languages.language_options` (lazily).
 - PySide6: `Qt`, `Signal`, `QGuiApplication`, and the usual widgets.
 
-At import the module calls `load_dotenv()` (a `.env` in the working directory, or above it, fills
-`os.environ` — this is how a previously saved API key reaches the form) and appends the `src`
-directory to `sys.path`.
+At import the module does **not** call `load_dotenv()` any more (#48): `os.environ` holds only what
+the user really set, so that the environment override stays distinguishable from a key that was
+read from a file; a `.env` key of an earlier version is moved into the credential store at start-up
+(`credentials.migrate_dotenv`, called by `main.py`). It appends the `src` directory to `sys.path`.
 
 Test seams a rewrite must keep, because tests patch or read them on the module object:
-`set_key`, `ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and
-`QGuiApplication` are names in the module namespace; `ask_unapplied` and `set_key` are looked up as
+`credentials`, `app_sign_in`, `ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and
+`QGuiApplication` are names in the module namespace; `ask_unapplied` and `credentials` are looked up as
 globals at call time. The screen is read through `QGuiApplication.primaryScreen()`.
 The constructor must keep working when `ConfigManager` is replaced by a fake instance
 (`ConfigManager._instance`), and `ConfigManager.get_config_value` must be the way stored values
@@ -222,7 +224,7 @@ entry's schema default when the configuration has none (`None`).
 | `hotkey` | `WinHotkeyInput(window.capture_source_for_widgets)`, then `set_text(value)` | `.capture`, `.display` |
 | `sound_device` | `SoundDeviceInput()`, then `set_value(value)` | |
 | `path` | `SettingPathField(meta['path'], default_text=path_default(meta), unset_text=meta['unset_text'] (or `None`), env=meta['env'] (or `None`))`, then `set_value(value)` | a read-only path display plus pickers; the user cannot type a path |
-| `line_edit` | `QLineEdit(text)` where a stored `None` is `''` and other values are `str(value)`; a `FocusFade` is installed on it | with `secret` true: password echo, and the text is `os.getenv('OPENAI_API_KEY')` when that is non-empty, else the stored value (§8.5) |
+| `line_edit` | `QLineEdit(text)` where a stored `None` is `''` and other values are `str(value)`; a `FocusFade` is installed on it | with `secret` true: password echo, the text is always `''` and a placeholder says what is in use (§8.5) |
 
 The widget's object name is `<prefix>_input` where the prefix is the dotted path with underscores
 (`model_options_use_api_input`, `misc_log_dir_input`). Tests and `AppWindow` find widgets by these
@@ -533,7 +535,7 @@ invalid **and** something is unapplied (`has_unsaved_changes()`, taken as false 
 `Cannot apply: "{setting}" {message}` for the **first** invalid setting in window order, with the
 setting's `label`.
 
-## 8. What is unapplied, Apply, OK, Reset, `.env`
+## 8. What is unapplied, Apply, OK, Reset, the API key
 
 ### 8.1 Dirty tracking
 
@@ -558,21 +560,29 @@ Returns the strongest `apply` level of the changed settings (`'live'`, `'reload_
 
 1. If `invalid_settings()` is not empty: return `None`; nothing is written, whatever enabled the
    call.
-2. `changed = changed_paths()`; if empty: return `''` (nothing written, no signal, no `.env`).
+2. `changed = changed_paths()`; if empty: return `''` (nothing written, no signal, nothing stored).
 3. Write **every** setting's `value()` to the configuration in **one** call,
    `ConfigManager.set_config_values([(keys, value), ...])` with `keys` a tuple of the non-empty
    parts of (category, sub_category, key) — not only the changed ones, and all at once, because the
    facade validates the result as a whole (so a hidden setting's invalid value is stored as a
    warning whatever order the settings come in). An edit that something else made to the
    configuration behind the window's back is therefore overwritten by what the form shows.
-4. **The API key (`.env`).** Read `model_options.api.api_key` from the configuration (what step 3 just
-   wrote, `''` if `None`), call `set_key('.env', 'OPENAI_API_KEY', key)`, set
-   `os.environ['OPENAI_API_KEY']` to it, then set the configuration's `model_options.api.api_key`
-   to `None` (`ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')`) so the
-   secret is **not written to the config file**. This happens on *every* successful apply with a
-   change, even when the key was not touched: the key that is shown (from the environment or the
-   config) is written back, and with no key at all an empty value is written. The key field itself
-   keeps showing what was typed.
+4. **The API key (credential store, #48).** Read `model_options.api.api_key` from the configuration
+   (what step 3 just wrote, `''` if `None`; it is what was typed in the key field). When it is not
+   empty, call `credentials.store(base_url, key)` with the `model_options.api.base_url` just
+   written; the store reads the value back and compares it before it returns. When that raises a
+   `credentials.CredentialError`, set the configuration's key to `None`, show a `Modal.message` titled
+   「Cannot save the API key」 with the error's text and return `None`: nothing is saved, the typed key
+   stays in the field and the form stays unapplied. Otherwise set the configuration's
+   `model_options.api.api_key` to `None` (`ConfigManager.set_config_value(None, 'model_options',
+   'api', 'api_key')`) so the secret is **not written to the config file**, and the key is
+   stored BEFORE the configuration is saved without it. Once it is stored, call
+   `app_sign_in.forget(base_url)` (#48 A6): what the app remembered of the signed-in account of
+   that server (its key id, expiry, an "invalid" marker) described the OLD key. An empty field means "unchanged": nothing
+   is stored, deleted or written, and `os.environ` is never touched (it holds only what the user
+   set; the old step wrote the key into it, which would have shadowed the store for ever). After
+   step 5 the key field is emptied (`clear_secret_fields`): the key is in the store, not on the
+   screen.
 5. `ConfigManager.save_config()`.
 6. `mark_clean()` — what is on screen is now what is applied; only later edits are unapplied.
 7. `level = config_models.strongest_apply(changed)`; if it is `'restart'`: `show_restart_needed(changed)`.
@@ -613,12 +623,14 @@ it is. **[QUIRK]** it is never hidden again.
 
 ### 8.5 The API key field
 
-A `secret` string setting is a line edit in password echo mode. At creation and at every
-`set_value` its text is the environment variable `OPENAI_API_KEY` when that is non-empty, otherwise
-the stored value. So after a restart the key saved by an earlier Apply (loaded from `.env` at
-import) fills the field, and a window with the key only in the environment is clean.
-(For this reason `reset_settings()` and "discard" refill the field from the environment, not from
-the configuration, which no longer holds the key after an Apply.)
+A `secret` string setting is a line edit in password echo mode that only takes input (#48): at
+creation and at every `set_value` its text is `''`, whatever the configuration or the environment
+holds, so a stored key is never put back on the screen and a window with a key only in the
+environment or in the store is clean. A placeholder (`key_placeholder()`, which reads
+`credentials.peek` — the cache, never the store itself) says what is in use: the environment
+variable `OPENAI_API_KEY` when that is non-empty (「a key saved here does not take effect」), else
+「Saved. Type a new key to replace it.」 when a key of this server is cached, else nothing.
+`reset_settings()` and "discard" therefore empty the field.
 
 ### 8.6 `reset_settings()` and `update_widgets_from_config()`
 
@@ -801,7 +813,7 @@ setting.
   They read `sw.widget_kind`, `sw.option_label`, `sw.option_help`, `sw.setting_text`,
   `sw.ordered_settings`, `sw.model_option_visible`, `sw.TAB_ICONS`, `sw.tab_icon`, `sw.MINIMUM_SIZE`,
   `sw.FRAME_ALLOWANCE`, `sw.BUTTON_GROUP_MAX_OPTIONS`, `sw.RESTART_BADGE`, `sw.ask_unapplied`, and
-  patch `sw.set_key`, `sw.Modal`, `sw.QGuiApplication`, `sw.ConfigManager`.
+  patch `sw.credentials`, `sw.Modal`, `sw.QGuiApplication`, `sw.ConfigManager`.
 
 ## 15. Test coverage
 
@@ -832,7 +844,7 @@ Every rule above has at least one test in `tests/rewrite_specs/test_settings_win
 | 7.1 | `get_config_value` | `SettingValues` |
 | 7.2 | `widget_config`, `model_errors`, `invalid_settings`, `refresh_validation` | `Validation`, `Applicability` (conflicts) |
 | 8.1 | dirty tracking | `Unapplied` |
-| 8.2 | apply (all steps, `.env`, key removal, levels, signal, no modal) | `Applying` |
+| 8.2 | apply (all steps, credential store, key removal, levels, signal, no modal) | `Applying` |
 | 8.3 | OK | `OkButton` |
 | 8.4 | restart message | `Applying`, `Structure` |
 | 8.5 | API key field | `SecretField`, `Applying`, `Reset` |

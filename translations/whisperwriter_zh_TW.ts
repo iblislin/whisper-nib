@@ -125,6 +125,109 @@ no dictation</source>
     </message>
 </context>
 <context>
+    <name>api_account</name>
+    <message>
+        <source>Account</source>
+        <translation>帳號</translation>
+    </message>
+    <message>
+        <source>Not signed in.</source>
+        <translation>尚未登入。</translation>
+    </message>
+    <message>
+        <source>Or enter an API key by hand above.</source>
+        <translation>或在上方手動輸入 API key。</translation>
+    </message>
+    <message>
+        <source>The sign-in page of {host} is open in your browser; when you finish there you are brought back here.</source>
+        <translation>已在瀏覽器開啟 {host} 的登入頁面，完成後會自動回到這裡。</translation>
+    </message>
+    <message>
+        <source>Signed in: key {prefix}… ({device}), expires {date}</source>
+        <translation>已登入：金鑰 {prefix}…（{device}），{date} 到期</translation>
+    </message>
+    <message>
+        <source>Signed in: key {prefix}…, expires {date}</source>
+        <translation>已登入：金鑰 {prefix}…，{date} 到期</translation>
+    </message>
+    <message>
+        <source>An API key is saved.</source>
+        <translation>已儲存 API key。</translation>
+    </message>
+    <message>
+        <source>Stored in: {where}</source>
+        <translation>存放在：{where}</translation>
+    </message>
+    <message>
+        <source>The value of the environment variable OPENAI_API_KEY is in use; a key on this page has no effect.</source>
+        <translation>目前使用環境變數 OPENAI_API_KEY 的值，這頁的金鑰不會生效。</translation>
+    </message>
+    <message>
+        <source>This computer has no usable system keyring (Secret Service). The key is kept in {path}, readable only by your account.</source>
+        <translation>這台電腦沒有可用的系統金鑰圈（Secret Service），金鑰存在 {path}，只有你的帳號能讀取。</translation>
+    </message>
+    <message>
+        <source>The key of an earlier version could not be moved to the credential store yet: {reason}</source>
+        <translation>先前版本留下的金鑰還沒能搬進認證儲存區：{reason}</translation>
+    </message>
+    <message>
+        <source>This key is no longer valid (revoked or expired). Please sign in again.</source>
+        <translation>這把金鑰已失效（被撤銷或已到期），請重新登入。</translation>
+    </message>
+    <message>
+        <source>This key expires on {date} ({days} days left). Please sign in again before then.</source>
+        <translation>這把金鑰將在 {date} 到期（還有 {days} 天），請在那之前重新登入。</translation>
+    </message>
+    <message>
+        <source>The browser could not be opened. Press &quot;Copy sign-in link&quot; and open it yourself.</source>
+        <translation>無法開啟瀏覽器。請按「複製登入連結」，再自己貼到瀏覽器開啟。</translation>
+    </message>
+    <message>
+        <source>The key was removed from this computer, but the server could not be reached, so it was not revoked there. Revoke it on the web page.</source>
+        <translation>已從這台電腦移除金鑰，但連不上伺服器，沒能在伺服器撤銷。請到網頁撤銷這把金鑰。</translation>
+    </message>
+    <message>
+        <source>The key could not be removed from the credential store.</source>
+        <translation>無法從認證儲存區移除金鑰。</translation>
+    </message>
+    <message>
+        <source>Sign in…</source>
+        <translation>登入…</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Copy sign-in link</source>
+        <translation>複製登入連結</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>登出…</translation>
+    </message>
+    <message>
+        <source>Manage my keys on the web</source>
+        <translation>在網頁管理我的金鑰</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Sign out</source>
+        <translation>登出</translation>
+    </message>
+    <message>
+        <source>Sign out?</source>
+        <translation>要登出嗎？</translation>
+    </message>
+    <message>
+        <source>Also revoke this key on the server (recommended)</source>
+        <translation>同時在伺服器撤銷這把金鑰（建議）</translation>
+    </message>
+</context>
+<context>
     <name>app_info</name>
     <message>
         <source>Unknown</source>
@@ -601,8 +704,8 @@ Takes effect after the program restarts.</source>
         <translation>API 金鑰</translation>
     </message>
     <message>
-        <source>The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, not in the configuration file. A server of your own may not need one.</source>
-        <translation>API 要求的金鑰。儲存時會以 OPENAI_API_KEY 存在 .env 檔，不會寫進設定檔。你自己的伺服器可能不需要。</translation>
+        <source>The key the API asks for. It is kept in the system&apos;s credential store (Windows Credential Manager or the Secret Service), never in the configuration file, and is not shown again once saved. A server of your own may not need one.</source>
+        <translation>API 要求的金鑰。金鑰存放在系統的認證儲存區（Windows 認證管理員或 Secret Service），不會寫進設定檔，儲存後也不會再顯示。你自己的伺服器可能不需要。</translation>
     </message>
 </context>
 <context>
@@ -1674,6 +1777,29 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>credentials</name>
+    <message>
+        <source>Windows Credential Manager</source>
+        <translation>Windows 認證管理員</translation>
+    </message>
+    <message>
+        <source>Secret Service</source>
+        <translation>Secret Service</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>檔案</translation>
+    </message>
+    <message>
+        <source>System keyring</source>
+        <translation>系統金鑰圈</translation>
+    </message>
+    <message>
+        <source>Environment variable {name}</source>
+        <translation>環境變數 {name}</translation>
+    </message>
+</context>
+<context>
     <name>ct2_controller</name>
     <message>
         <source>Could not read the models release: {error}</source>
@@ -2224,6 +2350,17 @@ Takes effect after the program restarts.</source>
         <source> + </source>
         <comment>between the keys of a key combination</comment>
         <translation> ＋ </translation>
+    </message>
+</context>
+<context>
+    <name>key_health</name>
+    <message>
+        <source>The API key is no longer valid (revoked or expired). Open Settings &gt; API and sign in again.</source>
+        <translation>這把金鑰已失效（被撤銷或已到期），請到「設定 › API」重新登入。</translation>
+    </message>
+    <message>
+        <source>The API key expires in {days} days ({date}). Open Settings &gt; API and sign in again before then.</source>
+        <translation>這把 API 金鑰將在 {days} 天後（{date}）到期，請在那之前到「設定 › API」重新登入。</translation>
     </message>
 </context>
 <context>
@@ -3119,6 +3256,18 @@ Takes effect after the program restarts.</source>
         <translation>請輸入 {low}～{high} 之間的整數</translation>
     </message>
     <message>
+        <source>Saved. Type a new key to replace it.</source>
+        <translation>已儲存。輸入新的金鑰即可取代。</translation>
+    </message>
+    <message>
+        <source>OPENAI_API_KEY from the environment is in use; a key saved here does not take effect.</source>
+        <translation>目前使用環境變數 OPENAI_API_KEY 的值，這裡儲存的金鑰不會生效。</translation>
+    </message>
+    <message>
+        <source>Cannot save the API key</source>
+        <translation>無法儲存 API 金鑰</translation>
+    </message>
+    <message>
         <source>Choices for the configuration update</source>
         <translation>設定檔更新的選擇</translation>
     </message>
@@ -3291,6 +3440,65 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Keep editing</source>
         <translation>繼續編輯</translation>
+    </message>
+</context>
+<context>
+    <name>sign_in</name>
+    <message>
+        <source>WhisperNib sign-in</source>
+        <translation>WhisperNib 登入</translation>
+    </message>
+    <message>
+        <source>Sign-in complete. You can close this tab.</source>
+        <translation>登入完成，可以關閉這個分頁。</translation>
+    </message>
+    <message>
+        <source>This server does not offer signing in from the app. Create a key on its web page and enter it by hand.</source>
+        <translation>這台伺服器不提供從 App 登入。請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>Signing in from the app is turned off on this server. Create a key on its web page and enter it by hand.</source>
+        <translation>這台伺服器關閉了從 App 登入。請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>This server&apos;s sign-in address is not on the same host as its API address, so for safety you cannot sign in from the app; create a key on the web page and enter it by hand.</source>
+        <translation>這台伺服器宣告的登入網址和 API 網址不在同一個主機，為了安全不能從 App 登入；請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>This server&apos;s sign-in address is not secure (https is required), so you cannot sign in from the app; create a key on the web page and enter it by hand.</source>
+        <translation>這台伺服器的登入網址不安全（必須是 https），不能從 App 登入；請到網頁建立金鑰後手動輸入。</translation>
+    </message>
+    <message>
+        <source>Sign-in was not completed: the server refused the request. Press &apos;Sign in…&apos; again.</source>
+        <translation>登入沒有完成：伺服器拒絕了這次要求。請再按一次「登入…」。</translation>
+    </message>
+    <message>
+        <source>Sign-in was not allowed in the browser.</source>
+        <translation>在瀏覽器中沒有允許這次登入。</translation>
+    </message>
+    <message>
+        <source>No answer came from the browser within 5 minutes, so the sign-in was cancelled.</source>
+        <translation>5 分鐘內沒有收到瀏覽器的回應，已取消登入。</translation>
+    </message>
+    <message>
+        <source>Sign-in was cancelled.</source>
+        <translation>已取消登入。</translation>
+    </message>
+    <message>
+        <source>The server could not be reached. Check the connection and try again.</source>
+        <translation>連不上伺服器，請檢查網路後再試一次。</translation>
+    </message>
+    <message>
+        <source>The server&apos;s reply was not understood. Please try again.</source>
+        <translation>無法理解伺服器的回應，請再試一次。</translation>
+    </message>
+    <message>
+        <source>The key could not be saved in this computer&apos;s credential store, so the sign-in was undone.</source>
+        <translation>無法把金鑰存進這台電腦的認證儲存區，已取消這次登入。</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>這台電腦</translation>
     </message>
 </context>
 <context>

@@ -55,7 +55,7 @@ def windows_environment():
 
 def save(w):
     """Press Apply without touching .env, the real config file or a modal box."""
-    with mock.patch.object(sw, 'set_key'), \
+    with mock.patch.object(sw, 'credentials'), \
             mock.patch.object(ConfigManager, 'save_config') as save_config, \
             mock.patch.object(sw.Modal, 'message'):     # rc.4 wave E: themed, was QMessageBox
         w.apply_settings()

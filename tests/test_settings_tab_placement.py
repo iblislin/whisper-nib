@@ -130,7 +130,7 @@ class CorrectionTab(unittest.TestCase):
         setting = self.w.settings['misc.save_recordings']
         setting.set_value(12)
         with mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch('whisperwriter.ui.settings_window.set_key'):
+                mock.patch('whisperwriter.ui.settings_window.credentials'):
             level = self.w.apply_settings()
         self.assertEqual(level, 'live')
         self.assertEqual(ConfigManager.get_config_value('misc', 'save_recordings'), 12)
