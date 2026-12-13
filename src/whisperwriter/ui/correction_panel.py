@@ -299,7 +299,8 @@ def status_icon(action, size, device_pixel_ratio=1.0):
 
 
 def _last_row_by_wav(path, wavs):
-    """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about."""
+    """The LAST row (with an action) per wav in a jsonl file, for the wavs asked about (every
+    wav when `wavs` is None)."""
     found = {}
     try:
         with open(path, encoding='utf-8') as f:
@@ -308,23 +309,26 @@ def _last_row_by_wav(path, wavs):
                     row = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if row.get('wav') in wavs and row.get('action'):
+                if (wavs is None or row.get('wav') in wavs) and row.get('action'):
                     found[row['wav']] = row
     except OSError:
         pass
     return found
 
 
-def _last_rows(wavs):
-    """wav -> last label row. corrections.jsonl wins; the weak file only fills gaps."""
-    wavs = set(wavs)
+def _last_rows(wavs=None):
+    """wav -> last label row. corrections.jsonl wins; the weak file only fills gaps. `wavs`
+    None means every labelled wav in the recordings (the label statistics, #105)."""
+    if wavs is not None:
+        wavs = set(wavs)
     rows = _last_row_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
     rows.update(_last_row_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'), wavs))
     return rows
 
 
-def label_statuses(wavs):
-    """wav -> action for the list. Read fresh on every open, so a new label shows."""
+def label_statuses(wavs=None):
+    """wav -> action. Read fresh on every call, so a new label shows. For the list, `wavs` is the
+    listed wavs; None reads every labelled clip (#105: the statistics count all of them)."""
     return {wav: row['action'] for wav, row in _last_rows(wavs).items()}
 
 

@@ -2227,6 +2227,37 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>label_stats</name>
+    <message>
+        <source>Labelled</source>
+        <translation>已標註</translation>
+    </message>
+    <message>
+        <source>dictations</source>
+        <translation>段</translation>
+    </message>
+    <message>
+        <source>Corrected</source>
+        <translation>修正過</translation>
+    </message>
+    <message>
+        <source>Exactly right</source>
+        <translation>完全正確</translation>
+    </message>
+    <message>
+        <source>Total audio</source>
+        <translation>錄音總長</translation>
+    </message>
+    <message>
+        <source>minutes</source>
+        <translation>分鐘</translation>
+    </message>
+    <message>
+        <source>({share})</source>
+        <translation>（{share}）</translation>
+    </message>
+</context>
+<context>
     <name>main</name>
     <message>
         <source>Open log folder</source>
