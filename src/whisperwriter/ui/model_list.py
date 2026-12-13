@@ -45,7 +45,7 @@ from whisperwriter import ct2_models
 from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Progress, Table
+from whisperwriter.semantic_qt import Message, Progress, Span, Table
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
@@ -77,7 +77,7 @@ FOLDER = QT_TRANSLATE_NOOP('model_list', 'Download location: {folder}')
 OPEN_FOLDER = QT_TRANSLATE_NOOP('model_list', 'Open folder')
 NO_CONTROLLER = QT_TRANSLATE_NOOP('model_list', 'Models cannot be downloaded from here')
 DASH = '—'
-# short on purpose: a group's title sits in the name column, which must not widen the page
+# a group's title is one bold cell across the whole row (Span): it takes no width of its columns
 GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 
@@ -182,7 +182,7 @@ class ModelList(QWidget):
             if title:
                 self.group_rows.append(len(rows))
                 self.group_members[len(rows)] = [s.key for s in group]
-                rows.append([title, '', '', ''])
+                rows.append(Span(title, bold=True))
             for spec in group:
                 cell = StateCell(wrap=self.compact)
                 button = QPushButton()
@@ -197,10 +197,6 @@ class ModelList(QWidget):
         if self.compact:                # a header never wraps (it keeps its left padding, see
             for column in range(self.table.column_count()):         # _fit_columns)
                 self.table.header_cell(column).setWordWrap(False)
-        for r in self.group_rows:       # a group's title reads as a title, not as a model:
-            italic = self.table.cell(r, 0).font()       # italic (bold would widen the column)
-            italic.setItalic(True)
-            self.table.cell(r, 0).setFont(italic)
         for spec in self.specs:
             self.table.cell(self.row_of[spec.key], 0).setToolTip(self.row_tip(spec))
         layout.addWidget(self.table)
@@ -402,7 +398,7 @@ class ModelList(QWidget):
         grid = self.table.findChild(QGridLayout)
         for column in self.no_wrap_columns():
             width = 0
-            # a group's title row is not a name: it wraps when the column is narrow
+            # a group's title row is no name: it spans the row and takes no width
             for cell in [self.table.header_cell(column)] + [
                     self.table.cell(r, column) for r in range(self.table.row_count())
                     if r not in self.group_rows]:
@@ -422,6 +418,8 @@ class ModelList(QWidget):
             # cell's padding: a name only breaks in the narrowest window, where the page must fit
             width = 0
             for r in range(self.table.row_count()):
+                if r in self.group_rows:            # a group's title spans the row: no name
+                    continue
                 cell = self.table.cell(r, column)
                 wrapped = cell.wordWrap()
                 cell.setWordWrap(False)

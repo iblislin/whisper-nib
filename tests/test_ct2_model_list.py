@@ -185,6 +185,9 @@ class Placement(Case):
         titles = [table.cell(r, 0).text() for r in panel.group_rows]
         self.assertEqual(titles, ['WhisperNib', 'OpenAI 原版'])
         self.assertEqual(panel.group_rows, [0, 2])
+        for r in panel.group_rows:      # each title is one bold cell across the whole row
+            self.assertTrue(all(table.cell(r, c) is table.cell(r, 0) for c in range(4)))
+            self.assertTrue(table.cell(r, 0).font().bold())
         self.assertEqual(table.row_count(), 5)
         self.assertEqual([panel.row_of[k] for k in keys], [1, 3, 4])
         self.assertEqual(table.cell(3, 0).text(), 'tiny')
