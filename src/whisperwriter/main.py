@@ -48,6 +48,12 @@ _CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' 
 if _CLAIM == single_instance.WOKE:
     sys.exit(0)         # the running copy came to the front; nothing was loaded or written
 
+# The start-up priority guard (#100): a launch below normal priority (Task Scheduler starts a task at
+# BelowNormal by default, and a child inherits its parent's class) is lifted to normal here, before
+# any heavy import and before whisper-server exists. Its INFO line is printed once the log is open.
+from whisperwriter import process_priority  # noqa: E402
+_PRIORITY_NOTE = process_priority.raise_startup_priority() if __name__ == '__main__' else None
+
 # On Windows the system's MSVC runtime has to be loaded before Qt brings its own, older copy,
 # or loading a CTranslate2 model crashes. The MSI ships without the package; that is fine.
 if os.name == 'nt':
@@ -1985,6 +1991,8 @@ if __name__ == '__main__':
         report_cannot_wake()
         sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
+    if _PRIORITY_NOTE:
+        print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
     # #44 Q3: the renamed install keeps the GPU choice Windows had for the old exe paths
     # (registry only, microseconds; before the selftest branch so CI exercises it too).
     if frozen_paths is not None and sys.platform == 'win32' and not guest:

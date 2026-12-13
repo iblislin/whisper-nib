@@ -1147,6 +1147,24 @@ class Installer(unittest.TestCase):
         self.assertFalse(calls[1][1] & 0x01000000)
         self.assertNotIn('shell', calls[0][2])
 
+    def test_the_installer_starts_at_normal_priority_in_both_attempts(self):
+        # #100: msiexec and the program its MSI relaunches must not inherit a below-normal class.
+        calls = []
+
+        def popen(cmd, creationflags, **kw):
+            calls.append(creationflags)
+            if creationflags & 0x01000000:
+                raise PermissionError('access denied')
+            return SimpleNamespace(pid=7)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, 'msiexec.exe')
+            open(exe, 'wb').close()
+            updater.launch_installer([exe, '/i', 'a.msi'], popen=popen)
+        self.assertEqual(len(calls), 2)
+        for flags in calls:
+            self.assertEqual(flags & 0x00000020, 0x00000020, hex(flags))
+
     def test_a_missing_msiexec_is_not_retried(self):
         def popen(cmd, creationflags, **kw):
             raise FileNotFoundError(cmd[0])
