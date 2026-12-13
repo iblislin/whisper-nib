@@ -778,9 +778,14 @@ def installer_present(argv):
 
 
 def launch_installer(argv, popen=None):
-    """Start msiexec detached from this process (which ends right after). Returns the Popen."""
+    """Start msiexec detached from this process (which ends right after). Returns the Popen.
+
+    #100: msiexec starts at normal priority whatever class this process has; the program its MSI
+    custom action relaunches inherits msiexec's class, so it starts at normal too.
+    """
     import subprocess
-    base = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+    from whisperwriter.process_priority import NORMAL_PRIORITY_CLASS
+    base = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | NORMAL_PRIORITY_CLASS
     breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: survive a job the app may sit in
     popen = popen or subprocess.Popen
     kwargs = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

@@ -19,18 +19,21 @@ first" rule (engine_gate.py) is for. A whisper.cpp server is its own process and
 priority; the worker thread's nice covers the Python-side work (decoding, cutting, the
 faster-whisper CPU inference run on that thread).
 
+The start-up guard that lifts the whole program to normal priority (#100) is in
+whisperwriter.process_priority, which holds the constants and the Windows helper shared here.
+
 Every platform argument and call is injectable so the tests assert the exact flags without
 touching a real scheduler.
 """
-import ctypes
 import os
 import sys
 import threading
 
+from whisperwriter.process_priority import (BELOW_NORMAL_PRIORITY_CLASS, PRIO_PROCESS,
+                                            win_kernel32)
+
 LINUX_NICE = 10
-BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 THREAD_PRIORITY_BELOW_NORMAL = -1
-PRIO_PROCESS = 0        # os.PRIO_PROCESS; the constant does not exist on Windows
 
 
 def child_creationflags(platform=None):
@@ -43,15 +46,6 @@ def child_nice(platform=None):
     """The nice for a low-priority child: Linux only (None elsewhere)."""
     platform = sys.platform if platform is None else platform
     return LINUX_NICE if platform.startswith('linux') else None
-
-
-def _kernel32():
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    k.GetCurrentThread.restype = ctypes.c_void_p
-    k.GetCurrentThread.argtypes = []
-    k.SetThreadPriority.restype = ctypes.c_int
-    k.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    return k
 
 
 def lower_current_thread(platform=None, *, setpriority=None, native_id=None, kernel32=None):
@@ -68,7 +62,7 @@ def lower_current_thread(platform=None, *, setpriority=None, native_id=None, ker
             setpriority(PRIO_PROCESS, native_id(), LINUX_NICE)
             return True
         if platform == 'win32':
-            kernel32 = kernel32 or _kernel32()
+            kernel32 = kernel32 or win_kernel32()
             return bool(kernel32.SetThreadPriority(kernel32.GetCurrentThread(),
                                                    THREAD_PRIORITY_BELOW_NORMAL))
     except (OSError, AttributeError):
