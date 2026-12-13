@@ -58,6 +58,67 @@ class PagesAreBuiltOnce(unittest.TestCase):
         for patch in cls.patches:
             patch.start()
         cls.window = probe.build_window(cls.app, cls.scenes)
+        cls.window.transcriptsRequested.connect(cls.build_transcripts_view)
+
+    @classmethod
+    def build_transcripts_view(cls):
+        """What main.py does on the first visit of the 「逐字稿」 tab (#80): hand the page a real
+        view over a real store, with one running and one waiting file, a failed one and a done
+        one with cues, so the page the revisit checks is not empty."""
+        from PySide6.QtCore import QObject, Signal
+        from whisperwriter.transcripts import store as tstore
+        from whisperwriter.ui.transcripts_view import TranscriptsView
+
+        class Queue(QObject):
+            queueChanged = Signal()
+            jobProgress = Signal(str, float, float)
+            jobFinished = Signal(str, str)
+            engineNotice = Signal(str)
+
+            def __init__(self, current, queued):
+                super().__init__()
+                self.current, self.queued = current, queued
+
+            def current_id(self):
+                return self.current
+
+            def queued_ids(self):
+                return list(self.queued)
+
+            def phase(self):
+                return 'transcribing'
+
+            def remaining_s(self):
+                return 90.0
+
+            def cancel(self, tid):
+                return True
+
+            def resume(self, tid):
+                return True
+
+            def add(self, paths):
+                return []
+
+            def cancel_all(self):
+                pass
+
+        root = os.path.join(cls.root, 'transcripts')
+        store = tstore.TranscriptStore(root=root)
+        made = []
+        for name in ('running.mp4', 'waiting.mp4', 'failed.mp4', 'done.mp4'):
+            path = os.path.join(cls.root, name)
+            with open(path, 'wb') as f:
+                f.write(b'x' * 100)
+            made.append(store.create(path, 60.0, 'model.bin', 'whisper.cpp'))
+        store.append_cues(made[3].id, [tstore.TranscriptCue(1.0, 3.0, '第一句')], 3.0)
+        store.set_status(made[2].id, tstore.FAILED)
+        store.set_status(made[3].id, tstore.DONE)
+        queue = Queue(made[0].id, [made[1].id])
+        view = TranscriptsView(queue, store, lambda: None, lambda: None, lambda: None,
+                               ffmpeg=lambda: None)
+        cls.keep = (store, queue, view)
+        cls.window.set_transcripts_view(view)
 
     @classmethod
     def tearDownClass(cls):
@@ -111,6 +172,9 @@ class PagesAreBuiltOnce(unittest.TestCase):
 
         for index in range(count):      # the first visit of every tab, in order
             self.switch(index)
+        view = self.window.transcripts_page.view
+        self.assertIsNotNone(view, 'the 逐字稿 tab was visited but its page has no view')
+        self.assertEqual(len(view._items), 2, 'the running and the waiting file should be rows')
         for index in range(count):
             self.switch(0 if index else 1)      # another tab, so that the page is revisited
             created = self.created_by(lambda i=index: self.switch(i))
