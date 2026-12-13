@@ -168,7 +168,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:652 |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:655 |
 | `QLabel` | 29 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/app_window.py:170, ui/correction_panel.py:530, ui/correction_panel.py:548 and 25 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:157, ui/settings_widgets.py:353, ui/settings_window.py:821 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:875 |
