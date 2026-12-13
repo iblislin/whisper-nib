@@ -69,9 +69,9 @@ datas = [
     # glyph; ship its notice with it.
     (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
     (os.path.join(ASSETS, 'logo', 'LICENSE'), os.path.join('assets', 'logo')),
-    # The floating label's font while the playful status text is on (#71): a subset of the
-    # Iansui-derived Light font, SIL OFL 1.1; rec_indicator loads it at run time. The OFL.txt
-    # (upstream notice + the subset's line) must ship with it.
+    # The floating label's font while the playful status text is on (#71) and the transcript
+    # box's (#89): the whole Iansui-derived Light font, SIL OFL 1.1; rec_indicator loads it at run
+    # time. The OFL.txt (upstream notice + the renaming's line) must ship with it.
     (os.path.join(ASSETS, 'fonts', 'WhisperNibLabel-Light.ttf'), os.path.join('assets', 'fonts')),
     (os.path.join(ASSETS, 'fonts', 'OFL.txt'), os.path.join('assets', 'fonts')),
     # The interface translation (rc.4 wave F, src/whisperwriter/i18n.py loads <bundle>/translations): our

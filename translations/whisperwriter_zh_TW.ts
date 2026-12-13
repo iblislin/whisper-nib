@@ -532,6 +532,48 @@ Runs on the processor. The next recording uses the new choice.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.transcript_font</name>
+    <message>
+        <source>Label font</source>
+        <translation>標籤字型</translation>
+    </message>
+    <message>
+        <source>Interface font</source>
+        <translation>介面字型</translation>
+    </message>
+    <message>
+        <source>Transcript box font</source>
+        <translation>逐字稿框字型</translation>
+    </message>
+    <message>
+        <source>The font of the box that shows, in continuous mode, what you have said so far.
+• Label font: the Iansui-based font of the status window; it has every character.
+• Interface font: the font the windows of the program use.
+
+A character the chosen font lacks is drawn from another font of the system. The next text shown uses the new choice.</source>
+        <translation>連續模式中，顯示到目前為止說了什麼的文字框所用的字型。
+• 標籤字型：狀態視窗用的芫荽（Iansui）字型，收錄全部的字。
+• 介面字型：程式各視窗用的字型。
+
+所選字型沒有的字，會改用系統的其他字型顯示。下一次顯示的文字就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.transcripts_low_priority</name>
+    <message>
+        <source>Transcribe files at low priority</source>
+        <translation>以低優先權轉寫檔案</translation>
+    </message>
+    <message>
+        <source>Transcribing a recording file (the Transcripts window) runs at a lower priority than dictation, so dictating while a file is being transcribed stays responsive. Decoding the file with FFmpeg and the transcribing thread get a lower processor priority.
+
+This helps most when the processor does the transcribing. It does not change the graphics card: there the file waits between its sentences while you dictate, with this setting on or off. The next file uses the new choice.</source>
+        <translation>在「逐字稿」視窗轉寫錄音檔時，優先權比聽寫低，所以轉寫檔案的同時聽寫仍然反應迅速。用 FFmpeg 解碼檔案的程序與轉寫的執行緒都會降低處理器優先權。
+
+由處理器（CPU）轉寫時效果最明顯。顯示卡不受影響：在顯示卡上，不論這個選項開或關，你聽寫時檔案都會在兩句之間先讓出。下一個檔案就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.ui_language</name>
     <message>
         <source>Interface language</source>
@@ -1536,6 +1578,10 @@ Takes effect after the program restarts.</source>
 <context>
     <name>correction_paste</name>
     <message>
+        <source>replace is not supported here; delete the old text by hand</source>
+        <translation>沒有取代，請手動刪除原本的文字</translation>
+    </message>
+    <message>
         <source>replaced {count} chars</source>
         <translation>已取代 {count} 個字元</translation>
     </message>
@@ -1988,6 +2034,10 @@ Takes effect after the program restarts.</source>
         <translation>字型沒有載入</translation>
     </message>
     <message>
+        <source>The old text was not replaced</source>
+        <translation>舊的文字沒有被取代</translation>
+    </message>
+    <message>
         <source>The GPU ran out of memory</source>
         <translation>GPU 記憶體不足</translation>
     </message>
@@ -2034,6 +2084,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
+    </message>
+    <message>
+        <source>Shift+Enter could not replace the last paste, so the corrected text was pasted as new text</source>
+        <translation>Shift+Enter 無法取代上一次貼上的內容，修正後的文字已當成新文字貼上</translation>
     </message>
     <message>
         <source>Close other programs that use the GPU, or reload the model</source>
@@ -2084,6 +2138,10 @@ Takes effect after the program restarts.</source>
         <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
     </message>
     <message>
+        <source>Delete the old text by hand; the details say why the replace was refused</source>
+        <translation>請自行刪除舊的文字；詳細資料會說明為什麼不能取代</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2126,6 +2184,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The system font is used</source>
         <translation>改用系統字型</translation>
+    </message>
+    <message>
+        <source>Delete the old text by hand</source>
+        <translation>請自行刪除舊的文字</translation>
     </message>
     <message>
         <source>unknown device</source>

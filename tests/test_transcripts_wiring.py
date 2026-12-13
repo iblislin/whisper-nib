@@ -111,7 +111,7 @@ PROBE = textwrap.dedent('''
             at_init = transcript_modules()
             t.pump(lambda: not host._engine_loading)
             t.pump(lambda: host.correction_popup is not None)
-            t.pump(lambda: 'whisperwriter.transcripts.media' in sys.modules)
+            t.pump(lambda: 'whisperwriter.transcripts.priority' in sys.modules)   # media's own import (#79)
             print('PROBE ' + json.dumps({{'at_init': at_init, 'settled': transcript_modules()}}))
 
     import unittest
@@ -139,10 +139,12 @@ class Lazy(unittest.TestCase):
         self.assertEqual(self.report['at_init'], [])
 
     def test_after_the_engine_is_ready_only_the_temp_sweep_has_been_loaded(self):
-        # the sweep of leftover temp PCM files needs `media`, and nothing else of the package
+        # the sweep of leftover temp PCM files needs `media` (which imports the stdlib-only
+        # `priority`, #79), and nothing else of the package
         self.assertIsNotNone(self.report, self.output)
         self.assertEqual(self.report['settled'], ['whisperwriter.transcripts',
-                                                  'whisperwriter.transcripts.media'])
+                                                  'whisperwriter.transcripts.media',
+                                                  'whisperwriter.transcripts.priority'])
 
 
 class Building(HostCase):
@@ -158,6 +160,16 @@ class Building(HostCase):
         self.assertIs(self.host.transcripts_queue._engine(), self.host.local_model)
         self.host.local_model = None
         self.assertIsNone(self.host.transcripts_queue._engine())
+
+    def test_the_queue_reads_the_low_priority_setting_when_a_job_starts(self):
+        self.host._ensure_transcripts_view()
+        ask = self.host.transcripts_queue._low_priority
+        with mock.patch.object(main.ConfigManager, 'get_config_value',
+                               return_value=False) as get:
+            self.assertIs(ask(), False)
+        get.assert_called_once_with('misc', 'transcripts_low_priority')
+        with mock.patch.object(main.ConfigManager, 'get_config_value', return_value=True):
+            self.assertIs(ask(), True)
 
     def test_opening_brings_the_main_window_up_on_the_page_and_gives_it_the_view(self):
         window = self.host.settings_window = mock.MagicMock(name='settings window')

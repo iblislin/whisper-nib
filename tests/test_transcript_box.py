@@ -1,0 +1,423 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#89: continuous mode shows what the session has said in a transcript box of its own, next to the
+REC label (it used to pile up inside the label).
+
+- placement: above the label when REC sits at the bottom of the screen, below it when REC is at
+  the top (and at the sides); up to the whole width of the ONE screen REC is on; the text flows,
+  five lines at most, the newest shown;
+- look: the label's grey text, the label's rounded fill at the opacity setting;
+- inert like the label: never focusable, never activated, always on top, input-transparent;
+- life: the box stays while the last segment transcribes (REC says Transcribing), the last
+  segment's text is appended, and it closes only when told (after the one paste);
+- font: `misc.transcript_font` (the label font by default, or the interface font), applied
+  before the very first show -- of the box and of the label.
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_box
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+
+from PySide6.QtCore import QEvent, QObject, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QFontInfo, QFontMetrics  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+import shiboken6  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter import config_models  # noqa: E402
+from whisperwriter.ui import rec_indicator  # noqa: E402
+from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui.theme import LABEL_TEXT, SESSION_TEXT_MAX_LINES  # noqa: E402
+from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
+
+HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
+SHORT = '今天天氣很好'
+LABEL_FAMILY = 'WhisperNib Label'
+
+
+class FakeScreen:
+    """Only what the label asks of the screen it chose: the available area."""
+
+    def __init__(self, rect):
+        self.rect = rect
+
+    def availableGeometry(self):    # noqa: N802
+        return self.rect
+
+    def geometry(self):
+        return self.rect
+
+
+class FirstShown(QObject):
+    """Records the family each watched window has at the moment it is first shown."""
+
+    def __init__(self):
+        super().__init__()
+        self.families = {}
+
+    def eventFilter(self, watched, event):      # noqa: N802
+        if event.type() == QEvent.Show:
+            self.families.setdefault(id(watched), QFontInfo(watched.font()).family())
+        return False
+
+
+class Case(unittest.TestCase):
+    position = 'top'
+    font_choice = 'label'
+
+    def setUp(self):
+        self.screen = QRect(0, 0, 1600, 900)
+        self.choice = self.font_choice
+        self.badge = RecIndicator(position_source=lambda: self.position,
+                                  playful_source=lambda: True,
+                                  transcript_font_source=lambda: self.choice,
+                                  opacity_source=lambda: 80)
+        self.badge._screen_for_label = lambda: FakeScreen(self.screen)
+        self.box = self.badge.transcript_box()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+        self.addCleanup(self.box.hide)
+
+    def recording(self):
+        self.badge.updateStatus('recording')
+
+
+class A_Placement(Case):
+    def test_rec_at_the_top_puts_the_box_below_it(self):
+        self.recording()
+        self.badge.set_session_text(HAN)
+        self.assertTrue(self.box.isVisible())
+        self.assertGreaterEqual(self.box.geometry().top(), self.badge.geometry().bottom())
+
+    def test_rec_at_the_bottom_puts_the_box_above_it(self):
+        self.position = 'bottom'
+        self.recording()
+        self.badge.set_session_text(HAN)
+        self.assertLessEqual(self.box.geometry().bottom(), self.badge.geometry().top())
+
+    def test_rec_at_a_side_puts_the_box_below_it(self):
+        for side in ('left', 'right'):
+            self.position = side
+            self.recording()
+            self.badge.set_session_text(HAN)
+            self.assertGreaterEqual(self.box.geometry().top(), self.badge.geometry().bottom(), side)
+            self.badge.set_session_text('')
+
+    def test_the_box_stays_beside_the_label_as_it_grows_and_the_label_does_not_move(self):
+        self.position = 'bottom'
+        self.recording()
+        label = self.badge.geometry()
+        self.badge.set_session_text(SHORT)
+        one = self.box.geometry()
+        self.badge.set_session_text(HAN)
+        many = self.box.geometry()
+        self.assertEqual(self.badge.geometry(), label)
+        self.assertGreater(many.height(), one.height())
+        self.assertEqual(one.bottom(), many.bottom())       # above REC it grows upwards
+
+    def test_the_label_no_longer_holds_the_text(self):
+        self.recording()
+        before = self.badge.sizeHint()
+        self.badge.set_session_text(HAN)
+        self.assertEqual(self.badge.sizeHint(), before)
+        self.assertEqual((self.badge.width(), self.badge.height()), (before.width(), before.height()))
+
+    def test_a_long_text_uses_the_whole_width_of_the_one_screen(self):
+        self.recording()
+        self.badge.set_session_text(HAN)
+        margin = self.box.screen_margin()
+        self.assertEqual(self.box.width(), self.screen.width() - 2 * margin)
+        self.assertEqual(self.box.geometry().left(), self.screen.left() + margin)
+
+    def test_a_short_text_is_narrower_and_centred_under_the_label(self):
+        self.recording()
+        self.badge.set_session_text(SHORT)
+        self.assertLess(self.box.width(), self.badge.width() * 2)
+        self.assertLess(self.box.width(), self.screen.width() // 2)
+        self.assertLessEqual(abs(self.box.geometry().center().x() - self.badge.geometry().center().x()), 1)
+
+    def test_on_a_second_screen_it_uses_that_screens_width_only(self):
+        self.screen = QRect(1600, 0, 1000, 800)
+        self.recording()
+        self.badge.set_session_text(HAN)
+        margin = self.box.screen_margin()
+        self.assertEqual(self.box.geometry().left(), 1600 + margin)
+        self.assertEqual(self.box.width(), 1000 - 2 * margin)
+        self.assertTrue(self.screen.contains(self.box.geometry()))
+
+    def test_only_the_newest_five_lines_show(self):
+        self.recording()
+        self.badge.set_session_text(HAN)
+        self.assertEqual(len(self.box.lines()), SESSION_TEXT_MAX_LINES)
+        wrapped = rec_indicator.wrap_lines(HAN, self.box.font(), self.box.wrap_width())
+        self.assertGreater(len(wrapped), SESSION_TEXT_MAX_LINES)
+        self.assertEqual(self.box.lines(), wrapped[-SESSION_TEXT_MAX_LINES:])
+        metrics = QFontMetrics(self.box.font())
+        for line in self.box.lines():
+            self.assertLessEqual(metrics.horizontalAdvance(line), self.box.wrap_width())
+
+    def test_the_height_is_the_lines_and_their_padding(self):
+        self.recording()
+        self.badge.set_session_text(SHORT)
+        one = self.box.height()
+        self.badge.set_session_text(HAN)
+        line = QFontMetrics(self.box.font()).height()
+        self.assertEqual(self.box.height() - one, (SESSION_TEXT_MAX_LINES - 1) * line)
+
+    def test_whitespace_is_collapsed(self):
+        self.recording()
+        self.badge.set_session_text('  one \n two   three ')
+        self.assertEqual(self.badge.session_text(), 'one two three')
+        self.assertEqual(self.box.lines(), ['one two three'])
+
+
+class B_Inert(Case):
+    def test_flags_are_the_labels(self):
+        want = (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint
+                | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.Tool)
+        self.assertEqual(self.box.windowFlags() & want, want)
+        self.assertEqual(self.box.windowFlags() & want, self.badge.windowFlags() & want)
+        self.assertTrue(self.box.testAttribute(Qt.WA_ShowWithoutActivating))
+        self.assertTrue(self.box.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertEqual(self.box.focusPolicy(), Qt.NoFocus)
+
+    def test_showing_it_activates_nothing(self):
+        self.recording()
+        self.badge.set_session_text(SHORT)
+        self.assertTrue(self.box.isVisible())
+        self.assertFalse(self.box.isActiveWindow())
+        self.assertIsNone(APP.focusWidget())
+
+
+class C_Look(Case):
+    def test_the_text_is_the_label_grey(self):
+        self.assertEqual(self.box.text_color(), qcolor(LABEL_TEXT))
+
+    def test_the_text_is_painted_in_it_over_the_label_fill(self):
+        self.recording()
+        self.badge.set_session_text(HAN)
+        image = self.box.grab().toImage()
+        fill = image.pixelColor(2, image.height() // 2)
+        self.assertGreater(fill.alpha(), 150)       # the label's rounded fill, 80 % by the setting
+        self.assertLess(fill.alpha(), 255)
+        darker = sum(1 for x in range(image.width()) for y in range(image.height())
+                     if image.pixelColor(x, y).alpha() > 200 and image.pixelColor(x, y).red() < 150)
+        self.assertGreater(darker, 200)
+
+    def test_nothing_is_painted_when_there_is_no_text(self):
+        self.recording()
+        self.badge.set_session_text(HAN)
+        self.badge.set_session_text('')
+        self.assertFalse(self.box.isVisible())
+
+
+class D_Life(Case):
+    def test_it_is_not_shown_before_there_is_text(self):
+        self.assertFalse(self.box.isVisible())
+        self.recording()
+        self.assertFalse(self.box.isVisible())
+        self.badge.set_session_text('')
+        self.assertFalse(self.box.isVisible())
+
+    def test_stopped_while_the_last_segment_transcribes_the_box_stays_unchanged(self):
+        self.recording()
+        self.badge.set_session_text(HAN)
+        lines, geometry_height = self.box.lines(), self.box.height()
+        self.badge.updateStatus('transcribing')
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.lines(), lines)
+        self.assertEqual(self.box.height(), geometry_height)
+        self.assertGreaterEqual(self.box.geometry().top(), self.badge.geometry().bottom())
+
+    def test_the_last_segments_text_is_appended(self):
+        self.recording()
+        self.badge.set_session_text('第一段')
+        self.badge.updateStatus('transcribing')
+        self.badge.set_session_text('第一段最後一段')
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.lines(), ['第一段最後一段'])
+
+    def test_it_stays_after_the_label_hides_until_it_is_told_to_close(self):
+        self.recording()
+        self.badge.set_session_text(SHORT)
+        self.badge.updateStatus('transcribing')
+        self.badge.updateStatus('idle')
+        self.assertFalse(self.badge.isVisible())
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.badge.session_text(), SHORT)
+        self.badge.end_session_text()
+        self.assertFalse(self.box.isVisible())
+        self.assertEqual(self.badge.session_text(), '')
+
+    def test_a_mid_session_error_does_not_lose_it(self):
+        self.recording()
+        self.badge.set_session_text('已經說的話')
+        self.badge.updateStatus('error')
+        self.badge.updateStatus('recording')
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.lines(), ['已經說的話'])
+
+    def test_a_new_session_starts_empty(self):
+        self.recording()
+        self.badge.set_session_text('舊的話')
+        self.badge.set_session_text('')
+        self.assertFalse(self.box.isVisible())
+        self.badge.set_session_text('新的')
+        self.assertEqual(self.box.lines(), ['新的'])
+
+    def test_it_goes_with_the_label_when_that_is_deleted(self):
+        badge = RecIndicator(position_source=lambda: 'top', playful_source=lambda: True,
+                             transcript_font_source=lambda: 'label')
+        box = badge.transcript_box()
+        badge.updateStatus('recording')
+        badge.set_session_text(SHORT)
+        self.assertTrue(box.isVisible())
+        badge.deleteLater()
+        for _ in range(2):      # the label first; its destruction then queues the box's
+            APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertFalse(shiboken6.isValid(box))
+
+
+class E_Font(Case):
+    def family(self):
+        return QFontInfo(self.box.font()).family()
+
+    def show_with(self, choice):
+        self.choice = choice
+        self.recording()
+        self.badge.set_session_text(SHORT)
+
+    def test_the_label_font_by_default_at_normal_weight_and_the_labels_size(self):
+        self.show_with('label')
+        self.assertEqual(self.family(), LABEL_FAMILY)
+        self.assertFalse(self.box.font().bold())
+        self.assertEqual(self.box.font().pointSize(), self.badge.font().pointSize())
+
+    def test_the_interface_font_when_chosen(self):
+        self.show_with('interface')
+        self.assertNotEqual(self.family(), LABEL_FAMILY)
+        self.assertFalse(self.box.font().bold())
+        self.assertEqual(self.box.font().pointSize(), self.badge.font().pointSize())
+
+    def test_the_choice_applies_live(self):
+        self.show_with('label')
+        self.choice = 'interface'
+        self.badge.set_session_text(SHORT + '，續')
+        self.assertNotEqual(self.family(), LABEL_FAMILY)
+        self.choice = 'label'
+        self.badge.set_session_text(SHORT)
+        self.assertEqual(self.family(), LABEL_FAMILY)
+
+    def test_an_unknown_value_is_the_label_font(self):
+        self.show_with('nonsense')
+        self.assertEqual(self.family(), LABEL_FAMILY)
+
+    def test_the_default_source_is_the_setting(self):
+        with mock.patch('whisperwriter.utils.ConfigManager.get_config_value',
+                        side_effect=lambda section, key: 'interface' if key == 'transcript_font' else True):
+            badge = RecIndicator(position_source=lambda: 'top')
+            self.addCleanup(badge.deleteLater)
+            self.addCleanup(badge.hide)
+            self.addCleanup(badge.transcript_box().hide)
+            badge.updateStatus('recording')
+            badge.set_session_text(SHORT)
+            self.assertNotEqual(QFontInfo(badge.transcript_box().font()).family(), LABEL_FAMILY)
+
+
+class F_FirstUse(unittest.TestCase):
+    """The first label and the first box ever shown already have the configured font (the font
+    is registered and applied before the first show, not after it)."""
+
+    def setUp(self):
+        saved = dict(rec_indicator._label_font_state)
+        self.addCleanup(rec_indicator._label_font_state.update, saved)
+        rec_indicator._label_font_state.update(tried=False, family=None)    # nothing registered yet
+        self.watch = FirstShown()
+        self.addCleanup(self.watch.deleteLater)
+
+    def make(self, **kwargs):
+        badge = RecIndicator(position_source=lambda: 'top', playful_source=lambda: True,
+                             transcript_font_source=lambda: 'label', **kwargs)
+        self.addCleanup(badge.deleteLater)
+        self.addCleanup(badge.hide)
+        self.addCleanup(badge.transcript_box().hide)
+        badge.installEventFilter(self.watch)
+        badge.transcript_box().installEventFilter(self.watch)
+        return badge
+
+    def test_the_first_label_shown_is_in_the_configured_font(self):
+        badge = self.make()
+        badge.updateStatus('recording')
+        self.assertEqual(self.watch.families[id(badge)], LABEL_FAMILY)
+
+    def test_the_first_box_shown_is_in_the_configured_font(self):
+        badge = self.make()
+        badge.updateStatus('recording')
+        badge.set_session_text(SHORT)
+        self.assertEqual(self.watch.families[id(badge.transcript_box())], LABEL_FAMILY)
+
+    def test_the_font_is_registered_when_the_label_is_made_not_when_it_is_first_shown(self):
+        self.assertFalse(rec_indicator._label_font_state['tried'])
+        badge = self.make()
+        self.assertTrue(rec_indicator._label_font_state['tried'])
+        self.assertEqual(rec_indicator._label_font_state['family'], LABEL_FAMILY)
+        self.assertEqual(QFontInfo(badge.font()).family(), LABEL_FAMILY)    # applied before any show
+        self.assertEqual(QFontInfo(badge.transcript_box().font()).family(), LABEL_FAMILY)
+
+    def test_a_notice_as_the_very_first_thing_shown_is_in_the_configured_font(self):
+        badge = self.make()
+        badge.show_notice('x', rec_indicator.RED)
+        self.assertEqual(self.watch.families[id(badge)], LABEL_FAMILY)
+
+
+class G_TheSetting(unittest.TestCase):
+    PATH = ('misc', 'transcript_font')
+
+    def meta(self):
+        node = config_models.ui_schema()
+        for key in self.PATH:
+            node = node[key]
+        return node
+
+    def test_a_live_portable_choice_of_the_label_font_or_the_interface_font(self):
+        meta = self.meta()
+        self.assertEqual(meta['value'], 'label')
+        self.assertEqual((meta['apply'], meta['portability']), ('live', 'portable'))
+        self.assertEqual(sorted(meta['options']), ['interface', 'label'])
+        self.assertEqual((meta['tab'], meta['section']), ('recording_options', 'Feedback'))
+        self.assertEqual(config_models.Config().misc.transcript_font, 'label')
+        with self.assertRaises(Exception):
+            config_models.Config(misc={'transcript_font': 'serif'})
+
+    def test_it_applies_only_while_the_status_window_is_on(self):
+        conditions = config_models.conditions_of(self.PATH)
+        self.assertEqual({c['setting'] for c in conditions}, {'misc.status_indicator'})
+
+    def test_a_new_key_with_a_default_needs_no_schema_step(self):
+        from whisperwriter import config_upgrade
+        config = {'schema_version': config_models.SCHEMA_VERSION, 'misc': {}}
+        config_upgrade.upgrade(config)
+        self.assertEqual(config, {'misc': {}})
+        self.assertEqual(config_models.Config(**config).misc.transcript_font, 'label')
+
+    def test_the_window_shows_a_button_group_in_both_languages(self):
+        from test_settings_conformance import ENVIRONMENTS, env_window
+        w = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        setting = w.settings['misc.transcript_font']
+        self.assertEqual(setting.kind, 'button_group')
+        self.assertEqual(setting.field.label.text(), '逐字稿框字型')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

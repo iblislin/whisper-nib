@@ -8,15 +8,29 @@ the real simulator and the `announce` callback that shows the user what happened
 """
 from whisperwriter.i18n import translate
 from whisperwriter.input_simulation import ReplaceRequest
+from whisperwriter.last_paste import NOT_SUPPORTED
 
 
-def paste_correction(simulator, text, target, submission, add_trailing_space, announce):
+class ReplaceRefused(Exception):
+    """Shift+Enter did not replace the last paste: the corrected text went in as a plain paste.
+
+    Never raised. It is what `report` hands to error_log, which records it as a paste event
+    (the diagnostics page's 「最近的錯誤」); the message is the true reason, in English.
+    """
+
+    replace_refused = True
+
+
+def paste_correction(simulator, text, target, submission, add_trailing_space, announce,
+                     report=None):
     """
     Insert corrected `text` into window `target`.
 
     submission: the popup's Submission (verified / row / original), or None.
     announce(kind, message): kind is 'replaced' or 'plain'. Called only for Shift+Enter,
         the one path that tries to replace, so Enter stays quiet as it always was.
+    report(error): called with a ReplaceRefused whenever Shift+Enter fell back to a plain
+        paste; main.py hands it to error_log.
 
     Plain Enter never replaces. Shift+Enter replaces only if every guard in
     LastPaste.replace_blocker passes, and the same guard runs again right before the first
@@ -34,6 +48,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
         if submission is not None and result is not None and getattr(result, 'pasted', False):
             last.mark_correction_of(submission.original)
 
+    def refused(reason, notice):
+        announce('plain', notice)
+        if report is not None:
+            report(ReplaceRefused(reason))
+
     if submission is None or not submission.verified:
         remember_correction(simulator.typewrite(text))
         return
@@ -47,7 +66,11 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     blocker = guard()
     if blocker is not None:
         remember_correction(simulator.typewrite(text))
-        announce('plain', _plain(blocker))
+        if blocker.startswith(NOT_SUPPORTED):
+            refused(blocker, translate(
+                'correction_paste', 'replace is not supported here; delete the old text by hand'))
+        else:
+            refused(blocker, _plain(blocker))
         return
 
     # The guard has just proved last.text == expected, so this is the pasted length.
@@ -64,8 +87,9 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
             'correction_paste', 'deleted {count} chars but the paste failed; the corrected text '
                                 'is on the clipboard, press Ctrl+V').format(count=result.replaced))
     elif result.pasted:
-        announce('plain', _plain(result.note or translate('correction_paste',
-                                                          'replace was not attempted')))
+        reason = result.note or 'replace was not attempted'
+        refused(reason, _plain(result.note or translate('correction_paste',
+                                                        'replace was not attempted')))
     else:
         announce('plain', translate('correction_paste',
                                     'nothing was pasted (the paste keystroke failed)'))

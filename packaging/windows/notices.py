@@ -17,7 +17,7 @@ Two parts:
 2. A hand list of what pip does not install: the Python runtime, whisper.cpp, the decode-only
    FFmpeg (#14; LGPL-2.1-or-later, its configure line and the exact source tarball), the Phosphor
    icons, the Semantic UI / Fomantic-UI values of the theme, the logo, the floating label's
-   font subset (SIL OFL 1.1), and the model weights.
+   font (SIL OFL 1.1), and the model weights.
    A model's licence is written only when it was verified at its source or a file in this
    repository states it; what is not settled (the fine-tuned weights' own licence) is said to
    be not settled, pointing at the model card docs/models/whisper-turbo-zhtw-r4.md -- never a
@@ -351,10 +351,10 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               'https://github.com/fomantic/Fomantic-UI'),
         Entry('WhisperNib logo', '', 'Apache-2.0',
               text('LICENSE', os.path.join(repo, 'assets', 'logo', 'LICENSE')), ''),
-        # #71: the floating label's font, a subset of Iansui (But Ko / Fontworks; the DTTO
-        # modification of it is named in the OFL.txt). SIL OFL 1.1 without a Reserved Font Name;
-        # the OFL.txt is the upstream licence file with the subset's line added.
-        Entry('WhisperNib Label font (subset of Iansui DTTO Light, assets/fonts/)', '1.012',
+        # #71, #89: the floating label's and the transcript box's font, the whole Iansui (But Ko /
+        # Fontworks; the DTTO modification of it is named in the OFL.txt). SIL OFL 1.1 without a
+        # Reserved Font Name; the OFL.txt is the upstream licence file with the renaming's line added.
+        Entry('WhisperNib Label font (Iansui DTTO Light renamed, assets/fonts/)', '1.012',
               'OFL-1.1 (Copyright 2025 The Iansui Project Authors; modifications Copyright 2026 '
               'DTTO, CMUH)',
               text('OFL.txt', os.path.join(repo, 'assets', 'fonts', 'OFL.txt')),

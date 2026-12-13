@@ -62,7 +62,18 @@ scroll = win.tabs.widget(win.tab_categories.index('recording_options'))
 editor = win.findChildren(widgets.HotkeyListEditor)[0].editor
 editor.set_text(sys.argv[2])
 from PySide6.QtTest import QTest
-QTest.qWait(100)     # the layout settles on the event loop
+def geometry():
+    return [(chip.geometry(), [cap.geometry() for cap in chip.key_labels]) for chip in editor.chips]
+# the layout settles on the event loop: wait until it has not moved for three rounds, because a
+# loaded machine (the suite runs 12 shards) can take longer than any fixed wait (#90)
+before, calm = None, 0
+for _ in range(200):
+    QTest.qWait(50)
+    now = geometry()
+    calm = calm + 1 if now == before else 0
+    before = now
+    if calm >= 3:
+        break
 out = []
 for chip in editor.chips:
     for cap in chip.key_labels:

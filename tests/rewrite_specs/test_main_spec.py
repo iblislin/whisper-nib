@@ -703,6 +703,11 @@ class InitializeSpec(Base):
         monitor = self.sim.last_paste.monitor_ok
         self.listener.active_backend = SimpleNamespace(reports_activity=True)
         self.assertIs(monitor(), True)
+        # #84: a backend that claims to report but whose listeners are not running proves nothing
+        self.listener.active_backend = SimpleNamespace(reports_activity=True, listening=False)
+        self.assertIs(monitor(), False)
+        self.listener.active_backend = SimpleNamespace(reports_activity=True, listening=True)
+        self.assertIs(monitor(), True)
         self.listener.active_backend = SimpleNamespace(reports_activity=0)
         self.assertIs(monitor(), False)
         self.listener.active_backend = SimpleNamespace()
@@ -2370,7 +2375,12 @@ class CorrectionHelpersSpec(Base):
         with mock.patch.object(main, 'paste_correction') as paste:
             host.paste_correction('fixed text', 'TARGET')
         paste.assert_called_once_with('SIM', 'fixed text', 'TARGET', 'SUB', False,
-                                      host.announce_paste)
+                                      host.announce_paste, mock.ANY)
+        # #84: a refused replace goes to error_log as a paste-stage event
+        error = ValueError('why')
+        with mock.patch.object(main.error_log, 'report') as report:
+            paste.call_args.args[6](error)
+        report.assert_called_once_with(error, stage='replace')
 
     def announce(self, kind, indicator=True):
         host = self.host(tray_icon=mock.Mock(), rec_indicator=mock.Mock() if indicator else None)

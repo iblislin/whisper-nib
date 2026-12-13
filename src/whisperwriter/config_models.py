@@ -1571,6 +1571,21 @@ class Misc(Section):
             'How opaque the status window is, as the background of its label. The text, the '
             'icon and the waveform always stay fully opaque. At 100% the desktop does not show '
             'through at all.'))
+    # #89: a new key with a default needs no schema step (like status_position).
+    transcript_font: Literal['label', 'interface'] = Field(
+        'label', title='Transcript box font',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.status_opacity', applies_when=[STATUS_WINDOW_ON],
+            option_labels={
+                'label': QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Label font'),
+                'interface': QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Interface font')}),
+        description=(
+            'The font of the box that shows, in continuous mode, what you have said so far.\n'
+            '• Label font: the Iansui-based font of the status window; it has every character.\n'
+            '• Interface font: the font the windows of the program use.\n\n'
+            'A character the chosen font lacks is drawn from another font of the system. The next '
+            'text shown uses the new choice.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
@@ -1617,6 +1632,18 @@ class Misc(Section):
             '• zh_TW: Traditional Chinese (Taiwan).\n'
             '• en: English.\n\n'
             'Takes effect after the program restarts.'))
+    # #79. A file without it gets the default (no schema step: the default is valid).
+    transcripts_low_priority: bool = Field(
+        True, title='Transcribe files at low priority',
+        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        description=(
+            'Transcribing a recording file (the Transcripts window) runs at a lower priority '
+            'than dictation, so dictating while a file is being transcribed stays responsive. '
+            'Decoding the file with FFmpeg and the transcribing thread get a lower processor '
+            'priority.\n\n'
+            'This helps most when the processor does the transcribing. It does not change the '
+            'graphics card: there the file waits between its sentences while you dictate, with '
+            'this setting on or off. The next file uses the new choice.'))
 
 
 class CorrectionPopup(Section):

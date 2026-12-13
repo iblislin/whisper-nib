@@ -189,6 +189,10 @@ def _model_options():
     return ConfigManager.get_config_section('model_options')
 
 
+def _transcripts_low_priority():
+    return bool(ConfigManager.get_config_value('misc', 'transcripts_low_priority'))
+
+
 def _recording_mode():
     return ConfigManager.get_config_value('recording_options', 'recording_mode')
 
@@ -267,6 +271,15 @@ def _run_on_gui(host, job):
         job()
     else:
         host.guiJob.emit(job)
+
+
+def _end_session_text(host):
+    """GUI thread: a continuous session is over (pasted, or it had nothing to paste), so the
+    transcript box beside the REC label closes (#89). A module function, like _run_on_gui, so the
+    stub hosts that borrow on_session_ended need nothing new."""
+    indicator = getattr(host, 'rec_indicator', None)
+    if indicator:
+        indicator.end_session_text()
 
 
 def _adopt_on_gui_thread(qobject):
@@ -477,7 +490,10 @@ def _prefetch_server_version():
 
 def _backend_reports_activity(listener):
     backend = getattr(listener, 'active_backend', None)
-    return bool(getattr(backend, 'reports_activity', False))
+    # `listening` is the backend's own word that its listeners are running now (#84); one that
+    # does not say (a test stub) is taken at its `reports_activity`
+    return bool(getattr(backend, 'reports_activity', False)
+                and getattr(backend, 'listening', True))
 
 
 def _clock_of(host):
@@ -722,6 +738,7 @@ class WhisperWriterApp(QObject):
     def show_error(self, entry):
         """GUI thread: one logged failure becomes the toast (counted up when the same category
         failed within a minute), a refreshed list on the open 診斷 page and the label's reason.
+        A quiet code (`error_log.QUIET_CODES`: the user was already told, #84) is only listed.
 
         The label says the reason of a failure the recorder reports itself (the 'error' status
         follows from the recorder: set_error_reason only tells it what to say). A paste or an
@@ -731,12 +748,14 @@ class WhisperWriterApp(QObject):
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
-        self._ensure_error_toaster().notify(entry)
+        quiet = entry.get('code') in error_log.QUIET_CODES
+        if not quiet:
+            self._ensure_error_toaster().notify(entry)
         refresh = getattr(getattr(self, 'settings_window', None), 'refresh_recent_errors', None)
         if callable(refresh):
             refresh()
         indicator = getattr(self, 'rec_indicator', None)
-        if not indicator or entry.get('fallback'):
+        if quiet or not indicator or entry.get('fallback'):
             return
         reason = error_log.category_label(entry['category'])
         if entry.get('stage') not in error_log.STANDALONE_STAGES:
@@ -1431,7 +1450,8 @@ class WhisperWriterApp(QObject):
     def paste_correction(self, text, target):
         paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
                          ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
-                         self.announce_paste)
+                         self.announce_paste,
+                         lambda error: error_log.report(error, stage='replace'))
 
     def announce_paste(self, kind, message):
         gui_thread.assert_gui_thread('WhisperWriterApp.announce_paste')
@@ -1560,7 +1580,7 @@ class WhisperWriterApp(QObject):
         self.transcripts_queue = transcript_queue.TranscriptQueue(
             self.transcripts_store, ffmpeg=media.ffmpeg_path, engine=lambda: self.local_model,
             unavailable=self._transcripts_unavailable, engine_info=self._transcripts_engine_info,
-            parent=self)
+            low_priority=_transcripts_low_priority, parent=self)
         queue = self.transcripts_queue
         queue.jobProgress.connect(self._on_transcript_progress)
         queue.jobFinished.connect(self._on_transcript_finished)
@@ -1870,6 +1890,7 @@ class WhisperWriterApp(QObject):
     def stop_result_thread(self):
         if _thread_running(self.result_thread):
             self.result_thread.stop()
+            _end_session_text(self)     # a cancelled session pastes nothing: the box has no paste to wait for
 
     def record_daily_stats(self, text):
         """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
@@ -1921,19 +1942,26 @@ class WhisperWriterApp(QObject):
         was reported by the recorder."""
         session, self._session = getattr(self, '_session', None), None
         if not isinstance(session, SessionBuffer) or not session:
+            _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
             return
-        self.typist.submit(self._deliver_session, session.target, session.text())
+        self.typist.submit(self._deliver_session, session.target, session.text(),
+                           session.segment_count)
 
-    def _deliver_session(self, target, text):
+    def _deliver_session(self, target, text, segments=1):
         """The typing worker's job for a session's paste. A start window that has been closed
         since gets nothing: the text is on the clipboard (the simulator put it there), the
         correction window is opened, and the exception goes on to the worker's handler, which
-        reports it as a paste failure (the toast, the 診斷 page)."""
+        reports it as a paste failure (the toast, the 診斷 page). `segments` is how many dictations
+        the text holds: Shift+Enter in the correction window replaces a paste of one (#84).
+        Whatever the paste did, the transcript box beside the label closes after it (#89)."""
         try:
             self.input_simulator.paste_into(target, text)
         except TargetWindowGone:
             _run_on_gui(self, self.open_correction_popup)
             raise
+        finally:
+            _run_on_gui(self, lambda: _end_session_text(self))
+        self.input_simulator.last_paste.note_session_paste(segments)
 
         def completed():
             if ConfigManager.get_config_value('misc', 'noise_on_completion'):

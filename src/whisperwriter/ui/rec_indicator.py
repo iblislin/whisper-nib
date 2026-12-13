@@ -47,12 +47,19 @@ on the repaint timer's tick like the fade under the pointer (`.bar { transition:
 unchanged), with no timer of its own, and the bar is part of the label's paint, so the background
 opacity setting and the fade under the pointer apply to it as to everything else.
 
-While `misc.playful_status_text` is on the label is set in the WhisperNib Label font (#71): a
-subset of the Iansui-derived Light font (SIL OFL 1.1, assets/fonts/, built by
-tools/subset_label_font.py) at normal weight; with it off the label is exactly what it always was,
-the system font in bold 700. The font is chosen every time a label is shown, so a changed setting
-applies to the next label without a restart. The label's height always comes from the plain
-font's metrics, so it is the same in both modes (the subset's line is shorter).
+While `misc.playful_status_text` is on the label is set in the WhisperNib Label font (#71): the
+Iansui-derived Light font (SIL OFL 1.1, assets/fonts/, built by tools/subset_label_font.py; the
+whole font since #89, it was a subset before) at normal weight; with it off the label is exactly
+what it always was, the system font in bold 700. The font is registered and applied when the label
+is made (#89: the first label after an update was drawn in the system font) and chosen again every
+time a label is shown, so a changed setting applies to the next label without a restart. The
+label's height always comes from the plain font's metrics, so it is the same in both modes.
+
+A continuous session's text so far is NOT drawn in the label (#75 did, #89 moved it): it is shown
+in a transcript box of its own beside the label (ui/transcript_box.py), below it, or above it when
+the label is at the bottom of the screen. This class owns the box: it hands it the text, the font
+(`misc.transcript_font`) and where the label is; it stays while the label changes state and closes
+on `end_session_text()`, after the session's one paste.
 
 From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `record` icon is
 a snowflake or a Santa hat, half of the takes each, drawn once when a take starts and kept until
@@ -70,7 +77,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF, QGuiApplication,
-    QImage, QPainter, QPainterPath, QRegion, QTextLayout, QTextOption,
+    QImage, QPainter, QPainterPath, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 import shiboken6
@@ -86,6 +93,7 @@ from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, sca
 from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
+from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines  # noqa: F401 (re-exported)
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
     BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND, LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM,
@@ -93,7 +101,6 @@ from whisperwriter.ui.theme import (
     PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM, PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL,
     PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM, PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY,
     PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM, REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
-    SESSION_TEXT_MAX_LINES,
 )
 
 # Colours and lengths are theme tokens (ui/tokens.py, docs/ui-theme.md): RED is
@@ -131,7 +138,7 @@ STYLES = {
 }
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
-# The playful mode's font (#71): the subset's file under assets/fonts/ and the family name it
+# The playful mode's font (#71): the font's file under assets/fonts/ and the family name it
 # carries (tools/subset_label_font.py sets both; tests/test_label_font.py pins them).
 LABEL_FONT_FILE = 'WhisperNibLabel-Light.ttf'
 LABEL_FONT_FAMILY = 'WhisperNib Label'
@@ -177,6 +184,22 @@ def playful_label_font():
     font.setPointSize(BASE_FONT_PT * FONT_SCALE)
     font.setBold(False)
     return font
+
+
+TRANSCRIPT_FONTS = ('label', 'interface')
+DEFAULT_TRANSCRIPT_FONT = 'label'
+
+
+def transcript_font(choice):
+    """The transcript box's font for `misc.transcript_font` (#89): `label`, the default and what
+    any other value means, is WhisperNib Label; `interface` the application's own font. Both at
+    the label's size and normal weight (a paragraph reads badly in bold); the label font falls
+    back to the interface font when the bundled file cannot be loaded."""
+    family = label_font_family() if choice != 'interface' else None
+    font = QFont(family) if family else QFont()
+    font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+    font.setBold(False)
+    return font
 # The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
 # the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
 # the levels arrive. Mic peaks of speech sit low on the 0..1 scale, so the bar height is the
@@ -198,28 +221,6 @@ PROGRESS_EASING = motion.cubic_bezier_curve(*EASE)
 # area, centred along it.
 POSITIONS = ('top', 'bottom', 'left', 'right')
 DEFAULT_POSITION = 'top'
-
-
-def wrap_lines(text, font, width):
-    """`text` broken into lines no wider than `width` px in `font`: a Han text anywhere, a Latin
-    one between words, and Qt's line-breaking rules keep a closing mark (」，。) off the start of
-    a line and an opening one (「) off its end. The lines joined are the text (#75)."""
-    if not text:
-        return []
-    layout = QTextLayout(text, font)
-    option = QTextOption()
-    option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
-    layout.setTextOption(option)
-    lines = []
-    layout.beginLayout()
-    while True:
-        line = layout.createLine()
-        if not line.isValid():
-            break
-        line.setLineWidth(width)
-        lines.append(text[line.textStart():line.textStart() + line.textLength()])
-    layout.endLayout()
-    return lines
 
 
 def _rgba(css):
@@ -287,7 +288,7 @@ class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
-                 random_source=None):
+                 random_source=None, transcript_font_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -300,7 +301,9 @@ class RecIndicator(QWidget):
         returning seconds (default: time.monotonic), both for the fade under the pointer (#11),
         which tests drive by hand; today_source: a callable returning today's local date (default:
         seasonal.today) and random_source: one returning a float in [0, 1) (default: random.random),
-        the two inputs of the seasonal REC icon (#82), which tests pin."""
+        the two inputs of the seasonal REC icon (#82), which tests pin; transcript_font_source:
+        a callable returning TRANSCRIPT_FONTS' choice for the transcript box (default: the
+        `misc.transcript_font` setting)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -343,6 +346,7 @@ class RecIndicator(QWidget):
         self._morph_progress = 0.0
         self._anchor = ('top', 0, 0)                 # (position, x, y) the label is laid out around
         self._screen = None                          # the QScreen chosen when the label appeared (#72)
+        self._screen_rect = None                     # its available area, kept for the transcript box
         self._position_source = position_source or self._configured_position
         self._playful_source = playful_source or self._configured_playful
         self._opacity_source = opacity_source or self._configured_opacity
@@ -365,7 +369,9 @@ class RecIndicator(QWidget):
         self._wave = False                           # the waveform is part of the label
         self._partial = ''                           # streaming partial text after the wave (#66)
         self._session_text = ''                      # what the continuous session has said so far (#75)
-        self._session_wrapped = None                 # ((text, font, width), lines): the wrap, kept
+        self._transcript_font_source = transcript_font_source or self._configured_transcript_font
+        self._box = TranscriptBox(self.masked, self.background_opacity)
+        self.destroyed.connect(self._box.deleteLater)
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._shown = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)     # the bar heights drawn
         self._envelope = LevelEnvelope(DURATION_FAST_MS, WAVE_PEAK_MS)
@@ -373,6 +379,10 @@ class RecIndicator(QWidget):
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
         self._level_timer.timeout.connect(self._repaint_levels)
+        # The font is registered and applied now, before any label or box can be shown, so the very
+        # first one already has it (#89: the first take after an update was drawn in the system font).
+        self._apply_font()
+        self._box.setFont(transcript_font(self._transcript_font_source()))
 
     def _looping(self, start, end, ms):
         """An endless animation from start to end in ms that repaints the badge."""
@@ -523,58 +533,51 @@ class RecIndicator(QWidget):
             self._place(self.sizeHint().width())
         self.update()
 
-    # -- a continuous session's text so far (#75) -------------------------------------------
+    # -- a continuous session's text so far (#75, #89) --------------------------------------
 
     def session_text(self):
         """The text of the session so far, whitespace collapsed ('' when none)."""
         return self._session_text
 
+    def transcript_box(self):
+        """The window that shows the session's text beside the label (ui/transcript_box.py)."""
+        return self._box
+
     def set_session_text(self, text):
-        """What the continuous session has said so far (main.py's SessionBuffer): drawn under the
-        REC row while recording, in the label's text colour, wrapped to the row's width (the label
-        grows taller, never wider), the newest SESSION_TEXT_MAX_LINES lines. It belongs to one
-        session: it is kept across the label's other states (a mid-session error shows and REC
-        comes back) and dropped when the label hides."""
+        """What the continuous session has said so far (main.py's SessionBuffer), shown in the
+        transcript box beside the label: below it, or above it when the label is at the bottom of
+        the screen. The label itself never changes. The text belongs to one session: it stays
+        across the label's states (a mid-session error, Transcribing while the last segment is
+        made, the label hiding) until `end_session_text()` or an empty text closes the box."""
         gui_thread.assert_gui_thread('RecIndicator.set_session_text')
         text = ' '.join((text or '').split())
         if text == self._session_text:
             return
         self._session_text = text
-        if self._wave:
-            if self.morph.state() == QAbstractAnimation.Stopped:
-                self._place(self.sizeHint().width())
-            self.update()
+        self._sync_box()
 
-    def session_wrap_width(self):
-        """How wide a line of the session text may be: the label's inside at the width the REC
-        row gives it."""
-        return self._row_size()[0] - 2 * round(LABEL_PADDING_EM[1] * self._em())
+    def end_session_text(self):
+        """The session is over (its text has been pasted): drop the text and close the box."""
+        gui_thread.assert_gui_thread('RecIndicator.end_session_text')
+        self.set_session_text('')
 
-    def session_lines(self):
-        """The lines drawn under the REC row: the newest SESSION_TEXT_MAX_LINES of the wrapped
-        text; none unless recording."""
-        if not self._wave or not self._session_text:
-            return []
-        key = (self._session_text, self.font().key(), self.session_wrap_width())
-        if self._session_wrapped is None or self._session_wrapped[0] != key:
-            self._session_wrapped = (key, wrap_lines(self._session_text, self.font(), key[2]))
-        return self._session_wrapped[1][-SESSION_TEXT_MAX_LINES:]
+    def _sync_box(self):
+        """Show the session text in the box next to where the label is, or close the box when
+        there is none. Waits for the first presentation of the label: before it there is no
+        screen and no place to be next to (the box is placed when the label is)."""
+        if self._screen_rect is None:
+            return
+        font = transcript_font(self._transcript_font_source())
+        self._box.place(self._session_text, font, self.geometry(), self._anchor[0] == 'bottom',
+                        self._screen_rect)
 
-    def _session_line_height(self):
-        return QFontMetrics(self.font()).height()
-
-    def _session_block_height(self):
-        """Height the session lines add under the REC row: the lines and the padding below
-        them (the row's own bottom padding is the gap above)."""
-        lines = self.session_lines()
-        if not lines:
-            return 0
-        return len(lines) * self._session_line_height() + round(LABEL_PADDING_EM[0] * self._em())
-
-    def _row_height(self):
-        """The height of the REC row's part of the label: all of it, unless session lines hang
-        under it. The row is laid out from the top, so the lines never move it."""
-        return self.height() - self._session_block_height()
+    @staticmethod
+    def _configured_transcript_font():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'transcript_font')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return DEFAULT_TRANSCRIPT_FONT
 
     def _partial_x(self, x_after_icon, em):
         """Where the partial text starts: after the text and the waveform."""
@@ -796,11 +799,6 @@ class RecIndicator(QWidget):
         return self._icon_px(), self._icon_px()
 
     def sizeHint(self):
-        width, height = self._row_size()
-        return QSize(width, height + self._session_block_height())
-
-    def _row_size(self):
-        """(width, height) of the label without the session lines: the REC row's own size."""
         em = self._em()
         metrics = QFontMetrics(self.font())
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -818,14 +816,14 @@ class RecIndicator(QWidget):
         # the plain line, so a logo sized from the playful font's ink made that mode shorter)
         height_icon = self._icon_slot(self._plain_font)[1] if self._icon_name else 0
         height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(height_icon))
-        return width, height
+        return QSize(width, height)
 
     def _text_baseline(self):
         """Where the text sits: the baseline's y in logical px, snapped to a device pixel, with
         the line (ascent + descent) centred in the label's height as AlignVCenter would."""
         metrics = QFontMetricsF(self.font())
         dpr = self.devicePixelRatioF()
-        return round(((self._row_height() - metrics.height()) / 2 + metrics.ascent()) * dpr) / dpr
+        return round(((self.height() - metrics.height()) / 2 + metrics.ascent()) * dpr) / dpr
 
     def text_ink_center_y(self):
         """The vertical centre of the text's ink box -- the centre the text visibly has, which is
@@ -911,7 +909,7 @@ class RecIndicator(QWidget):
                 painter.drawPixmap(self.logo_rect(), pm, QRectF(pm.rect()))
             else:
                 size = self._icon_px()
-                painter.translate(x + size / 2, self._row_height() / 2)    # the icon's centre
+                painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
                 pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             painter.restore()
@@ -924,7 +922,7 @@ class RecIndicator(QWidget):
             text_w = QFontMetrics(self.font()).horizontalAdvance(self._text)
             inset = px(REC_WAVE_INSET_EM, em)
             rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
-                          self._row_height() - 2 * inset)
+                          self.height() - 2 * inset)
             paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
             if self._partial:
                 muted = QColor(text_color)
@@ -932,21 +930,7 @@ class RecIndicator(QWidget):
                 painter.setPen(muted)
                 painter.drawText(QPointF(self._partial_x(x, em), self._text_baseline()),
                                  self._partial)
-            self._paint_session_lines(painter, text_color, pad_h)
         self._paint_progress(painter)
-
-    def _paint_session_lines(self, painter, color, left):
-        """The session's lines under the REC row (#75), top to bottom, each on a device pixel."""
-        lines = self.session_lines()
-        if not lines:
-            return
-        painter.setPen(color)
-        metrics = QFontMetricsF(self.font())
-        dpr = self.devicePixelRatioF()
-        top, step = self._row_height(), self._session_line_height()
-        for index, line in enumerate(lines):
-            baseline = round((top + index * step + metrics.ascent()) * dpr) / dpr
-            painter.drawText(QPointF(left, baseline), line)
 
     def label_region(self):
         """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
@@ -972,7 +956,6 @@ class RecIndicator(QWidget):
         self._wave = False      # and levels arriving for it are dropped
         self._partial = ''      # and so is its partial text (#66)
         self._take_icon = None  # and the take's seasonal icon: the next take draws again (#82)
-        self._session_text = ''     # and the continuous session's text so far (#75)
         self._reset_hover()    # the next label starts unfaded, wherever the pointer is
         self._progress = None   # and without the last transcription's bar
         self._progress_started = None
@@ -1001,6 +984,7 @@ class RecIndicator(QWidget):
             self.setGeometry(x, y - height // 2, width, height)
         else:       # right
             self.setGeometry(x - width, y - height // 2, width, height)
+        self._sync_box()
 
     def position(self):
         """Where the label sits: one of POSITIONS, read from `misc.status_position` every time a
@@ -1088,6 +1072,7 @@ class RecIndicator(QWidget):
         self._icon_color = icon_color
         self._text_color = text_color
         screen = self._screen_for_label().availableGeometry()
+        self._screen_rect = screen      # the transcript box is placed on the same screen
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
         margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())

@@ -75,6 +75,13 @@ class A_The_buffer(unittest.TestCase):
         buffer.add(' ')
         self.assertEqual(buffer.text(), '好')
 
+    def test_it_counts_the_segments_it_kept_not_the_blank_ones(self):
+        buffer = SessionBuffer(None)
+        self.assertEqual(buffer.segment_count, 0)
+        for text in ('一', '', '  ', '二'):
+            buffer.add(text)
+        self.assertEqual(buffer.segment_count, 2)
+
     def test_a_pair_of_quotation_marks_split_between_two_segments_stays_whole(self):
         buffer = SessionBuffer(None)
         buffer.add('他說「你好')
@@ -204,11 +211,15 @@ class FakeRecorder:
     def isRunning(self):
         return self.running
 
+    def stop(self):
+        self.running = False
+
 
 class Host:
     """Just the state main.py's recording flow touches."""
     on_activation = main.WhisperWriterApp.on_activation
     start_result_thread = main.WhisperWriterApp.start_result_thread
+    stop_result_thread = main.WhisperWriterApp.stop_result_thread
     on_transcription_complete = main.WhisperWriterApp.on_transcription_complete
     on_session_ended = main.WhisperWriterApp.on_session_ended
     _deliver_session = main.WhisperWriterApp._deliver_session
@@ -321,6 +332,28 @@ class E_Main(unittest.TestCase):
         self.drain()
         self.assertEqual(self.pasted, [('WINDOW-AT-START', '他說「你好世界」再見。')])
 
+    def test_the_paste_of_a_session_says_how_many_segments_it_was(self):
+        # #84: Shift+Enter can replace the paste only when it was one segment
+        note = self.host.input_simulator.last_paste.note_session_paste
+        for texts in (('單段',), ('一', '二', '三')):
+            self.host.result_thread = None
+            note.reset_mock()
+            self.start_session()
+            for text in texts:
+                self.host.on_transcription_complete(text)
+            self.host.on_session_ended(False)
+            self.drain()
+            note.assert_called_once_with(len(texts))
+            self.now += 10
+
+    def test_a_session_that_pasted_nothing_notes_nothing(self):
+        self.window_exists = False
+        self.start_session()
+        self.host.on_transcription_complete('沒人收的話')
+        self.host.on_session_ended(False)
+        self.drain()
+        self.host.input_simulator.last_paste.note_session_paste.assert_not_called()
+
     def test_the_target_is_the_window_at_the_start_not_the_one_the_user_has_moved_to(self):
         self.start_session()
         # the user reads a PDF, and the correction popup, which sets the simulator's target to
@@ -415,6 +448,51 @@ class E_Main(unittest.TestCase):
         self.host.on_session_ended(False)
         self.drain()
         self.host.chime.play.assert_not_called()
+
+    # -- the transcript box closes after the one paste (#89)
+
+    def test_the_box_stays_through_the_paste_and_closes_after_it(self):
+        self.start_session()
+        self.host.on_transcription_complete('話')
+        order = []
+        self.host.input_simulator.paste_into.side_effect = lambda target, text: order.append('paste')
+        self.host.rec_indicator.end_session_text.side_effect = lambda: order.append('close')
+        self.host.on_session_ended(False)
+        self.drain()
+        self.assertEqual(order, ['paste', 'close'])
+
+    def test_a_segment_does_not_close_it(self):
+        self.start_session()
+        self.host.on_transcription_complete('話')
+        self.host.rec_indicator.end_session_text.assert_not_called()
+
+    def test_a_session_that_heard_nothing_closes_it_at_once(self):
+        self.start_session()
+        self.host.on_session_ended(False)
+        self.host.rec_indicator.end_session_text.assert_called_once_with()
+
+    def test_a_failed_paste_closes_it_too(self):
+        self.window_exists = False
+        self.start_session()
+        self.host.on_transcription_complete('話')
+        typist = OrderedWorker('test-typing-quiet', on_error=lambda error: None)
+        self.addCleanup(typist.close)
+        self.host.typist = typist
+        self.host.on_session_ended(False)
+        self.assertTrue(typist.drain(WAIT))
+        self.host.rec_indicator.end_session_text.assert_called_once_with()
+
+    def test_a_cancelled_session_closes_it_too(self):
+        self.start_session()
+        self.host.on_transcription_complete('話')
+        self.host.stop_result_thread()
+        self.host.rec_indicator.end_session_text.assert_called_once_with()
+
+    def test_without_a_label_the_end_needs_none(self):
+        self.host.rec_indicator = None
+        self.start_session()
+        self.host.on_session_ended(False)
+        self.drain()
 
     # -- every other mode is what it was
 
