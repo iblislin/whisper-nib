@@ -264,6 +264,48 @@ class HealthTest(GatewayCase):
         self.assertEqual(body['capabilities'], ['post_processing'])
         self.assertTrue(body['ready'])
 
+    def test_health_without_an_accounts_url_has_no_accounts_member_or_capability(self):
+        # the body is what it was before #48: nothing is advertised unless the operator asked
+        _, backend = self.speaches()
+        body = self.client(backend).get('/health').json()
+        self.assertEqual(set(body), {'status', 'version', 'ready', 'capabilities'})
+        self.assertNotIn('accounts', body['capabilities'])
+        for empty in ('', None):          # Compose without the overlay passes nothing / empty
+            with self.subTest(value=empty):
+                body = self.client(backend, accounts_url=empty).get('/health').json()
+                self.assertNotIn('accounts', body)
+                self.assertNotIn('accounts', body['capabilities'])
+
+    def test_health_advertises_the_account_service(self):
+        _, backend = self.speaches()
+        body = self.client(backend, accounts_url='https://whisper.example.com').get('/health').json()
+        self.assertEqual(body['accounts'], {'url': 'https://whisper.example.com',
+                                            'app_sign_in': True})
+        self.assertEqual(body['capabilities'],
+                         ['accounts', 'hotwords', 'post_processing', 'vad_filter'])
+        self.assertEqual(set(body), {'status', 'version', 'ready', 'capabilities', 'accounts'})
+
+    def test_the_advertised_account_address_is_the_origin_only(self):
+        _, backend = self.speaches()
+        for given in ('https://whisper.example.com/', 'https://whisper.example.com:8443'):
+            with self.subTest(given=given):
+                body = self.client(backend, accounts_url=given).get('/health').json()
+                self.assertEqual(body['accounts']['url'], given.rstrip('/'))
+
+    def test_a_loopback_account_address_may_be_http(self):
+        _, backend = self.speaches()
+        body = self.client(backend, accounts_url='http://127.0.0.1:8002').get('/health').json()
+        self.assertEqual(body['accounts']['url'], 'http://127.0.0.1:8002')
+
+    def test_the_gateway_refuses_an_account_address_that_is_not_https_without_a_path(self):
+        _, backend = self.speaches()
+        for bad in ('http://whisper.example.com', 'whisper.example.com',
+                    'https://whisper.example.com/keys', 'http://127.0.0.1.nip.io',
+                    'https://', 'ftp://whisper.example.com', 'https://a.example.com/x?y=1'):
+            with self.subTest(accounts_url=bad), self.assertRaises(gateway_app.KeyConfigError) as ctx:
+                gateway_app.create_app(make_settings(self.tmp, accounts_url=bad), backend)
+            self.assertIn('accounts_url', str(ctx.exception).lower().replace('whispernib_', ''))
+
     def test_health_not_ready_when_upstream_down(self):
         def down(request):
             raise httpx.ConnectError('refused', request=request)

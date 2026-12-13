@@ -140,6 +140,23 @@ class Responses(Spec):
                            'gpu': 'x'}).encode()
         self.assertEqual(self.check('/health', 200, 'application/json; charset=utf-8', body), [])
 
+    def test_health_with_the_account_service(self):
+        # #48: optional; a server without an account service omits both the member and the value
+        body = json.dumps({'status': 'ok', 'version': '0.3.0', 'ready': True,
+                           'capabilities': ['accounts', 'hotwords'],
+                           'accounts': {'url': 'https://whisper.example.com',
+                                        'app_sign_in': True}}).encode()
+        self.assertEqual(self.check('/health', 200, 'application/json', body), [])
+
+    def test_health_accounts_member_has_the_documented_types(self):
+        for accounts in ({'url': 5, 'app_sign_in': True},
+                         {'url': 'https://whisper.example.com', 'app_sign_in': 'yes'},
+                         'https://whisper.example.com'):
+            with self.subTest(accounts=accounts):
+                body = json.dumps({'status': 'ok', 'version': '0.3.0', 'ready': True,
+                                   'capabilities': [], 'accounts': accounts}).encode()
+                self.assertNotEqual(self.check('/health', 200, 'application/json', body), [])
+
     def test_models(self):
         body = json.dumps({'object': 'list', 'data': [{'id': 'm', 'object': 'model'}]}).encode()
         self.assertEqual(self.check('/v1/models', 200, 'application/json', body), [])

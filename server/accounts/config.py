@@ -28,12 +28,16 @@ import os
 import re
 
 import yaml
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from accounts.oidc import Gate, Provider
 from gateway import keys
 
 KeyConfigError = keys.KeyConfigError
+
+WEB_KEY_DAYS = 90               # the web form's limit when the operator sets none
+APP_KEY_DAYS = 180              # the app key lifetime when the operator sets none
 
 PROVIDER_ID = re.compile(r'^[a-z0-9][a-z0-9_-]{0,31}$')
 
@@ -56,14 +60,47 @@ class Settings(BaseSettings):
     # process, so a restart signs everybody out and several workers cannot share a session.
     session_secret_file: str | None = None
     session_hours: float = 8.0
-    # Most active keys one person may hold, and the longest expiry they may pick. The sign-in
-    # gate is checked only at sign-in, so a key lives at most this long after somebody leaves
-    # the group: the default is finite. 0 allows keys that never expire.
+    # Most active keys one person may hold, and the longest expiry they may pick on the web page.
+    # The sign-in gate is checked only at sign-in, so a key lives at most this long after somebody
+    # leaves the group: the default is finite. 0 allows keys that never expire. UNSET (None, also
+    # an empty value) means the default web limit of WEB_KEY_DAYS, and it is NOT the same as an
+    # operator writing 90: an app key is capped by this setting only when the operator set it.
     max_keys_per_user: int = 20
-    max_key_days: int = 90
+    max_key_days: int | None = None
+    # How long a key obtained through the app's browser sign-in lasts (#48 decision 7), at least 1.
+    # The smaller of this and an explicitly set, non-zero max_key_days applies.
+    app_key_days: int = APP_KEY_DAYS
+
+    # Whose X-Forwarded-For header is believed (#48): reverse proxies in front of this service, as
+    # a comma-separated list of IP addresses and host names (a Compose service name such as
+    # `traefik`, looked up again every PROXY_RESOLVE_TTL_S seconds, so a recreated proxy
+    # container works). A request from one of them is counted, by the per-client rate limit of
+    # the app endpoints, under the address the proxy saw; from anyone else, under its own address.
+    # Empty: nobody is trusted. `*` and networks are refused: any container that can reach this
+    # port could then choose the address it is counted under.
+    trusted_proxies: str = ''
 
     host: str = '127.0.0.1'
     port: int = 8002
+
+    @field_validator('max_key_days', mode='before')
+    @classmethod
+    def _empty_means_unset(cls, value):
+        # Compose passes `${ACCOUNTS_MAX_KEY_DAYS:-}`, which arrives as '' when nobody set it
+        return None if isinstance(value, str) and not value.strip() else value
+
+
+def web_key_days(settings):
+    """The web form's expiry limit in days, or 0 for "keys may never expire"."""
+    return WEB_KEY_DAYS if settings.max_key_days is None else settings.max_key_days
+
+
+def app_key_lifetime_days(settings):
+    """The lifetime of a key issued through /app/token: `app_key_days`, or the operator's
+    explicit `max_key_days` when that is non-zero and smaller. Unset and 0 (web keys never
+    expire) leave it at `app_key_days`."""
+    cap = settings.max_key_days
+    return min(settings.app_key_days, cap) if cap else settings.app_key_days
 
 
 def _read_secret(path, what):
