@@ -29,6 +29,7 @@ account service is) are kept in `<user data dir>/api-accounts.json`, one entry p
 """
 import base64
 import collections
+import datetime
 import hashlib
 import json
 import logging
@@ -320,22 +321,43 @@ def metadata_path():
     return os.path.join(app_paths.user_data_dir(), METADATA_FILE)
 
 
-def _read_all():
+SECTIONS = ('accounts', 'invalid', 'reminded')
+
+
+def _read_file():
+    """The whole file as {section: {origin: value}}; every section is there (empty when the file
+    is missing, unreadable or malformed)."""
+    data = {}
     try:
         with open(metadata_path(), encoding='utf-8') as handle:
             data = json.load(handle)
     except FileNotFoundError:
-        return {}
+        pass
     except (OSError, ValueError) as error:
         _log.warning('account details unreadable (%s)', type(error).__name__)
-        return {}
-    entries = data.get('accounts') if isinstance(data, dict) else None
-    return entries if isinstance(entries, dict) else {}
+    if not isinstance(data, dict):
+        data = {}
+    return {name: data[name] if isinstance(data.get(name), dict) else {} for name in SECTIONS}
+
+
+def _write_file(data):
+    """Write `data` back (the file is removed when every section is empty); a failure is logged,
+    never raised: the details only decorate the page, the key itself is in the credential store."""
+    try:
+        if any(data[name] for name in SECTIONS):
+            credentials.write_private_json(metadata_path(), {'version': 1, **data})
+        else:
+            try:
+                os.remove(metadata_path())
+            except FileNotFoundError:
+                pass
+    except OSError as error:
+        _log.warning('could not write the account details (%s)', type(error).__name__)
 
 
 def account(base_url):
     """The remembered Account of the server at `base_url`, or None (also for a malformed entry)."""
-    entry = _read_all().get(credentials.origin(base_url))
+    entry = _read_file()['accounts'].get(credentials.origin(base_url))
     if not isinstance(entry, dict):
         return None
     key_id = entry.get('key_id')
@@ -346,28 +368,77 @@ def account(base_url):
 
 
 def remember(base_url, *, key_id, prefix, expires, via, device_name, accounts_url):
-    """Write the non-secret details of the key of `base_url`; returns the Account. A failure to
-    write is logged and not raised: the key is stored, and the details only decorate the page."""
+    """Write the non-secret details of the key of `base_url`; returns the Account. A new key ends
+    what was known about the old one: its invalid marker and its expiry reminders."""
     new = Account(key_id, prefix, expires, via, device_name, accounts_url)
     with _meta_lock:
-        entries = _read_all()
-        entries[credentials.origin(base_url)] = new._asdict()
-        try:
-            credentials.write_private_json(metadata_path(), {'version': 1, 'accounts': entries})
-        except OSError as error:
-            _log.warning('could not write the account details (%s)', type(error).__name__)
+        data = _read_file()
+        origin = credentials.origin(base_url)
+        data['accounts'][origin] = new._asdict()
+        data['invalid'].pop(origin, None)
+        data['reminded'].pop(origin, None)
+        _write_file(data)
     return new
 
 
 def forget(base_url):
+    """Drop everything remembered about the key of `base_url` (signed out, or cleared)."""
     with _meta_lock:
-        entries = _read_all()
-        if entries.pop(credentials.origin(base_url), None) is None:
+        data = _read_file()
+        origin = credentials.origin(base_url)
+        # a list, not a generator: any() would stop at the first section that had something
+        if not any([data[name].pop(origin, None) is not None for name in SECTIONS]):
             return
-        try:
-            if entries:
-                credentials.write_private_json(metadata_path(), {'version': 1, 'accounts': entries})
-            else:
-                os.remove(metadata_path())
-        except OSError as error:
-            _log.warning('could not update the account details (%s)', type(error).__name__)
+        _write_file(data)
+
+
+# A key the server stopped accepting (key_health.check_unauthorized) stays marked until a new key
+# is stored: signing in again (remember), clearing it (forget), or typing one in (clear_invalid).
+
+def mark_invalid(base_url, now=None):
+    with _meta_lock:
+        data = _read_file()
+        data['invalid'][credentials.origin(base_url)] = (
+            now or datetime.datetime.now(datetime.timezone.utc)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        _write_file(data)
+
+
+def is_invalid(base_url):
+    return credentials.origin(base_url) in _read_file()['invalid']
+
+
+def clear_invalid(base_url):
+    with _meta_lock:
+        data = _read_file()
+        if data['invalid'].pop(credentials.origin(base_url), None) is not None:
+            _write_file(data)
+
+
+# The day (local date, 'YYYY-MM-DD') the expiry reminder was last shown, so it is once a day.
+
+def reminded_on(base_url):
+    value = _read_file()['reminded'].get(credentials.origin(base_url))
+    return value if isinstance(value, str) else None
+
+
+def set_reminded(base_url, day):
+    with _meta_lock:
+        data = _read_file()
+        data['reminded'][credentials.origin(base_url)] = day
+        _write_file(data)
+
+
+def local_date(expires):
+    """`2027-03-11` of an ISO timestamp (no zone: UTC), in the user's time zone; the text itself
+    when it is not one (a server's own format is shown rather than guessed at)."""
+    when = parse_time(expires)
+    return str(expires) if when is None else when.astimezone().date().isoformat()
+
+
+def parse_time(text):
+    """An aware datetime of an ISO timestamp (a missing zone means UTC), or None."""
+    try:
+        when = datetime.datetime.fromisoformat(str(text).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else when.replace(tzinfo=datetime.timezone.utc)

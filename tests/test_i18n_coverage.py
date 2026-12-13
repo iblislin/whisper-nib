@@ -61,6 +61,7 @@ TRANSLATORS = {'translate', 'QT_TRANSLATE_NOOP', 'tr', 'QT_TR_NOOP'}
 # (file, literal) -> reason: user-visible literals that are deliberately not translated.
 ALLOWED_LITERALS = {
     ('main.py', 'WhisperNib'): 'the program name, a tray notification title',
+    ('key_health.py', 'WhisperNib'): 'the program name, the title of the tray notices (#48 A6)',
     ('ui/app_window.py', 'WhisperNib'): 'the program name as the window title',
     ('ui/correction_popup.py', 'WhisperNib correction'):
         'window title matched verbatim by a window-manager rule (awesome rc.lua)',

@@ -72,6 +72,7 @@ from whisperwriter import debug_trace  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
 from whisperwriter import tls  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
+from whisperwriter import key_health  # noqa: E402
 from whisperwriter import load_progress  # noqa: E402
 from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
@@ -110,6 +111,9 @@ IPC_MAX_PENDING_BYTES = 64
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
+# once a local day, key_health.remind_expiry)
+KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
 
 NO_UPDATER_REASON = 'not a frozen build'
 
@@ -471,6 +475,17 @@ def _prefetch_server_version():
         server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
 
 
+def _remind_key_expiry():
+    """Tell the tray that the app key of the configured API server expires soon (#48 A6), at most
+    once a local day (key_health.remind_expiry keeps the day). Nothing for a local engine. Never
+    raises: a reminder is not worth a start-up failure."""
+    try:
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            key_health.remind_expiry(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+    except Exception as error:  # noqa: BLE001 -- start-up goes on without the reminder
+        print(f'Startup: the key expiry reminder failed: {type(error).__name__}')
+
+
 def _backend_reports_activity(listener):
     backend = getattr(listener, 'active_backend', None)
     return bool(getattr(backend, 'reports_activity', False))
@@ -765,6 +780,7 @@ class WhisperWriterApp(QObject):
         # The "server is older" warning comes from the probe's thread; show it on the GUI thread.
         server_version.set_notifier(
             lambda title, message: self._on_gui(lambda: self.announce_server_notice(title, message)))
+        self._connect_key_health()
         # True until _engine_loaded(): this run's first engine does not exist yet (#50). Set
         # before the listener exists, which delivers chords from its constructor on: a chord
         # pressed before load_engine() must get the loading notice too, not a recording that
@@ -904,6 +920,7 @@ class WhisperWriterApp(QObject):
             self._record_first_load(model)
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
+            _run_logged('the key expiry reminder', _remind_key_expiry)
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         _run_logged('the model review notice', self.refresh_model_review)
@@ -954,6 +971,17 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             indicator.show_notice(message, theme.ORANGE, icon=ENGINE_LOADING_ICON)
+
+    def _connect_key_health(self):
+        """#48 A6: a key the server refuses, or one that is about to expire, reaches the tray
+        (key_health calls from its own thread, so the notice hops to the GUI thread), and the
+        expiry reminder is looked at again every KEY_REMINDER_CHECK_MS for a long-running app."""
+        key_health.set_notifier(
+            lambda title, message: self._on_gui(lambda: self.notify(title, message)))
+        self.key_timer = QTimer()
+        self.key_timer.timeout.connect(
+            lambda: _run_logged('the key expiry reminder', _remind_key_expiry))
+        self.key_timer.start(KEY_REMINDER_CHECK_MS)
 
     def announce_server_notice(self, title, message):
         """GUI thread: the server this app dictates to is older than the app. A tray balloon (it

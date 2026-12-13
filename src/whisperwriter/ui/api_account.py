@@ -29,7 +29,7 @@ answers); the result comes back through a queued signal, so the window never sto
 server could influence is a fixed sentence (app_sign_in.SignInFailed); a key is only ever in the
 credential store.
 """
-import datetime
+import collections
 import os
 import threading
 from urllib.parse import urlsplit
@@ -41,6 +41,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from whisperwriter import app_sign_in
 from whisperwriter import credentials
 from whisperwriter import icons
+from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Message, Modal, Toggle
@@ -77,6 +78,10 @@ FILE_NOTICE = QT_TRANSLATE_NOOP(
 MIGRATION_NOTICE = QT_TRANSLATE_NOOP(
     'api_account',
     'The key of an earlier version could not be moved to the credential store yet: {reason}')
+KEY_INVALID = QT_TRANSLATE_NOOP(
+    'api_account', 'This key is no longer valid (revoked or expired). Please sign in again.')
+KEY_EXPIRING = QT_TRANSLATE_NOOP(
+    'api_account', 'This key expires on {date} ({days} days left). Please sign in again before then.')
 BROWSER_FAILED = QT_TRANSLATE_NOOP(
     'api_account',
     'The browser could not be opened. Press "Copy sign-in link" and open it yourself.')
@@ -95,6 +100,10 @@ CLEAR = QT_TRANSLATE_NOOP('api_account', 'Clear')
 MODAL_TITLE = QT_TRANSLATE_NOOP('api_account', 'Sign out')
 MODAL_TEXT = QT_TRANSLATE_NOOP('api_account', 'Sign out?')
 MODAL_REVOKE = QT_TRANSLATE_NOOP('api_account', 'Also revoke this key on the server (recommended)')
+
+
+# state: 'invalid' | 'expiring'; days: whole days left (expiring); date: the local date of the end
+KeyProblem = collections.namedtuple('KeyProblem', 'state days date')
 
 
 def tr(text):
@@ -122,18 +131,6 @@ class SignOutModal(Modal):
         return self.revoke_toggle.isChecked()
 
 
-def local_date(expires):
-    """`2027-03-11` of an ISO timestamp, in the user's time zone; the text itself when it is not
-    one (a server's own format is shown rather than guessed at)."""
-    try:
-        when = datetime.datetime.fromisoformat(str(expires).replace('Z', '+00:00'))
-    except ValueError:
-        return str(expires)
-    if when.tzinfo is not None:
-        when = when.astimezone()
-    return when.date().isoformat()
-
-
 class ApiAccountPanel(QWidget):
     """See the module docstring. `base_url()` is the Base URL the form shows now; `setting` is the
     API key's Setting when the window made this panel (its field is told when the key changes)."""
@@ -141,14 +138,16 @@ class ApiAccountPanel(QWidget):
     changed = Signal()
     _done = Signal(str, object, object)      # kind, result, error: from a worker thread, queued
 
-    def __init__(self, base_url=None, setting=None, parent=None):
+    def __init__(self, base_url=None, setting=None, clock=None, parent=None):
         super().__init__(parent)
         self.base_url = base_url or (lambda: '')
         self.setting = setting
+        self.clock = clock                # () -> aware datetime; None: the real time (the tests')
         self.state = 'plain'
         self.attempt = None
         self._transient = ''              # what the last action said
         self._busy = False
+        self._problem = None              # KeyProblem of the stored key, see _key_problem
         self._retries = 0
         base = max(1, self.fontInfo().pixelSize())
         layout = QVBoxLayout(self)
@@ -243,6 +242,7 @@ class ApiAccountPanel(QWidget):
             self.state = 'plain'
         else:
             self.state = 'unavailable'
+        self._problem = self._key_problem(base_url) if key else None
         self._show(base_url, reason, backend, account)
         self._refresh_key_placeholder()
         if pending and self._retries < MAX_RETRIES:
@@ -270,7 +270,10 @@ class ApiAccountPanel(QWidget):
         self.storage.setVisible(state in ('signed_in', 'key_saved') and bool(where))
         self.hint.setText(tr(HINT_MANUAL))
         self.hint.setVisible(state == 'signed_out')
-        offered = state in ('signed_out', 'key_saved') and reason is None
+        # a key that no longer works is replaced by signing in again, so the button is there too
+        offered = (state in ('signed_out', 'key_saved')
+                   or (state == 'signed_in' and self._problem is not None
+                       and self._problem.state == 'invalid')) and reason is None
         self.sign_in_button.setVisible(offered)
         self.sign_in_button.setEnabled(idle)
         self.cancel_button.setVisible(state == 'waiting')
@@ -297,15 +300,34 @@ class ApiAccountPanel(QWidget):
         if state == 'signed_in':
             text = SIGNED_IN if account.device_name else SIGNED_IN_NO_DEVICE
             return tr(text).format(prefix=account.prefix, device=account.device_name,
-                                   date=local_date(account.expires))
+                                   date=app_sign_in.local_date(account.expires))
         if state == 'key_saved':
             return tr(KEY_SAVED)
         return ''
+
+    def _key_problem(self, base_url):
+        """KeyProblem of the key of this server (key_health): 'invalid' (the server refused it, or
+        an app key is past its end) or 'expiring' (within 7 days), None when nothing is wrong."""
+        if app_sign_in.is_invalid(base_url):
+            return KeyProblem('invalid', 0, '')
+        now = self.clock() if self.clock is not None else None
+        found = key_health.expiry(base_url, now)
+        if found.state == 'expired':
+            return KeyProblem('invalid', 0, found.date)
+        if found.state == 'expiring':
+            return KeyProblem('expiring', found.days, found.date)
+        return None
 
     def _show_notice(self, reason):
         lines = []
         if self._transient:
             lines.append(self._transient)
+        if self._problem is not None:
+            if self._problem.state == 'invalid':
+                lines.append(tr(KEY_INVALID))
+            else:
+                lines.append(tr(KEY_EXPIRING).format(days=self._problem.days,
+                                                     date=self._problem.date))
         if reason in app_sign_in.UNAVAILABLE_TEXTS and reason != 'no_accounts':
             lines.append(translate('sign_in', app_sign_in.UNAVAILABLE_TEXTS[reason]))
         if os.environ.get('OPENAI_API_KEY'):

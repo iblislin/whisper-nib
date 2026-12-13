@@ -171,6 +171,14 @@ no dictation</source>
         <translation>先前版本留下的金鑰還沒能搬進認證儲存區：{reason}</translation>
     </message>
     <message>
+        <source>This key is no longer valid (revoked or expired). Please sign in again.</source>
+        <translation>這把金鑰已失效（被撤銷或已到期），請重新登入。</translation>
+    </message>
+    <message>
+        <source>This key expires on {date} ({days} days left). Please sign in again before then.</source>
+        <translation>這把金鑰將在 {date} 到期（還有 {days} 天），請在那之前重新登入。</translation>
+    </message>
+    <message>
         <source>The browser could not be opened. Press &quot;Copy sign-in link&quot; and open it yourself.</source>
         <translation>無法開啟瀏覽器。請按「複製登入連結」，再自己貼到瀏覽器開啟。</translation>
     </message>
@@ -2209,6 +2217,17 @@ Takes effect after the program restarts.</source>
         <source> + </source>
         <comment>between the keys of a key combination</comment>
         <translation> ＋ </translation>
+    </message>
+</context>
+<context>
+    <name>key_health</name>
+    <message>
+        <source>The API key is no longer valid (revoked or expired). Open Settings &gt; API and sign in again.</source>
+        <translation>這把金鑰已失效（被撤銷或已到期），請到「設定 › API」重新登入。</translation>
+    </message>
+    <message>
+        <source>The API key expires in {days} days ({date}). Open Settings &gt; API and sign in again before then.</source>
+        <translation>這把 API 金鑰將在 {days} 天後（{date}）到期，請在那之前到「設定 › API」重新登入。</translation>
     </message>
 </context>
 <context>

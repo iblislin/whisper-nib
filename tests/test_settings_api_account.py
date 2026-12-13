@@ -17,6 +17,7 @@ Texts are the zh-TW strings of the design (docs/superpowers/specs/2026-12-11-app
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_api_account -v
 """
+import datetime
 import os
 import sys
 import threading
@@ -513,8 +514,106 @@ class StorageTest(PanelCase):
         self.assertIn('沒有可用的系統金鑰圈', text)
 
 
+class KeyHealthTest(PanelCase):
+    """A6: a key the server refused (or past its end), and one about to expire."""
+    NOW = datetime.datetime(2026, 12, 14, 9, 0, tzinfo=datetime.timezone.utc)
+    INVALID = '這把金鑰已失效（被撤銷或已到期），請重新登入。'
+
+    def setUp(self):
+        super().setUp()
+        self.clock = lambda: self.NOW
+
+    def panel(self):
+        made = api_account.ApiAccountPanel(base_url=lambda: self.base, clock=self.clock)
+        self.addCleanup(made.deleteLater)
+        made.refresh()
+        return made
+
+    def expires_in(self, **delta):
+        return (self.NOW + datetime.timedelta(**delta)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def signed_in_until(self, **delta):
+        credentials.store(self.base, KEY)
+        app_sign_in.remember(self.base, key_id=42, prefix='wn_SENTINE', via='app',
+                             expires=self.expires_in(**delta), device_name='DESKTOP-01',
+                             accounts_url=ACCOUNTS['url'])
+
+    def test_a_key_the_server_refused_says_so_and_offers_to_sign_in_again(self):
+        self.signed_in_until(days=100)
+        app_sign_in.mark_invalid(self.base)
+        panel = self.panel()
+        self.assertFalse(panel.notice.isHidden())
+        self.assertIn(self.INVALID, panel.notice.text())
+        self.assertTrue(self.buttons(panel)['sign_in'])
+
+    def test_an_app_key_past_its_end_reads_as_invalid_without_asking_the_server(self):
+        self.signed_in_until(days=-1)
+        with mock.patch.object(server_version, 'probe') as probe:
+            panel = self.panel()
+        self.assertIn(self.INVALID, panel.notice.text())
+        self.assertTrue(self.buttons(panel)['sign_in'])
+        probe.assert_not_called()
+
+    def test_a_key_within_seven_days_of_its_end_shows_the_date_in_a_warning(self):
+        self.signed_in_until(days=5)
+        panel = self.panel()
+        date = app_sign_in.local_date(self.expires_in(days=5))
+        self.assertFalse(panel.notice.isHidden())
+        self.assertEqual(panel.notice.variant(), 'warning')
+        self.assertIn(f'將在 {date} 到期（還有 5 天）', panel.notice.text())
+        self.assertNotIn(self.INVALID, panel.notice.text())
+        self.assertFalse(self.buttons(panel)['sign_in'])    # still a working key
+
+    def test_the_warning_starts_at_seven_days_and_not_before(self):
+        self.signed_in_until(days=7)
+        self.assertIn('還有 7 天', self.panel().notice.text())
+        self.signed_in_until(days=8)
+        self.assertTrue(self.panel().notice.isHidden())
+
+    def test_a_hand_typed_key_has_no_end_to_warn_of(self):
+        credentials.store(self.base, KEY)
+        app_sign_in.remember(self.base, key_id=1, prefix='sk-SENTI', via='manual',
+                             expires=self.expires_in(days=2), device_name='',
+                             accounts_url=ACCOUNTS['url'])
+        self.assertTrue(self.panel().notice.isHidden())
+
+    def test_without_a_stored_key_there_is_nothing_to_call_invalid(self):
+        app_sign_in.mark_invalid(self.base)         # a marker left over from a key that is gone
+        panel = self.panel()
+        self.assertEqual(panel.state, 'signed_out')
+        self.assertTrue(panel.notice.isHidden())
+
+    def test_signing_in_again_ends_the_message(self):
+        self.signed_in_until(days=100)
+        app_sign_in.mark_invalid(self.base)
+        panel = self.panel()
+        self.assertIn(self.INVALID, panel.notice.text())
+
+        def finish(attempt, http=None):
+            credentials.store(self.base, KEY)
+            return app_sign_in.remember(self.base, key_id=43, prefix='wn_SENTINE', via='app',
+                                        expires=self.expires_in(days=180), device_name='DESKTOP-01',
+                                        accounts_url=ACCOUNTS['url'])
+
+        with mock.patch.object(api_account.app_sign_in, 'finish', finish):
+            panel.sign_in_button.click()
+        self.assertTrue(wait_until(lambda: panel.attempt is None and panel.notice.isHidden()))
+        self.assertNotIn(self.INVALID, panel.notice.text())
+
+    def test_the_browser_is_not_opened_by_a_key_that_went_bad(self):
+        self.signed_in_until(days=-1)
+        self.panel()
+        self.assertEqual(self.opened, [])
+
+    def test_a_key_the_server_never_refused_says_nothing_of_the_kind(self):
+        self.signed_in_until(days=100)
+        panel = self.panel()
+        self.assertTrue(panel.notice.isHidden())
+        self.assertFalse(self.buttons(panel)['sign_in'])
+
+
 class InTheSettingsWindowTest(PanelCase):
-    API_KEY = 'model_options.api.api_key'
+    API_KEY ='model_options.api.api_key'
     BASE_URL = 'model_options.api.base_url'
 
     def window(self):

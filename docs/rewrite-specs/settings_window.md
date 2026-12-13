@@ -52,7 +52,7 @@ Imported and used (their interfaces are fixed; do not copy their code):
   `ui.settings_widgets` (`HotkeyListEditor`, `SettingPathField`, `SoundDeviceInput`,
   `WinHotkeyInput`, `WinHotkeyPanel`, `make_list_editor`).
 - `utils.ConfigManager` (the facade over the configuration); `credentials` (the OS credential
-  store, #48: `store`, `peek`, `CredentialError`);
+  store, #48: `store`, `peek`, `CredentialError`); `app_sign_in` (#48: `forget`);
   `app_paths` (lazily, for default folders); `whisper_languages.language_options` (lazily).
 - PySide6: `Qt`, `Signal`, `QGuiApplication`, and the usual widgets.
 
@@ -62,7 +62,7 @@ read from a file; a `.env` key of an earlier version is moved into the credentia
 (`credentials.migrate_dotenv`, called by `main.py`). It appends the `src` directory to `sys.path`.
 
 Test seams a rewrite must keep, because tests patch or read them on the module object:
-`credentials`, `ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and
+`credentials`, `app_sign_in`, `ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and
 `QGuiApplication` are names in the module namespace; `ask_unapplied` and `credentials` are looked up as
 globals at call time. The screen is read through `QGuiApplication.primaryScreen()`.
 The constructor must keep working when `ConfigManager` is replaced by a fake instance
@@ -576,7 +576,9 @@ Returns the strongest `apply` level of the changed settings (`'live'`, `'reload_
    stays in the field and the form stays unapplied. Otherwise set the configuration's
    `model_options.api.api_key` to `None` (`ConfigManager.set_config_value(None, 'model_options',
    'api', 'api_key')`) so the secret is **not written to the config file**, and the key is
-   stored BEFORE the configuration is saved without it. An empty field means "unchanged": nothing
+   stored BEFORE the configuration is saved without it. Once it is stored, call
+   `app_sign_in.forget(base_url)` (#48 A6): what the app remembered of the signed-in account of
+   that server (its key id, expiry, an "invalid" marker) described the OLD key. An empty field means "unchanged": nothing
    is stored, deleted or written, and `os.environ` is never touched (it holds only what the user
    set; the old step wrote the key into it, which would have shadowed the store for ever). After
    step 5 the key field is emptied (`clear_secret_fields`): the key is in the store, not on the

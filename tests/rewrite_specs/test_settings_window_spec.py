@@ -19,7 +19,7 @@ Many tests build a window from a small synthetic schema (settings under the real
 metadata key can be driven without depending on the real schema. Tests that need the real
 rules (applicability, apply levels, conflicts) use the real schema and fixed settings of it.
 
-Test seams a rewrite must keep: the module-level names `credentials`, `ask_unapplied`, `Modal`,
+Test seams a rewrite must keep: the module-level names `credentials`, `app_sign_in`, `ask_unapplied`, `Modal`,
 `ConfigManager` and `translate` are looked up as module globals at call time, and
 `QGuiApplication.primaryScreen()` is where the screen is read.
 
@@ -149,6 +149,10 @@ class Case(unittest.TestCase):
         # the real exception class (the window catches it), and "no key cached" by default
         self.credentials.CredentialError = credentials_module.CredentialError
         self.credentials.peek.return_value = None
+        # what is remembered of the signed-in account is a file under the user's data folder
+        patch = mock.patch.object(sw, 'app_sign_in')
+        self.app_sign_in = patch.start()
+        self.addCleanup(patch.stop)
         self.saves = lambda: self.disk['saves']
         self.unexpected_modals = []
 
@@ -1929,6 +1933,22 @@ class Applying(Case):
         self.assertFalse(w.has_unsaved_changes())
         # the key is no longer on the screen
         self.assertEqual(w.settings[API_KEY].widget.text(), '')
+
+    def test_a_typed_key_replaces_what_was_remembered_of_the_old_one(self):
+        # #48 A6: the sign-in details (and an "invalid" marker) described the OLD key
+        w = self.make()
+        w.settings[API_KEY].widget.setText('sk-dummy-1')
+        w.apply_settings()
+        self.app_sign_in.forget.assert_called_once_with(
+            ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+
+    def test_a_key_that_could_not_be_stored_leaves_the_remembered_account_alone(self):
+        self.credentials.store.side_effect = credentials_module.CredentialWriteError('no')
+        w = self.make()
+        w.settings[API_KEY].widget.setText('sk-dummy-1')
+        w.apply_settings()
+        self.app_sign_in.forget.assert_not_called()
+        self.unexpected_modals.clear()           # the "cannot save" message is the expected one
 
     def test_the_key_is_stored_under_the_base_url_applied_in_the_same_go(self):
         w = self.make()

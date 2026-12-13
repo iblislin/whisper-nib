@@ -16,7 +16,7 @@ and what the widgets show is validated live; Apply / OK write the form to the co
 
 Behaviour is specified in docs/rewrite-specs/settings_window.md and pinned by
 tests/rewrite_specs/test_settings_window_spec.py. The module-level names `credentials`,
-`ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and `QGuiApplication` are the
+`app_sign_in`, `ask_unapplied`, `Modal`, `ConfigManager`, `translate`, `ButtonGroup` and `QGuiApplication` are the
 tests' seam and are looked up at call time, so they stay patchable.
 """
 import copy
@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
@@ -1448,6 +1449,8 @@ class SettingsWindow(Window):
                 ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
                 Modal.message(self, translate('settings_window', KEY_STORE_FAILED_TITLE), str(error))
                 return None
+            # a key typed in is not the one the sign-in details (or an "invalid" marker) described
+            app_sign_in.forget(base_url)
         ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
         ConfigManager.save_config()
         self.clear_secret_fields()
