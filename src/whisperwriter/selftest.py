@@ -181,6 +181,56 @@ def add_fomantic(report):
     print(f'selftest: fomantic-qt data files: {report["fomantic_qt"]}', flush=True)
 
 
+KEYRING_PROBE_SERVICE = 'WhisperNib-selftest'     # not the service of the user's own keys
+KEYRING_PROBE_USER = 'probe'
+KEYRING_PROBE_TIMEOUT_S = 10.0
+
+
+def keyring_roundtrip():
+    """Set, get, compare and delete a throwaway entry through `keyring` itself: True when the
+    value came back unchanged, False for anything else (a `fail` backend, a locked store, a
+    different value, no answer within KEYRING_PROBE_TIMEOUT_S). The value is random and is never
+    printed or returned."""
+    import secrets
+    import threading
+    import keyring
+    value = secrets.token_urlsafe(24)
+    box = {}
+
+    def run():
+        try:
+            keyring.set_password(KEYRING_PROBE_SERVICE, KEYRING_PROBE_USER, value)
+            try:
+                box['same'] = (keyring.get_password(KEYRING_PROBE_SERVICE, KEYRING_PROBE_USER)
+                               == value)
+            finally:
+                keyring.delete_password(KEYRING_PROBE_SERVICE, KEYRING_PROBE_USER)
+        except Exception:         # the verdict is False; the reason is not worth a secret's risk
+            box.setdefault('same', False)
+
+    thread = threading.Thread(target=run, name='selftest-keyring', daemon=True)
+    thread.start()
+    thread.join(KEYRING_PROBE_TIMEOUT_S)
+    return bool(box.get('same')) and not thread.is_alive()
+
+
+def add_keyring(report):
+    """#48 P1: which backend `keyring` picked in this process (the class name of
+    `keyring.get_keyring()`) and whether a probe entry survives a round trip. A freezer that left
+    keyring's entry-point metadata out gets the `fail` backend and NO error, and credentials.py
+    then keeps the key in a 0600 file: CI compares both values with smoke-expect.json."""
+    try:
+        import keyring
+        report['keyring_backend'] = type(keyring.get_keyring()).__name__
+    except Exception as e:        # keyring itself missing from the bundle
+        report['keyring_backend'] = f'unavailable ({type(e).__name__})'
+        report['keyring_roundtrip'] = False
+    else:
+        report['keyring_roundtrip'] = keyring_roundtrip()
+    print(f'selftest: keyring backend {report["keyring_backend"]}, '
+          f'round trip {report["keyring_roundtrip"]}', flush=True)
+
+
 def add_tokenizer(report):
     """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
     the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
@@ -256,6 +306,7 @@ def run(args):
     add_chime(report)
     add_tokenizer(report)
     add_fomantic(report)
+    add_keyring(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')

@@ -721,6 +721,29 @@ def check_tokenizer(rep):
     ok(f"token counting: {rep['token_probe_count']} tokens, as expected")
 
 
+def smoke_expect():
+    with open(os.path.join(HERE, 'smoke-expect.json'), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def check_keyring(rep):
+    """#48: the frozen app's keyring picked the backend smoke-expect.json names (WinVaultKeyring)
+    and a throwaway entry survived a round trip. Without keyring's entry-point metadata the app
+    gets the `fail` backend and no error, and quietly keeps keys in a 0600 file. The round trip
+    expectation may be null (a runner without a usable Credential Manager); the backend never."""
+    expect = smoke_expect()
+    if rep.get('keyring_backend') != expect['keyring_backend']:
+        fail(f"keyring backend in the frozen app is {rep.get('keyring_backend')!r}, "
+             f"expected {expect['keyring_backend']!r}: keyring's entry-point metadata or its "
+             f'Windows backend is missing from the bundle (whisperwriter.spec)')
+    wanted = expect.get('keyring_roundtrip')
+    if wanted is not None and rep.get('keyring_roundtrip') is not wanted:
+        fail(f"keyring round trip (set, get, delete of a throwaway entry) is "
+             f"{rep.get('keyring_roundtrip')!r}, expected {wanted!r} on backend "
+             f"{rep.get('keyring_backend')!r}")
+    ok(f"keyring: {rep['keyring_backend']}, round trip {rep.get('keyring_roundtrip')}")
+
+
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
                           model_source=None, model_file=None, load_only=False):
     """`load_only` says which kind of run this must be (#12): False is the full run (a
@@ -744,6 +767,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_chime(rep)
     check_tokenizer(rep)
     check_fomantic(rep)
+    check_keyring(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if load_only:
@@ -814,6 +838,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_chime(rep)
     check_tokenizer(rep)
     check_fomantic(rep)
+    check_keyring(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")

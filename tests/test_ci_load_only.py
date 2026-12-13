@@ -55,6 +55,7 @@ def report(**over):
            'vendor': 'cpu', 'update_token': 'absent', 'load_s': 1.0, 'pydantic': '2.14.4',
            'pydantic_core': '2.50.5', 'variant': 'q8_0', 'chime_found': True,
            'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
+           'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
            'model_source': 'bundled', 'server_pid': 1234,
