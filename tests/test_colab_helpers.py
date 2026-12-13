@@ -205,6 +205,19 @@ class CommandsMatchTheRecipe(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ch.train_command(TOOLS, self.paths, batch_size=b, grad_accum=a)
 
+    def test_ctc_weight_is_off_by_default_and_adds_exactly_its_two_flags(self):
+        plain = ch.train_command(TOOLS, self.paths)
+        self.assertNotIn('--ctc-weight', plain)
+        self.assertEqual(ch.train_command(TOOLS, self.paths, ctc_weight=0), plain)
+        with_ctc = ch.train_command(TOOLS, self.paths, ctc_weight=0.3)
+        self.assertEqual(with_ctc[:len(plain)], plain)
+        t = self.pairs(with_ctc)
+        self.assertEqual((t['--ctc-weight'], t['--ctc-targets']), (['0.3'], ['chars']))
+        self.assertLessEqual(set(t), self.flags_of('train_lora_r32.py') | {'--gradient-checkpointing'})
+        for bad in (-0.1, 1.5):
+            with self.assertRaises(ValueError):
+                ch.train_command(TOOLS, self.paths, ctc_weight=bad)
+
     def test_a_short_test_run_gets_a_short_warmup(self):
         t = self.pairs(ch.train_command(TOOLS, self.paths, max_steps=20))
         self.assertEqual(t['--warmup-steps'], ['2'])
@@ -302,6 +315,9 @@ class Progress(unittest.TestCase):
         done = dict(self.SAMPLE, state='finished', stop_reason='max_steps', eta_s=None)
         self.assertIn('已結束（max_steps）', ch.format_progress(done))
         self.assertIn('剛開始', ch.format_progress(None))
+        self.assertNotIn('CTC', line)
+        with_ctc = ch.format_progress(dict(self.SAMPLE, ce_loss=1.1, ctc_loss=2.5))
+        self.assertIn('loss 1.234（CE 1.100、CTC 2.500）', with_ctc)
         self.assertEqual(ch.format_duration(59), '0 分')
         self.assertEqual(ch.format_duration(3600), '1 小時 0 分')
         self.assertEqual(ch.format_duration(None), '?')

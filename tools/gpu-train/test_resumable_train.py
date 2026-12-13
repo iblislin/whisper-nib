@@ -25,6 +25,7 @@ See README.md for creating a throwaway venv.
 import json
 import os
 import random
+import re
 import shutil
 import sys
 import tempfile
@@ -42,6 +43,7 @@ from peft import LoraConfig, get_peft_model
 from transformers import WhisperConfig, WhisperForConditionalGeneration
 from transformers.utils import logging as transformers_logging
 
+import ctc_aux
 import resumable_train as rt
 
 torch.set_num_threads(1)
@@ -67,21 +69,30 @@ def tiny_config():
         suppress_tokens=[], begin_suppress_tokens=[])
 
 
+CTC_CLASSES = 7        # blank + 6 characters
+CTC_LEN = 3            # 8 encoder frames per sample
+
+
 class TinyDataset(torch.utils.data.Dataset):
-    """Fixed random features/labels; row i is a pure function of i."""
-    def __init__(self, n):
+    """Fixed random features/labels; row i is a pure function of i. `ctc=True` adds the CTC
+    targets a CTC run's batches carry (drawn last, so the other tensors are the same either way)."""
+    def __init__(self, n, ctc=False):
         g = torch.Generator()
         g.manual_seed(1234)
         self.feats = torch.randn(n, 128, 16, generator=g)
         self.dec = torch.randint(3, 64, (n, 6), generator=g)
         self.labels = torch.randint(3, 64, (n, 6), generator=g)
+        self.ctc = torch.randint(1, CTC_CLASSES, (n, CTC_LEN), generator=g) if ctc else None
 
     def __len__(self):
         return len(self.feats)
 
     def __getitem__(self, i):
-        return {"input_features": self.feats[i], "decoder_input_ids": self.dec[i],
+        item = {"input_features": self.feats[i], "decoder_input_ids": self.dec[i],
                 "labels": self.labels[i]}
+        if self.ctc is not None:
+            item.update(ctc_targets=self.ctc[i], ctc_lengths=torch.tensor(CTC_LEN))
+        return item
 
 
 def collate(batch):
@@ -98,19 +109,24 @@ def make_base(tmpdir):
 
 def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, crash_after=None,
             checkpoint_every=3, keep_last=2, fingerprint_extra=None, save_adapter=None,
-            progress=True):
-    """One process-lifetime of training: build everything from scratch, optionally resume, run."""
+            progress=True, ctc_weight=0.0, plain_forward=False):
+    """One process-lifetime of training: build everything from scratch, optionally resume, run.
+    `ctc_weight` > 0 adds the CTC head and loss exactly as train_lora_r32.py wires them."""
     torch.manual_seed(build_seed)               # LoRA init draws from it; a resume must not care
     model = WhisperForConditionalGeneration.from_pretrained(base_dir)
     model = get_peft_model(model, LoraConfig(r=4, lora_alpha=8, lora_dropout=0.1,
                                              target_modules=TARGET_MODULES, bias="none"))
     model.train()
+    head = torch.nn.Linear(16, CTC_CLASSES) if ctc_weight > 0 else None
     params = [p for p in model.parameters() if p.requires_grad]
+    if head is not None:
+        params += list(head.parameters())
+        fingerprint_extra = dict(fingerprint_extra or {}, ctc={"weight": ctc_weight})
     optimizer = torch.optim.AdamW(params, lr=LR)
     scheduler = rt.make_warmup_scheduler(optimizer, WARMUP)
     # growth_interval=2 so the scale really moves during a short run.
     scaler = torch.amp.GradScaler("cpu", init_scale=1024.0, growth_interval=2)
-    dataset = TinyDataset(N_ROWS)
+    dataset = TinyDataset(N_ROWS, ctc=head is not None)
     sampler = rt.EpochSampler(len(dataset), seed=0)
     loader = rt.make_loader(dataset, sampler, BATCH, collate)
     manager = rt.CheckpointManager(ckpt_root, keep_last=keep_last)
@@ -127,16 +143,20 @@ def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, cras
         loaded = rt.load_checkpoint(resume_dir)
         rt.check_compatible(loaded["meta"], fingerprint)
         torch.manual_seed(999)                   # garbage RNG: only the restore can fix it
-        start = rt.apply_resume(loaded, peft_model=model, optimizer=optimizer,
-                                scheduler=scheduler, scaler=scaler, sampler=sampler,
-                                batch_size=BATCH)
+        start = rt.apply_resume(
+            loaded, peft_model=model, optimizer=optimizer, scheduler=scheduler, scaler=scaler,
+            sampler=sampler, batch_size=BATCH,
+            extra_restore=None if head is None else (lambda st: head.load_state_dict(st["ctc_head"])))
         resumed_final = loaded["meta"]["reason"] == "final"
 
-    losses = []
+    losses, logs = [], []
 
     def forward_loss(batch):
-        return model(input_features=batch["input_features"],
-                     decoder_input_ids=batch["decoder_input_ids"], labels=batch["labels"]).loss
+        out = model(input_features=batch["input_features"],
+                    decoder_input_ids=batch["decoder_input_ids"], labels=batch["labels"])
+        if plain_forward:                       # the loss exactly as before #91
+            return out.loss
+        return ctc_aux.loss_from_output(out, batch, head, ctc_weight)
 
     def on_step(step, loss, lr):
         losses.append((step, loss, lr))
@@ -148,9 +168,11 @@ def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, cras
         loader=loader, sampler=sampler, grad_accum=ACCUM, batch_size=BATCH, max_steps=max_steps,
         manager=manager, checkpoint_every=checkpoint_every, fingerprint=fingerprint,
         args_for_meta={"max_steps": max_steps}, save_adapter=save_adapter or model.save_pretrained,
-        log=lambda m: None, on_step=on_step, start=start, resumed_final=resumed_final,
+        log=logs.append, on_step=on_step, start=start, resumed_final=resumed_final,
+        extra_state=None if head is None else (lambda: {"ctc_head": head.state_dict()}),
         progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE) if progress else None)
-    return {"losses": losses, "steps": steps, "reason": reason, "start": start,
+    return {"losses": losses, "steps": steps, "reason": reason, "start": start, "logs": logs,
+            "head": None if head is None else {k: v.clone() for k, v in head.state_dict().items()},
             "weights": {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad},
             "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
             "scaler": scaler.state_dict(), "epoch": sampler.epoch}
@@ -175,7 +197,7 @@ def assert_equivalent(straight, resumed_tail, resumed_final):
             raise AssertionError(f"step {s}: straight loss/lr {by_step[s]} != resumed {(l, lr)}")
     if not resumed_tail:
         raise AssertionError("the resumed leg ran no steps: nothing was compared")
-    for what in ("weights", "optimizer", "scheduler", "scaler", "epoch"):
+    for what in ("weights", "head", "optimizer", "scheduler", "scaler", "epoch"):
         if not _tensors_equal(straight[what], resumed_final[what]):
             raise AssertionError(f"final {what} differs between straight and resumed run")
 
@@ -343,6 +365,109 @@ class RefusalTests(Base):
     def test_a_path_that_is_not_a_checkpoint_is_refused(self):
         with self.assertRaises(rt.ResumeRefused):
             rt.resolve_resume(self.tmp, rt.CheckpointManager(self.ck("r")))
+
+
+CTC_WEIGHT, CTC_STEPS = 0.3, 40
+_STEP_LINE = re.compile(r"step=(\d+)/\d+ loss=(\S+) ce=(\S+) ctc=(\S+) lr=")
+
+
+def logged_parts(leg):
+    """[(step, loss, ce, ctc)] parsed from the step lines of a CTC leg's log."""
+    return [(int(m[1]), float(m[2]), float(m[3]), float(m[4]))
+            for m in map(_STEP_LINE.search, leg["logs"]) if m]
+
+
+class CTCTests(Base):
+    """CTC auxiliary loss (#91): off = untouched, on = both losses fall and a resume is exact."""
+
+    def straight(self, name="straight"):
+        return run_leg(self.base, self.ck(name), max_steps=CTC_STEPS, checkpoint_every=10,
+                       ctc_weight=CTC_WEIGHT)
+
+    def test_weight_zero_is_bitwise_the_loop_without_any_ctc_code(self):
+        plain = run_leg(self.base, self.ck("plain"), max_steps=STEPS, plain_forward=True)
+        zero = run_leg(self.base, self.ck("zero"), max_steps=STEPS, ctc_weight=0.0)
+        assert_equivalent(plain, zero["losses"], zero)
+
+    def test_weight_zero_adds_nothing_to_the_run(self):
+        leg = run_leg(self.base, self.ck("r"), max_steps=3)
+        self.assertFalse([m for m in leg["logs"] if "ce=" in m or "ctc=" in m])
+        loaded = rt.load_checkpoint(rt.CheckpointManager(self.ck("r")).latest())
+        self.assertEqual(set(loaded["state"]), {"optimizer", "scheduler", "scaler", "step", "epoch",
+                                                "batches_in_epoch"})
+        self.assertNotIn("ctc", loaded["meta"]["fingerprint"])
+        n_lora = sum(1 for _n, p in leg["weights"].items())
+        self.assertEqual(len(loaded["state"]["optimizer"]["param_groups"][0]["params"]), n_lora)
+        with open(os.path.join(self.ck("r"), rt.PROGRESS_FILE)) as f:
+            self.assertNotIn("ctc_loss", json.load(f))
+
+    def test_ce_and_ctc_both_fall(self):
+        parts = logged_parts(self.straight())
+        self.assertEqual(len(parts), CTC_STEPS)
+        for i, name in ((2, "CE"), (3, "CTC")):
+            first = sum(p[i] for p in parts[:5]) / 5
+            last = sum(p[i] for p in parts[-5:]) / 5
+            self.assertLess(last, first - 0.05, f"{name} did not fall: {first:.3f} -> {last:.3f}")
+
+    def test_logged_loss_is_the_weighted_sum_of_the_logged_parts(self):
+        for _step, total, ce, ctc in logged_parts(self.straight()):
+            self.assertAlmostEqual(total, (1 - CTC_WEIGHT) * ce + CTC_WEIGHT * ctc, delta=2e-4)
+
+    def test_progress_file_lists_ce_ctc_and_total_separately(self):
+        self.straight("r")
+        with open(os.path.join(self.ck("r"), rt.PROGRESS_FILE)) as f:
+            p = json.load(f)
+        self.assertEqual(p["step"], CTC_STEPS)
+        self.assertAlmostEqual(p["loss"], (1 - CTC_WEIGHT) * p["ce_loss"] + CTC_WEIGHT * p["ctc_loss"],
+                               delta=2e-4)
+
+    def test_head_is_saved_in_the_checkpoint_and_not_in_the_adapter(self):
+        self.straight("r")
+        loaded = rt.load_checkpoint(rt.CheckpointManager(self.ck("r")).latest())
+        self.assertEqual(set(loaded["state"]["ctc_head"]), {"weight", "bias"})
+        for name in os.listdir(loaded["adapter_dir"]):
+            if name.endswith(".safetensors"):
+                from safetensors.torch import load_file
+                self.assertFalse([k for k in load_file(os.path.join(loaded["adapter_dir"], name))
+                                  if "ctc" in k])
+
+    def test_stop_at_half_then_resume_equals_straight_including_the_head(self):
+        straight = self.straight()
+        run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS // 2, checkpoint_every=10,
+                ctc_weight=CTC_WEIGHT)
+        leg2 = run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=10,
+                       ctc_weight=CTC_WEIGHT, build_seed=555)
+        self.assertEqual(leg2["start"][0], CTC_STEPS // 2)
+        assert_equivalent(straight, leg2["losses"], leg2)
+        self.assertTrue(_tensors_equal(straight["head"], leg2["head"]))
+
+    def test_crash_between_checkpoints_then_resume_equals_straight_including_the_head(self):
+        straight = self.straight()
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=7, crash_after=17,
+                    ctc_weight=CTC_WEIGHT)
+        leg2 = run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=7,
+                       ctc_weight=CTC_WEIGHT, build_seed=555)
+        self.assertEqual(leg2["start"][0], 14)
+        assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_resuming_with_another_weight_or_without_ctc_is_refused(self):
+        run_leg(self.base, self.ck("r"), max_steps=3, ctc_weight=CTC_WEIGHT)
+        for weight in (0.0, 0.5):
+            with self.subTest(weight=weight), self.assertRaises(rt.ResumeRefused) as cm:
+                run_leg(self.base, self.ck("r"), max_steps=6, ctc_weight=weight)
+            self.assertIn("ctc", str(cm.exception))
+
+    def test_mutation_without_head_restore_the_equivalence_check_fails(self):
+        straight = self.straight()
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=7, crash_after=17,
+                    ctc_weight=CTC_WEIGHT)
+        with mock.patch.object(torch.nn.Linear, "load_state_dict", lambda self, sd, **k: None):
+            leg2 = run_leg(self.base, self.ck("r"), max_steps=CTC_STEPS, checkpoint_every=7,
+                           ctc_weight=CTC_WEIGHT, build_seed=555)
+        with self.assertRaises(AssertionError):
+            assert_equivalent(straight, leg2["losses"], leg2)
 
 
 class CheckpointFilesTests(Base):

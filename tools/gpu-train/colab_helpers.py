@@ -303,13 +303,17 @@ def mix_command(repo_tools, paths, python="python3", user_manifest=None, user_au
 
 def train_command(repo_tools, paths, *, base_model=DEFAULT_BASE_MODEL, max_steps=RECIPE["max_steps"],
                   batch_size=DEFAULT_BATCH_SIZE, grad_accum=DEFAULT_GRAD_ACCUM,
-                  checkpoint_every=100, python="python3", warmup_steps=None):
-    """train_lora_r32.py, round 3.2's hyper-parameters, resumable (`--resume auto`)."""
+                  checkpoint_every=100, python="python3", warmup_steps=None, ctc_weight=0.0):
+    """train_lora_r32.py, round 3.2's hyper-parameters, resumable (`--resume auto`).
+    `ctc_weight` > 0 adds the CTC auxiliary loss (#91); 0 leaves the command line as it always was."""
     if batch_size * grad_accum != EFFECTIVE_BATCH:
         raise ValueError(f"BATCH_SIZE x GRAD_ACCUM must be {EFFECTIVE_BATCH} (round 3.2's effective "
                          f"batch), got {batch_size} x {grad_accum} = {batch_size * grad_accum}")
+    if not 0 <= ctc_weight <= 1:
+        raise ValueError(f"CTC_WEIGHT must be between 0 and 1, got {ctc_weight}")
     if warmup_steps is None:
         warmup_steps = RECIPE["warmup_steps"] if max_steps >= 400 else max(1, max_steps // 10)
+    ctc_args = ["--ctc-weight", f"{ctc_weight:g}", "--ctc-targets", "chars"] if ctc_weight else []
     return [python, os.path.join(repo_tools, "train_lora_r32.py"),
             "--manifests", os.path.join(paths.mix_work, "train_mix.jsonl"),
             "--dev-manifest", os.path.join(paths.mix_work, "dev.jsonl"),
@@ -333,7 +337,7 @@ def train_command(repo_tools, paths, *, base_model=DEFAULT_BASE_MODEL, max_steps
             "--timestamp-fraction", str(RECIPE["timestamp_fraction"]),
             "--prompt-fraction", str(RECIPE["prompt_fraction"]),
             "--hotwords-file", paths.hotwords_file,
-            "--terms-file", paths.terms_file]
+            "--terms-file", paths.terms_file] + ctc_args
 
 
 # ---------------------------------------------------------------------------------------------
@@ -413,6 +417,8 @@ def format_progress(p):
     parts = [f"第 {step}/{total} 步{pct}"]
     if p.get("loss") is not None:
         parts.append(f"loss {p['loss']:.3f}")
+        if p.get("ce_loss") is not None and p.get("ctc_loss") is not None:
+            parts[-1] += f"（CE {p['ce_loss']:.3f}、CTC {p['ctc_loss']:.3f}）"
     if p.get("state") == "finished":
         parts.append(f"已結束（{p.get('stop_reason', '?')}）")
     elif p.get("eta_s") is not None:

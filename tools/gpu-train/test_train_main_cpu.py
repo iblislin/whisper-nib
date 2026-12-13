@@ -223,6 +223,82 @@ class MainSmoke(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(elsewhere, "ckpt-2", "meta.json")))
         self.assertFalse(os.path.exists(self.ckpt_root("r")))
 
+    def test_ctc_weight_runs_resume_bitwise_with_the_head_and_log_the_losses_apart(self):
+        ctc = {"--ctc-weight": "0.3", "--dev-manifest": os.path.join(self.data, "manifest.jsonl"),
+               "--dev-loss-every": "2"}
+        self.train("cstraight", **ctc)
+        with self.assertRaises(Crash):
+            self.train("cresumed", crash_after=3, **ctc)
+        self.train("cresumed", **ctc)
+
+        def head_and_adapter(run):
+            ckpt = os.path.join(self.ckpt_root(run), "ckpt-6")
+            state = torch.load(os.path.join(ckpt, rt.STATE_FILE), weights_only=False)
+            return state["ctc_head"], load_file(os.path.join(ckpt, "adapter", "adapter_model.safetensors"))
+        (ha, aa), (hb, ab) = head_and_adapter("cstraight"), head_and_adapter("cresumed")
+        self.assertEqual(set(ha), {"weight", "bias"})
+        self.assertGreater(ha["weight"].shape[0], 8)                # characters + blank
+        for k in ha:
+            self.assertTrue(torch.equal(ha[k], hb[k]), k)
+        for k in aa:
+            self.assertTrue(torch.equal(aa[k], ab[k]), k)
+        self.assertFalse([k for k in aa if "ctc" in k])
+        self.assertFalse([k for k in self.adapter("cresumed") if "ctc" in k])   # final/ stays plain
+        lines = [l for l in self.steps_logged("cstraight") if "/6 loss=" in l]
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(all(" ce=" in l and " ctc=" in l for l in lines))
+        with open(os.path.join(self.tmp, "logs", "cstraight.log"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertRegex(text, r"DEV_LOSS dev_loss=\S+ dev_ce=\S+ dev_ctc=\S+")
+        self.assertRegex(text, r"FINAL_DEV_LOSS dev_loss=\S+ dev_ce=\S+ dev_ctc=\S+")
+        with open(os.path.join(self.ckpt_root("cstraight"), "progress.json")) as f:
+            p = json.load(f)
+        self.assertIn("ce_loss", p)
+        self.assertIn("ctc_loss", p)
+
+    def test_resuming_a_ctc_run_without_ctc_is_refused(self):
+        self.train("r", **{"--max-steps": "2", "--ctc-weight": "0.3"})
+        with self.assertRaises(SystemExit) as cm:
+            self.train("r", **{"--max-steps": "4"})
+        self.assertEqual(cm.exception.code, 3)
+
+    def test_without_ctc_the_log_lines_and_checkpoints_are_as_before(self):
+        self.train("plain", **{"--dev-manifest": os.path.join(self.data, "manifest.jsonl"),
+                               "--dev-loss-every": "2"})
+        with open(os.path.join(self.tmp, "logs", "plain.log"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn(" ce=", text)
+        self.assertNotIn("dev_ce", text)
+        self.assertRegex(text, r"DEV_LOSS dev_loss=\d+\.\d{4}\n")
+        state = torch.load(os.path.join(self.ckpt_root("plain"), "ckpt-6", rt.STATE_FILE),
+                           weights_only=False)
+        self.assertNotIn("ctc_head", state)
+
+    def test_a_ctc_run_exports_the_plain_model_and_ctranslate2_decodes_it(self):
+        try:
+            import ctranslate2
+            from faster_whisper import WhisperModel
+        except ImportError as e:
+            self.skipTest(f"ctranslate2 / faster-whisper not installed ({e})")
+        import merge_adapter
+        self.train("c", **{"--ctc-weight": "0.3"})
+        merged, ct2 = os.path.join(self.tmp, "merged"), os.path.join(self.tmp, "ct2")
+        keys = merge_adapter.merge_adapter(os.path.join(self.tmp, "models", "c", "final"), merged,
+                                           self.base, dtype=torch.float32)
+        self.assertEqual(set(load_file(os.path.join(merged, "model.safetensors"))),
+                         set(load_file(os.path.join(self.base, "model.safetensors"))))
+        self.assertFalse([k for k in keys if "ctc" in k])
+        self.processor.feature_extractor.save_pretrained(merged)   # transformers 5 names it differently
+        ctranslate2.converters.TransformersConverter(
+            merged, copy_files=["tokenizer.json", "preprocessor_config.json"]
+        ).convert(ct2, quantization="float32", force=True)
+        model = WhisperModel(ct2, device="cpu", compute_type="float32")
+        audio = (np.random.RandomState(0).randn(16000) * 0.05).astype("float32")
+        segments, info = model.transcribe(audio, language="zh", beam_size=1, without_timestamps=True,
+                                          vad_filter=False, max_new_tokens=8)
+        self.assertEqual(info.language, "zh")
+        self.assertEqual(len(list(segments)), 1)            # a decode really ran on the exported model
+
     def test_tiny_model_is_not_turbo_shaped(self):
         # the smoke model must differ from both turbo (4 decoder layers) and Breeze (80 mel)
         cfg = WhisperConfig.from_pretrained(self.base)

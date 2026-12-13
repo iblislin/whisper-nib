@@ -20,24 +20,9 @@ CT2_DIR="${3:?ct2_out_dir required}"
 BASE_MODEL="${4:-openai/whisper-large-v3-turbo}"
 
 echo "== merging adapter $ADAPTER_DIR onto $BASE_MODEL -> $MERGED_DIR =="
-python3 - "$ADAPTER_DIR" "$MERGED_DIR" "$BASE_MODEL" <<'PYEOF'
-import sys
-import torch
-from transformers import WhisperForConditionalGeneration, WhisperProcessor
-from peft import PeftModel
-
-adapter_dir, merged_dir, base_model = sys.argv[1], sys.argv[2], sys.argv[3]
-
-base = WhisperForConditionalGeneration.from_pretrained(base_model, torch_dtype=torch.float16)
-model = PeftModel.from_pretrained(base, adapter_dir)
-model = model.merge_and_unload()
-model.save_pretrained(merged_dir)
-
-processor = WhisperProcessor.from_pretrained(base_model, language="zh", task="transcribe")
-processor.save_pretrained(merged_dir)
-print("merge done ->", merged_dir)
-PYEOF
-
+# merge_adapter.py sits next to this script; it also guarantees the merged model is the plain Whisper
+# architecture (no CTC auxiliary head, #91).
+python3 "$(dirname "$(readlink -f "$0")")/merge_adapter.py" "$ADAPTER_DIR" "$MERGED_DIR" "$BASE_MODEL"
 echo "== converting $MERGED_DIR -> CT2 fp16 $CT2_DIR =="
 ct2-transformers-converter \
     --model "$MERGED_DIR" \

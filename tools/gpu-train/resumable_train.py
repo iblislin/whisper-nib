@@ -10,7 +10,8 @@ holds everything a continued run needs for it to be EQUIVALENT to an uninterrupt
   adapter/            the LoRA adapter (peft save_pretrained, plus whatever `save_adapter` adds,
                       e.g. the processor) -- directly usable for evaluation and merging
   trainer_state.pt    optimizer, LR scheduler, GradScaler, the global step, and the data position
-                      (epoch, batches already consumed in that epoch)
+                      (epoch, batches already consumed in that epoch); with the CTC auxiliary loss
+                      (#91) also `ctc_head`, the head's weights (`run_training(extra_state=...)`)
   rng-rank<R>.pt      python / numpy / torch / cuda RNG states, one file per rank
   meta.json           format version, step, reason ("periodic" | "final"), time, the training args,
                       and the fingerprint that a resume is checked against
@@ -409,14 +410,18 @@ def load_adapter_weights(peft_model, adapter_dir):
         raise ResumeRefused(f"adapter in {adapter_dir} has keys this model does not: {unexpected[:5]}")
 
 
-def apply_resume(loaded, *, peft_model, optimizer, scheduler, scaler, sampler, batch_size, log=print):
+def apply_resume(loaded, *, peft_model, optimizer, scheduler, scaler, sampler, batch_size, log=print,
+                 extra_restore=None):
     """Put a loaded checkpoint into the live objects and return (step, epoch, batches_in_epoch).
-    The RNG states are restored LAST, so nothing done here can disturb them."""
+    `extra_restore(state)` restores what `run_training(extra_state=...)` added to the trainer state
+    (the CTC head, #91). The RNG states are restored LAST, so nothing done here can disturb them."""
     load_adapter_weights(peft_model, loaded["adapter_dir"])
     st = loaded["state"]
     optimizer.load_state_dict(st["optimizer"])
     scheduler.load_state_dict(st["scheduler"])
     scaler.load_state_dict(st["scaler"])
+    if extra_restore is not None:
+        extra_restore(st)
     sampler.set_epoch(st["epoch"])
     sampler.skip_next(st["batches_in_epoch"] * batch_size)
     restore_rng_state(loaded["rng"], log=log)
@@ -429,10 +434,14 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
                  batch_size, max_steps, manager, checkpoint_every, fingerprint, args_for_meta,
                  save_adapter, log, deadline_reached=lambda: False, on_step=None,
                  start=(0, 0, 0), resumed_final=False, progress_path=None, is_main=True,
-                 step_suffix=lambda: ""):
+                 step_suffix=lambda: "", extra_state=None):
     """The optimizer-step loop of train_lora_r32.py, with checkpointing and the data position.
 
-    forward_loss(batch) -> scalar loss tensor (device moves, dtype, autocast live in the caller).
+    forward_loss(batch) -> scalar loss tensor (device moves, dtype, autocast live in the caller), or
+    (loss, {name: scalar tensor}) when the loss has parts worth logging on their own (CE and CTC,
+    #91): the parts are averaged per step like the loss and go into the step line and progress.json
+    as `name` and `<name>_loss`.
+    extra_state() -> dict merged into trainer_state.pt (the CTC head); None adds nothing.
     start = (step, epoch, batches_in_epoch) from apply_resume (or (0, 0, 0)).
     on_step(step, loss, lr) runs after the step is logged and before its checkpoint (dev loss;
     a test raises from it to simulate a crash).
@@ -464,6 +473,8 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
         state = {"optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
                  "scaler": scaler.state_dict(), "step": step, "epoch": epoch,
                  "batches_in_epoch": batches_in_epoch}
+        if extra_state is not None:
+            state.update(extra_state())
         meta = {"epoch": epoch, "batches_in_epoch": batches_in_epoch,
                 "fingerprint": fingerprint, "args": _jsonable(args_for_meta)}
         try:
@@ -505,9 +516,15 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
         lr_now = scheduler.get_last_lr()[0]
         optimizer.zero_grad()
         micro_loss_sum = 0.0
+        part_sums = {}
         for _micro in range(grad_accum):
             batch = next_batch()
-            loss = forward_loss(batch) / grad_accum
+            out = forward_loss(batch)
+            if isinstance(out, tuple):
+                out, parts = out
+                for name, value in parts.items():
+                    part_sums[name] = part_sums.get(name, 0.0) + float(value)
+            loss = out / grad_accum
             scaler.scale(loss).backward()
             micro_loss_sum += loss.item() * grad_accum
         scaler.step(optimizer)
@@ -516,7 +533,9 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
 
         step += 1
         step_loss = micro_loss_sum / grad_accum
-        log(f"step={step}/{max_steps} loss={step_loss:.4f} lr={lr_now:.6g} "
+        step_parts = {name: total / grad_accum for name, total in part_sums.items()}
+        parts_text = "".join(f" {name}={value:.4f}" for name, value in step_parts.items())
+        log(f"step={step}/{max_steps} loss={step_loss:.4f}{parts_text} lr={lr_now:.6g} "
             f"elapsed_s={time.time() - t_start:.1f} epoch={epoch} "
             f"batch_in_epoch={batches_in_epoch}{step_suffix()}")
         if on_step is not None:
@@ -526,6 +545,7 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
         if is_last or step % checkpoint_every == 0:
             checkpoint(final=is_last)
         last_seen.update(loss=round(step_loss, 6), lr=lr_now)
+        last_seen.update({f"{name}_loss": round(value, 6) for name, value in step_parts.items()})
         progress("running")
 
     if final_saved_step != step:

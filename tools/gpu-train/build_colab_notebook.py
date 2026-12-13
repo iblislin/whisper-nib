@@ -244,6 +244,7 @@ md(r"""
 | `MAX_STEPS` | 總共訓練幾步，預設 @@STEPS@@：資料約 @@ROWS_APPROX@@ 筆，@@STEPS@@ 步讓每筆資料被看的次數和 r3.2 一樣（約 @@PASSES@@ 輪）。**想少花時間可以調小**：每少 100 步約少 0.6 到 1 小時，只是看的輪數變少；這個值可以在續訓時改（它不在不能改的清單裡）。 |
 | `BATCH_SIZE` × `GRAD_ACCUM` | 每步的樣本數必須是 32（4×8、8×4、16×2…）。**T4 的記憶體小，預設 4×8；若第 8 步說記憶體不足，改成 2×16。** 注意：開始訓練之後再改這兩個，會被拒絕接續（見常見問題）。 |
 | `CHECKPOINT_EVERY` | 每幾步存一次進度到雲端硬碟，預設 100（約 40 分鐘）。 |
+| `CTC_WEIGHT` | （實驗用）CTC 輔助 loss 的權重，0 到 1，預設 **0＝關閉**，訓練和以前完全一樣。大於 0（例如 0.1 到 0.3）時，encoder 後面多接一層只在訓練時用的字元 CTC 頭，總 loss ＝ (1 − 權重)×CE ＋ 權重×CTC；匯出的模型不含這一層，和一般模型完全相同。開始訓練之後再改它會被拒絕接續。 |
 | `DATASET_REPO` | 公開資料的位置（Hugging Face）。 |
 | `USE_NTUML` | 是否下載臺大機器學習課程錄音（真人、中英夾雜，約 4 GB 下載、只保留 3,000 段）。取消勾選會少掉這份真人語音。 |
 | `USER_RECORDINGS_DIR` | （選用）你自己的錄音所在的雲端硬碟資料夾，見第 6 步。留空＝不用。 |
@@ -268,6 +269,7 @@ MAX_STEPS = @@STEPS_RAW@@  #@param {type:"integer"}
 BATCH_SIZE = 4  #@param {type:"integer"}
 GRAD_ACCUM = 8  #@param {type:"integer"}
 CHECKPOINT_EVERY = 100  #@param {type:"integer"}
+CTC_WEIGHT = 0.0  #@param {type:"number"}
 DATASET_REPO = "iblislin/whisper-zhtw-train-real"  #@param {type:"string"}
 USE_NTUML = True  #@param {type:"boolean"}
 USER_RECORDINGS_DIR = ""  #@param {type:"string"}
@@ -284,7 +286,7 @@ if SMOKE_TEST:
     print("煙霧測試：只訓練 20 步（資料縮成 400 筆）。 Smoke test: 20 steps on 400 rows.")
 
 paths = ch.plan_paths(PLATFORM, RUN_NAME)          # also checks the name
-ch.train_command(TOOLS, paths, batch_size=BATCH_SIZE, grad_accum=GRAD_ACCUM)   # BATCH_SIZE x GRAD_ACCUM must be 32
+ch.train_command(TOOLS, paths, batch_size=BATCH_SIZE, grad_accum=GRAD_ACCUM, ctc_weight=CTC_WEIGHT)   # BATCH_SIZE x GRAD_ACCUM must be 32; CTC_WEIGHT 0 to 1
 paths.make_dirs()
 if PLATFORM == "kaggle" and KAGGLE_PREVIOUS_OUTPUT:
     ch.restore_previous_output(KAGGLE_PREVIOUS_OUTPUT, paths)
@@ -554,7 +556,8 @@ if status["kind"] == "finished":
     print("→ 不需要再訓練，請繼續第 9 步。 Nothing to train; go on to step 9.")
 else:
     cmd = ch.train_command(TOOLS, paths, base_model=BASE_MODEL, max_steps=MAX_STEPS, batch_size=BATCH_SIZE,
-                           grad_accum=GRAD_ACCUM, checkpoint_every=CHECKPOINT_EVERY, python=sys.executable)
+                           grad_accum=GRAD_ACCUM, checkpoint_every=CHECKPOINT_EVERY, python=sys.executable,
+                           ctc_weight=CTC_WEIGHT)
     env = dict(os.environ, PYTHONUNBUFFERED="1", TOKENIZERS_PARALLELISM="false")
     log_path = os.path.join(paths.logs_dir, f"{RUN_NAME}-train-stdout.log")
 

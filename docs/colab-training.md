@@ -152,6 +152,13 @@ checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WA
 （這是 r3.2 在 turbo 上的經驗值，large-v3 沒有量過）。**預期它加標點的能力比 r3.2 弱**：r3.2 的標點是從合成句子學來的，
 現在沒有那份資料；這是沒有量過的推測，不是結果。
 
+**（實驗）CTC 輔助 loss · CTC auxiliary loss (#91).** 第 3 步的 `CTC_WEIGHT`（預設 0＝關閉，訓練與以前完全相同）大於 0 時，
+encoder 後面會多接一層只在訓練時用的「字元 CTC 頭」，讓 encoder 學到更貼近聲音的特徵（目標是減少幻覺與漏字）；總 loss ＝ (1 − 權重)×CE ＋ 權重×CTC，
+建議先試 0.1 到 0.3。decoder 與匯出的模型架構完全不變：第 9 步合併時 CTC 頭不會被帶進去，轉出的 CTranslate2 與 ggml 就是一般的 Whisper。
+第 8 步的進度行與 `progress.json` 會分開列出 CE 與 CTC（`loss 1.234（CE 1.100、CTC 2.500）`）；與沒開 CTC 的訓練比較時看 CE，不要看總和。
+權重、目標種類或訓練文字的字元表和上次不同，訓練器會拒絕接續（理由同「`RESUME REFUSED`」）。這是還沒量過效果的實驗功能：效果要照 #87 的方式在維護者評估集上比較字元錯誤率才知道。
+*English: `CTC_WEIGHT` > 0 adds a training-only character CTC head on the encoder, total loss = (1 − w)·CE + w·CTC (try 0.1 to 0.3). The decoder and the exported architecture are unchanged; the head is never merged or converted. CE and CTC are logged apart; compare runs on CE. Details: `tools/gpu-train/README.md`.*
+
 ## 這個 notebook 用到什麼 · What is behind it
 
 | 檔案 | 作用 |
@@ -164,7 +171,7 @@ checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WA
 | `tools/gpu-train/cv_extra.py` | 額外的 Common Voice 資料：dev 多出來的錄音，以及未驗證的 `other` 經「語音辨識回讀檢查」後留下的錄音（排除 CV test 的說話者與句子）；細節與數字見 `train-data-licences.md` |
 | `tools/gpu-train/example_hotwords.txt`、`example_terms.txt` | 中性的範例詞彙（r3.2 原本用維護者的個人詞彙，沒有放進 repo） |
 | `tools/gpu-train/build_train_mix_real.py` | 組訓練資料：r3.2／r4 資料裡的真人部分，沒有合成語音（有測試證明與舊的 `build_train_mix_r4.py` 逐列相同） |
-| `train_lora_r32.py`、`merge_and_convert.sh` | 訓練、合併轉換（r3.2 / r4 / r5t 用的同一組腳本） |
+| `train_lora_r32.py`、`merge_and_convert.sh` | 訓練、合併轉換（r3.2 / r4 / r5t 用的同一組腳本）；`ctc_aux.py`（CTC 輔助 loss）與 `merge_adapter.py`（合併步驟，保證匯出的是一般 Whisper）是 #91 加的 |
 
 **固定的版本：** `transformers==4.57.6`、`peft==0.21.0`、`ctranslate2==4.8.2`、`faster-whisper==1.2.1`（訓練 r3.2 的環境，見 PLAN P2 一列），
 ggml 轉換用 whisper.cpp `v1.9.6`（與 r3.2 發佈檔相同）。`torch` 不固定，用 Colab 內建的。

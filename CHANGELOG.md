@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **訓練加上 CTC 輔助 loss：`--ctc-weight`，讓 encoder 學到更貼近聲音的特徵，decoder 與匯出的模型架構完全不變**（#91，第一階段）：LoRA 訓練腳本（`tools/gpu-train/train_lora_r32.py`）新增 `--ctc-weight λ`（預設 **0＝關閉**，關閉時訓練結果與以前逐位元相同，檢查點與記錄檔也沒有任何新欄位）與 `--ctc-targets chars`。λ 大於 0 時，encoder 輸出後面接一層 Linear（只在訓練時存在，與 LoRA 用同一個 optimizer），答案是訓練文字的字元（CJK 字、英文字母、數字、標點，另有 blank），總 loss ＝ (1 − λ)·CE ＋ λ·CTC。CTC 用獨立函式 `tolerant_ctc_loss`（`tools/gpu-train/ctc_aux.py`）計算：答案的某個位置可以是一組可接受的符號，組內符號的機率在對數空間 `logsumexp` 成一個虛擬類別後交給 PyTorch 內建的 `ctc_loss`；第一階段每個位置只有一個符號（結果與內建 `ctc_loss` 完全相同），之後的注音與破音字共用同一個函式。CTC 頭的權重與 optimizer 狀態存進每個 checkpoint，`--resume auto` 接續的結果與不中斷的訓練逐位元相同（含 CTC 頭）；λ、目標種類或字元表和上次不同時拒絕接續。步驟記錄、`progress.json`（`ce_loss`、`ctc_loss`）與 dev loss（`dev_ce`、`dev_ctc`）都把 CE 與 CTC 分開列。**匯出的模型不含 CTC 頭**：合併步驟移到 `tools/gpu-train/merge_adapter.py`（`merge_and_convert.sh` 呼叫它），丟掉任何 `ctc_head.*` 並確認 state dict 的 key 與原始 Whisper 完全相同才存檔，所以 CTranslate2 與 ggml 的轉換完全不用改。Colab／Kaggle notebook 的設定格新增 `CTC_WEIGHT`（預設 0）。測試全在 CPU、用極小的 Whisper：`tolerant_ctc_loss` 與內建 `ctc_loss` 數值相等、與暴力窮舉所有對齊路徑的機率加總相等（含替代符號）、替代集合的每個成員都收到梯度；λ=0 與沒有任何 CTC 程式碼的迴圈逐位元相同；λ=0.3 時 CE 與 CTC 都下降、中斷後接續與不中斷逐位元相同；合併後的 key 集合與原模型相同，CTranslate2 模型可載入並解碼；每個關鍵行為都做過「刻意破壞」驗證。文件：`docs/colab-training.md`、`tools/gpu-train/README.md`。這只是訓練工具，應用程式本身沒有變，效果要另外用維護者評估集比較字元錯誤率才知道。
+
 ## 0.3.0-rc.7
 
 第七個 0.3.0 候選版（測試版）：連續模式的獨立文字框與完整芫荽字型、逐字稿搬進主視窗、Windows 上的 Shift+Enter 取代、辨識前自動調整音量、r4 模型進入 whisper.cpp 清單與安裝檔、診斷頁換頁變快、API 位址改為提示文字，以及 12 月下旬的節慶彩蛋。
