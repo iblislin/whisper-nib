@@ -92,13 +92,16 @@ their access. The windows that remain, from the moment of removal:
 | What they still hold | For how long | How to close it sooner |
 |---|---|---|
 | a signed-in browser session | up to `SESSION_HOURS` (8 h by default); it can issue and revoke keys but has no other power | none needed beyond waiting; sessions are stateless cookies |
-| keys they already issued | up to `MAX_KEY_DAYS` (90 days by default; the form refuses an empty or longer expiry unless the operator sets `0`) | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` revokes every active key of that account, audited per key; the gateway honours it within its 30 s lookup cache |
+| web keys they already issued | up to `MAX_KEY_DAYS` (90 days by default; the form refuses an empty or longer expiry unless the operator sets `0`) | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` revokes every active key of that account, audited per key; the gateway honours it within its 30 s lookup cache |
+| app keys they already obtained by signing in from the app (#48) | up to `APP_KEY_DAYS` (180 days by default); an explicit, smaller `MAX_KEY_DAYS` wins, and `MAX_KEY_DAYS=0` does not lift it | the same `revoke --owner` command |
 | a new key | none: signing in again re-evaluates the gate, and they are refused | n/a |
 
-So the worst case for an ordinary removal is 90 days of key use plus 8 hours of session, unless the
+So the worst case for an ordinary removal is 90 days of web-key use (180 days of app-key use,
+by default) plus 8 hours of session, unless the
 operator runs the `revoke --owner` command, which makes it about 30 seconds for keys and the
-remaining session hours for the session. Choosing a shorter `MAX_KEY_DAYS` trades that window
-against how often people have to re-issue.
+remaining session hours for the session. Choosing a shorter `MAX_KEY_DAYS` (which also caps app
+keys) or `APP_KEY_DAYS` trades that window against how often people have to re-issue or sign in
+again; the app reminds the person 7 days before an app key ends.
 
 ## Open questions
 
@@ -111,5 +114,10 @@ against how often people have to re-issue.
 2. Quotas: fixed per group, or requested and approved by an admin?
 3. Retention of usage and audit records (proposal: usage 13 months aggregated daily, audit 2
    years).
-4. Is a WhisperNib-side "sign in to get a key" flow wanted, or is copying a key from the web
-   page enough?
+4. ~~Is a WhisperNib-side "sign in to get a key" flow wanted, or is copying a key from the web
+   page enough?~~ **Decided 2026-12-11, in 0.3.0 (#48):** the app signs in through the browser
+   (loopback redirect + PKCE, a consent page, a one-time code, `POST /app/token`) and keeps the
+   key in the operating system's credential store; copying a key from the web page stays as the
+   fallback for servers that do not advertise `accounts` on `/health` and for other hosts. The
+   design is `docs/superpowers/specs/2026-12-11-app-sign-in-design.md`; the endpoints are in
+   `server/README.md`.
