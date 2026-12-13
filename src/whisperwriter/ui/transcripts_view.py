@@ -32,8 +32,8 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFontMetrics
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
@@ -154,6 +154,8 @@ RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same record
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or length differs from the file that was transcribed.')
 RELOCATE_UNREADABLE = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this file')
+EXPORTED = QT_TRANSLATE_NOOP('transcripts', 'Exported to {name}')
+OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
 
 
 def hms(seconds):
@@ -288,6 +290,7 @@ class TranscriptsView(QWidget):
         self.source = None          # the TranscriptSource of the transcript being reviewed
         self.panel = None           # and its CorrectionPanel
         self._notice = ''           # the queue's last engine notice code
+        self._exported_path = None  # the file the last export wrote (its folder is opened)
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
@@ -381,6 +384,14 @@ class TranscriptsView(QWidget):
         self.review_head.setLayout(head)
         head.setContentsMargins(0, 0, 0, 0)
         right_layout.addWidget(self.review_head)
+        self.export_notice = Message(variant='positive')
+        self.export_notice.setObjectName('transcripts_export_notice')
+        self.export_folder_button = QPushButton(translate(CONTEXT, OPEN_FOLDER))
+        self.export_folder_button.setProperty(VARIANT, BASIC_VARIANT)
+        self.export_folder_button.clicked.connect(self.open_export_folder)
+        self.export_notice.add_action(self.export_folder_button)
+        self.export_notice.hide()
+        right_layout.addWidget(self.export_notice)
         self.review_status = Message(variant='info')
         self.review_status.setObjectName('transcripts_review_status')
         right_layout.addWidget(self.review_status)
@@ -782,6 +793,7 @@ class TranscriptsView(QWidget):
             area.ensureWidgetVisible(self.detail_column, 0, 0)
 
     def _close_review(self):
+        self.export_notice.hide()
         if self.panel is not None:
             self.review_host.removeWidget(self.panel)
             self.panel.hide()
@@ -926,11 +938,23 @@ class TranscriptsView(QWidget):
                             start_dir=start if os.path.isdir(start) else '')
 
     def export(self):
-        """「匯出…」: ask what and where, write the file; returns the path or None."""
+        """「匯出…」: ask what and where, write the file; returns the path or None. A written
+        file is confirmed on the page with the folder action."""
         dialog = self.make_export_dialog()
         if dialog is None:
             return None
         try:
-            return dialog.run()
+            path = dialog.run()
         finally:
             dialog.deleteLater()
+        if path:
+            self._exported_path = path
+            self.export_notice.setText(translate(CONTEXT, EXPORTED).format(
+                name=os.path.basename(path)))
+            self.export_notice.show()
+        return path
+
+    def open_export_folder(self):
+        """「開啟資料夾」: the folder the last export was written to, in the file manager."""
+        if self._exported_path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(self._exported_path)))

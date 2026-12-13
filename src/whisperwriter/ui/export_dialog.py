@@ -55,6 +55,7 @@ class ExportDialog(ChoiceModal):
         self.all_cues = list(cues)
         self.selected_cues = list(selected)
         self.saved_path = None
+        self.saved_bytes = None
         self.add_choice('format', translate(CONTEXT, FORMAT_TITLE),
                         translate(CONTEXT, FORMAT_HINT), list(FORMAT_LABELS), value='srt')
         count = len(self.selected_cues)
@@ -104,28 +105,40 @@ class ExportDialog(ChoiceModal):
         with open(path, 'wb') as f:
             f.write(data)
         self.saved_path = path
+        self.saved_bytes = len(data)
         return path
 
     def ask_path(self):
-        """The platform save dialog, named after the choices; None when it was cancelled."""
+        """The platform save dialog, named after the choices; None when it was cancelled. The
+        main window is raised first and is its parent, so the dialog opens in front of it."""
+        parent = self.parentWidget()
+        host = parent.window() if parent is not None else None
+        if host is not None and hasattr(host, 'bring_to_front'):
+            host.bring_to_front()
         fmt = self.format()
         start = os.path.join(self.start_dir, self.suggested_name()) if self.start_dir \
             else self.suggested_name()
         path, _selected_filter = QFileDialog.getSaveFileName(
-            self.parentWidget(), translate(CONTEXT, SAVE_CAPTION), start,
+            host, translate(CONTEXT, SAVE_CAPTION), start,
             translate(CONTEXT, SAVE_FILTERS[fmt]))
         return path or None
 
     def run(self):
         """Show the dialog; on 「匯出…」 ask for the file name and write it. Returns the path
-        written, None when cancelled or when the file could not be written (the user is told)."""
+        written, None when cancelled or when the file could not be written (the user is told).
+        Every outcome is logged as one line on stdout, never with the transcript's text."""
         if not self.exec():         # QDialog.Rejected is 0, Accepted 1
+            print('transcripts: export: options cancelled')
             return None
         path = self.ask_path()
         if path is None:
+            print(f'transcripts: export: save cancelled ({self.format()})')
             return None
         try:
-            return self.write(path)
+            written = self.write(path)
         except OSError as e:
+            print(f'transcripts: export: {self.format()} to {path} failed: {e}')
             Modal.message(self.parentWidget(), translate(CONTEXT, WRITE_FAILED_TITLE), str(e))
             return None
+        print(f'transcripts: export: wrote {self.format()} to {written}, {self.saved_bytes} bytes')
+        return written

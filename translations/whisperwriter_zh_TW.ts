@@ -3690,6 +3690,14 @@ Takes effect after the program restarts.</source>
         <translation>找不到 FFmpeg</translation>
     </message>
     <message>
+        <source>Exported to {name}</source>
+        <translation>已匯出到〈{name}〉</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
+    </message>
+    <message>
         <source>No transcripts yet. Add a recording, or drop it on this page.</source>
         <translation>還沒有逐字稿。請加入錄音檔，或把檔案拖到這一頁。</translation>
     </message>

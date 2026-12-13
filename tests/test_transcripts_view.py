@@ -27,7 +27,7 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import QDragEnterEvent, QDropEvent  # noqa: E402
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E402
 
@@ -576,6 +576,39 @@ class Exporting(Case):
         with mock.patch.object(tw.ExportDialog, 'run', return_value='/x/y.srt') as run:
             window.export_button.click()
         run.assert_called_once()
+
+    def test_a_written_export_shows_the_notice_and_its_folder_action_opens_the_folder(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        target = os.path.join(self.tmp, 'exported', 'talk.srt')
+        with mock.patch.object(tw.ExportDialog, 'run', return_value=target), \
+                mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
+            window.export_button.click()
+            self.assertTrue(window.export_notice.isVisible())
+            self.assertIn('talk.srt', window.export_notice.text())
+            window.export_folder_button.click()
+        open_url.assert_called_once()
+        self.assertEqual(open_url.call_args.args[0].toLocalFile(), os.path.dirname(target))
+
+    def test_a_cancelled_export_shows_no_notice(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        with mock.patch.object(tw.ExportDialog, 'run', return_value=None):
+            window.export_button.click()
+        self.assertFalse(window.export_notice.isVisible())
+
+    def test_the_notice_goes_when_another_transcript_is_opened(self):
+        first = self.transcript(n=2)
+        other = self.transcript(name='other.mp4', n=2)
+        window = self.window(None)
+        window.open_transcript(first.id)
+        with mock.patch.object(tw.ExportDialog, 'run', return_value='/x/y.srt'):
+            window.export_button.click()
+        self.assertTrue(window.export_notice.isVisible())
+        window.open_transcript(other.id)
+        self.assertFalse(window.export_notice.isVisible())
 
 
 class Themed(Case):

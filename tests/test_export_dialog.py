@@ -6,10 +6,12 @@ bytes written, and the 4-option rule (four format buttons must fit one row in bo
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_export_dialog -v
 """
+import io
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtGui import QDesktopServices  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -145,6 +147,72 @@ class Writing(Case):
                 mock.patch.object(export_dialog.Modal, 'message') as message:
             self.assertIsNone(dialog.run())
         message.assert_called_once()
+
+
+class Logging(Case):
+    """Each export ends with one log line on stdout (the windowed build writes it to
+    whisperwriter.log); none of the four outcomes carries the transcript's text."""
+
+    def logged(self, dialog, exec_result, save=''):
+        out = io.StringIO()
+        with mock.patch.object(ExportDialog, 'exec', return_value=exec_result), \
+                mock.patch.object(QFileDialog, 'getSaveFileName', return_value=(save, '')), \
+                redirect_stdout(out):
+            result = dialog.run()
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, f'one line per outcome, got {lines}')
+        for cue in CUES:
+            self.assertNotIn(cue.text, lines[0], 'no transcript text in the log')
+        return result, lines[0]
+
+    def test_options_cancelled_is_logged(self):
+        result, line = self.logged(self.dialog(), QDialog.Rejected)
+        self.assertIsNone(result)
+        self.assertIn('options cancelled', line)
+
+    def test_save_cancelled_is_logged(self):
+        result, line = self.logged(self.dialog(), QDialog.Accepted)
+        self.assertIsNone(result)
+        self.assertIn('save cancelled', line)
+
+    def test_written_is_logged_with_format_path_and_bytes(self):
+        dialog = self.dialog()
+        dialog.set_format('vtt')
+        target = os.path.join(self.tmp, 'out.vtt')
+        result, line = self.logged(dialog, QDialog.Accepted, save=target)
+        self.assertEqual(result, target)
+        self.assertIn('vtt', line)
+        self.assertIn(target, line)
+        self.assertIn(f'{len(subtitles.encode("vtt", CUES))} bytes', line)
+
+    def test_failed_write_is_logged_with_the_error(self):
+        target = os.path.join(self.tmp, 'no-such-folder', 'x.srt')
+        with self.assertRaises(OSError) as caught:
+            open(target, 'wb')
+        with mock.patch.object(export_dialog.Modal, 'message'):
+            result, line = self.logged(self.dialog(), QDialog.Accepted, save=target)
+        self.assertIsNone(result)
+        self.assertIn('failed', line)
+        self.assertIn(str(caught.exception), line)
+
+
+class Hosting(Case):
+    def test_the_main_window_is_raised_first_and_owns_the_save_dialog(self):
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        order = []
+        host.bring_to_front = mock.Mock(side_effect=lambda: order.append('front'))
+        dialog = ExportDialog('meeting.mp4', CUES, parent=host)
+        self.dialogs.append(dialog)
+
+        def picker(*_args):
+            order.append('save')
+            return '', ''
+        with mock.patch.object(ExportDialog, 'exec', return_value=QDialog.Accepted), \
+                mock.patch.object(QFileDialog, 'getSaveFileName', side_effect=picker) as save:
+            dialog.run()
+        self.assertEqual(order, ['front', 'save'])
+        self.assertIs(save.call_args.args[0], host)
 
 
 class FourOptionRule(unittest.TestCase):
