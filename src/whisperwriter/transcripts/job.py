@@ -29,7 +29,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import engine_gate
-from whisperwriter.transcripts import media, segmenter, store, subtitles
+from whisperwriter.transcripts import chunk_timing, media, segmenter, store, subtitles
 
 SAMPLE_RATE = media.SAMPLE_RATE
 WAIT_RETRY_S = 0.5          # how long a job waits for the engine before asking again
@@ -117,7 +117,7 @@ def _attempt(audio, engine, unavailable, transcribe, context):
 
 
 def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=None, events,
-            cancelled, resume_after_s=0.0, low_priority=False):
+            cancelled, resume_after_s=0.0, low_priority=False, clock=time.monotonic, log=None):
     """Transcribe `source_path`, reporting through `events`; always ends with `finished`.
 
     `engine()` returns the running engine or None, `unavailable()` says why it is None (see the
@@ -127,6 +127,8 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
     (a resumed, interrupted job): the whole file is still decoded and cut, so the sentences
     are exactly those of the first run. `low_priority` (#79) runs the FFmpeg probe and decode
     at low CPU priority (the thread's own priority is the caller's: queue._thread_main).
+    `clock` (monotonic seconds) and `log` (one line per call) are the timing lines' clock and
+    sink (#101, chunk_timing): time.monotonic and ConfigManager.console_print by default.
 
     The error in `finished` is a MediaError's text (`no_audio`, `decode_failed: <ffmpeg's last
     line>`, `no_ffmpeg: ...`) or `<ExceptionName>: <message>`.
@@ -136,9 +138,14 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
         transcribe = transcription.transcribe_timed
     if gate is None:
         gate = engine_gate.GATE
+    if log is None:
+        from whisperwriter.utils import ConfigManager
+        log = ConfigManager.console_print
+    timing = chunk_timing.FileTiming(source_path, clock=clock, log=log)
     status, error = store.DONE, None
     pcm_path = None
     samples = None
+    audio_s = None
     try:
         events.phase.emit(PHASE_DECODING)
         total = media.probe_duration(source_path, ffmpeg, low_priority=low_priority) or 0.0
@@ -149,9 +156,10 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
             lambda seconds: events.progress.emit(min(seconds, total) if total else seconds, total),
             cancelled, low_priority=low_priority)
         if count > 0:
+            audio_s = count / SAMPLE_RATE
             samples = np.memmap(pcm_path, dtype=np.int16, mode='r')
             _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
-                        resume_after_s)
+                        resume_after_s, timing)
     except (_Cancelled, media.MediaError) as e:
         if isinstance(e, _Cancelled) or e.kind == 'cancelled':
             status = store.CANCELLED
@@ -165,11 +173,12 @@ def run_job(source_path, *, ffmpeg, engine, unavailable, transcribe=None, gate=N
         samples = None              # release the mapping first: Windows cannot delete a mapped file
         if pcm_path:
             _remove(pcm_path)
+        timing.summary(audio_s if status == store.DONE else None)
         events.finished.emit(status, error)
 
 
 def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelled,
-                resume_after_s):
+                resume_after_s, timing):
     total = len(samples) / SAMPLE_RATE
     events.phase.emit(PHASE_TRANSCRIBING)
     events.progress.emit(resume_after_s, total)
@@ -178,7 +187,7 @@ def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelle
     last_end = 0.0
     model_in_use = None
     reason_shown = ''
-    for span in spans:
+    for index, span in enumerate(spans):
         audio = np.array(samples[span.start:span.end])      # a copy: no view of the mapping lives on
         while True:
             if cancelled():
@@ -186,7 +195,9 @@ def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelle
             with gate.transcript(cancelled) as entered:
                 if not entered:
                     raise _Cancelled()
+                request_started = timing.now()
                 pieces, model, reason = _attempt(audio, engine, unavailable, transcribe, context)
+                responded = timing.now()
             if pieces is not None:
                 break
             if reason != reason_shown:
@@ -199,6 +210,8 @@ def _transcribe(samples, engine, unavailable, transcribe, gate, events, cancelle
         if model_in_use is not None and model is not model_in_use:
             events.engineChanged.emit()
         model_in_use = model
+        timing.chunk(index, (span.end - span.start) / SAMPLE_RATE, request_started, responded,
+                     model)
         cues, last_end = shape_pieces(pieces, span, last_end)
         if cues:
             context = cues[-1].text
