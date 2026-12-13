@@ -132,7 +132,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -169,15 +169,15 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:652 |
-| `QLabel` | 29 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/app_window.py:170, ui/correction_panel.py:530, ui/correction_panel.py:548 and 25 more |
-| `QLineEdit` | 3 | Text input | ui/label_stats.py:157, ui/settings_widgets.py:353, ui/settings_window.py:821 |
+| `QLabel` | 31 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/api_account.py:156, ui/api_account.py:191, ui/app_window.py:170 and 27 more |
+| `QLineEdit` | 3 | Text input | ui/label_stats.py:157, ui/settings_widgets.py:353, ui/settings_window.py:843 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:875 |
 | `QMenu` | 2 | Tray menu | tray.py:105, ui/recent_errors.py:189 |
 | `QPlainTextEdit` | 1 | Plain text box | ui/correction_panel.py:908 |
-| `QPushButton` | 42 | Button (grey, primary, basic) | evalset/ui.py:481, ui/app_window.py:214, ui/app_window.py:218, ui/app_window.py:231 and 38 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:181, ui/review_dialog.py:157, ui/settings_window.py:378 |
+| `QPushButton` | 43 | Button (grey, primary, basic) | evalset/ui.py:481, ui/api_account.py:201, ui/app_window.py:214, ui/app_window.py:218 and 39 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:181, ui/review_dialog.py:157, ui/settings_window.py:400 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 23 | (a layout widget, no look of its own) | ui/app_window.py:384, ui/app_window.py:432, ui/app_window.py:485, ui/correction_panel.py:526 and 19 more |
+| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py:168, ui/app_window.py:384, ui/app_window.py:432, ui/app_window.py:485 and 20 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
