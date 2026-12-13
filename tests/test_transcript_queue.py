@@ -346,5 +346,62 @@ class Events(QueueCase):
         self.assertFalse(queue.active())
 
 
+class LowPriority(QueueCase):
+    """#79: the job's flag, and the lowering of the worker thread from inside the thread."""
+
+    def run_stub(self, **over):
+        seen = {}
+
+        def runner(source_path, *, events, **kwargs):
+            seen['kwargs'] = kwargs
+            seen['thread'] = threading.current_thread().name
+            events.finished.emit('done', None)
+
+        queue = self.make_queue(runner=runner, **over)
+        queue.add([self.source('a.mp4')])
+        self.run_to_idle(queue)
+        return seen
+
+    def lowered_from(self, **over):
+        calls = []
+        with mock.patch.object(tqueue.priority, 'lower_current_thread',
+                               side_effect=lambda: calls.append(threading.current_thread().name)):
+            seen = self.run_stub(**over)
+        return seen, calls
+
+    def test_on_by_default(self):
+        seen, calls = self.lowered_from()
+        self.assertIs(seen['kwargs']['low_priority'], True)
+        self.assertEqual(calls, ['transcript-job'])
+        self.assertEqual(seen['thread'], 'transcript-job')
+
+    def test_the_setting_is_asked_when_a_job_starts(self):
+        answers = iter([False, True])
+        calls = []
+        with mock.patch.object(tqueue.priority, 'lower_current_thread',
+                               side_effect=lambda: calls.append(1)):
+            queue = self.make_queue(low_priority=lambda: next(answers), runner=lambda *a, **k: k[
+                'events'].finished.emit('done', None))
+            queue.add([self.source('a.mp4')])
+            self.run_to_idle(queue)
+            self.assertEqual(calls, [])
+            queue.add([self.source('b.mp4')])
+            self.run_to_idle(queue)
+        self.assertEqual(calls, [1])
+
+    def test_off_leaves_the_thread_and_the_children_alone(self):
+        seen, calls = self.lowered_from(low_priority=lambda: False)
+        self.assertIs(seen['kwargs']['low_priority'], False)
+        self.assertEqual(calls, [])
+
+    def test_a_refused_nice_does_not_fail_the_job(self):
+        with mock.patch.object(tqueue.priority.os, 'setpriority',
+                               side_effect=PermissionError('no'), create=True), \
+                mock.patch.object(tqueue.priority.sys, 'platform', 'linux'):
+            seen = self.run_stub()
+        self.assertIn('kwargs', seen)
+        self.assertEqual([s for _t, s in self.finished], ['done'])
+
+
 if __name__ == '__main__':
     unittest.main()

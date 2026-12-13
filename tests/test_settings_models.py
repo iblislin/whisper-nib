@@ -111,6 +111,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
+                            'misc.transcripts_low_priority',    # #79
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():

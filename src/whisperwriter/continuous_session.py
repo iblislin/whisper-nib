@@ -36,5 +36,10 @@ class SessionBuffer:
         """Every segment, stitched in the order it was added."""
         return ''.join(self._segments)
 
+    @property
+    def segment_count(self):
+        """How many segments the text is made of (blank ones were never kept)."""
+        return len(self._segments)
+
     def __bool__(self):
         return bool(self._segments)

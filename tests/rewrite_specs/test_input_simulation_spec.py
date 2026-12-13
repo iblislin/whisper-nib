@@ -102,6 +102,9 @@ class RecordingLastPaste:
     def disarm(self, reason):
         self.events.append(('disarm', reason))
 
+    def mark_unsupported(self, reason):
+        self.events.append(('unsupported', reason))
+
     @contextlib.contextmanager
     def synthetic(self, guard=None):
         reason = guard() if guard else None
@@ -177,7 +180,7 @@ class Base(unittest.TestCase):
 
     def effects(self):
         """Only the externally visible effects: subprocess runs, clipboard writes, last_paste."""
-        keep = ('run', 'copy', 'arm', 'disarm', 'synthetic-enter', 'synthetic-exit')
+        keep = ('run', 'copy', 'arm', 'disarm', 'unsupported', 'synthetic-enter', 'synthetic-exit')
         return [e for e in self.events if e[0] in keep]
 
 
@@ -637,7 +640,7 @@ class TypedMethodsSpec(Base):
         self.assertEqual([e for e in self.events if e[0] == 'sleep'], [('sleep', 0.25)] * 2)
         self.assertIn(('config', ('post_processing', 'writing_key_press_delay')), self.events)
         self.assertEqual(result, PasteResult(True, 0, None))
-        self.assertEqual(self.effects(), [('disarm', 'input_method pynput cannot be replaced')])
+        self.assertEqual(self.effects(), [('unsupported', 'input_method pynput cannot be replaced')])
 
     def test_ydotool_command(self):
         sim = self.make('ydotool')
@@ -645,7 +648,7 @@ class TypedMethodsSpec(Base):
             result = sim.typewrite('hi there')
         run.assert_called_once_with(['ydotool', 'type', '--key-delay', '5.0', '--', 'hi there'])
         self.assertEqual(result, PasteResult(True, 0, None))
-        self.assertEqual(self.effects(), [('disarm', 'input_method ydotool cannot be replaced')])
+        self.assertEqual(self.effects(), [('unsupported', 'input_method ydotool cannot be replaced')])
 
     def test_ydotool_failure_exits(self):
         sim = self.make('ydotool')
@@ -663,7 +666,7 @@ class TypedMethodsSpec(Base):
         self.assertEqual(self.dotool.stdin.mock_calls, [
             mock.call.write('typedelay 10.0\n'), mock.call.write('type 你好 ok\n'), mock.call.flush()])
         self.assertEqual(result, PasteResult(True, 0, None))
-        self.assertEqual(self.effects(), [('disarm', 'input_method dotool cannot be replaced')])
+        self.assertEqual(self.effects(), [('unsupported', 'input_method dotool cannot be replaced')])
 
     def test_quirk_dotool_passes_newlines_through(self):
         sim = self.make('dotool')
@@ -684,7 +687,8 @@ class TypedMethodsSpec(Base):
         sim = self.make('carrier-pigeon')
         result = sim.typewrite('x')
         self.assertEqual(result, PasteResult(True, 0, None))
-        self.assertEqual(self.effects(), [('disarm', 'input_method carrier-pigeon cannot be replaced')])
+        self.assertEqual(self.effects(), [
+            ('unsupported', 'input_method carrier-pigeon cannot be replaced')])
 
 
 # --------------------------------------------------------------------------------------------
@@ -921,28 +925,85 @@ class ClipboardWindowsSpec(Base):
         self.sim.last_paste = RecordingLastPaste(self.events)
         self.events.clear()
 
-    def test_windows_paste_is_ctrl_v_through_pynput(self):
+    def test_windows_paste_is_ctrl_v_through_pynput_and_arms_inside_the_bracket(self):
         self.sim.target_window_id = '42'
         result = self.sim.typewrite('中文')
         self.assertEqual(result, PasteResult(True, 0, None))
         seq = [e for e in self.events if e[0] in
                ('copy', 'sleep', 'ctrl-down', 'press', 'release', 'ctrl-up', 'arm', 'disarm',
-                'synthetic-enter')]
+                'synthetic-enter', 'synthetic-exit')]
         self.assertEqual(seq, [
             ('sleep', 0.05),                 # after activating the target
             ('copy', '中文'),
-            ('sleep', 0.15), ('ctrl-down',), ('press', 'v'), ('release', 'v'), ('ctrl-up',),
-            ('disarm', 'replace is not supported on Windows'), ('sleep', 0.4), ('copy', 'OLD')])
+            ('sleep', 0.15), ('synthetic-enter', False, None),
+            ('ctrl-down',), ('press', 'v'), ('release', 'v'), ('ctrl-up',),
+            ('arm', '中文', '42'), ('synthetic-exit',),
+            ('sleep', 0.4), ('copy', 'OLD')])
         self.assertEqual(self.controller.pressed.call_args, mock.call(sim_mod.Key.ctrl))
         self.assertIn(('SetForegroundWindow', 42), self.user32.calls)
 
-    def test_windows_replace_is_never_honoured(self):
-        self.sim.target_window_id = None   # checked before "no target"
+    def paste_effects(self):
+        keep = ('copy', 'ctrl-down', 'press', 'release', 'ctrl-up', 'arm', 'disarm',
+                'synthetic-enter', 'synthetic-exit')
+        return [e for e in self.events if e[0] in keep]
+
+    def test_windows_replace_sends_backspaces_inside_the_guarded_bracket_then_pastes(self):
+        # #84: the Windows quirk "a replace is never honoured" is gone
+        self.sim.target_window_id = '42'
+        guard = mock.Mock(return_value=None)
+        result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
+        self.assertEqual(result, PasteResult(True, 2, None))
+        guard.assert_called_once_with()
+        backspace = sim_mod.Key.backspace
+        self.assertEqual(self.paste_effects(), [
+            ('copy', 'new'),
+            ('synthetic-enter', True, None),
+            ('press', backspace), ('release', backspace),
+            ('press', backspace), ('release', backspace),
+            ('synthetic-exit',),
+            ('synthetic-enter', False, None),
+            ('ctrl-down',), ('press', 'v'), ('release', 'v'), ('ctrl-up',),
+            ('arm', 'new', '42'), ('synthetic-exit',),
+            ('copy', 'OLD')])
+
+    def test_windows_replace_without_a_target_is_not_attempted(self):
+        self.sim.target_window_id = None
         guard = mock.Mock(return_value=None)
         result = self.sim.typewrite('x', replace=ReplaceRequest(3, guard))
-        self.assertEqual(result, PasteResult(True, 0, 'replace needs xdotool, which Windows lacks'))
+        self.assertEqual(result, PasteResult(True, 0, 'no target window is known'))
         guard.assert_not_called()
+        self.assertNotIn(('press', sim_mod.Key.backspace), self.events)
 
+    def test_windows_replace_checks_the_foreground_window_again_inside_the_bracket(self):
+        self.sim.target_window_id = '42'
+
+        def other_window_took_the_focus():
+            self.user32.foreground = 99
+            return None
+
+        guard = mock.Mock(side_effect=other_window_took_the_focus)
+        result = self.sim.typewrite('new', replace=ReplaceRequest(2, guard))
+        self.assertEqual(result, PasteResult(
+            True, 0, 'the guard changed before the first BackSpace: '
+                     'the target window lost the focus'))
+        self.assertNotIn(('press', sim_mod.Key.backspace), self.events)
+        self.assertIn(('press', 'v'), self.events)
+
+    def test_windows_replace_refused_by_the_guard_degrades_to_a_plain_paste(self):
+        self.sim.target_window_id = '42'
+        result = self.sim.typewrite('new', replace=ReplaceRequest(2, lambda: 'user-typed'))
+        self.assertEqual(result, PasteResult(
+            True, 0, 'the guard changed before the first BackSpace: user-typed'))
+        self.assertNotIn(('press', sim_mod.Key.backspace), self.events)
+        self.assertIn(('arm', 'new', '42'), self.events)
+
+    def test_windows_a_key_that_fails_to_send_disarms_and_raises(self):
+        self.sim.target_window_id = '42'
+        self.controller.press.side_effect = OSError('SendInput failed')
+        with self.assertRaises(OSError):
+            self.sim.typewrite('x')
+        self.assertIn(('disarm', 'the paste did not go out cleanly'), self.events)
+        self.assertFalse(any(e[0] == 'arm' for e in self.events))
     def test_windows_quirk_paste_key_override_is_logged_but_not_used(self):
         self.user32.class_name = 'URxvt'
         self.sim.target_window_id = '42'

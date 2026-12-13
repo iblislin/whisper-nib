@@ -791,7 +791,9 @@ class ReplayFeed(unittest.TestCase):
         self.assertIsNotNone(sd)
 
     def test_a_callback_within_the_ring_loses_nothing(self):
-        feed = replay_input.Feed(self.signal(20), ring_s=0.1)
+        # a ring of half a second: a loaded machine (12 test shards) can stall the pacing thread
+        # for longer than the 100 ms the held-callback case above is built around (#90)
+        feed = replay_input.Feed(self.signal(20), ring_s=0.5)
         self.play(feed, lambda *args: time.sleep(0.015))
         self.assertEqual((feed.dropped, feed.flags_sent), (0, 0))
 

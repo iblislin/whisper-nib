@@ -1632,6 +1632,18 @@ class Misc(Section):
             '• zh_TW: Traditional Chinese (Taiwan).\n'
             '• en: English.\n\n'
             'Takes effect after the program restarts.'))
+    # #79. A file without it gets the default (no schema step: the default is valid).
+    transcripts_low_priority: bool = Field(
+        True, title='Transcribe files at low priority',
+        json_schema_extra=ui(apply='live', portability=PORTABLE),
+        description=(
+            'Transcribing a recording file (the Transcripts window) runs at a lower priority '
+            'than dictation, so dictating while a file is being transcribed stays responsive. '
+            'Decoding the file with FFmpeg and the transcribing thread get a lower processor '
+            'priority.\n\n'
+            'This helps most when the processor does the transcribing. It does not change the '
+            'graphics card: there the file waits between its sentences while you dictate, with '
+            'this setting on or off. The next file uses the new choice.'))
 
 
 class CorrectionPopup(Section):

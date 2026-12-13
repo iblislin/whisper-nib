@@ -379,7 +379,9 @@ is built last, on a worker thread (§9.1).
    `self.on_activation`, `"on_deactivate"` → `self.on_deactivation`. The input simulator keeps a
    `last_paste` tracker; set `last_paste.monitor_ok` to a zero-argument function returning
    whether the listener's current backend (`key_listener.active_backend`, may be none) has a
-   truthy `reports_activity` attribute (missing attribute or no backend → `False`, always a
+   truthy `reports_activity` attribute and is not saying `listening` is false (a backend with no
+   `listening` attribute counts as listening; #84: monitor_ok is true only while the listener
+   really runs) (missing attribute or no backend → `False`, always a
    real `bool`); register `last_paste.on_activity` as callback `"on_activity"`.
 5. (until #69 `self.attach_key_capture()`; it now runs in `_attach_built_window()`, §8.1, since
    it needs the window.)
@@ -736,8 +738,11 @@ offered to the status page as the fact `last_api_timing`.
 - `open_correction_popup_from_tray()`: `self.open_correction_popup(input_simulator.target_window_id)`
   — the window of the last dictation, not the active one (the tray click has just moved focus).
 - `paste_correction(text, target)`: `paste_correction(input_simulator, text, target,
-  correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste)` using
-  the module-level function of that name.
+  correction_popup.submission, <post_processing.add_trailing_space>, self.announce_paste,
+  report)` using the module-level function of that name; `report(error)` is
+  `error_log.report(error, stage='replace')` (#84: a Shift+Enter that fell back to a plain paste is
+  recorded as a paste-category event, code `replace-refused`; `show_error` lists it on the 診斷
+  page without a second toast or label, `error_log.QUIET_CODES`).
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:
@@ -881,15 +886,17 @@ Now the segments pile up (§17.5) and are pasted once, here.
 1. Take `_session` and set it to none; with none, or a buffer that holds nothing (the session
    heard nothing), return: nothing is pasted, nothing chimes. `failed` makes no difference: a
    session that ended on a failure still pastes what was heard (the recorder reported the failure).
-2. `typist.submit(_deliver_session, buffer.target, buffer.text())`. The text is the segments
+2. `typist.submit(_deliver_session, buffer.target, buffer.text(), buffer.segment_count)`. The text is the segments
    stitched in order by plain concatenation (each keeps the spacing `post_processing` gave it, so
    this is what the separate pastes added up to; a pair of marks that spans two segments is
    whole, there being one paste).
-3. `_deliver_session(target, text)`, on the typing worker: `input_simulator.paste_into(target,
+3. `_deliver_session(target, text, segments=1)`, on the typing worker: `input_simulator.paste_into(target,
    text)` (input_simulation.md §5.3a). When it raises `TargetWindowGone`: open the correction
    window on the GUI thread (`open_correction_popup()`), then let the exception go on to the
    worker's `on_error`, which reports it as a paste failure (the toast says the window was closed
-   and the text is on the clipboard; the 診斷 page lists it). Otherwise play the chime, on the GUI
+   and the text is on the clipboard; the 診斷 page lists it). Otherwise call
+   `input_simulator.last_paste.note_session_paste(segments)` (#84: only a session of one segment
+   can be replaced by Shift+Enter) and play the chime, on the GUI
    thread, when `misc.noise_on_completion` is truthy.
 4. (#89) The transcript box beside the REC label closes AFTER the paste, whatever it did:
    `rec_indicator.end_session_text()` (when `rec_indicator` is truthy) runs on the GUI thread
@@ -997,6 +1004,9 @@ Tests: tests/test_error_wiring.py (this file), test_error_toast.py, test_recent_
   `cleanup()`). A report from any thread reaches `show_error(entry)` on the GUI thread through
   `_run_on_gui`, in the order made.
 - `show_error(entry)` (GUI thread; nothing once `_shutting_down`): `ErrorToaster.notify(entry)`
+  (not for an entry whose code is in `error_log.QUIET_CODES`, i.e. `replace-refused`, #84: the
+  correction paste has already told the user; such an entry only refreshes the list below and
+  sets no label)
   (made on first use; its `detailsRequested` is `show_error_details`, which opens the 診斷 page,
   `AppWindow.show_diagnostics()`); the open window re-reads its list (`refresh_recent_errors`);
   then the REC label: nothing for an entry with a `fallback` (the take went through; the toast

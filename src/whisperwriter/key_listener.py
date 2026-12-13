@@ -589,6 +589,14 @@ class PynputBackend(InputBackend):
         waiter.start()
         waiter.join(timeout)
 
+    @property
+    def listening(self):
+        """Whether both listeners are running right now. A listener that was stopped, or whose
+        callback raised (that ends the pynput thread, spec quirk), reports nothing: replacing a
+        paste on the strength of a monitor that is not there would delete the user's text."""
+        return all(listener is not None and listener.running and listener.is_alive()
+                   for listener in (self.keyboard_listener, self.mouse_listener))
+
     def stop(self):
         """Stop both listeners and forget them; harmless when not started."""
         for listener in (self.keyboard_listener, self.mouse_listener):

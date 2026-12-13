@@ -116,7 +116,8 @@ class CorrectionTab(unittest.TestCase):
     def test_the_misc_tab_keeps_the_others_and_has_no_empty_header(self):
         order = tab_order(self.w, 'misc')
         fields = [path for kind, path in order if kind == 'field']
-        self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language'])
+        self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language',
+                                  'misc.transcripts_low_priority'])    # #79
         self.assertEqual([kind for kind, _ in order if kind == 'header'], [])
 
     def test_the_setting_keeps_its_configuration_keys(self):

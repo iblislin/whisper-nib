@@ -1872,16 +1872,38 @@ class Wiring(unittest.TestCase):
         # Two options: a Semantic button group (ui-design.md: fewer than 4 options).
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
+        from whisperwriter import app_paths
         from whisperwriter.semantic_qt import ButtonGroup
         from whisperwriter.ui.settings_window import SettingsWindow
         from whisperwriter.utils import ConfigManager
+        for patch in (mock.patch.object(ConfigManager, '_instance', None),
+                      mock.patch.dict(app_paths._configured)):
+            patch.start()
+            self.addCleanup(patch.stop)
         ConfigManager.initialize()
         win = SettingsWindow()
+        self.addCleanup(win.deleteLater)
         group = win.findChild(ButtonGroup, 'updates_channel_input')
         self.assertIsNotNone(group)
         self.assertEqual(group.options(), ['stable', 'beta'])
         self.assertEqual(group.value(), 'stable')
         win.close()
+
+    def test_the_settings_window_case_leaves_no_configuration_behind(self):
+        # #90: it used to leave the real ConfigManager singleton (misc.playful_status_text on)
+        # for every later module of the shard, which made a bare RecIndicator pick random
+        # Transcribing phrases and test_rec_indicator_session fail on their widths
+        from whisperwriter import app_paths
+        from whisperwriter.utils import ConfigManager
+        name = 'test_settings_window_offers_the_channel_as_a_button_group'
+        with mock.patch.object(ConfigManager, '_instance', None), \
+                mock.patch.dict(app_paths._configured):
+            folders = dict(app_paths._configured)
+            result = unittest.TestResult()
+            Wiring(name).run(result)
+            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+            self.assertIsNone(ConfigManager._instance)
+            self.assertEqual(app_paths._configured, folders)
 
     def test_main_passes_the_configured_channel(self):
         from whisperwriter import main

@@ -306,6 +306,10 @@ activates under evdev.
 ## 7. `PynputBackend`
 
 - `reports_activity` is `True`.
+- `listening` (property, #84): `True` only while both the keyboard and the mouse listener exist,
+  have `running` true and their thread is alive; `False` before `start()`, after `stop()`, and
+  once a listener has ended (a raising callback ends the pynput thread, §7.2 quirk). `main.py`
+  folds it into `last_paste.monitor_ok`.
 - `is_available()`: whether `import pynput` succeeds.
 - Construction does nothing observable.
 - `start()`:

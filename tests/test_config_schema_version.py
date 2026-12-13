@@ -46,7 +46,8 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'misc.transcript_font': 'label',    # #89
                                'recording_options.max_duration': 300000,   # 0.2.1 #60
-                               'recording_options.normalise_audio': True}   # #83
+                               'recording_options.normalise_audio': True,   # #83
+                               'misc.transcripts_low_priority': True}   # #79
 
 # Issue #43: the two templates' vocabulary was made neutral after the golden file was generated.
 # For the templates these three values must load exactly as the file states them (checked
