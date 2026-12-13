@@ -261,6 +261,21 @@ class FieldStates(unittest.TestCase):
         self.assertIn('what it does', field.label.toolTip())
         self.assertEqual(field.label.cursor().shape(), Qt.WhatsThisCursor)
 
+    def test_bar_is_a_colour_strip_on_the_left_edge_until_removed(self):
+        field = Field('Label', QLineEdit(), '')
+        self.addCleanup(field.deleteLater)
+        field.resize(300, 80)
+        field.show()
+        QApplication.processEvents()
+        self.assertIsNone(field.bar_colour())
+        field.set_bar(tokens.ORANGE)
+        self.assertEqual(field.bar_colour(), tokens.ORANGE)
+        image = field.grab().toImage()
+        self.assertEqual(image.pixelColor(0, field.height() // 2).name().upper(),
+                         tokens.ORANGE.upper(), 'the bar starts at the left edge')
+        field.set_bar(None)
+        self.assertIsNone(field.bar_colour())
+
     def test_disable_with_reason_keeps_the_value(self):
         edit = QLineEdit('kept')
         field = Field('Label', edit, 'help')

@@ -3215,6 +3215,12 @@ Takes effect after the program restarts.</source>
         <source>Reset to saved settings</source>
         <translation>還原成已儲存的設定</translation>
     </message>
+    <message numerus="yes">
+        <source>%n change(s) not applied yet</source>
+        <translation>
+            <numerusform>有 %n 項修改尚未套用</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Apply</source>
         <translation>套用</translation>

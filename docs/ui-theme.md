@@ -254,6 +254,15 @@ value is a token already recorded above; nothing new is added.
 | joint | `LABEL_OVERLAP_PX` (1 px) | the label sits 1 px over the button's last column, and is as tall as the button | `button.css:358` `margin: 0 0 0 -1px !important`, `display: flex` |
 | pointer | (code) | pointing-hand cursor on button and label | the user, 2026-12-08 |
 
+### 0.3.0 additions: the unapplied marks (#94, `src/whisperwriter/ui/settings_window.py`)
+
+Fomantic-qt has no `empty circular` label variant, so both marks are painted with existing tokens.
+
+| Part | Token(s) | Value | Source |
+|---|---|---|---|
+| tab dot | `EMPTY_CIRCLE_EM` (+ `ORANGE`) | `.5em`, `#F2711C`, centred in the item's right padding (`VTAB_PADDING_EM`), so the column never changes width | `label.css .ui.empty.circular.label` (@emptyCircleSize); `site.variables` @orange |
+| field bar | `FIELD_BAR_EM` (+ `ORANGE`) | `.25em` strip at the field's left edge, inside its margin | WhisperWriter's own choice; no Fomantic rule |
+
 ## HiDPI (rc.4)
 
 - Every widget length is em/rem of the base font (`ui.tokens.px`, `ui.base_window.em`);

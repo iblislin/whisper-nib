@@ -234,6 +234,40 @@ class IconStrip(unittest.TestCase):
         self.assertEqual(image.pixelColor(50, 20).alpha(), 0, 'the gap beside it is clear')
 
 
+class TabMarks(unittest.TestCase):
+    """#94: a coloured dot at an item's right end (Fomantic `ui empty circular label`)."""
+
+    def setUp(self):
+        self.base = themed(self)
+        self.tabs = VerticalTabs()
+        self.addCleanup(dispose, self.tabs)
+        for name in ('one', 'two'):
+            self.tabs.addTab(QLabel(name), name.capitalize(), an_icon())
+        self.tabs.resize(300, 200)
+        self.tabs.show()
+        APP.processEvents()
+
+    def test_a_mark_is_a_colour_and_a_tooltip_and_removing_it_clears_both(self):
+        self.tabs.set_tab_mark(1, tokens.ORANGE, '有 1 項修改尚未套用')
+        self.assertEqual(self.tabs.tab_mark(1), tokens.ORANGE)
+        self.assertIsNone(self.tabs.tab_mark(0))
+        self.assertEqual(self.tabs.tab_button(1).toolTip(), '有 1 項修改尚未套用')
+        self.tabs.set_tab_mark(1, None)
+        self.assertIsNone(self.tabs.tab_mark(1))
+        self.assertEqual(self.tabs.tab_button(1).toolTip(), '')
+
+    def test_the_dot_is_painted_in_its_item_only_while_marked(self):
+        def orange_pixels(button):
+            image = button.grab().toImage()
+            return sum(1 for x in range(image.width() * 3 // 4, image.width())
+                       for y in range(image.height())
+                       if image.pixelColor(x, y).name().upper() == tokens.ORANGE.upper())
+        self.assertEqual(orange_pixels(self.tabs.tab_button(1)), 0)
+        self.tabs.set_tab_mark(1, tokens.ORANGE)
+        self.assertGreater(orange_pixels(self.tabs.tab_button(1)), 0)
+        self.assertEqual(orange_pixels(self.tabs.tab_button(0)), 0)
+
+
 class Tokens(unittest.TestCase):
     def test_the_item_padding_token_exists_with_its_source(self):
         self.assertEqual(len(tokens.VTAB_PADDING_EM), 2)
