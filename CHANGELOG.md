@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **REC 標籤與逐字稿框貼齊，接合處的圓角與漸層；逐字稿框字型旁有範例文字**（#93）：兩個浮動視窗之間原本有空隙，現在框的邊緣直接貼著 REC（REC 在下方時框在上面，在上方時框在下面），沒有間距。框的最小寬度等於 REC 的寬度，左緣對齊；文字變長時框往右長，到螢幕邊緣才往左移。接合的那一邊：寬度相同時框與 REC 的接合角都改直角，看起來是同一塊；框比 REC 寬時，只有框超出 REC 寬度的那個接合角保留圓角，REC 維持直角。框沒有顯示時（非連續模式，或框已關閉）REC 恢復四個圓角。連續模式且框顯示時，REC 的接合邊會從框的底色漸變到 REC 的紅色（約 12% 的高度）；按停止後 REC 換成「轉寫中」的樣子，接合角與漸層仍然保留，直到框關閉。設定「錄音」頁的「逐字稿框字型」旁邊，現在有一行中英夾雜的範例文字，用選定的字型畫出，切換選項時立刻更新。
+
 - **訓練加上 CTC 輔助 loss：`--ctc-weight`，讓 encoder 學到更貼近聲音的特徵，decoder 與匯出的模型架構完全不變**（#91，第一階段）：LoRA 訓練腳本（`tools/gpu-train/train_lora_r32.py`）新增 `--ctc-weight λ`（預設 **0＝關閉**，關閉時訓練結果與以前逐位元相同，檢查點與記錄檔也沒有任何新欄位）與 `--ctc-targets chars`。λ 大於 0 時，encoder 輸出後面接一層 Linear（只在訓練時存在，與 LoRA 用同一個 optimizer），答案是訓練文字的字元（CJK 字、英文字母、數字、標點，另有 blank），總 loss ＝ (1 − λ)·CE ＋ λ·CTC。CTC 用獨立函式 `tolerant_ctc_loss`（`tools/gpu-train/ctc_aux.py`）計算：答案的某個位置可以是一組可接受的符號，組內符號的機率在對數空間 `logsumexp` 成一個虛擬類別後交給 PyTorch 內建的 `ctc_loss`；第一階段每個位置只有一個符號（結果與內建 `ctc_loss` 完全相同），之後的注音與破音字共用同一個函式。CTC 頭的權重與 optimizer 狀態存進每個 checkpoint，`--resume auto` 接續的結果與不中斷的訓練逐位元相同（含 CTC 頭）；λ、目標種類或字元表和上次不同時拒絕接續。步驟記錄、`progress.json`（`ce_loss`、`ctc_loss`）與 dev loss（`dev_ce`、`dev_ctc`）都把 CE 與 CTC 分開列。**匯出的模型不含 CTC 頭**：合併步驟移到 `tools/gpu-train/merge_adapter.py`（`merge_and_convert.sh` 呼叫它），丟掉任何 `ctc_head.*` 並確認 state dict 的 key 與原始 Whisper 完全相同才存檔，所以 CTranslate2 與 ggml 的轉換完全不用改。Colab／Kaggle notebook 的設定格新增 `CTC_WEIGHT`（預設 0）。測試全在 CPU、用極小的 Whisper：`tolerant_ctc_loss` 與內建 `ctc_loss` 數值相等、與暴力窮舉所有對齊路徑的機率加總相等（含替代符號）、替代集合的每個成員都收到梯度；λ=0 與沒有任何 CTC 程式碼的迴圈逐位元相同；λ=0.3 時 CE 與 CTC 都下降、中斷後接續與不中斷逐位元相同；合併後的 key 集合與原模型相同，CTranslate2 模型可載入並解碼；每個關鍵行為都做過「刻意破壞」驗證。文件：`docs/colab-training.md`、`tools/gpu-train/README.md`。這只是訓練工具，應用程式本身沒有變，效果要另外用維護者評估集比較字元錯誤率才知道。
 
 ## 0.3.0-rc.7

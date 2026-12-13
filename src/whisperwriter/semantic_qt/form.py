@@ -345,13 +345,19 @@ class Field(QWidget):
         control, left-aligned (`ActionRowLayout`), at the button's natural width either way.
         Like a companion (add_companion, which this one is, but placed beside a control that
         does not stretch) it shares the field's tooltip and is greyed with it."""
+        self.action_buttons.append(button)
+        return self.add_beside(button)
+
+    def add_beside(self, widget):
+        """A widget of its own after the control, a button (add_action_button) or a sample line
+        (#93): placed as an action button is, and it shares the field's tooltip and is greyed
+        with it. Returns it."""
         if self._actions_box is None:
             self._wrap_in_action_row()
-        self._actions_box.layout().addWidget(button, 0, Qt.AlignVCenter)
-        self.action_buttons.append(button)
-        self.companions.append(button)
+        self._actions_box.layout().addWidget(widget, 0, Qt.AlignVCenter)
+        self.companions.append(widget)
         self._apply_tooltips()
-        return button
+        return widget
 
     # badge ---------------------------------------------------------------------------------
     def set_badge(self, text):
