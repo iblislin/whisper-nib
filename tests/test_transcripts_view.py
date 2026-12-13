@@ -852,6 +852,22 @@ class Responsive(Case):
         self.assertTrue(window.two_columns())
 
 
+class ReviewBoxes(Case):
+    """#96: the review's result box and correction box (the per-line editor) are the same
+    height, equal at every window height."""
+
+    def test_a_review_gives_the_two_boxes_the_same_height(self):
+        record = self.transcript(n=3)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        for height in (60, 90):
+            window.resize(em(tw.COLUMN_EM * 3), em(height))
+            for _ in range(5):
+                APP.processEvents()
+            panel = window.panel
+            self.assertLessEqual(abs(panel.committed.height() - panel.edit.height()), 1)
+
+
 class PageIsBuiltOnce(Case):
     """ui-design.md 'Pages are built once' (#88): showing the page again creates no widget."""
 

@@ -416,6 +416,12 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
   A list that grows while it is read follows its newest row unless the user has scrolled up.
+- **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
+  height; the result box (`committed`, top) and the correction box (`edit`, bottom) of
+  `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the
+  page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
+  splits its fixed height the same way and never grows the popup. Guarded by
+  `tests/test_correction_panel.py::TextAreasShareTheHeight`.
 - There is no pause: once started the program always listens for the activation key; to stop it,
   exit from the tray.
 
