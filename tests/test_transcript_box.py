@@ -29,7 +29,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt  # noqa: E402
-from PySide6.QtGui import QFontInfo, QFontMetrics  # noqa: E402
+from PySide6.QtGui import QFontInfo, QFontMetrics, QFontMetricsF  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 import shiboken6  # noqa: E402
 
@@ -38,7 +38,12 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui import transcript_box  # noqa: E402
+from whisperwriter.ui.transcript_box import TranscriptBox, typing_ms_from_env  # noqa: E402
 from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
+from whisperwriter.ui.tokens import (  # noqa: E402
+    JOIN_GRADIENT_FRACTION, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
+)
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
@@ -79,6 +84,11 @@ class Case(unittest.TestCase):
     masked = False          # True: X11 without a compositor, the window cut to its shape
 
     def setUp(self):
+        # The existing tests assert the whole text at once: typing is off for them (the typing effect
+        # has its own tests, K_Typing).
+        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.screen = QRect(0, 0, 1600, 900)
         self.choice = self.font_choice
         self.badge = RecIndicator(platform_name='xcb' if self.masked else None,
@@ -451,6 +461,14 @@ class F_Joined(Case):
         self.assertGreaterEqual(self.box.width(), self.badge.width())
         self.assertEqual(self.box.geometry().left(), self.badge.geometry().left())
 
+    def test_a_wider_one_line_box_is_centred_on_rec(self):
+        self.open('今天天氣很好我們一起去公園散步順便')     # one line (the box font is 2x base), wider than REC
+        self.assertGreater(self.box.width(), self.badge.width())     # the precondition
+        self.assertEqual(len(self.box.lines()), 1)
+        box_middle = self.box.geometry().left() + self.box.width() / 2
+        label_middle = self.badge.geometry().left() + self.badge.width() / 2
+        self.assertAlmostEqual(box_middle, label_middle, delta=1)
+
     def test_a_text_narrower_than_the_label_gives_the_box_the_labels_width(self):
         self.open('a')
         self.assertEqual(self.box.width(), self.badge.width())
@@ -518,12 +536,14 @@ class F_Joined(Case):
         self.badge.end_session_text()
         self.assertIsNone(self.badge.join_gradient())
 
-    def test_the_gradient_is_about_twelve_percent_of_the_label_from_the_box_colour_to_red(self):
+    def test_the_gradient_is_a_quarter_of_the_label_from_the_box_colour_to_red(self):
+        # The maintainer asked for 25 % after trying 12 % (2026-12-13).
+        self.assertEqual(JOIN_GRADIENT_FRACTION, 0.25)
         self.position = 'bottom'
         self.open(HAN)
         gradient = self.badge.join_gradient()
         self.assertEqual(gradient.edge, 'top')
-        self.assertTrue(0.10 <= gradient.band / self.badge.height() <= 0.15, gradient.band)
+        self.assertEqual(gradient.band, round(0.25 * self.badge.height()))
         self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
         self.assertTrue(near(gradient.label, qcolor(RED)))
 
@@ -594,6 +614,218 @@ class I_FontSample(unittest.TestCase):
         self.assertNotEqual(QFontInfo(sample.font()).family(), LABEL_FAMILY)
         setting.widget.set_value('label')
         self.assertEqual(QFontInfo(sample.font()).family(), LABEL_FAMILY)
+
+
+class J_Centred(unittest.TestCase):
+    """The box is centred on REC: its middle is REC's middle, a box of REC's width starts exactly on
+    REC's left edge, and the screen's edge moves it. A single line is centred inside the box; wrapped
+    text stays left-aligned."""
+
+    def setUp(self):
+        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 0)    # layout of the whole text
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
+        self.addCleanup(self.box.deleteLater)
+        self.font = QApplication.font()
+        self.screen = QRect(0, 0, 1600, 900)
+
+    def place(self, text, label):
+        self.box.place(text, self.font, label, False, self.screen)
+
+    def test_a_box_of_the_labels_width_starts_on_the_labels_left_edge_for_odd_and_even_widths(self):
+        for width in (100, 101):
+            label = QRect(300, 40, width, 30)
+            self.place('a', label)
+            self.assertEqual(self.box.width(), width)
+            self.assertEqual(self.box.geometry().left(), label.left(), width)
+
+    def test_a_wider_box_is_centred_on_the_label_to_within_one_pixel(self):
+        for width in (100, 101):
+            label = QRect(500, 40, width, 30)
+            self.place('今天天氣很好我們', label)
+            self.assertGreater(self.box.width(), label.width())     # the precondition
+            box_middle = self.box.geometry().left() + self.box.width() / 2
+            label_middle = label.left() + label.width() / 2
+            self.assertLessEqual(abs(box_middle - label_middle), 1, width)
+
+    def test_a_wider_box_on_a_centred_label_has_no_square_corner(self):
+        self.place('今天天氣很好我們', QRect(500, 40, 101, 30))
+        self.assertEqual(self.box.square_corners(), set())      # it overhangs REC on both sides
+
+    def test_a_centred_box_is_moved_back_inside_the_screen_margin(self):
+        self.place('今天天氣很好我們', QRect(0, 40, 101, 30))    # REC at the screen's left edge
+        self.assertEqual(self.box.geometry().left(), self.screen.left() + self.box.screen_margin())
+
+    def test_a_single_line_is_centred_in_a_box_of_the_labels_width(self):
+        self.place('今天', QRect(300, 40, 160, 30))
+        self.assertEqual(self.box.width(), 160)
+        pad_h = self.box._padding()[1]
+        advance = QFontMetricsF(self.font).horizontalAdvance('今天')
+        expected = pad_h + (self.box.width() - 2 * pad_h - advance) / 2
+        self.assertAlmostEqual(self.box.line_x(0), expected, delta=1)
+
+    def test_a_single_line_as_wide_as_its_box_has_no_offset(self):
+        self.place('今天天氣很好我們', QRect(300, 40, 100, 30))
+        self.assertGreater(self.box.width(), 100)
+        self.assertAlmostEqual(self.box.line_x(0), self.box._padding()[1], delta=1)
+
+    def test_wrapped_text_stays_left_aligned(self):
+        self.place(HAN, QRect(300, 40, 100, 30))
+        self.assertGreater(len(self.box.lines()), 1)
+        for index in range(len(self.box.lines())):
+            self.assertEqual(self.box.line_x(index), self.box._padding()[1])
+
+
+class K_Typing(unittest.TestCase):
+    """New text types in one user-perceived character per step, driven by advance_typing() (the timer
+    calls it; the tests call it directly, so no wall-clock time is involved). The box is laid out from
+    the shown part, so it grows as it types; a corrected text shows at once."""
+
+    def setUp(self):
+        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 50)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
+        self.addCleanup(self.box.deleteLater)
+        self.font = QApplication.font()
+        self.screen = QRect(0, 0, 1600, 900)
+        self.label = QRect(300, 40, 160, 30)
+
+    def place(self, text):
+        self.box.place(text, self.font, self.label, False, self.screen)
+
+    def type_all(self):
+        for _ in range(10000):
+            if not self.box.advance_typing():
+                return
+        self.fail('typing did not finish')
+
+    def test_one_character_is_shown_per_step(self):
+        self.place('今天好')
+        self.assertEqual(self.box.shown_text(), '')
+        self.assertTrue(self.box.advance_typing())
+        self.assertEqual(self.box.shown_text(), '今')
+        self.assertTrue(self.box.advance_typing())
+        self.assertEqual(self.box.shown_text(), '今天')
+        self.assertTrue(self.box.advance_typing())
+        self.assertEqual(self.box.shown_text(), '今天好')
+        self.assertFalse(self.box.advance_typing())
+        self.assertEqual(self.box.text(), '今天好')
+
+    def test_the_layout_follows_the_shown_text(self):
+        self.place(HAN)
+        self.box.advance_typing()
+        self.assertEqual(self.box.lines(), [HAN[0]])
+        self.assertEqual(self.box.width(), self.label.width())   # one character is narrower than REC
+        self.type_all()
+        self.assertEqual(self.box.lines(),
+                         rec_indicator.wrap_lines(HAN, self.box.font(), self.box.wrap_width())[-SESSION_TEXT_MAX_LINES:])
+
+    def test_the_timer_runs_while_characters_wait_and_stops_when_all_are_shown(self):
+        self.place('今天')
+        self.assertTrue(self.box.typing_pending())
+        self.assertTrue(self.box._timer.isActive())
+        self.assertEqual(self.box._timer.interval(), 50)
+        self.type_all()
+        self.assertFalse(self.box.typing_pending())
+        self.assertFalse(self.box._timer.isActive())
+
+    def test_a_short_backlog_types_at_the_normal_speed(self):
+        self.place('今天好')                  # 3 characters: 3 x 50 ms is well within the catch-up time
+        self.assertEqual(self.box.typing_step_ms(), 50)
+
+    def test_a_long_backlog_shortens_the_step_so_it_finishes_in_the_catch_up_time(self):
+        self.place(HAN)
+        waiting = len(HAN)
+        self.assertEqual(self.box.typing_step_ms(), TYPING_CATCH_UP_MS // waiting)
+        self.assertLessEqual(self.box.typing_step_ms() * waiting, TYPING_CATCH_UP_MS)
+
+    def test_a_text_that_extends_the_shown_one_keeps_typing_on(self):
+        self.place('今天')
+        self.type_all()
+        self.place('今天好嗎')
+        self.assertEqual(self.box.shown_text(), '今天')
+        self.assertTrue(self.box.typing_pending())
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '今天好')
+
+    def test_a_replaced_text_shows_at_once(self):
+        self.place('今天好')
+        self.box.advance_typing()             # shows '今'
+        self.place('明天')                    # does not start with '今': no retyping
+        self.assertEqual(self.box.shown_text(), '明天')
+        self.assertFalse(self.box.typing_pending())
+        self.assertFalse(self.box._timer.isActive())
+
+    def test_a_corrected_text_shows_at_once_when_it_no_longer_starts_with_the_shown_part(self):
+        self.place('今天')
+        self.type_all()
+        self.place('明天')
+        self.assertEqual(self.box.shown_text(), '明天')
+
+    def test_a_character_is_never_split_a_surrogate_pair_or_a_combining_sequence(self):
+        text = 'a\U0001F44D\U0001F3FD\U00020000éb'   # a, thumbs up + skin tone, CJK ext. B, e + accent, b
+        self.assertEqual(transcript_box.grapheme_ends(text), [1, 3, 4, 6, 7])
+        self.place(text)
+        shown = []
+        for _ in range(len(transcript_box.grapheme_ends(text))):
+            self.box.advance_typing()
+            shown.append(self.box.shown_text())
+        self.assertEqual(shown, [text[:end] for end in [1, 3, 4, 6, 7]])
+
+    def test_with_the_effect_off_the_whole_text_shows_at_once(self):
+        with mock.patch.object(transcript_box, 'TYPING_STEP_MS', 0):
+            self.place('今天好')
+        self.assertEqual(self.box.shown_text(), '今天好')
+        self.assertFalse(self.box.typing_pending())
+        self.assertFalse(self.box._timer.isActive())
+
+    def test_an_empty_text_closes_the_box_and_the_next_text_types_from_the_start(self):
+        self.place('今天')
+        self.type_all()
+        self.place('')
+        self.assertFalse(self.box.isVisible())
+        self.assertEqual(self.box.text(), '')
+        self.place('明')
+        self.assertEqual(self.box.shown_text(), '')
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '明')
+
+
+class M_TypingBesideRec(Case):
+    """The session text reaches the box as the whole text; the box types it beside REC."""
+
+    def test_the_session_text_types_in_the_box_beside_rec(self):
+        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 50)    # the effect on, for this test
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.recording()
+        self.badge.set_session_text('今天好')
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.shown_text(), '')
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '今')
+        self.assertEqual(self.badge.session_text(), '今天好')     # the label's copy is whole
+
+
+class L_TypingSettings(unittest.TestCase):
+    """The tokens and the dev override WHISPERNIB_TYPING_MS (read once, at import; 0 = no effect)."""
+
+    def test_the_tokens_are_the_agreed_values(self):
+        self.assertEqual(TYPING_CHAR_MS, 50)
+        self.assertEqual(TYPING_CATCH_UP_MS, 600)
+
+    def test_the_override_is_read_from_the_environment(self):
+        self.assertEqual(typing_ms_from_env({}), TYPING_CHAR_MS)
+        self.assertEqual(typing_ms_from_env({'WHISPERNIB_TYPING_MS': '0'}), 0)
+        self.assertEqual(typing_ms_from_env({'WHISPERNIB_TYPING_MS': '75'}), 75)
+
+    def test_an_invalid_override_is_ignored_with_one_warning(self):
+        for raw in ('fast', '-5', '1.5'):
+            with self.assertLogs(transcript_box.log, level='WARNING') as logs:
+                self.assertEqual(typing_ms_from_env({'WHISPERNIB_TYPING_MS': raw}), TYPING_CHAR_MS)
+            self.assertEqual(len(logs.records), 1)
 
 
 def near(a, b, tolerance=12):

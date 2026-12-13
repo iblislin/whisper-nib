@@ -413,10 +413,19 @@ PARTIAL_MAX_CHARS = 16
 # show (WhisperNib's own choice). The box is the default `ui label` (LABEL_BACKGROUND at the
 # opacity setting, LABEL_PADDING_EM, the label's grey text) and touches the REC label with no gap
 # (#93). While it is shown, REC's shared edge fades from the box colour into REC's red over
-# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice, 10 to 15 % in the issue).
+# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice; the maintainer asked for 25 %
+# after trying 12 %, 2026-12-13).
 SESSION_TEXT_MAX_LINES = 5
 TRANSCRIPT_BOX_TEXT = LABEL_TEXT
-JOIN_GRADIENT_FRACTION = 0.12
+JOIN_GRADIENT_FRACTION = 0.25
+# The typing effect of the transcript box (#89 follow-up): new text appears one user-perceived
+# character at a time. TYPING_CHAR_MS is WhisperNib's own choice (the maintainer asked 50 or 100 ms,
+# 2026-12-13): 50 ms types a 40-character segment in 2 s, before the next segment usually arrives.
+# When more characters are waiting than can be typed at that speed within TYPING_CATCH_UP_MS, the
+# step shortens so the backlog is typed in TYPING_CATCH_UP_MS (the box never lags far behind speech).
+# The dev override WHISPERNIB_TYPING_MS (0 = no typing effect) is read in transcript_box.py.
+TYPING_CHAR_MS = 50
+TYPING_CATCH_UP_MS = DURATION_BASE_MS
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

@@ -63,7 +63,7 @@ on `end_session_text()`, after the session's one paste.
 
 While the box is shown it touches the label with no gap, and the two meet as one shape (#93): the
 corners on the shared edge are square where they join (ui/joined_shape.py), and REC's shared edge
-fades from the box's colour into REC's red over about 12 % of its height (JOIN_GRADIENT_FRACTION).
+fades from the box's colour into REC's red over about 25 % of its height (JOIN_GRADIENT_FRACTION).
 Closing the box gives REC its four rounded corners back.
 
 From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `record` icon is
