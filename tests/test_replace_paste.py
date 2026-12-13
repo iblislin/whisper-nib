@@ -1003,6 +1003,16 @@ class RefusalNoticeTests(unittest.TestCase):
         self.assertNotIn('nothing-pasted', self.rig.messages[0])
         self.assertIn('ydotool', str(self.rig.refusals[0]))
 
+    def test_the_chinese_notice_is_natural_wording_now_the_full_font_is_shipped(self):
+        from i18n_support import use_language
+        from whisperwriter import i18n
+        self.addCleanup(i18n.uninstall)
+        use_language('zh_TW')
+        self.type_with('ydotool')
+        self.rig.correct(original='typed')
+        self.assertIn('沒有取代，請手動刪除原本的文字', self.rig.messages[0])
+        self.assertNotIn('手刪', self.rig.messages[0])
+
     def test_the_unsupported_notice_wins_over_the_row_guard(self):
         self.type_with('ydotool')
         self.rig.correct(original='typed', row=3)

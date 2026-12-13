@@ -1587,7 +1587,7 @@ Takes effect after the program restarts.</source>
     <name>correction_paste</name>
     <message>
         <source>replace is not supported here; delete the old text by hand</source>
-        <translation>沒有取代；請手刪原先的文字</translation>
+        <translation>沒有取代，請手動刪除原本的文字</translation>
     </message>
     <message>
         <source>replaced {count} chars</source>
