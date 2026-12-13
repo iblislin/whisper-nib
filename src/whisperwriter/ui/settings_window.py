@@ -1026,6 +1026,7 @@ class SettingsWindow(Window):
         self.saved_values = None
         self.hotkey_connected = False
         self.category_fields = {}
+        self.category_settings = {}
         self.upgrade_asked = False
         self.build_schema_notice()
         self.build_tabs()
@@ -1065,6 +1066,7 @@ class SettingsWindow(Window):
         current = None       # the section being built: only an entry with a section changes it
         row = None           # (container, name, FieldRow) while settings name the same `row`
         self.category_fields[tab] = []
+        self.category_settings[tab] = []
         entries = [entry for entry in tab_settings(self.schema, tab)
                    if widget_kind(entry[3]) is not None]
         switches = {'.'.join(part for part in entry[:3] if part) for entry in entries
@@ -1089,6 +1091,7 @@ class SettingsWindow(Window):
             setting = Setting(self, category, sub_category, key, meta)
             self.settings[setting.path] = setting
             self.category_fields[tab].append(setting.field)
+            self.category_settings[tab].append(setting)
             if meta.get('row'):      # 0.2.1 #35: side by side with the neighbour of the same row
                 if row is None or row[:2] != (container, meta['row']):
                     holder = FieldRow(layout.spacing())
@@ -1388,6 +1391,7 @@ class SettingsWindow(Window):
                 setting=setting.label, message=message)
         self.apply_button.setToolTip(tip)
         self.ok_button.setToolTip(tip)
+        self.refresh_unapplied()
 
     # what is unapplied -----------------------------------------------------------------------
     def widget_values(self):
@@ -1414,8 +1418,33 @@ class SettingsWindow(Window):
         if setting.scope_toggle is not None:
             self.scoped_baseline[setting.keys] = setting.value()
 
+    def unapplied_settings(self):
+        """The settings whose widgets differ from the applied state: what Apply would write."""
+        if self.saved_values is None:
+            return []
+        values = self.widget_values()
+        missing = object()
+        return [s for s in self.settings.values()
+                if values[(s.category, s.sub_category, s.key)]
+                != self.saved_values.get((s.category, s.sub_category, s.key), missing)]
+
     def has_unsaved_changes(self):
-        return self.saved_values is not None and self.widget_values() != self.saved_values
+        return bool(self.unapplied_settings())
+
+    def refresh_unapplied(self):
+        """The unapplied marks (#94): an orange dot on each tab with some, and a bar on each such
+        field. Updated in place (pages are built once, #88), with each Apply-state refresh."""
+        changed = set(self.unapplied_settings())
+        for setting in self.settings.values():
+            setting.field.set_bar(theme.ORANGE if setting in changed else None)
+        for category in self.tab_categories:
+            count = sum(1 for setting in self.category_settings[category] if setting in changed)
+            index = self.tabs.indexOf(self.tab_pages[category])
+            if count:
+                self.tabs.set_tab_mark(index, theme.ORANGE, translate(
+                    'settings_window', '%n change(s) not applied yet', '', count))
+            else:
+                self.tabs.set_tab_mark(index, None)
 
     def changed_paths(self):
         self.flush_lists()

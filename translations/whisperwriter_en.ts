@@ -53,6 +53,16 @@
     </message>
 </context>
 <context>
+    <name>settings_window</name>
+    <message numerus="yes">
+        <source>%n change(s) not applied yet</source>
+        <translation>
+            <numerusform>%n change not applied yet</numerusform>
+            <numerusform>%n changes not applied yet</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>status_page</name>
     <message numerus="yes">
         <source>%n recommended setting(s) for {model}</source>

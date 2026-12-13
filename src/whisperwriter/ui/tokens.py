@@ -337,6 +337,7 @@ WAVE_GAP_PX = 1
 WAVE_PLAYHEAD_PX = 1
 # Recording indicator (a painted `ui label`):
 EMPTY_CIRCLE_EM = 0.5                    # label.css `.ui.empty.circular.label` (@emptyCircleSize)
+FIELD_BAR_EM = 0.25                      # the unapplied-change bar at a field's left edge (our own)
 LABEL_ICON_GAP_EM = 0.75                # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
 ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius, at the 14 px rem
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)

@@ -393,6 +393,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   on the right one `ui buttons` group, 「套用」 (grey, stays open) then 「確定」 (PRIMARY, Enter, closes).
   **No Cancel**: the title-bar X closes, and when something edited since the last Apply is unapplied
   it asks 「有尚未套用的修改」 (套用並關閉 primary / 放棄修改 / 繼續編輯). Edits already applied stay.
+- **Unapplied marks** (#94): a tab with changes Apply would write (live settings included, since
+  they are written only by Apply) shows an orange empty circular dot at its item's right end
+  (tooltip 「有 N 項修改尚未套用」), and each such field a thin orange bar at its left edge. Both
+  follow Apply's own rule (`unapplied_settings()`), update in place with the Apply button's state,
+  and clear on Apply or when the value is changed back. The close prompt is unchanged.
 
 ## The main window's column and its pages (rc.5 items 16, 20, 21)
 

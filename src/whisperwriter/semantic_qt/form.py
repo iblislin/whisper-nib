@@ -235,6 +235,20 @@ class PromptLabel(QWidget):
 
 # -- field -------------------------------------------------------------------------------------
 
+class _SideBar(QWidget):
+    """The strip `Field.set_bar` draws: a filled rectangle that passes mouse events through."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.colour = None
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(self.colour))
+        painter.end()
+
+
 class Field(QWidget):
     """A stacked Semantic form field: bold label above, full-width control, error prompt below.
 
@@ -260,6 +274,7 @@ class Field(QWidget):
         self._disabled_reason = ''
         self._error = ''
         self.error_targets = [control]
+        self._bar = None                # set_bar: the strip at the left edge, made on first use
 
         layout = QVBoxLayout(self)
         base_px = max(1, self.fontInfo().pixelSize())
@@ -358,6 +373,34 @@ class Field(QWidget):
         self.companions.append(widget)
         self._apply_tooltips()
         return widget
+
+    # bar -----------------------------------------------------------------------------------
+    def set_bar(self, colour):
+        """A thin strip of `colour` down the field's left edge, in its margin so nothing moves:
+        the field has a change not yet applied. None removes it."""
+        if colour is None:
+            if self._bar is not None:
+                self._bar.hide()
+            return
+        if self._bar is None:
+            self._bar = _SideBar(self)
+        self._bar.colour = colour
+        self._bar.show()
+        self._place_bar()
+
+    def bar_colour(self):
+        shown = self._bar is not None and not self._bar.isHidden()
+        return self._bar.colour if shown else None
+
+    def _place_bar(self):
+        base_px = max(1, self.fontInfo().pixelSize())
+        self._bar.setGeometry(0, 0, tokens.px(tokens.FIELD_BAR_EM, base_px), self.height())
+        self._bar.raise_()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._bar is not None:
+            self._place_bar()
 
     # badge ---------------------------------------------------------------------------------
     def set_badge(self, text):
