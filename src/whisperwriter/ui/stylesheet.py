@@ -39,7 +39,7 @@ from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
     MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
     MESSAGE_PADDING_EM, MESSAGE_RADIUS_PX, MESSAGE_TEXT, MESSAGE_VARIANTS, PRIMARY_DISABLED,
-    PRIMARY_DISABLED_TEXT,
+    PRIMARY_DISABLED_TEXT, RED_ACTIVE, RED_DISABLED, RED_FOCUS, RED_HOVER,
 )
 
 # Buttons opt into a colour variant with this property, e.g.
@@ -47,6 +47,8 @@ from .tokens import (
 VARIANT = 'semantic'
 PRIMARY_VARIANT = 'primary'
 SECONDARY_VARIANT = 'secondary'
+# `ui red button` (#103): the destructive action of the transcripts page, 「刪除」.
+RED_VARIANT = 'red'
 # `ui basic button`: transparent with a thin ring (a secondary action next to the main ones).
 BASIC_VARIANT = 'basic'
 # A narrow button holding one symbol gets `.ui.icon.button` padding instead.
@@ -183,6 +185,17 @@ QPushButton[{VARIANT}="{SECONDARY_VARIANT}"] {{
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:hover {{ background-color: {SECONDARY_HOVER}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:focus {{ background-color: {SECONDARY_FOCUS}; }}
 QPushButton[{VARIANT}="{SECONDARY_VARIANT}"]:pressed {{ background-color: {SECONDARY_ACTIVE}; }}
+QPushButton[{VARIANT}="{RED_VARIANT}"] {{
+    background-color: {RED};
+    color: {BUTTON_TEXT_INVERTED};
+}}
+QPushButton[{VARIANT}="{RED_VARIANT}"]:hover {{ background-color: {RED_HOVER}; }}
+QPushButton[{VARIANT}="{RED_VARIANT}"]:focus {{ background-color: {RED_FOCUS}; }}
+QPushButton[{VARIANT}="{RED_VARIANT}"]:pressed {{ background-color: {RED_ACTIVE}; }}
+QPushButton[{VARIANT}="{RED_VARIANT}"]:disabled {{
+    background-color: {RED_DISABLED};
+    color: {BUTTON_TEXT_INVERTED};
+}}
 /* .ui.basic.button: the ring is an INSET shadow in Fomantic, so it takes no room; here it is a
    1px border all round, and the padding gives up that pixel on every side so the box is the
    grey button's */

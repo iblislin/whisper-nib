@@ -421,6 +421,23 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
   A list that grows while it is read follows its newest row unless the user has scrolled up.
+- **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
+  The page carries no title of its own (the tab says it). On top is the **drop zone**
+  (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`
+  and a `ui icon header`): full while the queue is empty, a slim strip over the queue when it has
+  items, built once and re-arranged, never rebuilt. The WHOLE page is the drop target; the zone
+  shows the drag (a colour, a solid border and 「放開以加入佇列」; 「不支援這種檔案」 for files it does
+  not take). 「選擇檔案」, 「加入檔案…」 and a drop all end in `TranscriptsView.add_files`, which is the
+  one place that filters by `MEDIA_EXTENSIONS`. Over the file list sits one `ui buttons` group:
+  「加入檔案…」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the latter
+  greyed until a transcript is ticked. Export is **not a dialog**: the toolbox
+  (`ui/export_toolbox.py`) sits between the file list and the sentences, row one the format, the
+  range and 「匯出…」, row two the style (text colour, background colour, background opacity, font
+  size) and under them a live preview. **A format that cannot express an option greys it with the
+  reason** (`subtitles.support`: ASS and WebVTT all four, SRT the text colour only, TXT none), and the
+  value stays. The style is UI state in `ui-state.json` (key `export_style`), not a setting. Colours
+  are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
+  is not a themed window.
 - **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
   height; the result box (`committed`, top) and the correction box (`edit`, bottom) of
   `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the

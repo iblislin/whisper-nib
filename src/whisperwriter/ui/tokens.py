@@ -413,10 +413,19 @@ PARTIAL_MAX_CHARS = 16
 # show (WhisperNib's own choice). The box is the default `ui label` (LABEL_BACKGROUND at the
 # opacity setting, LABEL_PADDING_EM, the label's grey text) and touches the REC label with no gap
 # (#93). While it is shown, REC's shared edge fades from the box colour into REC's red over
-# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice, 10 to 15 % in the issue).
+# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice; the maintainer asked for 25 %
+# after trying 12 %, 2026-12-13).
 SESSION_TEXT_MAX_LINES = 5
 TRANSCRIPT_BOX_TEXT = LABEL_TEXT
-JOIN_GRADIENT_FRACTION = 0.12
+JOIN_GRADIENT_FRACTION = 0.25
+# The typing effect of the transcript box (#89 follow-up): new text appears one user-perceived
+# character at a time. TYPING_CHAR_MS is WhisperNib's own choice (the maintainer asked 50 or 100 ms,
+# 2026-12-13): 50 ms types a 40-character segment in 2 s, before the next segment usually arrives.
+# When more characters are waiting than can be typed at that speed within TYPING_CATCH_UP_MS, the
+# step shortens so the backlog is typed in TYPING_CATCH_UP_MS (the box never lags far behind speech).
+# The dev override WHISPERNIB_TYPING_MS (0 = no typing effect) is read in transcript_box.py.
+TYPING_CHAR_MS = 50
+TYPING_CATCH_UP_MS = DURATION_BASE_MS
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at
@@ -424,6 +433,35 @@ JOIN_GRADIENT_FRACTION = 0.12
 PRIMARY_DISABLED = '#9BC8EA'
 PRIMARY_DISABLED_TEXT = '#FFFFFF'
 DISABLED_BUTTON_OPACITY = 0.45
+
+# -- button.css: .ui.red.button (#103, the 刪除 button of the transcripts page) ------------------
+# `.ui.red.button` is RED (#DB2828) with white text; :hover #d01919, :focus #ca1010, :active
+# #b21e1e. Disabled is `opacity: .45`, precomputed like PRIMARY_DISABLED: RED at .45 over white.
+RED_HOVER = '#d01919'
+RED_FOCUS = '#ca1010'
+RED_ACTIVE = '#b21e1e'
+RED_DISABLED = '#EF9E9E'
+
+# -- the colour swatches of the export toolbox (#103): Fomantic has no swatch, WhisperNib's own --
+SWATCH_EM = 1.7                          # one swatch's side, about a button's height
+SWATCH_GAP_EM = 0.4                      # between two swatches
+SWATCH_RING_EM = 0.18                    # the selected swatch's ring (PRIMARY)
+
+# -- the subtitle preview of the export toolbox (#103): a picture standing for the video --------
+# The frame is Fomantic's @grey (a mid tone, so that a black background box and white text both
+# show); the sample line is 1.3em at the medium size and follows the three sizes' ratio.
+PREVIEW_FRAME = GREY
+PREVIEW_HEIGHT_EM = 6.5
+PREVIEW_TEXT_EM = 1.3
+
+# -- the drop zone of the transcripts page (#98) -------------------------------------------------
+# A `ui placeholder segment` (BODY_BACKGROUND, the segment border) in a dashed border; its icon is
+# the `ui icon header`'s 3em icon over a .5em gap (header.css `.ui.icon.header .icon`), the slim
+# strip one line with a 1.5em icon.
+DROP_ZONE_ICON_EM = 3.0
+DROP_ZONE_ICON_GAP_EM = 0.5
+DROP_ZONE_STRIP_ICON_EM = 1.5
+DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
 
 # -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
 MESSAGE_BACKGROUND = '#F8F8F9'

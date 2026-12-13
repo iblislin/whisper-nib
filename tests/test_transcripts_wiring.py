@@ -103,7 +103,8 @@ PROBE = textwrap.dedent('''
                       if m.startswith('whisperwriter.transcripts')
                       or m in ('whisperwriter.ui.transcripts_view',
                                'whisperwriter.ui.transcript_source',
-                               'whisperwriter.ui.export_dialog'))
+                               'whisperwriter.ui.export_toolbox',
+                               'whisperwriter.ui.drop_zone'))
 
     class Probe(t.Base):
         def test_probe(self):
