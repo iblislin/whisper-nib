@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 import wave
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -250,6 +251,13 @@ class StatsWidget(Recordings):
         self.assertEqual(len(reads), 1)
 
 
+def _configure_if_open(app, _real=theme.configure_fomantic):
+    try:
+        _real(app)
+    except RuntimeError:
+        pass        # already frozen by an earlier module's widget: keep its configuration
+
+
 class ToolbarRow(Recordings):
     def setUp(self):
         super().setUp()
@@ -258,7 +266,11 @@ class ToolbarRow(Recordings):
         # so what was there before is put back afterwards.
         self._saved = (APP.font(), APP.styleSheet(), APP.style().name())
         self.addCleanup(self._restore_app)
-        theme.apply_theme(APP)
+        # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
+        # the same process may have built one: configure it only when that has not happened, so
+        # this module passes alone and in any shard order.
+        with mock.patch.object(theme, 'configure_fomantic', side_effect=_configure_if_open):
+            theme.apply_theme(APP)
         self.page = CorrectionPage(self.state)
         self.addCleanup(self.page.close)
 
