@@ -3520,10 +3520,6 @@ Takes effect after the program restarts.</source>
 <context>
     <name>transcripts</name>
     <message>
-        <source>Export</source>
-        <translation>匯出</translation>
-    </message>
-    <message>
         <source>Format</source>
         <translation>格式</translation>
     </message>
@@ -3550,6 +3546,46 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>White</source>
+        <translation>白色</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <translation>黃色</translation>
+    </message>
+    <message>
+        <source>Cyan</source>
+        <translation>青色</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>綠色</translation>
+    </message>
+    <message>
+        <source>Black</source>
+        <translation>黑色</translation>
+    </message>
+    <message>
+        <source>Dark grey</source>
+        <translation>深灰色</translation>
+    </message>
+    <message>
+        <source>Navy</source>
+        <translation>深藍色</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>小</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>中</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>大</translation>
     </message>
     <message>
         <source>Export…</source>
@@ -3580,16 +3616,80 @@ Takes effect after the program restarts.</source>
         <translation>純文字 (*.txt)</translation>
     </message>
     <message>
+        <source>Text colour</source>
+        <translation>文字顏色</translation>
+    </message>
+    <message>
+        <source>Background colour</source>
+        <translation>背景顏色</translation>
+    </message>
+    <message>
+        <source>Background opacity</source>
+        <translation>背景不透明度</translation>
+    </message>
+    <message>
+        <source>Font size</source>
+        <translation>字級</translation>
+    </message>
+    <message>
+        <source>The colour of the subtitle text.</source>
+        <translation>字幕文字的顏色。</translation>
+    </message>
+    <message>
+        <source>The colour of the box behind the text.</source>
+        <translation>文字後面色塊的顏色。</translation>
+    </message>
+    <message>
+        <source>How solid the box behind the text is. 0% draws no box.</source>
+        <translation>文字後面色塊的不透明程度。0% 表示不畫色塊。</translation>
+    </message>
+    <message>
+        <source>How large the subtitle text is.</source>
+        <translation>字幕文字的大小。</translation>
+    </message>
+    <message>
+        <source>A TXT file is plain text: it has no colours and no font size.</source>
+        <translation>TXT 是純文字，沒有顏色，也沒有字級。</translation>
+    </message>
+    <message>
+        <source>SRT cannot carry a background; the player decides it.</source>
+        <translation>SRT 無法記錄背景，由播放器決定。</translation>
+    </message>
+    <message>
+        <source>SRT cannot carry a font size; the player decides it.</source>
+        <translation>SRT 無法記錄字級，由播放器決定。</translation>
+    </message>
+    <message>
+        <source>SRT keeps only the text colour, as a font tag; some players ignore it.</source>
+        <translation>SRT 只保留文字顏色（以 font 標籤寫入），部分播放器會忽略。</translation>
+    </message>
+    <message>
+        <source>WebVTT keeps the style in the file; browsers show it, some desktop players ignore it.</source>
+        <translation>WebVTT 把樣式寫在檔案裡；瀏覽器會套用，部分桌面播放器會忽略。</translation>
+    </message>
+    <message>
+        <source>ASS keeps the style in the file; players that draw ASS follow it.</source>
+        <translation>ASS 把樣式寫在檔案裡；能繪製 ASS 的播放器會照著顯示。</translation>
+    </message>
+    <message>
+        <source>Plain text has no style.</source>
+        <translation>純文字沒有樣式。</translation>
+    </message>
+    <message>
+        <source>Preview</source>
+        <translation>預覽</translation>
+    </message>
+    <message>
+        <source>This is how a subtitle looks</source>
+        <translation>字幕看起來像這樣</translation>
+    </message>
+    <message>
         <source>Source file not found</source>
         <translation>找不到原始檔</translation>
     </message>
     <message>
         <source>Cannot read this part of the source file</source>
         <translation>無法讀取原始檔的這一段</translation>
-    </message>
-    <message>
-        <source>Transcripts</source>
-        <translation>逐字稿</translation>
     </message>
     <message>
         <source>Add files…</source>
@@ -3662,6 +3762,26 @@ Takes effect after the program restarts.</source>
     <message>
         <source>No subtitles yet</source>
         <translation>還沒有字幕</translation>
+    </message>
+    <message>
+        <source>Drop recordings here to start transcribing</source>
+        <translation>把影音檔拖到這裡開始轉寫</translation>
+    </message>
+    <message>
+        <source>Release to add them to the queue</source>
+        <translation>放開以加入佇列</translation>
+    </message>
+    <message>
+        <source>This file type is not supported</source>
+        <translation>不支援這種檔案</translation>
+    </message>
+    <message>
+        <source>Audio and video files: {types}</source>
+        <translation>支援的影音檔：{types}</translation>
+    </message>
+    <message>
+        <source>Choose files</source>
+        <translation>選擇檔案</translation>
     </message>
     <message>
         <source>Choose one or more recordings to transcribe</source>

@@ -425,6 +425,35 @@ PRIMARY_DISABLED = '#9BC8EA'
 PRIMARY_DISABLED_TEXT = '#FFFFFF'
 DISABLED_BUTTON_OPACITY = 0.45
 
+# -- button.css: .ui.red.button (#103, the 刪除 button of the transcripts page) ------------------
+# `.ui.red.button` is RED (#DB2828) with white text; :hover #d01919, :focus #ca1010, :active
+# #b21e1e. Disabled is `opacity: .45`, precomputed like PRIMARY_DISABLED: RED at .45 over white.
+RED_HOVER = '#d01919'
+RED_FOCUS = '#ca1010'
+RED_ACTIVE = '#b21e1e'
+RED_DISABLED = '#EF9E9E'
+
+# -- the colour swatches of the export toolbox (#103): Fomantic has no swatch, WhisperNib's own --
+SWATCH_EM = 1.7                          # one swatch's side, about a button's height
+SWATCH_GAP_EM = 0.4                      # between two swatches
+SWATCH_RING_EM = 0.18                    # the selected swatch's ring (PRIMARY)
+
+# -- the subtitle preview of the export toolbox (#103): a picture standing for the video --------
+# The frame is Fomantic's @grey (a mid tone, so that a black background box and white text both
+# show); the sample line is 1.3em at the medium size and follows the three sizes' ratio.
+PREVIEW_FRAME = GREY
+PREVIEW_HEIGHT_EM = 6.5
+PREVIEW_TEXT_EM = 1.3
+
+# -- the drop zone of the transcripts page (#98) -------------------------------------------------
+# A `ui placeholder segment` (BODY_BACKGROUND, the segment border) in a dashed border; its icon is
+# the `ui icon header`'s 3em icon over a .5em gap (header.css `.ui.icon.header .icon`), the slim
+# strip one line with a 1.5em icon.
+DROP_ZONE_ICON_EM = 3.0
+DROP_ZONE_ICON_GAP_EM = 0.5
+DROP_ZONE_STRIP_ICON_EM = 1.5
+DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
+
 # -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
 MESSAGE_BACKGROUND = '#F8F8F9'
 MESSAGE_TEXT = TEXT

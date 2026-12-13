@@ -42,6 +42,8 @@ from whisperwriter.transcripts import store as tstore  # noqa: E402
 from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import transcript_source as tsource  # noqa: E402
+from whisperwriter.ui import drop_zone as dz  # noqa: E402
+from whisperwriter.ui import export_toolbox  # noqa: E402
 from whisperwriter.ui import transcripts_view as tw  # noqa: E402
 from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
 from whisperwriter.ui.window_base import em  # noqa: E402
@@ -125,6 +127,11 @@ class Case(unittest.TestCase):
         os.makedirs(self.recordings)
         os.environ[cpn.RECORDINGS_DIR_ENV] = self.recordings
         self.store = TranscriptStore(root=os.path.join(self.tmp, 'transcripts'))
+        # the export style is remembered in ui-state.json: a file of this test's own
+        state = mock.patch.object(export_toolbox.app_paths, 'ui_state_path',
+                                  return_value=os.path.join(self.tmp, 'ui-state.json'))
+        state.start()
+        self.addCleanup(state.stop)
         self.queue = FakeQueue()
         self.engine = {'status': None}
         self.ffmpeg_dir = support.FakeFfmpegDir(self.tmp)
@@ -282,6 +289,258 @@ class Dropping(Case):
         window = self.window('api')
         self.assertEqual(self.drop(window, [self.media_file('a.mp4')]), (False, False))
         self.assertEqual(self.queue.added, [])
+
+
+class DropZoneOfThePage(Case):
+    """#98: a visible drop zone. The page is the drop target; the zone shows what a drag will do."""
+
+    def enter(self, window, paths):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(p) for p in paths])
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            event = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, mime, Qt.LeftButton,
+                                    Qt.NoModifier)
+        window.dragEnterEvent(event)
+        return event.isAccepted()
+
+    def leave(self, window):
+        from PySide6.QtGui import QDragLeaveEvent
+        window.dragLeaveEvent(QDragLeaveEvent())
+
+    def drop(self, window, paths):
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(p) for p in paths])
+        event = QDropEvent(QPointF(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier)
+        window.dropEvent(event)
+        return event.isAccepted()
+
+    def test_an_empty_queue_shows_the_full_zone_with_its_words(self):
+        window = self.window(None)
+        zone = window.drop_zone
+        self.assertTrue(zone.isVisible())
+        self.assertFalse(zone.compact())
+        self.assertEqual(zone.header_text(), '把影音檔拖到這裡開始轉寫')
+        self.assertTrue(zone.types_label.isVisible())
+        for extension in tw.MEDIA_EXTENSIONS:
+            self.assertIn(extension, zone.types_label.text())
+        self.assertEqual(zone.choose_button.text(), '選擇檔案')
+        self.assertEqual(zone.state(), dz.IDLE)
+
+    def test_a_drag_over_the_page_changes_the_zone_and_leaving_puts_it_back(self):
+        window = self.window(None)
+        zone = window.drop_zone
+        idle_header = zone.header_text()
+        self.assertTrue(self.enter(window, [self.media_file('a.mp4')]))
+        self.assertEqual(zone.state(), dz.OVER)
+        self.assertEqual(zone.property('dropState'), 'over', 'the colours and the solid border')
+        self.assertEqual(zone.header_text(), '放開以加入佇列')
+        self.leave(window)
+        self.assertEqual(zone.state(), dz.IDLE)
+        self.assertEqual(zone.property('dropState'), 'idle')
+        self.assertEqual(zone.header_text(), idle_header)
+
+    def test_the_drag_state_is_painted_not_only_a_property(self):
+        window = self.window(None)
+        zone = window.drop_zone
+        window.resize(em(tw.COLUMN_EM * 3), 900)
+        APP.processEvents()
+
+        def corner_and_edge():
+            image = zone.grab().toImage()
+            return image.pixelColor(zone.width() // 2, 4).name(), image.pixelColor(
+                zone.width() // 2, zone.height() // 2).name()
+        idle = corner_and_edge()
+        self.enter(window, [self.media_file('a.mp4')])
+        over = corner_and_edge()
+        self.assertNotEqual(idle[1], over[1], 'the box changes colour while a drag is over it')
+        self.assertEqual(over[1].upper(), '#CCE2FF')
+
+    def test_a_drag_of_files_it_does_not_take_says_so_and_is_refused(self):
+        window = self.window(None)
+        zone = window.drop_zone
+        self.assertFalse(self.enter(window, [self.media_file('notes.txt')]))
+        self.assertEqual(zone.state(), dz.REFUSED)
+        self.assertEqual(zone.header_text(), '不支援這種檔案')
+        self.leave(window)
+        self.assertEqual(zone.state(), dz.IDLE)
+
+    def test_a_drag_of_something_that_is_not_a_file_leaves_the_zone_alone(self):
+        window = self.window(None)
+        mime = QMimeData()
+        mime.setText('just text')
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            event = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, mime, Qt.LeftButton,
+                                    Qt.NoModifier)
+        window.dragEnterEvent(event)
+        self.assertFalse(event.isAccepted())
+        self.assertEqual(window.drop_zone.state(), dz.IDLE)
+
+    def test_the_file_types_are_filtered_in_any_case(self):
+        window = self.window(None)
+        for name, taken in (('CLIP.MP4', True), ('a.Opus', True), ('b.flac', True),
+                            ('c.txt', False), ('d.pdf', False), ('noextension', False)):
+            with self.subTest(name=name):
+                self.assertEqual(window.is_supported(self.media_file(name)), taken)
+
+    def test_a_drop_queues_the_supported_files_and_flags_the_others(self):
+        window = self.window(None)
+        good, bad = self.media_file('a.mp4'), self.media_file('b.txt')
+        self.assertTrue(self.drop(window, [good, bad]))
+        self.assertEqual(self.queue.added, [[good]])
+        self.assertEqual(window.drop_zone.state(), dz.REFUSED, 'the .txt was left out, and said so')
+        self.assertEqual(window.drop_zone.header_text(), '不支援這種檔案')
+
+    def test_a_drop_of_supported_files_only_leaves_no_complaint(self):
+        window = self.window(None)
+        self.enter(window, [self.media_file('a.mp4')])
+        self.drop(window, [self.media_file('a.mp4')])
+        self.assertEqual(window.drop_zone.state(), dz.IDLE)
+
+    def test_the_refusal_goes_by_itself(self):
+        window = self.window(None)
+        window.drop_zone._refused_timer.setInterval(20)
+        window.add_files([self.media_file('b.txt')])
+        self.assertEqual(window.drop_zone.state(), dz.REFUSED)
+        wait_until(lambda: window.drop_zone.state() == dz.IDLE, timeout=5.0,
+                   what='the refusal to go by itself')
+
+    def test_choosing_files_and_dropping_go_through_the_same_add_to_the_queue(self):
+        window = self.window(None)
+        good, bad = self.media_file('a.mp4'), self.media_file('b.txt')
+        with mock.patch.object(tw.TranscriptsView, 'add_files', autospec=True,
+                               return_value=[]) as add:
+            with mock.patch.object(QFileDialog, 'getOpenFileNames', return_value=([good], '')):
+                window.drop_zone.choose_button.click()
+                window.add_button.click()
+            self.drop(window, [good])
+        self.assertEqual(add.call_count, 3, 'zone button, page button and a drop')
+        for call in add.call_args_list:
+            self.assertEqual(call.args[1], [good])
+        # and the filter is that one path's: a file of another type is left out of a choice too
+        with mock.patch.object(QFileDialog, 'getOpenFileNames', return_value=([good, bad], '')):
+            window.drop_zone.choose_button.click()
+        self.assertEqual(self.queue.added, [[good]])
+
+    def test_the_zone_shrinks_to_a_strip_while_the_queue_has_items(self):
+        window = self.window(None)
+        window.resize(em(tw.COLUMN_EM * 3), 900)
+        APP.processEvents()
+        zone = window.drop_zone
+        full_height = zone.height()
+        running = self.transcript(name='run.mp4', status=tstore.RUNNING)
+        self.queue.current = running.id
+        before = set(QApplication.allWidgets())
+        self.queue.queueChanged.emit()
+        APP.processEvents()
+        self.assertTrue(zone.compact())
+        self.assertLess(zone.height(), full_height / 2, 'a slim strip')
+        self.assertFalse(zone.types_label.isVisible())
+        self.assertTrue(zone.choose_button.isVisible(), 'the button stays')
+        self.assertTrue(zone.header_label.isVisible())
+        self.assertTrue(window.queue_item(running.id).isVisible())
+        self.assertLess(zone.mapTo(window, QPoint(0, 0)).y(),
+                        window.queue_item(running.id).mapTo(window, QPoint(0, 0)).y(),
+                        'the strip is above the queue')
+        made = [type(w).__name__ for w in QApplication.allWidgets()
+                if w not in before and type(w).__name__ not in ('QueueItem', 'Progress')
+                and not w.parentWidget() is None and window.queue_box.isAncestorOf(w) is False]
+        self.assertEqual([m for m in made if m not in ('QLabel', 'QPushButton', 'QWidget',
+                                                       'QTableWidget')], [],
+                         'the zone itself builds nothing when it shrinks')
+        self.queue.current = None
+        self.queue.queueChanged.emit()
+        APP.processEvents()
+        self.assertFalse(zone.compact())
+        self.assertEqual(zone.height(), full_height)
+
+    def test_a_waiting_file_also_makes_it_a_strip(self):
+        waiting = self.transcript(name='wait.mp4', status=tstore.QUEUED, n=0)
+        self.queue.queued = [waiting.id]
+        window = self.window(None)
+        self.assertTrue(window.drop_zone.compact())
+
+    def test_the_whole_page_is_the_drop_target_in_both_forms(self):
+        for queued in (False, True):
+            with self.subTest(queued=queued):
+                if queued:
+                    self.queue.queued = [self.transcript(name='w.mp4', status=tstore.QUEUED, n=0).id]
+                window = self.window(None)
+                self.assertTrue(window.acceptDrops())
+                self.assertTrue(self.enter(window, [self.media_file('a.mp4')]))
+                self.leave(window)
+                self.assertFalse(window.past_table.acceptDrops(), 'it passes the drag up to the page')
+
+    def test_a_blocked_page_greys_the_zone_with_the_reason_and_takes_no_drag(self):
+        window = self.window('api')
+        zone = window.drop_zone
+        self.assertFalse(zone.isEnabled())
+        self.assertFalse(zone.choose_button.isEnabled())
+        self.assertIn('本機', zone.toolTip())
+        self.assertFalse(self.enter(window, [self.media_file('a.mp4')]))
+        self.assertEqual(zone.state(), dz.IDLE)
+        self.engine['status'] = None
+        window.refresh_engine()
+        self.assertTrue(zone.isEnabled())
+        self.assertEqual(zone.toolTip(), '')
+
+    def test_the_zone_is_built_once_and_a_revisit_creates_nothing(self):
+        window = self.window(None)
+        window.hide()
+        APP.processEvents()
+        before = set(QApplication.allWidgets())
+        window.show()
+        APP.processEvents()
+        self.assertEqual([type(w).__name__ for w in QApplication.allWidgets() if w not in before], [])
+
+
+class AddAndDeleteGroup(Case):
+    """#103: one `ui buttons` group, 「加入檔案…」 (plus) and the red 「刪除選取」 (trash); no header
+    over the list, which the tab in the left column already names."""
+
+    def test_the_two_buttons_are_one_group_with_the_icons_and_the_red(self):
+        window = self.window(None)
+        group = window.file_buttons
+        self.assertEqual(group.buttons, [window.add_button, window.delete_button])
+        self.assertEqual(window.add_button.property('semanticGroup'), 'first')
+        self.assertEqual(window.delete_button.property('semanticGroup'), 'last')
+        self.assertEqual(window.delete_button.property('semantic'), 'red')
+        self.assertEqual(window.add_button.property('semantic'), 'primary')
+        self.assertFalse(window.add_button.icon().isNull())
+        self.assertFalse(window.delete_button.icon().isNull())
+        self.assertTrue(group.isVisible())
+
+    def test_the_group_is_there_with_an_empty_list_and_delete_waits_for_a_tick(self):
+        window = self.window(None)
+        self.assertTrue(window.delete_button.isVisible())
+        self.assertFalse(window.delete_button.isEnabled())
+        record = self.transcript()
+        self.store.listChanged.emit()
+        APP.processEvents()
+        self.assertFalse(window.delete_button.isEnabled(), 'a listed transcript is not a ticked one')
+        window.set_checked(record.id)
+        self.assertTrue(window.delete_button.isEnabled())
+        window.set_checked(record.id, False)
+        self.assertFalse(window.delete_button.isEnabled())
+
+    def test_a_deleted_transcript_leaves_the_button_disabled_again(self):
+        record = self.transcript()
+        window = self.window(None)
+        window.set_checked(record.id)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            window.delete_selected()
+        self.assertFalse(window.delete_button.isEnabled())
+
+    def test_the_page_has_no_title_of_its_own(self):
+        from PySide6.QtWidgets import QLabel
+        self.queue.queued = [self.transcript(name='w.mp4', status=tstore.QUEUED, n=0).id]
+        self.transcript(name='old.mp4')
+        window = self.window(None)
+        texts = [w.text() for w in window.findChildren(QLabel)]
+        self.assertIn('佇列', texts, 'control: the labels of the page were read')
+        self.assertNotIn('逐字稿', texts, 'the tab in the left column says it')
+        self.assertFalse(hasattr(window, 'past_header'))
 
 
 class Lists(Case):
@@ -539,8 +798,7 @@ class Exporting(Case):
         window.open_transcript(record.id)
         self.click_row(window, 1)
         self.click_row(window, 3, Qt.ShiftModifier)
-        dialog = window.make_export_dialog()
-        self.addCleanup(dialog.deleteLater)
+        dialog = window.toolbox
         self.assertFalse(dialog.whole(), 'a Shift range defaults to the range')
         self.assertEqual(dialog.suggested_name(), f'{os.path.splitext(SOURCE_NAME)[0]}'
                                                   '_010210-010222.srt')
@@ -562,27 +820,71 @@ class Exporting(Case):
         window = self.window(None)
         window.open_transcript(record.id)
         self.edit_row(window, 0, '改好的字')
-        dialog = window.make_export_dialog()
-        self.addCleanup(dialog.deleteLater)
+        dialog = window.toolbox
         dialog.set_whole(True)
         dialog.set_format('txt')
         self.assertIn('改好的字', dialog.encoded().decode('utf-8'))
         self.assertNotIn('第0句', dialog.encoded().decode('utf-8'))
 
-    def test_export_button_runs_the_dialog(self):
+    def test_export_button_runs_the_toolbox(self):
         record = self.transcript(n=2)
         window = self.window(None)
         window.open_transcript(record.id)
-        with mock.patch.object(tw.ExportDialog, 'run', return_value='/x/y.srt') as run:
+        with mock.patch.object(tw.ExportToolbox, 'export', return_value='/x/y.srt') as run:
             window.export_button.click()
         run.assert_called_once()
+
+    def test_the_toolbox_follows_the_selected_rows_of_the_list(self):
+        record = self.transcript(n=6)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertTrue(window.toolbox.whole())
+        self.click_row(window, 1)
+        self.click_row(window, 3, Qt.ShiftModifier)
+        self.assertFalse(window.toolbox.whole(), 'three rows selected: the range is the selection')
+        self.assertEqual(len(window.toolbox.chosen_cues()), 3)
+        index = window.toolbox.range_group.options().index('selection')
+        self.assertIn('3', window.toolbox.range_group.buttons[index].text())
+
+    def test_the_toolbox_sits_between_the_list_and_the_sentences_and_only_with_one_open(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        self.assertFalse(window.toolbox.isVisible(), 'nothing is open: nothing to export')
+        window.open_transcript(record.id)
+        self.assertTrue(window.toolbox.isVisible())
+        top = window.toolbox.mapTo(window, QPoint(0, 0)).y()
+        self.assertLess(top, window.panel.mapTo(window, QPoint(0, 0)).y(),
+                        'the toolbox is above the sentences')
+        self.assertEqual(window.toolbox.parentWidget(), window.detail_column)
+
+    def test_a_transcript_without_lines_has_nothing_to_export(self):
+        record = self.transcript(n=0)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertFalse(window.export_button.isEnabled())
+
+    def test_the_style_chosen_in_the_toolbox_is_in_the_file_the_page_writes(self):
+        from whisperwriter.transcripts.subtitles import Style
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        window.toolbox.set_format('vtt')
+        window.toolbox.set_whole(True)
+        window.toolbox.set_style(Style('#FFFF00', '#000000', 50, 'medium'))
+        target = os.path.join(self.tmp, 'styled.vtt')
+        with mock.patch.object(QFileDialog, 'getSaveFileName', return_value=(target, '')):
+            self.assertEqual(window.export(), target)
+        with open(target, encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('color: #FFFF00;', text)
+        self.assertIn('第0句', text)
 
     def test_a_written_export_shows_the_notice_and_its_folder_action_opens_the_folder(self):
         record = self.transcript(n=2)
         window = self.window(None)
         window.open_transcript(record.id)
         target = os.path.join(self.tmp, 'exported', 'talk.srt')
-        with mock.patch.object(tw.ExportDialog, 'run', return_value=target), \
+        with mock.patch.object(tw.ExportToolbox, 'export', return_value=target), \
                 mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
             window.export_button.click()
             self.assertTrue(window.export_notice.isVisible())
@@ -595,7 +897,7 @@ class Exporting(Case):
         record = self.transcript(n=2)
         window = self.window(None)
         window.open_transcript(record.id)
-        with mock.patch.object(tw.ExportDialog, 'run', return_value=None):
+        with mock.patch.object(tw.ExportToolbox, 'export', return_value=None):
             window.export_button.click()
         self.assertFalse(window.export_notice.isVisible())
 
@@ -604,7 +906,7 @@ class Exporting(Case):
         other = self.transcript(name='other.mp4', n=2)
         window = self.window(None)
         window.open_transcript(first.id)
-        with mock.patch.object(tw.ExportDialog, 'run', return_value='/x/y.srt'):
+        with mock.patch.object(tw.ExportToolbox, 'export', return_value='/x/y.srt'):
             window.export_button.click()
         self.assertTrue(window.export_notice.isVisible())
         window.open_transcript(other.id)
@@ -612,7 +914,7 @@ class Exporting(Case):
 
 
 class Themed(Case):
-    def test_every_widget_of_the_window_and_the_export_dialog_is_themed(self):
+    def test_every_widget_of_the_window_with_its_drop_zone_and_toolbox_is_themed(self):
         from test_theme_coverage import parse_rules, unstyled
         record = self.transcript(n=3)
         self.queue.current = self.transcript(name='run.mp4', status=tstore.RUNNING).id
@@ -620,14 +922,12 @@ class Themed(Case):
         window = self.window('api')
         window.open_transcript(record.id)
         window.set_checked(record.id)
-        dialog = window.make_export_dialog()
-        self.addCleanup(dialog.deleteLater)
-        dialog.show()
-        APP.processEvents()
         rules = parse_rules(APP.styleSheet())
         self.assertGreater(len(rules), 50, 'control: the application stylesheet is parsed')
         self.assertGreater(len(window.findChildren(QPushButton)), 6, 'control: widgets exist')
-        self.assertEqual(unstyled({'transcripts': window, 'export': dialog}, rules), {})
+        self.assertTrue(window.toolbox.isVisible(), 'control: the toolbox is in the walk')
+        self.assertTrue(window.drop_zone.isVisible(), 'control: so is the drop zone')
+        self.assertEqual(unstyled({'transcripts': window}, rules), {})
 
 
 class Closing(Case):

@@ -45,6 +45,9 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `subtitles` | tray menu: 逐字稿; main window tab column: 逐字稿 (#14) |
 | `eye` | settings: the 「預覽」 button beside the status window position (0.2.1 #34) |
 | `microphone` (again) | settings: the label before the sound-device dropdown (0.2.1 #33) |
+| `file-arrow-up` | 逐字稿 page: the drop zone's large icon (#98) |
+| `plus` | 逐字稿 page: the 「加入檔案」 button of the add / delete group (#103) |
+| `trash` | 逐字稿 page: the red 「刪除」 button of the add / delete group (#103) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

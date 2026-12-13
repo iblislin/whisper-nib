@@ -7,13 +7,103 @@ A Cue is one piece of text with absolute times in the source file. shape_cue spl
 too long in time or too wide for two lines; wrap_lines lays one cue out in at most two lines; the
 writers render cues as SRT, WebVTT, ASS (picture formats) or TXT (no times). encode() returns the
 bytes, UTF-8 with a BOM where FORMATS asks for one. Nothing here touches the file system.
+
+A `Style` (text colour, background colour and opacity, font size; #103) is what an export looks
+like. `support()` says which of the four a format can carry (ASS and WebVTT all, SRT the text
+colour, TXT none); `encode()` writes the style as far as the format can, and a default style writes
+exactly what an export without one always wrote.
 """
 import codecs
 import math
 import os
+import re
 from collections import namedtuple
+from typing import NamedTuple
 
 Cue = namedtuple('Cue', 'start end text')
+
+# -- the style of an export (#103) ----------------------------------------------------------------
+SIZES = ('small', 'medium', 'large')
+ASS_FONT_SIZE = {'small': 44, 'medium': 54, 'large': 70}        # PlayResY 1080; medium is the old 54
+VTT_FONT_PERCENT = {'small': 80, 'medium': 100, 'large': 130}   # of the player's own cue size
+_HEX_COLOUR = re.compile(r'^#[0-9A-Fa-f]{6}$')
+
+
+class Style(NamedTuple):
+    """How an export looks: the colour of the text, the colour and opacity (0 to 100 %) of the box
+    behind it, and the font size, one of SIZES. Which of them a format can carry is `support()`."""
+    text_colour: str = '#FFFFFF'
+    background_colour: str = '#000000'
+    opacity: int = 0
+    size: str = 'medium'
+
+    @classmethod
+    def from_mapping(cls, mapping):
+        """A style from a remembered mapping, field by field: a field that is missing or not
+        valid is the default's. Anything that is not a mapping is the default style."""
+        if not isinstance(mapping, dict):
+            return DEFAULT_STYLE
+        values = {}
+        for field in cls._fields:
+            value = mapping.get(field)
+            default = getattr(DEFAULT_STYLE, field)
+            if field.endswith('colour'):
+                ok = isinstance(value, str) and _HEX_COLOUR.match(value)
+                value = value.upper() if ok else default
+            elif field == 'opacity':
+                ok = isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100
+                value = value if ok else default
+            else:
+                value = value if value in SIZES else default
+            values[field] = value
+        return cls(**values)
+
+    def to_mapping(self):
+        return self._asdict()
+
+
+DEFAULT_STYLE = Style()
+
+
+class Support(NamedTuple):
+    """What a format can carry of a style."""
+    colour: bool
+    background: bool
+    size: bool
+
+
+SUPPORT = {
+    'ass': Support(True, True, True),       # PrimaryColour, BackColour with alpha, Fontsize
+    'vtt': Support(True, True, True),       # a STYLE block: ::cue { color; background; font-size }
+    'srt': Support(True, False, False),     # <font color> only; the player decides the rest
+    'txt': Support(False, False, False),    # plain text
+}
+
+
+def support(fmt):
+    return SUPPORT[fmt]
+
+
+def effective(fmt, style):
+    """`style` as far as `fmt` can carry it; what it cannot is the default's (so a file does not
+    change because of an option its format ignores)."""
+    style = DEFAULT_STYLE if style is None else style
+    can = SUPPORT[fmt]
+    return Style(style.text_colour if can.colour else DEFAULT_STYLE.text_colour,
+                 style.background_colour if can.background else DEFAULT_STYLE.background_colour,
+                 style.opacity if can.background else DEFAULT_STYLE.opacity,
+                 style.size if can.size else DEFAULT_STYLE.size)
+
+
+def _rgb(colour):
+    return int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16)
+
+
+def _ass_colour(colour, opacity=100):
+    """`&HAABBGGRR`: the bytes run blue, green, red, and the alpha is inverted (00 is opaque)."""
+    red, green, blue = _rgb(colour)
+    alpha = int((100 - opacity) / 100 * 255 + 0.5)
+    return f'&H{alpha:02X}{blue:02X}{green:02X}{red:02X}'
 
 MAX_CUE_S = 7.0          # the longest time one cue may cover
 LINE_WIDTH = 20.0        # full-width characters per line; an ASCII character counts half
@@ -44,6 +134,26 @@ ASS_HEADER = (
     '[Events]\n'
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
 )
+ASS_BOX_PADDING = 6      # BorderStyle 3 draws the box this far around the text (the Outline field)
+
+
+def ass_header(style=None):
+    """The ASS header. A default style is `ASS_HEADER` exactly; otherwise the Default style takes the
+    text colour (PrimaryColour), the font size and the background: BackColour with its alpha, and
+    BorderStyle 3 (an opaque box) when there is any opacity. The box is drawn in the outline colour
+    by VSFilter and in the back colour by other renderers, so both carry the background; without
+    opacity the text keeps its black outline."""
+    style = effective('ass', style)
+    if style == DEFAULT_STYLE:
+        return ASS_HEADER
+    back = _ass_colour(style.background_colour, style.opacity)
+    box = style.opacity > 0
+    fields = ['Default', 'Microsoft JhengHei', str(ASS_FONT_SIZE[style.size]),
+              _ass_colour(style.text_colour), '&H000000FF', back if box else '&H00000000', back,
+              '0', '0', '0', '0', '100', '100', '0', '0', '3' if box else '1',
+              str(ASS_BOX_PADDING if box else 2), '0', '2', '10', '10', '40', '1']
+    old_line = next(line for line in ASS_HEADER.split('\n') if line.startswith('Style: Default,'))
+    return ASS_HEADER.replace(old_line, 'Style: ' + ','.join(fields))
 
 
 def _char_width(ch):
@@ -178,17 +288,38 @@ def _ass_clock(cs):
     return f'{hours}:{minutes:02d}:{seconds:02d}.{centis:02d}'
 
 
-def to_srt(cues):
+def to_srt(cues, style=None):
+    """SRT carries the text colour only, as `<font color>` round every line (a player may ignore
+    it); a default text colour writes no tag at all."""
+    colour = effective('srt', style).text_colour
+    tagged = colour != DEFAULT_STYLE.text_colour
     blocks = []
     for number, cue in enumerate(cues, 1):
         start, end = _ticks(cue, 1000)
+        lines = wrap_lines(cue.text)
+        if tagged:
+            lines = [f'<font color="{colour}">{line}</font>' for line in lines]
         blocks.append(f'{number}\n{_clock(start, ",")} --> {_clock(end, ",")}\n'
-                      + '\n'.join(wrap_lines(cue.text)) + '\n\n')
+                      + '\n'.join(lines) + '\n\n')
     return ''.join(blocks)
 
 
-def to_vtt(cues):
-    blocks = ['WEBVTT\n\n']
+def vtt_style_block(style):
+    """The `STYLE` block of a WebVTT file for `style`, or '' for the default style. It holds one
+    `::cue` rule with the three properties WebVTT players take (a desktop player may ignore it)."""
+    style = effective('vtt', style)
+    if style == DEFAULT_STYLE:
+        return ''
+    red, green, blue = _rgb(style.background_colour)
+    return ('STYLE\n::cue {\n'
+            f'  color: {style.text_colour};\n'
+            f'  background: rgba({red}, {green}, {blue}, {style.opacity / 100:g});\n'
+            f'  font-size: {VTT_FONT_PERCENT[style.size]}%;\n'
+            '}\n\n')
+
+
+def to_vtt(cues, style=None):
+    blocks = ['WEBVTT\n\n' + vtt_style_block(style)]
     for cue in cues:
         start, end = _ticks(cue, 1000)
         blocks.append(f'{_clock(start, ".")} --> {_clock(end, ".")}\n'
@@ -196,8 +327,8 @@ def to_vtt(cues):
     return ''.join(blocks)
 
 
-def to_ass(cues):
-    lines = [ASS_HEADER]
+def to_ass(cues, style=None):
+    lines = [ass_header(style)]
     for cue in cues:
         start, end = _ticks(cue, 100)
         text = '\\N'.join(wrap_lines(cue.text))
@@ -205,9 +336,9 @@ def to_ass(cues):
     return ''.join(lines)
 
 
-def to_txt(cues):
+def to_txt(cues, style=None):
     """One line per cue, no times; a blank line before a cue that starts more than PARAGRAPH_GAP_S
-    after the previous one ended."""
+    after the previous one ended. Plain text has no style: `style` is accepted and ignored."""
     lines = []
     previous_end = None
     for cue in cues:
@@ -227,9 +358,11 @@ FORMATS = {
 }
 
 
-def encode(fmt, cues):
+def encode(fmt, cues, style=None):
+    """The file's bytes. `style` (a `Style`) is applied as far as `fmt` can carry it; none, or the
+    default style, writes what an export always wrote."""
     writer, _extension, bom = FORMATS[fmt]
-    data = writer(cues).encode('utf-8')
+    data = writer(cues, style).encode('utf-8')
     return codecs.BOM_UTF8 + data if bom else data
 
 
