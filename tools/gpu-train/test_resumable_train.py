@@ -109,9 +109,12 @@ def make_base(tmpdir):
 
 def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, crash_after=None,
             checkpoint_every=3, keep_last=2, fingerprint_extra=None, save_adapter=None,
-            progress=True, ctc_weight=0.0, plain_forward=False):
+            progress=True, ctc_weight=0.0, plain_forward=False, ctc_norm="target", ctc_warmup=0,
+            max_grad_norm=None, stop_at_step=None, steps_seen=None):
     """One process-lifetime of training: build everything from scratch, optionally resume, run.
-    `ctc_weight` > 0 adds the CTC head and loss exactly as train_lora_r32.py wires them."""
+    `ctc_weight` > 0 adds the CTC head and loss exactly as train_lora_r32.py wires them
+    (`ctc_norm`, `ctc_warmup` = the ramp of the weight over that many steps; `max_grad_norm`;
+    `stop_at_step`; `steps_seen`, a list that gets every step the before-step hook was called with)."""
     torch.manual_seed(build_seed)               # LoRA init draws from it; a resume must not care
     model = WhisperForConditionalGeneration.from_pretrained(base_dir)
     model = get_peft_model(model, LoraConfig(r=4, lora_alpha=8, lora_dropout=0.1,
@@ -121,7 +124,14 @@ def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, cras
     params = [p for p in model.parameters() if p.requires_grad]
     if head is not None:
         params += list(head.parameters())
-        fingerprint_extra = dict(fingerprint_extra or {}, ctc={"weight": ctc_weight})
+        ctc_fp = {"weight": ctc_weight}
+        if ctc_norm != "target":
+            ctc_fp["norm"] = ctc_norm
+        if ctc_warmup:
+            ctc_fp["warmup_steps"] = ctc_warmup
+        fingerprint_extra = dict(fingerprint_extra or {}, ctc=ctc_fp)
+    if max_grad_norm is not None:
+        fingerprint_extra = dict(fingerprint_extra or {}, max_grad_norm=max_grad_norm)
     optimizer = torch.optim.AdamW(params, lr=LR)
     scheduler = rt.make_warmup_scheduler(optimizer, WARMUP)
     # growth_interval=2 so the scale really moves during a short run.
@@ -150,13 +160,19 @@ def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, cras
         resumed_final = loaded["meta"]["reason"] == "final"
 
     losses, logs = [], []
+    weight_now = {"w": ctc_weight}
+
+    def before_step(step):
+        if steps_seen is not None:
+            steps_seen.append(step)
+        weight_now["w"] = ctc_aux.ctc_weight_at(step, ctc_weight, ctc_warmup)
 
     def forward_loss(batch):
         out = model(input_features=batch["input_features"],
                     decoder_input_ids=batch["decoder_input_ids"], labels=batch["labels"])
         if plain_forward:                       # the loss exactly as before #91
             return out.loss
-        return ctc_aux.loss_from_output(out, batch, head, ctc_weight)
+        return ctc_aux.loss_from_output(out, batch, head, weight_now["w"], norm=ctc_norm)
 
     def on_step(step, loss, lr):
         losses.append((step, loss, lr))
@@ -170,7 +186,9 @@ def run_leg(base_dir, ckpt_root, *, max_steps, resume="auto", build_seed=0, cras
         args_for_meta={"max_steps": max_steps}, save_adapter=save_adapter or model.save_pretrained,
         log=logs.append, on_step=on_step, start=start, resumed_final=resumed_final,
         extra_state=None if head is None else (lambda: {"ctc_head": head.state_dict()}),
-        progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE) if progress else None)
+        progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE) if progress else None,
+        before_step=before_step if (ctc_warmup or steps_seen is not None) else None,
+        max_grad_norm=max_grad_norm, stop_at_step=stop_at_step)
     return {"losses": losses, "steps": steps, "reason": reason, "start": start, "logs": logs,
             "head": None if head is None else {k: v.clone() for k, v in head.state_dict().items()},
             "weights": {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad},
@@ -470,6 +488,162 @@ class CTCTests(Base):
             assert_equivalent(straight, leg2["losses"], leg2)
 
 
+class CtcRecipeTests(Base):
+    """--ctc-norm frames, --ctc-warmup-steps, --stop-at-step through the same loop the GPU script uses."""
+
+    def test_the_weight_ramps_linearly_and_the_logged_loss_is_the_ramped_sum(self):
+        leg = run_leg(self.base, self.ck("r"), max_steps=12, checkpoint_every=100, ctc_weight=0.3,
+                      ctc_warmup=6)
+        parts = logged_parts(leg)
+        self.assertEqual(len(parts), 12)
+        for step, total, ce, ctc in parts:
+            w = 0.3 * min(1.0, step / 6)
+            self.assertAlmostEqual(total, (1 - w) * ce + w * ctc, delta=5e-4, msg=f"step {step}")
+        # the ramp is visible: step 1 is almost pure CE, step 6 on has the full weight
+        s1, s6 = parts[0], parts[5]
+        self.assertAlmostEqual(s1[1], (1 - 0.05) * s1[2] + 0.05 * s1[3], delta=5e-4)
+        self.assertNotAlmostEqual(s1[1], (1 - 0.3) * s1[2] + 0.3 * s1[3], delta=1e-2)
+        self.assertAlmostEqual(s6[1], 0.7 * s6[2] + 0.3 * s6[3], delta=5e-4)
+
+    def test_before_step_gets_every_step_about_to_run_and_a_resume_continues_the_count(self):
+        seen = []
+        run_leg(self.base, self.ck("r"), max_steps=6, checkpoint_every=3, steps_seen=seen)
+        self.assertEqual(seen, [1, 2, 3, 4, 5, 6])
+        seen2 = []
+        run_leg(self.base, self.ck("r"), max_steps=10, checkpoint_every=3, steps_seen=seen2)
+        self.assertEqual(seen2, [7, 8, 9, 10])
+
+    def test_resume_inside_the_ramp_equals_straight_including_the_head(self):
+        kw = dict(max_steps=CTC_STEPS, checkpoint_every=7, ctc_weight=CTC_WEIGHT, ctc_warmup=25)
+        straight = run_leg(self.base, self.ck("straight"), **kw)
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), crash_after=17, **kw)
+        leg2 = run_leg(self.base, self.ck("r"), build_seed=555, **kw)
+        self.assertEqual(leg2["start"][0], 14)                 # inside the 25-step ramp
+        assert_equivalent(straight, leg2["losses"], leg2)
+        self.assertTrue(_tensors_equal(straight["head"], leg2["head"]))
+
+    def test_a_ramp_that_restarted_on_resume_would_not_be_equivalent(self):
+        # the control for the test above: count the steps from the start of the process
+        kw = dict(max_steps=CTC_STEPS, checkpoint_every=7, ctc_weight=CTC_WEIGHT, ctc_warmup=25)
+        straight = run_leg(self.base, self.ck("straight"), **kw)
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), crash_after=17, **kw)
+        real = ctc_aux.ctc_weight_at
+        with mock.patch.object(ctc_aux, "ctc_weight_at", lambda step, w, n: real(max(1, step - 14), w, n)):
+            leg2 = run_leg(self.base, self.ck("r"), build_seed=555, **kw)
+        with self.assertRaises(AssertionError):
+            assert_equivalent(straight, leg2["losses"], leg2)
+
+    def test_frames_norm_starts_small_and_resumes_bitwise(self):
+        kw = dict(max_steps=CTC_STEPS, checkpoint_every=7, ctc_weight=CTC_WEIGHT)
+        by_target = logged_parts(run_leg(self.base, self.ck("t"), **kw))
+        straight = run_leg(self.base, self.ck("f"), ctc_norm="frames", **kw)
+        first = logged_parts(straight)[0]
+        self.assertLess(first[3], by_target[0][3] / 2)         # 8 frames / 3 characters: x 3 smaller
+        with self.assertRaises(Crash):
+            run_leg(self.base, self.ck("r"), crash_after=17, ctc_norm="frames", **kw)
+        leg2 = run_leg(self.base, self.ck("r"), build_seed=555, ctc_norm="frames", **kw)
+        assert_equivalent(straight, leg2["losses"], leg2)
+        self.assertTrue(_tensors_equal(straight["head"], leg2["head"]))
+
+    def test_resuming_with_another_norm_or_warmup_is_refused(self):
+        run_leg(self.base, self.ck("r"), max_steps=3, ctc_weight=CTC_WEIGHT, ctc_warmup=5)
+        for kw in (dict(ctc_warmup=0), dict(ctc_warmup=6), dict(ctc_warmup=5, ctc_norm="frames")):
+            with self.subTest(kw), self.assertRaises(rt.ResumeRefused) as cm:
+                run_leg(self.base, self.ck("r"), max_steps=6, ctc_weight=CTC_WEIGHT, **kw)
+            self.assertIn("ctc", str(cm.exception))
+
+    def test_the_defaults_leave_the_ctc_fingerprint_as_it_was(self):
+        run_leg(self.base, self.ck("r"), max_steps=3, ctc_weight=CTC_WEIGHT)
+        fp = rt.load_checkpoint(rt.CheckpointManager(self.ck("r")).latest())["meta"]["fingerprint"]
+        self.assertEqual(fp["ctc"], {"weight": CTC_WEIGHT})
+
+
+class StopAtStepTests(Base):
+    def test_stopping_early_saves_a_final_checkpoint_and_a_later_run_continues_the_same_curve(self):
+        straight = run_leg(self.base, self.ck("straight"), max_steps=STEPS)
+        part = run_leg(self.base, self.ck("r"), max_steps=STEPS, stop_at_step=5)
+        self.assertEqual((part["steps"], part["reason"]), (5, "stop_at_step"))
+        self.assertEqual([(s, m["reason"]) for s, _p, m in rt.CheckpointManager(self.ck("r")).list_complete()
+                          if s == 5], [(5, "final")])
+        rest = run_leg(self.base, self.ck("r"), max_steps=STEPS, build_seed=555)
+        self.assertEqual(rest["start"][0], 5)
+        assert_equivalent(straight, rest["losses"], rest)
+
+    def test_a_stop_at_or_past_max_steps_is_the_ordinary_end(self):
+        leg = run_leg(self.base, self.ck("r"), max_steps=4, stop_at_step=9)
+        self.assertEqual((leg["steps"], leg["reason"]), (4, "max_steps"))
+
+
+class GradClipTests(unittest.TestCase):
+    """--max-grad-norm. SGD, so the size of the clipped gradient is visible in the update (AdamW
+    would hide it); the GradScaler is on at 1024, so a clip applied before the unscale shows too."""
+    LR = 0.1
+
+    def train_one_step(self, max_grad_norm, loss_scale=1.0, scale=1024.0):
+        tmp = tempfile.mkdtemp(prefix="clip-test-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        model = torch.nn.Linear(4, 1, bias=False)
+        with torch.no_grad():
+            model.weight.copy_(torch.tensor([[1.0, -2.0, 0.5, 3.0]]))
+        w0 = model.weight.detach().clone()
+        x = torch.tensor([[3.0, 1.0, -2.0, 4.0], [1.0, 5.0, 2.0, -1.0]]) * loss_scale
+
+        class DS(torch.utils.data.Dataset):
+            def __len__(self):
+                return 2
+
+            def __getitem__(self, i):
+                return {"x": x[i]}
+        sampler = rt.EpochSampler(2, seed=0)
+        loader = rt.make_loader(DS(), sampler, 2, lambda b: {"x": torch.stack([i["x"] for i in b])})
+        opt = torch.optim.SGD(model.parameters(), lr=self.LR)
+        logs = []
+        rt.run_training(
+            forward_loss=lambda b: model(b["x"]).pow(2).mean(), optimizer=opt,
+            scheduler=rt.make_warmup_scheduler(opt, 0),
+            scaler=torch.amp.GradScaler("cpu", init_scale=scale, growth_interval=1000),
+            loader=loader, sampler=sampler, grad_accum=1, batch_size=2, max_steps=1,
+            manager=rt.CheckpointManager(os.path.join(tmp, "c")), checkpoint_every=100,
+            fingerprint={}, args_for_meta={}, save_adapter=lambda d: os.makedirs(d, exist_ok=True),
+            log=logs.append, max_grad_norm=max_grad_norm)
+        # the true (unscaled) gradient norm of the same loss
+        ref = torch.nn.Linear(4, 1, bias=False)
+        ref.weight.data.copy_(w0)
+        ref(x).pow(2).mean().backward()
+        return w0, model.weight.detach(), float(ref.weight.grad.norm()), logs
+
+    def test_a_large_gradient_is_scaled_down_to_the_limit(self):
+        w0, w1, g, logs = self.train_one_step(max_grad_norm=0.5)
+        self.assertGreater(g, 5.0)                                   # the setup really has a big gradient
+        self.assertAlmostEqual(float((w0 - w1).norm()), self.LR * 0.5, places=5)
+
+    def test_the_clip_is_measured_on_the_unscaled_gradient(self):
+        # same step with another loss scale: the update must not depend on it (clip before unscale would)
+        a = self.train_one_step(0.5, scale=1024.0)
+        b = self.train_one_step(0.5, scale=8.0)
+        self.assertTrue(torch.allclose(a[0] - a[1], b[0] - b[1], atol=1e-6))
+
+    def test_a_small_gradient_is_left_exactly_as_it_was(self):
+        w0, w1, g, _ = self.train_one_step(max_grad_norm=1e6)
+        n0, n1, _g, _ = self.train_one_step(max_grad_norm=None)
+        self.assertTrue(torch.equal(w1, n1))                         # bitwise the unclipped step
+
+    def test_the_log_line_carries_the_gradient_norm_only_when_clipping_is_on(self):
+        _, _, g, logs = self.train_one_step(max_grad_norm=0.5)
+        line = [l for l in logs if "step=1/1" in l][0]
+        self.assertIn("gnorm=", line)
+        self.assertAlmostEqual(float(re.search(r"gnorm=(\S+)", line)[1]), g, delta=g * 1e-3)
+        _, _, _, logs = self.train_one_step(max_grad_norm=None)
+        self.assertNotIn("gnorm", [l for l in logs if "step=1/1" in l][0])
+
+    def test_a_step_with_non_finite_gradients_is_skipped_not_crashed(self):
+        w0, w1, _g, logs = self.train_one_step(max_grad_norm=0.5, loss_scale=1e30)
+        self.assertTrue(torch.equal(w0, w1))                         # GradScaler skipped it
+        self.assertIn("gnorm=", [l for l in logs if "step=1/1" in l][0])
+
+
 class CheckpointFilesTests(Base):
     def test_layout_and_meta(self):
         run_leg(self.base, self.ck("r"), max_steps=3, checkpoint_every=3)
@@ -611,6 +785,102 @@ class SamplerAndRngTests(unittest.TestCase):
                 want = 1e-4 * (min(1.0, k / warmup) if warmup else 1.0)
                 self.assertAlmostEqual(sched.get_last_lr()[0], want, places=12)
                 opt.step(); sched.step()
+
+
+def _lrs(opt, sched, n):
+    """The lr that steps 1..n would use (opt.step then sched.step, as the trainer does)."""
+    out = []
+    for _ in range(n):
+        out.append(sched.get_last_lr()[0])
+        opt.step(); sched.step()
+    return out
+
+
+def _fresh(lr=1e-4):
+    opt = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=lr)
+    return opt
+
+
+class LrScheduleTests(unittest.TestCase):
+    """The schedule is warmup then (optionally) a decay to ~0 at the last step. Before the decay
+    option it was warmup then constant: that is still what `decay="none"` gives."""
+
+    def test_none_is_exactly_the_old_warmup_then_constant_schedule(self):
+        for warmup in (0, 1, 5):
+            a, b = _fresh(), _fresh()
+            old = _lrs(a, rt.make_warmup_scheduler(a, warmup), 20)
+            new = _lrs(b, rt.make_scheduler(b, warmup, "none", total_steps=20), 20)
+            self.assertEqual(old, new)
+
+    def test_linear_decay_formula_and_endpoints(self):
+        total, warmup, lr = 20, 4, 1e-4
+        opt = _fresh(lr)
+        got = _lrs(opt, rt.make_scheduler(opt, warmup, "linear", total), total)
+        want = []
+        for k in range(1, total + 1):
+            w = min(1.0, k / warmup)
+            p = max(0, k - 1 - warmup) / (total - warmup)
+            want.append(lr * w * (1 - p))
+        for g, w in zip(got, want):
+            self.assertAlmostEqual(g, w, places=12)
+        self.assertAlmostEqual(got[warmup - 1], lr, places=12)       # warmup ends at the full lr
+        self.assertAlmostEqual(got[warmup], lr, places=12)           # and the decay starts from it
+        self.assertGreater(got[-1], 0.0)                             # the last step still learns
+        self.assertLess(got[-1], lr / (total - warmup) * 1.0001)     # but is ~0
+        self.assertTrue(all(a >= b for a, b in zip(got[warmup:], got[warmup + 1:])))
+
+    def test_cosine_decay_formula_and_endpoints(self):
+        import math
+        total, warmup, lr = 30, 5, 1e-4
+        opt = _fresh(lr)
+        got = _lrs(opt, rt.make_scheduler(opt, warmup, "cosine", total), total)
+        for k, g in enumerate(got, start=1):
+            p = max(0, k - 1 - warmup) / (total - warmup)
+            self.assertAlmostEqual(g, lr * min(1.0, k / warmup) * 0.5 * (1 + math.cos(math.pi * p)),
+                                   places=12)
+        self.assertAlmostEqual(got[warmup], lr, places=12)
+        self.assertLess(got[-1], lr * 0.01)
+        self.assertGreater(got[-1], 0.0)
+        mid = got[(warmup + total) // 2]
+        self.assertTrue(0.4 * lr < mid < 0.6 * lr)                   # about half way down mid-decay
+
+    def test_decay_never_goes_up_again_after_the_warmup_and_has_no_restart(self):
+        for kind in ("linear", "cosine"):
+            opt = _fresh()
+            got = _lrs(opt, rt.make_scheduler(opt, 3, kind, 50), 50)
+            tail = got[3:]
+            with self.subTest(kind):
+                self.assertTrue(all(a >= b for a, b in zip(tail, tail[1:])), "lr rose again")
+
+    def test_resuming_the_scheduler_state_continues_the_curve_without_a_restart(self):
+        for kind in ("linear", "cosine"):
+            a = _fresh()
+            straight = _lrs(a, rt.make_scheduler(a, 3, kind, 40), 40)
+            b = _fresh()
+            sb = rt.make_scheduler(b, 3, kind, 40)
+            first = _lrs(b, sb, 17)
+            saved = {"o": b.state_dict(), "s": sb.state_dict()}
+            c = _fresh()
+            sc = rt.make_scheduler(c, 3, kind, 40)               # a new process: a new scheduler object
+            c.load_state_dict(saved["o"]); sc.load_state_dict(saved["s"])
+            with self.subTest(kind):
+                self.assertEqual(first + _lrs(c, sc, 23), straight)
+
+    def test_a_scheduler_that_is_not_restored_restarts_the_curve(self):
+        # the control for the test above: without load_state_dict the lr jumps back to warmup
+        b = _fresh()
+        sb = rt.make_scheduler(b, 3, "cosine", 40)
+        _lrs(b, sb, 17)
+        c = _fresh()
+        sc = rt.make_scheduler(c, 3, "cosine", 40)
+        self.assertNotEqual(sc.get_last_lr()[0], sb.get_last_lr()[0])
+
+    def test_bad_settings_are_refused(self):
+        with self.assertRaises(ValueError):
+            rt.make_scheduler(_fresh(), 3, "exponential", 40)
+        for total in (None, 0, 3):                                   # decay needs an end after the warmup
+            with self.subTest(total=total), self.assertRaises(ValueError):
+                rt.make_scheduler(_fresh(), 3, "linear", total)
 
 
 def _dist_worker(rank, root, port):

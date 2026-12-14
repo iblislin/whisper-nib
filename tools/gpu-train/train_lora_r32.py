@@ -91,7 +91,9 @@ from transformers import (
 from peft import LoraConfig, get_peft_model
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import best_dev            # noqa: E402  (--keep-best-dev: the lowest-dev-loss adapter)
 import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
+import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
 import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
 
@@ -291,9 +293,11 @@ def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=4
 
 class WhisperASRDataset(Dataset):
     def __init__(self, rows, processor, max_label_len=448, timestamp_fraction=0.0, label_seed=0,
-                 prompt_fraction=0.0, term_vocab=None, live_text=None, charset=None):
+                 prompt_fraction=0.0, term_vocab=None, live_text=None, charset=None,
+                 with_valid_frames=False):
         self.rows = rows
         self.charset = charset      # ctc_aux.Charset when the CTC auxiliary loss is on, else None
+        self.with_valid_frames = with_valid_frames   # SpecAugment on: each item says how many frames are audio
         self.processor = processor
         self.max_label_len = max_label_len
         self.timestamp_fraction = timestamp_fraction
@@ -371,6 +375,11 @@ class WhisperASRDataset(Dataset):
         }
         if self.charset is not None:
             item["ctc_ids"] = torch.tensor(self.charset.encode(row["text"]), dtype=torch.long)
+        if self.with_valid_frames:
+            # 10 ms per feature frame; Whisper pads every clip to 3000 frames (30 s)
+            n_frames = item["input_features"].shape[-1]
+            item["valid_frames"] = torch.tensor(min(n_frames, max(1, -(-len(audio) // 160))),
+                                                dtype=torch.long)
         return item
 
 
@@ -378,7 +387,8 @@ def make_collate_fn(pad_token_id):
     """decoder_input_ids are right-padded with pad_token_id (== <|endoftext|>),
     labels with -100 (no loss on padded positions; the decoder is causal, so a
     padded tail cannot influence any real position). Rows that carry `ctc_ids` (CTC
-    auxiliary loss on) also give `ctc_targets` (padded with ctc_aux.PAD) and `ctc_lengths`."""
+    auxiliary loss on) also give `ctc_targets` (padded with ctc_aux.PAD) and `ctc_lengths`; rows
+    that carry `valid_frames` (SpecAugment on) also give the stacked `valid_frames`."""
     def collate(batch):
         input_features = torch.stack([b["input_features"] for b in batch])
         for b in batch:
@@ -397,6 +407,8 @@ def make_collate_fn(pad_token_id):
             for i, b in enumerate(batch):
                 targets[i, :len(b["ctc_ids"])] = b["ctc_ids"]
             out.update(ctc_targets=targets, ctc_lengths=lengths)
+        if "valid_frames" in batch[0]:
+            out["valid_frames"] = torch.stack([b["valid_frames"] for b in batch])
         return out
     return collate
 
@@ -422,8 +434,20 @@ def main():
                           "string, never a naive one (see deadline_util.py's docstring for why).")
     ap.add_argument("--warmup-steps", type=int, default=0,
                      help="linear LR warmup from 0 to --lr over this many steps, then held constant "
-                          "(no decay -- total step count is not known ahead of time under a "
-                          "wall-clock deadline, so a decay schedule has no natural endpoint)")
+                          "unless --lr-decay is given (without a decay there is no natural endpoint "
+                          "under a wall-clock deadline)")
+    ap.add_argument("--lr-decay", choices=rt.DECAY_KINDS, default="none",
+                     help="LR after the warmup: none (default, held constant -- what every run before "
+                          "this option did), or linear / cosine down to ~0 at --max-steps. One curve "
+                          "over the whole run: a resume continues it (the step counter is in the "
+                          "checkpoint), it never restarts. --max-steps is then part of what a resume "
+                          "is compared on. With --deadline-epoch the decay still ends at --max-steps, "
+                          "so a run stopped earlier by the deadline stops above 0")
+    ap.add_argument("--weight-decay", type=float, default=None,
+                     help="AdamW weight decay on the LoRA parameters (and the CTC head). Default: not "
+                          "passed, so torch's AdamW default applies, which is 0.01 -- what every run "
+                          "before this option trained with. `--weight-decay 0.01` is therefore "
+                          "bit-identical to leaving it out; 0 switches the decay off")
     ap.add_argument("--eval-every", type=int, default=20,
                      help="legacy/back-compat alias: if --checkpoint-every is not given, checkpoints "
                           "save on this cadence instead (matches the original P2 smoke-test behaviour)")
@@ -431,8 +455,15 @@ def main():
                      help="save a checkpoint every N steps; defaults to --eval-every if not given")
     ap.add_argument("--dev-manifest", default=None,
                      help="optional single manifest.jsonl (rows may use absolute audio paths) used "
-                          "ONLY to log dev loss on a schedule -- never for checkpoint selection or "
-                          "early stopping; evaluation always reports the final checkpoint")
+                          "to log dev loss on a schedule; it never stops the run early. Without "
+                          "--keep-best-dev it also never selects a checkpoint")
+    ap.add_argument("--keep-best-dev", action="store_true",
+                     help="after every dev-loss evaluation, when it is the lowest so far, save the "
+                          "adapter (and the CTC head) to <checkpoint-dir>/best-dev/ with best.json "
+                          "(step, value). With the CTC loss on the dev CE is compared (dev_ce), "
+                          "not the weighted total. Needs --dev-manifest. A resume takes the best "
+                          "back from best.json. Merge it with merge_and_convert.sh --best-dev. "
+                          "Default off: nothing is written")
     ap.add_argument("--dev-loss-every", type=int, default=250,
                      help="compute+log mean dev loss every N steps when --dev-manifest is given")
     ap.add_argument("--lora-r", type=int, default=32)
@@ -455,6 +486,42 @@ def main():
     ap.add_argument("--ctc-targets", choices=["chars"], default="chars",
                      help="what the CTC head spells: chars = the characters of the training texts "
                           "(CJK, letters, digits, punctuation). Only used when --ctc-weight > 0")
+    ap.add_argument("--spec-augment", action="store_true",
+                     help="SpecAugment on the log-mel input of the TRAINING batches only (never the "
+                          "dev loss): zero out random mel bands and time bands, per sample, drawn from "
+                          "the run's seeded RNG (a resume replays it). Time bands stay inside the "
+                          "clip's real frames, not the 30 s padding. Default off")
+    ap.add_argument("--freq-mask-param", type=int, default=None,
+                     help="--spec-augment: each frequency band is up to this many mel bins wide "
+                          "(default 15 of 128)")
+    ap.add_argument("--num-freq-masks", type=int, default=None,
+                     help="--spec-augment: frequency bands per sample (default 2)")
+    ap.add_argument("--time-mask-param", type=int, default=None,
+                     help="--spec-augment: each time band is up to this many 10 ms frames wide "
+                          "(default 50 = 0.5 s)")
+    ap.add_argument("--num-time-masks", type=int, default=None,
+                     help="--spec-augment: time bands per sample (default 2)")
+    ap.add_argument("--ctc-norm", choices=ctc_aux.NORMS, default="target",
+                     help="how the CTC loss is normalised (needs --ctc-weight > 0 when not the default): "
+                          "target (default, what every CTC run so far used) = each utterance's summed "
+                          "NLL divided by its text length; a fresh head starts around 1700, so even at "
+                          "weight 0.1 it swamps the CE (v3t2, 2026-12-14). frames = divided by the "
+                          "number of encoder input frames, which are the full padded window (the "
+                          "padding is trained as blank), then the batch mean; a fresh head starts "
+                          "around ln(classes), about 8")
+    ap.add_argument("--ctc-warmup-steps", type=int, default=0,
+                     help="the CTC weight ramps linearly from 0 to --ctc-weight over the first N "
+                          "optimizer steps (step k uses weight * min(1, k / N)); 0 (default) = the "
+                          "full weight from step 1. Needs --ctc-weight > 0. A resume continues the "
+                          "ramp. The dev loss always uses the full weight")
+    ap.add_argument("--max-grad-norm", type=float, default=None,
+                     help="clip the global gradient norm to this value (after the GradScaler "
+                          "unscales); the step line then also shows gnorm=<norm before clipping>. "
+                          "Default: no clipping, as before")
+    ap.add_argument("--stop-at-step", type=int, default=None,
+                     help="stop, with a final checkpoint, once this many steps are done, without "
+                          "touching --max-steps (which fixes the LR curve): for a pilot that must see "
+                          "the real run's first steps. A later run with the same command continues")
     ap.add_argument("--checkpoint-dir", default=None,
                      help="where the full resumable checkpoints (ckpt-<step>/) and progress.json go "
                           "(default: <models-dir>/<run-name>/checkpoints). Point it at Google Drive "
@@ -482,6 +549,39 @@ def main():
             ap.error(f"{flag}: no such file: {value} (see tools/gpu-train/README.md)")
     if not 0.0 <= args.ctc_weight <= 1.0:
         ap.error(f"--ctc-weight must be between 0 and 1, got {args.ctc_weight}")
+    if args.ctc_warmup_steps < 0:
+        ap.error(f"--ctc-warmup-steps must not be negative, got {args.ctc_warmup_steps}")
+    if (args.ctc_norm != "target" or args.ctc_warmup_steps) and not args.ctc_weight > 0:
+        ap.error("--ctc-norm / --ctc-warmup-steps need --ctc-weight > 0 (they would do nothing)")
+    if args.max_grad_norm is not None and not args.max_grad_norm > 0:
+        ap.error(f"--max-grad-norm must be positive, got {args.max_grad_norm}")
+    if args.stop_at_step is not None and args.stop_at_step < 1:
+        ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
+    if args.keep_best_dev and not args.dev_manifest:
+        ap.error("--keep-best-dev needs --dev-manifest (the dev loss it compares)")
+    if args.weight_decay is not None and args.weight_decay < 0:
+        ap.error(f"--weight-decay must not be negative, got {args.weight_decay}")
+    if args.lr_decay != "none" and args.max_steps <= args.warmup_steps:
+        ap.error(f"--lr-decay {args.lr_decay} needs --max-steps ({args.max_steps}) larger than "
+                 f"--warmup-steps ({args.warmup_steps})")
+    spec_given = [f for f, v in (("--freq-mask-param", args.freq_mask_param),
+                                 ("--num-freq-masks", args.num_freq_masks),
+                                 ("--time-mask-param", args.time_mask_param),
+                                 ("--num-time-masks", args.num_time_masks)) if v is not None]
+    if spec_given and not args.spec_augment:
+        ap.error(f"{', '.join(spec_given)} given without --spec-augment (they would do nothing)")
+    spec_cfg = None
+    if args.spec_augment:
+        spec_cfg = {"freq_mask_param": 15 if args.freq_mask_param is None else args.freq_mask_param,
+                    "num_freq_masks": 2 if args.num_freq_masks is None else args.num_freq_masks,
+                    "time_mask_param": 50 if args.time_mask_param is None else args.time_mask_param,
+                    "num_time_masks": 2 if args.num_time_masks is None else args.num_time_masks}
+        if min(spec_cfg.values()) < 0:
+            ap.error(f"--spec-augment settings must not be negative: {spec_cfg}")
+        if spec_cfg["time_mask_param"] > 3000:
+            ap.error(f"--time-mask-param {spec_cfg['time_mask_param']} is wider than Whisper's 3000 frames")
+        if not spec_augment.is_enabled(**spec_cfg):
+            ap.error(f"--spec-augment with these settings masks nothing: {spec_cfg}")
 
     if args.checkpoint_every is None:
         args.checkpoint_every = args.eval_every
@@ -570,6 +670,30 @@ def main():
         data_sha256=rt.files_digest(args.manifests),
         hotwords_sha256=rt.file_sha256(args.hotwords_file),
         terms_sha256=rt.file_sha256(args.terms_file))
+    # What a resume is also compared on, added ONLY when the option is on: a run without these
+    # options keeps the fingerprint it always had, so its old checkpoints still resume.
+    if args.weight_decay is not None:
+        fingerprint["weight_decay"] = args.weight_decay
+    if args.max_grad_norm is not None:
+        fingerprint["max_grad_norm"] = args.max_grad_norm
+        log(f"gradient clipping: global norm <= {args.max_grad_norm} (step lines show gnorm)")
+    if args.lr_decay != "none":
+        fingerprint["lr_decay"] = {"kind": args.lr_decay, "total_steps": args.max_steps}
+    if spec_cfg is not None:
+        if spec_cfg["freq_mask_param"] > base_cfg.num_mel_bins:
+            ap.error(f"--freq-mask-param {spec_cfg['freq_mask_param']} is wider than the model's "
+                     f"{base_cfg.num_mel_bins} mel bins")
+        fingerprint["spec_augment"] = dict(spec_cfg)
+        log(f"spec-augment: freq_mask_param={spec_cfg['freq_mask_param']} "
+            f"num_freq_masks={spec_cfg['num_freq_masks']} time_mask_param={spec_cfg['time_mask_param']} "
+            f"num_time_masks={spec_cfg['num_time_masks']} (training batches only; time bands inside the "
+            f"clip's real frames; seeded by --seed={args.seed})")
+    if args.lr_decay != "none":
+        log(f"lr schedule: warmup {args.warmup_steps} steps, then {args.lr_decay} decay to ~0 at step "
+            f"{args.max_steps}" + ("; --deadline-epoch may stop the run before the decay is finished"
+                                   if args.deadline_epoch is not None else ""))
+    if args.weight_decay is not None:
+        log(f"AdamW weight decay: {args.weight_decay}")
     model.cuda(LOCAL_RANK)
     if IS_DISTRIBUTED:
         # find_unused_parameters=False: every LoRA + frozen-base parameter is
@@ -591,9 +715,20 @@ def main():
             ctc_aux.sync_head_grads(ctc_head, WORLD_SIZE, dist)
         fingerprint["ctc"] = {"weight": args.ctc_weight, "targets": args.ctc_targets,
                               "classes": charset.num_classes, "charset_sha256": charset.sha256()}
+        # added only when not the default, so the fingerprint of an older CTC run is unchanged
+        if args.ctc_norm != "target":
+            fingerprint["ctc"]["norm"] = args.ctc_norm
+        if args.ctc_warmup_steps:
+            fingerprint["ctc"]["warmup_steps"] = args.ctc_warmup_steps
         log(f"CTC auxiliary loss: weight={args.ctc_weight} targets={args.ctc_targets} "
             f"classes={charset.num_classes} (characters + blank), head {base_cfg.d_model} -> "
             f"{charset.num_classes}")
+        if args.ctc_norm != "target":
+            log(f"CTC normalisation: {args.ctc_norm} (each utterance's summed NLL / the "
+                f"{base_cfg.max_source_positions} encoder input frames, then the batch mean)")
+        if args.ctc_warmup_steps:
+            log(f"CTC weight warm-up: 0 -> {args.ctc_weight} linearly over the first "
+                f"{args.ctc_warmup_steps} optimizer steps (the dev loss uses the full weight)")
 
     dev_rows = None
     if args.dev_manifest and IS_MAIN:
@@ -602,7 +737,8 @@ def main():
         # needs no participation from the other rank(s).
         dev_rows = load_manifest_rows([args.dev_manifest])
         log(f"loaded {len(dev_rows)} dev rows from {args.dev_manifest} "
-            f"(logging only -- never used for checkpoint selection)")
+            + ("(its dev loss picks the adapter kept in best-dev/; --keep-best-dev)" if args.keep_best_dev
+               else "(logging only -- never used for checkpoint selection)"))
 
     # Round 3.1 sanity: the model must prepend the SOT itself, and the
     # timestamp ids must be real (not unk).
@@ -620,7 +756,8 @@ def main():
         f"(hotwords file {args.hotwords_file}, terms file {args.terms_file})")
     dataset = WhisperASRDataset(rows, processor, timestamp_fraction=args.timestamp_fraction,
                                 label_seed=args.seed, prompt_fraction=args.prompt_fraction,
-                                term_vocab=term_vocab, live_text=live_text, charset=charset)
+                                term_vocab=term_vocab, live_text=live_text, charset=charset,
+                                with_valid_frames=spec_cfg is not None)
     log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
         f"(fraction requested {args.timestamp_fraction})")
     log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
@@ -637,15 +774,18 @@ def main():
     sampler = rt.EpochSampler(len(dataset), seed=args.seed, rank=RANK, world=WORLD_SIZE)
     loader = rt.make_loader(dataset, sampler, args.batch_size, collate)
 
+    # weight_decay is passed only when --weight-decay is given: otherwise AdamW applies its own
+    # default (0.01), which is what every run before the option trained with.
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad]
-        + ([] if ctc_head is None else list(ctc_head.parameters())), lr=args.lr
+        + ([] if ctc_head is None else list(ctc_head.parameters())), lr=args.lr,
+        **({} if args.weight_decay is None else {"weight_decay": args.weight_decay})
     )
     scaler = torch.cuda.amp.GradScaler()
-    # Linear warmup from 0 -> args.lr over --warmup-steps steps, then held constant (the step
-    # about to run, 1-indexed, uses lr * min(1, step / warmup)); a scheduler object so that its
-    # state goes into the checkpoint.
-    scheduler = rt.make_warmup_scheduler(optimizer, args.warmup_steps)
+    # Linear warmup from 0 -> args.lr over --warmup-steps steps (the step about to run, 1-indexed,
+    # uses lr * min(1, step / warmup)), then held constant, or with --lr-decay decayed to ~0 at
+    # --max-steps; a scheduler object so that its state goes into the checkpoint.
+    scheduler = rt.make_scheduler(optimizer, args.warmup_steps, args.lr_decay, args.max_steps)
 
     dev_loader = None
     if dev_rows is not None:
@@ -663,10 +803,10 @@ def main():
 
     def run_dev_loss():
         """(mean loss, {part: mean}) over the full dev set, no_grad, model restored to train()
-        mode afterward. The parts (CE and CTC) are empty when the CTC loss is off. Used ONLY for
-        logging -- never for checkpoint selection or early stopping (the pilot evaluates the
-        final checkpoint only, per the pilot plan's hard rules). IS_MAIN-only when
-        distributed -- see the dev_rows load-guard above."""
+        mode afterward. The parts (CE and CTC) are empty when the CTC loss is off. Logged, and with
+        --keep-best-dev it picks the adapter kept in best-dev/; it never stops a run early.
+        SpecAugment is never applied here. IS_MAIN-only when distributed -- see the dev_rows
+        load-guard above."""
         model.eval()
         total_loss = 0.0
         part_sums = {}
@@ -678,7 +818,8 @@ def main():
                 dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-                    result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight)
+                    result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight,
+                                                      norm=args.ctc_norm)
                 if isinstance(result, tuple):
                     result, parts = result
                     for name, value in parts.items():
@@ -699,6 +840,12 @@ def main():
 
     model.train()
     unwrapped = model.module if IS_DISTRIBUTED else model
+
+    # --keep-best-dev: with the CTC loss on the dev CE is compared (the weighted total also holds
+    # the CTC term, which keeps falling after the decoder has started to overfit).
+    keeper = None
+    if args.keep_best_dev and dev_loader is not None:
+        keeper = best_dev.BestDev(ckpt_root, metric="dev_ce" if ctc_head is not None else "dev_loss")
 
     # Resume: put the checkpoint into the live objects (adapter, optimizer, scheduler, scaler,
     # data position, and last of all the RNG states).
@@ -721,6 +868,17 @@ def main():
         log(f"RESUMED from {resume_dir}: step={start[0]} epoch={start[1]} "
             f"batches_in_epoch={start[2]} (checkpoint written {loaded['meta'].get('saved_at')})")
         del loaded
+        if keeper is not None:
+            try:
+                keeper.load()
+            except ValueError as e:
+                log(f"RESUME REFUSED: {e}")
+                if log_f is not None:
+                    log_f.close()
+                sys.exit(3)
+            if keeper.best is not None:
+                log(f"restored best-dev: step={keeper.best['step']} {keeper.metric}={keeper.best['value']:.4f} "
+                    f"({keeper.dir})")
 
     torch.cuda.reset_peak_memory_stats()
 
@@ -742,22 +900,57 @@ def main():
         dist.broadcast(flag, src=0)
         return bool(flag.item())
 
+    ctc_weight_now = {"w": args.ctc_weight}      # --ctc-warmup-steps moves it before each step
+
     def forward_loss(batch):
-        input_features = batch["input_features"].cuda(LOCAL_RANK).half()
+        features = batch["input_features"]
+        if spec_cfg is not None:
+            # TRAINING batches only (run_dev_loss does not come through here); the masks come from
+            # the global torch RNG, seeded by --seed and restored by --resume
+            features = spec_augment.spec_augment(features, valid_frames=batch["valid_frames"], **spec_cfg)
+        input_features = features.cuda(LOCAL_RANK).half()
         labels = batch["labels"].cuda(LOCAL_RANK)
         dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-            return ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight)
+            return ctc_aux.loss_from_output(out, batch, ctc_head, ctc_weight_now["w"],
+                                            norm=args.ctc_norm)
+
+    def before_step(step):
+        """The CTC weight of the step about to run (--ctc-warmup-steps): a function of the step
+        counter, which a checkpoint holds, so a resume continues the ramp."""
+        ctc_weight_now["w"] = ctc_aux.ctc_weight_at(step, args.ctc_weight, args.ctc_warmup_steps)
 
     def save_adapter(path):
         unwrapped.save_pretrained(path)
         processor.save_pretrained(path)
 
+    def consider_best_dev(step, dev_loss, dev_parts):
+        """--keep-best-dev: keep this adapter when it has the lowest dev loss so far. A failed
+        write (disk full) is logged and the run goes on with the previous best-dev."""
+        if keeper is None:
+            return
+        value = dev_parts["ce"] if "ce" in dev_parts else dev_loss
+
+        def save(path):
+            save_adapter(path)
+            if ctc_head is not None:
+                torch.save(ctc_head.state_dict(), os.path.join(path, "ctc_head.pt"))
+        extra = {"dev_loss": dev_loss, **{f"dev_{name}": v for name, v in dev_parts.items()}}
+        try:
+            saved = keeper.consider(step, value, save, extra=extra)
+        except OSError as e:
+            log(f"WARNING: best-dev save at step {step} FAILED ({e!r}); training continues, "
+                f"the previous best-dev is kept")
+            return
+        if saved:
+            log(f"best-dev: step={step} {keeper.metric}={value:.4f} saved -> {keeper.dir}")
+
     def on_step(step, _loss, _lr):
         if dev_loader is not None and step % args.dev_loss_every == 0:
             dev_loss, dev_parts = run_dev_loss()
             log(f"step={step} DEV_LOSS {dev_loss_text(dev_loss, dev_parts)}")
+            consider_best_dev(step, dev_loss, dev_parts)
 
     # The step loop, checkpointing and progress.json live in resumable_train.run_training (also
     # what test_resumable_train.py drives on a tiny CPU model).
@@ -770,7 +963,9 @@ def main():
         resumed_final=resumed_final, is_main=IS_MAIN,
         extra_state=None if ctc_head is None else (lambda: {"ctc_head": ctc_head.state_dict()}),
         progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE),
-        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}")
+        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}",
+        before_step=before_step if args.ctc_warmup_steps else None,
+        max_grad_norm=args.max_grad_norm, stop_at_step=args.stop_at_step)
 
     # Final dev loss at the stop point, regardless of whether it lands on a
     # --dev-loss-every boundary, so the report always has one to cite.
@@ -778,6 +973,7 @@ def main():
     if dev_loader is not None:
         final_dev_loss, final_dev_parts = run_dev_loss()
         log(f"step={step} FINAL_DEV_LOSS {dev_loss_text(final_dev_loss, final_dev_parts)}")
+        consider_best_dev(step, final_dev_loss, final_dev_parts)
 
     if IS_MAIN:
         final_dir = os.path.join(out_dir, "final")

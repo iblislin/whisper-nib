@@ -202,5 +202,87 @@ class CombinedLoss(unittest.TestCase):
         self.assertAlmostEqual(total.item(), 0.7 * 2.0 + 0.3 * want.item(), places=6)
 
 
+class CtcNorm(unittest.TestCase):
+    """--ctc-norm: `target` (default) is the stock reduction="mean" (per-sample sum divided by the
+    target length); `frames` divides each sample's sum by its number of input frames instead."""
+
+    def setUp(self):
+        torch.manual_seed(0)
+        self.head = torch.nn.Linear(4, 7)
+        self.enc = torch.randn(3, 20, 4)
+        self.targets = torch.tensor([[1, 2, 3, 4], [5, 6, -1, -1], [1, -1, -1, -1]])
+        self.lengths = torch.tensor([4, 2, 1])
+        self.seqs = [[1, 2, 3, 4], [5, 6], [1]]
+
+    def per_sample_sums(self):
+        lp = self.head(self.enc).float().log_softmax(-1).transpose(0, 1)
+        return ctc_aux.tolerant_ctc_loss(lp, self.seqs, torch.full((3,), 20), reduction="none",
+                                         zero_infinity=True)
+
+    def test_target_is_the_stock_mean_and_the_default(self):
+        sums = self.per_sample_sums()
+        want = (sums / self.lengths).mean()
+        for kwargs in ({}, {"norm": "target"}):
+            got = ctc_aux.ctc_loss_of_batch(self.head, self.enc, self.targets, self.lengths, **kwargs)
+            self.assertAlmostEqual(got.item(), want.item(), places=6)
+
+    def test_frames_divides_each_sample_by_the_number_of_input_frames_then_means(self):
+        sums = self.per_sample_sums()
+        got = ctc_aux.ctc_loss_of_batch(self.head, self.enc, self.targets, self.lengths, norm="frames")
+        self.assertAlmostEqual(got.item(), (sums / 20).mean().item(), places=6)
+
+    def test_the_two_norms_differ_by_exactly_target_length_over_frames_for_one_sample(self):
+        one = dict(ctc_targets=self.targets[:1], ctc_lengths=self.lengths[:1])
+        a = ctc_aux.ctc_loss_of_batch(self.head, self.enc[:1], one["ctc_targets"], one["ctc_lengths"])
+        b = ctc_aux.ctc_loss_of_batch(self.head, self.enc[:1], one["ctc_targets"], one["ctc_lengths"],
+                                      norm="frames")
+        self.assertAlmostEqual(b.item(), a.item() * 4 / 20, places=5)
+
+    def test_a_random_head_starts_near_log_classes_per_frame_not_hundreds(self):
+        # the point of `frames`: initially about ln(C) (the cost of one frame), not T/U times that
+        head = torch.nn.Linear(16, 3000)
+        enc = torch.randn(4, 1500, 16)
+        targets = torch.randint(1, 3000, (4, 25))
+        lengths = torch.full((4,), 25)
+        frames = ctc_aux.ctc_loss_of_batch(head, enc, targets, lengths, norm="frames").item()
+        target = ctc_aux.ctc_loss_of_batch(head, enc, targets, lengths).item()
+        self.assertTrue(0.5 * math.log(3000) < frames < 2 * math.log(3000), frames)
+        self.assertGreater(target, 50 * frames)
+
+    def test_a_text_longer_than_the_frames_gives_no_loss_in_either_norm(self):
+        enc = torch.randn(1, 3, 4)
+        for norm in ("target", "frames"):
+            got = ctc_aux.ctc_loss_of_batch(self.head, enc, torch.tensor([[1, 2, 3, 4, 5, 6]]),
+                                            torch.tensor([6]), norm=norm)
+            self.assertEqual(got.item(), 0.0)
+
+    def test_an_unknown_norm_is_refused(self):
+        with self.assertRaises(ValueError):
+            ctc_aux.ctc_loss_of_batch(self.head, self.enc, self.targets, self.lengths, norm="mean")
+
+    def test_loss_from_output_passes_the_norm_on(self):
+        out = CombinedLoss.Out(torch.tensor(2.0), self.enc)
+        batch = {"ctc_targets": self.targets, "ctc_lengths": self.lengths}
+        _t, parts_t = ctc_aux.loss_from_output(out, batch, self.head, 0.3)
+        _f, parts_f = ctc_aux.loss_from_output(out, batch, self.head, 0.3, norm="frames")
+        self.assertNotAlmostEqual(parts_t["ctc"].item(), parts_f["ctc"].item(), places=3)
+        want = ctc_aux.ctc_loss_of_batch(self.head, self.enc, self.targets, self.lengths, norm="frames")
+        self.assertAlmostEqual(parts_f["ctc"].item(), want.item(), places=6)
+
+
+class CtcWeightRamp(unittest.TestCase):
+    def test_no_warmup_is_the_constant_weight(self):
+        self.assertEqual([ctc_aux.ctc_weight_at(k, 0.1, 0) for k in (1, 5, 1000)], [0.1, 0.1, 0.1])
+
+    def test_a_linear_ramp_over_the_first_n_steps_like_the_lr_warmup(self):
+        got = [ctc_aux.ctc_weight_at(k, 0.1, 4) for k in range(1, 8)]
+        want = [0.025, 0.05, 0.075, 0.1, 0.1, 0.1, 0.1]
+        for g, w in zip(got, want):
+            self.assertAlmostEqual(g, w, places=12)
+
+    def test_the_ramp_never_overshoots_and_never_starts_at_zero(self):
+        self.assertTrue(all(0 < ctc_aux.ctc_weight_at(k, 0.3, 300) <= 0.3 for k in range(1, 700)))
+
+
 if __name__ == "__main__":
     unittest.main()

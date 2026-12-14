@@ -55,6 +55,7 @@ from whisperwriter.ui.settings_widgets import (  # noqa: E402
 )
 from whisperwriter.ui.rec_indicator import transcript_font  # noqa: E402
 from whisperwriter.ui.token_budget import TokenBudget  # noqa: E402
+from whisperwriter.ui.typing_preview import TypingPreview  # noqa: E402
 from whisperwriter.ui.window_base import Window  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -496,6 +497,8 @@ class Setting:
             setting_actions.attach(meta['action'], self.field)
         if meta.get('font_sample'):     # #93: a sample line in the font the value names
             self.build_font_sample()
+        if meta.get('typing_sample'):   # 2026-12-14: a live preview of the typing speed
+            self.build_typing_sample()
         self.panel = None
         if meta.get('panel'):       # 0.2.1 #65: a block right after the field, from ui(panel=...)
             from whisperwriter.ui import model_list
@@ -527,6 +530,19 @@ class Setting:
 
     def refresh_font_sample(self, *_):
         self.font_sample.setFont(transcript_font(self.widget.value(), theme.BASE_FONT_PT))
+
+    def build_typing_sample(self):
+        """Beside the number input, a live preview of the typing speed (`typing_sample`, maintainer
+        request 2026-12-14): it types a sample sentence at the value in the input, before Apply, in
+        the label font at the settings text size."""
+        if self.kind != 'number':
+            raise TypeError(f'{self.path}: a {self.kind} widget has no typing speed preview')
+        preview = TypingPreview(transcript_font('label', theme.BASE_FONT_PT))
+        preview.setObjectName(f'{self.prefix}_preview')
+        self.typing_preview = preview
+        self.field.add_beside(preview)
+        preview.set_typing_ms(self.spin.value())
+        self.spin.valueChanged.connect(preview.set_typing_ms)
 
     # the per-model scope (0.2.1 #13) -------------------------------------------------------
     def build_scope(self):

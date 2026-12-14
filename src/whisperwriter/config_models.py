@@ -112,6 +112,9 @@ def ui(**meta):
       font_sample    True: the value names a font (misc.transcript_font's label / interface); a
                      line of sample text beside the control is drawn in that font and redrawn as
                      the choice changes (#93)
+      typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
+                     preview beside the number input types a sample sentence at the value in the
+                     input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
       panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
@@ -1595,18 +1598,19 @@ class Misc(Section):
             'A character the chosen font lacks is drawn from another font of the system. The next '
             'text shown uses the new choice.'))
     # 2026-12-14 (maintainer request): the typing effect's step per character; 0 shows the text at
-    # once. The default is the UI's TYPING_CHAR_MS (50), not imported here: the model layer does not
+    # once. The default is the UI's TYPING_CHAR_MS (30), not imported here: the model layer does not
     # import the UI. A new key with a default needs no schema step (like transcript_font).
     transcript_typing_ms: int = Field(
-        50, ge=0, le=1000, title='Transcript typing speed',
+        30, ge=0, le=1000, title='Transcript typing speed',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms'),
+            display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms',
+            typing_sample=True),
         description=(
             'New text in the box that shows, in continuous mode, what you have said so far appears one '
             'character at a time, this many milliseconds per character.\n'
             '• 0: the text shows at once, without the typing.\n'
-            '• Recommended: 50.\n\n'
+            '• Recommended: 30.\n\n'
             'A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind '
             'your speech. The next text shown uses the new speed.'))
     noise_on_completion: bool = Field(
