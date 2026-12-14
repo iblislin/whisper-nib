@@ -93,7 +93,9 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 ## 你需要什麼 · What you need
 
 1. **一個 Google 帳號。** 免費版就夠，不需要另外申請或付費。 *A Google account; the free tier is enough.*
-2. **雲端硬碟至少約 12 GB 的空間**（免費帳號有 15 GB）：存訓練進度與成果。 *About 12 GB free on Google Drive.*
+2. **雲端硬碟至少約 12 GB 的空間**（免費帳號有 15 GB）：存訓練進度與成果。**不想讓 Colab 讀寫你的整個雲端硬碟？** 第 2 步可以改存到
+   你自己的 Hugging Face 私人 repo（token 只給那一個 repo 的權限），見第 2 步。 *About 12 GB free on Google Drive. If you do not want
+   Colab to have your whole Drive, step 2 can keep progress in your own private Hugging Face repo instead.*
 3. **時間與耐心。** 我們**預估**（尚未在 T4 上實測）每個訓練步驟約 20 到 35 秒，全部 @@STEPS@@ 步約 @@HOURS@@ 小時。
    免費版的 GPU 會被中斷、也有每日用量上限，所以通常要分成好幾次、好幾天完成；**每次中斷後都會自動從上次的進度接續**
    （看下面的「斷線之後」）。 *Estimated, not yet measured on a T4: 20 to 35 s per step, @@HOURS_EN@@ hours for the @@STEPS@@ steps. The free
@@ -105,7 +107,7 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 | 步驟 Step | 做什麼 What | 約多久 About |
 |---|---|---|
 | 1 | 切換到 GPU、檢查真的拿到 GPU *get a GPU and check it* | 1 分鐘 |
-| 2 | 連接 Google 雲端硬碟 *connect Google Drive* | 1 分鐘（要按幾個允許） |
+| 2 | 選擇進度存哪裡、並連接 *choose where progress is kept, and connect* | 1 分鐘（雲端硬碟要按幾個允許） |
 | 3 | 填設定、看有沒有上次的進度 *settings, look for earlier progress* | 幾秒 |
 | 4 | 安裝需要的套件 *install packages* | 3 到 5 分鐘 |
 | 5 | 下載訓練資料 *download the data* | 5 到 15 分鐘 |
@@ -128,14 +130,15 @@ copy, so your settings are kept; changes made in the copy opened straight from G
 
 1. 重新打開這個 notebook（從 GitHub 的連結、或你的雲端硬碟裡的副本）。
 2. 選單 **「執行階段 → 全部執行」**（快捷鍵 `Ctrl+F9`；Mac 是 `Cmd+F9`）。
-3. 第 2 步會再跳出「連接 Google 雲端硬碟」的視窗，按允許。
+3. 第 2 步會再跳出「連接 Google 雲端硬碟」的視窗，按允許（若你在第 2 步選的是 Hugging Face：不會跳視窗，token 從 Colab 的 Secrets 讀）。
 4. 到第 8 步會看到一行「在 Drive 找到上次的進度：第 N 步的 checkpoint，訓練會從那裡接續，不是重頭開始」，然後繼續。
    最多損失一個 checkpoint 之間的步數（預設 100 步，約 40 分鐘）。
 
 *Colab takes your runtime back when you are idle for long, after about 12 hours of use, or when the quota is used up.
 Files on the temporary disk are gone, but progress saved on Drive is not. Re-open the notebook, choose
-Runtime → Run all (Ctrl+F9), allow Drive again, and step 8 prints "Found progress from last time ... continue from
-there". At most one checkpoint interval (default 100 steps, about 40 minutes) is lost.*
+Runtime → Run all (Ctrl+F9), allow Drive again (with the Hugging Face option there is nothing to allow: the token is read from
+Secrets), and step 8 prints "Found progress from last time ... continue from there". At most one checkpoint interval
+(default 100 steps, about 40 minutes) is lost.*
 
 ```
 示意：重新連線後第 8 步的第一行 · What step 8 prints after you come back
@@ -199,35 +202,63 @@ if verdict != "ok":
 
 # =============================================================================================
 md(r"""
-## 第 2 步 · 連接 Google 雲端硬碟 · Step 2: connect Google Drive
+## 第 2 步 · 選擇進度存哪裡，並連接 · Step 2: choose where progress is kept, and connect
 
-**為什麼需要？** Colab 的電腦是暫時的：斷線後它上面的檔案全部消失。訓練進度（checkpoint）、組好的訓練資料清單、
-和最後的模型必須放在**你的雲端硬碟**，這樣斷線後才能接續、完成後才能下載。這個 notebook 只會在你的雲端硬碟裡建立
-一個資料夾 `我的雲端硬碟/whisper-nib-train/<你的 RUN_NAME>/`，不會動你其他的檔案。
+**為什麼需要？** Colab 的電腦是暫時的：斷線後它上面的檔案全部消失。訓練進度（checkpoint）和組好的訓練資料清單
+必須放在**斷線後還在的地方**，這樣才能接續。你有兩個選擇（下面這一格的 `CHECKPOINT_STORE`）：
 
-**按下 ▶ 之後會看到什麼：**
+| 選項 | 做法 | 取捨 |
+|---|---|---|
+| `drive`（預設） | 連接你的 Google 雲端硬碟，進度與成果放在 `我的雲端硬碟/whisper-nib-train/<你的 RUN_NAME>/`。 | 最簡單。**但 Colab 的授權一定是整個雲端硬碟的讀寫，沒辦法只限一個資料夾**；這個 notebook 只動上面那個資料夾，這是它的行為，不是 Google 替你設的限制。 |
+| `huggingface` | 不連接雲端硬碟。進度存在你自己的 Hugging Face **私人 repo**，用一個**只對那一個 repo 有寫入權限**的 token 存取。 | 權限最小。要先在 Hugging Face 做一次設定（見下），資料夾 `logs/`、NTUML 暫存不會備份，斷線後要重新下載。 |
+
+**選 `huggingface` 要先做：**
+1. 到 <https://huggingface.co/new> 建立一個**私人**（Private）的 model repo，例如 `你的帳號/whisper-nib-ckpt`（這一格也會在它不存在時建立私人 repo，但只對有「建立 repo」權限的 token 有效，所以建議先自己建）。
+2. 到 <https://huggingface.co/settings/tokens> 建立 **Fine-grained** token：在 Repositories 只加入上面那一個 repo、給寫入權限，其他權限都不要勾。
+3. 在 Colab 左邊欄的鑰匙圖示（**Secrets**）新增名為 `HF_TOKEN` 的密鑰、貼上 token，並打開「筆記本存取權」。token 不會被印出來，也不要貼進任何一格。
+4. 在下面這一格把 `CHECKPOINT_STORE` 選成 `huggingface`、`HF_CHECKPOINT_REPO` 填成你的 repo，再按 ▶。
+
+**另一個更簡單的緩解辦法：** 用一個只拿來訓練的 Google 帳號，不要用放了你個人資料的主帳號；訓練完成後到
+<https://myaccount.google.com/permissions> 移除 Colab 對雲端硬碟的存取。完整比較見 [`docs/colab-training.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/colab-training.md)。
+
+**選 `drive` 時按下 ▶ 之後會看到什麼：**
 1. 跳出一個視窗「允許這個筆記本存取你 Google 雲端硬碟中的檔案嗎？」（英文：*Permit this notebook to access your Google Drive files?*）→ 按 **「連線到 Google 雲端硬碟」**。
 2. 選擇你的 Google 帳號 →（Google 會列出要給的權限）→ 按 **「允許」/「繼續」**。
 3. 格子下方印出 `Mounted at /content/drive` 就成功了。
 
-*Why: the Colab machine is temporary. Checkpoints, the training mix and the final model live on your Drive so that you can
-resume after a disconnect and download the result. The notebook only creates the folder
-`My Drive/whisper-nib-train/<RUN_NAME>/`. In the pop-up choose "Connect to Google Drive", pick your account, and allow;
-`Mounted at /content/drive` means it worked.*
+*Why: the Colab machine is temporary, so the training progress (checkpoints) and the mix list must be kept somewhere that survives a
+disconnect. Two choices (`CHECKPOINT_STORE` in the cell below). `drive` (the default): mount your Google Drive; progress and results
+go to `My Drive/whisper-nib-train/<RUN_NAME>/`. Simplest, but Colab's grant is read/write on the WHOLE Drive and cannot be limited to one
+folder; the notebook itself only touches that folder. `huggingface`: Drive is not mounted; progress goes to your own PRIVATE Hugging
+Face repo through a fine-grained token that can write to that one repo only. Setup: create a private model repo; create a
+Fine-grained token with write access to just that repo; add it in Colab Secrets (key icon) as `HF_TOKEN` with Notebook access on;
+choose `huggingface` and fill in `HF_CHECKPOINT_REPO` below. The token is never printed. The simplest mitigation of all: use a
+Google account that is only for training, and remove Colab's Drive access afterwards at myaccount.google.com/permissions. For
+`drive`: in the pop-up choose "Connect to Google Drive", pick your account and allow; `Mounted at /content/drive` means it worked.*
 """)
 
 code(r'''
-#@title 2. 連接 Google 雲端硬碟 · Mount Google Drive
-if PLATFORM == "colab":
+#@title 2. 選擇進度存哪裡，並連接 · Choose where progress is kept, and connect
+CHECKPOINT_STORE = "drive"  #@param ["drive", "huggingface"]
+HF_CHECKPOINT_REPO = ""  #@param {type:"string"}
+
+ch.check_store_name(CHECKPOINT_STORE)
+if CHECKPOINT_STORE == "huggingface":
+    store = ch.HubStore.from_environment(HF_CHECKPOINT_REPO)     # reads the Colab secret inside the helper; nothing here sees or prints it
+    print("不連接雲端硬碟；進度存在 Hugging Face 私人 repo。 Drive is not mounted; progress goes to the private Hugging Face repo.")
+elif PLATFORM == "colab":
     from google.colab import drive
     drive.mount("/content/drive")
     if not os.path.isdir("/content/drive/MyDrive"):
         raise RuntimeError("沒有連接到雲端硬碟：請再執行一次這一格，並在跳出的視窗按「允許」。 Drive is not mounted: run this cell again and allow access.")
     print("雲端硬碟已連接。 Drive is connected.")
+    store = ch.FolderStore()
 elif PLATFORM == "kaggle":
     print("Kaggle：進度存在 /kaggle/working（不需要雲端硬碟）。 Kaggle keeps progress in /kaggle/working.")
+    store = ch.FolderStore()
 else:
     print("本機執行：進度存在你的家目錄。 Running locally: progress goes to your home directory.")
+    store = ch.FolderStore()
 ''')
 
 # =============================================================================================
@@ -285,21 +316,26 @@ if SMOKE_TEST:
     MAX_STEPS, CHECKPOINT_EVERY, CAP_TOTAL = 20, 10, 400
     print("煙霧測試：只訓練 20 步（資料縮成 400 筆）。 Smoke test: 20 steps on 400 rows.")
 
-paths = ch.plan_paths(PLATFORM, RUN_NAME)          # also checks the name
+paths = ch.plan_paths(PLATFORM, RUN_NAME, store=CHECKPOINT_STORE)          # also checks the name
 ch.train_command(TOOLS, paths, batch_size=BATCH_SIZE, grad_accum=GRAD_ACCUM, ctc_weight=CTC_WEIGHT)   # BATCH_SIZE x GRAD_ACCUM must be 32; CTC_WEIGHT 0 to 1
 paths.make_dirs()
 if PLATFORM == "kaggle" and KAGGLE_PREVIOUS_OUTPUT:
     ch.restore_previous_output(KAGGLE_PREVIOUS_OUTPUT, paths)
+store.restore(paths)       # Hugging Face option: fetch the progress of an earlier session BEFORE anything is saved; Drive: nothing to do
 
 print(f"成果與進度的資料夾 · Progress and results: {paths.persist}")
 free_keep, free_work = ch.free_gb(paths.persist), ch.free_gb(paths.work)
-print(f"雲端硬碟剩 {free_keep:.0f} GB（建議 12 GB 以上）；暫存硬碟剩 {free_work:.0f} GB（需要約 20 GB）。")
-if free_keep < 12:
-    print("⚠ 雲端硬碟空間可能不夠：請先清出空間，或把 MAKE_GGML_F16 取消勾選。 Drive may be too full: free some space or untick MAKE_GGML_F16.")
+if store.name == "drive":
+    print(f"雲端硬碟剩 {free_keep:.0f} GB（建議 12 GB 以上）；暫存硬碟剩 {free_work:.0f} GB（需要約 20 GB）。")
+    if free_keep < 12:
+        print("⚠ 雲端硬碟空間可能不夠：請先清出空間，或把 MAKE_GGML_F16 取消勾選。 Drive may be too full: free some space or untick MAKE_GGML_F16.")
+else:
+    print(f"暫存硬碟剩 {free_work:.0f} GB（需要約 20 GB）。Hugging Face repo 約需 10 GB（估計）的私人儲存空間，請確認你的帳號夠用。 "
+          "Estimated 10 GB of private storage in the Hugging Face repo: check your account has room.")
 if free_work < 20:
     print("⚠ 暫存硬碟空間不足。 Not enough scratch disk.")
 
-status = ch.resume_status(paths)
+status = ch.resume_status(paths, where=store.label)
 print(status["zh"])
 print(status["en"])
 ''')
@@ -397,7 +433,10 @@ else:
     if code_ != 0:
         raise RuntimeError("下載 NTUML2021 失敗：請再執行一次這一格；若一直失敗，可取消勾選第 3 步的 USE_NTUML。 Download failed: run again, or untick USE_NTUML.")
     ch.pack_dir(ntuml_dir, ntuml_cache)
-    print("已存一份到雲端硬碟，下次不必再下載。 Cached on Drive.")
+    if store.name == "drive":
+        print("已存一份到雲端硬碟，下次不必再下載。 Cached on Drive.")
+    else:
+        print("暫存在這台電腦上（Hugging Face 選項不備份它，斷線後會重新下載）。 Cached on this runtime only; after a disconnect it is downloaded again.")
 shutil.rmtree(os.path.join(paths.work, "_ntuml_shard"), ignore_errors=True)
 print(f"資料準備好了。 Data ready: {ch.dir_size_gb(paths.data):.1f} GB")
 ''')
@@ -420,6 +459,8 @@ md(r"""
 **隱私：** 你的錄音只會留在你自己的雲端硬碟與這個 Colab 執行階段，不會送到其他地方。但訓練好的模型可能記住你說過的句子，
 所以**不要公開發佈**這個模型。`USER_COPIES` 是你的錄音在訓練資料裡重複幾次（預設 1；錄音很少時可試 4，r4 就是用 4）。
 想更換、增加錄音時請用**新的 `RUN_NAME`** 重新訓練（資料變了，舊的進度就不能接續）。
+**第 2 步選了 `huggingface` 的話沒有雲端硬碟**：錄音資料夾要放在 Colab 這台電腦上（用左邊「檔案」面板上傳，例如 `/content/my-recordings`），
+而斷線後它會消失，每次重新連線都要再上傳一次（內容必須和第一次完全相同，否則第 7 步會拒絕接續）；不想這麼麻煩就選 `drive`。
 
 *Optional. Put a folder on Drive with a `wav/` folder (16 kHz mono, at most 30 s each) and a `user_set.jsonl`, one
 `{"audio": "name.wav", "text": "...", "duration": seconds}` per line; set `USER_RECORDINGS_DIR` in step 3 to its
@@ -515,7 +556,9 @@ if verdict == "different" and ch.list_checkpoints(paths.checkpoint_dir):
                        "若沒有，請確認第 3 步的設定與上次完全相同。 The mix differs from the one the checkpoints were trained on: "
                        "use a new RUN_NAME for new data, or restore the earlier settings.")
 ch.persist_mix(paths.mix_work, paths.mix_dir)
-print({"new": "訓練資料清單已存到雲端硬碟。", "same": "訓練資料和上次完全相同，可以接續。", "different": "（沒有進度，已更新雲端硬碟上的清單。）"}[verdict])
+print({"new": f"訓練資料清單已存到{store.where}。", "same": "訓練資料和上次完全相同，可以接續。",
+       "different": f"（沒有進度，已更新{store.where}上的清單。）"}[verdict])
+store.sync(paths)      # Hugging Face option: the mix list and the vocabulary go to the repo now; Drive: nothing to do
 ''')
 
 # =============================================================================================
@@ -532,6 +575,7 @@ md(r"""
 * **預計還要** 是只看這一次連線算出來的估計。
 * 前 5 到 10 分鐘只有「載入模型與資料」，**沒有進度行是正常的**。
 * 每 100 步（約 40 分鐘）會把完整進度存到雲端硬碟（約 1 到 1.5 GB），所以**中途斷線不會從頭來過**。
+  （第 2 步選了 `huggingface` 的話，是存到你的私人 repo：新的 checkpoint 一出現就上傳，訓練器刪掉的舊 checkpoint 也會從 repo 刪掉。）
 * 想中途**停止**：按這一格左邊的 ■。已存的進度都還在，之後重新執行這一格就會接續。
 * 也可以從手機或另一台電腦看進度：雲端硬碟 `whisper-nib-train/<RUN_NAME>/checkpoints/progress.json`。
 
@@ -549,11 +593,12 @@ import os, sys
 from collections import deque
 from IPython.display import clear_output
 
-status = ch.resume_status(paths)
+status = ch.resume_status(paths, where=store.label)
 print(status["zh"])
 print(status["en"])
 
 if status["kind"] == "finished":
+    store.sync(paths, strict=True)      # Hugging Face option: make sure the finished state is in the repo (an earlier upload may have failed)
     print("→ 不需要再訓練，請繼續第 9 步。 Nothing to train; go on to step 9.")
 else:
     cmd = ch.train_command(TOOLS, paths, base_model=BASE_MODEL, max_steps=MAX_STEPS, batch_size=BATCH_SIZE,
@@ -569,12 +614,16 @@ else:
         print(status["zh"])
         print("\n".join(recent))
 
-    code_ = ch.run_and_watch(cmd, log_path, paths.progress_file, interval=60, out=show, env=env)
+    # every minute the Hugging Face option copies new checkpoints to the repo (and deletes the ones the trainer pruned); Drive: nothing to do
+    code_ = ch.run_and_watch(cmd, log_path, paths.progress_file, interval=60, out=show, env=env,
+                             tick=lambda: store.sync(paths))
 
     prog = ch.read_progress(paths.progress_file) or {}
     if code_ == 0 and prog.get("state") == "finished":
+        store.sync(paths, strict=True)
         print(f"\n訓練完成（第 {prog.get('step')} 步）。請繼續第 9 步。 Training finished; go on to step 9.")
     else:
+        store.sync(paths)
         tail = ch.log_tail(log_path, 25)
         print("\n".join(tail))
         text = "\n".join(tail)
@@ -628,6 +677,7 @@ else:
         shutil.copytree(ct2_tmp, ct2_final + ".part")
         os.replace(ct2_final + ".part", ct2_final)
     print(f"完成：{ct2_final}（{ch.dir_size_gb(ct2_final):.1f} GB）")
+store.sync_outputs(paths)      # Hugging Face option: upload the result (a few GB); Drive: nothing to do
 ''')
 
 # =============================================================================================
@@ -691,6 +741,7 @@ else:
         shutil.copyfile(q8, os.path.join(paths.outputs_dir, names["ggml_q8"] + ".part"))
         os.replace(os.path.join(paths.outputs_dir, names["ggml_q8"] + ".part"), os.path.join(paths.outputs_dir, names["ggml_q8"]))
         print("已存 q8_0：", names["ggml_q8"])
+    store.sync_outputs(paths)      # Hugging Face option: upload the ggml files; Drive: nothing to do
 ''')
 
 # =============================================================================================
@@ -702,6 +753,7 @@ md(r"""
 **怎麼下載：** 打開 <https://drive.google.com>，進入 `我的雲端硬碟 → whisper-nib-train → <你的 RUN_NAME> → outputs`，
 在檔案上按右鍵 →「下載」。檔案很大（q8_0 約 1.6 GB、CTranslate2 資料夾約 3 GB，資料夾會被壓成 zip），建議用電腦的瀏覽器下載，
 並保持網路穩定。也可以在第 3 步勾選 `DOWNLOAD_Q8_IN_BROWSER`，讓這一格直接叫瀏覽器下載 q8_0 檔（只適用於 Colab）。
+**第 2 步選了 `huggingface` 的話**，成果在你的私人 repo 的 `<RUN_NAME>/outputs/`：登入 huggingface.co 後從 repo 的「Files」頁下載。
 
 *Lists the results, where they are on Drive, and prints the install steps for WhisperNib. Download from drive.google.com →
 My Drive → whisper-nib-train → your run → outputs (right click → Download). Tick `DOWNLOAD_Q8_IN_BROWSER` to have the
@@ -713,7 +765,11 @@ code(r'''
 import os
 
 names = ch.output_names(RUN_NAME)
-print(f"成果在雲端硬碟 / Results on Drive: {paths.outputs_dir}\n")
+if store.name == "drive":
+    print(f"成果在雲端硬碟 / Results on Drive: {paths.outputs_dir}\n")
+else:
+    print(f"成果在這台電腦 {paths.outputs_dir}（斷線就消失），也已上傳到 Hugging Face 私人 repo {store.repo_id} 的 {RUN_NAME}/outputs/。 "
+          "Results are on this runtime (gone after a disconnect) and uploaded to the private repo.\n")
 ggml_files = []
 for key in ("ggml_q8", "ggml_f16"):
     p = os.path.join(paths.outputs_dir, names[key])
@@ -724,7 +780,7 @@ ct2_final = os.path.join(paths.outputs_dir, names["ct2"])
 if os.path.isdir(ct2_final):
     print(f"  {names['ct2']}/  ({ch.dir_size_gb(ct2_final):.2f} GB)")
 print()
-print(ch.install_text(paths, BASE_MODEL, ct2_final, ggml_files))
+print(ch.install_text(paths, BASE_MODEL, ct2_final, ggml_files, store=store))
 
 if DOWNLOAD_Q8_IN_BROWSER and PLATFORM == "colab" and ggml_files:
     from google.colab import files
@@ -739,6 +795,11 @@ md(r"""
 
 *Once you have downloaded and tried the model, `checkpoints/` (3 to 4.5 GB) is no longer needed. Deleting it ends the possibility
 of resuming this run. Delete the folder on drive.google.com and empty the Trash.*
+
+**用了 Hugging Face 的話：** 到 repo 的 Settings 把整個 repo 刪掉（或只刪 `<RUN_NAME>/` 資料夾）；token 也請到 <https://huggingface.co/settings/tokens> 撤銷，
+Colab 那邊的 Secrets 項目可以一併刪除。用了雲端硬碟的話，到 <https://myaccount.google.com/permissions> 可以撤銷 Colab 對雲端硬碟的存取。
+*With Hugging Face: delete the repo (or its `<RUN_NAME>/` folder) in its Settings, revoke the token at huggingface.co/settings/tokens and delete the
+Colab secret. With Drive: revoke Colab's Drive access at myaccount.google.com/permissions.*
 
 ## 常見問題 · FAQ
 

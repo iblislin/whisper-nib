@@ -19,8 +19,10 @@ import json
 import os
 import re
 import shlex
+import shutil
 import tarfile
 import tempfile
+import traceback
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -662,6 +664,372 @@ class TorchaoBeforePeft(unittest.TestCase):
 
     def test_installed_version_of_a_missing_distribution_is_none(self):
         self.assertIsNone(ch.installed_version('whisper-nib-no-such-distribution-74'))
+
+
+# ---------------------------------------------------------------------------------------------
+# #113: progress kept in a PRIVATE Hugging Face repo instead of Drive
+# ---------------------------------------------------------------------------------------------
+import fake_hf_hub  # noqa: E402  (tests/fake_hf_hub.py: an in-memory Hub; no network, no real token)
+
+REPO_ID = 'tester/whisper-nib-ckpt'
+
+
+class StoreNamesAndPaths(unittest.TestCase):
+    def test_a_store_is_drive_or_huggingface_and_nothing_else(self):
+        self.assertEqual(ch.CHECKPOINT_STORES, ('drive', 'huggingface'))
+        for ok in ch.CHECKPOINT_STORES:
+            self.assertEqual(ch.check_store_name(ok), ok)
+        for bad in ('Drive', 'hf', '', None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ch.check_store_name(bad)
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ch.plan_paths('colab', 'r1', store=bad)
+
+    def test_drive_stays_the_default(self):
+        self.assertEqual(ch.plan_paths('colab', 'r1').persist, ch.plan_paths('colab', 'r1', store='drive').persist)
+        self.assertTrue(ch.plan_paths('colab', 'r1').persist.startswith('/content/drive/MyDrive/'))
+
+    def test_huggingface_on_colab_keeps_the_folder_off_drive_and_named_after_the_run(self):
+        p = ch.plan_paths('colab', 'r32-v3', store='huggingface')
+        self.assertEqual(p.persist, '/content/whisper-nib-train/r32-v3')
+        self.assertEqual(os.path.basename(p.persist), p.run_name)         # HubStore relies on this to place the files
+        self.assertEqual(p.checkpoint_dir, p.persist + '/checkpoints')
+        self.assertEqual(p.work, '/content/work')
+
+    def test_the_other_platforms_do_not_change(self):
+        self.assertEqual(ch.plan_paths('kaggle', 'r1', store='huggingface').persist, ch.plan_paths('kaggle', 'r1').persist)
+        self.assertEqual(ch.plan_paths('local', 'r1', home='/h', store='huggingface').persist, '/h/whisper-nib-train/r1')
+
+    def test_folder_store_does_nothing(self):
+        s = ch.FolderStore()
+        self.assertEqual((s.name, s.label, s.where), ('drive', 'Drive', '雲端硬碟'))
+        p = ch.plan_paths('local', 'x', home='/nonexistent-home-113')
+        self.assertEqual((s.restore(p), s.sync(p), s.sync(p, strict=True), s.sync_outputs(p)), (None, False, False, False))
+
+    def test_the_repo_name_is_checked(self):
+        self.assertEqual(ch.check_hf_repo_id(' me/whisper-nib-ckpt '), 'me/whisper-nib-ckpt')
+        for bad in ('', 'noslash', 'a/b/c', '/x', 'x/', 'me/with space', '../x/y', None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ch.check_hf_repo_id(bad)
+
+
+class TokenHandling(unittest.TestCase):
+    TOKEN = 'hf_ABCDEFGHIJKLMNOP0123456789'
+
+    def test_mask_secret_removes_the_token_and_anything_token_shaped(self):
+        text = f'401 Authorization: Bearer {self.TOKEN} and another hf_ZZZZZZZZZZZZ12345'
+        masked = ch.mask_secret(text, self.TOKEN)
+        self.assertNotIn(self.TOKEN, masked)
+        self.assertNotIn('hf_ZZZ', masked)
+        self.assertIn('***', masked)
+        self.assertEqual(ch.mask_secret('a plain message'), 'a plain message')
+        self.assertEqual(ch.mask_secret(None), '')
+        self.assertEqual(ch.mask_secret('x', ''), 'x')               # an empty secret must not blank the text
+
+    def test_the_masking_can_fail(self):
+        """The control: a text that is NOT masked really contains the token (so the assertions above can fail)."""
+        self.assertIn(self.TOKEN, f'Bearer {self.TOKEN}')
+
+    def userdata(self, value):
+        class Userdata:
+            @staticmethod
+            def get(name):
+                if isinstance(value, Exception):
+                    raise value
+                return {ch.HF_TOKEN_SECRET: value}[name]
+        return lambda name: Userdata if name == 'google.colab.userdata' else self.fail(name)
+
+    def test_colab_secrets_are_read_under_the_name_HF_TOKEN(self):
+        self.assertEqual(ch.HF_TOKEN_SECRET, 'HF_TOKEN')
+        self.assertEqual(ch.read_hf_token({}, self.userdata(f' {self.TOKEN}\n')), self.TOKEN)
+
+    def test_outside_colab_the_environment_variable_is_used(self):
+        def no_colab(name):
+            raise ModuleNotFoundError(name)
+        self.assertEqual(ch.read_hf_token({'HF_TOKEN': self.TOKEN}, no_colab), self.TOKEN)
+        with self.assertRaises(RuntimeError) as ctx:
+            ch.read_hf_token({}, no_colab)
+        self.assertIn('HF_TOKEN', str(ctx.exception))
+
+    def test_a_missing_or_empty_secret_gets_the_bilingual_howto(self):
+        for value in (KeyError('HF_TOKEN'), '', '  ', None, 12):
+            with self.assertRaises(RuntimeError, msg=repr(value)) as ctx:
+                ch.read_hf_token({}, self.userdata(value))
+            text = str(ctx.exception)
+            for words in ('Fine-grained', 'Secrets', '筆記本存取權', 'Notebook access', 'never printed', '不會被印出來'):
+                self.assertIn(words, text)
+
+    def test_the_colab_error_class_is_named_but_its_text_is_not_echoed(self):
+        class NotebookAccessError(Exception):
+            pass
+        with self.assertRaises(RuntimeError) as ctx:
+            ch.read_hf_token({}, self.userdata(NotebookAccessError(f'secret value {self.TOKEN}')))
+        self.assertIn('NotebookAccessError', str(ctx.exception))
+        self.assertNotIn(self.TOKEN, str(ctx.exception))
+        self.assertTrue(ctx.exception.__suppress_context__)
+
+
+def hub_store(hub=None, log=None, repo_id=REPO_ID, token=None):
+    hub = hub or fake_hf_hub.FakeHub()
+    store = ch.HubStore(repo_id, token or hub.token, hub=hub.module(), log=(log.append if log is not None else (lambda *_: None)))
+    return store, hub
+
+
+class HubStoreRepo(unittest.TestCase):
+    def test_the_repo_is_created_private(self):
+        hub = fake_hf_hub.FakeHub()
+        logs = []
+        ch.HubStore.from_environment(REPO_ID, environ={'HF_TOKEN': hub.token}, importer=lambda n: (_ for _ in ()).throw(ImportError(n)),
+                                     hub=hub.module(), log=logs.append)
+        self.assertEqual(hub.created, [(REPO_ID, True)])
+        self.assertTrue(any('私人 repo' in line for line in logs))
+        self.assertFalse(any(hub.token in line for line in logs))
+
+    def test_an_existing_private_repo_is_used_as_it_is(self):
+        store, hub = hub_store()
+        hub.repos[REPO_ID] = {'private': True, 'files': {'keep.txt': b'x'}}
+        store.ensure_private_repo()
+        self.assertEqual((hub.created, list(hub.repos[REPO_ID]['files'])), ([], ['keep.txt']))
+
+    def test_a_public_repo_is_refused_not_made_private(self):
+        store, hub = hub_store()
+        hub.repos[REPO_ID] = {'private': False, 'files': {}}
+        with self.assertRaises(RuntimeError) as ctx:
+            store.ensure_private_repo()
+        self.assertIn('PUBLIC', str(ctx.exception))
+        self.assertFalse(hub.repos[REPO_ID]['private'])             # the store never edits a repo it did not create
+
+    def test_a_token_that_cannot_create_repos_still_works_for_an_existing_one(self):
+        store, hub = hub_store()
+        hub.repos[REPO_ID] = {'private': True, 'files': {}}
+        hub.cannot_create = True
+        store.ensure_private_repo()
+        hub.repos.clear()
+        with self.assertRaises(RuntimeError):
+            store.ensure_private_repo()
+
+    def test_a_wrong_token_is_masked_everywhere(self):
+        wrong = 'hf_WRONGWRONGWRONG987654321'
+        store, hub = hub_store(token=wrong)
+        with self.assertRaises(RuntimeError) as ctx:
+            store.ensure_private_repo()
+        self.assertNotIn(wrong, str(ctx.exception))
+        self.assertIn('***', str(ctx.exception))
+        self.assertNotIn(wrong, repr(store))
+        self.assertNotIn(wrong, ''.join(traceback.format_exception(ctx.exception)))
+
+
+class HubStoreSync(unittest.TestCase):
+    """restore / sync against the in-memory Hub, in a temporary 'Colab disk'."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.p = ch.plan_paths('local', 'r1', home=self.tmp.name)
+        self.p.make_dirs()
+        self.logs = []
+        self.store, self.hub = hub_store(log=self.logs)
+        self.hub.repos[REPO_ID] = {'private': True, 'files': {}}
+
+    def ckpt(self, step, reason='periodic', **kw):
+        make_checkpoint(self.p.checkpoint_dir, step, reason, **kw)
+        write(os.path.join(self.p.checkpoint_dir, f'ckpt-{step}', 'adapter', 'adapter_model.safetensors'), f'weights {step}')
+
+    def prune(self, step):
+        shutil.rmtree(os.path.join(self.p.checkpoint_dir, f'ckpt-{step}'))
+
+    def remote(self, prefix=''):
+        return [f[len('r1/'):] for f in self.hub.files(REPO_ID, 'r1/' + prefix)]
+
+    def test_sync_before_restore_is_refused_and_uploads_nothing(self):
+        """A sync mirrors deletions: from a fresh empty disk it would erase the checkpoints that make resuming possible."""
+        self.hub.repos[REPO_ID]['files']['r1/checkpoints/ckpt-300/trainer_state.pt'] = b'precious'
+        with self.assertRaises(RuntimeError) as ctx:
+            self.store.sync(self.p)
+        self.assertIn('第 3 步', str(ctx.exception))
+        self.assertEqual((self.hub.commits, list(self.hub.repos[REPO_ID]['files'])), ([], ['r1/checkpoints/ckpt-300/trainer_state.pt']))
+
+    def test_restore_brings_back_the_resume_state_of_this_run_only(self):
+        files = self.hub.repos[REPO_ID]['files']
+        for rel in ('checkpoints/ckpt-300/meta.json', 'checkpoints/ckpt-300/trainer_state.pt', 'checkpoints/progress.json',
+                    'models/r1/final/adapter_config.json', 'mix/train_mix.jsonl', 'vocab/hotwords.txt'):
+            files['r1/' + rel] = json.dumps({'step': 300, 'reason': 'periodic'}).encode() if rel.endswith('meta.json') else b'x'
+        files['r1-smoke/checkpoints/ckpt-20/meta.json'] = b'{}'            # another run in the same repo: not ours
+        files['r1/outputs/model.bin'] = b'big'                              # results are not restored
+        files['r1/logs/x.log'] = b'log'
+        self.assertEqual(self.store.restore(self.p), 1)
+        self.assertEqual([c[0] for c in ch.list_checkpoints(self.p.checkpoint_dir)], [300])
+        self.assertTrue(os.path.isfile(self.p.hotwords_file))
+        self.assertTrue(os.path.isfile(os.path.join(self.p.final_adapter, 'adapter_config.json')))
+        self.assertFalse(os.path.exists(os.path.join(self.p.outputs_dir, 'model.bin')))
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.p.persist), 'r1-smoke')))
+        self.assertTrue(any('取回 1 個 checkpoint' in line for line in self.logs))
+
+    def test_restore_does_not_replace_checkpoints_already_on_this_disk(self):
+        self.ckpt(100)
+        self.hub.repos[REPO_ID]['files']['r1/checkpoints/ckpt-100/trainer_state.pt'] = b'from the hub'
+        self.assertEqual(self.store.restore(self.p), 1)
+        self.assertEqual(read(os.path.join(self.p.checkpoint_dir, 'ckpt-100', 'trainer_state.pt')), 'x')
+
+    def test_a_failed_restore_raises_and_keeps_sync_locked(self):
+        store, _ = hub_store(hub=self.hub, token='hf_NOTTHETOKEN0123456789', log=self.logs)
+        with self.assertRaises(RuntimeError) as ctx:
+            store.restore(self.p)
+        self.assertNotIn('hf_NOTTHETOKEN', str(ctx.exception))
+        self.ckpt(100)
+        with self.assertRaises(RuntimeError):
+            store.sync(self.p)                                              # still locked: the repo's copy is not clobbered
+        self.assertEqual(self.hub.commits, [])
+
+    def test_sync_uploads_a_checkpoint_in_one_commit_and_not_the_one_being_written(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.ckpt(200, complete=False)                                      # ckpt-200.tmp: the trainer is still writing it
+        write(os.path.join(self.p.checkpoint_dir, 'progress.json.tmp'), '{}')
+        self.assertTrue(self.store.sync(self.p))
+        self.assertEqual(len(self.hub.commits), 1)
+        names = self.remote()
+        self.assertIn('checkpoints/ckpt-100/trainer_state.pt', names)
+        self.assertIn('checkpoints/ckpt-100/adapter/adapter_model.safetensors', names)
+        self.assertEqual([n for n in names if '.tmp' in n], [])
+
+    def test_a_quiet_look_makes_no_commit_and_progress_json_alone_does_not_either(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.store.sync(self.p)
+        self.assertFalse(self.store.sync(self.p))
+        write(self.p.progress_file, json.dumps({'step': 150, 'state': 'running'}))     # changes every minute
+        self.assertFalse(self.store.sync(self.p))
+        self.assertEqual(len(self.hub.commits), 1)
+        # ...but the strict (final) sync does carry the last progress.json
+        self.assertTrue(self.store.sync(self.p, strict=True))
+        self.assertEqual(json.loads(self.hub.repos[REPO_ID]['files']['r1/checkpoints/progress.json'])['step'], 150)
+
+    def test_what_the_trainer_prunes_is_deleted_from_the_repo_in_the_same_commit(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.ckpt(200)
+        self.store.sync(self.p)
+        self.assertEqual(self.hub.squashes, [])                              # nothing was deleted yet: nothing to squash
+        self.ckpt(300)
+        self.prune(100)                                                      # the trainer keeps two
+        self.assertTrue(self.store.sync(self.p))
+        steps = sorted({n.split('/')[1] for n in self.remote('checkpoints/ckpt-')})
+        self.assertEqual(steps, ['ckpt-200', 'ckpt-300'])
+        repo, added, deleted = self.hub.commits[-1]
+        self.assertTrue(any('ckpt-300' in f for f in added))
+        self.assertTrue(deleted and all('ckpt-100' in f for f in deleted))
+        self.assertEqual(self.hub.squashes, [REPO_ID])
+
+    def test_a_squash_that_fails_is_not_fatal(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.ckpt(200)
+        self.store.sync(self.p)
+        self.prune(100)
+        self.ckpt(300)
+        self.hub.fail_squash = True
+        self.assertTrue(self.store.sync(self.p))
+        self.assertTrue(any('沒有壓縮' in line for line in self.logs))
+        self.assertEqual(sorted({n.split('/')[1] for n in self.remote('checkpoints/ckpt-')}), ['ckpt-200', 'ckpt-300'])
+
+    def test_a_failed_upload_is_a_masked_warning_and_is_retried_by_the_next_look(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.hub.fail_uploads = 1
+        self.assertFalse(self.store.sync(self.p))
+        warning = ' '.join(self.logs)
+        self.assertIn('同步到 Hugging Face 失敗', warning)
+        self.assertNotIn(self.hub.token, warning)
+        self.assertEqual(self.hub.commits, [])
+        self.assertTrue(self.store.sync(self.p))                             # not remembered as done: tried again
+        self.assertIn('checkpoints/ckpt-100/trainer_state.pt', self.remote())
+
+    def test_a_strict_sync_raises_a_masked_error(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.hub.fail_uploads = 1
+        with self.assertRaises(RuntimeError) as ctx:
+            self.store.sync(self.p, strict=True)
+        self.assertNotIn(self.hub.token, ''.join(traceback.format_exception(ctx.exception)))
+        self.assertIn('ConnectionError', str(ctx.exception))
+
+    def test_sync_after_a_restore_does_not_upload_what_was_just_downloaded(self):
+        self.hub.repos[REPO_ID]['files']['r1/checkpoints/ckpt-300/meta.json'] = json.dumps({'step': 300, 'reason': 'periodic'}).encode()
+        self.hub.repos[REPO_ID]['files']['r1/checkpoints/ckpt-300/trainer_state.pt'] = b'x'
+        self.store.restore(self.p)
+        self.assertFalse(self.store.sync(self.p))
+        self.assertEqual(self.hub.commits, [])
+
+    def test_outputs_are_added_without_deleting_anything_and_are_not_part_of_the_resume_state(self):
+        self.store.restore(self.p)
+        write(os.path.join(self.p.outputs_dir, 'a-ct2', 'model.bin'), 'ct2')
+        self.assertTrue(self.store.sync_outputs(self.p))
+        self.assertIn('outputs/a-ct2/model.bin', self.remote())
+        shutil.rmtree(self.p.outputs_dir)                                    # gone locally (a new session): still in the repo
+        os.makedirs(self.p.outputs_dir)
+        write(os.path.join(self.p.outputs_dir, 'ggml.bin'), 'g')
+        self.store.sync_outputs(self.p)
+        self.assertEqual(sorted(n for n in self.remote('outputs/')), ['outputs/a-ct2/model.bin', 'outputs/ggml.bin'])
+        self.assertEqual(self.hub.squashes, [])
+        self.assertFalse([n for n in self.remote() if n.startswith('checkpoints/')])
+
+    def test_the_persistent_folder_must_be_named_after_the_run(self):
+        odd = ch.Paths('local', 'r1', self.tmp.name + '/w', self.tmp.name + '/not-r1')
+        with self.assertRaises(RuntimeError):
+            self.store.restore(odd)
+
+    def test_a_second_run_in_the_same_repo_is_independent(self):
+        self.store.restore(self.p)
+        self.ckpt(100)
+        self.store.sync(self.p)
+        q = ch.plan_paths('local', 'r2', home=self.tmp.name)
+        q.make_dirs()
+        store2, _ = hub_store(hub=self.hub)
+        store2.restore(q)
+        make_checkpoint(q.checkpoint_dir, 20)
+        store2.sync(q)
+        self.assertIn('checkpoints/ckpt-100/trainer_state.pt', self.remote())     # r1 is untouched by r2's mirror
+        self.assertTrue(self.hub.files(REPO_ID, 'r2/checkpoints/ckpt-20/'))
+
+
+class WatchingAndTexts(unittest.TestCase):
+    def test_tick_runs_at_every_look_including_the_one_after_the_trainer_exits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ticks = []
+            code = ch.run_and_watch(['x'], os.path.join(tmp, 'l.log'), os.path.join(tmp, 'p.json'), out=lambda *_: None,
+                                    sleep=lambda _s: None, popen=lambda *a, **k: FakeProc([None, None, 0]),
+                                    tick=lambda: ticks.append(1))
+            self.assertEqual((code, len(ticks)), (0, 3))
+
+    def test_a_failing_tick_stops_the_trainer_instead_of_leaving_it_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = FakeProc([None])
+
+            def tick():
+                raise RuntimeError('sync before restore')
+            with self.assertRaises(RuntimeError):
+                ch.run_and_watch(['x'], os.path.join(tmp, 'l.log'), os.path.join(tmp, 'p.json'), out=lambda *_: None,
+                                 sleep=lambda _s: None, popen=lambda *a, **k: proc, tick=tick)
+            self.assertTrue(proc.terminated)
+
+    def test_resume_status_names_where_the_progress_was_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = ch.plan_paths('local', 'r1', home=tmp)
+            make_checkpoint(p.checkpoint_dir, 900)
+            self.assertIn('在 Drive 找到上次的進度：第 900 步', ch.resume_status(p)['zh'])
+            self.assertIn('在 Hugging Face 找到上次的進度：第 900 步', ch.resume_status(p, where='Hugging Face')['zh'])
+
+    def test_the_install_text_points_at_the_repo_when_the_results_are_there(self):
+        p = ch.plan_paths('colab', 'r1', store='huggingface')
+        store, _ = hub_store()
+        text = ch.install_text(p, 'openai/whisper-large-v3', p.persist + '/outputs/r1-ct2', [], store=store)
+        self.assertIn(f'{REPO_ID}', text)
+        self.assertIn('r1/outputs/', text)
+        self.assertNotIn('from Google Drive', text)
+        drive = ch.install_text(ch.plan_paths('colab', 'r1'), 'b', '/x', [])
+        self.assertIn('from Google Drive', drive)
+        self.assertEqual(drive, ch.install_text(ch.plan_paths('colab', 'r1'), 'b', '/x', [], store=ch.FolderStore()))
 
 
 if __name__ == '__main__':

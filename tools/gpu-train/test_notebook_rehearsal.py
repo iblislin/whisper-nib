@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import types
 import unittest
 from unittest import mock
@@ -30,7 +31,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 NOTEBOOK = os.path.join(REPO, "notebooks", "train_lora_colab.ipynb")
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "tests"))
 import colab_helpers as ch  # noqa: E402
+import fake_hf_hub  # noqa: E402  (the in-memory Hugging Face Hub of tests/, shared with tests/test_colab_helpers.py)
 import package_dataset as pk  # noqa: E402
 import test_data_scripts as td  # noqa: E402
 
@@ -57,13 +60,18 @@ def override(src, **values):
 class Session:
     """One Colab session: a namespace the cells run in, and the stdout they produce."""
 
-    def __init__(self, test, home, package_dir, shards_dir):
+    def __init__(self, test, home, package_dir, shards_dir, hub=None):
         self.test, self.home, self.package_dir, self.shards_dir = test, home, package_dir, shards_dir
         self.ns = {"__name__": "__main__"}
         self.out = io.StringIO()
         self.calls = []           # every external command a cell started
         self.cells = load_cells()
-        self.trainer = {"code": 0, "log": "", "write_progress": True, "cmd": None}
+        # the Hub outlives a session (a disconnect does not delete a repo): the test hands the same one to the next
+        self.hub = hub or fake_hf_hub.FakeHub()
+        self.hub.dataset_dir = package_dir
+        self.secrets = {"HF_TOKEN": self.hub.token}      # Colab Secrets: name -> value (a missing name is "not added")
+        # periodic: steps the trainer saves mid-run (it keeps the two newest); seen_at_start: what was on disk when it started
+        self.trainer = {"code": 0, "log": "", "write_progress": True, "cmd": None, "periodic": (), "seen_at_start": None}
         self.fake_modules = self._fake_modules()
         # distribution -> installed version. A fresh Colab image preinstalls torchao 0.10.0 (#74); step 4
         # reads it through colab_helpers.installed_version and pip uninstall removes it.
@@ -71,17 +79,42 @@ class Session:
 
     # --- the fakes -------------------------------------------------------------------------
     def _fake_modules(self):
-        hub = types.ModuleType("huggingface_hub")
+        hub = self.hub.module()
+        served = hub.snapshot_download
 
-        def snapshot_download(repo_id, repo_type, local_dir):
-            self.calls.append(("snapshot_download", repo_id))
-            shutil.copytree(self.package_dir, local_dir, dirs_exist_ok=True)
+        def snapshot_download(repo_id, repo_type=None, **kwargs):
+            self.calls.append(("snapshot_download" if repo_type == "dataset" else "hub_restore", repo_id))
+            return served(repo_id, repo_type=repo_type, **kwargs)
 
         hub.snapshot_download = snapshot_download
         ipy, disp = types.ModuleType("IPython"), types.ModuleType("IPython.display")
         disp.clear_output = lambda wait=False: None
         ipy.display = disp
-        return {"huggingface_hub": hub, "IPython": ipy, "IPython.display": disp}
+
+        # Colab's own modules: the Secrets store (`userdata`) and the Drive mount
+        class SecretNotFoundError(Exception):
+            pass
+
+        class NotebookAccessError(Exception):
+            pass
+
+        google, colab = types.ModuleType("google"), types.ModuleType("google.colab")
+        userdata, drive = types.ModuleType("google.colab.userdata"), types.ModuleType("google.colab.drive")
+
+        def get(name):
+            value = self.secrets.get(name)
+            if isinstance(value, Exception):
+                raise value
+            if value is None:
+                raise SecretNotFoundError(f"Secret {name} does not exist.")
+            return value
+
+        userdata.get, userdata.SecretNotFoundError, userdata.NotebookAccessError = get, SecretNotFoundError, NotebookAccessError
+        drive.mount = lambda path, **_k: self.calls.append(("drive.mount", path))
+        google.colab, colab.userdata, colab.drive = colab, userdata, drive
+        self.errors = types.SimpleNamespace(SecretNotFoundError=SecretNotFoundError, NotebookAccessError=NotebookAccessError)
+        return {"huggingface_hub": hub, "IPython": ipy, "IPython.display": disp, "google": google,
+                "google.colab": colab, "google.colab.userdata": userdata, "google.colab.drive": drive}
 
     def fake_run_logged(self, real):
         def run(cmd, log_path, cwd=None, env=None, tail=20):
@@ -130,22 +163,33 @@ class Session:
         return run
 
     def fake_run_and_watch(self):
-        def run(cmd, log_path, progress_path, interval=30, out=print, env=None, **_k):
+        def run(cmd, log_path, progress_path, interval=30, out=print, env=None, tick=None, **_k):
             self.trainer["cmd"] = cmd
             self.calls.append(("train", cmd))
+            ckpt = os.path.join(cmd[cmd.index("--checkpoint-dir") + 1])
+            self.trainer["seen_at_start"] = [step for step, _name, _why in ch.list_checkpoints(ckpt)]
             os.makedirs(os.path.dirname(log_path), exist_ok=True)
             with open(log_path, "w", encoding="utf-8") as f:
                 f.write(self.trainer["log"])
             out("00:00:01  " + ch.format_progress({"step": 1, "max_steps": 20, "state": "running"}))
+            for step in self.trainer["periodic"]:       # the trainer saves, prunes to the newest two, and the watcher looks
+                make_checkpoint(ckpt, step)
+                prune_checkpoints(ckpt)
+                td.touch(progress_path, json.dumps({"state": "running", "step": step, "max_steps": 99999}))
+                if tick:
+                    tick()
+                    tick()                              # a quiet minute: nothing new to copy
             if self.trainer["code"] == 0:
                 steps = int(cmd[cmd.index("--max-steps") + 1])
-                ckpt = os.path.join(cmd[cmd.index("--checkpoint-dir") + 1])
                 make_checkpoint(ckpt, steps, reason="final")
+                prune_checkpoints(ckpt)
                 final = os.path.join(cmd[cmd.index("--models-dir") + 1], cmd[cmd.index("--run-name") + 1], "final")
                 os.makedirs(final, exist_ok=True)
                 td.touch(os.path.join(final, "adapter_config.json"), "{}")
                 td.touch(progress_path, json.dumps({"state": "finished", "step": steps, "max_steps": steps,
                                                     "stop_reason": "max_steps"}))
+            if tick:
+                tick()                                  # run_and_watch looks once more after the trainer exits
             return self.trainer["code"]
         return run
 
@@ -213,6 +257,12 @@ def make_checkpoint(root, step, reason="periodic"):
     td.touch(os.path.join(d, "adapter", "adapter_config.json"), "{}")
 
 
+def prune_checkpoints(root, keep=2):
+    """resumable_train's `--keep-checkpoints 2`: only the newest `keep` complete checkpoints stay."""
+    for _step, name, _why in ch.list_checkpoints(root)[:-keep]:
+        shutil.rmtree(os.path.join(root, name))
+
+
 def make_world(test, tmp):
     """Source data -> the hosted package -> local NTUML shards: what the internet would serve."""
     src = os.path.join(tmp, "src")
@@ -242,13 +292,14 @@ class NotebookRehearsal(unittest.TestCase):
         self.home = os.path.join(self.tmp.name, "home")
         os.makedirs(self.home)
         self.package, self.shards = make_world(self, self.tmp.name)
+        self.hub = fake_hf_hub.FakeHub()          # Hugging Face, in memory: it survives a "disconnect"
 
     def tearDown(self):
         self._stdout.__exit__(None, None, None)
         self.tmp.cleanup()
 
     def session(self):
-        return Session(self, self.home, self.package, self.shards)
+        return Session(self, self.home, self.package, self.shards, hub=self.hub)
 
     def paths(self, run="real-large-v3"):
         return ch.plan_paths("local", run, home=self.home)
@@ -474,6 +525,187 @@ class NotebookRehearsal(unittest.TestCase):
         merges = [c for c in s2.calls if c[0] == "run" and "merge_and_convert.sh" in " ".join(c[1])]
         self.assertEqual(len(merges), 1)                              # the merge is redone because ggml needs it
         self.assertFalse(os.path.exists(os.path.join(self.paths().outputs_dir, names["ct2"] + ".part")))
+
+    # --------------------------------------------------------------------------------------
+    # #113: progress in a PRIVATE Hugging Face repo instead of Google Drive
+    REPO_ID = "tester/whisper-nib-ckpt"
+    HF = {"CHECKPOINT_STORE": "huggingface", "HF_CHECKPOINT_REPO": REPO_ID}
+    RUN = "real-large-v3"
+
+    def hub_names(self, prefix):
+        """The file names the repo holds under `<run>/<prefix>`, without the run folder."""
+        return [f[len(self.RUN) + 1:] for f in self.hub.files(self.REPO_ID, f"{self.RUN}/{prefix}")]
+
+    def disconnect(self):
+        """Colab takes the runtime back: with the Hugging Face option NOTHING is on Drive, so the persistent
+        folder is on the same disk as the scratch data and both are gone."""
+        p = self.paths()
+        shutil.rmtree(p.work)
+        shutil.rmtree(p.persist)
+
+    def test_hf_a_killed_run_is_resumed_from_the_hub_after_a_disconnect(self):
+        steps = ch.RECIPE["max_steps"]
+        p = self.paths()
+        first = self.session()
+        first.trainer.update(code=1, log="Killed\n", periodic=(100,))
+        first.run(*FIRST_RUN, **self.HF)
+        self.assertEqual(self.hub.created, [(self.REPO_ID, True)])            # created PRIVATE
+        with self.assertRaises(RuntimeError) as ctx:
+            first.run(8, **self.HF)                                           # the trainer died after step 100
+        self.assertIn("斷線之後", str(ctx.exception))
+        # the first run's work reached the repo: the checkpoint, the mix, the vocabulary; nothing half-written
+        names = self.hub_names("")
+        for must in ("checkpoints/ckpt-100/trainer_state.pt", "checkpoints/ckpt-100/meta.json", "checkpoints/progress.json",
+                     "mix/train_mix.jsonl", "mix/dev.jsonl", "vocab/hotwords.txt", "vocab/terms.txt"):
+            self.assertIn(must, names)
+        self.assertFalse([n for n in names if ".tmp" in n or n.startswith(("outputs/", "logs/", "cache/"))])
+        commits_after_first_run = len(self.hub.commits)
+        # the second tick of the same minute found nothing new, so it did not make a commit of its own
+        step_100_commits = [c for c in self.hub.commits if any(f.endswith("ckpt-100/trainer_state.pt") for f in c[1])]
+        self.assertEqual(len(step_100_commits), 1)
+        self.assertNotIn(self.hub.token, first.text)
+        self.assertFalse([c for c in first.calls if c[0] == "drive.mount"])
+
+        self.disconnect()
+        self.assertFalse(os.path.exists(p.persist))
+        second = self.session()
+        second.trainer.update(periodic=(200,))
+        second.run(*FIRST_RUN, **self.HF)
+        self.assertIn("在 Hugging Face 找到上次的進度：第 100 步", second.text)
+        self.assertIn("不是重頭開始", second.text)
+        self.assertIn(("hub_restore", self.REPO_ID), second.calls)
+        self.assertIn("從原作者的位置下載 NTUML2021", second.text)             # the NTUML cache was not on the hub: downloaded again
+        self.assertIn("訓練資料和上次完全相同，可以接續", second.text)            # the mix from the hub equals the rebuilt one
+        self.assertIn("沿用既有的詞彙檔", second.text)                          # the vocabulary came back from the hub too
+        second.run(8, **self.HF)
+        self.assertEqual(second.trainer["seen_at_start"], [100])              # the trainer found the hub's checkpoint on its disk
+        cmd = second.trainer["cmd"]
+        self.assertEqual(cmd[cmd.index("--resume") + 1], "auto")
+        self.assertEqual(cmd[cmd.index("--checkpoint-dir") + 1], p.checkpoint_dir)
+        self.assertIn("訓練完成", second.text)
+        # retention is the trainer's (two newest); the repo mirrors it, so it does not grow
+        kept = sorted({n.split("/")[1] for n in self.hub_names("checkpoints/ckpt-")})
+        self.assertEqual(kept, sorted(["ckpt-200", f"ckpt-{steps}"]))
+        self.assertIn("models/real-large-v3/final/adapter_config.json", self.hub_names("models/"))
+        progress = json.loads(self.hub.repos[self.REPO_ID]["files"][f"{self.RUN}/checkpoints/progress.json"])
+        self.assertEqual(progress["state"], "finished")
+        self.assertTrue(self.hub.squashes)                                     # the history was squashed after old checkpoints went
+        self.assertGreater(len(self.hub.commits), commits_after_first_run)
+
+        # the results are uploaded without touching the resume state, and are not restored
+        second.run(9, 10, 11, **self.HF)
+        outputs = self.hub_names("outputs/")
+        names = ch.output_names("real-large-v3")
+        self.assertIn(f"outputs/{names['ct2']}/model.bin", outputs)
+        self.assertIn(f"outputs/{names['ggml_q8']}", outputs)
+        self.assertIn(self.REPO_ID, second.text)
+        self.assertNotIn("成果在雲端硬碟", second.text)
+        self.assertNotIn(self.hub.token, second.text)
+        self.assertEqual(sorted({n.split("/")[1] for n in self.hub_names("checkpoints/ckpt-")}), kept)
+
+        # a third session, after another disconnect: the finished training is found on the hub and not repeated
+        self.disconnect()
+        third = self.session()
+        third.run(*FIRST_RUN, **self.HF)
+        n_trains = len([c for c in third.calls if c[0] == "train"])
+        third.run(8, **self.HF)
+        self.assertIn("訓練已經完成", third.text)
+        self.assertIn("不需要再訓練", third.text)
+        self.assertEqual(len([c for c in third.calls if c[0] == "train"]), n_trains)
+
+    def test_hf_the_drive_is_not_mounted_and_the_drive_option_still_mounts_it(self):
+        hf = self.session()
+        hf.gpus, hf.platform = [{"name": "Tesla T4", "mib": 15360}], "colab"
+        hf.run(1, 2, **self.HF)
+        self.assertFalse([c for c in hf.calls if c[0] == "drive.mount"])
+        self.assertIn("不連接雲端硬碟", hf.text)
+        # the control: the default store on Colab does reach drive.mount (the fake mounts nothing, so the cell then complains)
+        drive = self.session()
+        drive.platform = "colab"
+        with self.assertRaises(RuntimeError) as ctx:
+            drive.run(1, 2)
+        self.assertIn("沒有連接到雲端硬碟", str(ctx.exception))
+        self.assertEqual([c for c in drive.calls if c[0] == "drive.mount"], [("drive.mount", "/content/drive")])
+
+    def test_hf_the_colab_paths_keep_the_run_off_drive(self):
+        p = ch.plan_paths("colab", "r1", store="huggingface")
+        self.assertEqual(p.persist, "/content/whisper-nib-train/r1")
+        self.assertNotIn("drive", p.persist.lower())
+        self.assertIn("/content/drive/MyDrive/", ch.plan_paths("colab", "r1").persist)
+
+    def test_hf_a_missing_token_is_explained_and_nothing_is_created(self):
+        s = self.session()
+        s.secrets = {}
+        with self.assertRaises(RuntimeError) as ctx:
+            s.run(1, 2, **self.HF)
+        for words in ("HF_TOKEN", "Fine-grained", "Secrets", "Notebook access", "筆記本存取權"):
+            self.assertIn(words, str(ctx.exception))
+        self.assertEqual(self.hub.repos, {})
+        s.secrets = {"HF_TOKEN": s.errors.NotebookAccessError("Notebook does not have access to secret HF_TOKEN")}
+        with self.assertRaises(RuntimeError) as ctx:
+            s.run(2, **self.HF)
+        self.assertIn("NotebookAccessError", str(ctx.exception))
+        self.assertEqual(self.hub.repos, {})
+
+    def test_hf_a_wrong_token_is_reported_without_the_token(self):
+        wrong = "hf_WRONGWRONGWRONG0123456789"
+        s = self.session()
+        s.secrets = {"HF_TOKEN": wrong}
+        with self.assertRaises(RuntimeError) as ctx:
+            s.run(1, 2, **self.HF)
+        self.assertNotIn(wrong, str(ctx.exception) + s.text)
+        # the original error (which carries the token) is not chained into the traceback Colab prints
+        self.assertIsNone(ctx.exception.__cause__)
+        self.assertTrue(ctx.exception.__suppress_context__)
+        shown = "".join(traceback.format_exception(ctx.exception))
+        self.assertNotIn(wrong, shown)
+        self.assertIn("HF_CHECKPOINT_REPO", str(ctx.exception))
+
+    def test_hf_a_public_repo_is_refused(self):
+        self.hub.repos[self.REPO_ID] = {"private": False, "files": {}}
+        with self.assertRaises(RuntimeError) as ctx:
+            self.session().run(1, 2, **self.HF)
+        self.assertIn("公開", str(ctx.exception))
+        self.assertIn("PUBLIC", str(ctx.exception))
+        self.assertEqual(self.hub.created, [])
+
+    def test_hf_a_token_that_cannot_create_repos_works_when_the_repo_exists(self):
+        self.hub.repos[self.REPO_ID] = {"private": True, "files": {}}
+        self.hub.cannot_create = True
+        s = self.session().run(1, 2, **self.HF)
+        self.assertIn("可以使用", s.text)
+        self.hub.repos.clear()                   # ...and says so when it does not
+        with self.assertRaises(RuntimeError):
+            self.session().run(1, 2, **self.HF)
+
+    def test_hf_a_failed_upload_is_a_warning_that_does_not_stop_training_and_is_retried(self):
+        s = self.session()
+        s.trainer.update(periodic=(100,))
+        s.run(*FIRST_RUN, **self.HF)
+        self.hub.fail_uploads = 1                # the first upload during training fails, with the token in the error text
+        s.run(8, **self.HF)
+        self.assertIn("同步到 Hugging Face 失敗", s.text)
+        self.assertIn("訓練完成", s.text)
+        self.assertNotIn(self.hub.token, s.text)
+        self.assertIn("checkpoints/ckpt-100/trainer_state.pt", self.hub_names("checkpoints/"))     # the next look copied it
+        self.assertIn(f"checkpoints/ckpt-{ch.RECIPE['max_steps']}/trainer_state.pt", self.hub_names("checkpoints/"))
+
+    def test_hf_a_second_run_name_shares_the_repo_without_touching_the_first(self):
+        self.session().run(*FIRST_RUN, **self.HF)
+        before = self.hub.files(self.REPO_ID, f"{self.RUN}/")
+        self.assertTrue(before)
+        self.session().run(1, 2, 3, 5, 6, 7, RUN_NAME="another-run", **self.HF)
+        self.assertEqual(self.hub.files(self.REPO_ID, f"{self.RUN}/"), before)
+        self.assertTrue(self.hub.files(self.REPO_ID, "another-run/mix/"))
+
+    def test_hf_the_drive_option_never_touches_the_hub(self):
+        s = self.session()
+        s.trainer.update(periodic=(100,))
+        s.run(*FIRST_RUN)
+        s.run(8, 9, 10, 11)
+        self.assertEqual((self.hub.repos, self.hub.commits, self.hub.created), ({}, [], []))
+        self.assertFalse([c for c in s.calls if c[0] == "hub_restore"])
+        self.assertIn("成果在雲端硬碟", s.text)
 
     # --------------------------------------------------------------------------------------
     # step 4: the torchao that Colab preinstalls and the pinned peft refuses (#74)

@@ -14,6 +14,8 @@ What is here
   * the exact command lines of the data mix and of train_lora_r32.py, so the recipe lives in one
     place (the round 3.2 hyper-parameters of tools/gpu-train/pipeline_r4.sh on a REAL-speech mix:
     no BreezyVoice speech, see build_train_mix_real.py; with an optional user-recordings slot);
+  * where progress is kept (#113): the default is the Google Drive folder, the least-privilege option is a
+    PRIVATE Hugging Face repo reached with a fine-grained token (`FolderStore`, `HubStore`);
   * resume status and progress.json formatting, and `run_and_watch`, which runs the trainer and
     prints a progress line while it works;
   * integrity checks (SHA256SUMS of the hosted dataset, the layout of a user's recordings folder,
@@ -25,6 +27,7 @@ What is here
 Nothing here prints a label or a transcript: counts and file names only.
 """
 import hashlib
+import importlib
 import importlib.metadata
 import json
 import os
@@ -178,11 +181,27 @@ class Paths:
             os.makedirs(d, exist_ok=True)
 
 
-def plan_paths(platform, run_name, home=None):
+CHECKPOINT_STORES = ("drive", "huggingface")
+
+
+def check_store_name(store):
+    """CHECKPOINT_STORE of the notebook's form: 'drive' (the default) or 'huggingface' (#113)."""
+    if store not in CHECKPOINT_STORES:
+        raise ValueError(f"CHECKPOINT_STORE {store!r}: choose 'drive' or 'huggingface' · "
+                         f"請在第 2 步的 CHECKPOINT_STORE 選 'drive' 或 'huggingface'，你填的是 {store!r}")
+    return store
+
+
+def plan_paths(platform, run_name, home=None, store="drive"):
+    """The directories of a run. With store='huggingface' on Colab the persistent folder is NOT on
+    Drive: it is on the runtime's own disk (gone after a disconnect) and `HubStore` keeps the copy."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", run_name or ""):
         raise ValueError(f"RUN_NAME {run_name!r}: use letters, digits, '.', '_' and '-' only "
                          "(1-64 characters, starting with a letter or digit)")
+    check_store_name(store)
     home = home or os.path.expanduser("~")
+    if platform == "colab" and store == "huggingface":
+        return Paths(platform, run_name, "/content/work", f"/content/whisper-nib-train/{run_name}")
     if platform == "colab":
         return Paths(platform, run_name, "/content/work",
                      f"/content/drive/MyDrive/whisper-nib-train/{run_name}")
@@ -220,6 +239,270 @@ def restore_previous_output(previous_dir, paths, log=print):
         else:
             log(f"{previous_dir}: no checkpoints/ folder found there; starting from step 0")
     return len(list_checkpoints(paths.checkpoint_dir))
+
+
+# ---------------------------------------------------------------------------------------------
+# Where progress is kept: a Drive folder (the default) or a private Hugging Face repo (#113)
+# ---------------------------------------------------------------------------------------------
+#
+# Colab's drive.mount() always grants read/write to the WHOLE Drive. The notebook only needs a place
+# that outlives a disconnect, so the least-privilege alternative is a private Hugging Face repo that a
+# fine-grained token (write on that one repo, nothing else) can reach. Both stores answer the same
+# three calls, so the notebook cells do not branch on which one is in use:
+#
+#   restore(paths)        once, before anything is written: fetch what an earlier session saved
+#   sync(paths, strict)   copy the resume state (checkpoints, final adapter, mix, vocabulary) out
+#   sync_outputs(paths)   copy the finished models out (no deletion on the other side)
+
+HF_TOKEN_SECRET = "HF_TOKEN"        # the name of the Colab secret that holds the token
+HF_SYNC_DIRS = ("checkpoints", "models", "mix", "vocab")     # the resume state, mirrored both ways
+HF_OUTPUT_DIRS = ("outputs",)       # the results: uploaded, never deleted from the repo, never restored
+# `ckpt-<step>.tmp` is a checkpoint the trainer is still writing; `progress.json.tmp` likewise
+_HF_IGNORE_PATTERNS = ["*.tmp", "*.tmp/*"]
+
+HF_TOKEN_HELP = (
+    "找不到名為 HF_TOKEN 的 Hugging Face token。請照下面做，之後重新執行這一格：\n"
+    "  1. 打開 https://huggingface.co/settings/tokens → 建立新的 token → 類型選「Fine-grained」。\n"
+    "  2. 在「Repositories」的權限只加入你要放進度的那一個私人 repo，並給它「寫入」(write) 權限；其他權限都不要勾。\n"
+    "  3. 回到 Colab：左邊欄的鑰匙圖示（Secrets）→「新增密鑰」→ 名稱填 HF_TOKEN、值貼上 token →\n"
+    "     把這個密鑰的「筆記本存取權」(Notebook access) 開關打開。\n"
+    "  token 只存在 Secrets 裡，不會被印出來，也不要貼進任何一格的程式碼。\n"
+    "HF_TOKEN was not found. Do this, then run this cell again: (1) open https://huggingface.co/settings/tokens and "
+    "create a token of type Fine-grained; (2) under Repositories add ONLY your private checkpoint repo and give it write "
+    "access, nothing else; (3) in Colab open the key icon (Secrets), add a secret named HF_TOKEN with the token as its value "
+    "and switch Notebook access on. The token stays in Secrets and is never printed; never paste it into a cell.")
+
+
+def mask_secret(text, *secrets):
+    """`text` with every given secret, and anything shaped like a Hugging Face token, replaced by ***.
+    An error message from the hub library can echo a request header; this is what keeps it out of the
+    notebook's output."""
+    text = "" if text is None else str(text)
+    for s in secrets:
+        if s:
+            text = text.replace(s, "***")
+    return re.sub(r"hf_[A-Za-z0-9]{6,}", "***", text)
+
+
+def read_hf_token(environ=None, importer=None):
+    """The Hugging Face token, WITHOUT ever printing it: Colab Secrets (`google.colab.userdata`,
+    name HF_TOKEN), or the environment variable of the same name when that module does not exist
+    (a laptop, Kaggle). Raises RuntimeError with the bilingual how-to when it is not there."""
+    environ = os.environ if environ is None else environ
+    importer = importlib.import_module if importer is None else importer
+    try:
+        userdata = importer("google.colab.userdata")
+    except ImportError:
+        userdata = None
+    if userdata is not None:
+        try:
+            token = userdata.get(HF_TOKEN_SECRET)
+        except Exception as e:  # noqa: BLE001 - SecretNotFoundError, NotebookAccessError, ...
+            kind = type(e).__name__
+            extra = ("\n\n（Colab 回報：" + kind + "。若是 NotebookAccessError，代表密鑰存在但「筆記本存取權」沒開。 "
+                     "Colab reported " + kind + "; NotebookAccessError means the secret exists but Notebook access is off.）")
+            raise RuntimeError(HF_TOKEN_HELP + extra) from None
+    else:
+        token = environ.get(HF_TOKEN_SECRET)
+    token = token.strip() if isinstance(token, str) else ""
+    if not token:
+        raise RuntimeError(HF_TOKEN_HELP)
+    return token
+
+
+def check_hf_repo_id(repo_id):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}", (repo_id or "").strip()):
+        raise ValueError(f"HF_CHECKPOINT_REPO {repo_id!r}: 請填 <你的 Hugging Face 帳號>/<repo 名稱>，例如 yourname/whisper-nib-ckpt · "
+                         "write <your Hugging Face user name>/<repo name>, for example yourname/whisper-nib-ckpt")
+    return repo_id.strip()
+
+
+class FolderStore:
+    """The default: progress lives in the persistent folder itself (Drive, /kaggle/working or the home
+    directory), so there is nothing to copy."""
+    name = "drive"
+    label = "Drive"
+    where = "雲端硬碟"
+
+    def restore(self, paths):
+        return None
+
+    def sync(self, paths, strict=False):
+        return False
+
+    def sync_outputs(self, paths, strict=False):
+        return False
+
+
+class HubStore:
+    """Progress in a PRIVATE Hugging Face model repo, laid out as `<RUN_NAME>/checkpoints|models|mix|vocab|outputs`
+    (one repo can hold several runs). `hub` is the huggingface_hub module (resolved when first used: step 4
+    may install a different version than the one Colab starts with); tests pass a fake.
+
+    The order matters and is enforced: `restore` first, `sync` only afterwards. A sync mirrors deletions
+    (the trainer keeps two checkpoints; the repo must not keep every old one), so a sync from a fresh,
+    empty disk BEFORE the restore would erase the very checkpoints that make the resume possible.
+    Nothing here ever prints or raises the token: errors are masked and raised `from None`."""
+    name = "huggingface"
+    label = "Hugging Face"
+    where = "Hugging Face 的私人 repo"
+
+    def __init__(self, repo_id, token, hub=None, log=print):
+        self.repo_id = check_hf_repo_id(repo_id)
+        if not token:
+            raise ValueError("an empty token")
+        self._token = token
+        self._hub_module = hub
+        self.log = log
+        self._restored = False
+        self._synced = {}           # (dirs, include_progress) -> the file listing the repo is known to hold
+
+    def __repr__(self):
+        return f"HubStore({self.repo_id!r})"
+
+    @classmethod
+    def from_environment(cls, repo_id, environ=None, importer=None, hub=None, log=print):
+        """Read the token from Colab Secrets, make sure the repo exists AND is private, report. -> HubStore"""
+        repo_id = check_hf_repo_id(repo_id)
+        store = cls(repo_id, read_hf_token(environ, importer), hub=hub, log=log)
+        store.ensure_private_repo()
+        return store
+
+    # --- plumbing -------------------------------------------------------------------------------
+    def _hub(self):
+        if self._hub_module is None:
+            self._hub_module = importlib.import_module("huggingface_hub")
+        return self._hub_module
+
+    def _api(self):
+        return self._hub().HfApi(token=self._token)
+
+    def _fail(self, what_zh, what_en, error):
+        """The RuntimeError for a hub failure: the exception's type and its text with the token masked."""
+        detail = mask_secret(error, self._token)[:300]
+        return RuntimeError(f"{what_zh}（{type(error).__name__}：{detail}）。 {what_en} ({type(error).__name__}: {detail})")
+
+    def ensure_private_repo(self):
+        api = self._api()
+        try:
+            api.create_repo(repo_id=self.repo_id, repo_type="model", private=True, exist_ok=True)
+        except Exception as e:  # noqa: BLE001 - a token without create rights is fine when the repo exists
+            try:
+                api.repo_info(repo_id=self.repo_id, repo_type="model")
+            except Exception:  # noqa: BLE001
+                raise self._fail(
+                    f"無法建立或讀取 Hugging Face repo {self.repo_id}：請確認 HF_CHECKPOINT_REPO 拼對、token 對這個 repo 有寫入權限",
+                    f"Cannot create or read the repo {self.repo_id}: check HF_CHECKPOINT_REPO and that the token has write access to it", e) from None
+        try:
+            info = api.repo_info(repo_id=self.repo_id, repo_type="model")
+        except Exception as e:  # noqa: BLE001
+            raise self._fail("讀不到 repo 的資訊", "Cannot read the repo's information", e) from None
+        if getattr(info, "private", None) is False:
+            raise RuntimeError(
+                f"Hugging Face repo {self.repo_id} 是公開的：checkpoint 與詞彙檔會被所有人看到。請到 repo 的 Settings 把它改成 Private，"
+                "或換一個新的名字（這一格會建立私人 repo）。 "
+                f"The repo {self.repo_id} is PUBLIC, so everyone would see your checkpoints: make it Private in the repo's "
+                "Settings, or pick a new name (this cell creates a private repo).")
+        self.log(f"Hugging Face 私人 repo {self.repo_id} 可以使用；token 沒有被印出。 "
+                 f"The private repo {self.repo_id} is ready; the token is not printed.")
+        return info
+
+    def _check_layout(self, paths):
+        if os.path.basename(paths.persist) != paths.run_name:
+            raise RuntimeError(f"unexpected layout: {paths.persist} is not named after the run {paths.run_name!r}")
+
+    # --- the three calls ------------------------------------------------------------------------
+    def restore(self, paths):
+        """Fetch what an earlier session saved into `paths.persist` (once, at the start, before any sync).
+        Skipped when this disk already holds checkpoints (the same session, a cell run twice).
+        -> the number of complete checkpoints on disk afterwards."""
+        self._check_layout(paths)
+        have = list_checkpoints(paths.checkpoint_dir)
+        if have:
+            self._restored = True
+            self.log(f"這台電腦上已經有 checkpoint（最新第 {have[-1][0]} 步），不從 Hugging Face 下載。 "
+                     "Checkpoints are already on this disk; nothing is downloaded.")
+            return len(have)
+        try:
+            self._hub().snapshot_download(
+                repo_id=self.repo_id, repo_type="model", local_dir=os.path.dirname(paths.persist),
+                allow_patterns=[f"{paths.run_name}/{d}/*" for d in HF_SYNC_DIRS], token=self._token)
+        except Exception as e:  # noqa: BLE001
+            raise self._fail(
+                f"從 Hugging Face repo {self.repo_id} 取回上次的進度失敗：請確認網路與 token 後重新執行這一格",
+                f"Fetching the earlier progress from {self.repo_id} failed: check the network and the token, then run this cell again", e) from None
+        self._restored = True
+        found = list_checkpoints(paths.checkpoint_dir)
+        for key in ((HF_SYNC_DIRS, False), (HF_SYNC_DIRS, True)):
+            self._synced[key] = self._listing(paths, *key)
+        self.log(f"已從 Hugging Face 取回 {len(found)} 個 checkpoint。 Fetched {len(found)} checkpoint(s) from Hugging Face.")
+        return len(found)
+
+    def _listing(self, paths, dirs, include_progress):
+        """(relative path, size, whole-second mtime) of every settled file under `dirs`. Files the trainer
+        is still writing (`*.tmp`) are not in it; progress.json changes every minute and is left out
+        unless asked for, so a quiet minute does not make a commit."""
+        found = []
+        for d in dirs:
+            for here, subdirs, files in os.walk(os.path.join(paths.persist, d)):
+                subdirs[:] = [s for s in subdirs if not s.endswith(".tmp")]
+                for name in files:
+                    if name.endswith(".tmp") or (name == "progress.json" and not include_progress):
+                        continue
+                    p = os.path.join(here, name)
+                    try:
+                        st = os.stat(p)
+                    except OSError:
+                        continue
+                    found.append((os.path.relpath(p, paths.persist), st.st_size, int(st.st_mtime)))
+        return tuple(sorted(found))
+
+    def _upload(self, paths, dirs, mirror, strict, include_progress):
+        self._check_layout(paths)
+        key = (dirs, include_progress)
+        now = self._listing(paths, dirs, include_progress)
+        before = self._synced.get(key)
+        if now == before:
+            return False
+        try:
+            self._api().upload_folder(
+                repo_id=self.repo_id, repo_type="model", folder_path=paths.persist, path_in_repo=paths.run_name,
+                allow_patterns=[f"{d}/*" for d in dirs], ignore_patterns=list(_HF_IGNORE_PATTERNS),
+                delete_patterns=[f"{d}/*" for d in dirs] if mirror else None,
+                commit_message=f"{paths.run_name}: {', '.join(dirs)}")
+        except Exception as e:  # noqa: BLE001
+            err = self._fail("同步到 Hugging Face 失敗", "Sync to Hugging Face failed", e)
+            if strict:
+                raise err from None
+            self.log("⚠ " + str(err) + "。下一輪會再試；訓練沒有受影響。 It is tried again next round; training is not affected.")
+            return False
+        self._synced[key] = now
+        self.log("已同步到 Hugging Face 私人 repo。 Synced to the private Hugging Face repo.")
+        if mirror and before is not None and not {f[0] for f in before} <= {f[0] for f in now}:
+            self._squash()
+        return True
+
+    def _squash(self):
+        """Old checkpoints are deleted from the repo's files, but a git history still points at them. Squashing
+        the history to one commit is what lets the Hub drop them; best effort, never fatal."""
+        try:
+            self._api().super_squash_history(repo_id=self.repo_id, repo_type="model")
+        except Exception as e:  # noqa: BLE001
+            self.log("（沒有壓縮 repo 的歷史紀錄：" + type(e).__name__ + "；舊的 checkpoint 仍佔著 repo 的儲存空間。） "
+                     "(Could not squash the repo history: " + type(e).__name__ + "; old checkpoints still count against its storage.)")
+
+    def sync(self, paths, strict=False):
+        """Mirror the resume state (checkpoints, final adapter, mix, vocabulary) into the repo: new files up,
+        files the trainer pruned deleted, all in ONE commit. `strict` raises on failure; otherwise a failure is a
+        printed warning (a flaky minute must not kill a training that is working). -> True when it uploaded."""
+        if not self._restored:
+            raise RuntimeError("請先執行第 3 步（它會先從 Hugging Face 取回上次的進度，再開始同步）。 "
+                               "Run step 3 first: it fetches the earlier progress before anything is synced.")
+        return self._upload(paths, HF_SYNC_DIRS, mirror=True, strict=strict, include_progress=strict)
+
+    def sync_outputs(self, paths, strict=False):
+        """Upload the finished models (outputs/). Additive: nothing already in the repo is deleted."""
+        return self._upload(paths, HF_OUTPUT_DIRS, mirror=False, strict=strict, include_progress=False)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -428,8 +711,9 @@ def read_progress(path):
     return data if isinstance(data, dict) else None
 
 
-def resume_status(paths):
-    """What starting the training cell now will do.
+def resume_status(paths, where="Drive"):
+    """What starting the training cell now will do. `where` names the place the progress was found
+    ('Drive', or 'Hugging Face' when HubStore restored it).
     -> {'kind': 'fresh' | 'resume' | 'finished', 'step': int|None, 'zh': str, 'en': str}"""
     cks = list_checkpoints(paths.checkpoint_dir)
     prog = read_progress(paths.progress_file) or {}
@@ -440,7 +724,7 @@ def resume_status(paths):
     if cks:
         step = cks[-1][0]
         return {"kind": "resume", "step": step,
-                "zh": f"在 Drive 找到上次的進度：第 {step} 步的 checkpoint。訓練會從那裡接續，不是重頭開始。",
+                "zh": f"在 {where} 找到上次的進度：第 {step} 步的 checkpoint。訓練會從那裡接續，不是重頭開始。",
                 "en": f"Found progress from last time: the checkpoint at step {step}. "
                       "Training will continue from there, not start over."}
     return {"kind": "fresh", "step": None,
@@ -481,10 +765,14 @@ def format_progress(p):
 
 
 def run_and_watch(cmd, log_path, progress_path, interval=30, out=print, sleep=time.sleep,
-                  popen=subprocess.Popen, env=None, clock=time.time):
+                  popen=subprocess.Popen, env=None, clock=time.time, tick=None):
     """Run the trainer with its output going to `log_path` (appended), and every `interval`
     seconds print the progress line (only when it changed). Returns the exit code. A
-    KeyboardInterrupt (the stop button) terminates the child and is re-raised."""
+    KeyboardInterrupt (the stop button) terminates the child and is re-raised.
+
+    `tick()`, when given, runs at every look at the trainer, the last one after it exited: the
+    notebook uses it to copy new checkpoints to the Hugging Face repo (#113). An exception from it
+    stops the trainer too, rather than leaving it running unwatched."""
     os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     last_line = None
     with open(log_path, "ab") as log:
@@ -496,10 +784,12 @@ def run_and_watch(cmd, log_path, progress_path, interval=30, out=print, sleep=ti
                 if line != last_line:
                     out(time.strftime("%H:%M:%S", time.localtime(clock())) + "  " + line)
                     last_line = line
+                if tick is not None:
+                    tick()
                 if code is not None:
                     return code
                 sleep(interval)
-        except KeyboardInterrupt:
+        except BaseException:   # the stop button, or tick() failing: never leave the trainer running
             proc.terminate()
             try:
                 proc.wait(timeout=60)
@@ -727,16 +1017,24 @@ def profile_yaml(profile_name, ct2_path, base_model):
             "    initial_prompt: null\n")
 
 
-def install_text(paths, base_model, ct2_dir, ggml_files):
+def install_text(paths, base_model, ct2_dir, ggml_files, store=None):
     """Bilingual instructions printed at the end of the notebook (WhisperNib on Windows uses the
-    ggml file; WhisperNib on Linux uses the CTranslate2 folder through a profile)."""
+    ggml file; WhisperNib on Linux uses the CTranslate2 folder through a profile). `store` is the
+    HubStore when the results were uploaded to a Hugging Face repo instead of Drive (#113)."""
     slug = model_slug(paths.run_name)
+    if store is not None and store.name == "huggingface":
+        get_zh = (f"從 Hugging Face 私人 repo {store.repo_id} 的 {paths.run_name}/outputs/ 下載（網頁上登入後點檔案的下載鈕），"
+                  "或趁這個 Colab 還連著時從下面的路徑取得")
+        get_en = (f"Download from the private repo {store.repo_id}, folder {paths.run_name}/outputs/ (sign in on the web and "
+                  "click the file's download button), or take it from these paths while this Colab is still connected")
+    else:
+        get_zh, get_en = "從 Google Drive", "from Google Drive"
     lines = [
         "=== 在 WhisperNib 裡使用這個模型 / Using the model in WhisperNib ===",
         "",
         "A. Windows（whisper.cpp 後端 / ggml 檔）",
-        "   1. 從 Google Drive 把下面其中一個 .bin 下載到你的電腦（q8_0 較小、較快，建議先用它）：",
-        "      Download one of these .bin files from Google Drive to your PC (q8_0 is smaller and faster):",
+        f"   1. {get_zh} 把下面其中一個 .bin 下載到你的電腦（q8_0 較小、較快，建議先用它）：",
+        f"      Download one of these .bin files {get_en} to your PC (q8_0 is smaller and faster):",
     ]
     lines += [f"        {f}" for f in ggml_files] or ["        （本次沒有產生 ggml 檔 / no ggml file was produced）"]
     lines += [

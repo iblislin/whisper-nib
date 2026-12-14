@@ -140,10 +140,29 @@ class NotebookStructure(unittest.TestCase):
         self.assertIn('沒有合成語音', text)
         self.assertIn('docs/train-data-licences.md', text)         # where the reason is written down
 
-    def test_nothing_is_uploaded_and_no_credential_is_asked_for(self):
+    def test_the_cells_never_handle_a_credential_or_call_the_hub_s_write_api_themselves(self):
+        """#74 promised that nothing is uploaded and no credential is asked for. #113 adds an OPTIONAL private Hugging Face
+        store, so uploading now exists, but only inside colab_helpers.HubStore; no cell reads, passes or prints the token."""
         text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
-        for banned in ('upload', 'push_to_hub', 'create_repo', 'login(', 'userdata', 'getpass', 'HF_TOKEN', 'password'):
+        for banned in ('push_to_hub', 'create_repo', 'upload_folder', 'upload_file', 'HfApi', 'login(', 'userdata', 'getpass',
+                       'HF_TOKEN', 'password', 'token'):
             self.assertNotIn(banned, text, banned)
+
+    def test_drive_is_the_default_and_the_hub_is_only_reached_through_the_store(self):
+        text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
+        self.assertIn('CHECKPOINT_STORE = "drive"  #@param ["drive", "huggingface"]', text)
+        self.assertIn('HF_CHECKPOINT_REPO = ""  #@param {type:"string"}', text)
+        step2 = next(source(c) for c in self.cells if c['cell_type'] == 'code' and source(c).startswith('#@title 2.'))
+        self.assertEqual(step2.count('ch.HubStore.from_environment('), 1)
+        branch = step2.split('if CHECKPOINT_STORE == "huggingface":')[1].split('elif PLATFORM == "colab":')[0]
+        self.assertIn('HubStore.from_environment', branch)
+        self.assertNotIn('drive.mount', branch)                      # the Hugging Face branch never mounts Drive
+        self.assertEqual(step2.count('drive.mount('), 1)
+        for c in self.cells:                                          # every cell that saves something goes through `store`
+            s = source(c)
+            if c['cell_type'] == 'code' and s.startswith(('#@title 3.', '#@title 7.', '#@title 8.', '#@title 9.', '#@title 10.')):
+                self.assertIn('store.', s)
+        self.assertIn('tick=lambda: store.sync(paths)', text)         # the watcher copies new checkpoints while training runs
 
     def test_the_destructive_calls_are_confined_to_the_notebook_s_own_scratch_directories(self):
         text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
@@ -181,6 +200,16 @@ class AcceptanceList(unittest.TestCase):
     def test_each_item_is_in_the_guide_too(self):
         for w in ('Google 帳號', 'T4 GPU', '雲端硬碟', '斷線', 'ggml', 'CTranslate2', '無法連線到 GPU 後端',
                   'GPU 用量上限', '雲端硬碟空間不足', 'Kaggle', 'whisper-profile', '%LOCALAPPDATA%'):
+            self.assertIn(w, self.guide, w)
+
+    def test_both_places_to_keep_progress_are_documented_in_the_notebook_and_the_guide(self):
+        """#113: Drive (whole-Drive access, simplest), a private Hugging Face repo with a one-repo token (least privilege),
+        and the separate-Google-account mitigation with how to revoke the access afterwards."""
+        for where, text in (('notebook', self.nb_text), ('guide', self.guide)):
+            for w in ('CHECKPOINT_STORE', 'HF_CHECKPOINT_REPO', 'huggingface', 'Fine-grained', 'HF_TOKEN', 'Secrets',
+                      'myaccount.google.com/permissions', '整個雲端硬碟', '私人'):
+                self.assertIn(w, text, f'{where}: {w!r} is missing')
+        for w in ('huggingface.co/settings/tokens', '另外申請一個只拿來訓練的 Google 帳號', '移除存取權', 'Private'):
             self.assertIn(w, self.guide, w)
 
     def test_chinese_first_and_english_second_in_every_explanatory_cell(self):

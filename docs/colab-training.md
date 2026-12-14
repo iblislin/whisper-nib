@@ -29,7 +29,8 @@ explanations; this page is the map and the FAQ.*
 ## 你需要什麼 · What you need
 
 1. 一個 **Google 帳號**，免費版就夠，不需要另外申請或付費。
-2. 雲端硬碟約 **12 GB** 的空間（免費帳號有 15 GB；先到 <https://drive.google.com> 看用量）。
+2. 雲端硬碟約 **12 GB** 的空間（免費帳號有 15 GB；先到 <https://drive.google.com> 看用量）。**不想讓 Colab 讀寫你的整個雲端硬碟**的話，改用
+   Hugging Face 私人 repo，就不需要雲端硬碟的空間（見下一節）。
 3. **時間**：預設 4,961 步（資料 44,097 筆看 3.6 輪）約 28 到 48 小時（估計），免費版會被中斷、也有每日用量上限，所以要分成好幾天；每次中斷後自動接續。
    **想少花時間就把第 3 步的 `MAX_STEPS` 調小**（每 100 步約 0.6 到 1 小時；續訓時也可以改）。資料下載約 2 GB（Common Voice）加 4 GB（NTUML）。
 4. 一台能開瀏覽器的電腦（建議 Chrome），訓練期間分頁不要關、電腦不要睡眠。
@@ -40,7 +41,7 @@ explanations; this page is the map and the FAQ.*
 |---|---|---|---|
 | 0 | 打開 notebook、**儲存副本到雲端硬碟** | 1 分鐘 | 按上面的徽章；選單「檔案 → 在雲端硬碟中儲存副本」 |
 | 1 | **切換到 GPU**、檢查真的拿到 | 1 分鐘 | 「執行階段 → 變更執行階段類型 → 硬體加速器 → T4 GPU → 儲存」，再按第 1 格的 ▶ |
-| 2 | **連接 Google 雲端硬碟** | 1 分鐘 | 跳出的視窗按「連線到 Google 雲端硬碟」→ 選帳號 → 「允許」 |
+| 2 | **選擇進度存哪裡、連接**（預設：Google 雲端硬碟；或 Hugging Face 私人 repo，見下一節） | 1 分鐘 | 雲端硬碟：跳出的視窗按「連線到 Google 雲端硬碟」→ 選帳號 → 「允許」 |
 | 3 | 設定、看有沒有上次的進度 | 幾秒 | 第一次不用改；想先試跑就勾 `SMOKE_TEST` |
 | 4 | 安裝套件 | 3 到 5 分鐘 | 等；若跳出「重新啟動執行階段」就按，然後從第 3 步繼續 |
 | 5 | 下載資料 | 5 到 15 分鐘 | 等 |
@@ -68,6 +69,54 @@ explanations; this page is the map and the FAQ.*
 | `07-after-disconnect.png` | 重新連線、「全部執行」後第 8 格印出「在 Drive 找到上次的進度」 |
 | `08-drive-outputs.png` | 雲端硬碟的 `outputs/` 資料夾 |
 
+## 進度存在哪裡：雲端硬碟，還是 Hugging Face 私人 repo · Where progress is kept: Drive or a private Hugging Face repo
+
+Colab 的電腦斷線後就清空，所以訓練進度（checkpoint）一定要放在斷線後還在的地方。notebook 的第 2 步讓你選（`CHECKPOINT_STORE`）：
+
+| | `drive`（預設） | `huggingface` |
+|---|---|---|
+| 做法 | 用 `drive.mount()` 連接你的雲端硬碟，進度與成果放在 `我的雲端硬碟/whisper-nib-train/<RUN_NAME>/` | 進度放在你自己的 Hugging Face **私人** model repo 的 `<RUN_NAME>/` 資料夾；不連接雲端硬碟 |
+| 權限 | **Colab 的授權一定是整個雲端硬碟的讀寫，沒辦法限制在一個資料夾**（這是 Colab 的做法；這個 notebook 本身只動 `whisper-nib-train/` 資料夾）。 | 一個 **Fine-grained token**，只對那一個 repo 有寫入權限；token 放在 Colab Secrets，不會被印出來，也不會出現在錯誤訊息裡。 |
+| 設定難度 | 最簡單：按「允許」就好 | 要先在 Hugging Face 建 repo 與 token，再把 token 放進 Colab Secrets（下面 4 步，約 5 分鐘） |
+| 斷線之後 | 從雲端硬碟接續 | 第 3 步先從 repo 取回上次的 checkpoint、訓練資料清單與詞彙檔，再接續；訓練時每分鐘檢查一次，有新的 checkpoint 就上傳，訓練器刪掉的舊 checkpoint 也從 repo 刪掉（repo 只留最新兩個，跟雲端硬碟上一樣） |
+| 成果（CTranslate2、ggml） | 在雲端硬碟的 `outputs/` | 在這台 Colab 電腦（斷線就消失），同時上傳到 repo 的 `<RUN_NAME>/outputs/`，從 huggingface.co 的 repo「Files」頁下載 |
+| 不會備份的 | | `logs/`，以及 NTUML 的暫存（斷線後會重新下載約 4 GB）；你自己的錄音資料夾不在雲端硬碟上，要自己每次重新上傳（見下） |
+| 儲存空間 | 約 12 GB 的雲端硬碟 | 約 10 GB 的 Hugging Face 私人儲存空間（估計；請確認你的帳號夠用） |
+
+### 選 Hugging Face：四個步驟
+
+1. 到 <https://huggingface.co/new> 建立一個 **Private** 的 model repo，例如 `你的帳號/whisper-nib-ckpt`。**建議自己先建**：第 2 步在 repo 不存在時也會建立私人 repo，
+   但那需要 token 有「建立 repo」的權限，而下面的 token 為了最小權限不會給。如果 repo 已經存在但是**公開**的，第 2 步會拒絕使用它。
+2. 到 <https://huggingface.co/settings/tokens> 建立 **Fine-grained** token：在 Repositories 的權限只加入上面那一個 repo、給寫入（write）權限，其他權限都不要勾。
+   （這樣即使 token 外洩，別人也只能動這一個 repo，碰不到你的其他模型與帳號。）
+3. 在 Colab 左邊欄的鑰匙圖示（**Secrets**）新增一個名為 `HF_TOKEN` 的密鑰、值貼上 token，並把「筆記本存取權」(Notebook access) 打開。
+   **不要把 token 貼進任何一格的程式碼。**
+4. 在第 2 步把 `CHECKPOINT_STORE` 選成 `huggingface`、`HF_CHECKPOINT_REPO` 填成 `你的帳號/whisper-nib-ckpt`，再按 ▶。
+   印出「私人 repo … 可以使用」就成功；找不到 `HF_TOKEN` 時，這一格會用中英文列出上面的步驟。
+
+訓練完成、下載好成果之後：把 repo 刪掉（repo 的 Settings），並到 <https://huggingface.co/settings/tokens> 撤銷那個 token、刪掉 Colab Secrets 裡的 `HF_TOKEN`。
+
+**關於 repo 的大小：** 訓練器只留最新兩個 checkpoint，同步時把它刪掉的舊 checkpoint 也從 repo 的檔案裡刪掉；Hugging Face 的 git 紀錄仍會指著舊檔，
+所以每次刪除之後 notebook 會再把 repo 的紀錄壓成一個 commit（`super_squash_history`，不可逆，對這種只放暫存進度的 repo 沒有影響）。
+*這個壓縮是否讓 Hugging Face 實際釋出儲存空間，沒有在真正的 Hub 上量過；若 repo 的容量不斷增加，把 repo 刪掉就是最徹底的清理。*
+
+### 另一個更簡單的緩解辦法：專用的 Google 帳號，用完撤銷 · The simplest mitigation: a training-only Google account, then revoke
+
+如果你想用雲端硬碟、又不想讓 Colab 碰到平常的檔案：
+
+1. **另外申請一個只拿來訓練的 Google 帳號**（免費帳號就夠），在那個帳號底下開 Colab、連接那個帳號的雲端硬碟。它的雲端硬碟裡只有這次訓練的檔案，
+   「整個雲端硬碟的讀寫」就只剩這些檔案可讀寫。這個帳號的 15 GB 也不會和你平常的 Gmail、相簿共用。
+2. **訓練完成、下載好成果之後撤銷存取：** 用那個帳號登入 <https://myaccount.google.com/permissions>，找到 Google Colab（或「Colab」），按「移除存取權」。
+   之後 Colab 若要再碰雲端硬碟，會重新問你一次。成果下載好之後，也可以把那個帳號雲端硬碟裡的 `whisper-nib-train/` 刪掉並清空垃圾桶。
+3. 兩個辦法可以合用：專用帳號加 Hugging Face repo，Google 那邊就完全沒有東西可以被讀寫。
+
+*English summary. Colab's `drive.mount()` always grants read/write to the whole Drive; it cannot be limited to one folder. Options: (1) `drive`,
+the default and the simplest, optionally with a Google account used only for training, revoking Colab's access afterwards at
+myaccount.google.com/permissions; (2) `huggingface`: progress goes to your own private Hugging Face model repo through a Fine-grained token with
+write access to that one repo only, stored in Colab Secrets as `HF_TOKEN` (never printed, masked in errors). Create the private repo first, then
+the token scoped to it. Checkpoints are uploaded as they appear and pruned ones are deleted from the repo, the repo's history is squashed after
+a deletion, results go to `<RUN_NAME>/outputs/` of the repo, and a new session restores the checkpoints in step 3 before it saves anything.*
+
 ## 放你自己的錄音（選用）· Your own recordings (optional)
 
 預設只用公開的真人語音；訓練出來的模型沒有你不知道的人的私人聲音。想讓模型更習慣你的聲音與用詞：
@@ -76,6 +125,9 @@ explanations; this page is the map and the FAQ.*
    （每行 `{"audio": "檔名.wav", "text": "這段說了什麼", "duration": 秒數}`，`audio` 只寫檔名）。
 2. 第 3 步把 `USER_RECORDINGS_DIR` 填成它在 Colab 裡的路徑（如 `/content/drive/MyDrive/my-recordings`），`USER_COPIES` 是重複幾次（預設 1）。
 3. 第 6 步只檢查格式、**只印筆數，不印文字**。
+
+（第 2 步選了 `huggingface` 的話沒有連接雲端硬碟，錄音資料夾要放在 Colab 這台電腦上，例如用左邊「檔案」面板上傳到 `/content/my-recordings`；它在斷線後會消失，
+每次重新連線都要再上傳一次，而且內容必須和第一次完全相同，否則第 7 步會拒絕接續。想用自己的錄音的話，選 `drive` 比較省事。）
 
 **隱私：** 你的錄音只在你自己的雲端硬碟與那個 Colab 執行階段（Google 的機器）裡，不會上傳到別處。但訓練出來的模型可能記住你說過的句子，
 **不要公開發佈**這樣的模型。換了錄音就是換了資料，要用**新的 `RUN_NAME`** 重新訓練。
@@ -86,7 +138,7 @@ explanations; this page is the map and the FAQ.*
 
 1. 重新打開 notebook（你儲存的副本）。
 2. 選單 **「執行階段 → 全部執行」**（`Ctrl+F9`）。
-3. 第 2 步再按一次「允許」。
+3. 第 2 步再按一次「允許」（選 Hugging Face 的話不用：token 從 Secrets 讀；第 3 步會先從 repo 取回 checkpoint，再往下）。
 4. 第 5 步會把資料再下載一次（NTUML 那一份從雲端硬碟的暫存還原，不必再抓 4 GB）；第 7 步重組訓練資料並**核對跟上次完全相同**；
    第 8 步印出：
 
@@ -111,7 +163,7 @@ Found progress from last time: the checkpoint at step 900. Training will continu
 * large-v3 有 32 層 decoder，**比 turbo 慢很多**；沒有 GPU 的電腦會很慢。
 
 **下載檔案：** 打開 <https://drive.google.com> →「我的雲端硬碟 → whisper-nib-train → 你的 `RUN_NAME` → outputs」，右鍵 →「下載」
-（q8_0 約 1.6 GB、CTranslate2 資料夾約 3 GB 會被壓成 zip）。
+（q8_0 約 1.6 GB、CTranslate2 資料夾約 3 GB 會被壓成 zip）。選了 Hugging Face 的話：登入 huggingface.co，打開你的私人 repo 的 `<RUN_NAME>/outputs/`，從「Files」頁下載。
 
 ## 在 Kaggle 上做 · On Kaggle
 
@@ -169,7 +221,8 @@ encoder 後面會多接一層只在訓練時用的「字元 CTC 頭」，讓 enc
 |---|---|
 | `notebooks/train_lora_colab.ipynb` | notebook 本身；**是產生出來的檔案**，不要手改 |
 | `tools/gpu-train/build_colab_notebook.py` | 產生 notebook 的腳本（儲存格文字都在這裡）；`--check` 檢查已提交的 notebook 是否同步 |
-| `tools/gpu-train/colab_helpers.py` | 不需要 GPU 就能決定的邏輯（路徑、GPU 檢查、指令列、續訓狀態、進度、核對）；有單元測試 |
+| `tools/gpu-train/colab_helpers.py` | 不需要 GPU 就能決定的邏輯（路徑、GPU 檢查、指令列、續訓狀態、進度、核對、進度存放的地方：`FolderStore` 與 `HubStore`）；有單元測試 |
+| `tests/fake_hf_hub.py` | 測試用的記憶體內假 Hugging Face Hub（沒有網路、沒有真的 token）；單元測試與 notebook 預演共用 |
 | `tools/gpu-train/fetch_ntuml_subset.py` | 從原處下載 NTUML2021 的 3,000 段 |
 | `tools/gpu-train/package_dataset.py` | 把公開資料打包成 Hugging Face 資料集（維護者用，不上傳） |
 | `tools/gpu-train/cv_extra.py` | 額外的 Common Voice 資料：dev 多出來的錄音，以及未驗證的 `other` 經「語音辨識回讀檢查」後留下的錄音（排除 CV test 的說話者與句子）；細節與數字見 `train-data-licences.md` |
