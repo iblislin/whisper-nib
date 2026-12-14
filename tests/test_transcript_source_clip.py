@@ -1,0 +1,133 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#118: the clip jobs of a `TranscriptSource` emit on a `_Relay` that is a child of the source, and
+`TranscriptsView._close_review` deletes the source on EVERY transcript switch. That is safe, and
+measured to be (2026-12-14, PySide6 6.12, Python 3.14, one CPU, tests/fixtures/clip_source_probe.py:
+0 crashes in 10 runs of 1000 rounds with a Python decode and 10 of 300 with the fake FFmpeg),
+only because the source creates its `QThreadPool` BEFORE its relay: Qt deletes the children of a
+QObject in the order they were created, and `~QThreadPool` waits for every running job, so each
+job has finished emitting while the relay is still alive. With the two lines swapped the same
+probe died of SIGSEGV in 10 of 10 runs. These tests pin that order and replay the probe; the
+`WorkerRelay` of #116 / #117 was not needed here. Qt's own words: "~QThreadPool(): Destroys the
+QThreadPool. This function will block until all runnables have been completed"
+(doc.qt.io/qt-6/qthreadpool.html); the sibling order is not in the docs (objecttrees.html says
+only that a destructor "deletes each child"), so the swapped-order crash above is the evidence.
+
+Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_transcript_source_clip.py
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import subprocess
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtCore import QEvent, QObject, QThreadPool  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.transcripts.store import TranscriptCue, TranscriptStore  # noqa: E402
+from whisperwriter.ui import transcript_source as tsource  # noqa: E402
+from whisperwriter.ui.transcript_source import TranscriptSource  # noqa: E402
+
+# Rounds of build / start a clip job / delete in the probe, per mode. The FFmpeg mode starts a
+# process per round, so it runs fewer.
+PROBE_ROUNDS = {'loader': 1000, 'ffmpeg': 100}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        media_path = os.path.join(tmp.name, 'talk.mp4')
+        with open(media_path, 'wb') as f:
+            f.write(b'x' * 1000)
+        self.store = TranscriptStore(root=os.path.join(tmp.name, 'transcripts'))
+        self.record = self.store.create(media_path, 10.0, 'model.bin', 'whisper.cpp')
+        self.store.append_cues(self.record.id, [TranscriptCue(1.0 + 3 * i, 2.5 + 3 * i, f'cue {i}')
+                                                for i in range(3)], 0.0)
+
+    def source(self, **kwargs):
+        # the view is the parent of the source in the app
+        self.parent = QObject()
+        return TranscriptSource(self.store, self.record.id, parent=self.parent, **kwargs)
+
+
+class DestructionOrder(Case):
+    def test_the_pool_is_created_before_the_relay_so_it_is_deleted_first(self):
+        source = self.source(clip_loader=lambda *a: b'')
+        children = source.children()
+        self.assertLess(children.index(source._pool), children.index(source._relay),
+                        'the destructor of the pool must wait for the jobs while the relay '
+                        'they emit on is still alive')
+        self.assertIsInstance(source._pool, QThreadPool)
+
+
+class ResultAfterTheSourceIsGone(Case):
+    def test_a_clip_that_ends_after_the_source_was_deleted_is_dropped_without_error(self):
+        started, release = threading.Event(), threading.Event()
+        finished, errors, answers = threading.Event(), [], []
+
+        def slow(path, start_s, duration_s):
+            started.set()
+            release.wait(5)
+            return b'\0\0' * 100
+
+        original = tsource._ClipJob.run
+
+        def watched(job):
+            try:
+                original(job)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                finished.set()
+
+        with mock.patch.object(tsource._ClipJob, 'run', watched):
+            source = self.source(clip_loader=slow)
+            source.load_audio('1', lambda key, data, message: answers.append(key))
+            self.assertTrue(started.wait(5), 'the job is in the decode')
+            # `_close_review`: the answer is still being decoded when the source goes away; the
+            # pool's destructor waits for the job, which is let go from another thread
+            threading.Timer(0.05, release.set).start()
+            source.close()
+            source.deleteLater()
+            APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            self.assertTrue(finished.is_set(), 'the job ended before the source was destroyed')
+        for _ in range(5):
+            APP.processEvents()
+        self.assertEqual(errors, [])
+        self.assertEqual(answers, [], 'nothing is delivered to a source that is gone')
+
+
+class Crash(Case):
+    """A child process deletes the source while its clip job emits, many times on one CPU."""
+
+    def run_probe(self, mode):
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'clip_source_probe.py')
+        rounds = PROBE_ROUNDS[mode]
+        done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler', probe, REPO, mode,
+                               str(rounds)],
+                              env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                              capture_output=True, text=True, timeout=600)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertIn(f'survived {rounds}', done.stdout)
+
+    def test_deleting_the_source_while_a_python_decode_is_running_never_crashes(self):
+        self.run_probe('loader')
+
+    def test_deleting_the_source_while_ffmpeg_decodes_never_crashes(self):
+        self.run_probe('ffmpeg')
+
+
+if __name__ == '__main__':
+    unittest.main()
