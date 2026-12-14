@@ -65,8 +65,9 @@ The program listens for the recording hotkey from the moment it starts; there is
 
 | Page | What it holds |
 |---|---|
-| Status | the key being listened to, recognition and model, the compute device (GPU or processor), how much memory this program uses (including whisper-server), GPU memory (dedicated and shared listed apart), how long the last transcription took; refreshed every 2 seconds while the page is shown |
+| Status | a year-long activity heatmap with the running totals (characters, dictations, tokens), the key being listened to, recognition and model, the compute device (GPU or processor), how long the last transcription took, a chart of the output token rate of each dictation, and how much memory this program uses (including whisper-server) and GPU memory (dedicated and shared listed apart); refreshed every 2 seconds while the page is shown |
 | Correction | the recent dictations and the place to fix them, see [the correction page](#the-correction-page-and-the-winq-popup) |
+| Transcripts | turns a meeting recording into subtitles with timestamps, see [Transcripts](#transcripts-turning-a-meeting-recording-into-timed-text) |
 | Model, Recording, Post processing, Misc, Correction, Updates | the settings tabs under the "Settings" heading: recognition model and custom vocabulary, recording (with the completion sound and the status window), text post processing, miscellaneous (interface language, folders), the popup's hotkey and the recordings kept (how many, which folder), updates |
 | About | version, commit, build date, licences and third-party licences |
 | Diagnostics | where each setting got its value (default, config file or environment variable), paths, the runtime; copy the diagnostics, open the log folder |
@@ -95,6 +96,10 @@ The Recording page sets the hotkey and the mode.
 
 With "Show status window" (Recording page, under "Feedback") on, a small label at the top centre of the screen shows Recording, Transcribing or Error; it never takes the focus, and mouse and keyboard pass through it.
 
+In Continuous mode a transcript box under the label shows what the session has said so far; while a phrase is being recognised, a small turning pen nib follows the last character (the picture below: the Recording label on top, the transcript box under it; the text in the box is a sample).
+
+![The Recording label and its transcript box in Continuous mode](docs/images/en-continuous.png)
+
 ## Local model and API mode
 
 **Local mode** (the default; "Use API" off on the Model page): the Windows installer runs whisper.cpp's whisper-server with the model kept in memory, so no sentence reloads it. Settings you may touch:
@@ -106,6 +111,10 @@ With "Show status window" (Recording page, under "Feedback") on, a small label a
 - **Model path**: left at its default, the program finds a model itself: first in `%LOCALAPPDATA%\WhisperNib\models` (`%LOCALAPPDATA%\WhisperWriter\models` on an upgraded computer; where the full installer's model and models downloaded in the app live), then in the `models\` folder of an rc.5 full install; change it only to use a ggml model of your own.
 
 **API mode** ("Use API" on): recordings are **sent to the server you configure** and no longer stay on the machine. "Base URL" is empty by default, which means OpenAI (the field shows `https://api.openai.com/v1` as its placeholder), and can be your own compatible server; "Model" is one of OpenAI's names or the name your server expects; "API key" is kept in the operating system's credential store (Windows Credential Manager, the Linux Secret Service; only where neither exists, a file only your account can read), never in the configuration file, and is not shown again once saved; each server has its own. Where the server supports it, "Sign in…" on the settings page opens your browser and the key goes straight into the store without passing the clipboard. An `OPENAI_API_KEY` environment variable you set yourself takes precedence over the stored key. Hotwords are sent to any server except `api.openai.com`, whose API has no such field. Settings for the other mode are hidden but kept, so switching back and forth loses nothing.
+
+The picture below is the API mode of the settings (the address is an example): the "Download the server setup skill" button beside "Base URL" saves the "set up a WhisperNib server" agent skill as a zip (no network needed), which you hand to your own coding agent so it can build the server; where the server supports sign-in, the "Account" block has a "Sign in…" button.
+
+![Settings in API mode: sign-in and the server setup skill download](docs/images/en-api.png)
 
 ## Post processing: custom vocabulary, replacements, OpenCC
 
@@ -127,13 +136,17 @@ Every time you fix a mis-recognised word by hand you produce an (audio, right te
 - The segments of one continuous-mode session are grouped in the list: a thin blue line on their left and, above the top one, a small header "Continuous HH:MM · N segments" (HH:MM is the session's start). A single take is unmarked. The header cannot be selected; the arrow keys and Alt+Up/Down move one entry at a time as before. When you label, each segment answers only for its own audio: a word cut at a boundary is fixed in each of the two segments separately.
 - Corrections and confirmations are written to the recordings folder (next section) and stay on this computer; Enter on unchanged text is only weak evidence and is stored apart.
 
-![The Correction page](docs/images/en-correction.png)
+The picture below is the Correction page: at the top the label statistics (labelled, corrected, exactly right, total audio) and a ratio bar (blue is corrected, green is exactly right); under the list, the recognised text with what was deleted or replaced marked red, and the corrected text with what was added or replaced marked green.
+
+![The Correction page: statistics row, ratio bar and the diff marks](docs/images/en-correction.png)
 
 **Win+Q and Windows Search**: Windows reserves Win+Q for Search, so on most computers registering it fails at first and the program falls back to **Ctrl+Alt+Q**, telling you which one is in use. To use Win+Q, open Settings, Correction, and press "Make Win+Q available…". It adds `Q` to `DisabledHotkeys` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced` (existing letters are kept; no administrator rights) and then reloads Explorer, the Windows desktop and taskbar. **This is not a reboot**: the taskbar and desktop icons vanish for a second or two and only open Explorer folder windows are closed; other programs are unaffected. Afterwards use Win+S for Windows Search. "Restore" in the same place gives Win+Q back to Windows. Uninstalling the program leaves this registry value alone.
 
 ## Transcripts: turning a meeting recording into timed text
 
-From 0.3.0 the 「逐字稿」 (Transcripts) entry in the tray menu and the main window turns a video or audio file (MP4, MKV, MOV, WebM, M4A, MP3, WAV, FLAC, OGG, Opus: anything FFmpeg can decode) into text. A transcript is a list of subtitles, each with a start and an end time.
+From 0.3.0 the 「逐字稿」 (Transcripts) entry in the tray menu and the main window turns a video or audio file (MP4, MKV, MOV, WebM, M4A, MP3, WAV, FLAC, OGG, Opus: anything FFmpeg can decode) into text. A transcript is a list of subtitles, each with a start and an end time. The picture below shows, from the top, the dashed drop box, the queue, the list of finished transcripts and, with one opened, its export toolbox (the file names are samples).
+
+![The Transcripts page: drop box, queue, list and export toolbox](docs/images/en-transcripts.png)
 
 - **Adding files**: drop recordings on the dashed box at the top of the page (while a drag is over it the box changes colour, its border turns solid and it reads "Release to add them to the queue"), or press "Choose files" in the box or "Add files…" above the list; several can be queued, and a file that is not audio or video says "This file type is not supported". With files in the queue the box shrinks to a slim strip, and the whole page still takes drops. The window shows each file's progress and the time left, and a file can be cancelled. Closing the window does not stop the queue; the tray tooltip shows the progress and a notification says when a file is done.
 - **Local model only**: it uses the local engine set on the Model page, so neither the file nor the text leaves the computer. With "Use API" on, or before a model is installed, the window still opens but "Start" is disabled and says how to switch back to local mode or download a model.

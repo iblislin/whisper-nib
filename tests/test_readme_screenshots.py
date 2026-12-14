@@ -1,0 +1,137 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+tools/readme_screenshots.py (#81): the pictures of README.md and README.en.md are rendered from
+synthetic data only, and the READMEs and the tool agree on which pictures exist.
+
+What is pinned: every picture a README shows is a PNG in docs/images and every picture the tool
+writes is shown by the README of its language (a new picture needs a place in both); the
+synthetic recordings folder holds the labels the Correction picture's statistics count; and a real
+render (a child process, as the tool runs: the pixel ratio is fixed when the QApplication is
+created) writes sane PNGs without touching a decoy home folder.
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py --modules test_readme_screenshots
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import json
+import re
+import struct
+import subprocess
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+
+import readme_screenshots as shots  # noqa: E402
+
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
+IMAGES = os.path.join(REPO, 'docs', 'images')
+README = {'zh_TW': 'README.md', 'en': 'README.en.md'}
+
+
+def png_size(path):
+    with open(path, 'rb') as f:
+        head = f.read(24)
+    assert head[:8] == PNG_SIGNATURE, f'{path} is not a PNG'
+    return struct.unpack('>II', head[16:24])
+
+
+def referenced_images(readme):
+    """The docs/images files a README shows (markdown image or <img>)."""
+    with open(os.path.join(REPO, readme), encoding='utf-8') as f:
+        text = f.read()
+    return set(re.findall(r'(?:\]\(|src=")docs/images/([^)"\s]+)', text))
+
+
+class Naming(unittest.TestCase):
+    def test_a_picture_is_named_by_its_language_and_the_hero_by_its_own_pattern(self):
+        self.assertEqual(shots.file_name('zh_TW', 'api'), 'zh-TW-api.png')
+        self.assertEqual(shots.file_name('en', 'transcripts'), 'en-transcripts.png')
+        self.assertEqual(shots.file_name('zh_TW', shots.HERO), 'main-window.zh-TW.png')
+        self.assertEqual(shots.file_name('en', shots.HERO), 'main-window.en.png')
+
+
+class ReadmesAndTool(unittest.TestCase):
+    def test_every_picture_the_tool_writes_is_shown_by_the_readme_of_its_language(self):
+        for language, readme in README.items():
+            shown = referenced_images(readme)
+            self.assertGreater(len(shown), 6, readme)        # control: the scan found them
+            for shot in (shots.HERO,) + shots.PAGE_SHOTS:
+                self.assertIn(shots.file_name(language, shot), shown, (readme, shot))
+
+    def test_every_picture_a_readme_shows_is_a_png_in_the_repository(self):
+        for readme in README.values():
+            for name in referenced_images(readme):
+                path = os.path.join(IMAGES, name)
+                self.assertTrue(os.path.isfile(path), f'{readme} shows {name}')
+                png_size(path)
+
+    def test_the_two_readmes_show_the_same_pictures_in_their_languages(self):
+        def stems(readme, tag):
+            return {name.replace(tag, '{}') for name in referenced_images(readme)}
+        self.assertEqual(stems('README.md', 'zh-TW'), stems('README.en.md', 'en'))
+
+
+class Recordings(unittest.TestCase):
+    def test_the_labels_of_the_correction_picture_are_counted_by_the_statistics(self):
+        from whisperwriter.ui import label_stats
+        for language in ('zh_TW', 'en'):
+            with tempfile.TemporaryDirectory() as folder:
+                names = shots.write_recordings(folder, language)
+                self.assertEqual(len(names), len(shots.TEXTS[language]['history']))
+                with open(os.path.join(folder, 'corrections.jsonl'), encoding='utf-8') as f:
+                    rows = [json.loads(line) for line in f]
+                statuses = {row['wav']: row['action'] for row in rows}
+                tally = label_stats.tally(statuses, seconds_of=lambda wav: 1.0)
+                self.assertGreater(tally.corrected, 3)
+                self.assertGreater(tally.exact, 3)
+                self.assertEqual(tally.labelled, tally.corrected + tally.exact)
+                # the dictation the picture selects has the corrected text on file
+                shown = names[-1 - shots.TEXTS[language]['shown']]
+                self.assertEqual(
+                    [row['corrected'] for row in rows if row['wav'] == shown],
+                    [shots.TEXTS[language]['corrected']])
+                for name in names:
+                    self.assertGreater(os.path.getsize(os.path.join(folder, name)), 44)
+
+    def test_the_corrected_text_differs_from_what_was_recognised(self):
+        for texts in shots.TEXTS.values():
+            self.assertNotEqual(texts['history'][texts['shown']], texts['corrected'])
+
+
+class Render(unittest.TestCase):
+    def test_renders_pictures_and_leaves_a_decoy_home_alone(self):
+        with tempfile.TemporaryDirectory() as decoy, tempfile.TemporaryDirectory() as out:
+            appdata = os.path.join(decoy, 'AppData')
+            os.makedirs(os.path.join(appdata, 'WhisperWriter'))
+            canary = os.path.join(appdata, 'WhisperWriter', 'config.yaml')
+            with open(canary, 'w') as f:
+                f.write('canary: not-this-machines-config\n')
+            before = os.stat(canary).st_mtime_ns
+            environment = dict(os.environ, HOME=decoy, APPDATA=appdata, XDG_CONFIG_HOME=decoy,
+                               QT_QPA_PLATFORM='offscreen')
+            environment.pop('QT_SCALE_FACTOR', None)
+            done = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'readme_screenshots.py'),
+                 '--lang', 'en', '--scale', '1.0', '--out', out,
+                 '--shot', 'continuous', '--shot', 'correction'],
+                env=environment, capture_output=True, text=True, timeout=300)
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            self.assertEqual(sorted(os.listdir(out)), ['en-continuous.png', 'en-correction.png'])
+            width, height = png_size(os.path.join(out, 'en-correction.png'))
+            self.assertEqual(height, 820)               # the window's default height at ratio 1
+            self.assertGreater(width, 800)
+            width, height = png_size(os.path.join(out, 'en-continuous.png'))
+            self.assertTrue(500 < width < 1400 and 100 < height < 400, (width, height))
+            self.assertEqual(os.stat(canary).st_mtime_ns, before)
+            self.assertEqual(os.listdir(os.path.join(appdata, 'WhisperWriter')), ['config.yaml'])
+            self.assertIn('en-correction.png', done.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

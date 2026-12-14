@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **README 的截圖重拍成目前的介面，並新增連續模式、逐字稿與設定 API 頁的畫面；產生截圖的腳本改為 `tools/readme_screenshots.py`**（#81）：中、英文 README 的「狀態」「錄音」「修正」頁與頂端的主視窗圖都用 0.3.0 的介面重拍（Lato 字型、新的設定頁區段、修正頁的統計列與比例條、改了哪裡的紅綠標記），並新增四張：連續模式的「錄音中」標籤與逐字稿框（含轉動的小筆尖）、「逐字稿」頁（拖放框、佇列、清單、匯出工具區）、設定的 API 模式（登入與「下載伺服器架設 skill」按鈕）；「狀態」頁的說明補上活動熱圖與 token 速率圖，頁面表格補上「逐字稿」。截圖一律用離屏繪製與虛構的資料，不讀本機的設定、錄音或修正紀錄；之後每次發佈都可以執行 `tools/readme_screenshots.py --out docs/images` 一次重拍兩種語言的全部圖片。
+
 ## 0.3.0-rc.12
 
 第十二個 0.3.0 候選版（測試版）：修正頁的統計改為獨立一排、圖示與單位接在數字框上的 labeled input、加上「修正過／完全正確」的比例條；逐字稿框打字速度預設改為 20 毫秒；設定 › API 可以下載「架設 WhisperNib 伺服器」的 agent skill（MSI 內附）；並補上 rc.11 沒有產出的伺服器發佈檔。
