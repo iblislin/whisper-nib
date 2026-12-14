@@ -352,8 +352,8 @@ class MainSmoke(unittest.TestCase):
         real = ctc_aux.loss_from_output
         seen = {"batches": 0}
 
-        def scripted(out, batch, head, weight):
-            result = real(out, batch, head, weight)
+        def scripted(out, batch, head, weight, norm="target"):
+            result = real(out, batch, head, weight, norm=norm)
             if torch.is_grad_enabled():
                 return result
             idx = min(seen["batches"] // 4, len(values) - 1)
@@ -610,6 +610,130 @@ class MainSmoke(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             self.train("x", **{"--spec-augment": None, "--freq-mask-param": "200"})   # 128 mel bins
         self.assertEqual(cm.exception.code, 2)
+
+    # ------------------------------------------------------------------ CTC norm / warm-up, clipping, early stop
+
+    def ctc_lines(self, run):
+        """[(step, loss, ce, ctc)] of the step lines of the run's log (the last process's, per step)."""
+        out = {}
+        for line in self.steps_logged(run):
+            m = re.search(r" step=(\d+)/\d+ loss=(\S+) ce=(\S+) ctc=(\S+) lr=", line)
+            if m:
+                out[int(m[1])] = (float(m[2]), float(m[3]), float(m[4]))
+        return [(s, *out[s]) for s in sorted(out)]
+
+    def head_and_adapter(self, run, step=6):
+        ckpt = os.path.join(self.ckpt_root(run), f"ckpt-{step}")
+        state = torch.load(os.path.join(ckpt, rt.STATE_FILE), weights_only=False)
+        return state.get("ctc_head"), self.adapter_file(os.path.join(ckpt, "adapter"))
+
+    def assert_run_equal(self, a, b, step=6):
+        (ha, aa), (hb, ab) = self.head_and_adapter(a, step), self.head_and_adapter(b, step)
+        if ha is not None:
+            for k in ha:
+                self.assertTrue(torch.equal(ha[k], hb[k]), k)
+        for k in aa:
+            self.assertTrue(torch.equal(aa[k], ab[k]), k)
+
+    def test_ctc_norm_frames_starts_small_resumes_bitwise_and_is_part_of_the_fingerprint(self):
+        base = {"--ctc-weight": "0.3"}
+        self.train("t", **base)
+        self.train("f", **base, **{"--ctc-norm": "frames"})
+        self.assertGreater(self.ctc_lines("t")[0][3], 100)           # per character: 1500 frames / ~6 characters
+        self.assertLess(self.ctc_lines("f")[0][3], 20)               # per frame: about ln(classes)
+        self.assertIn("CTC normalisation: frames", self.log_text("f"))
+        with self.assertRaises(Crash):
+            self.train("fr", crash_after=3, **base, **{"--ctc-norm": "frames"})
+        self.train("fr", **base, **{"--ctc-norm": "frames"})
+        self.assert_run_equal("f", "fr")
+        with self.assertRaises(SystemExit) as cm:
+            self.train("fr", **base, **{"--max-steps": "8"})            # back to the default norm
+        self.assertEqual(cm.exception.code, 3)
+        self.assertIn("ctc: checkpoint=", self.log_text("fr").split("RESUME REFUSED")[-1])
+
+    def test_ctc_warmup_ramps_the_weight_resumes_inside_the_ramp_bitwise_and_is_fingerprinted(self):
+        base = {"--ctc-weight": "0.3", "--ctc-warmup-steps": "4"}
+        self.train("w", **base)
+        for step, total, ce, ctc in self.ctc_lines("w"):
+            w = 0.3 * min(1.0, step / 4)
+            self.assertAlmostEqual(total, (1 - w) * ce + w * ctc, delta=2e-3, msg=f"step {step}")
+        self.assertIn("CTC weight warm-up: 0 -> 0.3", self.log_text("w"))
+        with self.assertRaises(Crash):
+            self.train("wr", crash_after=3, **base)                     # last checkpoint: step 2, in the ramp
+        self.train("wr", **base)
+        self.assert_run_equal("w", "wr")
+        for over in ({"--ctc-warmup-steps": "5"}, {"--ctc-warmup-steps": "0"}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("wr", **{"--ctc-weight": "0.3", "--max-steps": "8", **over})
+            self.assertEqual(cm.exception.code, 3)
+
+    def test_the_dev_loss_uses_the_full_weight_during_the_ramp(self):
+        self.train("d", **{"--ctc-weight": "0.3", "--ctc-warmup-steps": "100", **self.dev()})
+        found = re.findall(r"step=\d+ DEV_LOSS dev_loss=(\S+) dev_ce=(\S+) dev_ctc=(\S+)", self.log_text("d"))
+        self.assertEqual(len(found), 3)
+        for total, ce, ctc in found:        # steps 2, 4, 6 of a 100-step ramp: the train weight is <= 0.02
+            self.assertAlmostEqual(float(total), 0.7 * float(ce) + 0.3 * float(ctc), delta=2e-3)
+
+    def test_ctc_norm_and_warmup_without_a_ctc_weight_are_refused(self):
+        for over in ({"--ctc-norm": "frames"}, {"--ctc-warmup-steps": "5"}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("x", **over)
+            self.assertEqual(cm.exception.code, 2)
+        with self.assertRaises(SystemExit) as cm:
+            self.train("x", **{"--ctc-weight": "0.1", "--ctc-warmup-steps": "-1"})
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_max_grad_norm_clips_logs_the_norm_resumes_bitwise_and_is_fingerprinted(self):
+        clip = {"--max-grad-norm": "1e-3"}
+        self.train("plain")
+        self.assertNotIn("gnorm", self.log_text("plain"))
+        self.train("c", **clip)
+        lines = [l for l in self.steps_logged("c") if " lr=" in l and "/6 " in l]
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(all(re.search(r" gnorm=\d+\.\d+ ", l) for l in lines))
+        self.assert_different_adapter(self.final_adapter("plain"), self.final_adapter("c"))
+        with self.assertRaises(Crash):
+            self.train("cr", crash_after=3, **clip)
+        self.train("cr", **clip)
+        self.assert_same_adapter(self.final_adapter("c"), self.final_adapter("cr"))
+        with self.assertRaises(SystemExit) as cm:
+            self.train("cr", **{"--max-grad-norm": "2", "--max-steps": "8"})
+        self.assertEqual(cm.exception.code, 3)
+        self.assertIn("max_grad_norm: checkpoint=", self.log_text("cr").split("RESUME REFUSED")[-1])
+
+    def test_a_non_positive_max_grad_norm_or_stop_step_is_refused(self):
+        for over in ({"--max-grad-norm": "0"}, {"--max-grad-norm": "-1"}, {"--stop-at-step": "0"}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("x", **over)
+            self.assertEqual(cm.exception.code, 2)
+
+    def test_stop_at_step_stops_early_and_the_same_run_continues_to_the_same_end(self):
+        self.train("s")
+        self.train("p", **{"--stop-at-step": "3", "--checkpoint-every": "2"})
+        self.assertIn("stop_reason=stop_at_step steps_completed=3", self.log_text("p"))
+        done = {s: m["reason"] for s, _p, m in rt.CheckpointManager(self.ckpt_root("p")).list_complete()}
+        self.assertEqual(done[3], "final")
+        self.train("p", **{"--checkpoint-every": "2"})                  # no --stop-at-step: continue
+        self.assert_same_adapter(self.final_adapter("s"), self.final_adapter("p"))
+        self.assertEqual(self.lrs_logged("p")[6], self.lrs_logged("s")[6])
+
+    def test_the_whole_pilot_recipe_together_resumes_bitwise(self):
+        every = {"--ctc-weight": "0.1", "--ctc-norm": "frames", "--ctc-warmup-steps": "4",
+                 "--max-grad-norm": "1.0", "--spec-augment": None, "--lr-decay": "cosine",
+                 "--weight-decay": "0.05", "--lora-dropout": "0.1", **self.dev()}
+        self.train("s", **every)
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=3, **every)
+        self.train("r", **every)
+        self.assert_run_equal("s", "r")
+        self.assert_same_adapter(self.final_adapter("s"), self.final_adapter("r"))
+        # the norm reaches the dev loss too: per frame (about ln(classes) = 4 here), not per character (~800)
+        self.assertTrue(all(0 < float(m[1]) < 50 for m in
+                            re.finditer(r"DEV_LOSS dev_loss=\S+ dev_ce=\S+ dev_ctc=(\S+)", self.log_text("s"))
+                            ) and "dev_ctc" in self.log_text("s"))
+        self.assertEqual(self.best_json("s")["metric"], "dev_ce")
+        self.assertEqual(self.best_json("s")["step"], self.best_json("r")["step"])
+        self.assertTrue(os.path.isfile(os.path.join(self.best_dir("r"), "ctc_head.pt")))
 
     def test_tiny_model_is_not_turbo_shaped(self):
         # the smoke model must differ from both turbo (4 decoder layers) and Breeze (80 mel)

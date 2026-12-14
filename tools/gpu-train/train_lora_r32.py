@@ -501,6 +501,27 @@ def main():
                           "(default 50 = 0.5 s)")
     ap.add_argument("--num-time-masks", type=int, default=None,
                      help="--spec-augment: time bands per sample (default 2)")
+    ap.add_argument("--ctc-norm", choices=ctc_aux.NORMS, default="target",
+                     help="how the CTC loss is normalised (needs --ctc-weight > 0 when not the default): "
+                          "target (default, what every CTC run so far used) = each utterance's summed "
+                          "NLL divided by its text length; a fresh head starts around 1700, so even at "
+                          "weight 0.1 it swamps the CE (v3t2, 2026-12-14). frames = divided by the "
+                          "number of encoder input frames, which are the full padded window (the "
+                          "padding is trained as blank), then the batch mean; a fresh head starts "
+                          "around ln(classes), about 8")
+    ap.add_argument("--ctc-warmup-steps", type=int, default=0,
+                     help="the CTC weight ramps linearly from 0 to --ctc-weight over the first N "
+                          "optimizer steps (step k uses weight * min(1, k / N)); 0 (default) = the "
+                          "full weight from step 1. Needs --ctc-weight > 0. A resume continues the "
+                          "ramp. The dev loss always uses the full weight")
+    ap.add_argument("--max-grad-norm", type=float, default=None,
+                     help="clip the global gradient norm to this value (after the GradScaler "
+                          "unscales); the step line then also shows gnorm=<norm before clipping>. "
+                          "Default: no clipping, as before")
+    ap.add_argument("--stop-at-step", type=int, default=None,
+                     help="stop, with a final checkpoint, once this many steps are done, without "
+                          "touching --max-steps (which fixes the LR curve): for a pilot that must see "
+                          "the real run's first steps. A later run with the same command continues")
     ap.add_argument("--checkpoint-dir", default=None,
                      help="where the full resumable checkpoints (ckpt-<step>/) and progress.json go "
                           "(default: <models-dir>/<run-name>/checkpoints). Point it at Google Drive "
@@ -528,6 +549,14 @@ def main():
             ap.error(f"{flag}: no such file: {value} (see tools/gpu-train/README.md)")
     if not 0.0 <= args.ctc_weight <= 1.0:
         ap.error(f"--ctc-weight must be between 0 and 1, got {args.ctc_weight}")
+    if args.ctc_warmup_steps < 0:
+        ap.error(f"--ctc-warmup-steps must not be negative, got {args.ctc_warmup_steps}")
+    if (args.ctc_norm != "target" or args.ctc_warmup_steps) and not args.ctc_weight > 0:
+        ap.error("--ctc-norm / --ctc-warmup-steps need --ctc-weight > 0 (they would do nothing)")
+    if args.max_grad_norm is not None and not args.max_grad_norm > 0:
+        ap.error(f"--max-grad-norm must be positive, got {args.max_grad_norm}")
+    if args.stop_at_step is not None and args.stop_at_step < 1:
+        ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
     if args.keep_best_dev and not args.dev_manifest:
         ap.error("--keep-best-dev needs --dev-manifest (the dev loss it compares)")
     if args.weight_decay is not None and args.weight_decay < 0:
@@ -645,6 +674,9 @@ def main():
     # options keeps the fingerprint it always had, so its old checkpoints still resume.
     if args.weight_decay is not None:
         fingerprint["weight_decay"] = args.weight_decay
+    if args.max_grad_norm is not None:
+        fingerprint["max_grad_norm"] = args.max_grad_norm
+        log(f"gradient clipping: global norm <= {args.max_grad_norm} (step lines show gnorm)")
     if args.lr_decay != "none":
         fingerprint["lr_decay"] = {"kind": args.lr_decay, "total_steps": args.max_steps}
     if spec_cfg is not None:
@@ -683,9 +715,20 @@ def main():
             ctc_aux.sync_head_grads(ctc_head, WORLD_SIZE, dist)
         fingerprint["ctc"] = {"weight": args.ctc_weight, "targets": args.ctc_targets,
                               "classes": charset.num_classes, "charset_sha256": charset.sha256()}
+        # added only when not the default, so the fingerprint of an older CTC run is unchanged
+        if args.ctc_norm != "target":
+            fingerprint["ctc"]["norm"] = args.ctc_norm
+        if args.ctc_warmup_steps:
+            fingerprint["ctc"]["warmup_steps"] = args.ctc_warmup_steps
         log(f"CTC auxiliary loss: weight={args.ctc_weight} targets={args.ctc_targets} "
             f"classes={charset.num_classes} (characters + blank), head {base_cfg.d_model} -> "
             f"{charset.num_classes}")
+        if args.ctc_norm != "target":
+            log(f"CTC normalisation: {args.ctc_norm} (each utterance's summed NLL / the "
+                f"{base_cfg.max_source_positions} encoder input frames, then the batch mean)")
+        if args.ctc_warmup_steps:
+            log(f"CTC weight warm-up: 0 -> {args.ctc_weight} linearly over the first "
+                f"{args.ctc_warmup_steps} optimizer steps (the dev loss uses the full weight)")
 
     dev_rows = None
     if args.dev_manifest and IS_MAIN:
@@ -775,7 +818,8 @@ def main():
                 dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
                 with torch.autocast(device_type="cuda", dtype=torch.float16):
                     out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-                    result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight)
+                    result = ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight,
+                                                      norm=args.ctc_norm)
                 if isinstance(result, tuple):
                     result, parts = result
                     for name, value in parts.items():
@@ -856,6 +900,8 @@ def main():
         dist.broadcast(flag, src=0)
         return bool(flag.item())
 
+    ctc_weight_now = {"w": args.ctc_weight}      # --ctc-warmup-steps moves it before each step
+
     def forward_loss(batch):
         features = batch["input_features"]
         if spec_cfg is not None:
@@ -867,7 +913,13 @@ def main():
         dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-            return ctc_aux.loss_from_output(out, batch, ctc_head, args.ctc_weight)
+            return ctc_aux.loss_from_output(out, batch, ctc_head, ctc_weight_now["w"],
+                                            norm=args.ctc_norm)
+
+    def before_step(step):
+        """The CTC weight of the step about to run (--ctc-warmup-steps): a function of the step
+        counter, which a checkpoint holds, so a resume continues the ramp."""
+        ctc_weight_now["w"] = ctc_aux.ctc_weight_at(step, args.ctc_weight, args.ctc_warmup_steps)
 
     def save_adapter(path):
         unwrapped.save_pretrained(path)
@@ -911,7 +963,9 @@ def main():
         resumed_final=resumed_final, is_main=IS_MAIN,
         extra_state=None if ctc_head is None else (lambda: {"ctc_head": ctc_head.state_dict()}),
         progress_path=os.path.join(ckpt_root, rt.PROGRESS_FILE),
-        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}")
+        step_suffix=lambda: f" peak_vram_gb={torch.cuda.max_memory_allocated() / (1024 ** 3):.2f}",
+        before_step=before_step if args.ctc_warmup_steps else None,
+        max_grad_norm=args.max_grad_norm, stop_at_step=args.stop_at_step)
 
     # Final dev loss at the stop point, regardless of whether it lands on a
     # --dev-loss-every boundary, so the report always has one to cite.

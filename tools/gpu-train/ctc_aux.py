@@ -143,25 +143,52 @@ def make_head(d_model, charset):
     return torch.nn.Linear(d_model, charset.num_classes)
 
 
-def ctc_loss_of_batch(head, encoder_out, ctc_targets, ctc_lengths):
+NORMS = ("target", "frames")
+
+
+def ctc_loss_of_batch(head, encoder_out, ctc_targets, ctc_lengths, norm="target"):
     """CTC of one batch. Whisper always encodes a padded 30 s window, so every sample has all
     `encoder_out.shape[1]` frames (1500 for the real models); the padding is blank. A sample whose
-    text is longer than the frames gives no loss instead of an infinite one."""
+    text is longer than the frames gives no loss instead of an infinite one.
+
+    norm="target" (default, what every CTC run so far used): the stock reduction="mean", each
+    sample's summed NLL divided by its TARGET length, then the batch mean. That is a per-character
+    cost: a fresh head on 1500 frames starts around 1700, about 100 times the cross-entropy even at
+    a small weight (the v3t2 run of 2026-12-14: the CE rose from 0.9 to 4.8 within 7 steps).
+    norm="frames": each sample's summed NLL divided by its number of INPUT frames, then the batch
+    mean. The input lengths passed to ctc_loss are the full padded window (the padding is trained as
+    blank), so the divisor is `encoder_out.shape[1]` for every sample, not the share that holds
+    speech. A per-frame cost: a fresh head starts around ln(classes), about 8."""
+    if norm not in NORMS:
+        raise ValueError(f"unknown CTC normalisation {norm!r}; choose from {NORMS}")
     log_probs = head(encoder_out).float().log_softmax(-1).transpose(0, 1)
     n, frames = encoder_out.shape[0], encoder_out.shape[1]
     seqs = [ctc_targets[i, :int(ctc_lengths[i])].tolist() for i in range(n)]
-    return tolerant_ctc_loss(log_probs, seqs, torch.full((n,), frames, dtype=torch.long),
-                             zero_infinity=True)
+    input_lengths = torch.full((n,), frames, dtype=torch.long)
+    if norm == "target":
+        return tolerant_ctc_loss(log_probs, seqs, input_lengths, zero_infinity=True)
+    sums = tolerant_ctc_loss(log_probs, seqs, input_lengths, reduction="none", zero_infinity=True)
+    return (sums / frames).mean()
 
 
-def loss_from_output(out, batch, head, weight):
+def ctc_weight_at(step, weight, warmup_steps):
+    """The CTC weight of optimizer step `step` (1-indexed, the step about to run): `weight`, or with
+    `warmup_steps` > 0 a linear ramp min(1, step / warmup_steps) * weight (as the LR warmup, so the
+    first step already has a little CTC). A pure function of the step counter, which a checkpoint
+    holds, so a resumed run continues the ramp."""
+    if not warmup_steps or warmup_steps <= 0:
+        return weight
+    return weight * min(1.0, step / warmup_steps)
+
+
+def loss_from_output(out, batch, head, weight, norm="target"):
     """What forward_loss returns. No head: `out.loss` itself, so the CE-only run is exactly what it
     always was. With a head: (total, {"ce": ..., "ctc": ...}) with total = (1 - weight) * CE +
-    weight * CTC, the parts detached (for the log)."""
+    weight * CTC, the parts detached (for the log). `norm`: see ctc_loss_of_batch."""
     if head is None:
         return out.loss
     ctc = ctc_loss_of_batch(head, out.encoder_last_hidden_state, batch["ctc_targets"],
-                            batch["ctc_lengths"])
+                            batch["ctc_lengths"], norm=norm)
     total = (1.0 - weight) * out.loss + weight * ctc
     return total, {"ce": out.loss.detach(), "ctc": ctc.detach()}
 
