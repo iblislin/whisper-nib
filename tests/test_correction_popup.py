@@ -246,6 +246,18 @@ class PopupCase(unittest.TestCase):
         self.popup.toggle()
         self.assertFalse(self.popup.isVisible())
 
+    def test_toggle_closes_when_the_window_system_says_the_popup_is_active(self):
+        # Maintainer 2026-12-14: with fcitx5's Chinese input on in the edit box, Mod4+q needed
+        # two presses. The window manager's key grab makes Qt see the popup inactive for that
+        # moment, while the window system's active window is still the popup itself.
+        self.popup.toggle()
+        self.assertTrue(self.popup.isVisible())
+        self.popup.isActiveWindow = lambda: False
+        own = str(int(self.popup.winId()))
+        cp.active_window_id = lambda: own
+        self.popup.toggle()
+        self.assertFalse(self.popup.isVisible())
+
     def test_edit_without_wav_still_records(self):
         self.popup.open_popup()
         self.popup.list.setCurrentRow(3)  # wav for this row does not exist
