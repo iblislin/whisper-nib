@@ -65,7 +65,19 @@ def themed(testcase):
         APP.setFont(font)
 
     testcase.addCleanup(restore)
-    return theme.apply_theme(APP)
+    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
+    # the same process may have built one (test_gui_thread_routing before test_max_duration):
+    # keep the configuration in force then, so a module passes in any shard order.
+    real_configure = theme.configure_fomantic
+
+    def configure_if_open(app):
+        try:
+            real_configure(app)
+        except RuntimeError:
+            pass
+
+    with mock.patch.object(theme, 'configure_fomantic', side_effect=configure_if_open):
+        return theme.apply_theme(APP)
 
 
 def dispose(widget):
