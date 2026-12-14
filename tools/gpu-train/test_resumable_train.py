@@ -613,6 +613,102 @@ class SamplerAndRngTests(unittest.TestCase):
                 opt.step(); sched.step()
 
 
+def _lrs(opt, sched, n):
+    """The lr that steps 1..n would use (opt.step then sched.step, as the trainer does)."""
+    out = []
+    for _ in range(n):
+        out.append(sched.get_last_lr()[0])
+        opt.step(); sched.step()
+    return out
+
+
+def _fresh(lr=1e-4):
+    opt = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=lr)
+    return opt
+
+
+class LrScheduleTests(unittest.TestCase):
+    """The schedule is warmup then (optionally) a decay to ~0 at the last step. Before the decay
+    option it was warmup then constant: that is still what `decay="none"` gives."""
+
+    def test_none_is_exactly_the_old_warmup_then_constant_schedule(self):
+        for warmup in (0, 1, 5):
+            a, b = _fresh(), _fresh()
+            old = _lrs(a, rt.make_warmup_scheduler(a, warmup), 20)
+            new = _lrs(b, rt.make_scheduler(b, warmup, "none", total_steps=20), 20)
+            self.assertEqual(old, new)
+
+    def test_linear_decay_formula_and_endpoints(self):
+        total, warmup, lr = 20, 4, 1e-4
+        opt = _fresh(lr)
+        got = _lrs(opt, rt.make_scheduler(opt, warmup, "linear", total), total)
+        want = []
+        for k in range(1, total + 1):
+            w = min(1.0, k / warmup)
+            p = max(0, k - 1 - warmup) / (total - warmup)
+            want.append(lr * w * (1 - p))
+        for g, w in zip(got, want):
+            self.assertAlmostEqual(g, w, places=12)
+        self.assertAlmostEqual(got[warmup - 1], lr, places=12)       # warmup ends at the full lr
+        self.assertAlmostEqual(got[warmup], lr, places=12)           # and the decay starts from it
+        self.assertGreater(got[-1], 0.0)                             # the last step still learns
+        self.assertLess(got[-1], lr / (total - warmup) * 1.0001)     # but is ~0
+        self.assertTrue(all(a >= b for a, b in zip(got[warmup:], got[warmup + 1:])))
+
+    def test_cosine_decay_formula_and_endpoints(self):
+        import math
+        total, warmup, lr = 30, 5, 1e-4
+        opt = _fresh(lr)
+        got = _lrs(opt, rt.make_scheduler(opt, warmup, "cosine", total), total)
+        for k, g in enumerate(got, start=1):
+            p = max(0, k - 1 - warmup) / (total - warmup)
+            self.assertAlmostEqual(g, lr * min(1.0, k / warmup) * 0.5 * (1 + math.cos(math.pi * p)),
+                                   places=12)
+        self.assertAlmostEqual(got[warmup], lr, places=12)
+        self.assertLess(got[-1], lr * 0.01)
+        self.assertGreater(got[-1], 0.0)
+        mid = got[(warmup + total) // 2]
+        self.assertTrue(0.4 * lr < mid < 0.6 * lr)                   # about half way down mid-decay
+
+    def test_decay_never_goes_up_again_after_the_warmup_and_has_no_restart(self):
+        for kind in ("linear", "cosine"):
+            opt = _fresh()
+            got = _lrs(opt, rt.make_scheduler(opt, 3, kind, 50), 50)
+            tail = got[3:]
+            with self.subTest(kind):
+                self.assertTrue(all(a >= b for a, b in zip(tail, tail[1:])), "lr rose again")
+
+    def test_resuming_the_scheduler_state_continues_the_curve_without_a_restart(self):
+        for kind in ("linear", "cosine"):
+            a = _fresh()
+            straight = _lrs(a, rt.make_scheduler(a, 3, kind, 40), 40)
+            b = _fresh()
+            sb = rt.make_scheduler(b, 3, kind, 40)
+            first = _lrs(b, sb, 17)
+            saved = {"o": b.state_dict(), "s": sb.state_dict()}
+            c = _fresh()
+            sc = rt.make_scheduler(c, 3, kind, 40)               # a new process: a new scheduler object
+            c.load_state_dict(saved["o"]); sc.load_state_dict(saved["s"])
+            with self.subTest(kind):
+                self.assertEqual(first + _lrs(c, sc, 23), straight)
+
+    def test_a_scheduler_that_is_not_restored_restarts_the_curve(self):
+        # the control for the test above: without load_state_dict the lr jumps back to warmup
+        b = _fresh()
+        sb = rt.make_scheduler(b, 3, "cosine", 40)
+        _lrs(b, sb, 17)
+        c = _fresh()
+        sc = rt.make_scheduler(c, 3, "cosine", 40)
+        self.assertNotEqual(sc.get_last_lr()[0], sb.get_last_lr()[0])
+
+    def test_bad_settings_are_refused(self):
+        with self.assertRaises(ValueError):
+            rt.make_scheduler(_fresh(), 3, "exponential", 40)
+        for total in (None, 0, 3):                                   # decay needs an end after the warmup
+            with self.subTest(total=total), self.assertRaises(ValueError):
+                rt.make_scheduler(_fresh(), 3, "linear", total)
+
+
 def _dist_worker(rank, root, port):
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
     dist.init_process_group("gloo", rank=rank, world_size=2)

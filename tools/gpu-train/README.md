@@ -13,10 +13,13 @@ repository.
 | `train_lora_r32.py` | LoRA training (single GPU or `torchrun` DDP); any Whisper base via `--base-model` (turbo, large-v3, Breeze: nothing assumes a layer count or mel size) |
 | `resumable_train.py` | the step loop, full-state checkpoints, `--resume`, `progress.json` (imported by `train_lora_r32.py`; see "Checkpoints and resuming") |
 | `ctc_aux.py` | the CTC auxiliary loss of #91 (`--ctc-weight`): the character set, `tolerant_ctc_loss`, the loss combination, and the export guard; needs only torch. Imported by `train_lora_r32.py` and `merge_adapter.py`; see "CTC auxiliary loss" |
-| `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head |
+| `best_dev.py` | `--keep-best-dev`: the keeper of the lowest-dev-loss adapter (`<checkpoint-dir>/best-dev/`); standard library only. See "Regularisation and the best-dev checkpoint" |
+| `spec_augment.py` | `--spec-augment`: SpecAugment on the log-mel input of the training batches; needs only torch |
+| `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
-| `merge_and_convert.sh` | merges the LoRA into the base model (`merge_adapter.py`) and converts it to CTranslate2 |
+| `test_best_dev.py`, `test_spec_augment.py`, `test_merge_best_dev.py` | CPU tests of the best-dev keeper, SpecAugment, and merging from best-dev (including `merge_and_convert.sh` with stubbed tools) |
+| `merge_and_convert.sh` | merges the LoRA into the base model (`merge_adapter.py`) and converts it to CTranslate2; `--best-dev` takes the adapter from a run's best-dev |
 | `pipeline_r4.sh`, `launch_r4.sh` | the round-4 pipeline and its container launcher; the training directory on the GPU machine is `$GPU_TRAIN_DIR`, else `~/gpu-train` |
 | `clean_labels.py` | removes whitespace between two CJK characters in a label; `--selftest`, `--check-jsonl` |
 | `label_norm_r31.py` | label normalisation (`！` to `。`, U+FFFD removal, collapsing runs of marks) plus its gate; `--selftest`, `--check-jsonl` |
@@ -85,9 +88,11 @@ in the log (`RESUME REFUSED: ...`):** a different `--base-model`, model architec
 decoder layers, mel bins, width, vocabulary), the training manifests' content (sha256), the two
 vocabulary files' content, `--lora-r/--lora-alpha/--lora-dropout`, `--lr`, `--batch-size`,
 `--grad-accum`, `--warmup-steps`, `--seed`, `--timestamp-fraction`, `--prompt-fraction`, the CTC
-loss (`--ctc-weight`, `--ctc-targets`, the character set), or the
-world size (number of GPUs). Resuming on a machine with a different GPU count therefore needs a
-new run.
+loss (`--ctc-weight`, `--ctc-targets`, the character set), an explicit `--weight-decay`, the
+`--lr-decay` kind **and `--max-steps`** (the decay curve depends on it), the `--spec-augment`
+settings (each of these only when the option is on; see "Regularisation and the best-dev
+checkpoint"), or the world size (number of GPUs). Resuming on a machine with a different GPU
+count therefore needs a new run.
 
 Layout of `--checkpoint-dir`:
 
@@ -184,13 +189,43 @@ decoder and the exported architecture do not change.
 * **DDP.** The head is outside `DistributedDataParallel`, so its gradients are averaged across ranks by a
   hook. That path is not exercised by any test here (no multi-GPU run).
 
+## Regularisation and the best-dev checkpoint (the v3t2 recipe)
+
+v3t's dev loss fell to 0.1895 at step 1750 of 5,124 and rose to about 0.20 afterwards while the train
+loss kept falling, and only the last checkpoints were kept. These options are the answer (maintainer
+decision, #87 / #74 / #91). **Every one of them defaults to off, and a run without them is
+bit-for-bit what it was before** (same weights, same log lines, same checkpoints; the tests pin this).
+
+| Option | Meaning |
+|---|---|
+| `--keep-best-dev` | after every dev-loss evaluation (every `--dev-loss-every` steps, plus the one at the stop point), when it is the lowest so far, save the adapter to `<checkpoint-dir>/best-dev/` together with `best.json` (`step`, `metric`, `value`, `saved_at`, and the other dev numbers). With `--ctc-weight` > 0 it also writes `ctc_head.pt` and compares the dev **CE** (`dev_ce`), not the weighted total, because the CTC term keeps falling after the decoder has started to overfit. Needs `--dev-manifest`. Only a strictly lower value replaces it |
+| `--weight-decay W` | AdamW weight decay on the LoRA parameters (and the CTC head). **Absent = torch's AdamW default, 0.01**, which is what every run before the option trained with, so `--weight-decay 0.01` is bit-identical to leaving it out; `0` switches the decay off |
+| `--lr-decay {none,linear,cosine}` | the LR after the warmup. `none` (default) holds it constant, as before. `linear` / `cosine` decay it to ~0 at `--max-steps`: the factor of optimizer step k is `min(1, k/warmup) * f(p)`, `p = max(0, k-1-warmup) / (max_steps - warmup)`, so the step after the warmup runs at the full lr and the last step at `1/(max_steps-warmup)` of it (linear). One curve over the whole run, a function of the step counter that is saved in the checkpoint: **a resume continues the curve, it does not restart it**. Because the curve depends on `--max-steps`, a decay run cannot be resumed with another `--max-steps` |
+| `--spec-augment` | SpecAugment on the log-mel features of the **training** batches only (never the dev loss): per sample, `--num-freq-masks` bands of up to `--freq-mask-param` mel bins and `--num-time-masks` bands of up to `--time-mask-param` frames are set to 0 (Hugging Face's own Whisper SpecAugment fills with 0 too). Defaults when only the switch is given: 15 / 2 / 50 / 2 (of 128 mel bins and 10 ms frames), a deliberately mild setting. Time bands are drawn inside the clip's real frames, not in the 30 s padding, and the mask options without `--spec-augment` are an error rather than a silent no-op. The masks come from the global torch RNG, seeded by `--seed` and restored by `--resume`, so a resumed run draws the masks the uninterrupted run would |
+
+* **Best-dev and resume.** `best-dev/` is replaced atomically (written to `best-dev.tmp`, the old one moved to
+  `best-dev.old`, then swapped; a crash between the renames is repaired at the next start). A resumed run
+  reads `best.json` back, so it neither forgets an earlier best nor overwrites it with a worse one. A fresh
+  run (no checkpoint to resume from) ignores an old `best-dev/` and replaces it at its first evaluation. A
+  failing write (disk full) is logged as `WARNING: best-dev save at step N FAILED` and training goes on.
+* **Merging it.** `bash merge_and_convert.sh --best-dev <checkpoint-dir> <merged_hf_dir> <ct2_dir> [base]`
+  or `python3 merge_adapter.py --best-dev <checkpoint-dir> <merged_hf_dir> [base]` merge `best-dev/` of that
+  checkpoint directory; without the flag the first argument is an adapter directory as before. `--best-dev`
+  on a directory without `best-dev/` is an error, never a silent fallback to another adapter.
+* **Which dev loss.** With `--dev-manifest` of 300 clips the dev loss is a noisy, optimistic number (its
+  speakers overlap the training speakers). Treat the best-dev adapter as a candidate, not a verdict:
+  judge it by CER on the evaluation sets (#87) next to the last-step adapter.
+* **What a resume is compared on** (added to the fingerprint only when the option is on, so old checkpoints
+  still resume): the explicit `--weight-decay`, `--lr-decay` kind and `--max-steps`, the `--spec-augment`
+  settings. `--keep-best-dev` is not part of it (it selects, it does not change training).
+
 ## Checks
 
 ```
 python3 clean_labels.py --selftest
 python3 label_norm_r31.py --selftest
 python3 deadline_util.py
-python3 -m py_compile build_train_mix_r31.py train_lora_r32.py resumable_train.py ctc_aux.py merge_adapter.py clean_labels.py label_norm_r31.py deadline_util.py
+python3 -m py_compile build_train_mix_r31.py train_lora_r32.py resumable_train.py ctc_aux.py best_dev.py spec_augment.py merge_adapter.py clean_labels.py label_norm_r31.py deadline_util.py
 ```
 
 The resume tests need CPU torch, transformers, peft, safetensors, numpy, soundfile and librosa
@@ -204,8 +239,9 @@ uv pip install --python /tmp/resume-venv/bin/python ctranslate2 faster-whisper  
 cd tools/gpu-train
 /tmp/resume-venv/bin/python -m unittest -v test_resumable_train         # about 1 minute
 /tmp/resume-venv/bin/python -m unittest -v test_ctc_aux test_ctc_export  # a few seconds
+/tmp/resume-venv/bin/python -m unittest -v test_best_dev test_spec_augment test_merge_best_dev   # seconds
 RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
-  /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # about 40 seconds
+  /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # about 4 minutes (33 tests)
 ```
 
 * `test_resumable_train.py` trains a tiny real Whisper (128 mel, 3 decoder layers) with a real

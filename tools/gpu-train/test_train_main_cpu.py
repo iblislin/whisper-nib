@@ -21,6 +21,7 @@ Run: python -m unittest -v test_train_main_cpu     (from tools/gpu-train; see RE
 import contextlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -37,6 +38,7 @@ from safetensors.torch import load_file
 from transformers import WhisperConfig, WhisperForConditionalGeneration, WhisperProcessor
 from transformers.utils import logging as transformers_logging
 
+import ctc_aux
 import resumable_train as rt
 
 torch.set_num_threads(1)
@@ -298,6 +300,316 @@ class MainSmoke(unittest.TestCase):
                                           vad_filter=False, max_new_tokens=8)
         self.assertEqual(info.language, "zh")
         self.assertEqual(len(list(segments)), 1)            # a decode really ran on the exported model
+
+    # ------------------------------------------------------------------ helpers of the #91 recipe tests
+
+    def log_text(self, run):
+        with open(os.path.join(self.tmp, "logs", f"{run}.log"), encoding="utf-8") as f:
+            return f.read()
+
+    def lrs_logged(self, run):
+        """{step: lr} from the step lines of the (last process of the) run's log."""
+        out = {}
+        for line in self.steps_logged(run):
+            m = re.search(r" step=(\d+)/\d+ loss=\S+.* lr=(\S+) ", line)
+            out[int(m[1])] = float(m[2])
+        return out
+
+    def dev_series(self, run):
+        """[(step, dev_loss, dev_ce or None)] of the periodic DEV_LOSS lines (not the FINAL one)."""
+        return [(int(m[1]), float(m[2]), None if m[3] is None else float(m[3]))
+                for m in re.finditer(r"step=(\d+) DEV_LOSS dev_loss=(\S+)(?: dev_ce=(\S+))?",
+                                     self.log_text(run))]
+
+    def best_dir(self, run):
+        return os.path.join(self.ckpt_root(run), "best-dev")
+
+    def best_json(self, run):
+        with open(os.path.join(self.best_dir(run), "best.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def adapter_file(self, directory):
+        return load_file(os.path.join(directory, "adapter_model.safetensors"))
+
+    def assert_same_adapter(self, a_dir, b_dir):
+        a, b = self.adapter_file(a_dir), self.adapter_file(b_dir)
+        self.assertEqual(a.keys(), b.keys())
+        for k in a:
+            self.assertTrue(torch.equal(a[k], b[k]), k)
+
+    def assert_different_adapter(self, a_dir, b_dir):
+        a, b = self.adapter_file(a_dir), self.adapter_file(b_dir)
+        self.assertTrue(any(not torch.equal(a[k], b[k]) for k in a))
+
+    def final_adapter(self, run):
+        return os.path.join(self.tmp, "models", run, "final")
+
+    @contextlib.contextmanager
+    def scripted_dev_loss(self, values):
+        """The dev loss of the n-th evaluation (counted across train() calls inside the `with`) is
+        values[n] (the last one repeats). Training batches are untouched. The dev set is the 8-row
+        manifest at batch size 2, so one evaluation is 4 no-grad batches."""
+        real = ctc_aux.loss_from_output
+        seen = {"batches": 0}
+
+        def scripted(out, batch, head, weight):
+            result = real(out, batch, head, weight)
+            if torch.is_grad_enabled():
+                return result
+            idx = min(seen["batches"] // 4, len(values) - 1)
+            seen["batches"] += 1
+            return out.loss * 0 + values[idx]
+        with mock.patch.object(ctc_aux, "loss_from_output", scripted):
+            yield
+
+    def dev(self, **over):
+        a = {"--dev-manifest": os.path.join(self.data, "manifest.jsonl"), "--dev-loss-every": "2",
+             "--keep-checkpoints": "6", "--keep-best-dev": None}
+        a.update(over)
+        return a
+
+    # ------------------------------------------------------------------ --keep-best-dev
+
+    def test_keep_best_dev_saves_the_adapter_of_the_true_minimum_not_the_last(self):
+        with self.scripted_dev_loss([0.5, 0.2, 0.4]):          # steps 2, 4, 6 (and the final eval)
+            self.train("b", **self.dev())
+        rec = self.best_json("b")
+        self.assertEqual((rec["step"], rec["metric"]), (4, "dev_loss"))
+        self.assertAlmostEqual(rec["value"], 0.2, places=5)
+        self.assertEqual([round(l, 4) for _s, l, _c in self.dev_series("b")], [0.5, 0.2, 0.4])
+        self.assert_same_adapter(self.best_dir("b"), os.path.join(self.ckpt_root("b"), "ckpt-4", "adapter"))
+        self.assert_different_adapter(self.best_dir("b"), self.final_adapter("b"))
+        for name in ("adapter_config.json", "best.json", "tokenizer_config.json"):
+            self.assertTrue(os.path.isfile(os.path.join(self.best_dir("b"), name)), name)
+        self.assertFalse(os.path.exists(os.path.join(self.best_dir("b"), "ctc_head.pt")))
+        self.assertRegex(self.log_text("b"), r"best-dev: step=4 \S+=0\.2\d* saved")
+
+    def test_the_final_dev_loss_off_a_boundary_can_be_the_best(self):
+        with self.scripted_dev_loss([0.5, 0.4, 0.1]):          # steps 2, 4, then the final eval at 5
+            self.train("b", **self.dev(**{"--max-steps": "5"}))
+        self.assertEqual(self.best_json("b")["step"], 5)
+        self.assert_same_adapter(self.best_dir("b"), self.final_adapter("b"))
+
+    def test_without_the_flag_nothing_is_kept_and_nothing_is_logged_about_it(self):
+        self.train("n", **{k: v for k, v in self.dev().items() if k != "--keep-best-dev"})
+        self.assertFalse(os.path.exists(self.best_dir("n")))
+        self.assertNotIn("best-dev", self.log_text("n"))
+
+    def test_keep_best_dev_without_a_dev_manifest_is_refused_at_start(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.train("n", **{"--keep-best-dev": None})
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_a_resume_restores_the_best_and_a_worse_later_value_does_not_replace_it(self):
+        with self.scripted_dev_loss([0.5, 0.2, 0.4, 0.3]):     # 2, 4 | crash at 5 | 6, 8, final
+            with self.assertRaises(Crash):
+                self.train("r", crash_after=5, **self.dev(**{"--max-steps": "8"}))
+            self.assertEqual(self.best_json("r")["step"], 4)
+            self.train("r", **self.dev(**{"--max-steps": "8"}))
+        self.assertEqual(self.best_json("r")["step"], 4)
+        self.assertEqual([s for s, _l, _c in self.dev_series("r")], [2, 4, 6, 8])
+        self.assert_same_adapter(self.best_dir("r"), os.path.join(self.ckpt_root("r"), "ckpt-4", "adapter"))
+        self.assertRegex(self.log_text("r"), r"restored best-dev: step=4")
+
+    def test_a_better_value_after_a_resume_replaces_it(self):
+        with self.scripted_dev_loss([0.5, 0.3, 0.4, 0.2]):
+            with self.assertRaises(Crash):
+                self.train("r", crash_after=5, **self.dev(**{"--max-steps": "8"}))
+            self.train("r", **self.dev(**{"--max-steps": "8"}))
+        self.assertEqual(self.best_json("r")["step"], 8)
+        self.assert_same_adapter(self.best_dir("r"), self.final_adapter("r"))
+
+    def test_with_ctc_the_best_is_chosen_by_dev_ce_and_the_head_is_saved_beside_it(self):
+        self.train("c", **self.dev(**{"--ctc-weight": "0.3"}))
+        series = self.dev_series("c")
+        rec = self.best_json("c")
+        self.assertEqual(rec["metric"], "dev_ce")
+        want = min(series, key=lambda t: t[2])
+        self.assertEqual(rec["step"], want[0])
+        self.assertAlmostEqual(rec["value"], want[2], places=3)
+        self.assertIn("dev_loss", rec)
+        head = torch.load(os.path.join(self.best_dir("c"), "ctc_head.pt"), weights_only=True)
+        self.assertEqual(set(head), {"weight", "bias"})
+        self.assertFalse([k for k in self.adapter_file(self.best_dir("c")) if "ctc" in k])
+
+    def test_a_failing_best_dev_save_is_logged_and_training_goes_on(self):
+        import best_dev
+        real = best_dev.BestDev.consider
+        calls = {"n": 0}
+
+        def flaky(this, step, value, save, extra=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError(28, "No space left on device")
+            return real(this, step, value, save, extra)
+        with mock.patch.object(best_dev.BestDev, "consider", flaky):
+            self.train("f", **self.dev())
+        self.assertRegex(self.log_text("f"), r"WARNING: best-dev save at step 2 FAILED")
+        self.assertTrue(os.path.isfile(os.path.join(self.final_adapter("f"), "adapter_model.safetensors")))
+        self.assertTrue(os.path.isfile(os.path.join(self.best_dir("f"), "best.json")))
+
+    # ------------------------------------------------------------------ --weight-decay
+
+    def optimizer_wd(self, run):
+        state = torch.load(os.path.join(self.ckpt_root(run), "ckpt-6", rt.STATE_FILE), weights_only=False)
+        return {g["weight_decay"] for g in state["optimizer"]["param_groups"]}
+
+    def test_the_weight_decay_in_use_today_is_torchs_adamw_default_and_the_flag_sets_it(self):
+        self.train("d")
+        self.assertEqual(self.optimizer_wd("d"), {0.01})        # what every run before the flag trained with
+        self.train("z", **{"--weight-decay": "0"})
+        self.assertEqual(self.optimizer_wd("z"), {0.0})
+        self.train("w", **{"--weight-decay": "0.05"})
+        self.assertEqual(self.optimizer_wd("w"), {0.05})
+
+    def test_the_explicit_default_is_bitwise_the_run_without_the_flag_and_another_value_differs(self):
+        self.train("d")
+        self.train("e", **{"--weight-decay": "0.01"})
+        self.assert_same_adapter(self.final_adapter("d"), self.final_adapter("e"))
+        self.train("big", **{"--weight-decay": "5"})
+        self.assert_different_adapter(self.final_adapter("d"), self.final_adapter("big"))
+
+    def test_a_weight_decay_run_resumes_bitwise_and_a_changed_value_is_refused(self):
+        wd = {"--weight-decay": "0.1"}
+        self.train("s", **wd)
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=3, **wd)
+        self.train("r", **wd)
+        self.assert_same_adapter(self.final_adapter("s"), self.final_adapter("r"))
+        self.assertEqual(self.optimizer_wd("r"), {0.1})
+        with self.assertRaises(SystemExit) as cm:
+            self.train("r", **{"--weight-decay": "0.2", "--max-steps": "8"})
+        self.assertEqual(cm.exception.code, 3)
+        self.assertIn("weight_decay: checkpoint=", self.log_text("r").split("RESUME REFUSED")[-1])
+
+    def test_a_negative_weight_decay_is_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.train("n", **{"--weight-decay": "-0.1"})
+        self.assertEqual(cm.exception.code, 2)
+
+    # ------------------------------------------------------------------ --lr-decay
+
+    def test_without_the_flag_the_lr_is_warmup_then_constant(self):
+        self.train("k")                                          # lr 1e-2, warmup 2, 6 steps
+        self.assertEqual(self.lrs_logged("k"), {1: 0.005, 2: 0.01, 3: 0.01, 4: 0.01, 5: 0.01, 6: 0.01})
+
+    def test_cosine_decay_follows_the_curve_and_a_resume_does_not_restart_it(self):
+        import math
+        cos = {"--lr-decay": "cosine", "--max-steps": "8"}
+        self.train("s", **cos)
+        want = {k: 1e-2 * min(1.0, k / 2) * 0.5 * (1 + math.cos(math.pi * max(0, k - 1 - 2) / 6))
+                for k in range(1, 9)}
+        got = self.lrs_logged("s")
+        for k in want:
+            self.assertAlmostEqual(got[k], want[k], places=7, msg=f"step {k}")
+        self.assertTrue(all(got[k] >= got[k + 1] for k in range(2, 8)), "the lr went up again")
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=5, **{**cos, "--checkpoint-every": "2"})
+        self.train("r", **{**cos, "--checkpoint-every": "2"})
+        resumed = self.lrs_logged("r")
+        self.assertEqual({k: resumed[k] for k in (5, 6, 7, 8)}, {k: got[k] for k in (5, 6, 7, 8)})
+        self.assert_same_adapter(self.final_adapter("s"), self.final_adapter("r"))
+
+    def test_linear_decay_ends_near_zero(self):
+        self.train("l", **{"--lr-decay": "linear", "--max-steps": "6"})
+        got = self.lrs_logged("l")
+        self.assertAlmostEqual(got[3], 1e-2, places=9)
+        self.assertAlmostEqual(got[6], 1e-2 * 1 / 4, places=9)       # 1 / (total - warmup)
+
+    def test_a_decay_run_cannot_be_resumed_with_another_max_steps_but_a_constant_one_can(self):
+        self.train("d", **{"--lr-decay": "linear", "--max-steps": "4"})
+        with self.assertRaises(SystemExit) as cm:
+            self.train("d", **{"--lr-decay": "linear", "--max-steps": "6"})
+        self.assertEqual(cm.exception.code, 3)
+        self.assertIn("lr_decay: checkpoint=", self.log_text("d").split("RESUME REFUSED")[-1])
+        with self.assertRaises(SystemExit):                               # and not without the decay either
+            self.train("d", **{"--max-steps": "6"})
+
+    def test_a_decay_that_ends_inside_the_warmup_is_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.train("x", **{"--lr-decay": "cosine", "--max-steps": "2"})      # warmup is 2
+        self.assertEqual(cm.exception.code, 2)
+
+    # ------------------------------------------------------------------ --spec-augment
+
+    @contextlib.contextmanager
+    def spy_spec_augment(self):
+        import spec_augment
+        real = spec_augment.spec_augment
+        seen = []
+
+        def spy(features, *a, **k):
+            out = real(features, *a, **k)
+            seen.append({"in": features.clone(), "out": out.clone(), "kw": dict(k), "args": a})
+            return out
+        with mock.patch.object(spec_augment, "spec_augment", spy):
+            yield seen
+
+    SPEC = {"--spec-augment": None, "--freq-mask-param": "20", "--time-mask-param": "30",
+            "--num-freq-masks": "2", "--num-time-masks": "2"}
+
+    def test_spec_augment_is_applied_to_every_training_batch_and_never_to_the_dev_loss(self):
+        with self.spy_spec_augment() as seen:
+            self.train("a", **self.SPEC, **{"--dev-manifest": os.path.join(self.data, "manifest.jsonl"),
+                                           "--dev-loss-every": "2"})
+        self.assertEqual(len(seen), 6 * 2)                       # steps x grad_accum; 3 dev evals add none
+        self.assertTrue(any((c["out"] == 0).sum() > (c["in"] == 0).sum() for c in seen))
+        for c in seen:
+            self.assertEqual(c["out"].shape, c["in"].shape)
+            self.assertEqual(c["kw"]["valid_frames"].shape, (2,))        # the batch size
+            self.assertTrue(bool((c["kw"]["valid_frames"] < 3000).all()))   # 1 s clips in a 30 s window
+            self.assertTrue(bool((c["kw"]["valid_frames"] >= 100).all()))
+
+    def test_without_the_flag_it_is_never_called_and_the_batches_carry_no_extra_field(self):
+        with self.spy_spec_augment() as seen:
+            self.train("o")
+        self.assertEqual(seen, [])
+        self.assertTrue(self.final_adapter("o"))
+
+    def test_the_masks_are_seeded_from_the_run_seed(self):
+        def first_mask(run, seed):
+            """Digests of the masked-cell patterns of the first calls (a digest, not the cells: a
+            failing assertEqual on millions of indices would spend minutes building its diff)."""
+            import hashlib
+            with self.spy_spec_augment() as seen:
+                self.train(run, **self.SPEC, **{"--seed": str(seed), "--max-steps": "2"})
+            self.assertGreaterEqual(len(seen), 2)
+            return [hashlib.sha256((c["out"] == 0).numpy().tobytes()).hexdigest() for c in seen[:2]]
+        a, b, c = first_mask("a", 0), first_mask("b", 0), first_mask("c", 1)
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+
+    def test_spec_augment_changes_the_training_and_resumes_bitwise(self):
+        self.train("plain")
+        self.train("s", **self.SPEC)
+        self.assert_different_adapter(self.final_adapter("plain"), self.final_adapter("s"))
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=3, **self.SPEC)
+        self.train("r", **self.SPEC)
+        self.assert_same_adapter(self.final_adapter("s"), self.final_adapter("r"))
+
+    def test_a_resume_with_other_spec_augment_settings_or_without_it_is_refused(self):
+        self.train("r", **{**self.SPEC, "--max-steps": "2"})
+        for over in ({**self.SPEC, "--freq-mask-param": "10"}, {}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("r", **{**over, "--max-steps": "4"})
+            self.assertEqual(cm.exception.code, 3)
+            self.assertIn("spec_augment: checkpoint=", self.log_text("r").split("RESUME REFUSED")[-1])
+
+    def test_defaults_when_only_the_switch_is_given_and_mask_options_without_it_are_refused(self):
+        with self.spy_spec_augment() as seen:
+            self.train("d", **{"--spec-augment": None, "--max-steps": "2"})
+        self.assertTrue(seen)
+        self.assertIn("spec-augment: freq_mask_param=15 num_freq_masks=2 time_mask_param=50 "
+                      "num_time_masks=2", self.log_text("d"))
+        with self.assertRaises(SystemExit) as cm:
+            self.train("x", **{"--freq-mask-param": "10"})
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_a_mask_wider_than_the_input_is_refused_at_start(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.train("x", **{"--spec-augment": None, "--freq-mask-param": "200"})   # 128 mel bins
+        self.assertEqual(cm.exception.code, 2)
 
     def test_tiny_model_is_not_turbo_shaped(self):
         # the smoke model must differ from both turbo (4 decoder layers) and Breeze (80 mel)

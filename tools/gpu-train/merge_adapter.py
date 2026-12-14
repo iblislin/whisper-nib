@@ -9,22 +9,42 @@ and CTranslate2 need no change. The head is not in the adapter, but this step do
 any `ctc_head.*` tensor is dropped and the saved key set must equal the base model's, else the merge
 stops with an error before anything is converted.
 
-    python3 merge_adapter.py <adapter_dir> <merged_hf_dir> [base_model]
+    python3 merge_adapter.py [--best-dev] <adapter_dir> <merged_hf_dir> [base_model]
+
+With `--best-dev`, <adapter_dir> is the run's `--checkpoint-dir` and the adapter merged is its
+`best-dev/` (the lowest dev loss, written by `train_lora_r32.py --keep-best-dev`), not a final adapter;
+a checkpoint directory without one is an error, never a silent fallback to another adapter.
 """
+import json
 import os
 import sys
 
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ctc_aux   # noqa: E402
+import best_dev as best_dev_module   # noqa: E402
+import ctc_aux                       # noqa: E402
 
 DEFAULT_BASE = "openai/whisper-large-v3-turbo"
 
 
-def merge_adapter(adapter_dir, merged_dir, base_model, *, dtype=torch.float16, save_processor=True):
+def resolve_adapter_dir(path, best_dev=False):
+    """`path` itself, or with `best_dev` the `best-dev/` directory of the checkpoint directory `path`."""
+    if not best_dev:
+        return path
+    adapter = os.path.join(path, best_dev_module.DIR_NAME)
+    if not os.path.isfile(os.path.join(adapter, "adapter_config.json")):
+        raise FileNotFoundError(f"--best-dev: no {os.path.basename(adapter)}/adapter_config.json in {path} "
+                                "(train with --keep-best-dev and a --dev-manifest)")
+    return adapter
+
+
+def merge_adapter(adapter_dir, merged_dir, base_model, *, dtype=torch.float16, save_processor=True,
+                  best_dev=False):
     from peft import PeftModel
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+    adapter_dir = resolve_adapter_dir(adapter_dir, best_dev=best_dev)
 
     base = WhisperForConditionalGeneration.from_pretrained(base_model, torch_dtype=dtype)
     reference_keys = set(base.state_dict())
@@ -41,12 +61,21 @@ def merge_adapter(adapter_dir, merged_dir, base_model, *, dtype=torch.float16, s
 
 
 def main(argv):
-    if len(argv) not in (3, 4):
+    args = list(argv[1:])
+    use_best = "--best-dev" in args
+    if use_best:
+        args.remove("--best-dev")
+    if len(args) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    base_model = argv[3] if len(argv) == 4 else DEFAULT_BASE
-    keys = merge_adapter(argv[1], argv[2], base_model)
-    print(f"merge done -> {argv[2]} ({len(keys)} tensors, plain Whisper keys)")
+    base_model = args[2] if len(args) == 3 else DEFAULT_BASE
+    if use_best:
+        with open(os.path.join(resolve_adapter_dir(args[0], best_dev=True), best_dev_module.FILE_NAME),
+                  encoding="utf-8") as f:
+            best = json.load(f)
+        print(f"merging best-dev: step {best.get('step')}, {best.get('metric')} {best.get('value')}")
+    keys = merge_adapter(args[0], args[1], base_model, best_dev=use_best)
+    print(f"merge done -> {args[1]} ({len(keys)} tensors, plain Whisper keys)")
     return 0
 
 
