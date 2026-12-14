@@ -37,6 +37,7 @@ from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
+from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
 from whisperwriter.ui.label_stats import LabelStats
 from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
@@ -348,9 +349,10 @@ class DiagnosticsPage(QWidget):
     # the dev-only 「觸發測試錯誤」 menu armed a simulated failure (0.3.0 #69, simulate.py)
     simulateRequested = Signal(str)
 
-    def __init__(self, parent=None, error_log_source=None, dev_mode=None):
+    def __init__(self, parent=None, error_log_source=None, dev_mode=None, cursor_tracer=None):
         """error_log_source: a callable returning the ErrorLog behind 「最近的錯誤」 (default:
-        the app's); dev_mode: whether the test-error menu shows (default: simulate.dev_mode())."""
+        the app's); dev_mode: whether the test-error menu shows (default: simulate.dev_mode());
+        cursor_tracer: the CursorTracer behind the cursor-trace switch (default: the process's)."""
         super().__init__(parent)
         base = _base(self)
         self._runtime = lambda: {}
@@ -382,6 +384,9 @@ class DiagnosticsPage(QWidget):
             log=error_log_source() if error_log_source is not None else None, dev_mode=dev_mode)
         self.errors.simulateRequested.connect(self.simulateRequested)
         layout.addWidget(self.errors)
+        # #120: the mouse-cursor trace switch, always shown (not dev mode only), off by default
+        self.cursor_trace = CursorTraceBlock(tracer=cursor_tracer, open_folder=self._logs_clicked)
+        layout.addWidget(self.cursor_trace)
         self.body = QWidget()
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setContentsMargins(0, 0, 0, 0)

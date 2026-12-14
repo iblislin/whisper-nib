@@ -315,6 +315,28 @@ def _arm_simulated_errors(argv=None, environ=None):
         raise SystemExit(2)
 
 
+def _start_cursor_trace_if_asked(host, argv=None):
+    """`--trace-cursor` (#120, docs/debug-cursor-trace.md): begin the mouse-cursor trace now, as
+    if the 診斷 page's switch had been turned on, and end it with the application. Imported here,
+    so a start without the flag loads nothing of it. Never raises: a debugging aid must not stop
+    the program from starting."""
+    argv = sys.argv[1:] if argv is None else argv
+    if '--trace-cursor' not in argv:
+        return None
+    try:
+        from whisperwriter import cursor_trace
+        tracer = cursor_trace.default()
+        tracer.start()
+        about_to_quit = getattr(getattr(host, 'app', None), 'aboutToQuit', None)
+        if about_to_quit is not None:
+            about_to_quit.connect(lambda: tracer.stop('exit'))
+        print(f'cursor trace: on, writing {tracer.path}')
+        return tracer
+    except Exception as error:  # noqa: BLE001
+        print(f'cursor trace: could not start ({type(error).__name__})')
+        return None
+
+
 def _tray_status_if_any(host, status):
     """host.update_tray_status(status) when the host has a tray. A module function rather than
     a method, so the stub hosts that borrow _engine_rebuilt need nothing new."""
@@ -2092,4 +2114,5 @@ if __name__ == '__main__':
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)
+        _start_cursor_trace_if_asked(application)
         application.run()
