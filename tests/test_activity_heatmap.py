@@ -16,6 +16,7 @@ import datetime
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -43,6 +44,8 @@ from whisperwriter.ui import theme  # noqa: E402
 
 TODAY = datetime.date(2026, 12, 7)          # a Monday
 DAY = datetime.date(2026, 11, 3)            # a Tuesday
+# Rounds of build/read/delete in the #116 probe: about 3 s; 1000 crashed 7/10 runs before the fix.
+PROBE_ITERATIONS = 1000
 
 
 def counters(words=0, utterances=0, tokens=0):
@@ -601,6 +604,56 @@ class Refresh(unittest.TestCase):
         pump(lambda: not self.heatmap._busy)
         APP.processEvents()
         self.assertEqual(self.heatmap.grid.value_on(DAY), 7)
+
+    def test_the_worker_never_emits_a_signal_of_the_widget(self):
+        # #116: the read goes out through the relay, an object the worker keeps alive; a signal
+        # of the widget itself was emitted while the GUI thread could delete the widget.
+        emitted_by = []
+
+        def spy(days):
+            emitted_by.append(threading.current_thread())
+        self.heatmap._relay.ready.connect(spy, Qt.DirectConnection)
+        self.heatmap.set_source(self.source)
+        self.heatmap.show()
+        self.assertTrue(pump(lambda: self.heatmap.grid.days))
+        self.assertEqual(len(emitted_by), 1)
+        self.assertNotEqual(emitted_by[0], threading.main_thread(), 'sent from the worker')
+        self.assertIsNone(self.heatmap._relay.parent(), 'not deleted with the widget')
+        self.assertFalse(hasattr(ah.ActivityHeatmap, 'loaded'), 'no signal of the widget is left')
+
+    def test_a_read_that_ends_after_the_widget_is_gone_is_dropped(self):
+        release = threading.Event()
+        finished = threading.Event()
+
+        def slow():
+            self.calls.append(1)
+            release.wait(5)
+            return {DAY.isoformat(): counters(words=9, utterances=1)}
+        heatmap = ah.ActivityHeatmap()
+        heatmap.grid.today = lambda: TODAY
+        heatmap.set_source(slow)
+        heatmap.show()
+        self.assertTrue(pump(lambda: self.calls))
+        heatmap._executor.submit(finished.set)      # queued behind the read
+        dispose(heatmap)
+        release.set()
+        self.assertTrue(finished.wait(5), 'the worker finished the read')
+        for _ in range(5):
+            APP.processEvents()                     # no delivery to the deleted widget
+
+    def test_deleting_it_while_a_read_is_delivered_never_crashes(self):
+        """#116, core 2602666: SIGSEGV in QMetaObject::metacall on the thread `heatmap_0`. A
+        child process deletes the widget while its read is delivered, many times on one CPU (see
+        tests/fixtures/heatmap_emit_probe.py). Before the fix 7 of 10 such runs crashed
+        (2026-12-14, PySide6 6.12, Python 3.14), so this catches a regression most times, not
+        every time; after it 0 of 10 (and 0 of 10 at 300 rounds, against 5 of 10 before)."""
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'heatmap_emit_probe.py')
+        done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler', probe, REPO,
+                               str(PROBE_ITERATIONS)],
+                              env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                              capture_output=True, text=True, timeout=600)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertIn(f'survived {PROBE_ITERATIONS}', done.stdout)
 
 
 class OnTheStatusPage(unittest.TestCase):
