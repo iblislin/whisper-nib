@@ -22,7 +22,7 @@ copies it. The roles below are what the delegate reads from the model
 """
 from collections import namedtuple
 
-from PySide6.QtCore import QModelIndex, QPoint, QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
     QFont, QFontDatabase, QFontInfo, QFontMetrics, QKeySequence, QPainter, QTextLayout, QTextOption,
 )
@@ -41,6 +41,7 @@ SUMMARY_ROLE = Qt.UserRole + 3      # the one plain line (also the DisplayRole)
 EXPANDED_ROLE = Qt.UserRole + 4     # True while the row shows its detail
 DETAIL_ROLE = Qt.UserRole + 5       # (advice, fallback note or '', 'Type: message', traceback)
 KEY_ROLE = Qt.UserRole + 6          # what identifies the failure across refreshes
+SIGNATURE_ROLE = Qt.UserRole + 7    # (key, expanded): what a row's height depends on besides its width
 
 LIST_ROLE = 'error-list'            # the list's `semanticRole`, what the stylesheet's rule names
 STRETCH = (3, 2, 6)                 # time, category, what happened: they share what the buttons leave
@@ -200,8 +201,7 @@ class ErrorDelegate(QStyledItemDelegate):
         width = self._width if width is None else int(width)
         if width <= 0:
             return 0, 0         # the list has no width yet: there is nothing to measure against
-        key = (index.data(KEY_ROLE), index.data(SUMMARY_ROLE), width, self._base(),
-               bool(index.data(EXPANDED_ROLE)))
+        key = (index.data(SIGNATURE_ROLE), width, self._base())
         found = self._heights.get(key)
         if found is None:
             found = self._heights[key] = self._measure(index, width)

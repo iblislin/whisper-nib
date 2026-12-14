@@ -846,7 +846,7 @@ QFrame[{ROLE}="table-cell"] QLabel {{ background: transparent; }}
 *[{ROLE}="table-cell"][semanticFirst="true"], *[{ROLE}="table-header"][semanticFirst="true"] {{
     border-left: none;
 }}
-/* The recent-errors table is an item view (ui/error_list.py, #110): its delegate paints the rows
+/* The recent-errors table is an item view (ui/error_list.py): its delegate paints the rows
    with the same tokens (stripe, hover, dividers, padding), so only the list's own box is here. */
 QListView[{ROLE}="error-list"] {{
     background: {PAGE_BACKGROUND};

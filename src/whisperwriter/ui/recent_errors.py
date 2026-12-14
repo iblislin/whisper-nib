@@ -141,6 +141,11 @@ def _keys(entries):
     return keys
 
 
+def _row_texts(entry):
+    """(time, category, the plain line) of a row, as the table shows them."""
+    return shown_time(entry), error_log.category_name(entry['category']), summary_line(entry)
+
+
 class ErrorsModel(QAbstractListModel):
     """The recent failures as a list model, newest first (`error_list`'s roles).
 
@@ -154,6 +159,7 @@ class ErrorsModel(QAbstractListModel):
         super().__init__(parent)
         self._entries = []
         self._keys = []
+        self._texts = []        # (time, category, summary) of each row, worked out once
         self._open = set()
 
     # -- the list ----------------------------------------------------------------------------------
@@ -162,24 +168,26 @@ class ErrorsModel(QAbstractListModel):
 
     def set_entries(self, entries):
         entries = list(entries)
-        keys = _keys(entries)
         if entries == self._entries:
             return
+        keys = _keys(entries)
         news = self._news_on_top(entries, keys)
         if news is None:
             self.beginResetModel()
             self._entries, self._keys = entries, keys
+            self._texts = [_row_texts(entry) for entry in entries]
             self._open &= set(keys)
             self.endResetModel()
             return
         kept = len(entries) - news
         if kept < len(self._entries):       # the oldest ones fell off the end of a full list
             self.beginRemoveRows(QModelIndex(), kept, len(self._entries) - 1)
-            del self._entries[kept:], self._keys[kept:]
+            del self._entries[kept:], self._keys[kept:], self._texts[kept:]
             self.endRemoveRows()
         if news:
             self.beginInsertRows(QModelIndex(), 0, news - 1)
             self._entries[0:0], self._keys[0:0] = entries[:news], keys[:news]
+            self._texts[0:0] = [_row_texts(entry) for entry in entries[:news]]
             self.endInsertRows()
         self._open &= set(keys)
 
@@ -217,20 +225,21 @@ class ErrorsModel(QAbstractListModel):
         row = index.row()
         if not index.isValid() or not 0 <= row < len(self._entries):
             return None
-        entry = self._entries[row]
+        if role == error_list.SIGNATURE_ROLE:       # asked of every row at every layout: first
+            return self._keys[row], self._keys[row] in self._open
+        time, category, summary = self._texts[row]
         if role == error_list.TIME_ROLE:
-            return shown_time(entry)
+            return time
         if role == error_list.CATEGORY_ROLE:
-            return error_log.category_name(entry['category'])
+            return category
         if role in (error_list.SUMMARY_ROLE, Qt.DisplayRole, Qt.ToolTipRole):
-            return summary_line(entry)          # the tooltip is the whole line, as the cell's was
+            return summary          # the tooltip is the whole line, as the cell's was
         if role == Qt.AccessibleTextRole:
-            return (f'{shown_time(entry)}, {error_log.category_name(entry["category"])}, '
-                    f'{summary_line(entry)}')
+            return f'{time}, {category}, {summary}'
         if role == error_list.EXPANDED_ROLE:
             return self.is_expanded(row)
         if role == error_list.DETAIL_ROLE:
-            return detail_lines(entry) if self.is_expanded(row) else None
+            return detail_lines(self._entries[row]) if self.is_expanded(row) else None
         if role == error_list.KEY_ROLE:
             return self._keys[row]
         return None
