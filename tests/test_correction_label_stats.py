@@ -32,7 +32,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QPoint, QSize, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QStyle, QStyleOptionFrame  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionFrame  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -305,6 +305,17 @@ class ToolbarRow(Recordings):
         button, stats = self.page.popup_button, self.page.label_stats
         self.assertLess(self.origin(stats).y(), self.origin(button).y() + button.height())
         self.assertGreater(self.origin(stats).x(), self.origin(button).x() + button.width())
+
+    def test_beside_the_button_the_stats_take_all_the_spare_width_and_stay_on_one_line(self):
+        # The row's trailing stretch once took half the spare width, so the four statistics wrapped
+        # onto two lines on a 1600 px page although they fitted on one (maintainer, 2026-12-14).
+        button, stats = self.page.popup_button, self.page.label_stats
+        wide = button.sizeHint().width() + stats.sizeHint().width() + theme.px(4, 16)
+        self.show_at(wide)
+        one_line = max(child.height() for child in stats.findChildren(QLineEdit))
+        self.assertGreater(self.origin(stats).x(), self.origin(button).x() + button.width())
+        self.assertLess(stats.height(), 2 * one_line,
+                        'the statistics wrapped although the row had room for them on one line')
 
     def test_the_stats_wrap_to_their_own_row_when_the_row_is_narrow(self):
         button, stats = self.page.popup_button, self.page.label_stats

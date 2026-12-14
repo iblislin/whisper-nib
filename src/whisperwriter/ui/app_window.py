@@ -549,6 +549,9 @@ class CorrectionPage(QWidget):
             self._button_row.insertWidget(1, self.label_stats, 1)
         else:
             self._stats_row.insertWidget(0, self.label_stats, 1)
+        # The trailing stretch keeps the button at its size; while the statistics sit beside it they
+        # take ALL the spare width, or the stretch would halve it and wrap them for no reason.
+        self._button_row.setStretch(self._button_row.count() - 1, 0 if beside else 1)
         self._toolbar_layout.setSpacing(0 if beside else self._line_gap)
 
     def showEvent(self, event):
