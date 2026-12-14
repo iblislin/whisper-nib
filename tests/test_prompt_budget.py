@@ -84,6 +84,24 @@ class WhichEndSurvives(unittest.TestCase):
         self.assertEqual(prompt_budget.KEPT_END['end'], 'end')
         self.assertEqual(prompt_budget.KEPT_END['start'], 'start')
 
+    def test_a_plain_end_holds_for_every_backend_and_for_the_api(self):
+        for backend in ('ctranslate2', 'whispercpp'):
+            for use_api in (False, True):
+                self.assertEqual(prompt_budget.kept_end('end', backend, use_api), 'end')
+                self.assertEqual(prompt_budget.kept_end('start', backend, use_api), 'start')
+
+    def test_a_mapping_names_the_end_of_the_local_backend(self):
+        # #73: ctranslate2 keeps the first 223 hotwords tokens, whisper.cpp the last 223
+        budget = {'ctranslate2': 'start', 'whispercpp': 'end'}
+        self.assertEqual(prompt_budget.kept_end(budget, 'ctranslate2', False), 'start')
+        self.assertEqual(prompt_budget.kept_end(budget, 'whispercpp', False), 'end')
+
+    def test_a_mapping_in_api_mode_names_no_end(self):
+        budget = {'ctranslate2': 'start', 'whispercpp': 'end'}
+        for backend in ('ctranslate2', 'whispercpp'):
+            self.assertEqual(prompt_budget.kept_end(budget, backend, True),
+                             prompt_budget.KEPT_BY_SERVER)
+
 
 class HotwordsSent(unittest.TestCase):
     def test_local_model_always_gets_them(self):

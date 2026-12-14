@@ -87,7 +87,9 @@ class WhichFieldsGetACounter(CounterCase):
     def test_the_fields_declare_it_in_metadata(self):
         schema = config_models.ui_schema()
         self.assertEqual(schema['model_options']['common']['initial_prompt']['token_budget'], 'end')
-        self.assertEqual(schema['model_options']['common']['hotwords']['token_budget'], 'start')
+        # the hotwords' end depends on the backend (#73), so it is data: a mapping
+        self.assertEqual(schema['model_options']['common']['hotwords']['token_budget'],
+                         {'ctranslate2': 'start', 'whispercpp': 'end'})
 
     def test_exactly_the_two_fields_have_a_note(self):
         w = self.counters()
@@ -190,6 +192,63 @@ class WhichEndIsDropped(CounterCase):
         self.assertIn('結尾', text)
         self.assertIn('最前面 223', text)
         self.assertIn('重要的詞請放在前面', text)
+
+    # #73: ctranslate2 keeps the first 223 hotwords tokens, whisper.cpp the last 223
+    def test_whispercpp_hotwords_keep_their_end(self):
+        self.counters(**{'model_options.local.backend': 'whispercpp',
+                         HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
+        self.settle()
+        text = self.note(HOTWORDS).text()
+        self.assertIn('開頭會被丟掉', text)
+        self.assertIn('最後 223', text)
+        self.assertNotIn('最前面', text)
+
+    def test_the_wording_follows_a_backend_switch_live(self):
+        self.counters(**{HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
+        self.settle()
+        self.assertIn('最前面 223', self.note(HOTWORDS).text())
+        self.w.settings['model_options.local.backend'].widget.set_value('whispercpp')
+        self.settle()
+        self.assertIn('最後 223', self.note(HOTWORDS).text())
+        self.w.settings['model_options.local.backend'].widget.set_value('ctranslate2')
+        self.settle()
+        self.assertIn('最前面 223', self.note(HOTWORDS).text())
+
+    def test_the_backend_does_not_change_the_initial_prompt(self):
+        self.counters(**{'model_options.local.backend': 'whispercpp'})
+        self.type_prompt(words(230))
+        self.assertIn('最後 223', self.note(PROMPT).text())
+
+    def test_a_switch_to_another_server_names_no_end(self):
+        server = {'model_options.use_api': True,
+                  'model_options.api.base_url': 'http://10.0.0.5:9000/v1',
+                  HOTWORDS: ', '.join(f'w{i}' for i in range(230))}
+        self.counters(**server)
+        self.settle()
+        text = self.note(HOTWORDS).text()
+        self.assertEqual(text, '超過 223 個 token：保留哪一段由伺服器的引擎決定。')
+        self.assertEqual(self.note(HOTWORDS).property('semanticLevel'), 'error')
+        for named in ('最前面', '最後', '結尾', '開頭'):
+            self.assertNotIn(named, text)
+
+    def test_the_server_text_does_not_depend_on_the_local_backend(self):
+        server = {'model_options.use_api': True, 'model_options.local.backend': 'whispercpp',
+                  'model_options.api.base_url': 'http://10.0.0.5:9000/v1',
+                  HOTWORDS: ', '.join(f'w{i}' for i in range(230))}
+        self.counters(**server)
+        self.settle()
+        self.assertIn('由伺服器的引擎決定', self.note(HOTWORDS).text())
+
+    def test_english_server_wording(self):
+        from i18n_support import back_to_source, use_language
+        back_to_source()
+        self.addCleanup(use_language, 'zh_TW')
+        self.counters(**{'model_options.use_api': True,
+                         'model_options.api.base_url': 'http://10.0.0.5:9000/v1',
+                         HOTWORDS: ', '.join(f'w{i}' for i in range(230))})
+        self.settle()
+        self.assertEqual(self.note(HOTWORDS).text(),
+                         'Over 223 tokens: which part the server keeps depends on its engine.')
 
 
 class Combined(CounterCase):

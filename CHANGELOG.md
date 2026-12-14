@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **設定頁自訂詞彙的 token 計數器，現在照所選的後端說明超過上限時留下哪一端**（#73）：本機模型用 ctranslate2 時留下最前面 223 個 token（重要的詞請放前面），用 whisper.cpp 時留下最後 223 個（切換後端時文字立即跟著變）；API 模式（api.openai.com 以外的伺服器）則不指明哪一端，只說保留哪一段由伺服器的引擎決定，因為各家伺服器不同。初始提示詞兩個後端都留最後 223 個，說明不變。留哪一端現在是欄位的資料（依後端對照），視窗不認得任何設定名稱。
+
 - **README 的「錄音」截圖不再顯示「無法辨識的按鍵」**（#81）：截圖用的虛構設定把快捷鍵寫成 `right ctrl`（不是設定檔的格式），改為 `ctrl_right`，畫面顯示「右 Ctrl」；並加測試確保截圖用的快捷鍵通過設定的檢查。全部截圖依目前介面重拍。
 
 - **README 截圖改用 Git LFS 存放**（#81）：從這個版本起，`docs/images/` 的 PNG 由 Git LFS 保管，每次重拍不再讓 repository 多一份完整的圖；舊歷史不改寫，既有的 tag 與 commit 照舊可用。clone 後執行一次 `git lfs install`（見 `docs/dev-setup.md`）；測試遇到沒抓下來的指標檔會明說要執行 `git lfs pull`，並新增測試確認 `.gitattributes` 把這些圖交給 LFS。
