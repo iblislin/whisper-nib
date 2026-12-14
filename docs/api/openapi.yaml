@@ -303,7 +303,11 @@ components:
           description: The audio (the app sends a 16 kHz mono WAV).
         model:
           type: string
-          description: A model id from `GET /v1/models`; the server's default when absent.
+          description: |
+            A model id from `GET /v1/models`; the server's default when absent. `whisper-1`, the
+            name OpenAI's own clients send, is also accepted and means the server's default
+            model. Any other id the server does not serve is answered with 422 (code
+            `invalid_field`) whose message lists the models it serves.
         language:
           type: string
           description: ISO 639-1 code of the spoken language; detected when absent.

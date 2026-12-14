@@ -434,6 +434,34 @@ class GatewayAuthTest(KeysCase):
         self.assertEqual(default.status_code, 200)
         self.assertEqual(len(backend.calls), 2)
 
+    def test_whisper_1_is_checked_as_the_default_model_it_means(self):      # #109
+        files = {'file': ('a.wav', b'RIFF....WAVEfmt ', 'audio/wav')}
+        key = self.store().issue(OWNER, 'small', allowed_models=['fake-whisper'])
+        backend = backends.FakeBackend(model_ids=('fake-whisper', 'big-model'))
+        client = self.client(backend, default_model='fake-whisper')
+        ok = client.post('/v1/audio/transcriptions', files=files, headers=bearer(key),
+                         data={'model': 'whisper-1'})
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'fake-whisper')
+
+        # A key restricted to some other model than the default may not use the alias.
+        other = self.store().issue(OWNER, 'big', allowed_models=['big-model'])
+        denied = client.post('/v1/audio/transcriptions', files=files, headers=bearer(other),
+                             data={'model': 'whisper-1'})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(denied.json()['error']['code'], 'model_not_allowed')
+        self.assertEqual(len(backend.calls), 1)
+
+    def test_an_unknown_model_lists_only_the_models_the_key_may_use(self):  # #109
+        key = self.store().issue(OWNER, 'small', allowed_models=['fake-whisper', 'ghost'])
+        backend = backends.FakeBackend(model_ids=('fake-whisper', 'big-model'))
+        client = self.client(backend, default_model='fake-whisper')
+        reply = client.post('/v1/audio/transcriptions', headers=bearer(key),
+                            files={'file': ('a.wav', b'x', 'audio/wav')}, data={'model': 'ghost'})
+        self.assertEqual(reply.status_code, 422)
+        self.assertIn('fake-whisper', reply.json()['error']['message'])
+        self.assertNotIn('big-model', reply.text, 'a restricted key is not told the other models')
+
     def test_restricted_key_without_a_resolvable_model_is_403(self):
         key = self.store().issue(OWNER, 'small', allowed_models=['fake-whisper'])
         client = self.client()      # no default_model: the backend would pick one itself

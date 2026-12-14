@@ -684,6 +684,85 @@ class BackendMappingTest(GatewayCase):
         self.assertEqual(reply.json()['object'], 'list')
 
 
+# ---- model names: the OpenAI default alias and the gateway's own unknown-model answer (#109) --
+
+class ModelNameTest(GatewayCase):
+    def fake(self, model_ids=('fake-whisper', 'other-model'), **settings):
+        backend = backends.FakeBackend(model_ids=model_ids)
+        return backend, self.client(backend, **settings)
+
+    def test_whisper_1_is_the_default_model(self):
+        backend, client = self.fake(default_model='fake-whisper')
+        self.assertEqual(post(client, {'model': 'whisper-1'}).status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'fake-whisper')
+
+    def test_whisper_1_reaches_a_speaches_upstream_as_its_default(self):
+        upstream, backend = self.speaches()
+        reply = post(self.client(backend, default_model=SPEACHES_MODEL), {'model': 'whisper-1'})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(upstream.forms[-1]['model'], SPEACHES_MODEL)
+
+    def test_whisper_1_without_a_configured_default_leaves_the_choice_to_the_backend(self):
+        upstream, backend = self.speaches(default_model=None)
+        reply = post(self.client(backend), {'model': 'whisper-1'})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(upstream.forms[-1]['model'], SPEACHES_MODEL)   # speaches' first model
+
+    def test_no_model_and_an_empty_model_mean_the_default(self):
+        backend, client = self.fake(default_model='fake-whisper')
+        self.assertEqual(post(client).status_code, 200)
+        self.assertEqual(post(client, {'model': ''}).status_code, 200)
+        self.assertEqual([call.get('model') for call in backend.calls], [None, None])
+
+    def test_a_served_model_is_passed_through(self):
+        backend, client = self.fake(default_model='fake-whisper')
+        self.assertEqual(post(client, {'model': 'other-model'}).status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'other-model')
+
+    def test_an_unknown_model_is_a_422_from_the_gateway_naming_the_served_ones(self):
+        backend, client = self.fake(default_model='fake-whisper')
+        reply = post(client, {'model': 'no-such-model'})
+        self.assertEqual(reply.status_code, 422)
+        error = reply.json()['error']
+        self.assertEqual(error['code'], 'invalid_field')
+        self.assertEqual(error['type'], 'invalid_request_error')
+        self.assertIn('fake-whisper', error['message'])
+        self.assertIn('other-model', error['message'])
+        self.assertNotIn('no-such-model', reply.text, 'an error never echoes a field value')
+        self.assertEqual(backend.calls, [], 'the backend never saw the request')
+
+    def test_an_unknown_model_is_refused_before_a_speaches_upstream_is_asked(self):
+        upstream, backend = self.speaches()
+        reply = post(self.client(backend), {'model': 'no-such-model'})
+        self.assertEqual(reply.status_code, 422)
+        self.assertIn(SPEACHES_MODEL, reply.json()['error']['message'])
+        self.assertEqual(upstream.forms, [], 'no transcription request reached the upstream')
+
+    def test_the_served_list_comes_from_the_same_source_as_v1_models(self):
+        _, backend = self.localai()
+        client = self.client(backend)
+        listed = [m['id'] for m in client.get('/v1/models', headers=auth()).json()['data']]
+        self.assertEqual(listed, [LOCALAI_MODEL])
+        reply = post(client, {'model': 'no-such-model'})
+        self.assertEqual(reply.status_code, 422)
+        self.assertIn(LOCALAI_MODEL, reply.json()['error']['message'])
+        self.assertEqual(post(client, {'model': LOCALAI_MODEL}).status_code, 200)
+
+    def test_whisper_1_without_a_default_is_kept_when_the_upstream_serves_that_name(self):
+        backend, client = self.fake(model_ids=('whisper-1', 'other-model'))
+        self.assertEqual(post(client, {'model': 'whisper-1'}).status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'whisper-1')
+
+    def test_an_unreachable_model_list_leaves_the_old_pass_through(self):
+        class NoList(backends.FakeBackend):
+            async def models(self):
+                raise backends.BackendError('unavailable')
+        backend = NoList()
+        reply = post(self.client(backend), {'model': 'anything'})
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(backend.calls[-1]['model'], 'anything')
+
+
 # ---- privacy: no transcript text or upstream error values in logs or bodies ----------------
 
 class SentinelTest(GatewayCase):
