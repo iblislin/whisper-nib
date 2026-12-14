@@ -476,6 +476,19 @@ QLabel[{ROLE}="left-input-label"][{ERROR}="true"] {{
     border-color: {LABEL_ERROR_BORDER};
 }}
 
+/* --- input.css: a label on BOTH sides (`ui labeled right labeled input`, the correction page's
+   statistics): the input's corners are square and both seams borderless; the focus colour comes
+   back on the seams while focused. The labels are the two rules above. */
+QLineEdit[{ROLE}="both-labeled-input-control"] {{
+    border-radius: 0px;
+    border-left-color: transparent;
+    border-right-color: transparent;
+}}
+QLineEdit[{ROLE}="both-labeled-input-control"]:focus {{
+    border-left-color: {FOCUS_INPUT};
+    border-right-color: {FOCUS_INPUT};
+}}
+
 /* --- button.css: .ui.labeled.button (LabeledButtonGroup) -------------------------------
    `.ui.labeled.button:not([class*="left labeled"]) > .button` has square right corners; its
    `> .label` square left corners; the label is a `.ui.basic.label` (label.css: BASIC_LABEL_*

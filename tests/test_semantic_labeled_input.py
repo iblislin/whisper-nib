@@ -192,5 +192,73 @@ class IconLabelFirst(Themed):
         self.assertFalse(w.label.property(ERROR))
 
 
+class LabelOnBothSides(Themed):
+    """#105: `ui labeled right labeled input`: an icon label first and the unit label last, both
+    joined to the input, whose corners are square and whose seams are borderless on both sides."""
+
+    def make(self):
+        from PySide6.QtGui import QIcon, QPixmap
+        pixmap = QPixmap(14, 14)
+        pixmap.fill(QColor('#000000'))
+        from whisperwriter.semantic_qt.form import FocusFade
+        control = QLineEdit('12')
+        FocusFade.install(control)
+        return LabeledInput(control, 'min', icon=QIcon(pixmap), icon_side=14)
+
+    def test_icon_label_then_the_number_then_the_unit_label_with_no_gap(self):
+        w = self.make()
+        layout = w.layout()
+        self.assertIs(layout.itemAt(0).widget(), w.icon_label)
+        self.assertIs(layout.itemAt(1).widget(), w.control)
+        self.assertIs(layout.itemAt(2).widget(), w.label)
+        self.assertEqual(layout.spacing(), 0)
+        self.assertEqual(w.icon_label.property(ROLE), 'left-input-label')
+        self.assertEqual(w.label.property(ROLE), 'input-label')
+        self.assertEqual(w.control.property(ROLE), 'both-labeled-input-control')
+
+    def test_without_an_icon_it_is_the_old_right_labeled_input(self):
+        w = LabeledInput(NumberInput(0, 600, 1, 30), 'ms')
+        self.assertIsNone(w.icon_label)
+        self.assertEqual(w.control.property(ROLE), 'labeled-input-control')
+        self.assertEqual(w.layout().count(), 2)
+
+    def test_the_labels_are_as_tall_as_the_input_and_touch_it(self):
+        w = self.shown(self.make())
+        control, icon, unit = w.control, w.icon_label, w.label
+        self.assertEqual(icon.height(), control.height())
+        self.assertEqual(unit.height(), control.height())
+        self.assertEqual(icon.geometry().right() + 1, control.geometry().left())
+        self.assertEqual(control.geometry().right() + 1, unit.geometry().left())
+
+    def test_both_labels_are_filled(self):
+        w = self.shown(self.make())
+        for label in (w.icon_label, w.label):
+            image = label.grab().toImage()
+            inside = image.pixelColor(QPoint(image.width() // 2, 2))
+            self.assertTrue(close(inside, QColor(tokens.LABEL_BACKGROUND)), inside.name())
+
+    def test_the_stylesheet_squares_all_four_corners_and_clears_both_seams(self):
+        sheet = build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize()))
+        block = sheet[sheet.index(f'QLineEdit[{ROLE}="both-labeled-input-control"] {{'):]
+        block = block[:block.index('}')]
+        for line in ('border-radius: 0px', 'border-left-color: transparent',
+                     'border-right-color: transparent'):
+            self.assertIn(line, block)
+
+    def test_the_error_state_tints_both_labels_and_keeps_both_seams_borderless(self):
+        w = self.shown(self.make())
+        other = QLineEdit()
+        self.layout.addWidget(other)
+        other.setFocus()
+        APP.processEvents()
+        set_error_state(w, True)
+        self.assertTrue(w.icon_label.property(ERROR))
+        self.assertTrue(w.label.property(ERROR))
+        self.assertIn('border-left-color: transparent', w.control.styleSheet())
+        self.assertIn('border-right-color: transparent', w.control.styleSheet())
+        set_error_state(w, False)
+        self.assertFalse(w.icon_label.property(ERROR))
+
+
 if __name__ == '__main__':
     unittest.main()

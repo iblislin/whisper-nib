@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #105: the label statistics on the 修正 page's toolbar. 已標註 (edit + accept), 修正過 (edit),
-完全正確 (accept), each with its share of 已標註, and 錄音總長 (the audio of the labelled clips,
-minutes). They read the whole corrections data (every labelled clip, last label per clip) on a
+完全正確 (accept), and 錄音總長 (the audio of the labelled clips, minutes), each a labeled input
+(icon label, number, unit label) in equal columns, and under them one ratio bar of the two shares. They read the whole corrections data (every labelled clip, last label per clip) on a
 worker thread, follow label changes through the shared CorrectionState, and cache each clip's
 length by file name.
 
@@ -207,15 +207,13 @@ class StatsWidget(StatsCase):
         self.assertTrue(settle(lambda: stats.control('labelled').text() == '3'))
         self.assertEqual(stats.control('corrected').text(), '1')
         self.assertEqual(stats.control('exact').text(), '2')
-        self.assertIn('33', stats.share_text('corrected'))   # 1 of 3 labelled
-        self.assertIn('67', stats.share_text('exact'))       # 2 of 3 labelled
+        self.assertEqual(stats.bar.counts(), (1, 2))
         self.assertEqual(stats.control('total').text(), '1.7')  # (30 + 10 + 60) s = 1.67 min, not d.wav
 
-    def test_no_label_shows_a_dash_for_each_share(self):
+    def test_no_label_shows_zeros_and_an_empty_bar(self):
         stats = self.make()
         self.assertTrue(settle(lambda: stats.control('labelled').text() == '0'))
-        self.assertIn('—', stats.share_text('corrected'))
-        self.assertIn('—', stats.share_text('exact'))
+        self.assertEqual(stats.bar.counts(), (0, 0))
         self.assertEqual(stats.control('total').text(), '0.0')
 
     def test_a_label_recorded_elsewhere_updates_the_totals(self):
@@ -285,53 +283,129 @@ def apply_real_theme(case):
         theme.apply_theme(APP)
 
 
-class ToolbarRow(Recordings):
+def switch_language(case, language):
+    """Install `language` (`'en'` or `'zh_TW'`) for the rest of this test, and put zh-TW back."""
+    from i18n_support import back_to_source, use_language
+    back_to_source()
+    if language != 'en':
+        use_language(language)
+    case.addCleanup(use_language, 'zh_TW')
+
+
+class PageLayout(Recordings):
+    """The 修正 page (#105): row 1 the button alone, row 2 the four statistics across the whole
+    width, row 3 the ratio bar."""
+
     def setUp(self):
         super().setUp()
         apply_real_theme(self)
         self.page = CorrectionPage(self.state)
         self.addCleanup(self.page.close)
 
-    def show_at(self, width):
-        self.page.resize(width, theme.px(60, 16))
-        self.page.show()
+    def show_at(self, width, page=None):
+        page = page or self.page
+        page.resize(width, theme.px(60, 16))
+        page.show()
         settle(lambda: False, timeout=0.2)
 
-    def origin(self, widget):
-        return widget.mapTo(self.page, QPoint(0, 0))
+    def origin(self, widget, page=None):
+        return widget.mapTo(page or self.page, QPoint(0, 0))
 
-    def test_the_stats_sit_beside_the_button_while_the_row_is_wide(self):
-        self.show_at(theme.px(100, 16))
-        button, stats = self.page.popup_button, self.page.label_stats
-        self.assertLess(self.origin(stats).y(), self.origin(button).y() + button.height())
-        self.assertGreater(self.origin(stats).x(), self.origin(button).x() + button.width())
+    def span(self, widget, page=None):
+        left = self.origin(widget, page).x()
+        return left, left + widget.width()
 
-    def test_beside_the_button_the_stats_take_all_the_spare_width_and_stay_on_one_line(self):
-        # The row's trailing stretch once took half the spare width, so the four statistics wrapped
-        # onto two lines on a 1600 px page although they fitted on one (maintainer, 2026-12-14).
-        button, stats = self.page.popup_button, self.page.label_stats
-        wide = button.sizeHint().width() + stats.sizeHint().width() + theme.px(4, 16)
-        self.show_at(wide)
-        one_line = max(child.height() for child in stats.findChildren(QLineEdit))
-        self.assertGreater(self.origin(stats).x(), self.origin(button).x() + button.width())
-        self.assertLess(stats.height(), 2 * one_line,
-                        'the statistics wrapped although the row had room for them on one line')
+    def content_edges(self, page=None):
+        page = page or self.page
+        margins = page.layout().contentsMargins()
+        return margins.left(), page.width() - margins.right()
 
-    def test_the_stats_wrap_to_their_own_row_when_the_row_is_narrow(self):
+    def inputs(self, page=None):
+        stats = (page or self.page).label_stats
+        return [stats.labeled(key) for key in KEYS]
+
+    def test_row_one_holds_only_the_button_left_aligned_at_its_natural_size(self):
+        self.show_at(theme.px(110, 16))
         button, stats = self.page.popup_button, self.page.label_stats
-        self.show_at(button.sizeHint().width() + theme.px(1, 16))
+        left, _right = self.content_edges()
+        self.assertEqual(self.origin(button).x(), left)
+        self.assertEqual(button.width(), button.sizeHint().width())
+        # nothing shares its row: the statistics start below it
         self.assertGreaterEqual(self.origin(stats).y(), self.origin(button).y() + button.height())
-        self.assertEqual(self.origin(stats).x(), self.origin(button).x())
-        # on its own row the stats stay inside the page: they wrap within the width they are given
-        self.assertLessEqual(self.origin(stats).x() + stats.width(), self.page.width())
+        beside = [child for child in self.page.findChildren(QLineEdit)
+                  if child.isVisible() and self.origin(child).y() < self.origin(button).y() + button.height()
+                  and self.origin(child).y() + child.height() > self.origin(button).y()
+                  and child.objectName().startswith('label_stats_')]
+        self.assertEqual(beside, [])
 
-    def test_the_stats_never_make_the_page_wider_than_a_small_viewport(self):
-        # ActionRowLayout gave the stats their full natural width (about 1,170 px in English), which
-        # widened the whole page; the minimum must stay near the page's own minimum. Shown first:
-        # the layouts compute their minimum only once the page has been polished.
+    def test_the_four_stats_span_the_whole_width_in_equal_columns(self):
+        self.show_at(theme.px(110, 16))
+        left, right = self.content_edges()
+        spans = [self.span(widget) for widget in self.inputs()]
+        self.assertAlmostEqual(spans[0][0], left, delta=1)
+        self.assertAlmostEqual(spans[-1][1], right, delta=1)
+        ys = {self.origin(widget).y() for widget in self.inputs()}
+        self.assertEqual(len(ys), 1, 'one row at a wide width')
+        widths = [widget.width() for widget in self.inputs()]
+        self.assertLessEqual(max(widths) - min(widths), 2, widths)
+        for (_a, end), (start, _b) in zip(spans, spans[1:]):
+            self.assertGreater(start, end, 'no overlap')
+
+    def test_the_stats_wrap_two_by_two_at_the_minimum_width_and_never_overflow(self):
+        for language in ('zh_TW', 'en'):
+            with self.subTest(language=language):
+                switch_language(self, language)
+                page = CorrectionPage(self.state)
+                self.addCleanup(page.close)
+                page.show()
+                settle(lambda: False, timeout=0.2)
+                minimum = page.minimumSizeHint().width()
+                self.assertLessEqual(minimum, theme.px(40, 16))
+                self.show_at(minimum, page)
+                left, right = self.content_edges(page)
+                for widget in self.inputs(page):
+                    start, end = self.span(widget, page)
+                    self.assertGreaterEqual(start, left, widget.objectName())
+                    self.assertLessEqual(end, right, widget.objectName())
+                    self.assertGreaterEqual(widget.width(), widget.minimumSizeHint().width())
+                bar = page.label_stats.bar
+                self.assertLessEqual(self.span(bar, page)[1], right)
+                # a row has fewer than four of them
+                rows = {}
+                for widget in self.inputs(page):
+                    rows.setdefault(self.origin(widget, page).y(), []).append(widget)
+                self.assertLess(max(len(row) for row in rows.values()), 4, language)
+
+    def test_the_minimum_width_is_not_wider_than_it_was(self):
+        # the statistics are one column at the narrowest: the page needs no more than before
         self.page.show()
         settle(lambda: False, timeout=0.2)
         self.assertLessEqual(self.page.minimumSizeHint().width(), theme.px(40, 16))
+
+    def test_each_stat_has_an_icon_label_and_a_unit_label_joined_to_the_number(self):
+        self.show_at(theme.px(110, 16))
+        for key in KEYS:
+            labeled = self.page.label_stats.labeled(key)
+            icon, number, unit = labeled.icon_label, labeled.control, labeled.label
+            self.assertEqual(self.span(icon)[1], self.span(number)[0], f'{key}: icon label touches the number')
+            self.assertEqual(self.span(number)[1], self.span(unit)[0], f'{key}: unit label touches the number')
+            self.assertEqual(icon.height(), number.height(), key)
+            self.assertEqual(unit.height(), number.height(), key)
+            self.assertEqual(self.origin(icon).y(), self.origin(number).y(), key)
+            self.assertTrue(unit.text(), key)
+            self.assertEqual(icon.text(), '', 'the icon label holds only the icon')
+        # the number itself carries both seams: square corners and a borderless edge on each side
+        number = self.page.label_stats.control('labelled')
+        self.assertEqual(number.property('semanticRole'), 'both-labeled-input-control')
+        self.assertIn('QLineEdit[semanticRole="both-labeled-input-control"]', APP.styleSheet())
+
+    def test_the_ratio_bar_is_the_third_row_across_the_full_width(self):
+        self.show_at(theme.px(110, 16))
+        bar = self.page.label_stats.bar
+        left, right = self.content_edges()
+        self.assertEqual(self.span(bar), (left, right))
+        lowest = max(self.origin(widget).y() + widget.height() for widget in self.inputs())
+        self.assertGreaterEqual(self.origin(bar).y(), lowest)
 
 
 class Lengths:
@@ -422,6 +496,21 @@ class NumberBoxes(StatsCase):
         for key in KEYS:
             self.assert_text_fits(stats, key)
 
+    def test_long_values_are_not_clipped_at_the_narrowest_width_in_both_languages(self):
+        # The boxes stretch with their column, so at a wide width they have room whatever their
+        # minimum is. At the narrowest width the column is the widest item's minimum: a minimum
+        # that ignored the text would clip the box of the widest unit.
+        for language in ('zh_TW', 'en'):
+            with self.subTest(language=language):
+                switch_language(self, language)
+                stats = self.make(read=long_statuses, durations=Lengths(599994 / 12345))
+                stats.show()
+                self.assertTrue(settle(lambda: stats.control('total').text() == '9,999.9'))
+                stats.resize(stats.minimumSizeHint().width(), stats.sizeHint().height())
+                settle(lambda: False, timeout=0.1)
+                for key in KEYS:
+                    self.assert_text_fits(stats, key)
+
     def test_the_row_gives_each_box_and_unit_its_size_hint(self):
         # Measured before the fix: a 197 px item was placed at 172 px and its unit label squeezed.
         stats = self.long_stats()
@@ -444,7 +533,7 @@ class StatIcons(StatsCase):
         for key, name, colour, _title in ICON_CASES:
             self.assertEqual(stats.icon_name(key), name, key)
             self.assertEqual(stats.icon_colour(key), colour, key)
-            image = stats.icon(key).pixmap().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+            image = stats.icon_pixmap(key).toImage().convertToFormat(QImage.Format.Format_ARGB32)
             target = QColor(colour)
             visible = [image.pixelColor(x, y) for x in range(image.width())
                        for y in range(image.height()) if image.pixelColor(x, y).alpha() > 0]
@@ -467,14 +556,14 @@ class StatIcons(StatsCase):
         ratio = stats.devicePixelRatioF()
         for key, action in (('corrected', 'edit'), ('exact', 'accept')):
             expected = cpn.status_icon(action, side, ratio).pixmap(QSize(side, side))
-            actual = stats.icon(key).pixmap()
+            actual = stats.icon_pixmap(key)
             self.assertEqual(actual.toImage().convertToFormat(QImage.Format.Format_ARGB32),
                              expected.toImage().convertToFormat(QImage.Format.Format_ARGB32), key)
 
     def test_each_icon_is_one_line_of_the_toolbar_text_tall(self):
         stats = self.make()
         for key, _name, _colour, _title in ICON_CASES:
-            pixmap = stats.icon(key).pixmap()
+            pixmap = stats.icon_pixmap(key)
             self.assertEqual(pixmap.height() / pixmap.devicePixelRatio(),
                              stats.fontMetrics().lineSpacing(), key)
 

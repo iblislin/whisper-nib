@@ -118,11 +118,15 @@ ELEMENTS = [
     element('Right labeled number input',
             ['semantic_qt.NumberInput[labeled-input-control]',
              'semantic_qt.DecimalInput[labeled-input-control]', 'semantic_qt.LabeledInput',
-             'QLabel[input-label]',
-             'QLineEdit[labeled-input-control]'],    # the read-only statistics of the 修正 page (#105)
+             'QLabel[input-label]'],
             'elements/input: ui right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='the harness has the left labeled input; the right one is pending',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
+    element('Labeled input with a label on both sides',
+            ['QLineEdit[both-labeled-input-control]'],    # the read-only statistics of the 修正 page (#105)
+            'elements/input: ui labeled right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
+            notes='an icon label before the number and the unit label after it, both joined to it '
+                  '(the harness has each side alone); the statistics of the 修正 page'),
     element('Left labeled dropdown (icon label)',
             ['semantic_qt.Dropdown[left-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]',
              'semantic_qt.IconPrefixedInput'],
@@ -234,6 +238,11 @@ ELEMENTS = [
             STYLED, None, S(), 'none',
             notes='harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and '
                   'error are the set_* methods'),
+    element('Ratio bar (two segments)', ['RatioBar'], 'modules/progress: ui multiple small progress',
+            STYLED, None, S(), 'painted',
+            notes='ui/ratio_bar.py (#105): fomantic-qt has one bar with a 2.5em minimum width and '
+                  '2.9.4 has no multiple form, so the track and the two segments are painted from '
+                  'the small-progress tokens; a tooltip popup per segment, no states'),
     element('Tooltip', [], 'modules/popup: ui popup', STYLED, None, S(), 'none',
             notes='a fomantic-qt `Popup` since #25 (F10), created on demand by '
                   'ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip'),

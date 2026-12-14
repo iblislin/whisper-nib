@@ -255,6 +255,10 @@ PROGRESS_ERROR_TEXT = '#912D2B'          # .ui.progress.error > .label
 # 0.5em); its bar holds no text, so `.bar:not(:empty)`'s 2.5em minimum does not apply
 PROGRESS_TINY_FONT_EM = 0.85714286
 PROGRESS_TINY_BAR_HEIGHT_EM = 0.5
+# `.ui.small.progress`: font-size @small (13/14 rem), `.bar { height: 1em }` (progress.css:609-614);
+# the ratio bar of the correction page (#105) is this size, its segments hold no text
+PROGRESS_SMALL_FONT_EM = 0.92857143
+PROGRESS_SMALL_BAR_HEIGHT_EM = 1.0
 # Fomantic's progress is as wide as its container; a table cell hands a widget only its size
 # hint, so a tiny one asks for this width (em of its own font): WhisperWriter's own choice
 PROGRESS_TINY_WIDTH_EM = 9

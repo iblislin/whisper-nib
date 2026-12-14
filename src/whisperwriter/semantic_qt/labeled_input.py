@@ -7,6 +7,9 @@ Fomantic 2.9.4: the label is a plain `.ui.label` (#E8E8E8, rgba(0,0,0,.6), bold)
 labeled-input padding `.78571429em .833em`; the input's right corners are square and its right
 border transparent (it turns the focus colour on focus); in the form error state the label is
 tinted #ECD1D1 with #9F3A38 text and a #E0B4B4 border. The label is as tall as the input.
+
+A label on BOTH sides is `ui labeled right labeled input` (an icon label first, the unit label
+last): the input's four corners are square and both its side borders transparent (#105).
 """
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -21,20 +24,24 @@ LABEL_ROLE = 'input-label'
 # transparent border seam are on the input's LEFT side.
 LEFT_CONTROL_ROLE = 'left-labeled-input-control'
 LEFT_LABEL_ROLE = 'left-input-label'
+# A label on both sides: the input has square corners and a transparent seam on each side.
+BOTH_CONTROL_ROLE = 'both-labeled-input-control'
 
 
 class LabeledInput(QWidget):
-    """`control` (a number input or line edit) with `unit` in a filled label on its right.
+    """`control` (a number input or line edit) with `unit` in a filled label on its right, and,
+    when `icon` is given, a filled label holding only that icon on its LEFT (`ui labeled right
+    labeled input`; `icon_side` is the icon's logical px). `icon_label` is the left label, or None.
 
     `value()` / `setValue()` and every other attribute the wrapper lacks reach the control,
     so a caller can treat it like the control itself; `set_error_state(labeled, ...)` tints
-    the label together with the control.
+    the labels together with the control.
     """
 
-    def __init__(self, control, unit, parent=None):
+    def __init__(self, control, unit, parent=None, icon=None, icon_side=None):
         super().__init__(parent)
         self.control = control
-        control.setProperty(ROLE, CONTROL_ROLE)
+        control.setProperty(ROLE, CONTROL_ROLE if icon is None else BOTH_CONTROL_ROLE)
         self.label = QLabel(unit)
         self.label.setProperty(ROLE, LABEL_ROLE)
         self.label.setAlignment(Qt.AlignCenter)
@@ -43,6 +50,10 @@ class LabeledInput(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        self.icon_label = None
+        if icon is not None:
+            self.icon_label = IconLabel(icon, icon_side)
+            layout.addWidget(self.icon_label, 0)
         layout.addWidget(control, 1)
         layout.addWidget(self.label, 0)
         self.setFocusProxy(control)
@@ -50,7 +61,10 @@ class LabeledInput(QWidget):
 
     def error_parts(self):
         """The widgets `set_error_state` puts into the error state with this one."""
-        return [self.control, self.label]
+        parts = [self.control, self.label]
+        if self.icon_label is not None:
+            parts.append(self.icon_label)
+        return parts
 
     def unit(self):
         return self.label.text()
@@ -87,6 +101,16 @@ class IconLabel(QLabel):
         self.setPixmap(blank)
         # Ignored vertically: the label takes the input's height instead of its own.
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Ignored)
+
+    def set_icon(self, icon, side):
+        """Show another icon (a new pixel ratio or font size): the label is resized to fit it."""
+        self.icon = icon if icon is not None else QIcon()
+        self.side = int(side)
+        blank = QPixmap(self.side, self.side)
+        blank.fill(Qt.transparent)
+        self.setPixmap(blank)
+        self.updateGeometry()
+        self.update()
 
     def paintEvent(self, event):
         super().paintEvent(event)       # background, border, radii and padding of the stylesheet

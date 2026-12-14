@@ -438,6 +438,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   value stays. The style is UI state in `ui-state.json` (key `export_style`), not a setting. Colours
   are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
   is not a themed window.
+- **The 修正 page's top is three rows** (#105, maintainer 2026-12-14): the 「以浮動視窗開啟」 button alone,
+  left-aligned at its natural size; the four label statistics in equal columns across the whole width
+  (`ui/widgets/equal_columns_layout.py`: four columns, else 2 x 2, else one, never wider than the page),
+  each ONE `ui labeled right labeled input` (`semantic_qt.LabeledInput(control, unit, icon=...)`: icon label,
+  read-only number, unit label); and one `ui small progress` ratio bar (`ui/ratio_bar.py`) across the full
+  width, a `BLUE` segment (corrected) and a `GREEN` one (exactly right) as wide as their shares of the
+  labelled clips, no text, a tooltip with the count and percentage on each segment, an empty track when
+  nothing is labelled. Guarded by `tests/test_correction_label_stats.py` and `tests/test_ratio_bar.py`.
 - **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
   height; the result box (`committed`, top: always the recognised text, #106) and the correction box (`edit`, bottom) of
   `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the

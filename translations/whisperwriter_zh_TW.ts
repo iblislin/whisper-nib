@@ -2429,8 +2429,12 @@ Takes effect after the program restarts.</source>
         <translation>分鐘</translation>
     </message>
     <message>
-        <source>({share})</source>
-        <translation>（{share}）</translation>
+        <source>Corrected {count} dictations ({share}%)</source>
+        <translation>修正過 {count} 段（{share}%）</translation>
+    </message>
+    <message>
+        <source>Exactly right {count} dictations ({share}%)</source>
+        <translation>完全正確 {count} 段（{share}%）</translation>
     </message>
 </context>
 <context>

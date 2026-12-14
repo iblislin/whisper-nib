@@ -477,23 +477,8 @@ class CorrectionPage(QWidget):
         base = _base(self)
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        # The toolbar (#105): the floating-window button and the label statistics, which sit beside
-        # the button while both fit the page's width, and on a line of their own under it otherwise
-        # (`_fit_toolbar`). Two rows, so the statistics can move between them.
-        self._gap = theme.px(theme.ACTION_GAP_EM, base)
-        self._line_gap = theme.px(theme.LABELS_GAP_EM, base)
-        toolbar = QWidget()
-        toolbar.setAttribute(Qt.WA_TranslucentBackground, True)
-        self._toolbar_layout = QVBoxLayout(toolbar)
-        self._toolbar_layout.setContentsMargins(0, 0, 0, 0)
-        self._toolbar_layout.setSpacing(self._line_gap)
-        self._button_row = QHBoxLayout()
-        self._button_row.setContentsMargins(0, 0, 0, 0)
-        self._button_row.setSpacing(self._gap)
-        self._stats_row = QHBoxLayout()
-        self._stats_row.setContentsMargins(0, 0, 0, 0)
-        self._toolbar_layout.addLayout(self._button_row)
-        self._toolbar_layout.addLayout(self._stats_row)
+        # Row 1 (#105): the floating-window button alone, left-aligned at its natural size.
+        # Row 2 and 3: the label statistics, which use the whole width of the page (LabelStats).
         self.popup_button = QPushButton(translate('app_window', 'Open as a floating window'))
         self.popup_button.setObjectName('correction_open_popup_button')
         self.popup_button.setToolTip(translate(
@@ -501,14 +486,9 @@ class CorrectionPage(QWidget):
                           'were dictating into; this page only records the label.'))
         self.popup_button.clicked.connect(self.openPopupRequested)
         self.render_icon()
-        self._button_row.addWidget(self.popup_button)
-        self._button_row.addStretch(1)      # keeps the button at its size; the statistics go before it
+        layout.addWidget(self.popup_button, 0, Qt.AlignLeft)
         self.label_stats = LabelStats(state)
-        # a stretch factor: the statistics take the whole row, so their flow lays out in one line
-        # whenever the line is wide enough, not in the width of their size hint
-        self._stats_row.addWidget(self.label_stats, 1)
-        self._stats_beside = False
-        layout.addWidget(toolbar)
+        layout.addWidget(self.label_stats)
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
         layout.addWidget(self.panel, 1)
 
@@ -526,33 +506,6 @@ class CorrectionPage(QWidget):
         if event.type() == QEvent.DevicePixelRatioChange:
             self.render_icon()
         return super().event(event)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_toolbar()
-
-    def _fit_toolbar(self):
-        """The statistics beside the button while the two fit the page's width, else on a line of
-        their own under it, where they take the whole width and wrap inside it (#105). They are
-        moved between the rows, not left in one row to be squeezed: a row that cannot give them
-        their natural width would clip them, and a row that asks for it widens the whole page."""
-        margins = self.layout().contentsMargins()
-        width = self.width() - margins.left() - margins.right()
-        needed = self.popup_button.sizeHint().width() + self._gap + self.label_stats.sizeHint().width()
-        beside = width >= needed
-        if beside == self._stats_beside:
-            return
-        self._stats_beside = beside
-        self._button_row.removeWidget(self.label_stats)
-        self._stats_row.removeWidget(self.label_stats)
-        if beside:
-            self._button_row.insertWidget(1, self.label_stats, 1)
-        else:
-            self._stats_row.insertWidget(0, self.label_stats, 1)
-        # The trailing stretch keeps the button at its size; while the statistics sit beside it they
-        # take ALL the spare width, or the stretch would halve it and wrap them for no reason.
-        self._button_row.setStretch(self._button_row.count() - 1, 0 if beside else 1)
-        self._toolbar_layout.setSpacing(0 if beside else self._line_gap)
 
     def showEvent(self, event):
         super().showEvent(event)

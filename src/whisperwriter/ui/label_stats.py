@@ -1,17 +1,22 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The label statistics of the 「修正」 page's toolbar (#105, user 2026-12-13): four read-only numbers
-with their units, the same look as the status page's totals. Each stat's title is an icon (the
-full title is its tooltip and accessible name): the history list's edit and accept icons for
-修正過 and 完全正確, neutral grey Phosphor icons for 已標註 and 錄音總長. Each number box is as wide
-as its text (never narrower than NUMBER_EM), so a five-digit value is not clipped.
+The label statistics of the 「修正」 page (#105, user 2026-12-13, laid out again 2026-12-14): four
+read-only numbers and, under them, one ratio bar. Each stat is ONE `ui labeled right labeled input`
+(`semantic_qt.LabeledInput` with an icon): a filled label with the stat's icon on the left (the full
+title is its tooltip and accessible name, with the number's): the history list's edit and accept
+icons for 修正過 and 完全正確, neutral grey Phosphor icons for 已標註 and 錄音總長; the read-only
+number; and the unit in a filled label on the right. The four sit in equal columns that use the
+whole width (`EqualColumnsLayout`). A number box is never narrower than its text (nor NUMBER_EM), so
+a five-digit value is not clipped, and stretches with its column. The bar (`RatioBar`) is the two
+shares of 已標註: a blue segment for 修正過 and a green one for 完全正確, no numbers on it; a tooltip
+on each segment gives the count and the percentage.
 
 - 已標註: the clips labelled `edit` or `accept` (the training data), counted over the WHOLE
   corrections data, not only the history list. Each clip counts once, by its last label
   (`correction_panel.label_statuses`, corrections.jsonl winning over the weak file).
-- 修正過: `edit`, with its share of 已標註.
-- 完全正確: `accept`, with its share of 已標註. A share with nothing labelled is an em dash.
+- 修正過: `edit`; its share of 已標註 is the blue segment of the bar.
+- 完全正確: `accept`; its share is the green segment. With nothing labelled the bar is an empty track.
 - 錄音總長: the length of the labelled clips' audio, in minutes, read from each wav header
   (the stdlib `wave` module, nothing decoded). Each file name is measured once (DurationCache).
 
@@ -25,14 +30,16 @@ from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QStyle, QStyleOptionFrame, QWidget
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame, QVBoxLayout, QWidget
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import LabeledInput
 from whisperwriter.ui import theme
 from whisperwriter.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
                                                phosphor_icon, status_icon)
-from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.ratio_bar import RatioBar
+from whisperwriter.ui.widgets.equal_columns_layout import EqualColumnsLayout
 
 log = logging.getLogger('label_stats')
 
@@ -50,8 +57,10 @@ ITEMS = (
     ('exact', QT_TRANSLATE_NOOP('label_stats', 'Exactly right'), QT_TRANSLATE_NOOP('label_stats', 'dictations')),
     ('total', QT_TRANSLATE_NOOP('label_stats', 'Total audio'), QT_TRANSLATE_NOOP('label_stats', 'minutes')),
 )
-SHARE_TEXT = QT_TRANSLATE_NOOP('label_stats', '({share})')
-NO_SHARE = '—'
+# The tooltip of each ratio-bar segment: the count and its share of 已標註 ({share} is a whole
+# percentage, or an em dash when nothing is labelled, which leaves no segment to point at).
+CORRECTED_TIP = QT_TRANSLATE_NOOP('label_stats', 'Corrected {count} dictations ({share}%)')
+EXACT_TIP = QT_TRANSLATE_NOOP('label_stats', 'Exactly right {count} dictations ({share}%)')
 # The number's box is never narrower than this (about a count of four digits); a longer text
 # widens it (#105), see LabelStats._fit_number.
 NUMBER_EM = 4.0
@@ -122,9 +131,12 @@ class DurationCache:
 
 
 class LabelStats(QWidget):
-    """The four totals, each a read-only `ui right labeled input` (the number, then its unit),
-    with the share of 已標註 beside 修正過 and 完全正確. The items are one flow: they wrap onto
-    the next line when the row is narrow, and each item wraps as a whole.
+    """The four totals and the ratio bar under them (#105). Each total is ONE `ui labeled right
+    labeled input`: the stat's icon in a filled label on the left (the full title is its tooltip
+    and accessible name), the read-only number, and the unit in a filled label on the right. The
+    four sit in equal columns that use the whole width (2 x 2 and then one column when the page
+    is too narrow, never wider than it), and the bar below them spans the full width: a blue
+    segment for 修正過 and a green one for 完全正確, as wide as their shares of 已標註.
 
     `read` returns wav -> action (default: every labelled clip); `durations` is a DurationCache.
     `debounce_ms` is how long to wait after the last change before reading again."""
@@ -137,8 +149,6 @@ class LabelStats(QWidget):
         self._durations = durations or DurationCache()
         self._controls = {}
         self._inputs = {}
-        self._shares = {}
-        self._icons = {}
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='label-stats')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
@@ -150,31 +160,28 @@ class LabelStats(QWidget):
 
         self._base = max(1, self.fontInfo().pixelSize())
         self.setAttribute(Qt.WA_TranslucentBackground, True)
-        flow = FlowLayout(self, spacing=theme.px(theme.FIELD_MARGIN_EM, self._base),
-                          line_spacing=theme.px(theme.LABELS_GAP_EM, self._base))
-        flow.setContentsMargins(0, 0, 0, 0)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(theme.px(theme.FIELD_MARGIN_EM, self._base))
+        self._grid = EqualColumnsLayout(spacing=theme.px(theme.FIELD_MARGIN_EM, self._base),
+                                        line_spacing=theme.px(theme.LABELS_GAP_EM, self._base))
+        page.addLayout(self._grid)
         for key, title, unit in ITEMS:
-            flow.addWidget(self._item(key, title, unit, self._base))
+            self._grid.addWidget(self._item(key, title, unit))
+        self.bar = RatioBar((theme.BLUE, theme.GREEN))
+        self.bar.setObjectName('label_stats_bar')
+        page.addWidget(self.bar)
         self._render_icons()
+        self._show_counts(Tally(0, 0, 0, 0.0))
 
         state.labelChanged.connect(self._changed)
         state.historyChanged.connect(self._changed)
         self._changed()
 
-    def _item(self, key, title, unit, base):
-        """One stat: its icon (the title is its tooltip), then the read-only number with its unit,
-        then (for the two shares) the percentage in brackets. The number and the icon both carry
-        the full title as tooltip and accessible name (#105)."""
-        item = QWidget()
-        item.setAttribute(Qt.WA_TranslucentBackground, True)
-        row = QHBoxLayout(item)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(theme.px(theme.LABELS_GAP_EM, base))
-        icon = QLabel()
-        icon.setObjectName(f'label_stats_{key}_icon')
-        icon.setToolTip(tr(title))
-        icon.setAccessibleName(tr(title))
-        row.addWidget(icon)
+    def _item(self, key, title, unit):
+        """One stat: the read-only number between its icon and its unit. The number and the icon
+        both carry the full title as tooltip and accessible name (#105)."""
+        side = self.fontMetrics().lineSpacing()
         control = QLineEdit('—')
         control.setObjectName(f'label_stats_{key}')
         control.setReadOnly(True)
@@ -183,17 +190,15 @@ class LabelStats(QWidget):
         control.setToolTip(tr(title))
         control.setAccessibleName(tr(title))
         self._fit_number(control)
-        labeled = LabeledInput(control, tr(unit))
-        row.addWidget(labeled)
+        labeled = LabeledInput(control, tr(unit), icon=QIcon(), icon_side=side)
+        labeled.setObjectName(f'label_stats_{key}_input')
+        icon = labeled.icon_label
+        icon.setObjectName(f'label_stats_{key}_icon')
+        icon.setToolTip(tr(title))
+        icon.setAccessibleName(tr(title))
         self._controls[key] = control
         self._inputs[key] = labeled
-        self._icons[key] = icon
-        if key in ('corrected', 'exact'):
-            share_label = QLabel('')
-            share_label.setObjectName(f'label_stats_{key}_share')
-            row.addWidget(share_label)
-            self._shares[key] = share_label
-        return item
+        return labeled
 
     # -- the icons and the number boxes (#105) ---------------------------------------------
     def event(self, event):
@@ -214,18 +219,18 @@ class LabelStats(QWidget):
         weight follows the physical size (ui-design.md)."""
         side = self.fontMetrics().lineSpacing()
         ratio = self.devicePixelRatioF()
-        for key, label in self._icons.items():
+        for key, labeled in self._inputs.items():
             if key in ICON_ACTIONS:
                 icon = status_icon(ICON_ACTIONS[key], side, ratio)
             else:
                 icon = phosphor_icon(NEUTRAL_ICONS[key], NEUTRAL_COLOUR, side, ratio)
-            label.setPixmap(icon.pixmap(QSize(side, side)))
-            label.setFixedSize(side, side)
+            labeled.icon_label.set_icon(icon, side)
 
     def _fit_number(self, control):
-        """The read-only box is as wide as its text needs (#105): the text's advance plus the
-        style's frame, border and padding (the part of the box the text does not get), plus Qt's
-        text margin on both sides; never narrower than NUMBER_EM. The FlowLayout reflows after it."""
+        """The read-only box is NEVER narrower than its text needs (#105): the text's advance plus
+        the style's frame, border and padding (the part of the box the text does not get), plus
+        Qt's text margin on both sides; and never narrower than NUMBER_EM. Wider than that the
+        box stretches with its column, the number stays right-aligned."""
         control.ensurePolished()        # the style sheet's padding is known only once polished
         advance = control.fontMetrics().horizontalAdvance(control.text())
         option = QStyleOptionFrame()
@@ -236,7 +241,7 @@ class LabelStats(QWidget):
                                                    option, control)
         chrome = control.width() - text_rect.width()
         needed = advance + chrome + 2 * TEXT_MARGIN_PX
-        control.setFixedWidth(max(theme.px(NUMBER_EM, self._base), needed))
+        control.setMinimumWidth(max(theme.px(NUMBER_EM, self._base), needed))
 
     # -- what a test or the page reads -----------------------------------------------------
     def control(self, key):
@@ -246,15 +251,17 @@ class LabelStats(QWidget):
         return self._inputs[key].unit()
 
     def labeled(self, key):
-        """The LabeledInput of a stat: its box and its unit label."""
+        """The LabeledInput of a stat: its icon label, its box and its unit label."""
         return self._inputs[key]
 
-    def share_text(self, key):
-        return self._shares[key].text()
-
     def icon(self, key):
-        """The QLabel that shows the stat's icon (its tooltip is the stat's title)."""
-        return self._icons[key]
+        """The label that shows the stat's icon (its tooltip is the stat's title)."""
+        return self._inputs[key].icon_label
+
+    def icon_pixmap(self, key):
+        """The pixmap the stat's icon label paints, one line tall."""
+        label = self.icon(key)
+        return label.icon.pixmap(QSize(label.side, label.side))
 
     def icon_name(self, key):
         """The Phosphor name of the stat's icon."""
@@ -292,6 +299,9 @@ class LabelStats(QWidget):
             pass
 
     def _apply(self, result):
+        self._show_counts(result)
+
+    def _show_counts(self, result):
         texts = {
             'labelled': f'{result.labelled:,}',
             'corrected': f'{result.corrected:,}',
@@ -301,24 +311,23 @@ class LabelStats(QWidget):
         for key, text in texts.items():
             self._controls[key].setText(text)
             self._fit_number(self._controls[key])
-        for key, part in (('corrected', result.corrected), ('exact', result.exact)):
-            percent = share(part, result.labelled)
-            text = NO_SHARE if percent is None else f'{percent}%'
-            self._shares[key].setText(tr(SHARE_TEXT).format(share=text))
+        self.bar.set_counts(result.corrected, result.exact, (
+            self._segment_tip(CORRECTED_TIP, result.corrected, result.labelled),
+            self._segment_tip(EXACT_TIP, result.exact, result.labelled)))
         self._reflow()
 
+    @staticmethod
+    def _segment_tip(template, count, labelled):
+        percent = share(count, labelled)
+        return tr(template).format(count=f'{count:,}', share='—' if percent is None else percent)
+
     def _reflow(self):
-        """Re-place the items after a box changed width (#105). A child's size change reaches its
-        parent layout only as a queued LayoutRequest, so the FlowLayout measured the rows before
-        the new widths were in (measured: a 197 px row given 172 px and its unit squeezed). Each
-        row is invalidated now, and the flow is activated at once."""
-        # Bottom-up: each row's own layout, then the row, then the flow; each is the top-level
-        # layout of its own widget, so activate() re-measures it now and not on the next event.
+        """Re-place the stats after a box changed width (#105). A child's size change reaches its
+        parent layout only as a queued LayoutRequest, so the grid measured its columns before the
+        new widths were in (measured: a 197 px row given 172 px and its unit squeezed). Each
+        input is invalidated now, and the layouts are activated at once."""
         for labeled in self._inputs.values():
             labeled.layout().invalidate()
             labeled.layout().activate()
-            row = labeled.parentWidget()
-            row.layout().invalidate()
-            row.layout().activate()
         self.layout().invalidate()
         self.layout().activate()
