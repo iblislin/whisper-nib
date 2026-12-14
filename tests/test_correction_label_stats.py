@@ -36,6 +36,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOpt
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui import label_stats as ls  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -277,9 +278,9 @@ def apply_real_theme(case):
 
     def restore():
         font, sheet, style = saved
-        APP.setStyleSheet(sheet)
+        set_style_sheet(APP, sheet)
         APP.setFont(font)
-        APP.setStyle(style)
+        set_style(APP, style)
 
     case.addCleanup(restore)
     # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in

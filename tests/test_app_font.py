@@ -31,6 +31,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 import fomantic_qt  # noqa: E402
 from fomantic_qt import fonts as fqt_fonts  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import theme  # noqa: E402
 
 STACK = ['FQT Latin', 'Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC']
@@ -52,7 +53,7 @@ class ApplicationFont(unittest.TestCase):
 
         def restore():
             theme.remove_theme_helpers(APP)
-            APP.setStyleSheet(sheet)
+            set_style_sheet(APP, sheet)
             APP.setPalette(palette)
             APP.setFont(font)
 
@@ -262,7 +263,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
 
         def restore():
             theme.remove_theme_helpers(APP)
-            APP.setStyleSheet(sheet)
+            set_style_sheet(APP, sheet)
             APP.setPalette(palette)
             APP.setFont(font)
         self.addCleanup(restore)

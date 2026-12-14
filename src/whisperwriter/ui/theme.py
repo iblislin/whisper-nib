@@ -24,6 +24,7 @@ from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.theme_helpers import (  # noqa: F401  (re-exported)
     install_theme_helpers, remove_theme_helpers, theme_helpers,
 )
+from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # GC-safe (#119)
 from whisperwriter.ui.stylesheet import (  # noqa: F401  (re-exported)
     ERROR, GROUP_FOCUS, GROUP_POSITION, ICON_VARIANT, PRIMARY_VARIANT, ROLE, SECONDARY_VARIANT,
     VARIANT,
@@ -258,7 +259,7 @@ def apply_theme(app):
     colour scheme is pinned to light; otherwise a dark Windows setting would give the
     palette's light text on the stylesheet's white inputs.
     """
-    app.setStyle('Fusion')
+    set_style(app, 'Fusion')
     hints = app.styleHints()
     if hasattr(hints, 'setColorScheme'):
         hints.setColorScheme(Qt.ColorScheme.Light)
@@ -285,7 +286,7 @@ def apply_theme(app):
     app.setFont(font)
     base_px = QFontInfo(font).pixelSize()
     configure_fomantic(app)
-    app.setStyleSheet(build_stylesheet(base_px))
+    set_style_sheet(app, build_stylesheet(base_px))
     # Tooltip font, the scroll bars' fade, plain tooltips wrapped (ui/widgets/theme_helpers.py).
     install_theme_helpers(app)
     return base_px

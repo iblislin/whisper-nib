@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import build_stylesheet, tokens  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -112,7 +113,7 @@ class KeycapFit(unittest.TestCase):
     def restore(self):
         font, palette, sheet = self.before
         theme.remove_theme_helpers(APP)
-        APP.setStyleSheet(sheet)
+        set_style_sheet(APP, sheet)
         APP.setPalette(palette)
         APP.setFont(font)
 
@@ -121,7 +122,7 @@ class KeycapFit(unittest.TestCase):
         font = APP.font()
         font.setPixelSize(round(QFontInfo(self.font).pixelSize() * scale))
         APP.setFont(font)
-        APP.setStyleSheet(build_stylesheet(QFontInfo(font).pixelSize()))
+        set_style_sheet(APP, build_stylesheet(QFontInfo(font).pixelSize()))
 
     def editor(self, text, width):
         theme_editor = widgets.HotkeyListEditor()

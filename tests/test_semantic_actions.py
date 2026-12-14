@@ -25,13 +25,14 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import Buttons, Field, Toggle, build_stylesheet, stylesheet, tokens  # noqa: E402
 
 
 def themed():
-    APP.setStyle('Fusion')
+    set_style(APP, 'Fusion')
     base = max(1, QFontInfo(APP.font()).pixelSize())
-    APP.setStyleSheet(build_stylesheet(base))
+    set_style_sheet(APP, build_stylesheet(base))
 
 
 def pixel(widget, x, y):
@@ -41,7 +42,7 @@ def pixel(widget, x, y):
 class BasicButton(unittest.TestCase):
     def setUp(self):
         themed()
-        self.addCleanup(APP.setStyleSheet, '')
+        self.addCleanup(set_style_sheet, APP, '')
 
     def test_tokens_are_fomantics_basic_button(self):
         # button.css .ui.basic.button

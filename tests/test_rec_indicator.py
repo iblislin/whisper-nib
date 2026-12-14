@@ -54,6 +54,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -226,7 +227,7 @@ class NoWindowBackground(unittest.TestCase):
         old_sheet, old_font = app.styleSheet(), app.font()
         apply_theme(app)                      # the real app runs with the theme's stylesheet
         self.addCleanup(app.setFont, old_font)
-        self.addCleanup(app.setStyleSheet, old_sheet)
+        self.addCleanup(set_style_sheet, app, old_sheet)
         badge = RecIndicator()
         self.addCleanup(badge.deleteLater)
         self.addCleanup(badge.hide)

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # n
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import (  # noqa: E402
     DecimalInput, Field, LabeledInput, NumberInput, build_stylesheet, has_error_state,
     number_with_unit, set_error_state, tokens,
@@ -39,8 +40,8 @@ def close(a, b, tolerance=3):
 class Themed(unittest.TestCase):
     def setUp(self):
         sheet = APP.styleSheet()
-        self.addCleanup(lambda: APP.setStyleSheet(sheet))
-        APP.setStyleSheet(build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
+        self.addCleanup(lambda: set_style_sheet(APP, sheet))
+        set_style_sheet(APP, build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
         self.host = QWidget()
         self.addCleanup(self.host.deleteLater)
         self.layout = QVBoxLayout(self.host)
