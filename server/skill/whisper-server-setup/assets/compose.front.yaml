@@ -1,0 +1,40 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# A one-origin front for a deployment WITHOUT the Traefik overlay (loopback or a private network,
+# plain http): API (/v1/*, /health) and account service (everything else) answer on ONE address,
+# which the app's "Sign in..." needs. The app compares the origin (scheme, host AND port) of the
+# Base URL it was given with the `accounts.url` the gateway advertises, and offers sign-in only
+# when they are equal; with the gateway on one port and the account service on another they never
+# are. Behind the Traefik overlay this is already the case, so do not add this file there.
+#
+# Use with compose.accounts.yaml, and put in .env:
+#   PUBLIC_URL=http://localhost:18182        # the address of THIS front, the one in the
+#                                            # identity provider's redirect URI
+#   ACCOUNTS_TRUSTED_PROXIES=front           # the account service believes this proxy's
+#                                            # X-Forwarded-For
+#   FRONT_PORT=18182                         # optional, defaults to the ACCOUNTS_PORT value
+# The app's Base URL is then <PUBLIC_URL>/v1 (the same host spelling: localhost is not 127.0.0.1).
+#
+# The account service stops publishing its own port: the front is the only way in, on BIND_ADDRESS.
+# front.nginx.conf (next to this file) carries the limits; they follow README.md, "HTTPS with
+# Traefik": the body limit is MAX_UPLOAD_BYTES + 2 MiB, the timeouts are QUEUE_TIMEOUT_S +
+# REQUEST_TIMEOUT_S + 60.
+services:
+  front:
+    image: ${FRONT_IMAGE:-docker.io/library/nginx:1.27-alpine}
+    restart: unless-stopped
+    depends_on:
+      - gateway
+      - accounts
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONT_PORT:-${ACCOUNTS_PORT:-18182}}:80"
+    volumes:
+      - ./front.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - default
+    security_opt:
+      - no-new-privileges:true
+
+  accounts:
+    ports: !reset []
