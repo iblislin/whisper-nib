@@ -3867,7 +3867,7 @@ Takes effect after the program restarts.</source>
     </message>
     <message>
         <source>Median {value} tokens/s</source>
-        <translation>中位數 {value} tokens/s</translation>
+        <translation>中位數 {value} token/秒</translation>
     </message>
 </context>
 <context>
