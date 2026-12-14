@@ -39,6 +39,11 @@ their own keys), all bound to the loopback address unless the user decides other
    and the model cache of THIS project: only with the user's yes.
 5. **Do not edit the user's app configuration.** The user types the address and signs in in the
    app. You hand over the Base URL (the last step).
+6. **Each block is a new shell.** Variables and the working directory do not survive from one block
+   to the next. The version is written to `$DIR/.skill-env` in step 2; every block that uses `$DIR`
+   starts with `DIR=` (your directory; the default is `$HOME/whispernib-server`) and, where it needs
+   the version, `. "$DIR/.skill-env"`. `WORK`, the download directory, exists only in the block that
+   made it.
 
 ## What to ask the user first (one batch)
 
@@ -53,14 +58,21 @@ their own keys), all bound to the loopback address unless the user decides other
   separate choice and check its licence)?
 - Where to install (a new directory, mode 700; default `~/whispernib-server`).
 
+## Needs on the host
+
+bash, curl, tar, unzip, sha256sum, base64, python3 with the venv module (Debian and Ubuntu: the
+`python3-venv` package), and Docker with the Compose plugin. `scripts/detect-host.sh` checks for
+these first and is plain POSIX `sh`, so it still runs where bash is missing. Installing any of them
+is a system change: ask the user first (rule 3).
+
 ## 1. Look at the host
 
 ```bash
-scripts/detect-host.sh            # read-only; ports default to 18180 18182
+scripts/detect-host.sh            # read-only, POSIX sh; ports default to 18180 18182
 ```
 
-Read the lines: `BLOCK` (no Docker, no Compose plugin, daemon not reachable) stops you until the
-user decides; `WARN` is something to tell them. Then decide:
+Read the lines: `BLOCK` (a missing tool, no Docker, no Compose plugin, daemon not reachable)
+stops you until the user decides; `WARN` is something to tell them. Then decide:
 
 | Finding | Do |
 |---|---|
@@ -81,21 +93,47 @@ The bundle is what the server's README tells operators to use; prefer it to any 
 VER=0.3.0                                  # or the exact candidate, e.g. 0.3.0-rc.10
 DIR=$HOME/whispernib-server                # the user's choice
 mkdir -m 700 "$DIR"                        # fails if it exists: do not reuse a directory you did not make
+printf 'VER=%s\n' "$VER" > "$DIR/.skill-env"   # the later blocks read the version from here
+```
+
+Then fetch and check the bundle. This block is self-contained (rule 6):
+
+```bash
+DIR=$HOME/whispernib-server; . "$DIR/.skill-env"
 WORK=$(mktemp -d)                          # downloads are untrusted data: their own directory
 curl -fsSL -o "$WORK/bundle.tar.gz" \
   "https://github.com/iblislin/whisper-nib/releases/download/v$VER/whisper-server-compose-$VER.tar.gz"
 ```
 
 **Check it.** `SHA256SUMS.txt` of the release lists the apps and the source zip but **not** this
-bundle (measured on 0.3.0-rc.10); the digest GitHub records for the asset is the reference:
+bundle (measured on 0.3.0-rc.10); the digest GitHub records for the asset is the reference.
+The block below reads it from the release record (no `gh` needed) and compares the two
+mechanically; it unpacks and copies only on a match:
 
 ```bash
-gh release view "v$VER" -R iblislin/whisper-nib --json assets \
-  --jq '.assets[] | select(.name | startswith("whisper-server-compose")) | .digest'
-sha256sum "$WORK/bundle.tar.gz"           # the two must be equal (without gh: the asset's digest on the releases page)
-tar -xzf "$WORK/bundle.tar.gz" -C "$WORK"
-cp "$WORK"/whisper-server-compose-$VER/{compose.yaml,compose.cuda.yaml,compose.accounts.yaml,.env.example,README.md} "$DIR"/
-cp "$DIR/.env.example" "$DIR/.env"
+DIGEST=$(curl -fsS "https://api.github.com/repos/iblislin/whisper-nib/releases/tags/v$VER" | python3 -I -c '
+import json, sys
+name = "whisper-server-compose-" + sys.argv[1] + ".tar.gz"
+for asset in json.load(sys.stdin)["assets"]:
+    if asset["name"] == name:
+        print(asset["digest"].removeprefix("sha256:"))' "$VER")
+test -n "$DIGEST" && test "$(sha256sum "$WORK/bundle.tar.gz" | cut -d' ' -f1)" = "$DIGEST" \
+  && tar -xzf "$WORK/bundle.tar.gz" -C "$WORK" \
+  && cp "$WORK"/whisper-server-compose-$VER/{compose.yaml,compose.cuda.yaml,compose.accounts.yaml,.env.example,README.md} "$DIR"/ \
+  && cp "$DIR/.env.example" "$DIR/.env" && echo "bundle verified and unpacked" \
+  || echo "STOP: no bundle, or its digest does not match; do not use it"
+```
+
+**If the download is a 404** (`curl` exits 22), the pinned release is not published yet (0.3.0 was
+not, while only candidate tags existed). Take the newest tag from the release list, tell the user
+which tag you used and why, write it into `.skill-env` in place of `VER` (without its leading `v`),
+and run the fetch block again:
+
+```bash
+curl -fsS https://api.github.com/repos/iblislin/whisper-nib/releases | python3 -I -c '
+import json, sys
+releases = json.load(sys.stdin)
+print(releases[0]["tag_name"] if releases else "none")'
 ```
 
 Add what this skill ships next to them: `assets/compose.cpu.yaml` (CPU variant) and, for plain
@@ -106,35 +144,53 @@ http on loopback or a private network with sign-in, `assets/compose.front.yaml` 
 they pull without a login. Read the bundle's `README.md` once: it is the authority for every
 parameter; this skill is the order of work and the snags.
 
-Write the chosen files into `$DIR/overlays.txt`, in order, space-separated. Agent shells do not keep
+Write the chosen files into `$DIR/overlays.txt`, in order, space-separated: one line from this table.
+
+| Hardware | Sign-in | Line for `overlays.txt` |
+|---|---|---|
+| CPU | no | `compose.yaml compose.cpu.yaml` |
+| CUDA | no | `compose.yaml compose.cuda.yaml` |
+| CPU | yes | `compose.yaml compose.cpu.yaml compose.accounts.yaml compose.front.yaml` |
+| CUDA | yes | `compose.yaml compose.cuda.yaml compose.accounts.yaml compose.front.yaml` |
+
+The `front` overlay is the one-origin front for plain http (section "One origin"); behind HTTPS and
+Traefik, the bundle's README is the authority. Agent shells do not keep
 variables (`FILES=...`) or the working directory between commands, so every Compose command
 below goes through the wrapper, which reads that file and passes `--project-directory`:
 
 ```bash
-echo 'compose.yaml compose.cuda.yaml compose.accounts.yaml' > "$DIR/overlays.txt"   # or compose.cpu.yaml
+echo 'compose.yaml compose.cuda.yaml' > "$DIR/overlays.txt"   # the line of your row in the table
 scripts/wn-compose.sh "$DIR" ps
 ```
 
 ## 3. Configure
 
-Edit `$DIR/.env` (nothing in it is a secret): `WHISPERNIB_VERSION`, `MODEL_ID`, `GPU_ID`, and for
-sign-in `PUBLIC_URL`. `PUBLIC_URL` must be what people type: `https://whisper.example.com` behind
-the proxy, and for loopback `http://localhost:18182` (http is accepted for loopback hosts only, by
+Check `$DIR/.env` (nothing in it is a secret): `WHISPERNIB_VERSION` must already equal `$VER`, the
+bundle's own release version (its `.env.example` carries it), so stop if it does not. Edit `MODEL_ID`,
+`GPU_ID` and, for sign-in, `PUBLIC_URL`.
+`PUBLIC_URL` must be what people type: `https://whisper.example.com` behind the proxy, and for loopback `http://localhost:18182` (http is accepted for loopback hosts only, by
 design; `localhost` and `127.0.0.1` are different origins to the app, see "One origin").
 
 Local secret files (modes matter: the containers run as **UID 10001** and the mount carries the
-host file's mode; the private `$DIR` keeps other users out):
+host file's mode; the private `$DIR` keeps other users out). Always:
 
 ```bash
-cd "$DIR"                                   # its own command: the shell forgets it afterwards
-mkdir -p -m 0700 secrets
-( umask 022; head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > secrets/backend-key )
-mkdir -p secrets/accounts && chmod 0755 secrets/accounts          # only with sign-in
-( umask 022; head -c 48 /dev/urandom | base64 | tr -d '=+/\n' > secrets/accounts-session-secret )
-wc -c < secrets/backend-key; wc -c < secrets/accounts-session-secret    # 32+ and 32+ bytes
+DIR=$HOME/whispernib-server; . "$DIR/.skill-env"
+mkdir -p -m 0700 "$DIR/secrets"
+( umask 022; head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > "$DIR/secrets/backend-key" )
+wc -c < "$DIR/secrets/backend-key"                                 # 32 or more bytes
 ```
 
-These two are 0644 on purpose: UID 10001 must read them, and `secrets/` is 0700, so only the
+Only with sign-in, the directory of client secrets and the cookie-signing secret:
+
+```bash
+DIR=$HOME/whispernib-server
+mkdir -p "$DIR/secrets/accounts" && chmod 0755 "$DIR/secrets/accounts"
+( umask 022; head -c 48 /dev/urandom | base64 | tr -d '=+/\n' > "$DIR/secrets/accounts-session-secret" )
+wc -c < "$DIR/secrets/accounts-session-secret"                     # 32 or more bytes
+```
+
+The secret files are 0644 on purpose: UID 10001 must read them, and `secrets/` is 0700, so only the
 owner and the container runtime reach them. Say this to the user when you report.
 
 ## 4. Identity provider (only with sign-in)
@@ -211,24 +267,51 @@ The front takes over the account service's published port; the gateway stays rea
 own port as well, which is handy for checks. The app's Base URL is then **`http://localhost:18182/v1`**,
 spelled with `localhost` exactly like `PUBLIC_URL`.
 
-## 5. Model, start, wait
+## 5. Pull, model, first key, start, wait
+
+The images are large: the CUDA backend image (`whisper-server:<ver>-cuda`) is about 11 GB, the CPU
+variant pulls it too, and the gateway is about 290 MB. The first pull took about 15 minutes on the
+cold-run host. Before the pull, check the `WARN` line that `detect-host.sh` prints for the Docker
+root: under about 20 GB free, ask the user first.
+
+Run the pull in the background and poll its log instead of waiting on the command (the agent's
+background run, or redirect to `"$DIR/pull.log"` and look with `tail -n 3`):
 
 ```bash
-scripts/wn-compose.sh "$DIR" pull                                  # may take minutes
-scripts/wn-compose.sh "$DIR" --profile setup run --rm model-fetch  # the only step that needs the internet
-scripts/wn-compose.sh "$DIR" up -d
+DIR=$HOME/whispernib-server; . "$DIR/.skill-env"
+scripts/wn-compose.sh "$DIR" pull > "$DIR/pull.log" 2>&1
+```
+
+When the pull has finished, fetch the model (the only step that needs the internet). Then, **without
+sign-in**, make the first key before the stack starts: the gateway refuses to start without a key
+store, so a stack started first crash-loops and the key cannot be made with `exec` afterwards. This is
+the order of the bundle README's Option A. The key is printed once, on stdout, straight into a file only
+you can read:
+
+```bash
+DIR=$HOME/whispernib-server; . "$DIR/.skill-env"
+scripts/wn-compose.sh "$DIR" --profile setup run --rm model-fetch
+( umask 077; scripts/wn-compose.sh "$DIR" run --rm --no-deps -T gateway python -m gateway.keyctl issue \
+      --owner local:admin --name first-key --expires-days 90 > "$DIR/secrets/first-key" )
+test -s "$DIR/secrets/first-key" && echo "first key written" || echo "first key is EMPTY: shred -u it and stop"
+```
+
+**With sign-in, make no key here.** The account service creates the key store when it starts (the
+bundle README's Option B, step 4), and the gateway, which refuses a missing store, restarts until it
+exists. So start the account service first:
+
+```bash
+DIR=$HOME/whispernib-server; . "$DIR/.skill-env"
+scripts/wn-compose.sh "$DIR" up -d accounts        # sign-in only: skip this line without sign-in
+scripts/wn-compose.sh "$DIR" up -d                 # the whole stack
 scripts/wn-compose.sh "$DIR" ps --format '{{.Name}}|{{.Status}}'   # healthy after about a minute
 ```
 
 ## 6. First administrator and first key
 
-- **Without sign-in:** the gateway refuses to start without a key store, and the first key is made
-  with `keyctl`. The key is shown once on stdout: capture it straight into a 600 file.
-  ```bash
-  ( umask 077; scripts/wn-compose.sh "$DIR" exec -T gateway python -m gateway.keyctl issue \
-        --owner local:admin --name first-key --expires-days 90 > "$DIR/secrets/first-key" )
-  wc -c < "$DIR/secrets/first-key"
-  ```
+- **Without sign-in:** the first key was made in step 5, before the stack started, and sits in
+  `secrets/first-key` (mode 600, never printed). A key made once the stack runs uses `exec` on the
+  gateway, as the smoke key of step 7 does.
 - **With sign-in:** nobody is an administrator until named. The user signs in once at `PUBLIC_URL`;
   the keys page says `Signed in as <provider>:<subject>`, and the part after the colon is their
   `sub` (the user reads it to you; it is an identifier, not a secret). Then
@@ -261,11 +344,20 @@ scripts/wn-compose.sh "$DIR" ps --format '{{.Name}}|{{.Status}}'   # healthy aft
    The `Set-Cookie` header of that response is a session value: do not print it.
 5. The contract smoke test, from the release's source zip, with a short-lived key and the public
    domain sample `jfk.wav` (whisper.cpp tag `v1.9.6`, `samples/jfk.wav`, sha256
-   `59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e`; check the hash):
+   `59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e`). The block makes the key,
+   downloads the sample into a directory of its own and checks its hash before it runs anything:
    ```bash
-   scripts/contract-smoke.sh "$VER" http://127.0.0.1:18180 "$DIR/secrets/smoke-key" /path/to/jfk.wav
+   DIR=$HOME/whispernib-server; . "$DIR/.skill-env"
+   ( umask 077; scripts/wn-compose.sh "$DIR" exec -T gateway python -m gateway.keyctl issue \
+         --owner local:admin --name smoke-check --expires-days 1 > "$DIR/secrets/smoke-key" )
+   test -s "$DIR/secrets/smoke-key" && JFK_DIR=$(mktemp -d) \
+     && curl -fsSL -o "$JFK_DIR/jfk.wav" https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav \
+     && test "$(sha256sum "$JFK_DIR/jfk.wav" | cut -d' ' -f1)" = 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e \
+     && scripts/contract-smoke.sh "$VER" http://127.0.0.1:18180 "$DIR/secrets/smoke-key" "$JFK_DIR/jfk.wav"
    ```
-   The last line must be `12 passed, 0 failed, 0 errors, 0 skipped`. Revoke the key afterwards.
+   The last line must be `12 passed, 0 failed, 0 errors, 0 skipped`. Then revoke the smoke key
+   (`keyctl revoke <id>`, the id from `keyctl list`, which shows ids and prefixes, never keys) and
+   `shred -u` its file.
 6. Only the app can finish the check: the user enters the Base URL, presses 「測試連線」, and, with
    sign-in, 「登入…」. Say what they should see (the version on the connection test; the browser
    opening the identity provider; "Signed in" in the settings page).
@@ -323,3 +415,5 @@ an upgrade, not a fresh install.
 | `Port is already allocated` / `address already in use` | Another program owns 18180 or 18182 (`detect-host.sh` warns): set `PORT`, `ACCOUNTS_PORT` or `FRONT_PORT` and `PUBLIC_URL` together, and re-register the redirect URI |
 | `/health` shows `ready: false` | The model is still loading, or `model-fetch` was skipped (the backend runs offline) |
 | Images do not pull | They are public on `ghcr.io/iblislin/`; a host with a Docker Hub mirror policy sets `FRONT_IMAGE` for nginx. A candidate version needs its exact tag (`0.3.0-rc.10`) |
+| The gateway restarts with `KeyConfigError: refusing to start: the key database … does not exist` | Without sign-in, the first key was not made before `up -d` (step 5): make it with `run --rm --no-deps`, then start. With sign-in, the account service creates the store: `up -d accounts` first |
+| `curl` exits 22 on the bundle (a 404) | The pinned release is not published yet: the 404 procedure of step 2 (the newest tag, told to the user) |

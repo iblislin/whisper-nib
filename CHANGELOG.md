@@ -8,7 +8,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ## 未發佈
 
 - **逐字稿框打字速度的預設值再由 30 毫秒改為 20 毫秒**：40 個字約 0.8 秒打完。設定檔裡仍是舊預設 50 或 30 的，讀取時會當成 20；自己選的值（例如 40）保留不變。
-- **新增「架設 WhisperNib 伺服器」的 agent skill**（#67）：放在 `server/skill/whisper-server-setup/`，把「幫我架設 WhisperNib 伺服器」交給自己的 coding agent，skill 會依序偵測主機（Docker、GPU、NVIDIA 容器工具組）、取得該版本的 Compose 封包並核對、設定 Microsoft Entra ID 登入（用 `az` 建立應用程式，用戶端密鑰直接寫進權限受控的檔案、不印出）、啟動並驗證（`/health`、contract smoke test），最後告訴你要填進 App 的網址。內含三支輔助腳本與兩個設定範本，並記下第一次實際架設遇到的問題，例如 App 只在「API 網址與登入網址同源」時才提供「登入…」。這個版本只有 skill 本身；設定頁的下載、安裝與匯入按鈕及 MSI 內附的 zip 尚未完成。
+- **新增「架設 WhisperNib 伺服器」的 agent skill**（#67）：放在 `server/skill/whisper-server-setup/`，把「幫我架設 WhisperNib 伺服器」交給自己的 coding agent，skill 會依序偵測主機（Docker、GPU、NVIDIA 容器工具組）、取得該版本的 Compose 封包並核對、設定 Microsoft Entra ID 登入（用 `az` 建立應用程式，用戶端密鑰直接寫進權限受控的檔案、不印出）、啟動並驗證（`/health`、contract smoke test），最後告訴你要填進 App 的網址。內含三支輔助腳本與兩個設定範本，並記下第一次實際架設遇到的問題，例如 App 只在「API 網址與登入網址同源」時才提供「登入…」。已在全新的 Linux 主機上冷啟動實測一次：驗證通過，實測發現的問題（第一把金鑰要在啟動堆疊之前建立等）都已修正。這個版本只有 skill 本身；設定頁的下載、安裝與匯入按鈕及 MSI 內附的 zip 尚未完成。
 
 ## 0.3.0-rc.11
 
