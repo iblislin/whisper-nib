@@ -30,7 +30,6 @@ from datetime import datetime
 
 import numpy as np
 import soundfile as sf
-from openai import AuthenticationError, OpenAI
 
 from whisperwriter import api_timing
 from whisperwriter import audio_gain
@@ -59,6 +58,25 @@ TEMPERATURE_FALLBACK_MAX = 1.0
 RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'
 
 OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1'
+
+
+def OpenAI(*args, **kwargs):
+    """The `openai.OpenAI` client, imported on first use (#36).
+
+    The openai package takes about 0.6 s to import and only API mode needs it, so it is not
+    imported at start-up. The name stays a module-level callable so the tests can still replace
+    `transcription.OpenAI`; the import is a plain statement so PyInstaller's analysis sees it.
+    """
+    from openai import OpenAI as client_class
+    return client_class(*args, **kwargs)
+
+
+def _authentication_error():
+    """`openai.AuthenticationError`, for the `except` of the API request (#36). Only evaluated
+    once an exception is already propagating, by which time openai is imported."""
+    from openai import AuthenticationError
+    return AuthenticationError
+
 API_TIMEOUT_SECONDS = 15.0
 API_MAX_RETRIES = 3
 # How much of the previous segment's text goes into the next prompt: Whisper reads at most
@@ -879,7 +897,7 @@ def transcribe_api(audio_data, context=None):
             response = client.audio.transcriptions.create(**request)
         else:
             response = _timed_api_request(client, request)
-    except AuthenticationError:
+    except _authentication_error():
         # #48: a 401 is told to key_health, which decides on a thread of its own whether the key
         # is really refused (a fresh /health, then one authenticated call); the error goes on
         key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
