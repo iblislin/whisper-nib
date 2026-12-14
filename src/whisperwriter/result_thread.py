@@ -28,7 +28,6 @@ from datetime import datetime
 from threading import Event, Lock
 
 import numpy as np
-import sounddevice as sd
 import webrtcvad
 from PySide6.QtCore import QMutex, QThread, Signal
 
@@ -43,6 +42,24 @@ from whisperwriter.sound_devices import resolve_input_device
 from whisperwriter.transcribe_progress import Progress
 from whisperwriter.transcription import SessionSegment, transcribe
 from whisperwriter.utils import ConfigManager
+
+
+class _LazySounddevice:
+    """Stands in for the `sounddevice` module until the first microphone call (#36).
+
+    Importing sounddevice loads PortAudio and costs part of the start-up time; nothing needs it
+    before a recording begins. Every attribute is looked up on the real module at call time, so
+    `sd.InputStream` / `sd.query_devices` read as before, and the tests still replace the
+    module-level `sd` as a whole. The import is a plain statement so PyInstaller's analysis
+    sees it.
+    """
+
+    def __getattr__(self, name):
+        import sounddevice
+        return getattr(sounddevice, name)
+
+
+sd = _LazySounddevice()
 
 FRAME_MS = 30                 # one frame / one audio block
 IGNORED_START_MS = 150        # start of the take hidden from the detector
