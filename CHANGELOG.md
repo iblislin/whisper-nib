@@ -8,6 +8,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ## 未發佈
 
 - **Colab 訓練的第 4 步會移除 Colab 預設的 torchao（低於 0.16），修正第 8 步的 `ImportError: Found an incompatible version of torchao`**（#74）：peft 遇到比 0.16 舊的 torchao 會直接報錯，而訓練程式不使用 torchao，所以移除它不影響結果。
+- **README 的截圖重拍成目前的介面，並新增連續模式、逐字稿與設定 API 頁的畫面；產生截圖的腳本改為 `tools/readme_screenshots.py`**（#81）：中、英文 README 的「狀態」「錄音」「修正」頁與頂端的主視窗圖都用 0.3.0 的介面重拍（Lato 字型、新的設定頁區段、修正頁的統計列與比例條、改了哪裡的紅綠標記），並新增四張：連續模式的「錄音中」標籤與逐字稿框（含轉動的小筆尖）、「逐字稿」頁（拖放框、佇列、清單、匯出工具區）、設定的 API 模式（登入與「下載伺服器架設 skill」按鈕）；「狀態」頁的說明補上活動熱圖與 token 速率圖，頁面表格補上「逐字稿」。截圖一律用離屏繪製與虛構的資料，不讀本機的設定、錄音或修正紀錄；之後每次發佈都可以執行 `tools/readme_screenshots.py --out docs/images` 一次重拍兩種語言的全部圖片。
 
 ## 0.3.0-rc.12
 
