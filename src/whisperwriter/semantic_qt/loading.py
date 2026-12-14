@@ -18,6 +18,7 @@ from PySide6.QtGui import QIcon, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from . import tokens
+from .detach import detach
 from .form import qcolor
 from .stylesheet import BASIC_VARIANT, VARIANT
 
@@ -139,12 +140,10 @@ def set_loading(button, loading):
         button.setProperty(LOADING, False)
         for spinner in button.findChildren(LoadingSpinner):
             spinner.stop()
-            spinner.setParent(None)
-            spinner.deleteLater()
+            detach(spinner, delete=True)
         for follow in button.findChildren(_Follow):
             button.removeEventFilter(follow)
-            follow.setParent(None)
-            follow.deleteLater()
+            detach(follow, delete=True)         # a QObject: nothing to hide
         icon = getattr(button, _SAVED_ICON, None)
         if icon is not None:
             button.setIcon(icon)

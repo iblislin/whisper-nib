@@ -35,6 +35,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
 from whisperwriter.semantic_qt import DividingHeader, Message, Progress, Table
+from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
@@ -244,8 +245,7 @@ class KeyCaps(QWidget):
         while self._layout.count():
             widget = self._layout.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                detach(widget, delete=True)
         for n, chord in enumerate(chords):
             if n:
                 self._layout.addWidget(_label(translate('status_page', 'or'), 'key-plus'))
@@ -536,7 +536,7 @@ class StatusPage(QWidget):
         shares['model'] = self._model_percent
         # the table deletes the widgets of the rows it drops, the keycaps must survive that
         if table is self.table:
-            self.listening.setParent(None)
+            detach(self.listening)
             self._model_cell = None
         for key, *_rest in self._built.get(table, ()):
             self._bars.pop(key, None)
@@ -559,6 +559,8 @@ class StatusPage(QWidget):
                     self._bars[key] = bar
             rows.append((label, value, bar) if table.column_count() > 2 else (label, value))
         table.set_rows(rows, indents=[indent for _k, _l, indent, _b in wanted])
+        if table is self.table:
+            self.listening.show()      # detach() hid it on purpose; it is in a cell again
         self._built[table] = wanted
         for r, (key, *_rest) in enumerate(wanted):
             self._where[key] = (table, r)

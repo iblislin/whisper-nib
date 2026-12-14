@@ -43,6 +43,7 @@ from whisperwriter import app_paths
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
+from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whisperwriter.ui.widgets.fonts import base_font
@@ -570,8 +571,7 @@ class _ShortcutTable(QWidget):
             widget = layout.takeAt(0).widget()
             if widget is not None:
                 old.add(widget)
-                widget.setParent(None)   # gone from the cell now, not at deleteLater
-                widget.deleteLater()
+                detach(widget, delete=True)   # gone from the cell now, not at deleteLater
         self._icon_labels = [entry for entry in self._icon_labels if entry[0] not in old]
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(0.25, self._base_px))

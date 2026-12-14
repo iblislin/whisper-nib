@@ -30,6 +30,7 @@ from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table
+from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.colour import qcolor
@@ -425,8 +426,7 @@ class DiagnosticsPage(QWidget):
         while self.body_layout.count():
             widget = self.body_layout.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+                detach(widget, delete=True)
         self._tables = []
         for title, rows in shown:
             block = QWidget()
