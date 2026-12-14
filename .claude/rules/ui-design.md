@@ -248,6 +248,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 ## Rows of label + value (forms, tables, lists)
 
+- **An icon, a unit or a short caption that belongs to an input is a Fomantic labeled input,
+  never a loose widget beside it** (maintainer, 2026-12-14). Icon or caption before the value:
+  a left label joined to the input (`semantic_qt.IconPrefixedInput`, `.ui.labeled.input >
+  .label:first-child`); a unit after it: a right label (`semantic_qt.LabeledInput`, `.ui.right
+  labeled.input`); both sides when both apply. A free-standing `QLabel` icon next to an input is
+  a design smell and is rejected in review — whoever proposes the design (the maintainer, an
+  agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put
+  each Phosphor icon in front of its number as a separate label.
 - **Tabular data is a Fomantic `ui table`** (decided 2026-12-06): `compact celled striped
   selectable` — a header row, zebra striping, and the `selectable` hover highlight
   (rgba(0,0,0,.05), table.css) on the WHOLE row so the eye can follow it across columns. Never
