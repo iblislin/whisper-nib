@@ -15,6 +15,10 @@ would crash tools/run_tests_parallel.py); CI's gateway-unit job sets REQUIRE_GAT
 
 Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_gateway_accounting -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import io
 import json
 import logging
@@ -781,6 +785,18 @@ class CounterEndpointTest(AccountingCase):
         post(client, self.key, data={'model': 'fake-whisper'})
         self.assertEqual([(m, d) for m, d, _t in self.book().by_model_device(
             day_string(NOON))], [('fake-whisper', 'cpu')])
+
+    def test_whisper_1_is_booked_under_the_default_model_it_means(self):      # #109
+        client = self.client(backend_device='cpu', default_model='fake-whisper')
+        self.assertEqual(post(client, self.key, data={'model': 'whisper-1'}).status_code, 200)
+        self.assertEqual([(m, d) for m, d, _t in self.book().by_model_device(
+            day_string(NOON))], [('fake-whisper', 'cpu')])
+
+    def test_a_model_the_server_does_not_serve_books_as_invalid(self):         # #109
+        client = self.client(default_model='fake-whisper')
+        self.assertEqual(post(client, self.key, data={'model': 'nope'}).status_code, 422)
+        t = self.totals()
+        self.assertEqual((t.requests, t.successes, t.invalid), (1, 0, 1))
 
     def test_the_device_defaults_to_unknown(self):
         client = self.client()

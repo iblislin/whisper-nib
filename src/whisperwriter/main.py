@@ -1942,6 +1942,9 @@ class WhisperWriterApp(QObject):
         thread.resultSignal.connect(self.on_transcription_complete)
         if self._session is not None:
             thread.sessionEndedSignal.connect(self.on_session_ended)
+            if self.rec_indicator and hasattr(thread, 'recognisingSignal'):
+                # #108: the spinner in the transcript box while segments are in flight
+                thread.recognisingSignal.connect(self.on_recognising)
         # #26: both recorders time each transcription with the length of the audio it was given
         thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
@@ -1994,6 +1997,18 @@ class WhisperWriterApp(QObject):
         if _recording_mode() != 'continuous':
             # Re-arm the listener; a continuous session delivers many results and ends itself.
             self.key_listener.start()
+
+    def on_recognising(self, in_flight):
+        """The continuous recorder's `recognisingSignal` (#108): how many segments are being
+        recognised. The spinner beside the transcript box is on while there is one, however many
+        there are, and off when the last result (or failure) is in. A cancelled session
+        (`stop_result_thread`) has already closed the box; counts it queued before that must not
+        open it again."""
+        indicator = getattr(self, 'rec_indicator', None)
+        thread = getattr(self, 'result_thread', None)
+        if indicator is None or not getattr(thread, 'is_running', True):
+            return
+        indicator.set_recognising(in_flight > 0)
 
     def on_session_ended(self, failed=False):
         """The continuous recorder's `sessionEndedSignal` (#75): every segment has arrived, so

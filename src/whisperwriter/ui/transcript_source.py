@@ -122,6 +122,7 @@ class TranscriptSource(CorrectionSource):
         snapshot = (entries, statuses, committed)
         changed = snapshot != self._snapshot
         self._snapshot = snapshot
+        self.recognised = {str(i): cue.recognized for i, cue in enumerate(cues)}
         self.entries, self.statuses, self.committed = entries, statuses, committed
         return changed
 
@@ -150,6 +151,11 @@ class TranscriptSource(CorrectionSource):
 
     def display_text(self, key, original):
         return original
+
+    def recognised_text(self, key, original):
+        """What the engine said for the cue; `original` is the current text, an edit when there
+        is one (#106)."""
+        return self.recognised.get(key, original)
 
     def row_label(self, key, text):
         """`HH:MM:SS–HH:MM:SS  <first chars>`."""

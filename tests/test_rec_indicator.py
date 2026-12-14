@@ -5,6 +5,10 @@ The recording indicator: a Fomantic label (Phosphor icon + text) that can never 
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rec_indicator
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import datetime
 import os
 import sys

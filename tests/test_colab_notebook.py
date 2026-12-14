@@ -9,6 +9,10 @@ Standard library only (no nbformat in the application's venv): the JSON structur
 hand here, and the full nbformat validation plus a rehearsal that EXECUTES the cells against fakes
 is tools/gpu-train/test_notebook_rehearsal.py (needs numpy, soundfile, pyarrow).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import ast
 import importlib.util
 import json

@@ -9,6 +9,10 @@ Every test points WHISPER_RECORDINGS_DIR at a temp dir holding synthetic text, s
 real recordings/ (the user's voice and dictation) is never read or written. DISPLAY must
 still be set: input_simulation imports pynput, which connects to X at import time.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import subprocess
@@ -190,7 +194,9 @@ class PopupCase(unittest.TestCase):
         self.assertTrue(self.popup.isVisible())
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
 
-    def test_committed_box_shows_what_was_last_submitted(self):
+    def test_the_top_box_always_shows_the_recognised_text(self):
+        # #106: whether a row was submitted is the list's status icon; the read-only box is the
+        # recognition of every row, with no "not submitted yet" placeholder.
         with open(os.path.join(self.tmp, 'corrections.jsonl'), 'w', encoding='utf-8') as f:
             f.write(json.dumps({'wav': WAV_NAMES[10], 'action': 'edit',
                                 'corrected': '先前送出的修正'}, ensure_ascii=False) + '\n')
@@ -198,20 +204,24 @@ class PopupCase(unittest.TestCase):
                                 'corrected': None}) + '\n')
         self.popup.open_popup()
         self.assertTrue(self.popup.committed.isReadOnly())
-        self.assertEqual(self.popup.committed.toPlainText(), '')          # row 0: nothing yet
-        self.assertEqual(self.popup.committed.placeholderText(), '（尚未送出）')   # NOT_COMMITTED
+        self.assertEqual(self.popup.committed.placeholderText(), '')
+        for row, index in ((0, 11), (1, 10), (2, 9)):       # new, submitted earlier, excluded
+            self.popup.list.setCurrentRow(row)
+            self.assertEqual(self.popup.committed.toPlainText(),
+                             f'測試句子編號{index} hello {index}')
+        # the correction box below starts from what was submitted earlier, else the recognition
         self.popup.list.setCurrentRow(1)
-        self.assertEqual(self.popup.committed.toPlainText(), '先前送出的修正')
-        self.popup.list.setCurrentRow(2)                                   # excluded: none
-        self.assertEqual(self.popup.committed.toPlainText(), '')
-        # Submitting row 0 shows the submitted text at once, and the popup stays open.
+        self.assertEqual(self.popup.edit.toPlainText(), '先前送出的修正')
+        self.popup.list.setCurrentRow(2)
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號9 hello 9')   # excluded: none
+        # Submitting row 0 leaves the recognition on top, and the popup stays open.
         self.popup.list.setCurrentRow(0)
         self.popup.edit.setPlainText('剛剛送出的版本')
         QTest.keyClick(self.popup.edit, Qt.Key_Return)
         self.wait_paste()
-        self.assertEqual(self.popup.committed.toPlainText(), '剛剛送出的版本')
+        self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')
 
-    def test_label_button_also_updates_the_committed_box(self):
+    def test_label_button_leaves_the_recognition_on_top(self):
         self.popup.open_popup()
         QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
         self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')
@@ -657,9 +667,11 @@ class PopupCase(unittest.TestCase):
         self.wait_paste()
         self.alt(Qt.Key_Down)
         self.alt(Qt.Key_Up)
-        # what was sent shows in the read-only box; the text box starts from the draft again
-        self.assertEqual(self.popup.committed.toPlainText(), '送出的修改')
-        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11')
+        # the read-only box keeps the recognition; the text box starts from what was submitted
+        # (it is no draft: nothing is kept for the row, and a draft would win over it)
+        self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')
+        self.assertEqual(self.popup.edit.toPlainText(), '送出的修改')
+        self.assertNotIn(WAV_NAMES[11], self.popup.state.drafts)
 
     def test_drafts_survive_closing_and_reopening(self):
         # Win+Q closes the popup as readily as Esc; an edit is never lost by a close (it is

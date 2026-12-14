@@ -8,6 +8,10 @@ Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest test
 (the render itself runs in a child process, as the tool does from the command line: the pixel
 ratio is fixed when the QApplication is created).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import datetime
 import os
 import struct

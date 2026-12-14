@@ -18,6 +18,10 @@ The Hugging Face side is tests/ct2_support.FakeHuggingFace on 127.0.0.1; every f
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ct2_model_list
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import hashlib
 import io

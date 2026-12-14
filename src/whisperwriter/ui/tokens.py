@@ -315,6 +315,11 @@ BODY_BACKGROUND = '#F9FAFB'
 # segment.css `.ui.secondary.segment`: the read-only "last submitted" box
 READONLY_BACKGROUND = '#F3F4F5'
 READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
+# The correction panel's diff blocks (#106): WhisperNib's own, Fomantic has no diff style. GitHub's
+# word-level diff colours in its light theme, as the maintainer named them in #106 (red `#FFCECB`,
+# green `#ABF2BC`): the top box marks what the correction removed, the bottom box what it added.
+DIFF_DELETED_BACKGROUND = '#FFCECB'
+DIFF_INSERTED_BACKGROUND = '#ABF2BC'
 # table.css `.ui.table tr td { border-top: 1px solid rgba(34,36,38,.1) }`: a table row divider
 TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
 # table.css `.ui.compact.table td` padding .5em .7em
@@ -365,6 +370,9 @@ DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600
 DURATION_SLOW_MS = 1200
 DURATION_EXTRA_SLOW_MS = 2400
+# How long the correction panel waits after the last keystroke before it compares the two boxes
+# again (#106). WhisperNib's own, not an animation: the scale's smallest step.
+DIFF_DEBOUNCE_MS = DURATION_FAST_MS
 # CSS easing keywords as the cubic-bezier(x1, y1, x2, y2) control points they stand for (the
 # curve runs from (0, 0) to (1, 1)); motion.cubic_bezier_curve() turns one into a QEasingCurve.
 # Qt's built-in polynomial in-out types are NOT these curves (they differ by up to ~0.1 of the
@@ -432,6 +440,16 @@ TYPING_CATCH_UP_MS = DURATION_BASE_MS
 # a complete sample stays this long before the next one starts from empty. WhisperNib's own choice;
 # the maintainer asked for 3 to 5 seconds.
 TYPING_PREVIEW_PAUSE_MS = 3000
+# The spinner after the transcript box's last character while a segment is being recognised (#108,
+# maintainer 2026-12-14): the logo's engraved glyph whose pen nib makes the status page logo's turn
+# (LOGO_SPIN_MS, EASE_IN_OUT) and then rests LOGO_SPIN_PAUSE_MS before the next turn, for as long as
+# a segment is in flight. WhisperNib's own, like the rest of the logo's spin: LOGO_SPIN_PAUSE_MS is
+# the duration scale's smallest step; TRANSCRIPT_SPINNER_GAP_EM is the gap between the last
+# character and the spinner; SPINNER_FRAME_MS is how often the turn repaints (about 60 a second,
+# only while the spinner is shown).
+LOGO_SPIN_PAUSE_MS = DURATION_FAST_MS
+TRANSCRIPT_SPINNER_GAP_EM = 0.25
+SPINNER_FRAME_MS = 16
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

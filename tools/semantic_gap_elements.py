@@ -132,7 +132,7 @@ ELEMENTS = [
     element('Textarea', ['semantic_qt.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit'],
+    element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit', 'semantic_qt.DiffPlainTextEdit'],
             'collections/form: ui form textarea', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='border, radius and focus colour only (no padding rule, so a window may size the '
                   'box from the font)',
@@ -183,6 +183,18 @@ ELEMENTS = [
             S(Y, NA, NA, NA, NA), 'painted',
             notes='row hover is the `semanticHover` property set on every cell of the row '
                   '(semantic_qt/table.py)'),
+    element('Table as an item view', ['ErrorTable[table]', 'ErrorListView[error-list]', 'ErrorHeader'],
+            'collections/table: ui compact celled striped selectable table', STYLED, None,
+            S(Y, NA, Y, NA, NA), 'painted',
+            notes='ui/error_list.py (#110): the recent errors as a QListView with a delegate that '
+                  'paints the rows from the same tokens as `Table` (stripe, hover over '
+                  'the whole row, dividers, `.ui.compact.table td` padding), under a painted header; '
+                  'only the rows on screen are painted and no widget is made per row. Hover is the '
+                  'delegate\'s row under the pointer, focus a 1 px outline on the current row, and '
+                  'the 「詳細」「複製」 cells are painted `ui button`s (hover and pressed looks)',
+            deferred='the two buttons are painted, not `QPushButton`s: they answer the mouse '
+                     'and, through the row, the keyboard (Enter, Space, Ctrl+C), but are not '
+                     'separate stops in the tab order'),
     element('List editor rows', ['QTreeWidget[list-editor]', 'QHeaderView'],
             'collections/table: ui selectable table rows', STYLED, None, S(Y, Y, Y, Y, NA), 'qss-sub'),
     element('History list', ['QListWidget'], 'collections/table: ui selectable table rows', STYLED,

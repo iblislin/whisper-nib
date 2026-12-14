@@ -14,6 +14,10 @@
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ct2_models
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import hashlib
 import os
 import shutil

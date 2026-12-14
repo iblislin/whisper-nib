@@ -795,8 +795,10 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/release
 
-      # deploy/compose/ as shipped, plus .env.example with this release's version and registry:
-      # an operator unpacks it, adds the key files and runs `docker compose up -d`.
+      # The files of deploy/compose/ the archive carries (tools/server_bundle.py, #107: every file an
+      # overlay mounts, the README, and not compose.cpu-ci.yaml, which builds from a checkout), plus
+      # .env.example with this release's version and registry: an operator unpacks it, adds the key
+      # files and runs `docker compose up -d`.
       - name: Render the Compose archive
         id: render
         env:
@@ -809,7 +811,7 @@ jobs:
           name="whisper-server-compose-${VERSION}"
           stage="$RUNNER_TEMP/stage/$name"
           mkdir -p "$stage" "$RUNNER_TEMP/release"
-          cp deploy/compose/*.yaml deploy/compose/README.md "$stage/"
+          python3 tools/server_bundle.py stage "$stage"
           sed -E -e "s|^WHISPERNIB_VERSION=.*$|WHISPERNIB_VERSION=${VERSION}|" \
                  -e "s|^IMAGE_PREFIX=.*$|IMAGE_PREFIX=ghcr.io/${owner}/|" \
                  deploy/compose/.env.example > "$stage/.env.example"
@@ -822,6 +824,11 @@ jobs:
             -f compose.accounts.yaml -f compose.traefik.yaml -f compose.traefik-certs.yaml config -q)
           tar --sort=name --owner=0 --group=0 --numeric-owner -C "$RUNNER_TEMP/stage" \
             -czf "$RUNNER_TEMP/release/$name.tar.gz" "$name"
+          # The archive's checksum line (#107) goes to its own file: windows-msi.yml writes
+          # SHA256SUMS.txt from its own asset list and uploads it with --clobber, so a line added to
+          # that file here could be overwritten by it. Sha256sum-style, the archive's basename.
+          python3 tools/server_bundle.py sums "$RUNNER_TEMP/release/SHA256SUMS-server.txt" \
+            "$RUNNER_TEMP/release/$name.tar.gz"
           ls -l "$RUNNER_TEMP/release"
 
       - name: Attach to the release
@@ -834,9 +841,11 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json)
-          if [ "${#files[@]}" -lt 4 ]; then
-            echo "expected the Compose archive and three SBOMs, found ${#files[@]} files" >&2
+          sums="$RUNNER_TEMP/release/SHA256SUMS-server.txt"
+          test -s "$sums" || { echo "the Compose archive's checksum file is missing" >&2; exit 1; }
+          files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json "$sums")
+          if [ "${#files[@]}" -lt 5 ]; then
+            echo "expected the Compose archive, its checksum file and three SBOMs, found ${#files[@]} files" >&2
             exit 1
           fi
           # The Windows workflow may have created the release already, or may do so a moment from

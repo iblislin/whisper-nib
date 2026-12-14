@@ -383,6 +383,7 @@ class RecIndicator(QWidget):
         self._wave = False                           # the waveform is part of the label
         self._partial = ''                           # streaming partial text after the wave (#66)
         self._session_text = ''                      # what the continuous session has said so far (#75)
+        self._recognising = False                    # a segment is being recognised: a spinner (#108)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
         self._box = TranscriptBox(self.masked, self.background_opacity)
@@ -574,7 +575,25 @@ class RecIndicator(QWidget):
     def end_session_text(self):
         """The session is over (its text has been pasted): drop the text and close the box."""
         gui_thread.assert_gui_thread('RecIndicator.end_session_text')
-        self.set_session_text('')
+        self._recognising = False
+        self._session_text = ''
+        self._sync_box()
+
+    def recognising(self):
+        """Whether a segment is being recognised (the box shows its spinner, #108)."""
+        return self._recognising
+
+    def set_recognising(self, recognising):
+        """Whether a segment of the continuous session is being recognised, as main.py counts them
+        (#108): the transcript box then shows a spinner after the last character. While the session
+        has said nothing yet the box stays closed, so a segment in flight shows nothing until its
+        text arrives. One spinner however many segments are in flight."""
+        gui_thread.assert_gui_thread('RecIndicator.set_recognising')
+        recognising = bool(recognising)
+        if recognising == self._recognising:
+            return
+        self._recognising = recognising
+        self._sync_box()
 
     def _sync_box(self):
         """Show the session text in the box next to where the label is, or close the box when
@@ -585,7 +604,8 @@ class RecIndicator(QWidget):
             return
         font = transcript_font(self._transcript_font_source())
         self._box.place(self._session_text, font, self.geometry(), self._anchor[0] == 'bottom',
-                        self._screen_rect, typing_ms=self._transcript_typing_source())
+                        self._screen_rect, typing_ms=self._transcript_typing_source(),
+                        recognising=self._recognising)
         self._refresh_shape()
 
     @staticmethod

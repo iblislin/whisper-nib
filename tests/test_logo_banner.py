@@ -7,6 +7,10 @@ pages. It is rendered from assets/logo/logo.svg with the engraving that makes th
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_logo_banner
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import importlib.util
 import os
 import sys

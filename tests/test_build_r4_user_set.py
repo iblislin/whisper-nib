@@ -8,6 +8,10 @@ Run:  PYTHONDONTWRITEBYTECODE=1 ~/venv/whisper-writer/bin/python tests/test_buil
 Every test builds a synthetic recordings dir and output dir under a TemporaryDirectory,
 so the real recordings/ (the user's voice and labels) is never read or written.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import importlib.util
 import io

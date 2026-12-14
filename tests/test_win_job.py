@@ -9,6 +9,10 @@ Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_win_job
 kernel32 is a fake; the real behaviour (kill the app, the server dies) is checked by the
 Windows MSI workflow's smoke test.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import ctypes
 import os
 import sys

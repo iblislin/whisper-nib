@@ -15,7 +15,16 @@ font it has, its typing speed and where the label is: it hands all of them to `p
 
 New text types in one character at a time (#89 follow-up): `place()` is given the full text, the box
 shows the part typed so far, and its own timer types the next character (`advance_typing()`).
+
+While a segment is being recognised (#108) `place(..., recognising=True)` makes the box draw a
+spinner (ui/widgets/spinner.py) right after the last shown character, one line high. The box always
+keeps the spinner's width free after the last character, shown or not, so the box never changes
+size when the spinner comes and goes: it wraps and sizes as if the spinner were there. An empty box
+with a segment in flight is closed and shows nothing until its text arrives (#108). One timer
+repaints the turn, and runs only while the spinner is on and the box is shown.
 """
+import time
+
 from PySide6.QtCore import QPointF, QRectF, QTextBoundaryFinder, QTimer, Qt
 from PySide6.QtGui import (
     QFont, QFontInfo, QFontMetrics, QFontMetricsF, QPainter, QTextLayout, QTextOption,
@@ -27,8 +36,23 @@ from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
     SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
 )
-from whisperwriter.ui.tokens import TYPING_CATCH_UP_MS, TYPING_CHAR_MS
+from whisperwriter.ui.tokens import (
+    SPINNER_FRAME_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
+)
 from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.spinner import NibSpinnerPainter
+
+
+def wrap_lines_reserving(text, font, width, reserve):
+    """`wrap_lines`, with `reserve` px kept free after the last character: when the last line
+    would leave less room than that, it is wrapped again `reserve` px narrower (the lines above it
+    are as `wrap_lines` broke them), so a spinner that follows the text never leaves the box."""
+    lines = wrap_lines(text, font, width)
+    if not lines:
+        return lines
+    if QFontMetrics(font).horizontalAdvance(lines[-1]) + reserve <= width:
+        return lines
+    return lines[:-1] + wrap_lines(lines[-1], font, max(1, width - reserve))
 
 
 def wrap_lines(text, font, width):
@@ -107,6 +131,14 @@ class TranscriptBox(QWidget):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.advance_typing)
         self._square = frozenset()  # the corners on the edge shared with REC (#93), square
+        self._recognising = False   # a segment is being recognised: the spinner shows (#108)
+        self._spinner = NibSpinnerPainter()     # how a frame looks and how the turn is paced
+        self._clock = time.monotonic            # seconds; tests replace it
+        self._spin_started = 0.0                # the clock when the spinner came on
+        self._painted_phase = None              # the phase of the last frame the timer asked for
+        self._spin_timer = QTimer(self)         # repaints the turn; runs only while it is seen
+        self._spin_timer.setInterval(SPINNER_FRAME_MS)
+        self._spin_timer.timeout.connect(self._tick_spinner)
 
     # -- what it holds ---------------------------------------------------------------------------
 
@@ -124,6 +156,78 @@ class TranscriptBox(QWidget):
         """The corners drawn square: the ones on the edge it shares with REC that lie under REC's
         width (#93). Empty while the box is closed."""
         return set(self._square)
+
+    # -- the spinner (#108) -----------------------------------------------------------------------
+
+    def recognising(self):
+        """Whether the spinner is on: a segment is being recognised."""
+        return self._recognising
+
+    def spinner_side(self):
+        """The spinner's side in px: one line, the line's height."""
+        return QFontMetrics(self.font()).height()
+
+    def spinner_reserve(self):
+        """The width kept free after the last character: the gap and the spinner, always, so the
+        box does not change size when the spinner toggles."""
+        return round(TRANSCRIPT_SPINNER_GAP_EM * self._em()) + self.spinner_side()
+
+    def spinner_timer_active(self):
+        """Whether the timer that repaints the turn is running (only while the spinner is on and
+        the box is shown)."""
+        return self._spin_timer.isActive()
+
+    def spinner_phase(self):
+        """How far through its turn the nib is now, 0..1 (eased, 0 while it rests between turns)."""
+        period = self._spinner.period_ms
+        elapsed_ms = (self._clock() - self._spin_started) * 1000.0
+        return self._spinner.ease((elapsed_ms % period) / period)
+
+    def spinner_rect(self):
+        """Where the spinner is drawn (box coordinates): a square one line high, right after the
+        last shown character on the last line, vertically centred on that line; alone and centred
+        while the box has text but none of it is typed yet (an empty box is closed). None while the
+        spinner is off."""
+        if not self._recognising:
+            return None
+        pad_v, _pad_h = self._padding()
+        side = self.spinner_side()
+        dpr = self.devicePixelRatioF()
+        if self._lines:
+            index = len(self._lines) - 1
+            advance = QFontMetricsF(self.font()).horizontalAdvance(self._lines[index])
+            gap = self.spinner_reserve() - side
+            left = self.line_x(index) + advance + gap
+            top = pad_v + index * side
+        else:
+            left = (self.width() - side) / 2
+            top = pad_v
+        return QRectF(round(left * dpr) / dpr, round(top * dpr) / dpr, side, side)
+
+    def _tick_spinner(self):
+        """The timer's frame: repaint the spinner's square, unless the nib has not moved since the
+        last frame (the rest between two turns)."""
+        rect = self.spinner_rect()
+        phase = self.spinner_phase()
+        if rect is None or phase == self._painted_phase:
+            return
+        self._painted_phase = phase
+        self.update(rect.toAlignedRect())
+
+    def _sync_spinner_timer(self):
+        if self._recognising and self.isVisible():
+            if not self._spin_timer.isActive():
+                self._spin_timer.start()
+        else:
+            self._spin_timer.stop()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_spinner_timer()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._sync_spinner_timer()
 
     # -- geometry --------------------------------------------------------------------------------
 
@@ -155,7 +259,8 @@ class TranscriptBox(QWidget):
 
     # -- placing ---------------------------------------------------------------------------------
 
-    def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS):
+    def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS,
+              recognising=False):
         """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
         when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
         the label's screen). Nothing to show closes the box. The width is the text's until it fills
@@ -164,12 +269,19 @@ class TranscriptBox(QWidget):
         is the label's middle, so a box of the label's width lands exactly on its left edge), unless
         the screen's edge moves it back inside the margin. `typing_ms` is the milliseconds per
         character for the text this call takes (misc.transcript_typing_ms, handed in by the owner the
-        way it hands the font); 0 shows the whole text at once."""
+        way it hands the font); 0 shows the whole text at once. `recognising` (#108) is whether a
+        segment is being recognised: the spinner then follows the last shown character. With no text
+        at all the box closes, recognising or not: a segment in flight shows nothing until its text
+        arrives (#108)."""
+        if recognising and not self._recognising:
+            self._spin_started = self._clock()      # a turn starts when the spinner comes on
+        self._recognising = recognising             # kept while the box is closed (no text yet)
         if not text:
             self._text, self._ends, self._shown, self._lines = '', [], 0, []
             self._square = frozenset()
             self._placement = None
             self._timer.stop()
+            self._spin_timer.stop()
             self.hide()
             return
         self._placement = (font, label_rect, above, screen)
@@ -177,6 +289,7 @@ class TranscriptBox(QWidget):
         if text != self._text:
             self._take_new_text(text)
         self._relayout()
+        self._sync_spinner_timer()
 
     def shown_text(self):
         """The part of the text drawn so far: all of it once typed out, a prefix of it while typing."""
@@ -239,9 +352,10 @@ class TranscriptBox(QWidget):
         max_width = self._max_width(screen)
         self._wrap_width = max_width - 2 * pad_h
         shown = self.shown_text()
-        key = (shown, font.key(), self._wrap_width)
+        reserve = self.spinner_reserve()
+        key = (shown, font.key(), self._wrap_width, reserve)
         if self._wrapped is None or self._wrapped[0] != key:
-            self._wrapped = (key, wrap_lines(shown, self.font(), self._wrap_width))
+            self._wrapped = (key, wrap_lines_reserving(shown, self.font(), self._wrap_width, reserve))
         wrapped = self._wrapped[1]
         self._lines = wrapped[-SESSION_TEXT_MAX_LINES:]
         self._single_line = len(wrapped) == 1
@@ -250,7 +364,7 @@ class TranscriptBox(QWidget):
             width = max_width
         else:
             widest = self._lines[0] if self._lines else ''
-            width = min(max_width, metrics.horizontalAdvance(widest) + 2 * pad_h)
+            width = min(max_width, metrics.horizontalAdvance(widest) + reserve + 2 * pad_h)
         width = max(width, label_rect.width())
         height = max(1, len(self._lines)) * metrics.height() + 2 * pad_v
         margin = self.screen_margin()
@@ -305,6 +419,8 @@ class TranscriptBox(QWidget):
             return pad_h
         dpr = self.devicePixelRatioF()
         advance = QFontMetricsF(self.font()).horizontalAdvance(self._lines[index])
+        if self._recognising:
+            advance += self.spinner_reserve()       # the line and its spinner are centred together
         return round((pad_h + (self.width() - 2 * pad_h - advance) / 2) * dpr) / dpr
 
     def paintEvent(self, event):
@@ -322,6 +438,9 @@ class TranscriptBox(QWidget):
             baseline = round((pad_v + index * QFontMetrics(self.font()).height() + metrics.ascent())
                              * dpr) / dpr
             painter.drawText(QPointF(self.line_x(index), baseline), line)
+        spinner = self.spinner_rect()
+        if spinner is not None:
+            self._spinner.paint(painter, spinner, self.spinner_phase())
         painter.end()
 
     def label_region(self):

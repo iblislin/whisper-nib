@@ -15,6 +15,10 @@ the microphone stays, the turn ends exactly at rest, a click during a turn is ig
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_logo_spin
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import math
 import os
 import re

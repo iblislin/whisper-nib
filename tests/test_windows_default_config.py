@@ -10,6 +10,10 @@ package instead (transcription.convert_with_opencc). The parity tests run the sa
 through both on this machine; they are skipped where either is missing, and the selftest
 in the Windows workflow checks the Windows side against OPENCC_PROBE_EXPECTED.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import shutil

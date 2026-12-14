@@ -8,6 +8,10 @@ one box size, so 瀏覽 and a disabled 清除 stand at the same height.
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_button_edge.py
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import re
 import sys
 import unittest

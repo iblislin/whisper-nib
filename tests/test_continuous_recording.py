@@ -22,6 +22,10 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 """
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
+import sys
 import threading
 import unittest
 from unittest import mock
@@ -222,6 +226,11 @@ class Base(unittest.TestCase):
         self.recorders.append(recorder)
         self.statuses, self.results = [], []
         self.ended, self.order = [], []         # #75: the session's end, and results + end in arrival order
+        self.counts = []                        # #108: how many segments were in flight, each time it changed
+        recorder.recognisingSignal.connect(self.counts.append)
+        self.flight_order = []                  # ... and the counts with the results, in arrival order
+        recorder.recognisingSignal.connect(lambda n: self.flight_order.append(('in flight', n)))
+        recorder.resultSignal.connect(lambda text: self.flight_order.append(('result', text)))
         recorder.statusSignal.connect(self.statuses.append)
         recorder.resultSignal.connect(self.results.append)
         recorder.sessionEndedSignal.connect(self.ended.append)
@@ -541,6 +550,96 @@ class L_The_end_of_the_session_is_announced(Base):
         self.assertEqual(ended, [True])
 
 
+class M_Segments_in_flight_are_counted(Base):
+    """#108: the transcript box shows a spinner while a segment is being recognised, so the recorder,
+    where segments are dispatched, says how many are in flight every time that changes: one more when
+    a segment is cut and handed to the workers, one fewer when its result (or its failure) is in."""
+
+    def until_counts(self, expected, what):
+        """Wait for the counts to be `expected`; the signal reaches the list on this thread, through
+        the event loop."""
+        def arrived():
+            APP.processEvents()
+            return self.counts == expected
+        wait_until(arrived, what)
+
+    def test_one_segment_is_in_flight_from_its_cut_until_its_result(self):
+        s = Stream()
+        seg1 = s.segment()
+        self.transcriber.gate(seg1)
+        recorder = self.start(seg1)
+        self.until_counts([1], 'the segment to be in flight')
+        self.assertEqual(self.results, [])                  # in flight: no result yet
+        self.transcriber.release(seg1)
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.counts, [1, 0])
+        # the result is in before the spinner is told to go
+        self.assertEqual(self.flight_order, [('in flight', 1), ('result', f'T{key(seg1)}'),
+                                             ('in flight', 0)])
+
+    def test_two_overlapping_segments_are_two_in_flight_and_none_only_after_both(self):
+        self.cm.config['recording_options']['use_previous_context'] = False
+        s = Stream()
+        seg1, seg2 = s.segment(), s.segment()
+        self.transcriber.gate(seg1)
+        self.transcriber.gate(seg2)
+        recorder = self.start(seg1 + seg2, workers=2)
+        self.until_counts([1, 2], 'both segments in flight')
+        self.transcriber.release(seg2)          # the later one finishes first ...
+        wait_until(lambda: self.transcriber.has_finished(seg2), 'segment 2 to finish')
+        APP.processEvents()
+        self.assertEqual(self.counts, [1, 2])   # ... but segment 1 is still in flight, nothing changes
+        self.transcriber.release(seg1)
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.counts, [1, 2, 1, 0])
+        self.assertEqual(self.counts[-1], 0)
+
+    def test_a_failed_segment_leaves_the_count_too(self):
+        s = Stream()
+        seg1 = s.segment()
+
+        def failing(audio, model, context=None, session=None):
+            raise RuntimeError('boom')
+
+        with mock.patch.object(rt_mod, 'transcribe', failing), \
+                mock.patch.object(rt_mod.traceback, 'print_exc'):
+            recorder = self.start(seg1)
+            wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+            recorder.stop_recording()
+            self.finish(recorder)
+        self.assertEqual(self.results, [])
+        self.assertEqual(self.counts, [1, 0])
+
+    def test_a_segment_too_short_to_be_speech_is_never_in_flight(self):
+        s = Stream()
+        recorder = self.start(s.speech(1) + s.silence(SILENCE_FRAMES + 1))     # 30 ms of speech: dropped
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.counts, [])
+
+    def test_a_session_that_heard_nothing_counts_nothing(self):
+        recorder = self.start([])
+        wait_until(lambda: recorder.isRunning(), 'the thread to start')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.counts, [])
+
+    def test_the_count_arrives_before_the_session_end(self):
+        s = Stream()
+        seg1 = s.segment()
+        recorder = self.start(seg1)
+        wait_until(lambda: recorder.segments_cut == 1, 'one segment')
+        recorder.stop_recording()
+        self.finish(recorder)
+        self.assertEqual(self.counts[-1], 0)
+        self.assertEqual(self.ended, [False])
+
+    def test_the_recorder_has_the_signal(self):
+        self.assertTrue(hasattr(ContinuousRecorder('M'), 'recognisingSignal'))
+
+
 class E_Context_only_when_the_setting_is_on(Base):
     def feed_three(self, **kwargs):
         s = Stream()
@@ -825,6 +924,10 @@ class FakeThread:
         self.resultSignal = mock.MagicMock()
         self.timingSignal = mock.MagicMock()
         self.sessionEndedSignal = mock.MagicMock()      # #75
+        self.recognisingSignal = mock.MagicMock()       # #108 (the continuous recorder's only)
+        self.levelSignal = mock.MagicMock()             # (wired when there is a REC label)
+        self.partialSignal = mock.MagicMock()
+        self.is_running = True
         self.finished = mock.MagicMock()
         FakeThread.instances.append(self)
 
@@ -847,6 +950,7 @@ class Host:
     start_result_thread = main.WhisperWriterApp.start_result_thread
     on_transcription_complete = main.WhisperWriterApp.on_transcription_complete
     on_session_ended = main.WhisperWriterApp.on_session_ended
+    on_recognising = main.WhisperWriterApp.on_recognising
     stop_result_thread = main.WhisperWriterApp.stop_result_thread
 
     def __init__(self):
@@ -908,6 +1012,34 @@ class J_The_app_wiring(unittest.TestCase):
         self.host.input_simulator.typewrite.assert_not_called()
         self.assertEqual(len(FakeThread.instances), 1)          # only the one made above
         self.host.key_listener.start.assert_not_called()
+
+    def test_the_recorders_count_reaches_the_label_as_a_spinner_that_is_on_while_any_is_in_flight(self):
+        self.host.rec_indicator = mock.Mock()
+        self.host.start_result_thread()
+        thread = self.host.result_thread
+        thread.recognisingSignal.connect.assert_called_once_with(self.host.on_recognising)
+        for count, expected in ((1, True), (2, True), (1, True), (0, False)):
+            self.host.on_recognising(count)
+            self.host.rec_indicator.set_recognising.assert_called_with(expected)
+
+    def test_a_cancelled_session_ignores_the_counts_it_queued_before(self):
+        self.host.rec_indicator = mock.Mock()
+        self.host.start_result_thread()
+        self.host.result_thread.is_running = False              # stop() ran
+        self.host.on_recognising(2)
+        self.host.rec_indicator.set_recognising.assert_not_called()
+
+    def test_without_the_status_window_nothing_is_wired(self):
+        self.host.rec_indicator = None
+        self.host.start_result_thread()
+        self.host.result_thread.recognisingSignal.connect.assert_not_called()
+        self.host.on_recognising(1)             # and a stray count is harmless
+
+    def test_outside_continuous_mode_nothing_is_wired(self):
+        self.mode = 'press_to_toggle'
+        self.host.rec_indicator = mock.Mock()
+        self.host.start_result_thread()
+        self.host.result_thread.recognisingSignal.connect.assert_not_called()
 
     def test_a_result_with_no_session_is_still_typed_by_the_worker(self):
         # (item 17) the typing worker, in arrival order, never on the calling thread

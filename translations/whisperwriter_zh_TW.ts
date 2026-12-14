@@ -1727,10 +1727,6 @@ Takes effect after the program restarts.</source>
 <context>
     <name>correction_popup</name>
     <message>
-        <source>(not submitted yet)</source>
-        <translation>（尚未送出）</translation>
-    </message>
-    <message>
         <source>Correct recent dictation</source>
         <translation>修正最近的口述</translation>
     </message>

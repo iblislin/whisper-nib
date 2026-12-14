@@ -11,6 +11,10 @@ Windows bundle looks like; the live Linux venv does have both, so an in-process 
 could not tell a lazy import from an eager one.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import subprocess
 import sys
 import textwrap

@@ -12,6 +12,10 @@ vocabulary used here is the bundled assets/whisper-tokenizer.json, whose entries
 to be identical (50257 strings, same ids) to the `vocab` block of ggml-breeze-turbo-r32-q8_0.bin,
 so a repository checkout needs no model file.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import struct

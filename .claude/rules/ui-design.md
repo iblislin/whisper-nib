@@ -439,7 +439,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
   is not a themed window.
 - **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
-  height; the result box (`committed`, top) and the correction box (`edit`, bottom) of
+  height; the result box (`committed`, top: always the recognised text, #106) and the correction box (`edit`, bottom) of
   `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the
   page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
   splits its fixed height the same way and never grows the popup. Guarded by
@@ -454,15 +454,26 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
 - **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
   switch: do it on a worker thread and show a placeholder until it returns.
-- **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`.
-- **Guard.** `tests/test_page_switch_widgets.py` fails when a revisit of any page creates a widget.
+- **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`, with the page
+  FULL: `--full` fills every page that lists user data to its cap (the 診斷 page's 50 recent errors,
+  the 狀態 page's 365-day heatmap and 500 token rates, 100 history entries, 100 past transcripts and
+  a queue of 10), because an empty list hid a 0.5 s rebuild on every visit. It also times opening one
+  recent error.
+- **Guard.** `tests/test_page_switch_widgets.py` fails when a revisit of any page creates a widget,
+  with every page FULL as above (its builders are the probe's: `apply_full_data`); a control test
+  checks that each page really holds its data. A new page that lists data adds its builder there.
+- **A long list is an item view, not a widget per row** (#110): more than a few dozen rows of
+  widgets cost ~0.2 s to build and again on every change. The recent errors are a `QListView` with a
+  delegate painting the Fomantic table look from the tokens (`ui/error_list.py`).
 
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 
 - Never the bare word "error": the floating label says the short reason (`error_log.category_label`:
   「GPU 錯誤」, 「模型載入失敗」 ...), a Fomantic `toast` (fomantic-qt's `Toast`, `ui/error_toast.py`)
   says the reason in plain words, what to do and a 「［詳細］」 link, and the 診斷 page lists the last 50
-  with the traceback (`ui/recent_errors.py`, a `semantic_qt.Table` whose rows expand in place).
+  with the traceback (`ui/recent_errors.py`: a model over the log and an item view whose delegate
+  paints the table, `ui/error_list.py` (#110); a row expands in place, 「詳細」 and 「複製」 are painted
+  buttons, and the keyboard works: Enter or Space opens, Ctrl+C copies).
   The same category within 60 s is ONE toast with `×N`. The wording lives in `error_log.py`
   (English sources, translated like every text), never in the widget that shows it.
 - A new kind of failure goes through `error_log.report(exc, stage=...)`; it never builds its own

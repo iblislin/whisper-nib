@@ -57,6 +57,9 @@ RETRY_AFTER_S = 5
 BODY_ALLOWANCE_BYTES = 1024 * 1024
 EXTENSIONS = ('hotwords', 'vad_filter', 'condition_on_previous_text', 'temperature_fallback')
 RESPONSE_FORMATS = ('json', 'text', 'verbose_json')
+# The model name OpenAI's own clients (and the app's API mode) send by default. It is not a model
+# of ours: it means "this server's default model" (#109).
+OPENAI_DEFAULT_MODEL = 'whisper-1'
 _TRUE = frozenset({'true', '1', 'yes', 'on'})
 _FALSE = frozenset({'false', '0', 'no', 'off'})
 # The contract's pattern for temperature_fallback.
@@ -111,8 +114,8 @@ FAILURE_CLASS = {
 }
 
 
-def field_error(name):
-    return error(422, 'invalid value for the field %s' % name, code='invalid_field')
+def field_error(name, message=None):
+    return error(422, message or 'invalid value for the field %s' % name, code='invalid_field')
 
 
 def unavailable():
@@ -298,6 +301,19 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
         return error(401, _STATUS_MESSAGES[401], type_='authentication_error',
                      code='invalid_api_key', headers={'WWW-Authenticate': 'Bearer'})
 
+    async def served_models():
+        """The upstream's model ids (what /v1/models lists), or None when it cannot say."""
+        try:
+            return await backend.models()
+        except backends_mod.BackendError:
+            return None
+
+    def unknown_model(ids):
+        # Names the models that can be asked for, never the one that was: an error body does not
+        # echo field values.
+        return field_error('model', 'this server does not serve the requested model; models '
+                                    'served: ' + (', '.join(ids) if ids else '(none)'))
+
     def model_not_allowed():
         # Never names the model: an error body does not echo field values.
         return error(403, 'this API key may not use the requested model',
@@ -406,13 +422,33 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                     fields, options, response_format = parse_fields(form)
                 except FieldError as err:
                     return field_error(err.name)
+                served = None       # the upstream's model ids, fetched at most once, lazily
+                if fields.get('model') == OPENAI_DEFAULT_MODEL:
+                    # The name every OpenAI client sends: it means this server's default, and
+                    # from here on (the key's model check, the upstream, the accounting) the
+                    # request carries the mapped name. Without a configured default the upstream
+                    # picks its own, unless it really serves a model called that.
+                    if settings.default_model:
+                        fields['model'] = settings.default_model
+                    else:
+                        served = await served_models()
+                        if served is None or OPENAI_DEFAULT_MODEL not in served:
+                            del fields['model']
                 # The model this request would use: the one it names, else the gateway's default
                 # (a restricted key must therefore name a model unless a default is configured).
-                if not principal.allows_model(fields.get('model') or settings.default_model):
+                model = fields.get('model') or settings.default_model
+                if not principal.allows_model(model):
                     return model_not_allowed()
                 upload = form.get('file')
                 if not isinstance(upload, UploadFile):
                     return field_error('file')
+                if fields.get('model') not in (None, settings.default_model):
+                    if served is None:
+                        served = await served_models()
+                    # An upstream that cannot list its models keeps the old pass-through: it
+                    # answers for itself.
+                    if served is not None and fields['model'] not in served:
+                        return unknown_model([i for i in served if principal.allows_model(i)])
                 audio = await upload.read(settings.max_upload_bytes + 1)
                 filename = upload.filename or 'audio.wav'
         except limits.BodyTooLarge:

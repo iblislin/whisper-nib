@@ -10,6 +10,10 @@ root logger and resets the levels it set.
 
 Run:  QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python /home/iblis/git/whisper-nib/.claude/worktrees/cp-logging/tests/test_app_logging.py -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import io
 import logging
 import os

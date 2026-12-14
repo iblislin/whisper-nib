@@ -17,6 +17,10 @@ Texts are the zh-TW strings of the design (docs/superpowers/specs/2026-12-11-app
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_api_account -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import datetime
 import os
 import sys
@@ -419,7 +423,10 @@ class SigningOutTest(PanelCase):
         with mock.patch.object(api_account.app_sign_in, 'make_client',
                                lambda: httpx.Client(transport=httpx.MockTransport(handler))):
             panel.sign_out_button.click()
-            self.assertTrue(wait_until(lambda: panel.state == 'signed_out'))
+            # The key's removal refreshes the panel to signed_out first; the notice comes with
+            # the sign-out's result a moment later, so wait for both (it raced on a loaded box).
+            self.assertTrue(wait_until(lambda: panel.state == 'signed_out'
+                                       and not panel.notice.isHidden()))
         self.assertIsNone(credentials.get(self.base))
         self.assertFalse(panel.notice.isHidden())
         self.assertIn('網頁', panel.notice.text())

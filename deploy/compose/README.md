@@ -21,6 +21,8 @@ Read it top to bottom once; every step says whether it is optional.
 | `compose.aspire.yaml` | optional overlay, with the one above: the .NET Aspire Dashboard to look at it, in memory, on loopback |
 | `.env.example` | every parameter with its default; copy to `.env` |
 
+The release archive `whisper-server-compose-<version>.tar.gz` carries the files of this table except `compose.cpu-ci.yaml` (it builds from a checkout, so it is for CI and for a clone of the repository only), plus `otel/`, which `compose.otel.yaml` mounts. Its `.env.example` already has the release's version and image prefix. Its checksum line is in `SHA256SUMS-server.txt` on the same release. The list of files is computed by `tools/server_bundle.py` from the overlays' own mounts.
+
 Parameter names are the ones of [`server/DESIGN-deploy.md`](../../server/DESIGN-deploy.md): `IMAGE_VARIANT`,
 `MODEL_ID`, `MAX_CONCURRENT_DECODES`, `QUEUE_MAX`, `MAX_UPLOAD_BYTES`, `GPU_ID`, `PORT`.
 

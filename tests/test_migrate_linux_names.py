@@ -9,6 +9,10 @@ directory is read or written.
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_migrate_linux_names
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import re
 import shutil
 import subprocess

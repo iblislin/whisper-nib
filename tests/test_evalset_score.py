@@ -9,6 +9,10 @@ Every test builds a synthetic recordings dir under a TemporaryDirectory, so the 
 recordings/ (the user's voice and dictation) is never read or written, and no real model
 is ever loaded: the worker loop runs against a fake model.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import io
 import json
