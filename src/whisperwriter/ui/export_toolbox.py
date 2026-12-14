@@ -447,7 +447,8 @@ class ExportToolbox(QFrame):
         # keeps one bottom line, and the folder button stays attached to what it opens.
         self.export_audio_button = QPushButton(tr(EXPORT_AUDIO_ACTION))
         self.export_audio_button.setObjectName('transcripts_export_audio_button')
-        self.export_audio_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        # the default grey: two primary buttons side by side read as one button; the
+        # subtitles stay the page's main action (ui-design.md: one primary per dialog)
         self.export_audio_button.setToolTip(tr(EXPORT_AUDIO_TIP))
         self.export_audio_button.clicked.connect(lambda _=False: self.exportAudioRequested.emit())
         self.open_folder_button = QPushButton()
