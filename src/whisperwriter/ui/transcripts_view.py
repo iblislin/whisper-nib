@@ -65,7 +65,10 @@ from whisperwriter.ui.window_base import em
 CONTEXT = 'transcripts'
 
 COLUMN_EM = 30              # what a column needs: below twice this the two columns stack
-MEDIA_EXTENSIONS = ('mp4', 'mkv', 'mov', 'webm', 'm4a', 'mp3', 'wav', 'flac', 'ogg', 'opus')
+# Every type the bundled Windows FFmpeg can open (packaging/windows/build-ffmpeg.sh: demuxers
+# mov, matroska, mp3, wav, flac, ogg, aac). AVI, WMA and MPEG need demuxers it does not have.
+MEDIA_EXTENSIONS = ('mp4', 'm4v', 'mkv', 'mov', 'webm', '3gp', 'm4a', 'aac', 'mp3', 'wav', 'flac',
+                    'ogg', 'opus')
 AT_BOTTOM_PX = 2           # a list this close to its end counts as scrolled to the bottom
 
 # engine_status() values (the caller's words, not the queue's notice codes)

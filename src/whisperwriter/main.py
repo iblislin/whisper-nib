@@ -67,6 +67,7 @@ from PySide6.QtGui import QDesktopServices, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from whisperwriter import app_logging  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
@@ -2070,6 +2071,9 @@ if __name__ == '__main__':
     else:
         # the dev switch (#69): one simulated failure for the next take, read before the app starts
         _arm_simulated_errors()
+        # #88: the app's own INFO records (page-switch timing, ...) go to stdout, the application
+        # log; after install_log_stamps() so they carry its stamps, before the window is built.
+        app_logging.configure()
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)
