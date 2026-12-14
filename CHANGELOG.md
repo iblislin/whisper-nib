@@ -9,6 +9,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 - **README 的「錄音」截圖不再顯示「無法辨識的按鍵」**（#81）：截圖用的虛構設定把快捷鍵寫成 `right ctrl`（不是設定檔的格式），改為 `ctrl_right`，畫面顯示「右 Ctrl」；並加測試確保截圖用的快捷鍵通過設定的檢查。全部截圖依目前介面重拍。
 
+- **README 截圖改用 Git LFS 存放**（#81）：從這個版本起，`docs/images/` 的 PNG 由 Git LFS 保管，每次重拍不再讓 repository 多一份完整的圖；舊歷史不改寫，既有的 tag 與 commit 照舊可用。clone 後執行一次 `git lfs install`（見 `docs/dev-setup.md`）；測試遇到沒抓下來的指標檔會明說要執行 `git lfs pull`，並新增測試確認 `.gitattributes` 把這些圖交給 LFS。
+
 ## 0.3.0
 
 0.3.0 正式版。與 0.2.x 相比的重點（細節見下方 0.3.0-rc.1 到 rc.12）：「逐字稿」頁把影音檔轉成可修正的逐字稿並匯出 SRT／WebVTT／ASS／TXT（#14）；WhisperNib 伺服器（gateway、帳號服務、API key）與架設它的 agent skill（#21、#48、#67）；修正頁的改動標示、標註統計與比例條；連續模式的打字預覽與筆尖 spinner；失敗時以白話說明原因並保留於「診斷」頁（#69）；以及在 Colab 上微調自己模型的 notebook 與公開的 Common Voice 訓練資料集（#74）。本版另修正以下問題：
