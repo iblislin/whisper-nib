@@ -25,6 +25,8 @@ What they pin:
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_release_workflow
 """
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -39,6 +41,12 @@ import yaml
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(REPO, '.github', 'workflows', 'server.yml')
+
+# The bundle's file list (#107): the release job's archive must be exactly this list.
+_bundle_spec = importlib.util.spec_from_file_location(
+    'server_bundle', os.path.join(REPO, 'tools', 'server_bundle.py'))
+server_bundle = importlib.util.module_from_spec(_bundle_spec)
+_bundle_spec.loader.exec_module(server_bundle)
 
 GATES = {'api-compat', 'contract-unit', 'gateway-unit', 'compose-smoke'}
 CREDENTIAL_NAME = re.compile(r'password|token|secret|credential|passphrase|api[_-]?key', re.I)
@@ -516,14 +524,21 @@ class ReleaseAssetsTests(Base):
         archive = os.path.join(release, 'whisper-server-compose-0.3.0-rc.1.tar.gz')
         self.assertTrue(os.path.isfile(archive), os.listdir(release))
         with tarfile.open(archive) as t:
-            names = sorted(t.getnames())
             prefix = 'whisper-server-compose-0.3.0-rc.1/'
+            names = sorted(m.name for m in t.getmembers() if m.isfile())
             env_text = t.extractfile(prefix + '.env.example').read().decode()
             base_text = t.extractfile(prefix + 'compose.yaml').read().decode()
-        source = sorted(f for f in os.listdir(os.path.join(REPO, 'deploy', 'compose'))
-                        if f.endswith('.yaml'))
-        for name in source + ['.env.example', 'README.md']:
-            self.assertIn(prefix + name, names)
+        # #107: the archive is the bundle of tools/server_bundle.py, exactly: every file an overlay
+        # mounts (otel/ among them), the README, and the rendered .env.example; no checkout-only overlay
+        expected = server_bundle.bundle_files() + ['.env.example']
+        self.assertEqual(names, sorted(prefix + name for name in expected))
+        self.assertIn(prefix + 'otel/collector.yaml', names)
+        self.assertNotIn(prefix + 'compose.cpu-ci.yaml', names)
+        # the checksum line of the archive, in its own file (SHA256SUMS.txt belongs to windows-msi.yml)
+        with open(archive, 'rb') as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        self.assertEqual(read(os.path.join(release, 'SHA256SUMS-server.txt')).splitlines(),
+                         [f'{digest}  whisper-server-compose-0.3.0-rc.1.tar.gz'])
         self.assertRegex(env_text, r'(?m)^WHISPERNIB_VERSION=0\.3\.0-rc\.1$')
         self.assertRegex(env_text, r'(?m)^IMAGE_PREFIX=ghcr\.io/exampleowner/$')
         self.assertEqual(base_text, read(os.path.join(REPO, 'deploy', 'compose', 'compose.yaml')))
@@ -547,7 +562,8 @@ class ReleaseAssetsTests(Base):
         release = os.path.join(runner_temp, 'release')
         os.makedirs(release, exist_ok=True)
         if files:
-            for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
+            for name in ('whisper-server-compose-0.3.0.tar.gz', 'SHA256SUMS-server.txt',
+                         'whisper-server-gateway-0.3.0.spdx.json',
                          'whisper-server-accounts-0.3.0.spdx.json',
                          'whisper-server-0.3.0-cuda.spdx.json'):
                 with open(os.path.join(release, name), 'w') as f:
@@ -576,10 +592,12 @@ class ReleaseAssetsTests(Base):
         uploaded = [c for c in calls if c.startswith('release upload')]
         self.assertEqual(len(uploaded), 1)
         self.assertIn('--clobber', uploaded[0])
-        for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
+        for name in ('whisper-server-compose-0.3.0.tar.gz', 'SHA256SUMS-server.txt',
+                     'whisper-server-gateway-0.3.0.spdx.json',
                      'whisper-server-accounts-0.3.0.spdx.json',
                      'whisper-server-0.3.0-cuda.spdx.json'):
             self.assertIn(name, uploaded[0])
+        self.assertNotIn('SHA256SUMS.txt', uploaded[0])     # the Windows workflow's file, never ours
         self.assertLess(calls.index(created[0]), calls.index(uploaded[0]))
 
     def test_it_never_creates_a_second_release_when_the_windows_workflow_was_first(self):
@@ -613,6 +631,19 @@ class ReleaseAssetsTests(Base):
                 f.write('x')
         done = self.upload(files=False)
         self.assertNotEqual(done.returncode, 0)
+        self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
+
+    def test_a_missing_checksum_file_stops_the_job_before_any_release_call(self):
+        # #107: the archive and the three SBOMs arrived, the archive's SHA256SUMS-server.txt did not
+        release = os.path.join(self.tmp, 'runner', 'release')
+        os.makedirs(release, exist_ok=True)
+        for name in ('whisper-server-compose-0.3.0.tar.gz', 'whisper-server-gateway-0.3.0.spdx.json',
+                     'whisper-server-accounts-0.3.0.spdx.json', 'whisper-server-0.3.0-cuda.spdx.json'):
+            with open(os.path.join(release, name), 'w') as f:
+                f.write('x')
+        done = self.upload(files=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('checksum file is missing', done.stderr)
         self.assertEqual([c for c in self.shim_calls() if c.startswith('release ')], [])
 
 
