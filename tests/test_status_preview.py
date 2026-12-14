@@ -53,6 +53,7 @@ from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
 from whisperwriter.ui import preview_wave, rec_indicator, setting_actions  # noqa: E402
 from whisperwriter.ui.preview_wave import speech_like_levels  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 
 PATH = 'misc.status_position'
 LINUX = ENVIRONMENTS['linux (all tools)']
@@ -214,7 +215,7 @@ class Preview(unittest.TestCase):
         self.assertIs(preview.indicator, indicator)    # no second indicator
         self.assertGreater(preview.timer.remainingTime(), 2500)       # restarted, not resumed
         self.assertNotEqual(indicator.geometry().y(), first.y())      # at the new position
-        self.assertEqual([w for w in APP.topLevelWidgets() if isinstance(w, RecIndicator)
+        self.assertEqual([w for w in top_level_widgets(APP) if isinstance(w, RecIndicator)
                           and w.isVisible()], [indicator])
 
     def test_it_never_reads_the_saved_position(self):

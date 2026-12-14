@@ -28,10 +28,11 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolTip, QWidget  # noqa: E
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.semantic_qt import build_stylesheet, install_theme_helpers, popup_text, tokens  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 
 
 def tip_label():
-    labels = [w for w in QApplication.topLevelWidgets()
+    labels = [w for w in top_level_widgets()
               if w.metaObject().className() == 'QTipLabel' and w.isVisible()]
     return labels[0] if labels else None
 

@@ -15,33 +15,12 @@ Application-wide helpers for what a stylesheet cannot reach on its own.
 One event filter on the application does this; it looks at the tooltip event, and at the
 events that dismiss a popup only while one is up, and returns at once for every other.
 """
-import gc
-
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QScrollBar, QToolTip
 
 from .scrollbar import ScrollbarFade
 from .tooltip_popup import DISMISS, TooltipPopups
-
-
-def all_widgets(app):
-    """`app.allWidgets()`, with Python's cycle collector held off while it runs (#115).
-
-    allWidgets() copies Qt's widget set into a C++ list, then PySide builds a Python wrapper
-    for each entry. Building the first wrapper of a class PySide has not used yet runs Python
-    code (measured: `enum.py` on the stack, PySide 6.12), and a GC pass due then runs right
-    there: if it frees a widget held only by a dead reference cycle, the copied list still
-    holds the pointer and the next wrapper reads freed memory (SIGSEGV in QObject::property).
-    With the collector off for the call, every widget in the list is still alive when it is
-    wrapped; once returned, the list's wrappers keep them alive. The collector is put back
-    only if it was on."""
-    enabled = gc.isenabled()
-    gc.disable()
-    try:
-        return app.allWidgets()
-    finally:
-        if enabled:
-            gc.enable()
+from .widget_lists import all_widgets  # the GC-safe walk (#115); see widget_lists.py
 
 
 class ThemeHelpers(QObject):

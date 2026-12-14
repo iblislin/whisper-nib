@@ -28,7 +28,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
@@ -426,18 +426,29 @@ class HeatmapGrid(QWidget):
 
 # -- the widget ------------------------------------------------------------------------------
 
+class _Relay(QObject):
+    """Carries a read from the worker thread to the GUI thread (a queued signal) (#116).
+
+    The worker must not emit a signal of the widget: PySide checks the sender is alive, then
+    releases the GIL and calls QMetaObject::metacall on it, so a GUI thread deleting the widget
+    in that gap left the worker reading freed memory (core 2602666, SIGSEGV in metacall on the
+    thread `heatmap_0`). The relay has no parent and the worker holds a reference to it while it
+    emits, so the sender cannot be deleted under the emit; the widget's death only disconnects
+    the relay, and Qt drops a delivery already queued for it."""
+    ready = Signal(object)
+
+
 class ActivityHeatmap(QWidget):
     """The grid with the three total boxes under it (they choose the metric). `set_source(callable)`
     gives it the `{iso date: counters}` provider; the data are read on a worker thread, never on
     the GUI thread, and only while the widget is visible."""
-
-    loaded = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._source = None
         self._busy = False
         self._lock = threading.Lock()
+        self._relay = _Relay()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='heatmap')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))
@@ -455,7 +466,7 @@ class ActivityHeatmap(QWidget):
         self.grid.set_metric(remembered)
         self.metric_group.valueChanged.connect(self._metric_chosen)    # after the first value: no write at build
         layout.addWidget(self.metric_group)
-        self.loaded.connect(self.set_days)
+        self._relay.ready.connect(self.set_days)
         self._days = {}
         self._update_totals()
 
@@ -502,14 +513,17 @@ class ActivityHeatmap(QWidget):
                 return False
             self._busy = True
         try:
-            self._executor.submit(self._work, self._source)
+            self._executor.submit(self._work, self._source, self._relay)
         except RuntimeError:        # shut down
             with self._lock:
                 self._busy = False
             return False
         return True
 
-    def _work(self, source):
+    def _work(self, source, relay):
+        # Runs on the worker thread: it touches only Python state of the widget (the lock), never
+        # the widget's Qt side, which the GUI thread may be deleting right now; the read goes
+        # out through `relay`, which this call keeps alive (#116).
         try:
             days = source()
         except Exception:
@@ -518,10 +532,7 @@ class ActivityHeatmap(QWidget):
             self._busy = False
         if days is None:
             return
-        try:
-            self.loaded.emit(days)
-        except RuntimeError:
-            pass            # the widget was deleted while reading
+        relay.ready.emit(days)
 
     def showEvent(self, event):
         super().showEvent(event)
