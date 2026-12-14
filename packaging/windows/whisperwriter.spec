@@ -123,6 +123,8 @@ hiddenimports = [
     'whisperwriter.win_hotkey', 'whisperwriter.win_job', 'whisperwriter.updater',
     # rc.8 item 7: the --replay debug flag's microphone stand-in (debug_trace imports it lazily)
     'whisperwriter.replay_input',
+    # #120: the --trace-cursor flag (main.py imports the trace inside a function); stdlib ctypes only
+    'whisperwriter.cursor_trace',
     # 0.2.0: HTTPS verified by the OS (src/whisperwriter/tls.py imports truststore inside a function)
     'whisperwriter.tls', 'truststore',
     # 0.2.1: one WhisperWriter per user (src/whisperwriter/single_instance.py, used from the __main__ path)

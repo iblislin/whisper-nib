@@ -148,6 +148,15 @@ class PagesAreBuiltOnce(unittest.TestCase):
             '逐字稿 past rows': probe.PAST_TRANSCRIPTS,
             '診斷 errors': 50})
 
+    def test_the_diagnostics_page_holds_the_cursor_trace_switch(self):
+        """#120: the 診斷 page carries the 「記錄滑鼠游標」 switch (built once, off), so the revisit
+        check below covers it: a revisit that rebuilt the block would be reported there."""
+        self.visit_all()
+        block = self.window.diagnostics_page.cursor_trace
+        self.assertFalse(block.toggle.isChecked())
+        self.assertTrue(block.toggle.isVisibleTo(self.window.diagnostics_page))
+        self.assertTrue(block.open_button.isVisibleTo(self.window.diagnostics_page))
+
     def test_the_check_is_not_fooled_by_an_empty_page(self):
         """The control of the control: a page with no data reports zero, so the test above fails
         for it (a fresh window that nobody filled)."""

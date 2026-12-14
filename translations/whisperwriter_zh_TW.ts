@@ -1833,6 +1833,21 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>cursor_trace_block</name>
+    <message>
+        <source>Record the mouse cursor (for debugging)</source>
+        <translation>記錄滑鼠游標（除錯用）</translation>
+    </message>
+    <message>
+        <source>Off by default; it switches itself off after 10 minutes. It writes where the pointer is, the kind of widget under it and the cursor shape to cursor-trace.log, never any text you typed, dictated or transcribed. Used to find why a resize cursor can stick in the window.</source>
+        <translation>預設關閉，開啟後 10 分鐘會自動關閉。只把滑鼠的位置、游標下是哪一種元件、游標的形狀寫進 cursor-trace.log，不會記錄任何你輸入、口述或轉寫的文字。用來查出縮放游標為什麼會卡在視窗裡。</translation>
+    </message>
+    <message>
+        <source>Open the log folder</source>
+        <translation>打開記錄檔所在資料夾</translation>
+    </message>
+</context>
+<context>
     <name>diagnostics</name>
     <message>
         <source>Where settings come from</source>

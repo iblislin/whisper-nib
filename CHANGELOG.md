@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **診斷頁新增「記錄滑鼠游標（除錯用）」開關，用來查出 Windows 11 上第一份逐字稿完成後視窗裡的縮放游標卡住的原因**（#120）：預設關閉，開啟後（診斷頁的開關，或捷徑加 `--trace-cursor`）每 0.1 秒與每個 Enter／Leave／CursorChange／HoverEnter 事件取樣一次，只在內容改變時，把滑鼠位置、游標下的元件與它的游標、覆蓋游標、可見的頂層視窗，以及在 Windows 上 Windows 實際顯示的游標、游標下的視窗（是不是本程式的）、滑鼠捕捉與主視窗的子視窗數寫進記錄資料夾的 `cursor-trace.log`（最多約 2 MB），讓人看出程式以為的與 Windows 顯示的在哪一刻不一致；10 分鐘後自動關閉。不記錄任何文字，其他程式的視窗只寫成 `other-process`。旁邊的「打開記錄檔所在資料夾」按鈕方便把檔案傳給維護者；重現步驟寫在 `docs/debug-cursor-trace.md`。這只是調查用的儀器，不修正游標本身的問題。
+
 - **修正：Colab 訓練 notebook 在第 4 步要求重新啟動執行階段之後，第 3 步起的格子不再因為變數不見而出現 `NameError: PLATFORM`**（#113）：重新啟動會忘掉所有 Python 變數、但保留檔案，而每一格原本都靠前面的格子設的變數。現在第 2、3 步把表單的值存成一個小設定檔（只有表單的名稱，沒有 token），第 3 步起每一格的開頭都重新載入 `colab_helpers`，並由 `ch.session(globals())` 只補上缺的東西（平台、設定、`store`、`paths`）；沒有重新啟動時什麼都不會重做，也不會再次連接雲端硬碟。notebook 預演測試在每個步驟之後清空變數、模擬重新啟動，再執行其餘的格子；另有靜態檢查，確認這些格子不讀只有前面的格子才設定的變數。
 
 - **Colab 訓練 notebook 可以不連接 Google 雲端硬碟：訓練進度改存在 Hugging Face 私人 repo，token 只需要那一個 repo 的寫入權限**（#113）：Colab 的 `drive.mount()` 一定是整個雲端硬碟的讀寫、沒辦法限制在一個資料夾，所以第 2 步新增 `CHECKPOINT_STORE`（`drive` 預設、`huggingface`）與 `HF_CHECKPOINT_REPO`。選 `huggingface` 時不連接雲端硬碟，token 從 Colab Secrets 的 `HF_TOKEN` 讀取（不會被印出來、錯誤訊息裡會遮蔽；找不到時用中英文說明怎麼建立 Fine-grained token 與加入 Secrets），repo 不存在就建立成私人的、已存在但是公開的會被拒絕；訓練時每分鐘檢查一次，有新的 checkpoint 就上傳，訓練器刪掉的舊 checkpoint 也從 repo 刪掉（並在刪除後壓縮 repo 的 git 紀錄），斷線後第 3 步先取回 checkpoint、訓練資料清單與詞彙檔再接續，成果上傳到 repo 的 `<RUN_NAME>/outputs/`。指南 `docs/colab-training.md` 新增兩種做法的比較，以及最簡單的緩解辦法：另開一個只拿來訓練的 Google 帳號，用完到 myaccount.google.com/permissions 撤銷存取。notebook 預演測試以記憶體內的假 Hub 涵蓋整條路：第一次執行上傳 checkpoint、模擬斷線、第二次從 repo 的副本接續、repo 的 checkpoint 數量與訓練器一樣有上限。
