@@ -731,9 +731,15 @@ class J_Centred(unittest.TestCase):
         self.assertAlmostEqual(self.box.line_x(0), expected, delta=1)
 
     def test_a_single_line_as_wide_as_its_box_has_no_offset(self):
+        # (#108) the box is as wide as the text PLUS the spinner's reserved width, so the text is
+        # offset by half of it, and by nothing while the spinner is there to fill the room
         self.place('今天天氣很好我們', QRect(300, 40, 100, 30))
         self.assertGreater(self.box.width(), 100)
-        self.assertAlmostEqual(self.box.line_x(0), self.box._padding()[1], delta=1)
+        pad_h = self.box._padding()[1]
+        self.assertAlmostEqual(self.box.line_x(0), pad_h + self.box.spinner_reserve() / 2, delta=1)
+        self.box.place('今天天氣很好我們', self.font, QRect(300, 40, 100, 30), False, self.screen,
+                       typing_ms=0, recognising=True)
+        self.assertAlmostEqual(self.box.line_x(0), pad_h, delta=1)
 
     def test_wrapped_text_stays_left_aligned(self):
         self.place(HAN, QRect(300, 40, 100, 30))

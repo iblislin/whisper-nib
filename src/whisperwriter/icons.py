@@ -239,6 +239,20 @@ LOGO_NIB_ID = 'nib'     # the group of logo.svg that the status page logo spins 
 _logo_split_cache = []
 
 
+def _split_nib(glyph):
+    """(microphone svg, nib svg) from a glyph-only logo svg (bytes): the glyph without its nib
+    group, and the glyph with ONLY its nib group."""
+    text = glyph.decode('utf-8')
+    glyph_start = text.index('<g id="glyph"')
+    open_end = text.index('>', glyph_start) + 1
+    nib_start = text.index(f'<g id="{LOGO_NIB_ID}">', glyph_start)
+    nib_end = _group_end(text, nib_start)
+    glyph_end = _group_end(text, glyph_start)
+    mic = (text[:nib_start] + text[nib_end:]).encode('utf-8')
+    nib = (text[:open_end] + text[nib_start:nib_end] + '</g>' + text[glyph_end:]).encode('utf-8')
+    return mic, nib
+
+
 def _logo_split():
     """(microphone svg, nib svg, (cx, cy)): the glyph without its nib group, the glyph with
     ONLY its nib group, and the centre of the nib group's bounding box, in logo.svg's 256 grid
@@ -248,14 +262,7 @@ def _logo_split():
         from PySide6.QtCore import QByteArray
         from PySide6.QtSvg import QSvgRenderer
         _, glyph = _logo_layers(_logo_enlarged(_logo_source()))
-        text = glyph.decode('utf-8')
-        glyph_start = text.index('<g id="glyph"')
-        open_end = text.index('>', glyph_start) + 1
-        nib_start = text.index(f'<g id="{LOGO_NIB_ID}">', glyph_start)
-        nib_end = _group_end(text, nib_start)
-        glyph_end = _group_end(text, glyph_start)
-        mic = (text[:nib_start] + text[nib_end:]).encode('utf-8')
-        nib = (text[:open_end] + text[nib_start:nib_end] + '</g>' + text[glyph_end:]).encode('utf-8')
+        mic, nib = _split_nib(glyph)
         # boundsOnElement is in the element's own coordinates: the glyph group's enlargement
         # (its transform) is not applied to it, so apply that here
         bounds = QSvgRenderer(QByteArray(nib)).boundsOnElement(LOGO_NIB_ID)
@@ -263,6 +270,25 @@ def _logo_split():
                   128.0 + LOGO_ENLARGE * (bounds.center().y() - LOGO_CENTRE_Y))
         _logo_split_cache.append((mic, nib, centre))
     return _logo_split_cache[0]
+
+
+def _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, shift, extent):
+    """Paint the nib `nib_renderer` turned `nib_angle` degrees about the vertical axis through
+    (cx, cy) (logo grid units; `scale` pixels per unit), in perspective, with the logo's grid
+    drawn into the `extent` px square at `shift` (dx, dy). The ONE place the turn is drawn: the
+    status page's logo (`_logo_image`) and the transcript box's spinner (`engraved_glyph_image`)
+    both call it, so they turn alike. QTransform applies the last call first, so this reads (to a
+    point) translate(-c), rotate, translate(c), then the screen-space shift."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QTransform
+    turn = QTransform()
+    turn.translate(*shift)
+    turn.translate(cx * scale, cy * scale)
+    turn.rotate(nib_angle, Qt.YAxis, LOGO_SPIN_PERSPECTIVE * scale)
+    turn.translate(-cx * scale, -cy * scale)
+    painter.setRenderHint(painter.RenderHint.Antialiasing, True)
+    painter.setTransform(turn)
+    nib_renderer.render(painter, QRectF(0, 0, extent, extent))
 
 
 def logo_nib_centre():
@@ -290,7 +316,7 @@ def _logo_image(physical, nib_angle=0.0):
     if image is not None:
         return image
     from PySide6.QtCore import QByteArray, QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter, QTransform
+    from PySide6.QtGui import QColor, QImage, QPainter
     from PySide6.QtSvg import QSvgRenderer
     hi = physical * LOGO_SUPERSAMPLE
 
@@ -328,18 +354,10 @@ def _logo_image(physical, nib_angle=0.0):
 
         def glyph_mask(dy=0.0):
             out = render(mic_svg, dy)       # the nib is painted last, as in the one-piece SVG
-            # A turn about the VERTICAL axis through the nib's centre, in perspective: QTransform
-            # applies the last call first, so this reads (to a point) translate(-c), rotate,
-            # translate(c), then the screen-space shift dy that the engraving needs.
-            turn = QTransform()
-            turn.translate(0, dy)
-            turn.translate(cx * scale, cy * scale)
-            turn.rotate(nib_angle, Qt.YAxis, LOGO_SPIN_PERSPECTIVE * scale)
-            turn.translate(-cx * scale, -cy * scale)
+            # A turn about the VERTICAL axis through the nib's centre, in perspective, then the
+            # screen-space shift dy that the engraving needs (see _paint_nib_turn).
             painter = QPainter(out)
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.setTransform(turn)
-            nib_renderer.render(painter, QRectF(0, 0, hi, hi))
+            _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (0, dy), hi)
             painter.end()
             return out
 
@@ -382,6 +400,87 @@ def logo_pixmap(logical_px, dpr=None, nib_angle=0.0):
     pm = QPixmap.fromImage(_logo_image(max(1, round(logical_px * dpr)), nib_angle))
     pm.setDevicePixelRatio(dpr)
     return pm
+
+
+_glyph_parts_cache = []
+
+
+def _glyph_parts():
+    """(microphone renderer, nib renderer, (cx, cy), bounds) of logo.svg's glyph at its own size
+    (not enlarged, Thin strokes), on the 256 grid: `bounds` is the whole glyph's, stroke
+    half-width included, `(cx, cy)` the nib group's bounding-box centre. Measured by QtSvg like
+    `_logo_split`'s centre, never typed in."""
+    if not _glyph_parts_cache:
+        from PySide6.QtCore import QByteArray
+        from PySide6.QtSvg import QSvgRenderer
+        _, glyph = _logo_layers(_logo_source())
+        mic, nib = _split_nib(glyph)
+        nib_renderer = QSvgRenderer(QByteArray(nib))
+        nib_bounds = nib_renderer.boundsOnElement(LOGO_NIB_ID)
+        bounds = QSvgRenderer(QByteArray(glyph)).boundsOnElement('glyph')
+        _glyph_parts_cache.append((QSvgRenderer(QByteArray(mic)), nib_renderer,
+                                   (nib_bounds.center().x(), nib_bounds.center().y()), bounds))
+    return _glyph_parts_cache[0]
+
+
+def engraved_glyph_depth(physical):
+    """How far the light shifts the engraving of `engraved_glyph_image(physical, ...)`, in device
+    pixels: half the stroke as drawn, at least one pixel (the logo's and the groove's rule)."""
+    bounds = _glyph_parts()[3]
+    return max(1, round(LOGO_THIN_STROKE * physical / bounds.height() / 2))
+
+
+def engraved_glyph_image(physical, nib_angle, floor, wall, rim):
+    """The logo's glyph alone (no blue square) engraved into a surface, as a physical x physical
+    QImage of device pixels: the glyph, Thin strokes, fills the height less the engraving's depth
+    and is centred; the rim (white, below every stroke) takes the depth. The pen nib is turned
+    `nib_angle` degrees about the vertical axis by `_paint_nib_turn`, the same function the status
+    page's logo uses; the microphone stays. Three layers as the logo's and the progress groove's
+    (ui/widgets/groove.py): rim S (the glyph shifted down by the depth), floor M in `floor`, and
+    the wall, M and not S, in `wall`. Colours are QColors or anything QColor takes; pass an opaque
+    `floor`. Rendered at the pixels asked for, nothing resampled. The artwork is the Thin one
+    (this is for 24 physical px and up, where the logo is engraved; below that the logo has its
+    own heavier flat artwork, which a line-high spinner never reaches)."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+    mic_renderer, nib_renderer, (cx, cy), bounds = _glyph_parts()
+    depth = engraved_glyph_depth(physical)
+    scale = max(1, physical - depth) / bounds.height()
+    left, top = physical / 2 - bounds.center().x() * scale, -bounds.top() * scale
+    extent = 256 * scale
+
+    def mask(dy):
+        out = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
+        out.fill(Qt.transparent)
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        mic_renderer.render(painter, QRectF(left, top + dy, extent, extent))
+        _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (left, top + dy), extent)
+        painter.end()
+        return out
+
+    def tint(layer, colour):
+        out = QImage(layer)
+        painter = QPainter(out)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(out.rect(), QColor(colour))
+        painter.end()
+        return out
+
+    upper, shifted = mask(0), mask(depth)
+    wall_layer = tint(upper, wall)
+    painter = QPainter(wall_layer)
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+    painter.drawImage(0, 0, shifted)            # what is left of M is M and not S
+    painter.end()
+    out = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    painter.drawImage(0, 0, tint(shifted, rim))
+    painter.drawImage(0, 0, tint(upper, floor))
+    painter.drawImage(0, 0, wall_layer)
+    painter.end()
+    return out
 
 
 def _render(path, logical_px, color, dpr):
