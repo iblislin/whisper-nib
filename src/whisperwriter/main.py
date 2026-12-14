@@ -67,8 +67,10 @@ from PySide6.QtGui import QDesktopServices, QIcon  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from whisperwriter import app_logging  # noqa: E402
 from whisperwriter import app_paths  # noqa: E402
 from whisperwriter import config_models  # noqa: E402
+from whisperwriter import credentials  # noqa: E402
 from whisperwriter import daily_stats  # noqa: E402
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter import simulate  # noqa: E402
@@ -77,6 +79,7 @@ from whisperwriter import debug_trace  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
 from whisperwriter import tls  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
+from whisperwriter import key_health  # noqa: E402
 from whisperwriter import load_progress  # noqa: E402
 from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
@@ -116,6 +119,9 @@ IPC_MAX_PENDING_BYTES = 64
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
+# once a local day, key_health.remind_expiry)
+KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
 
 NO_UPDATER_REASON = 'not a frozen build'
 
@@ -468,6 +474,30 @@ def _run_logged(what, function):
         print(f'Startup: {what} failed: {error!r}')
 
 
+def _prepare_api_key():
+    """The API key at start-up (#48), before anything reads it and before any dictation.
+
+    Moves the plaintext key of an earlier version (`.env` in the install folder or the repository
+    root, or a leftover `model_options.api.api_key`) into the credential store, once; takes in the
+    keys a file fallback was holding when the system store has become available; and warms the
+    key cache on a daemon thread, so the first dictation does not wait for the store. A `.env` is
+    no longer loaded into the environment (settings_window), so a key that cannot be moved yet is
+    simply not used until it can. Costs nothing when there is nothing to move (no file, no key).
+    Never raises."""
+    try:
+        base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+        config_key = ConfigManager.get_config_value('model_options', 'api', 'api_key')
+        result = credentials.migrate_dotenv(credentials.dotenv_candidates(), base_url,
+                                            config_key=config_key)
+        if result.config_cleared:
+            ConfigManager.set_config_value(None, 'model_options', 'api', 'api_key')
+            ConfigManager.save_config()
+        credentials.adopt_file_entries()
+        credentials.prefetch(base_url)
+    except Exception as error:  # noqa: BLE001 -- start-up goes on without the key
+        print(f'Startup: moving the API key failed: {type(error).__name__}')
+
+
 def _thread_running(thread):
     return bool(thread) and thread.isRunning()
 
@@ -492,6 +522,17 @@ def _prefetch_server_version():
     function, so the stub hosts that borrow _engine_loaded need nothing new."""
     if ConfigManager.get_config_value('model_options', 'use_api'):
         server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+
+
+def _remind_key_expiry():
+    """Tell the tray that the app key of the configured API server expires soon (#48 A6), at most
+    once a local day (key_health.remind_expiry keeps the day). Nothing for a local engine. Never
+    raises: a reminder is not worth a start-up failure."""
+    try:
+        if ConfigManager.get_config_value('model_options', 'use_api'):
+            key_health.remind_expiry(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+    except Exception as error:  # noqa: BLE001 -- start-up goes on without the reminder
+        print(f'Startup: the key expiry reminder failed: {type(error).__name__}')
 
 
 def _backend_reports_activity(listener):
@@ -578,6 +619,7 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
+        _prepare_api_key()      # #48: before anything reads the key
         # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a
         # failure is logged and nothing else.
         models.ensure_models_dir()
@@ -795,6 +837,7 @@ class WhisperWriterApp(QObject):
         # The "server is older" warning comes from the probe's thread; show it on the GUI thread.
         server_version.set_notifier(
             lambda title, message: self._on_gui(lambda: self.announce_server_notice(title, message)))
+        self._connect_key_health()
         # True until _engine_loaded(): this run's first engine does not exist yet (#50). Set
         # before the listener exists, which delivers chords from its constructor on: a chord
         # pressed before load_engine() must get the loading notice too, not a recording that
@@ -940,6 +983,7 @@ class WhisperWriterApp(QObject):
             self._record_first_load(model)
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
+            _run_logged('the key expiry reminder', _remind_key_expiry)
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         _run_logged('the model review notice', self.refresh_model_review)
@@ -990,6 +1034,17 @@ class WhisperWriterApp(QObject):
         indicator = getattr(self, 'rec_indicator', None)
         if indicator:
             indicator.show_notice(message, theme.ORANGE, icon=ENGINE_LOADING_ICON)
+
+    def _connect_key_health(self):
+        """#48 A6: a key the server refuses, or one that is about to expire, reaches the tray
+        (key_health calls from its own thread, so the notice hops to the GUI thread), and the
+        expiry reminder is looked at again every KEY_REMINDER_CHECK_MS for a long-running app."""
+        key_health.set_notifier(
+            lambda title, message: self._on_gui(lambda: self.notify(title, message)))
+        self.key_timer = QTimer()
+        self.key_timer.timeout.connect(
+            lambda: _run_logged('the key expiry reminder', _remind_key_expiry))
+        self.key_timer.start(KEY_REMINDER_CHECK_MS)
 
     def announce_server_notice(self, title, message):
         """GUI thread: the server this app dictates to is older than the app. A tray balloon (it
@@ -2016,6 +2071,9 @@ if __name__ == '__main__':
     else:
         # the dev switch (#69): one simulated failure for the next take, read before the app starts
         _arm_simulated_errors()
+        # #88: the app's own INFO records (page-switch timing, ...) go to stdout, the application
+        # log; after install_log_stamps() so they carry its stamps, before the window is built.
+        app_logging.configure()
         application = WhisperWriterApp(
             config_seeded=bool(frozen_paths and frozen_paths.get('seeded')), guest=guest)
         debug_trace.attach(application)

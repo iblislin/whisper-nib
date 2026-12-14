@@ -112,14 +112,19 @@ def ui(**meta):
       font_sample    True: the value names a font (misc.transcript_font's label / interface); a
                      line of sample text beside the control is drawn in that font and redrawn as
                      the choice changes (#93)
-      panel          'model_list' | 'ct2_model_list': a block of its own right after the setting's
+      typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
+                     preview beside the number input types a sample sentence at the value in the
+                     input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
+      panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
                      下載／取消／使用, whose 「使用」 fills this path setting like a browse
                      does -- nothing is stored before 套用; 'ct2_model_list' (#54) is the same
-                     for the CT2 model FOLDER, ct2_models)
-      token_budget   'end' | 'start': a text the model reads as a Whisper prompt; the window
+                     for the CT2 model FOLDER, ct2_models; 'api_account' (#48,
+                     ui/api_account.py) is the sign-in / sign-out / where-is-the-key block under
+                     the API key)
+      token_budget  'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
                      223 tokens; 'start': the first 223)
@@ -1034,10 +1039,13 @@ class Api(Section):
             "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
             'point it at a server of your own (for example on your network).'))
     api_key: Optional[str] = Field(
-        None, title='API key', json_schema_extra=ui(apply='live', portability=SECRET, secret=True),
+        None, title='API key',
+        # #48: the account block (sign in / out, where the key is stored) right under the field
+        json_schema_extra=ui(apply='live', portability=SECRET, secret=True, panel='api_account'),
         description=(
-            'The key the API asks for. Saving stores it in the .env file as OPENAI_API_KEY, '
-            'not in the configuration file. A server of your own may not need one.'))
+            "The key the API asks for. It is kept in the system's credential store (Windows "
+            'Credential Manager or the Secret Service), never in the configuration file, and is '
+            'not shown again once saved. A server of your own may not need one.'))
 
 
 class Local(Section):
@@ -1589,6 +1597,22 @@ class Misc(Section):
             '• Interface font: the font the windows of the program use.\n\n'
             'A character the chosen font lacks is drawn from another font of the system. The next '
             'text shown uses the new choice.'))
+    # 2026-12-14 (maintainer request): the typing effect's step per character; 0 shows the text at
+    # once. The default is the UI's TYPING_CHAR_MS (50), not imported here: the model layer does not
+    # import the UI. A new key with a default needs no schema step (like transcript_font).
+    transcript_typing_ms: int = Field(
+        50, ge=0, le=1000, title='Transcript typing speed',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms',
+            typing_sample=True),
+        description=(
+            'New text in the box that shows, in continuous mode, what you have said so far appears one '
+            'character at a time, this many milliseconds per character.\n'
+            '• 0: the text shows at once, without the typing.\n'
+            '• Recommended: 50.\n\n'
+            'A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind '
+            'your speech. The next text shown uses the new speed.'))
     noise_on_completion: bool = Field(
         False, title='Noise on completion',
         json_schema_extra=ui(apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,

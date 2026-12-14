@@ -1,0 +1,20 @@
+<h1 class="ui dividing header">Connect the WhisperNib app</h1>
+<p>The WhisperNib app on <strong>$device</strong> is asking for an API key for <code>$identity</code>.</p>
+$notice
+<div class="ui message">
+<ul class="list">
+<li>The key goes only to the program on that computer that is waiting at <code>$origin</code>. It is never shown here and never put in a link.</li>
+<li>It works for $lifetime. You can revoke it at any time on the Keys page.</li>
+<li>If you did not just press Sign in in the WhisperNib app, press Cancel.</li>
+</ul>
+</div>
+<form class="ui form initial" method="post" action="/app/authorize/confirm">
+<input type="hidden" name="csrf" value="$csrf">
+<input type="hidden" name="txn" value="$txn">
+<div class="required field">
+<label>Name for this key</label>
+<input name="device_name" maxlength="100" required value="$device">
+</div>
+<button class="ui primary button" type="submit" name="decision" value="allow">Allow</button>
+<button class="ui button" type="submit" name="decision" value="cancel" formnovalidate>Cancel</button>
+</form>

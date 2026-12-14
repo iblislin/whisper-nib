@@ -430,7 +430,7 @@ class TabSwitchWhileReloading(WiringBase):
         setting.set_value('int8' if setting.value() != 'int8' else 'float16')
         w.refresh_validation()
         # nothing may be written: not the .env of the working directory, not a configuration file
-        with mock.patch.object(sw, 'set_key'), mock.patch.object(sw.ConfigManager, 'save_config'):
+        with mock.patch.object(sw, 'credentials'), mock.patch.object(sw.ConfigManager, 'save_config'):
             QTest.mouseClick(w.apply_button, Qt.LeftButton)
         APP.processEvents()
         self.assertTrue(self.host._backend_reloading)       # the synthetic build is blocked

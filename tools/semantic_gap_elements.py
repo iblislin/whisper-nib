@@ -241,7 +241,7 @@ ELEMENTS = [
                   'has no attached variation'),
     element('Scroll bar', ['QScrollBar'], 'globals/site: custom scrollbar', STYLED, None,
             S(Y, NA, NA, NA, NA), 'qss-sub', notes='the thumb fades 0.2 s on hover (ScrollbarFade)'),
-    element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]'],
+    element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'TypingPreview'],
             'globals/site: body text', STYLED, None, S(NA, NA, NA, Y, NA), 'qss',
             notes='text colour is the palette\'s WindowText',
             fixed='the palette text colour is Semantic\'s rgba(0,0,0,.87), not pure black',
@@ -293,7 +293,7 @@ ELEMENTS = [
             deferred='ui/correction_popup.py styles it with its own stylesheet'),
     # -- containers (no look of their own) -------------------------------------------------------
     element('Pages, windows and composites',
-            ['AboutPage', 'ActivityHeatmap', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
+            ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',

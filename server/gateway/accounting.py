@@ -56,11 +56,13 @@ from gateway import keys
 KeyConfigError = keys.KeyConfigError
 
 ACTIONS = ('sign_in', 'key_issued', 'key_revoked', 'key_expired', 'limit_changed',
-           'admin_action')
+           'admin_action', 'app_code_issued', 'app_code_reused')    # the last two: #48
 # `result` is on the list beyond the plan's seven: Task 15 records a refused sign-in as
-# detail.result=denied.
+# detail.result=denied. `via` (how a key was issued or revoked: 'app'), `device` (the app's
+# device name), `port` (the app's loopback port) and `key_id` (the key a replayed code had made)
+# were added for the app sign-in (#48).
 DETAIL_KEYS = frozenset({'name', 'prefix', 'expires', 'allowed_models', 'limit', 'old', 'new',
-                         'result'})
+                         'result', 'via', 'device', 'port', 'key_id'})
 MAX_TEXT = 200          # longest string a detail value, actor or target may be
 MAX_ITEMS = 64          # longest list a detail value may be
 _KEY_LIKE = re.compile(r'wn_[A-Za-z0-9_-]{43}')
@@ -82,6 +84,17 @@ _LABEL = re.compile(r'^[A-Za-z0-9._:/@+-]{1,100}$')
 TOKENS_PER_HAN = 1.12
 LETTERS_PER_TOKEN = 4.7
 _HAN = re.compile('[　-ヿ㐀-䶿一-鿿＀-￯]')
+
+# The audit table's CHECK lists the actions, and SQLite cannot alter a CHECK: a table made before an
+# action was added is rebuilt by _migrate_audit.
+_AUDIT_TABLE = """CREATE TABLE audit (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          INTEGER NOT NULL,
+    actor       TEXT    NOT NULL,
+    action      TEXT    NOT NULL CHECK (action IN (%s)),
+    target      TEXT    NOT NULL,
+    detail_json TEXT    NOT NULL
+)""" % ', '.join("'%s'" % a for a in ACTIONS)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage_daily (
@@ -118,15 +131,7 @@ CREATE TABLE IF NOT EXISTS usage_server_daily (
     tokens    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, model, device)
 );
-CREATE TABLE IF NOT EXISTS audit (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts          INTEGER NOT NULL,
-    actor       TEXT    NOT NULL,
-    action      TEXT    NOT NULL CHECK (action IN (%s)),
-    target      TEXT    NOT NULL,
-    detail_json TEXT    NOT NULL
-);
-""" % ', '.join("'%s'" % a for a in ACTIONS)
+""" + _AUDIT_TABLE.replace('CREATE TABLE audit', 'CREATE TABLE IF NOT EXISTS audit') + ';\n'
 
 
 @dataclass(frozen=True)
@@ -260,6 +265,35 @@ def _migrate(db):
     db.commit()
 
 
+def _audit_current(db):
+    """True when the audit table's CHECK names every action in ACTIONS."""
+    row = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'audit'"
+                     ).fetchone()
+    return row is not None and all("'%s'" % action in row[0] for action in ACTIONS)
+
+
+def _migrate_audit(db):
+    """Rebuild an audit table whose CHECK predates an action in ACTIONS: the rows keep their ids
+    (so does the numbering that follows). The write lock is taken first and the question asked
+    again under it, so when several processes open an old file together exactly one rebuilds
+    and the others find it done; an old version of the gateway that is still running only ever
+    inserts actions the new CHECK also allows."""
+    if _audit_current(db):
+        return
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        if not _audit_current(db):
+            db.execute('ALTER TABLE audit RENAME TO audit_old')
+            db.execute(_AUDIT_TABLE)
+            db.execute('INSERT INTO audit (id, ts, actor, action, target, detail_json) '
+                       'SELECT id, ts, actor, action, target, detail_json FROM audit_old')
+            db.execute('DROP TABLE audit_old')
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+
+
 def _text(value, what):
     if not isinstance(value, str) or len(value) > MAX_TEXT:
         raise ValueError('%s must be a string of at most %d characters' % (what, MAX_TEXT))
@@ -297,6 +331,7 @@ class Accounting:
             with closing(self._connect()) as db, db:
                 db.executescript(_SCHEMA)
                 _migrate(db)
+                _migrate_audit(db)
         except sqlite3.DatabaseError:
             raise KeyConfigError('refusing to start: %s is not a usable accounting database'
                                  % self.path)

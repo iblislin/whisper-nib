@@ -12,7 +12,7 @@
 import os
 
 from PyInstaller.utils.hooks import (collect_all, collect_data_files, collect_dynamic_libs,
-                                     collect_submodules)
+                                     collect_submodules, copy_metadata)
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..', '..'))
 SRC = os.path.join(ROOT, 'src')
@@ -95,6 +95,11 @@ binaries += _pc_binaries
 # until it is adopted). The selftest counts these files in the frozen app and CI fails the build
 # if any kind is missing (selftest.add_fomantic, ci.check_fomantic).
 datas += collect_data_files('fomantic_qt')
+# keyring (#48) finds its backends through the `keyring.backends` entry points of its own
+# dist-info. A bundle without that metadata gets the `fail` backend WITHOUT AN ERROR, and the app
+# then keeps keys in a 0600 file: the selftest reports the backend class and CI fails the build
+# unless it is WinVaultKeyring (smoke-expect.json, ci.check_keyring).
+datas += copy_metadata('keyring')
 
 hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
@@ -156,6 +161,13 @@ hiddenimports = [
     'opencc',
     # #16: the widget library, every module (see the comment at collect_data_files above)
     *collect_submodules('fomantic_qt'),
+    # #48: sign-in and the credential store. The app's modules are imported inside functions; the
+    # Windows backend of keyring is loaded by entry point, and it reaches the Credential Manager
+    # through pywin32-ctypes (win32ctypes), neither of which the analysis sees by itself.
+    'whisperwriter.credentials', 'whisperwriter.app_sign_in', 'whisperwriter.sign_in_loopback',
+    'whisperwriter.key_health', 'whisperwriter.ui.api_account',
+    'keyring.backends.Windows', 'win32ctypes.pywin32.pywintypes', 'win32ctypes.pywin32.win32cred',
+    'jaraco.classes', 'jaraco.functools', 'jaraco.context', 'more_itertools',
 ]
 
 excludes = [

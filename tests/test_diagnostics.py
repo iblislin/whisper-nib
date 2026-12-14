@@ -21,7 +21,10 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 
+from unittest import mock  # noqa: E402
+
 from whisperwriter import diagnostics as dg  # noqa: E402
+from whisperwriter.credentials import Backend  # noqa: E402
 from whisperwriter.config_models import Environment  # noqa: E402
 
 SENTINEL = 'sk-SENTINEL-7f3a9c-do-not-print'
@@ -95,6 +98,13 @@ class Redaction(unittest.TestCase):
 
 
 class Precedence(unittest.TestCase):
+    def setUp(self):
+        # The credential cache is per process: a key an earlier module stored (test_window_
+        # lifecycle, test_mode_segments) would otherwise win over this test's config (#48).
+        from whisperwriter import credentials
+        credentials.reset_cache()
+        self.addCleanup(credentials.reset_cache)
+
     def test_recordings_dir_env_over_config_over_default(self):
         secs = sections(env=environ(WHISPER_RECORDINGS_DIR='/env/rec'),
                         cfg=config(recordings_dir='/cfg/rec'))
@@ -118,6 +128,37 @@ class Precedence(unittest.TestCase):
         self.assertEqual(dg.precedence(sections(env={}, cfg=cfg), 'API key'),
                          ('已設定（長度 3）', '設定檔 model_options.api.api_key'))
         self.assertEqual(dg.precedence(sections(env={}), 'API key'), ('未設定', '—'))
+
+    def test_api_key_in_the_credential_store_names_where_it_is_and_never_the_value(self):
+        # #48: environment > the credential store > a leftover config value
+        cfg = config()
+        cfg['model_options']['api']['base_url'] = 'https://whisper.example.com/v1'
+        for name, words in (('windows', 'Windows 認證管理員'), ('secret_service', 'Secret Service'),
+                            ('file', '檔案')):
+            with mock.patch.object(dg.credentials, 'peek',
+                                   return_value=(SENTINEL, Backend(name, None))) as peek:
+                secs = sections(env={}, cfg=cfg)
+                value, source = dg.precedence(secs, 'API key')
+            peek.assert_called_with('https://whisper.example.com/v1')
+            self.assertEqual((value, source), (f'已設定（長度 {len(SENTINEL)}）', words))
+            self.assertNotIn(SENTINEL, dg.as_text(secs))
+
+    def test_the_environment_variable_still_wins_over_the_store(self):
+        with mock.patch.object(dg.credentials, 'peek',
+                               return_value=(SENTINEL, Backend('windows', None))):
+            self.assertEqual(dg.precedence(sections(), 'API key')[1], '環境變數 OPENAI_API_KEY')
+
+    def test_the_store_wins_over_a_leftover_config_value(self):
+        cfg = config()
+        cfg['model_options']['api']['api_key'] = 'abc'
+        with mock.patch.object(dg.credentials, 'peek',
+                               return_value=(SENTINEL, Backend('secret_service', None))):
+            self.assertEqual(dg.precedence(sections(env={}, cfg=cfg), 'API key')[1], 'Secret Service')
+
+    def test_a_key_that_is_not_cached_yet_is_not_waited_for(self):
+        with mock.patch.object(dg.credentials, 'peek', return_value=None), \
+                mock.patch.object(dg.credentials, 'get', side_effect=AssertionError('read the store')):
+            self.assertEqual(dg.precedence(sections(env={}), 'API key'), ('未設定', '—'))
 
     def test_gpu_device_extra_args_over_env_over_default(self):
         cfg = config()

@@ -12,7 +12,9 @@ REC label (it used to pile up inside the label).
 - life: the box stays while the last segment transcribes (REC says Transcribing), the last
   segment's text is appended, and it closes only when told (after the one paste);
 - font: `misc.transcript_font` (the label font by default, or the interface font), applied
-  before the very first show -- of the box and of the label.
+  before the very first show -- of the box and of the label;
+- typing: `misc.transcript_typing_ms` (50 ms per character by default; 0 shows the text at once),
+  handed to the box with each placement; the dev env override is gone.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_box
 """
@@ -39,7 +41,7 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui import transcript_box  # noqa: E402
-from whisperwriter.ui.transcript_box import TranscriptBox, typing_ms_from_env  # noqa: E402
+from whisperwriter.ui.transcript_box import TranscriptBox  # noqa: E402
 from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
 from whisperwriter.ui.tokens import (  # noqa: E402
     JOIN_GRADIENT_FRACTION, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
@@ -82,13 +84,11 @@ class Case(unittest.TestCase):
     font_choice = 'label'
     opacity = 80
     masked = False          # True: X11 without a compositor, the window cut to its shape
+    # The existing tests assert the whole text at once: typing is off for them (the typing effect has
+    # its own tests, K_Typing and N_TypingSetting).
+    typing_ms = 0
 
     def setUp(self):
-        # The existing tests assert the whole text at once: typing is off for them (the typing effect
-        # has its own tests, K_Typing).
-        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 0)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.screen = QRect(0, 0, 1600, 900)
         self.choice = self.font_choice
         self.badge = RecIndicator(platform_name='xcb' if self.masked else None,
@@ -96,6 +96,7 @@ class Case(unittest.TestCase):
                                   position_source=lambda: self.position,
                                   playful_source=lambda: True,
                                   transcript_font_source=lambda: self.choice,
+                                  transcript_typing_source=lambda: self.typing_ms,
                                   opacity_source=lambda: self.opacity)
         self.badge._screen_for_label = lambda: FakeScreen(self.screen)
         self.box = self.badge.transcript_box()
@@ -434,6 +435,72 @@ class G_TheSetting(unittest.TestCase):
         self.assertEqual(setting.field.label.text(), '逐字稿框字型')
 
 
+class G_TypingSetting(unittest.TestCase):
+    """misc.transcript_typing_ms (maintainer request, 2026-12-14): the milliseconds per character of the
+    typing effect in the transcript box. 0 shows the text at once. A new key with a default needs no
+    schema step, like transcript_font."""
+    PATH = ('misc', 'transcript_typing_ms')
+
+    def meta(self):
+        node = config_models.ui_schema()
+        for key in self.PATH:
+            node = node[key]
+        return node
+
+    def test_a_live_portable_number_of_milliseconds_from_0_to_1000(self):
+        meta = self.meta()
+        self.assertEqual(meta['value'], 50)
+        self.assertEqual((meta['apply'], meta['portability']), ('live', 'portable'))
+        self.assertEqual((meta['tab'], meta['section']), ('recording_options', 'Feedback'))
+        self.assertEqual((meta['step'], meta['suffix']), (10, ' ms'))
+        self.assertEqual(config_models.Config().misc.transcript_typing_ms, 50)
+        for valid in (0, 1000):
+            self.assertEqual(config_models.Config(misc={'transcript_typing_ms': valid}).misc.transcript_typing_ms,
+                             valid)
+        for invalid in (-1, 1001):
+            with self.assertRaises(Exception):
+                config_models.Config(misc={'transcript_typing_ms': invalid})
+
+    def test_it_applies_only_while_the_status_window_is_on(self):
+        conditions = config_models.conditions_of(self.PATH)
+        self.assertEqual({c['setting'] for c in conditions}, {'misc.status_indicator'})
+
+    def test_a_new_key_with_a_default_needs_no_schema_step(self):
+        from whisperwriter import config_upgrade
+        config = {'schema_version': config_models.SCHEMA_VERSION, 'misc': {}}
+        config_upgrade.upgrade(config)
+        self.assertEqual(config, {'misc': {}})
+        self.assertEqual(config_models.Config(**config).misc.transcript_typing_ms, TYPING_CHAR_MS)
+
+    def test_the_window_shows_a_number_input_from_0_to_1000_in_steps_of_10(self):
+        from test_settings_conformance import ENVIRONMENTS, env_window
+        from whisperwriter.semantic_qt import LabeledInput
+        w = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        setting = w.settings['misc.transcript_typing_ms']
+        self.assertIsInstance(setting.widget, LabeledInput)
+        control = setting.widget.control
+        self.assertEqual((control.minimum(), control.maximum(), control.singleStep()), (0, 1000, 10))
+        self.assertEqual(setting.field.label.text(), '逐字稿框打字速度')
+
+
+class N_EnvOverrideRemoved(unittest.TestCase):
+    """The dev override WHISPERNIB_TYPING_MS is gone (maintainer request, 2026-12-14): the setting is the
+    only source of the step, and the environment no longer reaches the box."""
+
+    def test_the_module_no_longer_reads_the_environment(self):
+        self.assertFalse(hasattr(transcript_box, 'TYPING_STEP_MS'))
+        self.assertFalse(hasattr(transcript_box, 'typing_ms_from_env'))
+        self.assertFalse(hasattr(transcript_box, 'TYPING_ENV'))
+
+    def test_the_variable_has_no_effect_on_the_step(self):
+        with mock.patch.dict(os.environ, {'WHISPERNIB_TYPING_MS': '0'}):
+            box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
+            self.addCleanup(box.deleteLater)
+            box.place('今天', QApplication.font(), QRect(300, 40, 160, 30), False, QRect(0, 0, 1600, 900))
+        self.assertTrue(box.typing_pending())
+        self.assertEqual(box.typing_step_ms(), TYPING_CHAR_MS)
+
+
 class F_Joined(Case):
     """#93: the box touches the REC label with no gap, is never narrower than it and starts at its
     left edge; the corners on the shared edge are square where the two join; REC fades into the
@@ -622,16 +689,14 @@ class J_Centred(unittest.TestCase):
     text stays left-aligned."""
 
     def setUp(self):
-        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 0)    # layout of the whole text
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
         self.addCleanup(self.box.deleteLater)
         self.font = QApplication.font()
         self.screen = QRect(0, 0, 1600, 900)
 
     def place(self, text, label):
-        self.box.place(text, self.font, label, False, self.screen)
+        # typing off: the layout of the whole text
+        self.box.place(text, self.font, label, False, self.screen, typing_ms=0)
 
     def test_a_box_of_the_labels_width_starts_on_the_labels_left_edge_for_odd_and_even_widths(self):
         for width in (100, 101):
@@ -683,17 +748,14 @@ class K_Typing(unittest.TestCase):
     the shown part, so it grows as it types; a corrected text shows at once."""
 
     def setUp(self):
-        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 50)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
         self.addCleanup(self.box.deleteLater)
         self.font = QApplication.font()
         self.screen = QRect(0, 0, 1600, 900)
         self.label = QRect(300, 40, 160, 30)
 
-    def place(self, text):
-        self.box.place(text, self.font, self.label, False, self.screen)
+    def place(self, text, typing_ms=TYPING_CHAR_MS):
+        self.box.place(text, self.font, self.label, False, self.screen, typing_ms=typing_ms)
 
     def type_all(self):
         for _ in range(10000):
@@ -775,8 +837,7 @@ class K_Typing(unittest.TestCase):
         self.assertEqual(shown, [text[:end] for end in [1, 3, 4, 6, 7]])
 
     def test_with_the_effect_off_the_whole_text_shows_at_once(self):
-        with mock.patch.object(transcript_box, 'TYPING_STEP_MS', 0):
-            self.place('今天好')
+        self.place('今天好', typing_ms=0)
         self.assertEqual(self.box.shown_text(), '今天好')
         self.assertFalse(self.box.typing_pending())
         self.assertFalse(self.box._timer.isActive())
@@ -793,13 +854,43 @@ class K_Typing(unittest.TestCase):
         self.assertEqual(self.box.shown_text(), '明')
 
 
+class N_TypingSetting(Case):
+    """The step comes from misc.transcript_typing_ms: RecIndicator hands it to the box with each
+    placement, as it hands the font. 0 shows the text at once; a change applies to the next text the
+    box receives, without a restart."""
+    typing_ms = 75
+
+    def test_the_box_types_at_the_configured_step(self):
+        self.recording()
+        self.badge.set_session_text('今天好')
+        self.assertEqual(self.box.typing_step_ms(), 75)
+        self.assertEqual(self.box.shown_text(), '')
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '今')
+        self.assertEqual(self.box._timer.interval(), 75)
+
+    def test_zero_shows_the_text_at_once(self):
+        self.typing_ms = 0
+        self.recording()
+        self.badge.set_session_text('今天好')
+        self.assertEqual(self.box.shown_text(), '今天好')
+        self.assertFalse(self.box._timer.isActive())
+
+    def test_a_change_applies_to_the_next_text_without_a_restart(self):
+        self.recording()
+        self.badge.set_session_text('今天')
+        self.assertEqual(self.box.typing_step_ms(), 75)
+        self.typing_ms = 20
+        self.badge.set_session_text('今天好嗎')
+        self.assertEqual(self.box.typing_step_ms(), 20)
+        self.assertEqual(self.box._timer.interval(), 20)
+
+
 class M_TypingBesideRec(Case):
     """The session text reaches the box as the whole text; the box types it beside REC."""
+    typing_ms = 50          # the effect on, for this class
 
     def test_the_session_text_types_in_the_box_beside_rec(self):
-        patcher = mock.patch.object(transcript_box, 'TYPING_STEP_MS', 50)    # the effect on, for this test
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.recording()
         self.badge.set_session_text('今天好')
         self.assertTrue(self.box.isVisible())
@@ -810,22 +901,11 @@ class M_TypingBesideRec(Case):
 
 
 class L_TypingSettings(unittest.TestCase):
-    """The tokens and the dev override WHISPERNIB_TYPING_MS (read once, at import; 0 = no effect)."""
+    """The tokens: the default step (the setting's default) and the catch-up time."""
 
     def test_the_tokens_are_the_agreed_values(self):
         self.assertEqual(TYPING_CHAR_MS, 50)
         self.assertEqual(TYPING_CATCH_UP_MS, 600)
-
-    def test_the_override_is_read_from_the_environment(self):
-        self.assertEqual(typing_ms_from_env({}), TYPING_CHAR_MS)
-        self.assertEqual(typing_ms_from_env({'WHISPERNIB_TYPING_MS': '0'}), 0)
-        self.assertEqual(typing_ms_from_env({'WHISPERNIB_TYPING_MS': '75'}), 75)
-
-    def test_an_invalid_override_is_ignored_with_one_warning(self):
-        for raw in ('fast', '-5', '1.5'):
-            with self.assertLogs(transcript_box.log, level='WARNING') as logs:
-                self.assertEqual(typing_ms_from_env({'WHISPERNIB_TYPING_MS': raw}), TYPING_CHAR_MS)
-            self.assertEqual(len(logs.records), 1)
 
 
 def near(a, b, tolerance=12):

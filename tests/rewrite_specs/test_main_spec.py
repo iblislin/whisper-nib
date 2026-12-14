@@ -323,6 +323,8 @@ class ConstructionSpec(Base):
             mock.patch.object(main, 'apply_theme', record('apply_theme')),
             mock.patch.object(main, 'QIcon', record('QIcon', 'ICON')),
             mock.patch.object(main.ConfigManager, 'initialize', record('initialize')),
+            # #48: recorded, never run here (it would touch the real .env and credential store)
+            mock.patch.object(main, '_prepare_api_key', record('prepare_api_key')),
             # 0.2.1 #63: recorded, never run here (it would create the real data folder)
             mock.patch.object(main.models, 'ensure_models_dir', record('ensure_models_dir')),
             mock.patch.object(main.ConfigManager, 'config_file_exists',
@@ -356,7 +358,7 @@ class ConstructionSpec(Base):
         self.launch(config_exists=True)
         names = [c if isinstance(c, str) else c[0] for c in self.calls]
         order = ['QApplication', 'apply_theme', 'quit_policy', 'QIcon', 'initialize',
-                 'ensure_models_dir', 'Chime',
+                 'prepare_api_key', 'ensure_models_dir', 'Chime',
                  'get_config_value', 'whisperwriter.i18n.apply', 'config_file_exists',
                  'LoadTimes', 'initialize_components']
         positions = [names.index(n) for n in order]

@@ -9,6 +9,7 @@
 !server/gateway/__init__.py
 !server/gateway/keys.py
 !server/gateway/accounting.py
+!server/gateway/publicurl.py
 !server/accounts
 **/__pycache__
 **/*.pyc

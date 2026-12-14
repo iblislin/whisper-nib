@@ -285,6 +285,8 @@ def isolated_env(base_env, shard_root):
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     # tests/test_user_dirs_guard.py: this is the sandbox the shard's HOME lives in
     env[SANDBOX_ENV] = shard_root
+    # #48: no test reaches the real OS credential store (tests/user_dirs_sandbox.py)
+    env['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
     return env
 
 

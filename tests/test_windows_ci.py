@@ -10,11 +10,13 @@ The Windows-only steps (whisper-server, --selftest, msiexec) run in the workflow
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
@@ -479,6 +481,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'load_s': 1.0, 'transcribe_s': 2.0,
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'chime_found': True,
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
+                'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}
 
@@ -563,6 +566,93 @@ class FomanticQtInTheFrozenApp(unittest.TestCase):
             ci.check_no_model_report(no_model_report())          # control
             with self.assertRaises(SystemExit):
                 ci.check_no_model_report(no_model_report(fomantic_qt={'fonts': 0}))
+
+
+class KeyringInTheFrozenApp(unittest.TestCase):
+    """#48 P1: a freezer that leaves keyring's entry-point metadata out gives the app the `fail`
+    backend and no error (credentials.py then keeps the key in a 0600 file). The selftest names the
+    backend class and runs a round trip; CI compares both with smoke-expect.json and the failure
+    names the expected and the actual backend."""
+
+    def good_report(self, tmp):
+        return PydanticInTheFrozenApp('good_report').good_report(tmp)
+
+    def check(self, rep):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                ci.check_selftest_report(rep)
+            except SystemExit:
+                raise SystemExit(out.getvalue())
+        return out.getvalue()
+
+    def expected(self, **over):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'smoke-expect.json'),
+                  encoding='utf-8') as f:
+            expect = json.load(f)
+        expect.update(over)
+        return expect
+
+    def test_the_expectation_is_the_windows_credential_manager_and_a_working_round_trip(self):
+        expect = self.expected()
+        self.assertEqual(expect['keyring_backend'], 'WinVaultKeyring')
+        self.assertIs(expect['keyring_roundtrip'], True)
+
+    def test_a_report_with_the_expected_backend_and_a_round_trip_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn('keyring', self.check(self.good_report(tmp)))
+
+    def test_the_fail_backend_fails_and_the_message_names_expected_and_actual(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self.good_report(tmp)
+            self.check(rep)                                     # control: the good report passes
+            rep['keyring_backend'] = 'Keyring'                  # keyring.backends.fail.Keyring
+            with self.assertRaises(SystemExit) as caught:
+                self.check(rep)
+            self.assertIn('WinVaultKeyring', str(caught.exception))
+            self.assertIn("'Keyring'", str(caught.exception))
+
+    def test_a_missing_backend_field_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self.good_report(tmp)
+            del rep['keyring_backend']
+            with self.assertRaises(SystemExit):
+                self.check(rep)
+
+    def test_a_round_trip_that_did_not_work_fails_when_one_is_expected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (False, None):
+                rep = self.good_report(tmp)
+                rep['keyring_roundtrip'] = bad
+                with self.assertRaises(SystemExit, msg=str(bad)):
+                    self.check(rep)
+
+    def test_a_null_round_trip_expectation_keeps_the_backend_assertion(self):
+        # the escape hatch for a runner whose account has no usable Credential Manager
+        # (smoke-expect.json: "keyring_roundtrip": null, with the reason); the backend stays asserted
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                ci, 'smoke_expect', lambda: self.expected(keyring_roundtrip=None)):
+            rep = self.good_report(tmp)
+            rep['keyring_roundtrip'] = False
+            self.check(rep)                                     # not asserted any more
+            rep['keyring_backend'] = 'Keyring'
+            with self.assertRaises(SystemExit):
+                self.check(rep)
+
+    def test_the_no_model_report_is_checked_too(self):
+        sys.path.insert(0, os.path.join(REPO, 'tests'))
+        from test_ci_app_only import no_model_report
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_no_model_report(no_model_report())          # control
+            with self.assertRaises(SystemExit):
+                ci.check_no_model_report(no_model_report(keyring_backend='Keyring'))
+
+    def test_the_spec_copies_keyrings_metadata_and_names_the_windows_backend(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),
+                  encoding='utf-8') as f:
+            spec = f.read()
+        self.assertIn("copy_metadata('keyring')", spec)
+        self.assertIn("'keyring.backends.Windows'", spec)
 
 
 class F16Transition(unittest.TestCase):

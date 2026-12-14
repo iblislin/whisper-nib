@@ -379,7 +379,11 @@ class DropZoneOfThePage(Case):
 
     def test_the_file_types_are_filtered_in_any_case(self):
         window = self.window(None)
+        # m4v, 3gp and aac: the bundled FFmpeg's mov and aac demuxers open them (maintainer
+        # 2026-12-14 asked to widen); avi and wma need demuxers it does not have.
         for name, taken in (('CLIP.MP4', True), ('a.Opus', True), ('b.flac', True),
+                            ('e.m4v', True), ('f.3GP', True), ('g.aac', True),
+                            ('h.avi', False), ('i.wma', False),
                             ('c.txt', False), ('d.pdf', False), ('noextension', False)):
             with self.subTest(name=name):
                 self.assertEqual(window.is_supported(self.media_file(name)), taken)

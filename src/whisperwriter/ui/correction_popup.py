@@ -463,11 +463,15 @@ class CorrectionPopup(QWidget):
         plain open/close toggle would close it exactly when the user wants to return."""
         if not self.isVisible():
             self.open_popup()
-        elif self.isActiveWindow():
+            return
+        # The window system's active window counts too (maintainer 2026-12-14): with fcitx5's
+        # Chinese input on in the edit box, the window manager's grab of Mod4+q made Qt report
+        # the popup inactive for that moment, so the first press only re-focused it.
+        prev = active_window_id()
+        if self.isActiveWindow() or prev == str(int(self.winId())):
             self.close()  # same as Esc: records and pastes nothing
         else:
             # The window the user is in right now is where the next paste should go.
-            prev = active_window_id()
             if prev:
                 self._prev = prev
             self._take_focus()
