@@ -154,6 +154,9 @@ APP=$(az ad app create --display-name "WhisperNib (<site name>)" \
         --sign-in-audience AzureADMyOrg \
         --web-redirect-uris "<PUBLIC_URL>/callback/entra" --query appId -o tsv)
 TENANT=$(az account show --query tenantId -o tsv)
+# The app needs a service principal in the tenant, or Microsoft answers AADSTS700016 after the
+# password; the portal creates it, `az ad app create` does not.
+az ad sp create --id "$APP" --query appId -o tsv
 # The secret goes from az into the file; nothing is printed.
 ( umask 077; az ad app credential reset --id "$APP" --append --display-name whispernib --years 1 \
       --query password -o tsv | head -c -1 > "$DIR/secrets/accounts/entra-client-secret" )
@@ -314,9 +317,9 @@ an upgrade, not a fresh install.
 | `FILES` or `cd` "forgotten" between commands | Agent shells keep neither. Use `scripts/wn-compose.sh <dir>` and `overlays.txt` |
 | `SHA256SUMS.txt` has no line for the Compose bundle | True for 0.3.0-rc.10. Compare with the GitHub asset digest (step 2) |
 | Contract suite: `ImportError ... circular import ... tests` | `tests/__init__.py` imports `tests/user_dirs_sandbox.py`; unpack both (the script does), plus `tests/contract/` and `docs/api/openapi.yaml`. The zip's top folder is `whisper-nib-<ver>`, the file `whisper-nib-<ver>-src.zip` |
-| Microsoft page shows `AADSTS700016` (application not found in the directory) | The app registration exists but has no service principal in the tenant: `az ad sp create --id "$APP"` (not needed in the first run's check up to the Microsoft sign-in page; not yet confirmed through a completed sign-in) |
+| Microsoft page shows `AADSTS700016` (application not found in the directory) | The app registration exists but has no service principal in the tenant: `az ad sp create --id "$APP"`. Create it right after `az ad app create` (the portal does this for you, `az` does not); the first run's completed sign-in (2026-12-14) had it |
 | `AADSTS50011` redirect URI mismatch | The URI at the provider differs from `<PUBLIC_URL>/callback/<id>` in scheme, host, port or path |
-| Sign-in loops back to the sign-in page | The session cookie is `Secure` and prefixed `__Host-`, and the page is plain http. Mainstream browsers treat `localhost` as a secure context for this, but the full browser sign-in over http was not completed in the first run: if the browser drops the cookie, use HTTPS (Traefik overlay) |
+| Sign-in loops back to the sign-in page | The session cookie is `Secure` and prefixed `__Host-`, and the page is plain http. Browsers treat `localhost` as a secure context, so this works over plain http there (confirmed by the first run's completed sign-in, 2026-12-14); any other host name needs HTTPS (Traefik overlay) |
 | `Port is already allocated` / `address already in use` | Another program owns 18180 or 18182 (`detect-host.sh` warns): set `PORT`, `ACCOUNTS_PORT` or `FRONT_PORT` and `PUBLIC_URL` together, and re-register the redirect URI |
 | `/health` shows `ready: false` | The model is still loading, or `model-fetch` was skipped (the backend runs offline) |
 | Images do not pull | They are public on `ghcr.io/iblislin/`; a host with a Docker Hub mirror policy sets `FRONT_IMAGE` for nginx. A candidate version needs its exact tag (`0.3.0-rc.10`) |
