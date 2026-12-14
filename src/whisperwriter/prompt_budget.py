@@ -44,8 +44,24 @@ CONTEXT_SETTINGS = {
 }
 
 LEVELS = ('normal', 'warning', 'error')
-# `ui(token_budget=...)` says which end of an over-long text the model keeps.
+# `ui(token_budget=...)` says which end of an over-long text the model keeps: 'end' or 'start',
+# or a mapping {backend: 'end' | 'start'} where the backends differ (#73: the hotwords).
 KEPT_END = {'end': 'end', 'start': 'start'}
+# What a mapping resolves to in API mode: the server's engine decides, so no end is named.
+KEPT_BY_SERVER = 'server'
+
+
+def kept_end(budget, backend, use_api):
+    """The end of an over-long text the model keeps, from a field's `token_budget` metadata.
+
+    A plain 'end' / 'start' holds for every backend. A mapping names the end per local backend;
+    in API mode the engine behind the address is not known (speaches keeps the head, LocalAI
+    ignores hotwords), so it resolves to `KEPT_BY_SERVER`."""
+    if not isinstance(budget, dict):
+        return KEPT_END[budget]
+    if use_api:
+        return KEPT_BY_SERVER
+    return KEPT_END[budget[backend]]
 
 REASON_NO_PACKAGE = QT_TRANSLATE_NOOP(
     'prompt_budget', 'The tokenizers package is not installed in this program')

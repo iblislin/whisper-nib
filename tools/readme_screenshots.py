@@ -23,6 +23,10 @@ one pixel ratio, because Qt reads QT_SCALE_FACTOR when the QApplication is creat
     docs/images/<lang>-api.png             Settings > Model with the API on: sign-in and the
                                            server-setup-skill button
 
+The PNGs are stored in Git LFS (`.gitattributes`, from #81): run `git lfs install` once in a
+clone, then commit them as usual (`git add docs/images`) and git stores pointers. Without LFS in
+the clone they are 130-byte pointer files (docs/dev-setup.md).
+
 `<lang>` is `zh-TW` or `en`. `--lang`, `--scale` and `--shot NAME` (repeatable; the names are the
 words after `<lang>-`, and `main-window` for the hero) render only those, in this process.
 

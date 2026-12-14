@@ -3803,6 +3803,10 @@ Takes effect after the program restarts.</source>
         <translation>已用 {used} / {cap} token，超出 {over}：結尾的詞會被丟掉，只保留最前面 {cap} 個；重要的詞請放在前面</translation>
     </message>
     <message>
+        <source>Over {cap} tokens: which part the server keeps depends on its engine.</source>
+        <translation>超過 {cap} 個 token：保留哪一段由伺服器的引擎決定。</translation>
+    </message>
+    <message>
         <source>Cannot count: {reason}</source>
         <translation>無法計算：{reason}</translation>
     </message>

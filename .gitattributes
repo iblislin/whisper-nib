@@ -1,0 +1,11 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+
+# The README screenshots (tools/readme_screenshots.py, #81) are regenerated every release and every
+# regeneration would add another full copy of each PNG to the history. They live in Git LFS from
+# #81 on; older commits (and the tags on them) keep the plain PNGs, history is not rewritten.
+# `docs/images/colab/` is where docs/colab-training.md puts its step screenshots; same reason.
+# Not tracked here on purpose: assets/ (the app ships and loads those, PyInstaller and the tests read
+# them from the checkout) and the few never-regenerated pictures elsewhere (docs/mockups/).
+# A clone needs `git lfs install` once, otherwise the files are 130-byte pointer files (docs/dev-setup.md).
+docs/images/**/*.png filter=lfs diff=lfs merge=lfs -text
