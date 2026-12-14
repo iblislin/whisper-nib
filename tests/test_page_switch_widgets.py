@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import tab_switch_probe as probe  # noqa: E402  (build_window; probe.shared is readme_screenshot)
+from shown_windows_support import ShownWindows  # noqa: E402
 
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -72,6 +73,10 @@ class PagesAreBuiltOnce(unittest.TestCase):
             error_log, '_default', error_log.ErrorLog(errors_path))]
         for patch in cls.patches:
             patch.start()
+        # records every top-level window shown from the build on (#14): the main window itself is
+        # the one that may be
+        from whisperwriter.ui.app_window import AppWindow
+        cls.shown = ShownWindows(allowed_types=(AppWindow,)).install()
         cls.window = probe.build_window(cls.app, cls.scenes)
         # the other pages' data, and the 逐字稿 view that main.py builds on the first visit (#80)
         cls.keep = probe.apply_full_data(cls.app, cls.window, cls.scenes, cls.root)
@@ -80,6 +85,7 @@ class PagesAreBuiltOnce(unittest.TestCase):
     def tearDownClass(cls):
         from whisperwriter import i18n
         from whisperwriter.ui import theme
+        cls.shown.remove()
         for patch in cls.patches:
             patch.stop()
         cls.scenes.close()
@@ -151,6 +157,18 @@ class PagesAreBuiltOnce(unittest.TestCase):
         self.assertEqual(report['診斷 errors'], 0)
         self.assertEqual(report['逐字稿 past rows'], 0)
         self.assertEqual(report['狀態 chart points'], 0)
+
+    def test_no_page_shows_a_stray_window_when_built_or_revisited(self):
+        """A widget without a parent that is shown, even for one frame, is a window with a native
+        title bar on Windows (#14: the 逐字稿 table showed one per cell on every rebuild). The
+        recorder has been on since the window was built and filled, so the builds are checked
+        too; every page is visited, then revisited from another one."""
+        tabs = self.window.tabs
+        self.visit_all()
+        for index in range(tabs.count()):
+            self.switch(0 if index else 1)
+            self.switch(index)
+        self.assertEqual(self.shown.seen, [], self.shown.report())
 
     def test_every_page_revisit_creates_no_widget(self):
         tabs = self.window.tabs

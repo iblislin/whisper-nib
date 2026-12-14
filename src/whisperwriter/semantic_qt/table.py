@@ -156,6 +156,10 @@ class Table(QFrame):
         for cells in self._rows:        # a row's detail frame is one of its cells
             for cell in set(cells):     # a span row's cell is listed once per column
                 self._grid.removeWidget(cell)
+                # hide BEFORE the parent goes: a cell that is still shown when it becomes a
+                # top-level widget is shown again as a window of its own (a native title bar on
+                # Windows) for a frame, once per cell, on every rebuild (#14)
+                cell.hide()
                 cell.setParent(None)
                 cell.deleteLater()
         self._rows, self._values, self._row_of = [], [], {}
