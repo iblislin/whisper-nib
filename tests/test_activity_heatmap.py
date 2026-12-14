@@ -656,6 +656,46 @@ class Refresh(unittest.TestCase):
         self.assertIn(f'survived {PROBE_ITERATIONS}', done.stdout)
 
 
+class Centring(unittest.TestCase):
+    """#121: in a wider container the calendar keeps its own size and sits in the middle; in a
+    narrower one it fills the width, as it always did. The totals under it are not moved."""
+
+    def setUp(self):
+        patched_config(self)
+        self.state_path = isolate_state(self)
+        self.heatmap = ah.ActivityHeatmap()
+        self.addCleanup(dispose, self.heatmap)
+        self.heatmap.grid.today = lambda: TODAY
+        self.heatmap.set_days({}, TODAY)
+
+    def shown(self, width):
+        self.heatmap.resize(width, 400)
+        self.heatmap.show()
+        APP.processEvents()
+        return self.heatmap.grid.geometry()
+
+    def test_wider_than_the_calendar_it_keeps_its_size_and_is_centred_within_a_pixel(self):
+        for width in (700, 1000, 1400):
+            with self.subTest(width=width):
+                geometry = self.shown(width)
+                self.assertLess(geometry.width(), self.heatmap.width())    # control: not full width
+                self.assertEqual(geometry.width(), self.heatmap.grid.sizeHint().width())
+                left = geometry.left()
+                right = self.heatmap.width() - (geometry.left() + geometry.width())
+                self.assertGreater(left, 0)           # control: it is inside the container
+                self.assertLessEqual(abs(left - right), 1)
+
+    def test_narrower_than_the_calendar_it_still_fills_the_width(self):
+        """Measured before #121: at 500 px the grid is at x 0 and 500 px wide, the totals too."""
+        self.assertGreater(self.heatmap.grid.sizeHint().width(), 500)   # control: narrower than it
+        geometry = self.shown(500)
+        self.assertEqual((geometry.left(), geometry.width()), (0, 500))
+        self.assertEqual((self.heatmap.metric_group.x(), self.heatmap.metric_group.width()), (0, 500))
+        grid = self.heatmap.grid
+        self.assertAlmostEqual(grid.geometry_for(500).step,
+                               (500 - grid.geometry_for(500).left) / ah.WEEKS)
+
+
 class OnTheStatusPage(unittest.TestCase):
     def setUp(self):
         patched_config(self)

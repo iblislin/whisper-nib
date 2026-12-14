@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QApplication, QScrollBar, QStyle, QStyleOptionSlid
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import ScrollbarFade, build_stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
 
@@ -65,8 +66,8 @@ class Stylesheet(unittest.TestCase):
 class Rendered(unittest.TestCase):
     def setUp(self):
         sheet = APP.styleSheet()
-        self.addCleanup(lambda: APP.setStyleSheet(sheet))
-        APP.setStyleSheet(build_stylesheet(17))
+        self.addCleanup(lambda: set_style_sheet(APP, sheet))
+        set_style_sheet(APP, build_stylesheet(17))
         self.host = QWidget()
         self.addCleanup(self.host.deleteLater)
         layout = QVBoxLayout(self.host)

@@ -56,6 +56,7 @@ def expected_stems():
     app = QApplication.instance() or QApplication(sys.argv)
     from whisperwriter import i18n
     from whisperwriter.ui import theme
+    from whisperwriter.ui.widgets.widget_lists import set_style_sheet   # GC-safe (#119)
     import semantic_gap as gap
     import window_screenshots as shots
     # apply_theme sets the application's font, palette and stylesheet for good: put them back,
@@ -82,7 +83,7 @@ def expected_stems():
         scenes.close()
         theme.remove_theme_helpers(app)
         i18n.uninstall(app)
-        app.setStyleSheet(saved[2])
+        set_style_sheet(app, saved[2])
         app.setPalette(saved[1])
         app.setFont(saved[0])
 

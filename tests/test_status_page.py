@@ -574,6 +574,36 @@ class ModelLoadBar(unittest.TestCase):
 
 # -- refreshing only while visible, off the GUI thread ------------------------------------------
 
+class HeatmapCentring(unittest.TestCase):
+    """#121: on the page the calendar is centred in a wider window and fills a narrower one."""
+
+    def shown(self, width):
+        page = build(self)
+        self.addCleanup(page.hide)
+        page.resize(width, 900)
+        page.refresh_facts()
+        page.show()
+        APP.processEvents()
+        return page
+
+    def test_a_wide_page_centres_the_calendar_within_the_heatmap(self):
+        page = self.shown(1400)
+        heatmap, grid = page.heatmap, page.heatmap.grid
+        geometry = grid.geometry()
+        self.assertLess(geometry.width(), heatmap.width())             # control: not full width
+        self.assertEqual(geometry.width(), grid.sizeHint().width())   # it keeps its own size
+        left = geometry.left()
+        right = heatmap.width() - (geometry.left() + geometry.width())
+        self.assertGreater(left, 0)
+        self.assertLessEqual(abs(left - right), 1)
+
+    def test_a_narrow_page_still_fills_the_width(self):
+        page = self.shown(560)
+        geometry = page.heatmap.grid.geometry()
+        self.assertLess(page.heatmap.width(), page.heatmap.grid.sizeHint().width())   # control
+        self.assertEqual((geometry.left(), geometry.width()), (0, page.heatmap.width()))
+
+
 class Refresh(unittest.TestCase):
     def setUp(self):
         self.page = build(self)

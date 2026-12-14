@@ -40,6 +40,7 @@ from shown_windows_support import ShownWindows  # noqa: E402
 
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 SETTLE_ROUNDS = 20   # processEvents passes after a switch, the same count the probe uses
@@ -93,10 +94,10 @@ class PagesAreBuiltOnce(unittest.TestCase):
         cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)   # unittest runs no event loop
         theme.remove_theme_helpers(cls.app)
         font, palette, sheet, style = cls.saved_app    # what apply_theme changed on the application
-        cls.app.setStyleSheet(sheet)
+        set_style_sheet(cls.app, sheet)
         cls.app.setPalette(palette)
         cls.app.setFont(font)
-        cls.app.setStyle(style)
+        set_style(cls.app, style)
         i18n.uninstall(cls.app)
         os.environ.clear()
         os.environ.update(cls.saved_env)

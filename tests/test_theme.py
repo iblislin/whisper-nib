@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
@@ -41,7 +42,7 @@ def themed(testcase):
         # The helpers' application event filter would otherwise stay on for every later
         # test module (and slow each restyle of the widgets the suite has accumulated).
         theme.remove_theme_helpers(APP)
-        APP.setStyleSheet(sheet)
+        set_style_sheet(APP, sheet)
         APP.setPalette(palette)
         APP.setFont(font)
 

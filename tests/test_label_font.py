@@ -41,6 +41,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import rec_indicator, status_phrases  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 
@@ -409,7 +410,7 @@ class TheLabel(unittest.TestCase):
 
         def restore():
             theme.remove_theme_helpers(APP)
-            APP.setStyleSheet(sheet)
+            set_style_sheet(APP, sheet)
             APP.setPalette(palette)
             APP.setFont(font)
 

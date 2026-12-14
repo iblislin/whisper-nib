@@ -31,6 +31,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 
 import semantic_gap as gap  # noqa: E402
 import semantic_gap_doc as doc  # noqa: E402
@@ -50,7 +51,7 @@ class Walk(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        APP.setStyleSheet(cls.saved_sheet)
+        set_style_sheet(APP, cls.saved_sheet)
         APP.setPalette(cls.saved_palette)
         APP.setFont(cls.saved_font)
 

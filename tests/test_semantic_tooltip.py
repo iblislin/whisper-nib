@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolTip, QWidget  # noqa: E
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import build_stylesheet, install_theme_helpers, popup_text, tokens  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 
@@ -44,7 +45,7 @@ class Base(unittest.TestCase):
         def restore():
             QToolTip.hideText()
             APP.processEvents()
-            APP.setStyleSheet(sheet)
+            set_style_sheet(APP, sheet)
             APP.setFont(font)
             QToolTip.setFont(tip_font)
         self.addCleanup(restore)
@@ -52,7 +53,7 @@ class Base(unittest.TestCase):
         f.setPointSize(13)
         APP.setFont(f)
         self.base_px = QFontInfo(f).pixelSize()
-        APP.setStyleSheet(build_stylesheet(self.base_px))
+        set_style_sheet(APP, build_stylesheet(self.base_px))
         self.helpers = install_theme_helpers(APP)
         self.addCleanup(self.helpers.uninstall)
         self.host = QWidget()

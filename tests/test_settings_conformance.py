@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
@@ -64,7 +65,7 @@ def themed(testcase):
 
     def restore():
         theme.remove_theme_helpers(APP)
-        APP.setStyleSheet(sheet)
+        set_style_sheet(APP, sheet)
         APP.setPalette(palette)
         APP.setFont(font)
 

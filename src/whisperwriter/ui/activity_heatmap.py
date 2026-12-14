@@ -446,7 +446,9 @@ class ActivityHeatmap(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(gap)
         self.grid = HeatmapGrid()
-        layout.addWidget(self.grid)
+        # #121: an aligned item takes its sizeHint width, so the calendar keeps its own size and
+        # is centred when there is room for more; narrower than that it still fills the width.
+        layout.addWidget(self.grid, 0, Qt.AlignHCenter)
         # three `ui labeled button`s, one equal column each, choosing the metric (#73)
         remembered = load_metric()
         self.metric_group = LabeledButtonGroup(

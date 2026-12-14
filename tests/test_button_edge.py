@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QPushButton, QWidget, QVBoxLayout  #
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import (  # noqa: E402
     BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, SECONDARY_VARIANT, VARIANT,
@@ -39,7 +40,7 @@ def themed(testcase):
 
     def restore():
         theme.remove_theme_helpers(APP)
-        APP.setStyleSheet(sheet)
+        set_style_sheet(APP, sheet)
         APP.setPalette(palette)
         APP.setFont(font)
 
