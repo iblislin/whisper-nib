@@ -7,7 +7,9 @@ hotwords, "N / 223 tokens used, M left", counted with the tokenizer of the confi
 two together under the last of them.
 
 A field gets a counter by declaring `ui(token_budget='end' | 'start')` in the config models
-(the end of an over-long text the model keeps); `openai_unsupported=True` marks a field whose
+(the end of an over-long text the model keeps; a mapping {backend: end} where the backends
+differ, resolved by `prompt_budget.kept_end` against the backend shown in the window, and to no
+named end in API mode, #73); `openai_unsupported=True` marks a field whose
 text api.openai.com does not receive. The window never names a setting.
 """
 import os
@@ -34,6 +36,8 @@ TOKENS_OVER_START_KEPT = QT_TRANSLATE_NOOP(
     'token_budget',
     '{used} / {cap} tokens used, {over} over: the words at the end are dropped, only the first '
     '{cap} tokens are kept; put the important words first')
+TOKENS_OVER_SERVER_KEPT = QT_TRANSLATE_NOOP(
+    'token_budget', 'Over {cap} tokens: which part the server keeps depends on its engine.')
 TOKENS_CANNOT_COUNT = QT_TRANSLATE_NOOP('token_budget', 'Cannot count: {reason}')
 TOKENS_NOT_SENT = QT_TRANSLATE_NOOP(
     'token_budget', 'Hotwords are not sent to api.openai.com: its API has no such field')
@@ -47,14 +51,21 @@ TOKENS_TOGETHER_OVER = QT_TRANSLATE_NOOP(
     'also holds the text the model writes.')
 
 
+OVER_SOURCES = {
+    'end': TOKENS_OVER_END_KEPT,
+    'start': TOKENS_OVER_START_KEPT,
+    prompt_budget.KEPT_BY_SERVER: TOKENS_OVER_SERVER_KEPT,
+}
+
+
 def token_note(used, kept):
-    """(text, level) of one field's counter line; `kept` is the end the model keeps ('end' for
-    the initial prompt, 'start' for the hotwords)."""
+    """(text, level) of one field's counter line; `kept` is the end the model keeps ('end' or
+    'start', `prompt_budget.kept_end`; 'server' when the server's engine decides)."""
     cap = prompt_budget.PROMPT_CAP
     level = prompt_budget.level(used)
     facts = {'used': used, 'cap': cap, 'left': max(cap - used, 0), 'over': max(used - cap, 0)}
     if level == 'error':
-        source = TOKENS_OVER_END_KEPT if kept == 'end' else TOKENS_OVER_START_KEPT
+        source = OVER_SOURCES[kept]
     elif level == 'warning':
         source = TOKENS_NEARLY_FULL
     else:
@@ -117,8 +128,10 @@ class TokenBudget(QObject):
         """What the worker needs, read on the GUI thread."""
         shown = self.window.shown_value
         paths = prompt_budget.CONTEXT_SETTINGS
-        sends = prompt_budget.hotwords_sent(bool(shown(paths['use_api'])), shown(paths['base_url']))
-        if shown(paths['backend']) == 'whispercpp':
+        use_api = bool(shown(paths['use_api']))
+        sends = prompt_budget.hotwords_sent(use_api, shown(paths['base_url']))
+        backend = shown(paths['backend'])
+        if backend == 'whispercpp':
             model_path, model_name = shown(paths['whispercpp_model_path']), None
             model_dir = os.path.dirname(model_path) if model_path else None
         else:
@@ -130,6 +143,9 @@ class TokenBudget(QObject):
                                else s.peek()) for s in self.items},
             'unsent': {s.path for s in self.items if s.meta.get('openai_unsupported')
                        and not sends},
+            # the end each counted text keeps, for the backend shown now (#73)
+            'kept': {s.path: prompt_budget.kept_end(s.meta['token_budget'], backend, use_api)
+                     for s in self.items},
             'model_dir': model_dir,
             'model_name': model_name,
         }
@@ -161,7 +177,8 @@ class TokenBudget(QObject):
 
     def work(self, sequence, snapshot):
         """On the worker thread: count every shown text with the model's tokenizer."""
-        result = {'unsent': snapshot['unsent'], 'counts': {}, 'reason': None}
+        result = {'unsent': snapshot['unsent'], 'kept': snapshot['kept'], 'counts': {},
+                  'reason': None}
         try:
             tokenizer = prompt_budget.tokenizer_for(snapshot['model_dir'], snapshot['model_name'])
             for path, text in snapshot['texts'].items():
@@ -182,6 +199,7 @@ class TokenBudget(QObject):
         unsent = result.get('unsent', set())
         reason = result.get('reason')
         counts = result.get('counts', {})
+        kept = result.get('kept', {})
         for setting in self.items:
             note = self.notes[setting.path]
             if setting.path in unsent:
@@ -190,7 +208,7 @@ class TokenBudget(QObject):
                 set_note(note, translate('token_budget', TOKENS_CANNOT_COUNT).format(
                     reason=translate('prompt_budget', reason)))
             elif setting.path in counts:
-                set_note(note, *token_note(counts[setting.path], setting.meta['token_budget']))
+                set_note(note, *token_note(counts[setting.path], kept[setting.path]))
         if self.total_note is not None:
             shown = bool(counts) and not reason
             self.total_note.setVisible(shown)

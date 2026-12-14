@@ -76,6 +76,19 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 pip install --index-url https://pypi.mirror.example/index/ --require-hashes -r /tmp/ww-linux.txt
 ```
 
+## README 截圖放在 Git LFS
+
+`docs/images/` 底下的 PNG（README 的截圖，每次 release 由 `tools/readme_screenshots.py` 重拍）從 #81 起存在 [Git LFS](https://git-lfs.com/)：`.gitattributes` 把 `docs/images/**/*.png` 交給 LFS，commit 裡只有約 130 位元組的指標檔。舊的 commit 與 tag 裡仍是原本的 PNG，歷史沒有改寫。
+
+clone 之後每台機器做一次（沒裝 `git-lfs` 的話先裝；Arch 是 `pacman -S git-lfs`）：
+
+```sh
+git lfs install
+git lfs pull          # 已經 clone 過的，補抓圖檔
+```
+
+沒做的話，那些 PNG 會是指標檔（內容以 `version https://git-lfs.github.com/spec/v1` 開頭），`tests/test_readme_screenshots.py` 會明說是 LFS 指標、要執行 `git lfs pull`。重拍之後照常 `git add docs/images`，git 會自動換成指標並在 push 時上傳圖檔；沒裝 `git lfs install` 的 hook 時 push 不會上傳圖檔，要自己跑 `git lfs push origin <branch>`。CI 的三個 workflow 都不讀這些圖，所以 checkout 不用 `lfs: true`。
+
 ## 自己的 profile 放在 repo 外面
 
 `profiles/` 只附一個範例（`whisper-turbo-zhtw-r3.2.yaml`）。自己的 profile 放在 repo 以外的個人 profile 資料夾（#43）：Linux 是 `${XDG_CONFIG_HOME:-~/.config}/whisperwriter/profiles`（和選 profile 用的 `~/.config/whisperwriter/profile` 放在一起），Windows 是 `%APPDATA%\WhisperWriter\profiles`；設了環境變數 `WHISPERWRITER_PROFILES_DIR` 時改用它指定的資料夾。程式（`ConfigManager.apply_profile`，路徑由 `app_paths.user_profiles_dir` 決定）、`bin/whisper-profile` 與評估集的計分工具都先找這個資料夾，再找 repo 的 `profiles/`；兩邊都有同名的檔案時，用個人資料夾那份。資料夾不存在時直接略過，程式不會自己建立。launcher 不用匯出任何東西，systemd 服務也不用改 unit：
