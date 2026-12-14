@@ -88,6 +88,208 @@ def place_errors(spec, destination):
         return len(json.load(f)['entries'])
 
 
+# -- the other pages at their cap (#110) ----------------------------------------------------------
+# A page that lists user data is measured, and guarded by tests/test_page_switch_widgets.py, with
+# that data at its limit: an empty page hid a 0.5 s rebuild on every visit of the 診斷 page (#88).
+# The builders live here, next to `synthetic_entries`, so the probe (`--full`) and the test share
+# one definition of "full". Everything is invented; nothing of the machine's data is read.
+HISTORY_ENTRIES = 100       # 修正: correction_panel.MAX_ENTRIES, the history the page lists
+PAST_TRANSCRIPTS = 100      # 逐字稿: finished, failed and interrupted files in the list
+QUEUED_TRANSCRIPTS = 10     # 逐字稿: the one running file and nine waiting ones
+TOKEN_RATES = 500           # 狀態: token_rate.MAX_RECORDS, the longest chart (LENGTHS[-1])
+HEATMAP_DAYS = 365          # 狀態: activity_heatmap.DAYS, every day of the grid filled
+
+
+def synthetic_days(today=None, count=HEATMAP_DAYS):
+    """{iso date: counters} for `count` days ending today, every day with a dictation: the
+    provider shape of `daily_stats.DailyStats.snapshot`, so the 狀態 page's heatmap is full."""
+    import datetime
+    from whisperwriter import daily_stats
+    today = today or datetime.date.today()
+    days = {}
+    for n in range(count):
+        row = dict.fromkeys(daily_stats.COUNTERS, 0)
+        row['utterances'] = 1 + (n * 7) % 23
+        row['han_chars'] = row['utterances'] * (20 + n % 40)
+        row['latin_words'] = row['utterances'] * (n % 5)
+        row['total_chars'] = row['han_chars'] + row['latin_words'] * 6
+        row['whisper_tokens'] = row['han_chars'] + row['latin_words']
+        days[(today - datetime.timedelta(days=n)).isoformat()] = row
+    return days
+
+
+def synthetic_rates(count=TOKEN_RATES):
+    """`count` output token rates (tokens per second), oldest first, as the chart's source gives."""
+    return [20.0 + (n * 37) % 61 + (n % 7) * 0.5 for n in range(count)]
+
+
+def rates_longest():
+    """The longest chart the 狀態 page offers (`token_rate.LENGTHS`), the one that holds the most."""
+    from whisperwriter import token_rate
+    return max(token_rate.LENGTHS)
+
+
+def place_history(recordings_dir, count=HISTORY_ENTRIES):
+    """Write an `index.tsv` of more than `count` takes into `recordings_dir` (the 修正 page and
+    the popup read the newest `history_length`); returns how many lines it holds."""
+    os.makedirs(recordings_dir, exist_ok=True)
+    total = count + 20
+    with open(os.path.join(recordings_dir, 'index.tsv'), 'w', encoding='utf-8') as f:
+        for n in range(total):
+            f.write(f'20261201-{n // 60:02d}{n % 60:02d}00-{n:03d}.wav\t1.50\t'
+                    f'合成的第 {n} 句測試用的句子 hello {n}\n')
+    return total
+
+
+class FakeQueue:
+    """The part of `transcripts.queue.TranscriptQueue` the 逐字稿 view talks to: one running
+    file and the ones waiting behind it, with fixed progress."""
+
+    def __init__(self, current, queued):
+        from PySide6.QtCore import QObject, Signal
+
+        class Signals(QObject):
+            queueChanged = Signal()
+            jobProgress = Signal(str, float, float)
+            jobFinished = Signal(str, str)
+            engineNotice = Signal(str)
+
+        self._signals = Signals()
+        for name in ('queueChanged', 'jobProgress', 'jobFinished', 'engineNotice'):
+            setattr(self, name, getattr(self._signals, name))
+        self.current, self.queued = current, queued
+
+    def current_id(self):
+        return self.current
+
+    def queued_ids(self):
+        return list(self.queued)
+
+    def phase(self):
+        return 'transcribing'
+
+    def remaining_s(self):
+        return 90.0
+
+    def cancel(self, tid):
+        return True
+
+    def resume(self, tid):
+        return True
+
+    def add(self, paths):
+        return []
+
+    def cancel_all(self):
+        pass
+
+
+def synthetic_transcripts(root, past=PAST_TRANSCRIPTS, queued=QUEUED_TRANSCRIPTS):
+    """A real `TranscriptStore` under `root` holding `past` transcripts for the list (done, with
+    cues; failed; interrupted) and `queued` more that a `FakeQueue` runs or holds waiting; returns
+    (store, queue). The source files are 100-byte stubs under `root`."""
+    from whisperwriter.transcripts import store as tstore
+    store = tstore.TranscriptStore(root=os.path.join(root, 'transcripts'))
+    made = []
+    for n in range(past + queued):
+        path = os.path.join(root, f'recording-{n:03d}.mp4')
+        with open(path, 'wb') as f:
+            f.write(b'x' * 100)
+        made.append(store.create(path, 60.0 + n, 'model.bin', 'whisper.cpp'))
+    for n, transcript in enumerate(made[queued:]):
+        if n % 5 == 3:
+            store.set_status(transcript.id, tstore.FAILED)
+            continue
+        cues = [tstore.TranscriptCue(float(k), k + 2.0, f'第 {k} 句') for k in range(1 + n % 12)]
+        store.append_cues(transcript.id, cues, cues[-1].end)
+        store.set_status(transcript.id,
+                         tstore.INTERRUPTED if n % 5 == 4 else tstore.DONE)
+    waiting = [t.id for t in made[1:queued]]
+    return store, FakeQueue(made[0].id if queued else None, waiting)
+
+
+def apply_full_data(app, window, scenes, root):
+    """Fill every page of `window` that lists data to its cap, as the app would have: the
+    activity and token-rate sources of 狀態, the history file of 修正 (read when the page shows),
+    the transcript view of 逐字稿 (built on its first visit, as main.py does). The recent errors
+    of 診斷 are placed by `place_errors` before the window is built. Returns the objects that must
+    stay alive for as long as the window does."""
+    from whisperwriter.ui.transcripts_view import TranscriptsView
+    days, rates = synthetic_days(), synthetic_rates()
+    window.set_activity_source(lambda: days)
+    window.set_token_rate_source(lambda n: rates[-n:])
+    place_history(os.path.join(scenes.tmp.name, 'rec'))
+    store, queue = synthetic_transcripts(root)
+    view = TranscriptsView(queue, store, lambda: None, lambda: None, lambda: None,
+                           ffmpeg=lambda: None)
+    window.transcriptsRequested.connect(lambda: window.set_transcripts_view(view))
+    window.status_page.token_rate_chart.length_group.set_value(rates_longest())
+    heatmap = window.status_page.heatmap
+    heatmap.refresh()     # the page is already showing: its own refresh ran before the source
+    wait_until(app, lambda: heatmap.grid.days_with_dictation() > 0)
+    return store, queue, view, days, rates
+
+
+def settle(app, rounds=20):
+    for _ in range(rounds):
+        app.processEvents()
+
+
+def wait_until(app, condition, timeout_s=PAINT_TIMEOUT_S):
+    """Run the event loop until `condition()` holds (the heatmap's data arrives from a worker
+    thread); False when it did not within `timeout_s`."""
+    deadline = time.perf_counter() + timeout_s
+    while time.perf_counter() < deadline:
+        app.processEvents()
+        if condition():
+            return True
+        time.sleep(0.005)
+    return condition()
+
+
+def full_data_report(window):
+    """{page: what it holds} for the pages `apply_full_data` fills: the control that a revisit
+    of a page is checked FULL (a page that silently holds nothing would pass for free)."""
+    status = window.status_page
+    errors = window.diagnostics_page.errors
+    view = window.transcripts_page.view
+    return {
+        '狀態 heatmap days': status.heatmap.grid.days_with_dictation(),
+        '狀態 chart points': len(status.token_rate_chart.canvas.rates()),
+        '修正 history rows': window.correction_page.panel.list.count(),
+        '逐字稿 queue items': len(view.queue_ids()) if view is not None else 0,
+        '逐字稿 past rows': view.past_table.row_count() if view is not None else 0,
+        '診斷 errors': errors_row_count(errors),
+    }
+
+
+def errors_row_count(block):
+    return block.row_count()
+
+
+def measure_expand(app, window, clock=time.perf_counter):
+    """Open the first of the 診斷 page's recent errors, as a click on its 「詳細」 does:
+    (sync_ms, until_painted_ms, widgets_created), the last from the toggle to a grab of the
+    window (everything now visible painted). Returns None when the page has no error."""
+    from PySide6.QtWidgets import QApplication
+    tabs = window.tabs
+    tabs.setCurrentIndex(window.diagnostics_index)
+    settle(app)
+    block = window.diagnostics_page.errors
+    if not errors_row_count(block):
+        return None
+    window.grab()
+    before = set(QApplication.allWidgets())
+    start = clock()
+    block.toggle_details(0)
+    sync = clock()
+    app.processEvents()
+    window.grab()
+    done = clock()
+    created = len(set(QApplication.allWidgets()) - before)
+    return (sync - start) * 1000, (done - start) * 1000, created
+
+
 def switch_and_wait(app, tabs, index, clock=time.perf_counter):
     """Switch to tab `index`; returns (synchronous_ms, total_ms): the time `setCurrentIndex`
     itself took, and the time until the page's viewport had completed its first paint."""
@@ -181,7 +383,7 @@ def table(result, scale):
     return '\n'.join(lines)
 
 
-def run(scale, rounds, platform, profile, profile_tab=None, errors='none'):
+def run(scale, rounds, platform, profile, profile_tab=None, errors='none', full=False):
     root = tempfile.mkdtemp(prefix='tab-probe-')
     try:
         xauthority = os.path.join(os.path.expanduser('~'), '.Xauthority')
@@ -192,12 +394,12 @@ def run(scale, rounds, platform, profile, profile_tab=None, errors='none'):
             if platform == 'offscreen' else platform
         os.environ['QT_SCALE_FACTOR'] = str(scale)
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        return _run(scale, rounds, profile, profile_tab, errors)
+        return _run(scale, rounds, profile, profile_tab, errors, full, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _run(scale, rounds, profile, profile_tab=None, errors='none'):
+def _run(scale, rounds, profile, profile_tab=None, errors='none', full=False, root=None):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
@@ -230,8 +432,15 @@ def _run(scale, rounds, profile, profile_tab=None, errors='none'):
         print(f'platform {app.platformName()}  scale {scale}  rounds {rounds}  '
               f'recent errors {count}')
         window = build_window(app, holder)
+        keep = apply_full_data(app, window, holder, root) if full else None
         result = measure(app, window, rounds)
         print(table(result, scale))
+        if full:
+            print('full data:', full_data_report(window))
+        expand = measure_expand(app, window)
+        print('expanding one recent error (sync ms, until painted ms, widgets created):',
+              tuple(round(v, 1) for v in expand) if expand else 'no error listed')
+        del keep
         per_index = {}
         for index, ms in slot_ms:
             per_index.setdefault(index, []).append(ms)
@@ -265,8 +474,14 @@ def main(argv=None):
     parser.add_argument('--errors', default='none', metavar='none|synthetic|FILE',
                         help='the 診斷 page\'s recent errors: none (default), synthetic (a full list '
                              'of 50 invented ones) or a recent-errors.json to copy (read only)')
+    parser.add_argument('--full', action='store_true',
+                        help='every page that lists data holds it at its cap (#110): 50 recent '
+                             'errors, a 365-day heatmap, 500 token rates, 100 history entries, '
+                             '100 past transcripts and a queue of 10; implies --errors synthetic')
     args = parser.parse_args(argv)
-    return run(args.scale, args.rounds, args.platform, args.profile, args.profile_tab, args.errors)
+    errors = 'synthetic' if args.full and args.errors == 'none' else args.errors
+    return run(args.scale, args.rounds, args.platform, args.profile, args.profile_tab, errors,
+               args.full)
 
 
 if __name__ == '__main__':

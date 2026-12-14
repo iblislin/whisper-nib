@@ -9,6 +9,12 @@ revisit that creates any widget fails, naming the tab and the classes it created
 The window is built as tools/tab_switch_probe.py builds it (synthetic data, a throwaway HOME,
 offscreen), reusing the probe's helpers, so nothing of the machine's configuration is read.
 
+Every page that lists data holds it at its cap (#110): the probe's `apply_full_data` gives 狀態 a
+365-day heatmap and 500 token rates, 修正 a history of 100, 逐字稿 a queue of 10 and 100 past
+transcripts, and 診斷 its 50 recent errors. An empty page hid a 0.5 s rebuild on every visit of
+the 診斷 page (#88), so a page is never checked empty; the test first proves, page by page, that
+each really holds the data it is meant to.
+
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_page_switch_widgets.py
 """
 import os
@@ -20,6 +26,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -66,67 +73,8 @@ class PagesAreBuiltOnce(unittest.TestCase):
         for patch in cls.patches:
             patch.start()
         cls.window = probe.build_window(cls.app, cls.scenes)
-        cls.window.transcriptsRequested.connect(cls.build_transcripts_view)
-
-    @classmethod
-    def build_transcripts_view(cls):
-        """What main.py does on the first visit of the 「逐字稿」 tab (#80): hand the page a real
-        view over a real store, with one running and one waiting file, a failed one and a done
-        one with cues, so the page the revisit checks is not empty."""
-        from PySide6.QtCore import QObject, Signal
-        from whisperwriter.transcripts import store as tstore
-        from whisperwriter.ui.transcripts_view import TranscriptsView
-
-        class Queue(QObject):
-            queueChanged = Signal()
-            jobProgress = Signal(str, float, float)
-            jobFinished = Signal(str, str)
-            engineNotice = Signal(str)
-
-            def __init__(self, current, queued):
-                super().__init__()
-                self.current, self.queued = current, queued
-
-            def current_id(self):
-                return self.current
-
-            def queued_ids(self):
-                return list(self.queued)
-
-            def phase(self):
-                return 'transcribing'
-
-            def remaining_s(self):
-                return 90.0
-
-            def cancel(self, tid):
-                return True
-
-            def resume(self, tid):
-                return True
-
-            def add(self, paths):
-                return []
-
-            def cancel_all(self):
-                pass
-
-        root = os.path.join(cls.root, 'transcripts')
-        store = tstore.TranscriptStore(root=root)
-        made = []
-        for name in ('running.mp4', 'waiting.mp4', 'failed.mp4', 'done.mp4'):
-            path = os.path.join(cls.root, name)
-            with open(path, 'wb') as f:
-                f.write(b'x' * 100)
-            made.append(store.create(path, 60.0, 'model.bin', 'whisper.cpp'))
-        store.append_cues(made[3].id, [tstore.TranscriptCue(1.0, 3.0, '第一句')], 3.0)
-        store.set_status(made[2].id, tstore.FAILED)
-        store.set_status(made[3].id, tstore.DONE)
-        queue = Queue(made[0].id, [made[1].id])
-        view = TranscriptsView(queue, store, lambda: None, lambda: None, lambda: None,
-                               ffmpeg=lambda: None)
-        cls.keep = (store, queue, view)
-        cls.window.set_transcripts_view(view)
+        # the other pages' data, and the 逐字稿 view that main.py builds on the first visit (#80)
+        cls.keep = probe.apply_full_data(cls.app, cls.window, cls.scenes, cls.root)
 
     @classmethod
     def tearDownClass(cls):
@@ -148,6 +96,9 @@ class PagesAreBuiltOnce(unittest.TestCase):
         shutil.rmtree(cls.root, ignore_errors=True)
 
     def settle(self):
+        for _ in range(SETTLE_ROUNDS):
+            self.app.processEvents()
+        time.sleep(0.02)        # the heatmap's data comes from a worker thread
         for _ in range(SETTLE_ROUNDS):
             self.app.processEvents()
 
@@ -172,21 +123,48 @@ class PagesAreBuiltOnce(unittest.TestCase):
         made[0].deleteLater()
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def visit_all(self):
+        tabs = self.window.tabs
+        for index in range(tabs.count()):      # the first visit of every tab, in order
+            self.switch(index)
+
+    def test_every_page_that_lists_data_holds_it_at_its_cap(self):
+        """The control of the revisit check below: a page that held nothing would pass it for
+        free, as the 診斷 page did while it was empty (#88). One assertion per page."""
+        self.visit_all()
+        self.assertEqual(self.error_count, 50)
+        self.assertEqual(probe.full_data_report(self.window), {
+            '狀態 heatmap days': probe.HEATMAP_DAYS,
+            '狀態 chart points': probe.TOKEN_RATES,
+            '修正 history rows': probe.HISTORY_ENTRIES,
+            '逐字稿 queue items': probe.QUEUED_TRANSCRIPTS,
+            '逐字稿 past rows': probe.PAST_TRANSCRIPTS,
+            '診斷 errors': 50})
+
+    def test_the_check_is_not_fooled_by_an_empty_page(self):
+        """The control of the control: a page with no data reports zero, so the test above fails
+        for it (a fresh window that nobody filled)."""
+        from whisperwriter.ui.app_window import AppWindow
+        empty = AppWindow()
+        self.scenes.keep.append(empty)
+        report = probe.full_data_report(empty)
+        self.assertEqual(report['診斷 errors'], 0)
+        self.assertEqual(report['逐字稿 past rows'], 0)
+        self.assertEqual(report['狀態 chart points'], 0)
+
     def test_every_page_revisit_creates_no_widget(self):
         tabs = self.window.tabs
         count = tabs.count()
         names = [tabs.tabText(i) for i in range(count)]
         self.assertGreater(count, 1)
-
-        for index in range(count):      # the first visit of every tab, in order
-            self.switch(index)
-        view = self.window.transcripts_page.view
-        self.assertIsNotNone(view, 'the 逐字稿 tab was visited but its page has no view')
-        self.assertEqual(len(view._items), 2, 'the running and the waiting file should be rows')
-        # the control: the 診斷 page has its 50 rows, so a revisit that rebuilt them would be seen
-        table = self.window.diagnostics_page.errors.table
-        self.assertEqual(self.error_count, 50)
-        self.assertEqual(table.row_count(), 50, 'the 診斷 page should list the 50 synthetic errors')
+        self.visit_all()
+        self.assertIsNotNone(self.window.transcripts_page.view,
+                             'the 逐字稿 tab was visited but its page has no view')
+        report = probe.full_data_report(self.window)
+        self.assertEqual(report['診斷 errors'], 50, f'a page is not full: {report}')
+        self.assertEqual(report['逐字稿 past rows'], probe.PAST_TRANSCRIPTS, f'{report}')
+        self.assertEqual(report['修正 history rows'], probe.HISTORY_ENTRIES, f'{report}')
+        self.assertEqual(report['狀態 heatmap days'], probe.HEATMAP_DAYS, f'{report}')
         for index in range(count):
             self.switch(0 if index else 1)      # another tab, so that the page is revisited
             created = self.created_by(lambda i=index: self.switch(i))
