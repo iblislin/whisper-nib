@@ -39,9 +39,9 @@ HISTORICAL_DEFAULTS = {
     # address every file saved before was written with is the same thing, so it becomes null.
     'model_options.api.base_url': ('https://api.openai.com/v1',),
     # #93 (2026-12-14): rc.10 introduced the typing speed with 50 ms as its default, and the settings
-    # window's Apply saved that value into config files. The maintainer then chose 30 ms after the
-    # live preview. A file that holds 50 reads as 30; any other value, 40 or 0 for instance, stays.
-    'misc.transcript_typing_ms': (50,),
+    # window's Apply saved that value into config files. The maintainer then tried 30 ms and chose 20 ms
+    # the same day. A file that holds 50 or 30 reads as 20; any other value, 40 or 0 for instance, stays.
+    'misc.transcript_typing_ms': (50, 30),
 }
 
 

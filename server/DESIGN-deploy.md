@@ -77,6 +77,16 @@ agent.
   otherwise; ask before installing system packages or touching a shared GPU host.
 - **Verification:** a cold-agent dogfood run per release on a throwaway host (CPU image is enough
   for the flow); the skill must reach a passing contract smoke test without help.
+- **Status (2026-12-14, #67, 0.3.0):** `SKILL.md`, `scripts/` (`detect-host.sh`, `wn-compose.sh`,
+  `contract-smoke.sh`) and `assets/` (the CPU overlay, the one-origin front) are written from a
+  first real run (rc.10 images, a CPU backend on a workstation without the NVIDIA Container
+  Toolkit, Entra ID created with `az`). That run found what the Compose README does not say and the
+  skill now carries: the app offers sign-in only when the Base URL and `accounts.url` have the same
+  origin (scheme, host and port), so plain-http loopback needs a one-origin front; the CUDA image
+  needs an explicit CPU overlay of its own, because `compose.cpu-ci.yaml` builds from a checkout;
+  `SHA256SUMS.txt` does not list the Compose bundle; the contract suite needs more than
+  `tools/contract_check.py` from the source zip. Not done yet: the cold-agent dogfood run, the
+  app's download / install / import buttons and the zip in the MSI, the OTel and Helm sections.
 
 ## Registry and supply chain
 

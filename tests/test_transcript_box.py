@@ -13,7 +13,7 @@ REC label (it used to pile up inside the label).
   segment's text is appended, and it closes only when told (after the one paste);
 - font: `misc.transcript_font` (the label font by default, or the interface font), applied
   before the very first show -- of the box and of the label;
-- typing: `misc.transcript_typing_ms` (30 ms per character by default; 0 shows the text at once),
+- typing: `misc.transcript_typing_ms` (20 ms per character by default; 0 shows the text at once),
   handed to the box with each placement; the dev env override is gone.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_box
@@ -453,11 +453,11 @@ class G_TypingSetting(unittest.TestCase):
 
     def test_a_live_portable_number_of_milliseconds_from_0_to_1000(self):
         meta = self.meta()
-        self.assertEqual(meta['value'], 30)
+        self.assertEqual(meta['value'], 20)
         self.assertEqual((meta['apply'], meta['portability']), ('live', 'portable'))
         self.assertEqual((meta['tab'], meta['section']), ('recording_options', 'Feedback'))
         self.assertEqual((meta['step'], meta['suffix']), (10, ' ms'))
-        self.assertEqual(config_models.Config().misc.transcript_typing_ms, 30)
+        self.assertEqual(config_models.Config().misc.transcript_typing_ms, 20)
         for valid in (0, 1000):
             self.assertEqual(config_models.Config(misc={'transcript_typing_ms': valid}).misc.transcript_typing_ms,
                              valid)
@@ -798,14 +798,14 @@ class K_Typing(unittest.TestCase):
         self.place('今天')
         self.assertTrue(self.box.typing_pending())
         self.assertTrue(self.box._timer.isActive())
-        self.assertEqual(self.box._timer.interval(), 30)
+        self.assertEqual(self.box._timer.interval(), 20)
         self.type_all()
         self.assertFalse(self.box.typing_pending())
         self.assertFalse(self.box._timer.isActive())
 
     def test_a_short_backlog_types_at_the_normal_speed(self):
-        self.place('今天好')                  # 3 characters: 3 x 30 ms is well within the catch-up time
-        self.assertEqual(self.box.typing_step_ms(), 30)
+        self.place('今天好')                  # 3 characters: 3 x 20 ms is well within the catch-up time
+        self.assertEqual(self.box.typing_step_ms(), 20)
 
     def test_a_long_backlog_shortens_the_step_so_it_finishes_in_the_catch_up_time(self):
         self.place(HAN)
@@ -914,7 +914,7 @@ class L_TypingSettings(unittest.TestCase):
     """The tokens: the default step (the setting's default) and the catch-up time."""
 
     def test_the_tokens_are_the_agreed_values(self):
-        self.assertEqual(TYPING_CHAR_MS, 30)
+        self.assertEqual(TYPING_CHAR_MS, 20)
         self.assertEqual(TYPING_CATCH_UP_MS, 600)
 
 

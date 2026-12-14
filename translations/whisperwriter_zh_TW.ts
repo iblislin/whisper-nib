@@ -670,12 +670,12 @@ A character the chosen font lacks is drawn from another font of the system. The 
     <message>
         <source>New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.
 • 0: the text shows at once, without the typing.
-• Recommended: 30.
+• Recommended: 20.
 
 A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.</source>
         <translation>連續模式逐字稿框的新文字一個字一個字出現，每個字間隔這麼多毫秒。
 • 0：整段直接顯示，沒有打字效果。
-• 建議：30。
+• 建議：20。
 
 字積太多時一定在 0.6 秒內趕完，逐字稿不會落後說話太遠。下一次顯示的文字就會採用新的速度。</translation>
     </message>

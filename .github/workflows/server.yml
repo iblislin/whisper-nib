@@ -617,17 +617,19 @@ jobs:
           # gateway answers; 30 MB is over the proxy's own limit
           head -c 26500000 /dev/zero > "$RUNNER_TEMP/over-gateway.bin"
           head -c 30000000 /dev/zero > "$RUNNER_TEMP/over-proxy.bin"
-          curl -sS $resolve -H "$key" -F model=x -F "file=@$RUNNER_TEMP/over-gateway.bin" \
+          # a model the server serves, so the size is the only thing wrong (since #109 an unknown
+          # model is the gateway's 422, which would mask the 413 under test)
+          model="$(sed -n 's/^MODEL_ID=//p' deploy/compose/.env.example)"
+          curl -sS $resolve -H "$key" -F model="$model" -F "file=@$RUNNER_TEMP/over-gateway.bin" \
             -o "$RUNNER_TEMP/answer.json" -w '%{http_code}\n' "$base/v1/audio/transcriptions" | grep -qx 413
           grep -q upload_too_large "$RUNNER_TEMP/answer.json"
-          test "$(curl -sS $resolve -H "$key" -F model=x -F "file=@$RUNNER_TEMP/over-proxy.bin" \
+          test "$(curl -sS $resolve -H "$key" -F model="$model" -F "file=@$RUNNER_TEMP/over-proxy.bin" \
             -o "$RUNNER_TEMP/answer.txt" -w '%{http_code}' "$base/v1/audio/transcriptions")" = 413
           if grep -q upload_too_large "$RUNNER_TEMP/answer.txt"; then
             echo "the proxy's 413 carried the gateway's error body" >&2
             exit 1
           fi
           # a transcription through the proxy
-          model="$(sed -n 's/^MODEL_ID=//p' deploy/compose/.env.example)"
           curl -fsS $resolve -H "$key" -F model="$model" -F "file=@$RUNNER_TEMP/jfk.wav" \
             "$base/v1/audio/transcriptions" | grep -qi 'country'
 
