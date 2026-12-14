@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **修正：Colab 訓練 notebook 在第 4 步要求重新啟動執行階段之後，第 3 步起的格子不再因為變數不見而出現 `NameError: PLATFORM`**（#113）：重新啟動會忘掉所有 Python 變數、但保留檔案，而每一格原本都靠前面的格子設的變數。現在第 2、3 步把表單的值存成一個小設定檔（只有表單的名稱，沒有 token），第 3 步起每一格的開頭都重新載入 `colab_helpers`，並由 `ch.session(globals())` 只補上缺的東西（平台、設定、`store`、`paths`）；沒有重新啟動時什麼都不會重做，也不會再次連接雲端硬碟。notebook 預演測試在每個步驟之後清空變數、模擬重新啟動，再執行其餘的格子；另有靜態檢查，確認這些格子不讀只有前面的格子才設定的變數。
+
 - **Colab 訓練 notebook 可以不連接 Google 雲端硬碟：訓練進度改存在 Hugging Face 私人 repo，token 只需要那一個 repo 的寫入權限**（#113）：Colab 的 `drive.mount()` 一定是整個雲端硬碟的讀寫、沒辦法限制在一個資料夾，所以第 2 步新增 `CHECKPOINT_STORE`（`drive` 預設、`huggingface`）與 `HF_CHECKPOINT_REPO`。選 `huggingface` 時不連接雲端硬碟，token 從 Colab Secrets 的 `HF_TOKEN` 讀取（不會被印出來、錯誤訊息裡會遮蔽；找不到時用中英文說明怎麼建立 Fine-grained token 與加入 Secrets），repo 不存在就建立成私人的、已存在但是公開的會被拒絕；訓練時每分鐘檢查一次，有新的 checkpoint 就上傳，訓練器刪掉的舊 checkpoint 也從 repo 刪掉（並在刪除後壓縮 repo 的 git 紀錄），斷線後第 3 步先取回 checkpoint、訓練資料清單與詞彙檔再接續，成果上傳到 repo 的 `<RUN_NAME>/outputs/`。指南 `docs/colab-training.md` 新增兩種做法的比較，以及最簡單的緩解辦法：另開一個只拿來訓練的 Google 帳號，用完到 myaccount.google.com/permissions 撤銷存取。notebook 預演測試以記憶體內的假 Hub 涵蓋整條路：第一次執行上傳 checkpoint、模擬斷線、第二次從 repo 的副本接續、repo 的 checkpoint 數量與訓練器一樣有上限。
 
 - **狀態頁的 token 速率圖加上中位數橫線與移動中位數曲線**（#95）：橘色虛線是圖上各次口述的中位數，圖例標示「中位數 N tokens/s」，代表「平常的速度」，偶發的 CPU 慢速不會把它拉偏；綠色曲線是每次口述往前共 10 次的移動中位數，換版本之後變慢這類真實的變化會呈現成一個階梯，單一的極端值則不會被跟著走。不畫線性回歸線（橫軸是第幾次口述而不是時間，資料又混著 GPU、CPU 重試與不同模型）；平均值只出現在滑鼠停在資料點上的提示文字裡。圖例在圖太窄時自動換行。中位數與移動中位數的計算在不依賴 Qt 的 `token_rate` 模組，並有測試涵蓋筆數少於視窗、全部相同、含極端值與偶數筆數。

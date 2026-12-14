@@ -16,6 +16,7 @@ What is here
     no BreezyVoice speech, see build_train_mix_real.py; with an optional user-recordings slot);
   * where progress is kept (#113): the default is the Google Drive folder, the least-privilege option is a
     PRIVATE Hugging Face repo reached with a fine-grained token (`FolderStore`, `HubStore`);
+  * `session()` and the saved form values: every cell from step 3 on rebuilds what a runtime restart forgets (#113);
   * resume status and progress.json formatting, and `run_and_watch`, which runs the trainer and
     prints a progress line while it works;
   * integrity checks (SHA256SUMS of the hosted dataset, the layout of a user's recordings folder,
@@ -37,6 +38,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import types
 
 # ---------------------------------------------------------------------------------------------
 # What the recipe is (round 3.2's hyper-parameters, pipeline_r4.sh, on real speech) and what it is pinned to
@@ -503,6 +505,117 @@ class HubStore:
     def sync_outputs(self, paths, strict=False):
         """Upload the finished models (outputs/). Additive: nothing already in the repo is deleted."""
         return self._upload(paths, HF_OUTPUT_DIRS, mirror=False, strict=strict, include_progress=False)
+
+
+# ---------------------------------------------------------------------------------------------
+# Surviving a runtime restart (#113)
+# ---------------------------------------------------------------------------------------------
+#
+# Step 4 may ask Colab to restart the runtime. A restart forgets every Python variable and keeps every file, so a cell
+# from step 3 on cannot rely on what an earlier cell set. Steps 2 and 3 therefore write their form values to a small
+# settings file (never the token: only the names below), and every later cell begins with `ch.session(globals())`,
+# which fills in only what is MISSING from the cell namespace: PLATFORM, TOOLS, the settings, `store` and `paths`.
+# On a runtime that was not restarted nothing is missing and nothing is rebuilt, so it costs nothing.
+
+SETTING_NAMES = (
+    "CHECKPOINT_STORE", "HF_CHECKPOINT_REPO",                                         # the form of step 2
+    "RUN_NAME", "SMOKE_TEST", "BASE_MODEL", "MAX_STEPS", "BATCH_SIZE", "GRAD_ACCUM",   # the form of step 3
+    "CHECKPOINT_EVERY", "CTC_WEIGHT", "DATASET_REPO", "USE_NTUML", "USER_RECORDINGS_DIR", "USER_COPIES",
+    "MAKE_GGML_Q8", "MAKE_GGML_F16", "KAGGLE_PREVIOUS_OUTPUT", "DOWNLOAD_Q8_IN_BROWSER",
+    "CAP_TOTAL",                                                                       # step 3's smoke-test cap
+)
+
+
+def settings_file(platform, home=None):
+    """Where steps 2 and 3 keep the form values. It is on the runtime's own disk, so a disconnect (a new runtime) clears
+    it, as it should: a new runtime starts again from step 1."""
+    home = home or os.path.expanduser("~")
+    if platform == "colab":
+        return "/content/whisper-nib-settings.json"
+    if platform == "kaggle":
+        return "/kaggle/temp/whisper-nib-settings.json"
+    return os.path.join(home, "whisper-nib-work", "settings.json")
+
+
+def load_settings(platform, home=None):
+    """The saved form values ({} when there are none or the file is unreadable); only names of SETTING_NAMES."""
+    try:
+        with open(settings_file(platform, home), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if k in SETTING_NAMES} if isinstance(data, dict) else {}
+
+
+def save_settings(ns, platform=None, home=None, log=print):
+    """Merge the form values that exist in `ns` (the notebook's globals()) into the settings file. Nothing but the
+    names of SETTING_NAMES is ever written: no token, no path to one. A file that cannot be written is a warning, not
+    an error: only a runtime restart would then not be remembered. -> the file's path, or None."""
+    platform = platform or ns.get("PLATFORM") or detect_platform()
+    path = settings_file(platform, home)
+    data = load_settings(platform, home)
+    data.update({name: ns[name] for name in SETTING_NAMES if name in ns})
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    except OSError as e:
+        log(f"⚠ 沒辦法記住你的設定（{type(e).__name__}）：若 Colab 要你重新啟動執行階段，之後要從第 2 步重新執行。 "
+            f"Could not save the settings ({type(e).__name__}): after a runtime restart, run again from step 2.")
+        return None
+    return path
+
+
+def user_set_paths(folder):
+    """(manifest, audio root) of the optional folder of the user's own recordings, or (None, None) when it is not used."""
+    folder = (folder or "").strip()
+    if not folder:
+        return None, None
+    return os.path.join(folder, "user_set.jsonl"), os.path.join(folder, "wav")
+
+
+def session(ns, paths=True, log=print, isdir=os.path.isdir):
+    """Make the namespace `ns` (a cell's globals()) complete again after a runtime restart. Only names that are MISSING
+    are filled in, so a runtime that was not restarted is left exactly as it is:
+      PLATFORM, TOOLS                  detected / located again
+      the settings of SETTING_NAMES    from the file steps 2 and 3 wrote
+      store                            rebuilt from CHECKPOINT_STORE (Drive is NOT mounted again; the Hugging Face token
+                                       is read again, once, because that is the only place it lives); a rebuilt Hub store
+                                       also restores, so that a later sync cannot erase what is in the repo
+      paths                            planned again from RUN_NAME (skipped with paths=False: step 3 plans its own)
+    -> SimpleNamespace(platform, tools, store, paths)"""
+    platform = ns.get("PLATFORM")
+    if not platform:
+        platform = ns["PLATFORM"] = detect_platform()
+    ns.setdefault("TOOLS", os.path.dirname(os.path.abspath(__file__)))
+    for name, value in load_settings(platform).items():
+        ns.setdefault(name, value)
+    rebuilt = "store" not in ns
+    if rebuilt:
+        ns["store"] = _rebuild_store(ns, platform, log, isdir)
+    if paths and "paths" not in ns:
+        if "RUN_NAME" not in ns:
+            raise RuntimeError("找不到第 3 步的設定（執行階段重新啟動過？）：請先執行第 3 步。 The settings of step 3 are missing "
+                               "(was the runtime restarted?): run step 3 first.")
+        ns["paths"] = plan_paths(platform, ns["RUN_NAME"], store=ns["CHECKPOINT_STORE"])
+    if rebuilt and ns.get("paths") is not None:
+        ns["store"].restore(ns["paths"])
+    return types.SimpleNamespace(platform=platform, tools=ns["TOOLS"], store=ns["store"], paths=ns.get("paths"))
+
+
+def _rebuild_store(ns, platform, log, isdir):
+    kind = ns.get("CHECKPOINT_STORE")
+    if kind is None:
+        raise RuntimeError("找不到第 2 步的設定（執行階段重新啟動過？）：請先執行第 2 步，再執行第 3 步。 The settings of step 2 are "
+                           "missing (was the runtime restarted?): run step 2, then step 3.")
+    check_store_name(kind)
+    if kind == "huggingface":
+        return HubStore.from_environment(ns.get("HF_CHECKPOINT_REPO"), log=log)
+    if platform == "colab" and not isdir("/content/drive/MyDrive"):
+        raise RuntimeError("雲端硬碟沒有連接（執行階段重新啟動過？）：請先執行第 2 步。 Drive is not mounted: run step 2 first.")
+    return FolderStore()
 
 
 # ---------------------------------------------------------------------------------------------

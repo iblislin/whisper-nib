@@ -45,7 +45,23 @@ SUBS = {
     "@@PASSES@@": str(ch.PASSES),
     "@@PCT640@@": f"{100 * 640 / _STEPS:.1f}",
     "@@DL_GB@@": f"{ch.DATASET_GB:.1f}",
+    "@@REPO_DIR@@": "/tmp/whisper-nib",         # where step 1 clones the repository; every later cell finds colab_helpers there
 }
+
+# The first lines of every code cell from step 3 on (#113). Step 4 may make Colab restart the runtime, which forgets every
+# Python variable but keeps the files, so a cell cannot rely on what an earlier cell set: it imports colab_helpers again
+# and `ch.session(globals())` fills in only what is missing (the platform, the saved settings of steps 2 and 3, the
+# store, the paths). Nothing is mounted or downloaded again.
+BOOT = '''\
+import sys
+if "@@REPO_DIR@@/tools/gpu-train" not in sys.path:     # a restarted runtime has forgotten step 1's import
+    sys.path.insert(0, "@@REPO_DIR@@/tools/gpu-train")
+try:
+    import colab_helpers as ch
+except ImportError:
+    raise RuntimeError("找不到程式碼：請先執行第 1 步。 The code is missing: run step 1 first.")
+ch.session(globals()%s)      # after a runtime restart: rebuilds PLATFORM, TOOLS, the settings, store and paths
+'''
 
 CELLS = []
 
@@ -61,8 +77,15 @@ def md(text):
     CELLS.append(("markdown", _sub(textwrap.dedent(text).strip("\n"))))
 
 
-def code(text):
-    CELLS.append(("code", _sub(textwrap.dedent(text).strip("\n"))))
+def code(text, boot=None):
+    """A code cell. `boot` puts BOOT under the `#@title` line: True for a cell that works on the run's paths, "nopaths" for
+    step 3, which plans the paths itself from its own form."""
+    body = textwrap.dedent(text).strip("\n")
+    if boot:
+        title, _, rest = body.partition("\n")
+        assert title.startswith("#@title"), title
+        body = title + "\n" + (BOOT % (", paths=False" if boot == "nopaths" else "")).rstrip("\n") + "\n" + rest
+    CELLS.append(("code", _sub(body)))
 
 
 # =============================================================================================
@@ -185,7 +208,7 @@ REPO_REF = "main"  #@param {type:"string"}
 
 import os, subprocess, sys
 
-REPO_DIR = "/tmp/whisper-nib"
+REPO_DIR = "@@REPO_DIR@@"
 if not os.path.isdir(REPO_DIR):
     subprocess.run(["git", "clone", "--depth", "1", "--branch", REPO_REF, REPO_URL, REPO_DIR], check=True)
 TOOLS = os.path.join(REPO_DIR, "tools", "gpu-train")
@@ -259,6 +282,7 @@ elif PLATFORM == "kaggle":
 else:
     print("本機執行：進度存在你的家目錄。 Running locally: progress goes to your home directory.")
     store = ch.FolderStore()
+ch.save_settings(globals())      # the two form values above, for the cells that must run again after a runtime restart
 ''')
 
 # =============================================================================================
@@ -315,6 +339,7 @@ if SMOKE_TEST:
     RUN_NAME = RUN_NAME if RUN_NAME.endswith("-smoke") else RUN_NAME + "-smoke"
     MAX_STEPS, CHECKPOINT_EVERY, CAP_TOTAL = 20, 10, 400
     print("煙霧測試：只訓練 20 步（資料縮成 400 筆）。 Smoke test: 20 steps on 400 rows.")
+ch.save_settings(globals())      # every form value, for the cells that must run again after a runtime restart
 
 paths = ch.plan_paths(PLATFORM, RUN_NAME, store=CHECKPOINT_STORE)          # also checks the name
 ch.train_command(TOOLS, paths, batch_size=BATCH_SIZE, grad_accum=GRAD_ACCUM, ctc_weight=CTC_WEIGHT)   # BATCH_SIZE x GRAD_ACCUM must be 32; CTC_WEIGHT 0 to 1
@@ -338,7 +363,7 @@ if free_work < 20:
 status = ch.resume_status(paths, where=store.label)
 print(status["zh"])
 print(status["en"])
-''')
+''', boot="nopaths")
 
 # =============================================================================================
 md(r"""
@@ -346,10 +371,13 @@ md(r"""
 
 這一格安裝**指定版本**的 `transformers`、`peft`、`ctranslate2`、`faster-whisper`（跟訓練 r3.2 時用的版本相同，結果才可重現）。
 約 3 到 5 分鐘，會印出很多文字，**看到最後一行「安裝完成」就好**。若 Colab 跳出「需要重新啟動執行階段」的按鈕，
-按它，然後**從第 3 步再往下執行**（第 1、2 步不必重做）。
+按它，然後**從第 3 步再往下執行**（第 1、2 步不必重做）。重新啟動會忘掉所有變數，所以第 3 步起的每一格開頭都會自己重新載入程式碼，
+並取回你在第 2、3 步填過的設定（存在這台電腦上的一個小檔案，不含 token）；雲端硬碟也不會再被連接一次。
 
 *Pinned versions (the ones r3.2 was trained with) so that the result is reproducible. About 3 to 5 minutes and a lot of
-text; the last line says it is done. If Colab asks to restart the runtime, do it and continue from step 3.*
+text; the last line says it is done. If Colab asks to restart the runtime, do it and continue from step 3: a restart forgets all
+variables, so every cell from step 3 on begins by loading the code again and getting back the settings you filled in at steps 2 and 3
+(kept in a small file on this machine, never the token); Drive is not mounted again.*
 """)
 
 code(r'''
@@ -439,7 +467,7 @@ else:
         print("暫存在這台電腦上（Hugging Face 選項不備份它，斷線後會重新下載）。 Cached on this runtime only; after a disconnect it is downloaded again.")
 shutil.rmtree(os.path.join(paths.work, "_ntuml_shard"), ignore_errors=True)
 print(f"資料準備好了。 Data ready: {ch.dir_size_gb(paths.data):.1f} GB")
-''')
+''', boot=True)
 
 # =============================================================================================
 md(r"""
@@ -471,17 +499,14 @@ needs a new `RUN_NAME`.*
 
 code(r'''
 #@title 6. 檢查你自己的錄音（選用）· Check your own recordings (optional)
-USER_MANIFEST = USER_AUDIO_ROOT = None
 if USER_RECORDINGS_DIR.strip():
-    folder = USER_RECORDINGS_DIR.strip()
-    n_rows, problems = ch.check_user_set(folder)
+    n_rows, problems = ch.check_user_set(USER_RECORDINGS_DIR.strip())
     if problems:
         raise RuntimeError("你的錄音資料夾有問題： " + "; ".join(problems))
-    USER_MANIFEST, USER_AUDIO_ROOT = os.path.join(folder, "user_set.jsonl"), os.path.join(folder, "wav")
     print(f"找到 {n_rows} 段錄音，格式都正確；訓練資料裡會放 {USER_COPIES} 份。 {n_rows} recordings, format OK, x{USER_COPIES} in the mix.")
 else:
     print("沒有使用自己的錄音（USER_RECORDINGS_DIR 是空的）。這是預設。 Not using own recordings (the default).")
-''')
+''', boot=True)
 
 # =============================================================================================
 md(r"""
@@ -519,6 +544,7 @@ for path, text in ((paths.hotwords_file, hot), (paths.terms_file, terms)):
         print(f"沿用既有的詞彙檔 · keeping {path}")
 
 # --- the mix ----------------------------------------------------------------------------------
+USER_MANIFEST, USER_AUDIO_ROOT = ch.user_set_paths(USER_RECORDINGS_DIR)      # (None, None) when step 6 had nothing to check
 subsets = [s for s in ch.CV_SUBSETS if os.path.isfile(os.path.join(paths.data, "cv-zhtw", s, "manifest.jsonl"))]
 if subsets != list(ch.CV_SUBSETS):
     print("⚠ 資料集裡沒有 " + ", ".join(set(ch.CV_SUBSETS) - set(subsets)) + "：這次的訓練資料比預設少。 Some Common Voice subsets are missing from the dataset.")
@@ -559,7 +585,7 @@ ch.persist_mix(paths.mix_work, paths.mix_dir)
 print({"new": f"訓練資料清單已存到{store.where}。", "same": "訓練資料和上次完全相同，可以接續。",
        "different": f"（沒有進度，已更新{store.where}上的清單。）"}[verdict])
 store.sync(paths)      # Hugging Face option: the mix list and the vocabulary go to the repo now; Drive: nothing to do
-''')
+''', boot=True)
 
 # =============================================================================================
 md(r"""
@@ -634,7 +660,7 @@ else:
         else:
             why = f"訓練器結束了（代碼 {code_}），上面是最後幾行輸出。若是連線被收回，照「斷線之後」重新執行即可接續。"
         raise RuntimeError(why)
-''')
+''', boot=True)
 
 # =============================================================================================
 md(r"""
@@ -678,7 +704,7 @@ else:
         os.replace(ct2_final + ".part", ct2_final)
     print(f"完成：{ct2_final}（{ch.dir_size_gb(ct2_final):.1f} GB）")
 store.sync_outputs(paths)      # Hugging Face option: upload the result (a few GB); Drive: nothing to do
-''')
+''', boot=True)
 
 # =============================================================================================
 md(r"""
@@ -698,6 +724,7 @@ code(r'''
 import glob, os, shutil, subprocess, sys
 
 names = ch.output_names(RUN_NAME)
+merged = os.path.join(paths.merge_work, "merged-hf")      # step 9 made it; a restarted runtime has forgotten the variable
 wanted = [(MAKE_GGML_F16, "ggml_f16"), (MAKE_GGML_Q8, "ggml_q8")]
 todo = [k for want, k in wanted if want and not os.path.isfile(os.path.join(paths.outputs_dir, names[k]))]
 if not todo:
@@ -742,7 +769,7 @@ else:
         os.replace(os.path.join(paths.outputs_dir, names["ggml_q8"] + ".part"), os.path.join(paths.outputs_dir, names["ggml_q8"]))
         print("已存 q8_0：", names["ggml_q8"])
     store.sync_outputs(paths)      # Hugging Face option: upload the ggml files; Drive: nothing to do
-''')
+''', boot=True)
 
 # =============================================================================================
 md(r"""
@@ -785,7 +812,7 @@ print(ch.install_text(paths, BASE_MODEL, ct2_final, ggml_files, store=store))
 if DOWNLOAD_Q8_IN_BROWSER and PLATFORM == "colab" and ggml_files:
     from google.colab import files
     files.download(os.path.join(paths.outputs_dir, names["ggml_q8"]))
-''')
+''', boot=True)
 
 md(r"""
 ### 清理雲端硬碟（選用）· Free Drive space (optional)

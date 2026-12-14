@@ -148,6 +148,61 @@ class NotebookStructure(unittest.TestCase):
                        'HF_TOKEN', 'password', 'token'):
             self.assertNotIn(banned, text, banned)
 
+    def code_cells(self):
+        """{step number: source} of the code cells."""
+        out = {}
+        for c in self.cells:
+            m = re.match(r'#@title (\d+)\.', source(c)) if c['cell_type'] == 'code' else None
+            if m:
+                out[int(m.group(1))] = source(c)
+        return out
+
+    def test_every_cell_from_step_3_on_rebuilds_what_a_runtime_restart_forgets(self):
+        """#113: step 4 may make Colab restart the runtime; that forgets every Python variable and keeps the files. A cell
+        from step 3 on must therefore start by importing colab_helpers again and calling ch.session(globals()), and may read
+        no name that only an EARLIER cell sets (apart from what session() fills in). Steps 1, 2 and 4 are exempt."""
+        import builtins
+        helpers = load('colab_helpers')
+        provided = {'ch', 'PLATFORM', 'TOOLS', 'paths', 'store'} | set(helpers.SETTING_NAMES)
+        cells = self.code_cells()
+        for step in (3, 5, 6, 7, 8, 9, 10, 11):
+            src = cells[step]
+            lines = src.splitlines()
+            self.assertTrue(lines[0].startswith('#@title'))
+            head = '\n'.join(lines[1:9])
+            self.assertIn('import colab_helpers as ch', head, step)
+            self.assertIn('ch.session(globals()' + (', paths=False)' if step == 3 else ')'), head, step)
+            tree = ast.parse(src)
+            stored, loaded = set(), set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name):
+                    (stored if isinstance(node.ctx, (ast.Store, ast.Del)) else loaded).add(node.id)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    stored |= {(a.asname or a.name).split('.')[0] for a in node.names}
+                elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    stored.add(node.name)
+                elif isinstance(node, ast.arg):
+                    stored.add(node.arg)
+                elif isinstance(node, ast.ExceptHandler) and node.name:
+                    stored.add(node.name)
+            free = loaded - stored - set(dir(builtins)) - provided
+            self.assertEqual(sorted(free), [], f'step {step} reads a name that only an earlier cell sets')
+
+    def test_the_saved_settings_are_exactly_the_form_values_of_steps_2_and_3(self):
+        helpers = load('colab_helpers')
+        cells = self.code_cells()
+        form = set()
+        for step in (2, 3):
+            form |= set(re.findall(r'^([A-Z][A-Z0-9_]+) = .*  #@param', cells[step], re.M))
+        form.add('CAP_TOTAL')                         # step 3 derives it from SMOKE_TEST
+        self.assertEqual(set(helpers.SETTING_NAMES), form)
+        for step in (2, 3):
+            self.assertIn('ch.save_settings(globals())', cells[step])
+
+    def test_the_restart_helpers_never_write_a_token(self):
+        helpers = load('colab_helpers')
+        self.assertFalse([n for n in helpers.SETTING_NAMES if 'TOKEN' in n or 'SECRET' in n or 'PASS' in n])
+
     def test_drive_is_the_default_and_the_hub_is_only_reached_through_the_store(self):
         text = '\n'.join(source(c) for c in self.cells if c['cell_type'] == 'code')
         self.assertIn('CHECKPOINT_STORE = "drive"  #@param ["drive", "huggingface"]', text)

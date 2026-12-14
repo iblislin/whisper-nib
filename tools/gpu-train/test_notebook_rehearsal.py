@@ -222,8 +222,7 @@ class Session:
             src = next(s for s in self.cells if s.startswith(f"#@title {n}."))
             if settings:
                 src = override(src, **{k: v for k, v in settings.items() if re.search(rf"^{k} = ", src, re.M)})
-            if n == 1:
-                src = src.replace('REPO_DIR = "/tmp/whisper-nib"', f"REPO_DIR = {REPO!r}")
+            src = src.replace("/tmp/whisper-nib", REPO)        # the clone of step 1 is this repository (every cell names it)
             real = ch.run_logged
             with contextlib.ExitStack() as stack:
                 stack.enter_context(mock.patch.dict(os.environ, {"HOME": self.home}))
@@ -697,6 +696,75 @@ class NotebookRehearsal(unittest.TestCase):
         self.session().run(1, 2, 3, 5, 6, 7, RUN_NAME="another-run", **self.HF)
         self.assertEqual(self.hub.files(self.REPO_ID, f"{self.RUN}/"), before)
         self.assertTrue(self.hub.files(self.REPO_ID, "another-run/mix/"))
+
+    # --------------------------------------------------------------------------------------
+    # a runtime RESTART (step 4 asks for one) forgets every Python variable but keeps the files; the cells from step 3
+    # on must not depend on a variable an earlier cell set
+    def fresh_world(self):
+        shutil.rmtree(self.home)
+        os.makedirs(self.home)
+        self.hub = fake_hf_hub.FakeHub()
+
+    def restart(self, session):
+        session.ns.clear()
+        session.ns["__name__"] = "__main__"
+
+    def run_with_a_restart_after(self, step, **form):
+        """Cells 1..`step` in one runtime, a restart, then every later cell (step 4 is not run again: it is the one that
+        asks for the restart, and it needs step 1's `ch`)."""
+        s = self.session()
+        s.trainer.update(periodic=(100,))
+        s.run(*range(1, step + 1), **form)
+        self.restart(s)
+        for name in ("ch", "PLATFORM", "paths", "store", "TOOLS", "RUN_NAME"):
+            self.assertNotIn(name, s.ns)                      # the restart really forgot them
+        s.run(*[n for n in range(step + 1, 12) if n != 4])
+        return s
+
+    def check_the_whole_chain_finished(self, s):
+        names = ch.output_names("real-large-v3")
+        for key in ("ct2", "ggml_q8"):
+            self.assertTrue(os.path.exists(os.path.join(self.paths().outputs_dir, names[key])), key)
+        self.assertIn("訓練完成", s.text)
+        self.assertIn("whisper-profile real-large-v3", s.text)
+        self.assertEqual(len([c for c in s.calls if c[0] == "train"]), 1)
+
+    def test_every_cell_after_step_2_survives_a_runtime_restart_with_drive(self):
+        for step in (2, 4, 5, 6, 7, 8, 9, 10):
+            with self.subTest(restart_after_step=step):
+                self.fresh_world()
+                self.check_the_whole_chain_finished(self.run_with_a_restart_after(step))
+
+    def test_every_cell_after_step_2_survives_a_runtime_restart_with_huggingface(self):
+        for step in (2, 4, 7, 8, 9):
+            with self.subTest(restart_after_step=step):
+                self.fresh_world()
+                s = self.run_with_a_restart_after(step, **self.HF)
+                self.check_the_whole_chain_finished(s)
+                self.assertEqual(self.hub.created, [(self.REPO_ID, True)])       # the repo was made once, not once per rebuild
+                self.assertFalse([c for c in s.calls if c[0] == "drive.mount"])
+                self.assertNotIn(self.hub.token, s.text)
+                self.assertIn(f"outputs/{ch.output_names('real-large-v3')['ct2']}/model.bin", self.hub_names("outputs/"))
+
+    def test_a_restart_in_the_middle_of_hf_training_resumes_from_the_files_that_survived(self):
+        s = self.session()
+        s.trainer.update(code=1, log="Killed\n", periodic=(100,))
+        s.run(*FIRST_RUN, **self.HF)
+        with self.assertRaises(RuntimeError):
+            s.run(8)
+        self.restart(s)                                       # the runtime restarts; the disk (and its checkpoint) stays
+        s.trainer.update(code=0, periodic=())
+        s.run(8)
+        self.assertEqual(s.trainer["seen_at_start"], [100])
+        self.assertIn("在 Hugging Face 找到上次的進度：第 100 步", s.text)
+        self.assertIn("checkpoints/ckpt-100/trainer_state.pt", self.hub_names("checkpoints/"))
+
+    def test_a_restart_without_step_2_or_3_says_which_step_to_run(self):
+        s = self.session().run(1)
+        self.restart(s)
+        with self.assertRaises(RuntimeError) as ctx:
+            s.run(5)
+        self.assertIn("第 2 步", str(ctx.exception))
 
     def test_hf_the_drive_option_never_touches_the_hub(self):
         s = self.session()

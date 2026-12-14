@@ -24,6 +24,7 @@ import tarfile
 import tempfile
 import traceback
 import unittest
+import unittest.mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(REPO, 'tools', 'gpu-train')
@@ -991,6 +992,128 @@ class HubStoreSync(unittest.TestCase):
         store2.sync(q)
         self.assertIn('checkpoints/ckpt-100/trainer_state.pt', self.remote())     # r1 is untouched by r2's mirror
         self.assertTrue(self.hub.files(REPO_ID, 'r2/checkpoints/ckpt-20/'))
+
+
+class RuntimeRestart(unittest.TestCase):
+    """#113: a runtime restart forgets every variable and keeps the files; session() fills in what is missing."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = self.tmp.name
+        self.logs = []
+        self.hub = fake_hf_hub.FakeHub()
+
+    def settings(self, **extra):
+        return dict({'CHECKPOINT_STORE': 'drive', 'HF_CHECKPOINT_REPO': '', 'RUN_NAME': 'r1', 'MAX_STEPS': 7,
+                     'CTC_WEIGHT': 0.1, 'CAP_TOTAL': None, 'USE_NTUML': False}, **extra)
+
+    def save(self, platform='local', **extra):
+        return ch.save_settings(self.settings(PLATFORM=platform, **extra), home=self.home, log=self.logs.append)
+
+    def session(self, ns, **kw):
+        with unittest.mock.patch.dict(os.environ, {'HOME': self.home}):
+            return ch.session(ns, log=self.logs.append, **kw)
+
+    def test_the_settings_file_is_per_platform_and_holds_only_the_form_values(self):
+        self.assertEqual(ch.settings_file('colab'), '/content/whisper-nib-settings.json')
+        self.assertEqual(ch.settings_file('kaggle'), '/kaggle/temp/whisper-nib-settings.json')
+        self.assertEqual(ch.settings_file('local', home='/h'), '/h/whisper-nib-work/settings.json')
+        path = self.save(HF_TOKEN='hf_NOPE0123456789', store=object(), paths=object(), ch=object())
+        saved = json.loads(read(path))
+        self.assertEqual(set(saved), set(self.settings()))                      # no PLATFORM, no token, no objects
+        self.assertEqual(saved['CTC_WEIGHT'], 0.1)
+        self.assertNotIn('hf_NOPE', read(path))
+
+    def test_settings_are_merged_step_by_step_and_a_broken_file_is_ignored(self):
+        ch.save_settings({'CHECKPOINT_STORE': 'huggingface', 'PLATFORM': 'local'}, home=self.home)          # step 2
+        ch.save_settings({'RUN_NAME': 'r9', 'MAX_STEPS': 5, 'PLATFORM': 'local'}, home=self.home)           # step 3
+        self.assertEqual(ch.load_settings('local', self.home), {'CHECKPOINT_STORE': 'huggingface', 'RUN_NAME': 'r9', 'MAX_STEPS': 5})
+        write(ch.settings_file('local', self.home), '{not json')
+        self.assertEqual(ch.load_settings('local', self.home), {})
+        write(ch.settings_file('local', self.home), json.dumps({'RUN_NAME': 'x', 'sneaky': 1}))
+        self.assertEqual(ch.load_settings('local', self.home), {'RUN_NAME': 'x'})            # unknown names are dropped
+
+    def test_an_unwritable_settings_file_is_a_warning(self):
+        blocker = os.path.join(self.home, 'file')
+        write(blocker, 'x')
+        logs = []
+        self.assertIsNone(ch.save_settings({'RUN_NAME': 'r'}, platform='local', home=blocker, log=logs.append))
+        self.assertTrue(any('沒辦法記住你的設定' in line for line in logs))
+
+    def test_after_a_restart_session_fills_in_everything_that_is_missing(self):
+        self.save()
+        ns = {}
+        s = self.session(ns)
+        self.assertEqual((ns['PLATFORM'], ns['RUN_NAME'], ns['MAX_STEPS'], ns['CTC_WEIGHT'], ns['USE_NTUML']), ('local', 'r1', 7, 0.1, False))
+        self.assertIsNone(ns['CAP_TOTAL'])                                                    # a saved None is still "set"
+        self.assertEqual(ns['TOOLS'], TOOLS)
+        self.assertIsInstance(ns['store'], ch.FolderStore)
+        self.assertEqual(ns['paths'].persist, ch.plan_paths('local', 'r1', home=self.home).persist)
+        self.assertEqual((s.platform, s.tools, s.store, s.paths), ('local', TOOLS, ns['store'], ns['paths']))
+
+    def test_a_runtime_that_was_not_restarted_is_left_exactly_as_it_is(self):
+        self.save(RUN_NAME='from-the-file')
+        store, paths = object(), object()
+        ns = {'PLATFORM': 'local', 'TOOLS': '/t', 'store': store, 'paths': paths, 'RUN_NAME': 'from-the-form', 'MAX_STEPS': 1}
+        self.session(ns)
+        self.assertEqual((ns['store'], ns['paths'], ns['RUN_NAME'], ns['MAX_STEPS'], ns['TOOLS']), (store, paths, 'from-the-form', 1, '/t'))
+        self.assertEqual(ns['CTC_WEIGHT'], 0.1)                                               # only the missing ones come from the file
+
+    def test_step_3_asks_for_no_paths_because_it_plans_its_own(self):
+        self.save()
+        ns = {}
+        s = self.session(ns, paths=False)
+        self.assertNotIn('paths', ns)
+        self.assertIsNone(s.paths)
+        self.assertIn('store', ns)
+
+    def test_without_the_settings_of_step_2_or_3_it_says_which_step_to_run(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            self.session({})
+        self.assertIn('第 2 步', str(ctx.exception))
+        ch.save_settings({'CHECKPOINT_STORE': 'drive'}, platform='local', home=self.home)
+        with self.assertRaises(RuntimeError) as ctx:
+            self.session({})
+        self.assertIn('第 3 步', str(ctx.exception))
+
+    def test_drive_is_not_mounted_again_and_a_missing_mount_is_reported(self):
+        ns = {'PLATFORM': 'colab', 'CHECKPOINT_STORE': 'drive', 'RUN_NAME': 'r1'}      # (the settings are in the namespace here)
+        with self.assertRaises(RuntimeError) as ctx:
+            ch.session(ns, log=self.logs.append, isdir=lambda p: False)
+        self.assertIn('第 2 步', str(ctx.exception))
+        s = ch.session(ns, log=self.logs.append, isdir=lambda p: p == '/content/drive/MyDrive')
+        self.assertEqual(ns['paths'].persist, '/content/drive/MyDrive/whisper-nib-train/r1')
+        self.assertIsInstance(s.store, ch.FolderStore)
+
+    def test_a_hub_store_is_rebuilt_once_and_restores_before_anything_can_sync(self):
+        key = self.hub.token
+        ns = {'PLATFORM': 'local', 'CHECKPOINT_STORE': 'huggingface', 'HF_CHECKPOINT_REPO': REPO_ID, 'RUN_NAME': 'r1'}
+        self.hub.repos[REPO_ID] = {'private': True, 'files': {
+            'r1/checkpoints/ckpt-300/meta.json': json.dumps({'step': 300, 'reason': 'periodic'}).encode(),
+            'r1/checkpoints/ckpt-300/trainer_state.pt': b'x'}}
+        reads = []
+        real = ch.HubStore.from_environment.__func__
+
+        def from_environment(cls, repo_id, **kw):
+            reads.append(repo_id)
+            return real(cls, repo_id, environ={'HF_TOKEN': key}, importer=lambda n: (_ for _ in ()).throw(ImportError(n)),
+                        hub=self.hub.module(), log=kw.get('log', print))
+
+        with unittest.mock.patch.object(ch.HubStore, 'from_environment', classmethod(from_environment)):
+            ch.save_settings(dict(ns), home=self.home)
+            self.session(ns)
+            self.assertEqual(reads, [REPO_ID])
+            self.assertEqual([c[0] for c in ch.list_checkpoints(ns['paths'].checkpoint_dir)], [300])    # restored from the repo
+            self.assertFalse(ns['store'].sync(ns['paths']))             # and a sync now has nothing to upload or delete
+            self.session(ns)                                           # a second call rebuilds nothing, reads no token again
+            self.assertEqual(reads, [REPO_ID])
+        self.assertEqual(self.hub.commits, [])
+
+    def test_the_user_recordings_paths_follow_the_folder(self):
+        self.assertEqual(ch.user_set_paths(''), (None, None))
+        self.assertEqual(ch.user_set_paths('  '), (None, None))
+        self.assertEqual(ch.user_set_paths(' /content/mine '), ('/content/mine/user_set.jsonl', '/content/mine/wav'))
 
 
 class WatchingAndTexts(unittest.TestCase):
