@@ -124,10 +124,11 @@ def health_from_response(response):
     return health if isinstance(health, dict) else None
 
 
-def _fetch(url, timeout_s):
-    """GET `url` without credentials; the health object or None. Never raises."""
+def _fetch(url, timeout_s, http=None):
+    """GET `url` without credentials; the health object or None. Never raises. `http` is an
+    httpx.Client to ask through (key_health's, so one transport serves both of its requests)."""
     try:
-        response = httpx.get(url, timeout=timeout_s, follow_redirects=False)
+        response = (http or httpx).get(url, timeout=timeout_s, follow_redirects=False)
     except (httpx.HTTPError, OSError, ValueError):
         return None
     return health_from_response(response)
@@ -197,16 +198,20 @@ def _fresh(base_url):
     return True, health
 
 
-def probe(base_url, timeout_s=PROBE_TIMEOUT_S):
+def probe(base_url, timeout_s=PROBE_TIMEOUT_S, force=False, http=None):
     """GET /health of the server at `base_url`, cached; the health dict or None (unreachable,
-    or the OpenAI API). Blocks for up to `timeout_s`: never call it on the dictation path."""
+    or the OpenAI API). Blocks for up to `timeout_s`: never call it on the dictation path.
+    `force` asks the server again whatever the cache holds (key_health: is the server really
+    answering, now?) and replaces the cache entry; `http` is the httpx.Client to ask through."""
     if is_openai(base_url):
         return None
-    with _lock:
-        known, health = _fresh(base_url)
-    if known:
-        return health
-    health = _fetch(health_url(base_url), timeout_s)
+    if not force:
+        with _lock:
+            known, health = _fresh(base_url)
+        if known:
+            return health
+    health = (_fetch(health_url(base_url), timeout_s) if http is None
+              else _fetch(health_url(base_url), timeout_s, http))
     record(base_url, health)
     return health
 
@@ -222,6 +227,24 @@ def capabilities(base_url):
     if not isinstance(listed, list):
         return frozenset()
     return frozenset(item for item in listed if isinstance(item, str))
+
+
+def accounts(base_url):
+    """The account service the server advertised (#48), from the cache only (never probes):
+    {'url': str, 'app_sign_in': bool}, or None when the server is unknown, unreachable, the OpenAI
+    API, says nothing about accounts, or sends something that is not that shape. Only those two
+    keys are passed on."""
+    if is_openai(base_url):
+        return None
+    with _lock:
+        known, health = _fresh(base_url)
+    advert = health.get('accounts') if known and health else None
+    if not isinstance(advert, dict):
+        return None
+    url, enabled = advert.get('url'), advert.get('app_sign_in')
+    if not isinstance(url, str) or not url.strip() or not isinstance(enabled, bool):
+        return None
+    return {'url': url.strip(), 'app_sign_in': enabled}
 
 
 def in_flight(base_url):

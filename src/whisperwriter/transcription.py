@@ -30,14 +30,16 @@ from datetime import datetime
 
 import numpy as np
 import soundfile as sf
-from openai import OpenAI
+from openai import AuthenticationError, OpenAI
 
 from whisperwriter import api_timing
 from whisperwriter import audio_gain
 from whisperwriter import config_models
+from whisperwriter import credentials
 from whisperwriter import decode_log
 from whisperwriter import engine_gate
 from whisperwriter import error_log
+from whisperwriter import key_health
 from whisperwriter import postprocess
 from whisperwriter import server_version
 from whisperwriter import simulate
@@ -836,7 +838,7 @@ def transcribe_api(audio_data, context=None):
     A new client per call, with a short timeout and a few retries, so a request stuck in a
     stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
     propagate.
-    (spec quirk, kept) Without OPENAI_API_KEY the client gets api_key=None.
+    (spec quirk, kept) Without a key (environment or credential store) the client gets api_key=None.
     """
     model_options = ConfigManager.get_config_section('model_options')
     api = model_options['api']
@@ -858,7 +860,10 @@ def transcribe_api(audio_data, context=None):
     if ask_server:
         extension['post_processing'] = _post_processing_part(
             ConfigManager.get_config_section('post_processing'))
-    client = OpenAI(api_key=os.environ.get('OPENAI_API_KEY') or None,
+    # The key of the server in use: a real OPENAI_API_KEY first, else the credential store's
+    # (#48; cached after the first read, so a dictation does not wait for the store).
+    api_key, key_source = credentials.effective_key(base_url or OPENAI_DEFAULT_BASE_URL)
+    client = OpenAI(api_key=api_key or None,
                     base_url=base_url or OPENAI_DEFAULT_BASE_URL,
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
     request = dict(
@@ -869,10 +874,16 @@ def transcribe_api(audio_data, context=None):
         temperature=common.get('temperature'),
         extra_body=extension,
     )
-    if extension is None:       # OpenAI itself: no trace, no timing, the request as it always was
-        response = client.audio.transcriptions.create(**request)
-    else:
-        response = _timed_api_request(client, request)
+    try:
+        if extension is None:   # OpenAI itself: no trace, no timing, the request as it always was
+            response = client.audio.transcriptions.create(**request)
+        else:
+            response = _timed_api_request(client, request)
+    except AuthenticationError:
+        # #48: a 401 is told to key_health, which decides on a thread of its own whether the key
+        # is really refused (a fresh /health, then one authenticated call); the error goes on
+        key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
+        raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):
         return ServerProcessedText(response.text, raw_text)

@@ -208,7 +208,7 @@ class Toggle_(unittest.TestCase):
         self.assertTrue(self.w.has_unsaved_changes())
         self.assertEqual(self.w.changed_paths(), [PATH])
         with mock.patch.object(ConfigManager, 'save_config'), \
-                mock.patch('whisperwriter.ui.settings_window.set_key'):
+                mock.patch('whisperwriter.ui.settings_window.credentials'):
             self.assertIsNotNone(self.w.apply_settings())
         self.assertEqual(ConfigManager.get_config_value(*KEYS), -1)
 

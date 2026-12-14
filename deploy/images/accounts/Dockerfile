@@ -76,9 +76,10 @@ COPY --from=build /opt/venv /opt/venv
 COPY --from=build /licenses /licenses
 COPY LICENSE NOTICE /licenses/
 # The account service imports the gateway's key store and accounting modules (the one schema both
-# processes use) and the key-file helper those import; nothing else of the gateway.
+# processes use), the public-address rule both services apply (publicurl.py) and the key-file
+# helper those import; nothing else of the gateway.
 COPY server/keyauth.py /app/keyauth.py
-COPY server/gateway/__init__.py server/gateway/keys.py server/gateway/accounting.py /app/gateway/
+COPY server/gateway/__init__.py server/gateway/keys.py server/gateway/accounting.py server/gateway/publicurl.py /app/gateway/
 # The service with its templates and its static files (the Fomantic-UI CSS and fonts, the icons,
 # the logo, each with its licence beside it).
 COPY server/accounts/ /app/accounts/

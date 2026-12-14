@@ -237,11 +237,11 @@ components:
           description: |
             The optional request fields and behaviours this server implements. Known values:
             `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`,
-            `post_processing`. Clients ignore values they do not know and must not send an
-            extension field the server does not list when that field changes the result.
+            `post_processing`, `accounts`. Clients ignore values they do not know and must not
+            send an extension field the server does not list when that field changes the result.
           items:
             type: string
-            description: One of `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`, `post_processing`, or a value added later.
+            description: One of `hotwords`, `vad_filter`, `condition_on_previous_text`, `temperature_fallback`, `post_processing`, `accounts`, or a value added later.
           examples:
             - [hotwords, vad_filter, condition_on_previous_text, temperature_fallback, post_processing]
         ready:
@@ -250,6 +250,25 @@ components:
         model:
           type: string
           description: The default model id, if the server has one.
+        accounts:
+          type: object
+          description: |
+            Present only when the operator runs an account service beside this server (and then
+            `accounts` is also listed in `capabilities`). It says where people sign in to get an
+            API key, so a client can offer to sign in instead of asking for a pasted key. The
+            address is on the same origin as the API; a client that finds it on another origin
+            must not sign in through it. The sign-in itself is not part of this API.
+          required: [url, app_sign_in]
+          additionalProperties: true
+          properties:
+            url:
+              type: string
+              format: uri
+              description: The account service's address (`https://host[:port]`, no path; `http` only for a loopback host).
+              examples: ["https://whisper.example.com"]
+            app_sign_in:
+              type: boolean
+              description: True when the account service accepts a sign-in started by a desktop app (a browser sign-in that hands the key back over a loopback address).
     ModelList:
       type: object
       required: [object, data]

@@ -20,6 +20,13 @@
 # route PUBLIC_HOST to the service (they do nothing without the overlay, so this file also works
 # behind any other proxy).
 services:
+  # The gateway tells clients where to sign in: /health carries accounts.url (the same address, so
+  # nobody sets a second value). The app signs in through it only when it is on the API's origin,
+  # which is the case behind the Traefik overlay (README.md).
+  gateway:
+    environment:
+      WHISPERNIB_ACCOUNTS_URL: ${PUBLIC_URL:?set PUBLIC_URL, see .env.example}
+
   accounts:
     image: ${IMAGE_PREFIX:-}whisper-server-accounts:${WHISPERNIB_VERSION:?set WHISPERNIB_VERSION, see .env.example}
     restart: unless-stopped
@@ -34,7 +41,17 @@ services:
       WHISPERNIB_ACCOUNTS_KEY_DB: /var/lib/whisper-nib/keys.db
       WHISPERNIB_ACCOUNTS_SESSION_HOURS: ${ACCOUNTS_SESSION_HOURS:-8}
       WHISPERNIB_ACCOUNTS_MAX_KEYS_PER_USER: ${ACCOUNTS_MAX_KEYS_PER_USER:-20}
-      WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS: ${ACCOUNTS_MAX_KEY_DAYS:-90}
+      # Empty (the default) is "not set": web keys last at most 90 days and the cap does not touch
+      # app keys. A value, even 90, is an explicit cap that app keys obey too.
+      WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS: ${ACCOUNTS_MAX_KEY_DAYS:-}
+      # Keys the app obtains through its browser sign-in.
+      WHISPERNIB_ACCOUNTS_APP_KEY_DAYS: ${ACCOUNTS_APP_KEY_DAYS:-180}
+      # Whose X-Forwarded-For the service believes, so its per-client rate limit counts the real
+      # client and not the proxy: the Traefik service of compose.traefik.yaml, by NAME (looked up
+      # again every 30 s, so a recreated proxy container is still recognised). Without that
+      # overlay the name does not resolve and nobody is trusted. Never `*`; set it to nothing
+      # (`ACCOUNTS_TRUSTED_PROXIES=`) to trust nobody, or name another proxy.
+      WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES: ${ACCOUNTS_TRUSTED_PROXIES-traefik}
       # A private certificate authority for an identity provider you run yourself (a PEM file
       # inside ACCOUNTS_CONFIG_DIR, as /etc/whispernib/accounts/<name>); empty uses the
       # image's public roots.

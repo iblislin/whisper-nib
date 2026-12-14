@@ -343,6 +343,50 @@ class CapabilityRules(Isolated):
         self.assertEqual(sv.capabilities(BASE), frozenset({'post_processing'}))
 
 
+class AccountsAdvert(Isolated):
+    """#48: /health may name the account service (`accounts`), where the app signs in."""
+
+    GOOD = {'url': 'https://whisper.example.com', 'app_sign_in': True}
+
+    def test_the_accounts_object_is_kept_beside_the_capabilities(self):
+        sv.record(BASE, {'version': '0.3.0', 'capabilities': ['accounts'], 'accounts': self.GOOD})
+        self.assertEqual(sv.accounts(BASE), self.GOOD)
+        self.assertEqual(sv.capabilities(BASE), frozenset({'accounts'}))
+
+    def test_a_health_without_accounts_gives_none(self):
+        sv.record(BASE, {'version': '0.3.0', 'capabilities': []})
+        self.assertIsNone(sv.accounts(BASE))
+
+    def test_a_malformed_accounts_gives_none_and_no_exception(self):
+        for bad in ('https://whisper.example.com', ['x'], 7, None, {}, {'url': 7},
+                    {'url': ''}, {'url': None, 'app_sign_in': True},
+                    {'url': 'https://whisper.example.com', 'app_sign_in': 'yes'}):
+            sv.reset()
+            sv.record(BASE, {'version': '0.3.0', 'accounts': bad})
+            self.assertIsNone(sv.accounts(BASE), bad)
+
+    def test_app_sign_in_may_be_false_and_is_reported_as_it_is(self):
+        sv.record(BASE, {'version': '0.3.0',
+                         'accounts': {'url': 'https://whisper.example.com', 'app_sign_in': False}})
+        self.assertEqual(sv.accounts(BASE),
+                         {'url': 'https://whisper.example.com', 'app_sign_in': False})
+
+    def test_an_unknown_server_the_openai_api_and_a_failed_probe_have_none(self):
+        self.assertIsNone(sv.accounts(BASE))
+        self.assertIsNone(sv.accounts('https://api.openai.com/v1'))
+        sv.record(OTHER, None)
+        self.assertIsNone(sv.accounts(OTHER))
+
+    def test_accounts_never_probes(self):
+        with mock.patch.object(sv, '_fetch', side_effect=AssertionError('probed')):
+            self.assertIsNone(sv.accounts(BASE))
+
+    def test_extra_keys_of_the_object_are_not_passed_on(self):
+        sv.record(BASE, {'version': '0.3.0',
+                         'accounts': {**self.GOOD, 'secret_thing': 'x'}})
+        self.assertEqual(sv.accounts(BASE), self.GOOD)
+
+
 # ---------------------------------------------------------------------------------------------
 # transcribe_api / transcribe against a fake server
 # ---------------------------------------------------------------------------------------------

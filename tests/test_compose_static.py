@@ -552,8 +552,19 @@ class AccountsOverlayTests(unittest.TestCase):
         self.svc = self.doc['services']['accounts']
         self.gateway = load('compose.yaml')['services']['gateway']
 
-    def test_the_overlay_adds_exactly_the_account_service(self):
-        self.assertEqual(list(self.doc['services']), ['accounts'])
+    def test_the_overlay_adds_the_account_service_and_touches_the_gateway_only_by_one_variable(self):
+        self.assertEqual(sorted(self.doc['services']), ['accounts', 'gateway'])
+        # #48: the gateway advertises the account service on /health, from the same PUBLIC_URL;
+        # that is all this overlay changes about it (and without the overlay nothing is advertised)
+        self.assertEqual(self.doc['services']['gateway'], {
+            'environment': {'WHISPERNIB_ACCOUNTS_URL': '${PUBLIC_URL:?set PUBLIC_URL, see .env.example}'}})
+        self.assertEqual(env_pairs(self.doc['services']['gateway']),
+                         {'WHISPERNIB_ACCOUNTS_URL': env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_PUBLIC_URL']})
+        self.assertNotIn('WHISPERNIB_ACCOUNTS_URL', env_pairs(self.gateway))
+
+    def test_the_gateway_setting_the_overlay_sets_is_a_real_gateway_setting(self):
+        for key in env_pairs(self.doc['services']['gateway']):
+            self.assertIn(key[len('WHISPERNIB_'):].lower(), gateway_settings(), key)
 
     def test_it_shares_the_gateways_key_store_file_on_the_same_named_volume(self):
         env = env_pairs(self.svc)
@@ -572,6 +583,30 @@ class AccountsOverlayTests(unittest.TestCase):
         self.assertGreaterEqual(len(given), 6)
         for key in given:
             self.assertIn(key[len('WHISPERNIB_ACCOUNTS_'):].lower(), names, key)
+
+    def test_the_key_lifetime_settings_keep_unset_distinguishable_from_90(self):
+        # #48 decision 7: the service must be able to tell "the operator set MAX_KEY_DAYS" from
+        # "nobody did", so Compose passes an EMPTY value by default (not 90) and the example file
+        # leaves the line commented out; app keys get their own variable, 180 days by default.
+        env = env_pairs(self.svc)
+        self.assertEqual(env['WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS'], '${ACCOUNTS_MAX_KEY_DAYS:-}')
+        self.assertEqual(env['WHISPERNIB_ACCOUNTS_APP_KEY_DAYS'], '${ACCOUNTS_APP_KEY_DAYS:-180}')
+        text = read(path('.env.example'))
+        self.assertNotRegex(text, r'(?m)^ACCOUNTS_MAX_KEY_DAYS=')
+        self.assertRegex(text, r'(?m)^# ACCOUNTS_MAX_KEY_DAYS=90\b')
+        self.assertRegex(text, r'(?m)^ACCOUNTS_APP_KEY_DAYS=180$')
+
+    def test_the_account_service_trusts_the_proxy_service_by_name_and_never_everything(self):
+        # #48: the per-client rate limit of the app endpoints must see the real client, so the
+        # service believes X-Forwarded-For from the Traefik service (looked up by name: a
+        # recreated container gets a new address) and from nothing else. `${NAME-default}` (no
+        # colon): unset means the proxy, and setting it to nothing switches the trust off.
+        trusted = env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES']
+        self.assertEqual(trusted, '${ACCOUNTS_TRUSTED_PROXIES-traefik}')
+        self.assertIn('traefik', load('compose.traefik.yaml')['services'])     # the name is real
+        for name in ('compose.accounts.yaml', 'compose.traefik.yaml', '.env.example'):
+            self.assertNotRegex(read(path(name)), r'(?i)TRUSTED_PROXIES\S*\s*[:=]\s*["\']?[^#\n]*\*')
+        self.assertRegex(read(path('.env.example')), r'(?m)^# ACCOUNTS_TRUSTED_PROXIES=traefik$')
 
     def test_the_public_address_comes_from_the_environment_and_is_required(self):
         value = env_pairs(self.svc)['WHISPERNIB_ACCOUNTS_PUBLIC_URL']

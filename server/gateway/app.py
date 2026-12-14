@@ -3,7 +3,8 @@
 """
 The gateway's HTTP application: docs/api/openapi.yaml in front of a decoding upstream.
 
-    GET  /health                    public: status, our version, capabilities, ready
+    GET  /health                    public: status, our version, capabilities, ready (and, when
+                                    WHISPERNIB_ACCOUNTS_URL is set, where to sign in, #48)
     GET  /v1/models                 the upstream's models (key required)
     POST /v1/audio/transcriptions   validate, drop what the upstream cannot honour, decode
                                     upstream, post-process when asked (#19)
@@ -40,6 +41,7 @@ from gateway import accounting as accounting_mod
 from gateway import backends as backends_mod
 from gateway import keys as keys_mod
 from gateway import limits
+from gateway import publicurl as publicurl_mod
 from gateway import telemetry as telemetry_mod
 from gateway.version import VERSION
 from whisperwriter import postprocess
@@ -248,13 +250,23 @@ def server_timing_header(queue_s, decode_s):
 def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj=None):
     """The FastAPI app for `settings` in front of `backend`. Raises KeyConfigError when there
     is no API key and authentication was not explicitly switched off (ALLOW_NO_AUTH=1), or when
-    the configured key database does not exist; TelemetryConfigError when the OTEL_*
+    the configured key database does not exist, or when accounts_url is not an https address
+    without a path (http for a loopback host only); TelemetryConfigError when the OTEL_*
     environment asks for something the gateway refuses. `clock` replaces time.time for the key
     store and the accounting (tests); `accounting_obj` replaces the Accounting the settings
     name; `telemetry_obj` replaces the Telemetry the OTEL_* environment describes (gateway/
     telemetry.py: NOOP, and nothing imported, when nothing is configured)."""
     authenticator = keys_mod.Authenticator.from_settings(settings, clock=clock)
     capabilities = sorted(set(backend.capabilities) | {'post_processing'})
+    accounts_origin = None
+    if settings.accounts_url:
+        accounts_origin = publicurl_mod.origin_of(settings.accounts_url)
+        if accounts_origin is None:
+            raise KeyConfigError(
+                'refusing to start: WHISPERNIB_ACCOUNTS_URL (accounts_url) must be an https '
+                'address without a path (http only for a loopback host), for example '
+                'https://whisper.example.com')
+        capabilities = sorted(set(capabilities) | {'accounts'})
     queue = limits.DecodeQueue(settings.max_concurrent, settings.queue_max,
                                settings.queue_timeout_s, retry_after_s=RETRY_AFTER_S)
     limiter = (limits.RateLimiter(settings.rate_limit_per_minute, clock=clock or time.monotonic)
@@ -307,6 +319,8 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
                 'capabilities': capabilities}
         if settings.default_model:
             body['model'] = settings.default_model
+        if accounts_origin:
+            body['accounts'] = {'url': accounts_origin, 'app_sign_in': True}
         return body
 
     @app.get('/v1/models')

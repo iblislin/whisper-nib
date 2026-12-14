@@ -634,7 +634,14 @@ def attach_model_list(setting):
     return panel
 
 
-PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list}
+def attach_api_account(setting):
+    """The account block under the API key (#48): sign in / out, where the key is stored."""
+    from whisperwriter.ui import api_account
+    return api_account.attach(setting)
+
+
+PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list,
+          'api_account': attach_api_account}
 
 
 def attach(name, setting):

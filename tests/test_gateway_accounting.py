@@ -210,19 +210,19 @@ class AuditStoreTest(AccountingCase):
                 book.audit('system', 'admin_action', 'x', **detail)
         self.assertEqual(book.audit_rows(), [])    # a refused call leaves no row behind
         for allowed in ('name', 'prefix', 'expires', 'allowed_models', 'limit', 'old', 'new',
-                        'result'):
+                        'result', 'via', 'device', 'port', 'key_id'):    # via..key_id: #48
             book.audit('system', 'limit_changed', 'x', **{allowed: 'v'})
-        self.assertEqual(len(book.audit_rows()), 8)
+        self.assertEqual(len(book.audit_rows()), 12)
 
     def test_audit_action_must_be_known(self):
         book = self.book()
         for action in ('sign_in', 'key_issued', 'key_revoked', 'key_expired', 'limit_changed',
-                       'admin_action'):
+                       'admin_action', 'app_code_issued', 'app_code_reused'):
             book.audit('system', action, 'x')
         for action in ('delete_everything', '', 'SIGN_IN', None):
             with self.assertRaises(ValueError, msg=repr(action)):
                 book.audit('system', action, 'x')
-        self.assertEqual(len(book.audit_rows()), 6)
+        self.assertEqual(len(book.audit_rows()), 8)
 
     def test_audit_refuses_a_value_that_looks_like_a_key(self):
         book = self.book()
@@ -650,6 +650,85 @@ class MigrationTest(AccountingCase):
             with sqlite3.connect(book.path) as db:
                 return {r[1] for r in db.execute('PRAGMA table_info(usage_daily)')}
         self.assertEqual(columns(fresh), columns(migrated))
+
+
+class AuditActionMigrationTest(AccountingCase):
+    """#48 added audit actions. The `audit` table's CHECK lists the actions, and SQLite cannot
+    alter a CHECK, so a table made before it is rebuilt on open: rows and ids are kept, and the
+    new actions are accepted afterwards."""
+
+    OLD = """CREATE TABLE audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, actor TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('sign_in', 'key_issued', 'key_revoked',
+            'key_expired', 'limit_changed', 'admin_action')),
+        target TEXT NOT NULL, detail_json TEXT NOT NULL)"""
+
+    def old_database(self, rows=3):
+        path = os.path.join(self.tmp, 'old-audit.db')
+        with sqlite3.connect(path) as db:
+            db.execute(self.OLD)
+            db.executemany('INSERT INTO audit (ts, actor, action, target, detail_json) '
+                           'VALUES (?, ?, ?, ?, ?)',
+                           [(NOON + n, 'entra:alice', 'sign_in', 'entra', '{"result": "ok"}')
+                            for n in range(rows)])
+            db.execute("DELETE FROM audit WHERE id = 2")         # a gap: ids must stay as they were
+        return path
+
+    def test_an_old_audit_table_keeps_its_rows_and_accepts_the_new_actions(self):
+        book = accounting.Accounting(self.old_database(), clock=self.clock)
+        self.assertEqual([(r.id, r.ts, r.actor, r.detail) for r in book.audit_rows()],
+                         [(1, NOON, 'entra:alice', {'result': 'ok'}),
+                          (3, NOON + 2, 'entra:alice', {'result': 'ok'})])
+        for action in ('app_code_issued', 'app_code_reused'):
+            book.audit('entra:alice', action, 'x', device='DESKTOP-01', port=49152)
+        self.assertEqual([r.id for r in book.audit_rows()], [1, 3, 4, 5])    # numbering goes on
+
+    def test_the_rebuilt_table_is_the_table_a_fresh_database_gets(self):
+        migrated = accounting.Accounting(self.old_database(), clock=self.clock)
+        fresh = accounting.Accounting(os.path.join(self.tmp, 'fresh-audit.db'), clock=self.clock)
+
+        def shape(book):
+            with sqlite3.connect(book.path) as db:
+                return (db.execute("SELECT sql FROM sqlite_master WHERE name = 'audit'").fetchone(),
+                        db.execute("SELECT name FROM sqlite_master WHERE name LIKE 'audit%' "
+                                   "ORDER BY name").fetchall())
+        self.assertEqual(shape(migrated), shape(fresh))
+        self.assertEqual(shape(fresh)[1], [('audit',)])           # no `audit_old` left behind
+
+    def test_a_current_table_is_not_rebuilt_again(self):
+        path = self.old_database()
+        accounting.Accounting(path, clock=self.clock)
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE audit_marker (x)')
+            db.execute("INSERT INTO audit (ts, actor, action, target, detail_json) "
+                       "VALUES (1, 'a', 'app_code_issued', 't', '{}')")
+        accounting.Accounting(path, clock=self.clock)             # a rebuild would drop that row
+        self.assertEqual(len(accounting.Accounting(path, clock=self.clock).audit_rows()), 3)
+
+    def test_two_openers_at_once_rebuild_it_once_and_lose_nothing(self):
+        source = self.old_database(rows=30)
+        for round_number in range(20):
+            path = os.path.join(self.tmp, 'audit-race-%d.db' % round_number)
+            shutil.copyfile(source, path)
+            errors = []
+
+            def open_it():
+                try:
+                    accounting.Accounting(path, clock=self.clock)
+                except Exception as err:     # noqa: BLE001
+                    errors.append(err)
+            threads = [threading.Thread(target=open_it) for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(WAIT)
+            self.assertEqual(errors, [], 'round %d' % round_number)
+            rows = accounting.Accounting(path, clock=self.clock).audit_rows()
+            self.assertEqual(len(rows), 29, 'round %d' % round_number)
+            with sqlite3.connect(path) as db:
+                tables = [r[0] for r in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'audit%'")]
+            self.assertEqual(tables, ['audit'], 'round %d' % round_number)
 
 
 class TokenEstimateTest(unittest.TestCase):

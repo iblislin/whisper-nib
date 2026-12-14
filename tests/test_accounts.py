@@ -675,8 +675,10 @@ class KeysTest(AccountsCase):
 
     def test_default_settings_cap_key_lifetime_at_90_days(self):
         # the gate is checked at sign-in only, so a key must not outlive it forever by default
-        self.assertEqual(config.Settings(_env_file=None, public_url=PUBLIC,
-                                         key_db=self.db).max_key_days, 90)
+        # "not set" is None, not 90: only then can an app key tell an operator's explicit cap
+        # from the default (#48 decision 7); the web form still treats None as 90
+        self.assertIsNone(config.Settings(_env_file=None, public_url=PUBLIC,
+                                          key_db=self.db).max_key_days)
         for days in ('', '   ', '0', '91', '365'):
             response = self.issue(self.alice, 'x', expires_days=days)
             self.assertEqual(response.status_code, 400, days)
@@ -1186,6 +1188,30 @@ class ConfigTest(AccountsCase):
                     'ftp://localhost:8080'):
             with self.subTest(public_url=bad), self.assertRaises(config.KeyConfigError):
                 self.make_app(public_url=bad)
+
+    def test_an_empty_max_key_days_is_the_same_as_not_set(self):
+        # Compose passes `${ACCOUNTS_MAX_KEY_DAYS:-}`: an unset variable arrives as ''
+        with mock.patch.dict(os.environ, {'WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS': ''}):
+            settings = config.Settings(_env_file=None, public_url=PUBLIC, key_db=self.db)
+        self.assertIsNone(settings.max_key_days)
+        with mock.patch.dict(os.environ, {'WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS': '45'}):
+            settings = config.Settings(_env_file=None, public_url=PUBLIC, key_db=self.db)
+        self.assertEqual(settings.max_key_days, 45)
+
+    def test_app_key_lifetime(self):
+        def lifetime(**over):
+            return config.app_key_lifetime_days(self.settings(**over))
+        self.assertEqual(lifetime(), 180)                                  # nothing set
+        self.assertEqual(lifetime(max_key_days=90), 90)                    # an explicit smaller cap
+        self.assertEqual(lifetime(max_key_days=0), 180)                    # web keys never expire
+        self.assertEqual(lifetime(app_key_days=30, max_key_days=90), 30)
+        self.assertEqual(lifetime(max_key_days=365), 180)                  # a larger cap does not stretch it
+
+    def test_app_key_days_below_one_refused_at_start(self):
+        for bad in (0, -1):
+            with self.subTest(app_key_days=bad), self.assertRaises(config.KeyConfigError):
+                self.make_app(app_key_days=bad)
+        self.assertIsNotNone(self.make_app(app_key_days=1))
 
     def test_short_session_secret_refused(self):
         with self.assertRaises(config.KeyConfigError):

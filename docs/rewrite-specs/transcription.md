@@ -53,7 +53,7 @@ Standalone, `postprocess` logs nothing.
   - `opencc` (PyPI package) — only when the OpenCC command line tool is not used.
   - `app_paths` — in `recordings_dir()`.
 - External program: `opencc` on `PATH` (optional).
-- Environment variables: `OPENAI_API_KEY` (API key), `WHISPER_RECORDINGS_DIR` (via `app_paths`).
+- Environment variables: `OPENAI_API_KEY` (API key; wins over the credential store, `credentials.effective_key`), `WHISPER_RECORDINGS_DIR` (via `app_paths`).
 
 The tests replace `OpenAI`, `datetime`, `time`, `shutil.which`, `subprocess.run` and the
 `transcribe_api` / `transcribe_local` / `save_recording` functions in the module namespace, and
@@ -85,8 +85,11 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 | the whole `model_options` section | handed to `whispercpp_backend.parse_options` |
 | `post_processing.{opencc_config, opencc_keep, replacements, fullwidth_comma, exclamation_to_period, collapse_punctuation, cjk_latin_spacing, remove_trailing_period, add_trailing_space, remove_capitalization}` | `post_process_transcription` |
 
-`model_options.api.api_key` is **not** read here: the settings window stores the key in `.env` and
-in the process environment as `OPENAI_API_KEY`, which is what this module reads.
+`model_options.api.api_key` is **not** read here (it is never stored in the configuration, #48): the
+settings window puts the key into the credential store (`credentials.store`, one entry per server
+origin), and this module reads `credentials.effective_key(base_url)`: a real, non-empty
+`OPENAI_API_KEY` of the process environment first, else the stored key of that origin. Nothing copies
+a saved key into `os.environ`, and no `.env` is loaded.
 
 All configuration is read at call time, on every call (nothing is cached), so a settings change
 applies to the next dictation.
@@ -326,7 +329,8 @@ off when missing.
 
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
 
-1. Client: `OpenAI(api_key=<OPENAI_API_KEY, or None if unset or empty>, base_url=<api.base_url, or
+1. Client: `OpenAI(api_key=<`credentials.effective_key(base_url)`: a non-empty `OPENAI_API_KEY` of
+   the environment, else the key stored for that server, or None if there is neither>, base_url=<api.base_url, or
    'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
    call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
    as the empty field's placeholder.)
@@ -367,7 +371,7 @@ Errors from the SDK (network, HTTP status, timeout after retries) propagate to t
 
 - **[QUIRK]** OpenAI detection is a case-sensitive substring test: a proxy URL that merely contains
   `api.openai.com` gets no extension fields, and `https://API.OPENAI.COM/v1` gets them.
-- **[QUIRK]** without `OPENAI_API_KEY` the client is built with `api_key=None`; the real SDK then
+- **[QUIRK]** without any key (neither the environment variable nor a stored one) the client is built with `api_key=None`; the real SDK then
   raises a missing-credentials error at construction even for a self-hosted server that needs no
   key (measured 2026-12-06 with the installed SDK), although the setting's description says such a
   server "may not need one". Only the `None` argument is pinned by the tests.
