@@ -14,6 +14,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -116,6 +117,29 @@ class Listing(Base):
         self.blow(RuntimeError(OOM))
         block.refresh()
         self.assertEqual(block.table.row_count(), 1)
+
+    def test_a_refresh_of_the_same_list_builds_nothing(self):
+        """#88: showing the page again re-reads the list; with nothing changed, no row is
+        rebuilt (a full list's 50 rows took half a second on every visit)."""
+        for number in range(3):
+            self.blow(RuntimeError(f'failure {number}'))
+        block = self.block()
+        with mock.patch.object(block.table, 'set_rows', wraps=block.table.set_rows) as set_rows:
+            block.refresh()
+            block.refresh()
+            self.assertEqual(set_rows.call_count, 0)
+            self.blow(RuntimeError(OOM))        # control: a changed list is built again
+            block.refresh()
+            self.assertEqual(set_rows.call_count, 1)
+        self.assertEqual(block.table.row_count(), 4)
+
+    def test_an_emptied_list_is_shown_as_empty(self):
+        self.blow(RuntimeError(OOM))
+        block = self.block()
+        self.log.clear()
+        block.refresh()
+        self.assertEqual(block.table.row_count(), 0)
+        self.assertFalse(block.empty_label.isHidden())
 
 
 class Expanding(Base):

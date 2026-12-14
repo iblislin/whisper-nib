@@ -52,9 +52,13 @@ class PagesAreBuiltOnce(unittest.TestCase):
         theme.apply_theme(cls.app)
         cls.scenes = gap.Scenes()
         # the 診斷 page lists the process-wide error log; an earlier module's reports would make
-        # it a different page from the one a user with no failures sees
+        # it a different page from the one the test describes. It is a FULL list (50 entries, the
+        # maintainer's shape, tracebacks of ~2,300 characters): the revisit of that page rebuilt
+        # all its rows once, 0.5 s a visit, which an empty list never shows (#88)
+        errors_path = os.path.join(cls.root, 'errors.json')
+        cls.error_count = probe.place_errors('synthetic', errors_path)
         cls.patches = [*cls.scenes.patches(), mock.patch.object(
-            error_log, '_default', error_log.ErrorLog(os.path.join(cls.root, 'errors.json')))]
+            error_log, '_default', error_log.ErrorLog(errors_path))]
         for patch in cls.patches:
             patch.start()
         cls.window = probe.build_window(cls.app, cls.scenes)
@@ -175,6 +179,10 @@ class PagesAreBuiltOnce(unittest.TestCase):
         view = self.window.transcripts_page.view
         self.assertIsNotNone(view, 'the 逐字稿 tab was visited but its page has no view')
         self.assertEqual(len(view._items), 2, 'the running and the waiting file should be rows')
+        # the control: the 診斷 page has its 50 rows, so a revisit that rebuilt them would be seen
+        table = self.window.diagnostics_page.errors.table
+        self.assertEqual(self.error_count, 50)
+        self.assertEqual(table.row_count(), 50, 'the 診斷 page should list the 50 synthetic errors')
         for index in range(count):
             self.switch(0 if index else 1)      # another tab, so that the page is revisited
             created = self.created_by(lambda i=index: self.switch(i))

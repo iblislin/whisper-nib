@@ -44,6 +44,50 @@ def median(values):
     return statistics.median(values) if values else float('nan')
 
 
+# the maintainer's list at its cap (2026-12-14): 50 entries of these categories, tracebacks to ~2,300
+SYNTHETIC_ERRORS = (('model_load', 'model-load', 'model_load', 'RuntimeError', 36),
+                    ('transcribe', 'transcribe', 'transcribe', 'RuntimeError', 9),
+                    ('paste', 'paste', 'paste', 'OSError', 3),
+                    ('microphone', 'microphone', 'recording', 'OSError', 2))
+
+
+def synthetic_entries(counts=SYNTHETIC_ERRORS):
+    """Invented failures shaped like a full recent-errors list (`error_log.ErrorLog` entries,
+    oldest first): the categories of `counts`, a traceback of about 2,300 characters each."""
+    entries = []
+    for category, code, stage, error_type, number in counts:
+        for n in range(number):
+            frames = ''.join(
+                f'  File "/synthetic/site-packages/pkg{n % 7}/module_{depth}.py", line {100 + depth},'
+                f' in function_{depth}\n    result = function_{depth + 1}(argument, option=value)\n'
+                for depth in range(14))
+            entries.append({
+                'category': category, 'code': code, 'stage': stage, 'error_type': error_type,
+                'message': f'synthetic failure {len(entries)}', 'fallback': None,
+                'traceback': ('Traceback (most recent call last):\n' + frames
+                              + f'{error_type}: synthetic failure {len(entries)}\n')[:2300]})
+    for index, entry in enumerate(entries):     # distinct, increasing times, newest last
+        entry['time'] = f'2026-12-14T{7 + index // 60:02d}:{index % 60:02d}:00'
+    return entries
+
+
+def place_errors(spec, destination):
+    """Put the recent-errors file the probe's window will read at `destination`: `spec` is
+    'none' (no failures), 'synthetic' (`synthetic_entries()`), or the path of a JSON file to copy
+    (read only; the original is never opened for writing)."""
+    import json
+    if spec == 'none':
+        return 0
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    if spec == 'synthetic':
+        with open(destination, 'w', encoding='utf-8') as f:
+            json.dump({'version': 1, 'entries': synthetic_entries()}, f)
+    else:
+        shutil.copyfile(spec, destination)
+    with open(destination, encoding='utf-8') as f:
+        return len(json.load(f)['entries'])
+
+
 def switch_and_wait(app, tabs, index, clock=time.perf_counter):
     """Switch to tab `index`; returns (synchronous_ms, total_ms): the time `setCurrentIndex`
     itself took, and the time until the page's viewport had completed its first paint."""
@@ -81,7 +125,8 @@ def build_window(app, scenes):
     window = AppWindow()
     scenes.keep.append(window)
     window.setWindowTitle('WhisperNib')
-    window.diagnostics_page.refresh()
+    # the 診斷 page is not refreshed here: the app does it on the first visit, so the probe's first
+    # visit of that page pays for building its tables, as the user's does
     window.show()
     for _ in range(20):
         app.processEvents()
@@ -136,7 +181,7 @@ def table(result, scale):
     return '\n'.join(lines)
 
 
-def run(scale, rounds, platform, profile, profile_tab=None):
+def run(scale, rounds, platform, profile, profile_tab=None, errors='none'):
     root = tempfile.mkdtemp(prefix='tab-probe-')
     try:
         xauthority = os.path.join(os.path.expanduser('~'), '.Xauthority')
@@ -147,12 +192,12 @@ def run(scale, rounds, platform, profile, profile_tab=None):
             if platform == 'offscreen' else platform
         os.environ['QT_SCALE_FACTOR'] = str(scale)
         sys.path.insert(0, os.path.join(REPO, 'src'))
-        return _run(scale, rounds, profile, profile_tab)
+        return _run(scale, rounds, profile, profile_tab, errors)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
-def _run(scale, rounds, profile, profile_tab=None):
+def _run(scale, rounds, profile, profile_tab=None, errors='none'):
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
 
@@ -179,7 +224,11 @@ def _run(scale, rounds, profile, profile_tab=None):
     for patch in patches:
         patch.start()
     try:
-        print(f'platform {app.platformName()}  scale {scale}  rounds {rounds}')
+        # after the patches: they move APPDATA, which is where the default error log lives
+        from whisperwriter import app_paths
+        count = place_errors(errors, app_paths.error_log_path())
+        print(f'platform {app.platformName()}  scale {scale}  rounds {rounds}  '
+              f'recent errors {count}')
         window = build_window(app, holder)
         result = measure(app, window, rounds)
         print(table(result, scale))
@@ -213,8 +262,11 @@ def main(argv=None):
     parser.add_argument('--profile', action='store_true', help='cProfile the slowest first visit')
     parser.add_argument('--profile-tab', type=int, default=None, metavar='INDEX',
                         help='with --profile: this tab instead of the slowest one')
+    parser.add_argument('--errors', default='none', metavar='none|synthetic|FILE',
+                        help='the 診斷 page\'s recent errors: none (default), synthetic (a full list '
+                             'of 50 invented ones) or a recent-errors.json to copy (read only)')
     args = parser.parse_args(argv)
-    return run(args.scale, args.rounds, args.platform, args.profile, args.profile_tab)
+    return run(args.scale, args.rounds, args.platform, args.profile, args.profile_tab, args.errors)
 
 
 if __name__ == '__main__':

@@ -156,6 +156,7 @@ class RecentErrorsBlock(QWidget):
         self._expanded = set()
         self._entries = []
         self._row_keys = []
+        self._shown = None      # (entries, expanded flags) the table was built from; None: never
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
@@ -210,9 +211,21 @@ class RecentErrorsBlock(QWidget):
         return self._log if self._log is not None else error_log.default()
 
     def refresh(self):
-        """Show the log as it is now. An expanded row stays expanded (the list is read again)."""
-        self._entries = self.log().entries()
-        self._row_keys = _keys(self._entries)
+        """Show the log as it is now. An expanded row stays expanded (the list is read again).
+
+        Built once (#88): the table is rebuilt only when what it shows changed (an entry came or
+        went, or a row was expanded or collapsed). Revisiting the page with the same list touches
+        nothing: rebuilding 50 rows (~350 widgets, each polished and laid out) took half a second
+        on every visit."""
+        entries = self.log().entries()
+        row_keys = _keys(entries)
+        expanded = tuple(key in self._expanded for key in row_keys)
+        shown = (entries, expanded)
+        if shown == self._shown:
+            return
+        self._shown = shown
+        self._entries = entries
+        self._row_keys = row_keys
         rows, details = [], {}
         for index, entry in enumerate(self._entries):
             rows.append((shown_time(entry), error_log.category_name(entry['category']),
