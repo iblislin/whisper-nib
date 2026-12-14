@@ -118,22 +118,59 @@ def engraved_logo_size(height_px, dpr):
     return glyph_w / dpr, glyph_h / dpr, max(1, round(dpr)) / dpr
 
 
+def letterpress_image(width, height, offset, fg, highlight, draw_glyph):
+    """The letterpress engraving, shared by the REC label's Transcribing logo (`engraved_logo_pixmap`)
+    and the transcript box's spinner (`engraved_glyph_image`). `draw_glyph(painter)` paints the glyph
+    into a `width` x `height` canvas; it is coloured twice: first in `highlight`, `offset` device px
+    lower, then in `fg` on top, so a light edge shows under every stroke as if pressed into the
+    surface. The result is `height + offset` tall with a transparent background. QtSvg has no
+    filters, hence the two passes. A colour is a QColor or anything QColor() parses; pass opaque
+    colours, or the highlight shows through."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    def tinted(color):
+        image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        try:
+            draw_glyph(painter)
+            # the drawing may have left its transform behind (the nib's turn): the colour must cover
+            # the whole canvas, so the fill is done untransformed
+            painter.resetTransform()
+            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            painter.fillRect(image.rect(), QColor(color))
+        finally:
+            painter.end()
+        return image
+
+    out = QImage(width, height + offset, QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    painter = QPainter(out)
+    try:
+        painter.drawImage(QPoint(0, offset), tinted(highlight))
+        painter.drawImage(QPoint(0, 0), tinted(fg))
+    finally:
+        painter.end()
+    return out
+
+
 def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     """The logo glyph 'letterpressed' into a surface, height_px logical px tall at dpr.
 
-    The glyph is drawn twice from the large artwork (logo.svg, Thin strokes, the user's choice
-    2026-12-06): once in `highlight`, max(1, round(dpr)) device px lower, then in `fg` on top,
-    so a light edge shows under every stroke as if pressed into the label. The background is
-    transparent (no blue square). QtSvg has no filters, hence the two passes. A colour is a
-    QColor or anything QColor() parses; pass opaque colours, or the highlight shows through.
+    The glyph is drawn from the large artwork (logo.svg, Thin strokes, the user's choice
+    2026-12-06) by `letterpress_image`: in `highlight`, max(1, round(dpr)) device px lower, then in
+    `fg` on top, so a light edge shows under every stroke as if pressed into the label. The
+    background is transparent (no blue square). A colour is a QColor or anything QColor() parses;
+    pass opaque colours, or the highlight shows through.
 
     The view is cropped to the glyph's own bounds (QSvgRenderer.boundsOnElement('glyph'),
     which includes the stroke half-width), so the glyph fills height_px and the width follows
     its aspect; strokes scale with it in SVG units (never thickened). The pixmap is the
     highlight offset taller than height_px so the highlight under the nib's tip is kept.
     """
-    from PySide6.QtCore import QByteArray, QPoint, QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+    from PySide6.QtCore import QByteArray, QRectF
+    from PySide6.QtGui import QPixmap
     try:
         from PySide6.QtSvg import QSvgRenderer
     except ImportError:
@@ -145,27 +182,8 @@ def engraved_logo_pixmap(height_px, dpr, fg, highlight):
     offset = max(1, round(dpr))
     glyph_h = max(1, round(height_px * dpr))
     glyph_w = max(1, round(glyph_h * bounds.width() / bounds.height()))
-
-    def tinted(color):
-        image = QImage(glyph_w, glyph_h, QImage.Format_ARGB32_Premultiplied)
-        image.fill(Qt.transparent)
-        painter = QPainter(image)
-        try:
-            renderer.render(painter, QRectF(0, 0, glyph_w, glyph_h))
-            painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-            painter.fillRect(image.rect(), QColor(color))
-        finally:
-            painter.end()
-        return image
-
-    out = QImage(glyph_w, glyph_h + offset, QImage.Format_ARGB32_Premultiplied)
-    out.fill(Qt.transparent)
-    painter = QPainter(out)
-    try:
-        painter.drawImage(QPoint(0, offset), tinted(highlight))
-        painter.drawImage(QPoint(0, 0), tinted(fg))
-    finally:
-        painter.end()
+    out = letterpress_image(glyph_w, glyph_h, offset, fg, highlight,
+                            lambda painter: renderer.render(painter, QRectF(0, 0, glyph_w, glyph_h)))
     pm = QPixmap.fromImage(out)
     pm.setDevicePixelRatio(dpr)
     return pm
@@ -182,7 +200,7 @@ LOGO_FLOOR = '#5C9AD1'     # colours "2c" (0.2.1): see assets/logo/make_logo.py
 LOGO_SHADOW = '#10304F'
 LOGO_HIGHLIGHT = '#FFFFFF'
 LOGO_THIN_STROKE = 8.0          # on logo.svg's 256 grid
-LOGO_ENLARGE = 1.10             # the glyph is scaled by this about the square's centre ...
+LOGO_ENLARGE = 1.10            # the glyph is scaled by this about the square's centre ...
 LOGO_CENTRE_Y = 135.0           # ... taking its vertical centre (x centre is 128) to the middle
 LOGO_SUPERSAMPLE = 4
 # The nib's spin (#75) is a 3D turn about the vertical axis, seen in perspective: the eye is this
@@ -423,64 +441,29 @@ def _glyph_parts():
     return _glyph_parts_cache[0]
 
 
-def engraved_glyph_depth(physical):
-    """How far the light shifts the engraving of `engraved_glyph_image(physical, ...)`, in device
-    pixels: half the stroke as drawn, at least one pixel (the logo's and the groove's rule)."""
-    bounds = _glyph_parts()[3]
-    return max(1, round(LOGO_THIN_STROKE * physical / bounds.height() / 2))
-
-
-def engraved_glyph_image(physical, nib_angle, floor, wall, rim):
-    """The logo's glyph alone (no blue square) engraved into a surface, as a physical x physical
-    QImage of device pixels: the glyph, Thin strokes, fills the height less the engraving's depth
-    and is centred; the rim (white, below every stroke) takes the depth. The pen nib is turned
-    `nib_angle` degrees about the vertical axis by `_paint_nib_turn`, the same function the status
-    page's logo uses; the microphone stays. Three layers as the logo's and the progress groove's
-    (ui/widgets/groove.py): rim S (the glyph shifted down by the depth), floor M in `floor`, and
-    the wall, M and not S, in `wall`. Colours are QColors or anything QColor takes; pass an opaque
-    `floor`. Rendered at the pixels asked for, nothing resampled. The artwork is the Thin one
-    (this is for 24 physical px and up, where the logo is engraved; below that the logo has its
+def engraved_glyph_image(physical, offset, nib_angle, fg, highlight):
+    """The logo's glyph alone (no blue square) letterpressed into a surface, as a physical x physical
+    QImage of device pixels, exactly as the REC label's Transcribing logo is (`letterpress_image`):
+    the glyph, Thin strokes, fills the height less `offset` and is centred, and the white highlight
+    sits `offset` device px below the ink. The pen nib is turned `nib_angle` degrees about the
+    vertical axis by `_paint_nib_turn`, the same function the status page's logo uses; the
+    microphone stays. Rendered at the pixels asked for, nothing resampled. The artwork is the Thin
+    one (this is for 24 physical px and up, where the logo is engraved; below that the logo has its
     own heavier flat artwork, which a line-high spinner never reaches)."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QPainter
     mic_renderer, nib_renderer, (cx, cy), bounds = _glyph_parts()
-    depth = engraved_glyph_depth(physical)
-    scale = max(1, physical - depth) / bounds.height()
+    glyph_h = max(1, physical - offset)
+    scale = glyph_h / bounds.height()
     left, top = physical / 2 - bounds.center().x() * scale, -bounds.top() * scale
     extent = 256 * scale
 
-    def mask(dy):
-        out = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
-        out.fill(Qt.transparent)
-        painter = QPainter(out)
+    def draw_glyph(painter):
         painter.setRenderHint(QPainter.Antialiasing, True)
-        mic_renderer.render(painter, QRectF(left, top + dy, extent, extent))
-        _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (left, top + dy), extent)
-        painter.end()
-        return out
+        mic_renderer.render(painter, QRectF(left, top, extent, extent))
+        _paint_nib_turn(painter, nib_renderer, cx, cy, scale, nib_angle, (left, top), extent)
 
-    def tint(layer, colour):
-        out = QImage(layer)
-        painter = QPainter(out)
-        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-        painter.fillRect(out.rect(), QColor(colour))
-        painter.end()
-        return out
-
-    upper, shifted = mask(0), mask(depth)
-    wall_layer = tint(upper, wall)
-    painter = QPainter(wall_layer)
-    painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
-    painter.drawImage(0, 0, shifted)            # what is left of M is M and not S
-    painter.end()
-    out = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)
-    out.fill(Qt.transparent)
-    painter = QPainter(out)
-    painter.drawImage(0, 0, tint(shifted, rim))
-    painter.drawImage(0, 0, tint(upper, floor))
-    painter.drawImage(0, 0, wall_layer)
-    painter.end()
-    return out
+    return letterpress_image(physical, glyph_h, offset, fg, highlight, draw_glyph)
 
 
 def _render(path, logical_px, color, dpr):

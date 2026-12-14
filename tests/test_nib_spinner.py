@@ -6,10 +6,12 @@
 - the status page's logo is byte-identical to what it was before the turn's drawing was moved into
   `icons._paint_nib_turn` (SHA-256 of the rendered pixels at two sizes and seven angles, taken
   before the refactor), so the page's behaviour did not change;
+- the REC label's Transcribing logo (`icons.engraved_logo_pixmap`) is byte-identical to what it was
+  before its letterpress was shared with the spinner (SHA-256 at three sizes and scales);
 - the status page logo (`icons._logo_image`) and the spinner (`icons.engraved_glyph_image`) turn the
   nib through that ONE function, with the angle they were given;
 - the engraved glyph: the size asked for, the microphone still while the nib turns, the nib edge-on
-  at 90 degrees, back at rest at 360, the rim taking the engraving's depth at the bottom.
+  at 90 degrees, back at rest at 360, the white highlight one offset below the ink at the bottom.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_nib_spinner
 """
@@ -44,7 +46,8 @@ STATUS_LOGO_GOLDEN = {
     (192, 137.5): '06aa187d1e989b92', (192, 180.0): 'c690e02ca88f59a5', (192, 270.0): '3c328011bf4e7694',
     (192, 333.0): '3cb27bfb0c020b18',
 }
-FLOOR, WALL, RIM = '#5D5D5D', '#10304F', '#FFFFFF'
+INK, WALL, HIGHLIGHT = '#8B8B8B', '#10304F', '#FFFFFF'     # ENGRAVE_INK over the label; the groove's wall
+OFFSET = 1                                                  # one device px at 1x
 
 
 def digest(image):
@@ -53,7 +56,19 @@ def digest(image):
 
 
 def glyph(angle, px=64):
-    return icons.engraved_glyph_image(px, angle, QColor(FLOOR), QColor(WALL), QColor(RIM))
+    return icons.engraved_glyph_image(px, OFFSET, angle, QColor(INK), QColor(HIGHLIGHT))
+
+
+def rgb_of(colour):
+    return colour.red(), colour.green(), colour.blue()
+
+
+def rows_of(image, css):
+    """The rows holding a pixel of colour `css` (its RGB, at any opacity: the thin tip is antialiased)."""
+    want = rgb_of(QColor(css))
+    return [y for y in range(image.height())
+            if any(image.pixelColor(x, y).alpha() > 0 and rgb_of(image.pixelColor(x, y)) == want
+                   for x in range(image.width()))]
 
 
 def alpha_columns(image, rows):
@@ -92,21 +107,20 @@ class C_The_engraved_glyph(unittest.TestCase):
             self.assertEqual((image.width(), image.height()), (px, px))
             self.assertTrue(alpha_columns(image, range(px)), px)
 
-    def test_the_depth_is_half_a_stroke_at_least_one_pixel(self):
-        self.assertEqual(icons.engraved_glyph_depth(24), 1)
-        self.assertGreaterEqual(icons.engraved_glyph_depth(96), icons.engraved_glyph_depth(48))
-        self.assertGreaterEqual(icons.engraved_glyph_depth(96), 2)
-
-    def test_the_glyph_fills_the_height_less_the_rim(self):
+    def test_the_highlight_is_one_offset_below_the_ink_at_the_bottom(self):
+        # the Transcribing logo's letterpress: the ink stops one offset above the last row, where the
+        # white highlight is (control: the highlight is there)
         px = 64
         image = glyph(0.0, px)
-        depth = icons.engraved_glyph_depth(px)
+        self.assertLessEqual(max(rows_of(image, INK)), px - 1 - OFFSET)
+        self.assertIn(px - 1, rows_of(image, HIGHLIGHT), 'control: the highlight is in the last row')
+
+    def test_the_glyph_fills_the_height_less_the_highlight_row(self):
+        px = 64
+        image = glyph(0.0, px)
         rows = [y for y in range(px) if alpha_columns(image, [y])]
-        self.assertLessEqual(max(rows), px - 1)
-        self.assertGreaterEqual(min(rows), 0)
         self.assertLessEqual(min(rows), 1)                  # the top of the capsule
-        self.assertGreaterEqual(max(rows), px - 1 - 1)      # the rim under the nib's tip
-        self.assertGreater(depth, 0)
+        self.assertEqual(max(rows), px - 1)                 # the nib's tip, and the highlight under it
 
     def test_a_full_turn_is_the_resting_glyph(self):
         self.assertEqual(digest(glyph(360.0)), digest(glyph(0.0)))
@@ -135,13 +149,33 @@ class C_The_engraved_glyph(unittest.TestCase):
         self.assertGreaterEqual(half[0], at_rest[0] - 1)
         self.assertLessEqual(half[1], at_rest[1] + 1)
 
-    def test_the_layers_are_the_given_colours(self):
+    def test_the_ink_and_the_highlight_are_the_given_colours_and_no_groove_wall_is_drawn(self):
         image = glyph(0.0, 96)
-        seen = {image.pixelColor(x, y).rgb() for y in range(96) for x in range(96)
-                if image.pixelColor(x, y).alpha() == 255}
-        self.assertIn(QColor(FLOOR).rgb(), seen)
-        self.assertIn(QColor(WALL).rgb(), seen)
-        self.assertIn(QColor(RIM).rgb(), seen)
+        seen = {rgb_of(image.pixelColor(x, y)) for y in range(96) for x in range(96)
+                if image.pixelColor(x, y).alpha() > 0}
+        self.assertIn(rgb_of(QColor(INK)), seen)
+        self.assertIn(rgb_of(QColor(HIGHLIGHT)), seen)
+        self.assertNotIn(rgb_of(QColor(WALL)), seen)
+
+
+# icons.engraved_logo_pixmap(height, dpr, ENGRAVE_INK over the label, white) before the letterpress
+# was shared with the spinner: the first 16 hex digits of the SHA-256 of the pixmap's pixels, taken
+# from the code before the refactor (the REC label's Transcribing logo must not change).
+TRANSCRIBING_LOGO_GOLDEN = {
+    (20, 1.0): '5f169b971ec34aba', (33, 1.25): 'ef75533b6afc525c', (48, 2.0): 'e5e65e980557a49c',
+}
+TRANSCRIBING_INK = '#8B8B8B'          # ENGRAVE_INK (rgba(0, 0, 0, .4)) over LABEL_BACKGROUND #E8E8E8
+
+
+class D_The_transcribing_logo_is_unchanged(unittest.TestCase):
+    maxDiff = None
+
+    def test_it_renders_the_same_pixels_as_before_the_letterpress_was_shared(self):
+        got = {}
+        for height, dpr in ((20, 1.0), (48, 2.0), (33, 1.25)):
+            pixmap = icons.engraved_logo_pixmap(height, dpr, QColor(TRANSCRIBING_INK), QColor('#FFFFFF'))
+            got[(height, dpr)] = digest(pixmap.toImage())
+        self.assertEqual(got, TRANSCRIBING_LOGO_GOLDEN)
 
 
 if __name__ == '__main__':

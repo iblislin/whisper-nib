@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
 from PySide6.QtCore import QEvent, QObject, QRect  # noqa: E402
-from PySide6.QtGui import QFontMetrics, QFontMetricsF  # noqa: E402
+from PySide6.QtGui import QColor, QFontMetrics, QFontMetricsF  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -55,6 +55,12 @@ class FakeScreen:
 
     def geometry(self):
         return self.rect
+
+
+def rgb_of(colour):
+    """The RGB of a QColor or a QRgb-like colour, without its opacity."""
+    colour = QColor(colour)
+    return colour.red(), colour.green(), colour.blue()
 
 
 class ShowCounter(QObject):
@@ -331,8 +337,9 @@ class E_The_cycle(unittest.TestCase):
 
 
 class F_The_pixels(BoxCase):
-    """The engraving: the box's own grey as the floor, the progress groove's dark upper wall and light
-    rim, in device pixels; the nib turning changes the spinner's own rectangle only."""
+    """The engraving: the Transcribing logo's letterpress (ENGRAVE_INK over the box's fill, a white
+    highlight one device px below the strokes), in device pixels; the nib turning changes the
+    spinner's own rectangle only. Not the progress groove: no navy wall, no groove rim (#108)."""
 
     def colours_in(self, image, rect):
         found = {}
@@ -341,20 +348,40 @@ class F_The_pixels(BoxCase):
                 found[image.pixelColor(x, y).rgb()] = found.get(image.pixelColor(x, y).rgb(), 0) + 1
         return found
 
-    def test_the_floor_wall_and_rim_are_all_drawn(self):
+    def test_the_ink_is_the_transcribing_logos_engrave_ink_with_a_white_highlight_below(self):
+        # the spinner's own frame, drawn on nothing: opaque ENGRAVE_INK over the label colour, and white
+        # (at any opacity: the thin strokes are antialiased) one device px below the ink
+        self.place(SHORT, recognising=True)
+        side = self.box.spinner_side()
+        image = self.box._spinner.image(side, 1, 0.0)
+        ink = rgb_of(over(tokens.ENGRAVE_INK, tokens.LABEL_BACKGROUND))
+        white = rgb_of(QColor(tokens.BUTTON_TEXT_INVERTED))
+
+        def close(colour, target):
+            return colour.alpha() > 0 and all(abs(a - b) <= 4 for a, b in zip(rgb_of(colour), target))
+
+        opaque = [(x, y) for y in range(side) for x in range(side)
+                  if image.pixelColor(x, y).alpha() == 255 and rgb_of(image.pixelColor(x, y)) == ink]
+        self.assertGreater(len(opaque), 10, 'control: the ink is drawn')
+        # the highlight shows at the ink's lower edge: a white pixel right under an ink pixel
+        edges = [(x, y + 1) for y in range(side - 1) for x in range(side)
+                 if close(image.pixelColor(x, y), ink) and close(image.pixelColor(x, y + 1), white)]
+        self.assertTrue(edges, 'a white highlight lies one device px below an ink edge')
+
+    def test_no_pixel_of_the_progress_groove_wall_is_drawn(self):
         self.place(SHORT, recognising=True)
         image = self.box.grab().toImage()
         rect = self.box.spinner_rect().toAlignedRect()
-        found = self.colours_in(image, rect)
-        floor = over(tokens.TRANSCRIPT_BOX_TEXT, tokens.LABEL_BACKGROUND).rgb()
-        wall = qcolor(tokens.PROGRESS_GROOVE_WALL).rgb()
-        # the wall is about one device pixel thick, antialiased: a few exact pixels
-        for name, colour in (('floor', floor), ('wall', wall)):
-            self.assertGreater(found.get(colour, 0), 0, name)
-        self.assertGreater(found[floor], 30)
-        # the rim (white, below the strokes, antialiased) is lighter than the box's own fill
-        fill = image.pixelColor(rect.left(), rect.top()).red()
-        self.assertGreater(max((colour >> 16) & 0xFF for colour in found), fill)
+        wall = QColor(tokens.PROGRESS_GROOVE_WALL)
+        self.assertGreater(self.colours_in(image, rect).get(
+            over(tokens.ENGRAVE_INK, tokens.LABEL_BACKGROUND).rgb(), 0), 30, 'control: the ink is drawn')
+        near_wall = [(x, y) for y in range(rect.top(), rect.bottom() + 1)
+                     for x in range(rect.left(), rect.right() + 1)
+                     if all(abs(a - b) <= 12 for a, b in zip(
+                         (image.pixelColor(x, y).red(), image.pixelColor(x, y).green(),
+                          image.pixelColor(x, y).blue()),
+                         (wall.red(), wall.green(), wall.blue())))]
+        self.assertEqual(near_wall, [])
 
     def test_off_there_is_none_of_it(self):
         self.place(SHORT, recognising=False)

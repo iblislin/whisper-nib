@@ -9,20 +9,19 @@ one cycle takes. The box owns the clock and the timer; a painter owns only how a
 its cycle is paced, so the look can be replaced without touching the box's layout or timing.
 
 `NibSpinnerPainter` (the maintainer's choice, 2026-12-14) is the app logo's glyph, microphone and
-pen nib, engraved into the box like the logo from 24 px up and like the floating label's progress
-groove (ui/widgets/groove.py): the box's own text grey as the floor, the progress groove's dark
-upper wall and light rim (`PROGRESS_GROOVE_WALL` / `_RIM`), composited in device pixels by
-`icons.engraved_glyph_image`. The nib makes the status page logo's turn (`icons._paint_nib_turn`,
-`LOGO_SPIN_MS`, `EASE_IN_OUT`) while the microphone stays, then rests `LOGO_SPIN_PAUSE_MS` before the
-next turn.
+pen nib, letterpressed exactly as the REC label's Transcribing logo is (`icons.letterpress_image`):
+`ENGRAVE_INK` over the box's fill, a white highlight one device px below the strokes, composited in
+device pixels by `icons.engraved_glyph_image`. Not the progress groove (#108). The nib makes the
+status page logo's turn (`icons._paint_nib_turn`, `LOGO_SPIN_MS`, `EASE_IN_OUT`) while the
+microphone stays, then rests `LOGO_SPIN_PAUSE_MS` before the next turn.
 """
 from PySide6.QtGui import QColor
 
 from whisperwriter import icons
 from whisperwriter.ui import motion
 from whisperwriter.ui.tokens import (
-    EASE_IN_OUT, LABEL_BACKGROUND, LOGO_SPIN_MS, LOGO_SPIN_PAUSE_MS, PROGRESS_GROOVE_RIM,
-    PROGRESS_GROOVE_WALL, TRANSCRIPT_BOX_TEXT,
+    BUTTON_TEXT_INVERTED, EASE_IN_OUT, ENGRAVE_INK, LABEL_BACKGROUND, LOGO_SPIN_MS,
+    LOGO_SPIN_PAUSE_MS,
 )
 from whisperwriter.ui.widgets.colour import qcolor
 
@@ -53,11 +52,12 @@ class NibSpinnerPainter(SpinnerPainter):
 
     period_ms = LOGO_SPIN_MS + LOGO_SPIN_PAUSE_MS
 
-    def __init__(self, floor=None):
-        # the box's own text grey, as opaque as it looks over the box's fill
-        self.floor = over(TRANSCRIPT_BOX_TEXT, LABEL_BACKGROUND) if floor is None else QColor(floor)
+    def __init__(self, ink=None):
+        # the Transcribing logo's engraving colour, opaque, over the label colour; the highlight is white
+        self.ink = over(ENGRAVE_INK, LABEL_BACKGROUND) if ink is None else QColor(ink)
+        self.highlight = qcolor(BUTTON_TEXT_INVERTED)
         self._curve = motion.cubic_bezier_curve(*EASE_IN_OUT)
-        self._rest = {}         # physical px -> the image at rest (drawn on every pause frame)
+        self._rest = {}         # (physical px, offset) -> the image at rest (drawn on every pause frame)
 
     def ease(self, fraction):
         """The nib's turn as a fraction 0..1 of a full turn: `EASE_IN_OUT` over the first
@@ -67,22 +67,23 @@ class NibSpinnerPainter(SpinnerPainter):
             return 0.0
         return self._curve.valueForProgress(elapsed / LOGO_SPIN_MS)
 
-    def image(self, physical, phase):
-        """The frame as device pixels; the resting one is kept."""
+    def image(self, physical, offset, phase):
+        """The frame as device pixels, its highlight `offset` px below the ink;
+        the resting one is kept."""
         angle = 360.0 * phase
+        key = (physical, offset)
         if angle % 360.0 == 0.0:
-            if physical not in self._rest:
-                self._rest[physical] = self._draw(physical, 0.0)
-            return self._rest[physical]
-        return self._draw(physical, angle)
+            if key not in self._rest:
+                self._rest[key] = self._draw(physical, offset, 0.0)
+            return self._rest[key]
+        return self._draw(physical, offset, angle)
 
-    def _draw(self, physical, angle):
-        return icons.engraved_glyph_image(
-            physical, angle, self.floor, qcolor(PROGRESS_GROOVE_WALL), qcolor(PROGRESS_GROOVE_RIM))
+    def _draw(self, physical, offset, angle):
+        return icons.engraved_glyph_image(physical, offset, angle, self.ink, self.highlight)
 
     def paint(self, painter, rect, phase):
         dpr = painter.device().devicePixelRatioF()
         physical = max(1, round(rect.height() * dpr))
-        image = self.image(physical, phase)
+        image = self.image(physical, max(1, round(dpr)), phase)
         image.setDevicePixelRatio(dpr)
         painter.drawImage(rect.topLeft(), image)
