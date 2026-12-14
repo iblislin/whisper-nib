@@ -6,27 +6,30 @@ data folder (error_log.py) so they are still there after a restart.
 
 A Fomantic `ui table` (ui-design.md: tabular data): the time, the category (GPU, model load,
 transcription, paste, network, microphone) and one plain line saying what happened, newest first.
-A row's 「詳細」 expands it in place (`semantic_qt.Table` details) to what to do about it and the
-full exception and traceback, selectable with the mouse; its 「複製」 puts the whole entry on the
-clipboard as plain text, ready to paste into a bug report; 「清除紀錄」 empties the list and the
-file. A take that was retried on the CPU and went through is listed too, marked as such.
+A row's 「詳細」 expands it in place to what to do about it and the full exception and traceback;
+its 「複製」 puts the whole entry on the clipboard as plain text, ready to paste into a bug report;
+「清除紀錄」 empties the list and the file. A take that was retried on the CPU and went through is
+listed too, marked as such.
+
+It is a Qt item view (#110): `ErrorsModel` (below) over the log's entries and, in `error_list`, a
+`QListView` whose delegate paints the table, so only the rows on screen are painted and opening or
+closing a row changes that row alone. A failure that arrives is inserted on top; nothing is
+rebuilt when the page is shown again (#88).
 
 Dev mode only (`simulate.dev_mode()`: `--simulate-error`, `--dev` or WHISPERNIB_DEV=1): a
 「觸發測試錯誤」 menu that arms one simulated failure (simulate.py) so each path can be shown
 without breaking the real GPU. It is not part of the page otherwise: no setting, no menu item.
 `simulateRequested(kind)` tells main.py, which reloads the engine for the `model-load` kind.
 """
-import shiboken6
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QFontDatabase
+from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget,
 )
 
 from whisperwriter import error_log, simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Table
-from whisperwriter.ui import theme
+from whisperwriter.ui import error_list, theme
 from whisperwriter.ui.stylesheet import ROLE
 
 # English source texts (context 'recent_errors'); shown through tr().
@@ -115,30 +118,130 @@ def entry_text(entry):
     return '\n'.join(lines)
 
 
-def _key(entry, ordinal=0):
-    """What identifies an entry across refreshes (its place in the list changes); `ordinal` tells
-    apart failures that look alike (the same second, the same message), counted newest first."""
-    return (entry.get('time'), entry.get('code'), entry.get('message'), ordinal)
+def detail_lines(entry):
+    """What an open row shows under its line: (what to do, the note of a retry on the CPU or '',
+    'ExceptionType: message', the traceback)."""
+    return (tr(ADVICE).format(advice=error_log.entry_advice(entry)),
+            error_log.entry_fallback_note(entry) or '',
+            f'{entry.get("error_type")}: {entry.get("message")}',
+            str(entry.get('traceback') or ''))
 
 
 def _keys(entries):
-    """The key of each of `entries` (newest first), alike ones told apart by their ordinal."""
+    """What identifies each of `entries` (newest first) across refreshes, as its place in the list
+    changes: the time, the code and the message, and for failures that look alike (the same
+    second, the same message: a retry storm) their ordinal counted OLDEST first, so a newer
+    failure arriving on top never renames the ones already listed."""
     seen, keys = {}, []
-    for entry in entries:
-        base = _key(entry)[:3]
+    for entry in reversed(entries):
+        base = (entry.get('time'), entry.get('code'), entry.get('message'))
         keys.append(base + (seen.get(base, 0),))
         seen[base] = seen.get(base, 0) + 1
+    keys.reverse()
     return keys
 
 
-def _label(text, role=None, selectable=False):
+class ErrorsModel(QAbstractListModel):
+    """The recent failures as a list model, newest first (`error_list`'s roles).
+
+    `set_entries(entries)` takes the log as it is now and tells the view only what changed: a
+    failure that came is inserted on top (and the oldest one that fell off the end of a full list
+    removed), an emptied list is a reset, and the same list sends nothing. Which rows are open is
+    the model's too (`toggle`), kept by the failure's key, so an open row stays open as newer
+    failures push it down."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._entries = []
+        self._keys = []
+        self._open = set()
+
+    # -- the list ----------------------------------------------------------------------------------
+    def entries(self):
+        return list(self._entries)
+
+    def set_entries(self, entries):
+        entries = list(entries)
+        keys = _keys(entries)
+        if entries == self._entries:
+            return
+        news = self._news_on_top(entries, keys)
+        if news is None:
+            self.beginResetModel()
+            self._entries, self._keys = entries, keys
+            self._open &= set(keys)
+            self.endResetModel()
+            return
+        kept = len(entries) - news
+        if kept < len(self._entries):       # the oldest ones fell off the end of a full list
+            self.beginRemoveRows(QModelIndex(), kept, len(self._entries) - 1)
+            del self._entries[kept:], self._keys[kept:]
+            self.endRemoveRows()
+        if news:
+            self.beginInsertRows(QModelIndex(), 0, news - 1)
+            self._entries[0:0], self._keys[0:0] = entries[:news], keys[:news]
+            self.endInsertRows()
+        self._open &= set(keys)
+
+    def _news_on_top(self, entries, keys):
+        """How many of `entries` are new on top when the rest is the old list (or its head, the
+        oldest ones having dropped off); None when it is some other list."""
+        if not entries:
+            return None
+        if not self._entries:
+            return len(entries)
+        for news in range(len(entries) + 1):
+            rest = len(entries) - news
+            if rest <= len(self._entries) and keys[news:] == self._keys[:rest] \
+                    and entries[news:] == self._entries[:rest]:
+                return news if rest else None
+        return None
+
+    # -- the rows that are open --------------------------------------------------------------------
+    def is_expanded(self, row):
+        return 0 <= row < len(self._keys) and self._keys[row] in self._open
+
+    def toggle(self, row):
+        """Open a closed row, close an open one; only that row's data changes."""
+        if not 0 <= row < len(self._keys):
+            return
+        self._open ^= {self._keys[row]}
+        index = self.index(row)
+        self.dataChanged.emit(index, index, [error_list.EXPANDED_ROLE, error_list.DETAIL_ROLE])
+
+    # -- the item model ----------------------------------------------------------------------------
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._entries)
+
+    def data(self, index, role=Qt.DisplayRole):
+        row = index.row()
+        if not index.isValid() or not 0 <= row < len(self._entries):
+            return None
+        entry = self._entries[row]
+        if role == error_list.TIME_ROLE:
+            return shown_time(entry)
+        if role == error_list.CATEGORY_ROLE:
+            return error_log.category_name(entry['category'])
+        if role in (error_list.SUMMARY_ROLE, Qt.DisplayRole, Qt.ToolTipRole):
+            return summary_line(entry)          # the tooltip is the whole line, as the cell's was
+        if role == Qt.AccessibleTextRole:
+            return (f'{shown_time(entry)}, {error_log.category_name(entry["category"])}, '
+                    f'{summary_line(entry)}')
+        if role == error_list.EXPANDED_ROLE:
+            return self.is_expanded(row)
+        if role == error_list.DETAIL_ROLE:
+            return detail_lines(entry) if self.is_expanded(row) else None
+        if role == error_list.KEY_ROLE:
+            return self._keys[row]
+        return None
+
+
+def _label(text, role=None):
     label = QLabel(text)
     label.setTextFormat(Qt.PlainText)
     label.setWordWrap(True)
     if role:
         label.setProperty(ROLE, role)
-    if selectable:
-        label.setTextInteractionFlags(Qt.TextSelectableByMouse)
     return label
 
 
@@ -153,10 +256,6 @@ class RecentErrorsBlock(QWidget):
     def __init__(self, log=None, dev_mode=None, parent=None):
         super().__init__(parent)
         self._log = log
-        self._expanded = set()
-        self._entries = []
-        self._row_keys = []
-        self._shown = None      # (entries, expanded flags) the table was built from; None: never
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
@@ -179,9 +278,15 @@ class RecentErrorsBlock(QWidget):
         layout.addWidget(self.armed_label)
         self.empty_label = _label(tr(EMPTY), 'count')
         layout.addWidget(self.empty_label)
-        self.table = Table([tr(TIME_HEADER), tr(CATEGORY_HEADER), tr(WHAT_HEADER), ''],
-                           stretch=(3, 2, 6, 3))
+        self.model = ErrorsModel(self)
+        self.table = error_list.ErrorTable([tr(TIME_HEADER), tr(CATEGORY_HEADER), tr(WHAT_HEADER), ''])
+        self.view = self.table.view
+        self.view.set_labels(tr(DETAILS), tr(COLLAPSE), tr(COPY))
+        self.view.setModel(self.model)
+        self.view.detailsRequested.connect(self.toggle_details)
+        self.view.copyRequested.connect(self.copy_entry)
         layout.addWidget(self.table)
+        self.table.setVisible(False)
 
     # -- the dev menu ------------------------------------------------------------------------------
     def _make_trigger(self, buttons):
@@ -211,90 +316,31 @@ class RecentErrorsBlock(QWidget):
         return self._log if self._log is not None else error_log.default()
 
     def refresh(self):
-        """Show the log as it is now. An expanded row stays expanded (the list is read again).
+        """Show the log as it is now, updating the list in place (#88, #110): a failure that came
+        is inserted on top, the oldest one that fell off a full list is removed, a row that is open
+        stays open, and the same list as before touches nothing -- not the model, not the view."""
+        self.model.set_entries(self.log().entries())
+        has_rows = self.model.rowCount() > 0
+        self.empty_label.setVisible(not has_rows)
+        self.clear_button.setEnabled(has_rows)
+        self.table.setVisible(has_rows)
 
-        Built once (#88): the table is rebuilt only when what it shows changed (an entry came or
-        went, or a row was expanded or collapsed). Revisiting the page with the same list touches
-        nothing: rebuilding 50 rows (~350 widgets, each polished and laid out) took half a second
-        on every visit."""
-        entries = self.log().entries()
-        row_keys = _keys(entries)
-        expanded = tuple(key in self._expanded for key in row_keys)
-        shown = (entries, expanded)
-        if shown == self._shown:
-            return
-        self._shown = shown
-        self._entries = entries
-        self._row_keys = row_keys
-        rows, details = [], {}
-        for index, entry in enumerate(self._entries):
-            rows.append((shown_time(entry), error_log.category_name(entry['category']),
-                         summary_line(entry), self._actions(index, entry)))
-            if self._row_keys[index] in self._expanded:
-                details[index] = self._detail(entry)
-        self.table.set_rows(rows, details=details)
-        self.empty_label.setVisible(not self._entries)
-        self.clear_button.setEnabled(bool(self._entries))
-        self.table.setVisible(bool(self._entries))
+    def row_count(self):
+        return self.model.rowCount()
 
-    def _actions(self, index, entry):
-        cell = QWidget()
-        row = QHBoxLayout(cell)
-        row.setContentsMargins(0, 0, 0, 0)
-        details = QPushButton(tr(COLLAPSE if self._row_keys[index] in self._expanded else DETAILS))
-        details.setObjectName(f'recent_error_details_{index}')
-        details.clicked.connect(lambda _checked=False, i=index: self._toggle(i))
-        copy = QPushButton(tr(COPY))
-        copy.setObjectName(f'recent_error_copy_{index}')
-        copy.clicked.connect(lambda _checked=False, e=entry: self._copy(e))
-        row.addWidget(details)
-        row.addWidget(copy)
-        return cell
-
-    def _detail(self, entry):
-        box = QWidget()
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(_label(tr(ADVICE).format(advice=error_log.entry_advice(entry))))
-        note = error_log.entry_fallback_note(entry)
-        if note:
-            layout.addWidget(_label(note))
-        layout.addWidget(_label(f'{entry.get("error_type")}: {entry.get("message")}',
-                                selectable=True))
-        trace = _label(str(entry.get('traceback') or ''), selectable=True)
-        font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
-        font.setPointSize(theme.BASE_FONT_PT)
-        trace.setFont(font)
-        layout.addWidget(trace)
-        return box
-
-    def _button(self, prefix, index):
-        cell = self.table.cell_widget(index, 3)
-        if cell is None or not shiboken6.isValid(cell):
-            return None
-        return cell.findChild(QPushButton, f'{prefix}_{index}')
-
-    def details_button(self, index):
-        """The 「詳細」 / 「收合」 button of row `index`."""
-        return self._button('recent_error_details', index)
-
-    def copy_button(self, index):
-        """The 「複製」 button of row `index`."""
-        return self._button('recent_error_copy', index)
+    def header_titles(self):
+        return self.table.header.titles()
 
     # -- actions -----------------------------------------------------------------------------------
-    def _toggle(self, index):
-        key = self._row_keys[index]
-        if key in self._expanded:
-            self._expanded.discard(key)
-        else:
-            self._expanded.add(key)
-        self.refresh()
+    def toggle_details(self, row):
+        """Open row `row` to its detail, or close it: only that row changes."""
+        self.model.toggle(row)
 
-    def _copy(self, entry):
-        QApplication.clipboard().setText(entry_text(entry))
+    def copy_entry(self, row):
+        """Put the whole failure of row `row` on the clipboard as plain text."""
+        if 0 <= row < self.model.rowCount():
+            QApplication.clipboard().setText(entry_text(self.model.entries()[row]))
 
     def clear(self):
-        self._expanded.clear()
         self.log().clear()
         self.refresh()
