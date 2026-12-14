@@ -18,6 +18,7 @@ import re
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from .detach import detach
 from .stylesheet import ROLE
 
 ZERO_WIDTH_SPACE = '\u200b'
@@ -156,12 +157,10 @@ class Table(QFrame):
         for cells in self._rows:        # a row's detail frame is one of its cells
             for cell in set(cells):     # a span row's cell is listed once per column
                 self._grid.removeWidget(cell)
-                # hide BEFORE the parent goes: a cell that is still shown when it becomes a
-                # top-level widget is shown again as a window of its own (a native title bar on
-                # Windows) for a frame, once per cell, on every rebuild (#14)
-                cell.hide()
-                cell.setParent(None)
-                cell.deleteLater()
+                # detach hides BEFORE the parent goes: a cell that is still shown when it becomes
+                # a top-level widget is shown again as a window of its own (a native title bar
+                # on Windows) for a frame, once per cell, on every rebuild (#14)
+                detach(cell, delete=True)
         self._rows, self._values, self._row_of = [], [], {}
         self._detail_frames, self._detail_values = {}, {}
         grid_row = 1                    # the header is grid row 0

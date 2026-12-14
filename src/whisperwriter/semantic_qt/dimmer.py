@@ -20,6 +20,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from . import tokens
+from .detach import detach
 from .form import qcolor
 
 
@@ -88,9 +89,7 @@ class Dimmer(QWidget):
             window.removeEventFilter(self._follow)
         if self.region is not None:
             self.region.removeEventFilter(self._follow)
-        self.hide()
-        self.setParent(None)
-        self.deleteLater()
+        detach(self, delete=True)
 
     def mousePressEvent(self, event):
         event.accept()

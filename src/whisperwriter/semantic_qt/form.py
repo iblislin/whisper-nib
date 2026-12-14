@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import motion, tokens
+from .detach import detach
 from .stylesheet import ERROR, NOTE_LEVEL, ROLE
 # #16 (Task A2): the colour and popup helpers moved to the app; the names stay importable here
 # for the widgets that are not migrated yet, and go with this package in Task Z.
@@ -418,8 +419,7 @@ class Field(QWidget):
                 holder.removeWidget(self.badge)
                 if self._title_row is None:
                     holder.takeAt(1)           # the gap set_badge put before it
-                self.badge.setParent(None)
-                self.badge.deleteLater()
+                detach(self.badge, delete=True)
                 self.badge = None
             return
         if self.badge is None:

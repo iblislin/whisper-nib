@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ERROR, ICON_VARIANT, ROLE, VARIANT
@@ -449,9 +450,7 @@ class ChipEditor(QWidget):
     def _rebuild(self):
         for chip in self.chips:
             self.grid.removeWidget(chip)
-            chip.hide()
-            chip.setParent(None)
-            chip.deleteLater()
+            detach(chip, delete=True)
         self.chips = []
         for i, value in enumerate(self._values):
             chip = Chip(self, value, self.keycap, self._delete_icon,
