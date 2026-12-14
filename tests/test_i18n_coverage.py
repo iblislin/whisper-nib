@@ -73,6 +73,12 @@ ALLOWED_LITERALS = {
 ALLOWED_HAN = {
     ('ui/settings_window.py', '逐字稿範例 Transcript sample 123'):
         'the font specimen beside 逐字稿框字型 (#93), the same in both interface languages',
+    ('ui/typing_preview.py', '今天的 standup 改到下午三點'):
+        'a dictation specimen the typing speed preview types (2026-12-14), not interface text',
+    ('ui/typing_preview.py', '請把 PR 的連結貼到群組'):
+        'a dictation specimen the typing speed preview types (2026-12-14), not interface text',
+    ('ui/typing_preview.py', '這個 bug 明天再修'):
+        'a dictation specimen the typing speed preview types (2026-12-14), not interface text',
     ('whisper_languages.py', '中文'): 'endonym: the language list names zh in Chinese',
     ('whisper_languages.py', '日本語'): 'endonym of ja',
     ('whisper_languages.py', '粵語'): 'endonym of yue',

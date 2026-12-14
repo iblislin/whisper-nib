@@ -427,6 +427,10 @@ JOIN_GRADIENT_FRACTION = 0.25
 # setting's value to the box.
 TYPING_CHAR_MS = 50
 TYPING_CATCH_UP_MS = DURATION_BASE_MS
+# The live preview beside misc.transcript_typing_ms (settings window, maintainer request 2026-12-14):
+# a complete sample stays this long before the next one starts from empty. WhisperNib's own choice;
+# the maintainer asked for 3 to 5 seconds.
+TYPING_PREVIEW_PAUSE_MS = 3000
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

@@ -112,6 +112,9 @@ def ui(**meta):
       font_sample    True: the value names a font (misc.transcript_font's label / interface); a
                      line of sample text beside the control is drawn in that font and redrawn as
                      the choice changes (#93)
+      typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
+                     preview beside the number input types a sample sentence at the value in the
+                     input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
       panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
@@ -1601,7 +1604,8 @@ class Misc(Section):
         50, ge=0, le=1000, title='Transcript typing speed',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms'),
+            display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms',
+            typing_sample=True),
         description=(
             'New text in the box that shows, in continuous mode, what you have said so far appears one '
             'character at a time, this many milliseconds per character.\n'

@@ -3460,6 +3460,10 @@ Takes effect after the program restarts.</source>
         <source>Keep editing</source>
         <translation>繼續編輯</translation>
     </message>
+    <message>
+        <source>Typing speed preview</source>
+        <translation>預覽打字速度</translation>
+    </message>
 </context>
 <context>
     <name>sign_in</name>
