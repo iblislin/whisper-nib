@@ -40,6 +40,7 @@ from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 from whisperwriter.ui.token_rate_chart import TokenRateChart
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 # The refresh interval: decided with the user (rc.5 item 21), not a Fomantic animation.
 REFRESH_MS = 2000
@@ -293,6 +294,10 @@ class ResourceSampler(QObject):
         self._busy = False
         self._lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='resources')
+        # #117: the worker emits on this relay, never on `sampled` itself, which the GUI thread
+        # may be deleting right now; the relay's queued delivery re-emits it on the GUI thread
+        self._relay = WorkerRelay()
+        self._relay.ready.connect(self.sampled)
 
     def request(self):
         with self._lock:
@@ -300,12 +305,15 @@ class ResourceSampler(QObject):
                 return
             self._busy = True
         try:
-            self._executor.submit(self._work)
+            self._executor.submit(self._work, self._relay)
         except RuntimeError:        # closed
             with self._lock:
                 self._busy = False
 
-    def _work(self):
+    def _work(self, relay):
+        # Runs on the worker thread: it touches only Python state of the sampler (the lock, the
+        # meter), never its Qt side; the Snapshot goes out through `relay`, which this call
+        # keeps alive (#117).
         try:
             if self._meter is None:
                 self._meter = self._factory()
@@ -317,7 +325,7 @@ class ResourceSampler(QObject):
                                    detail=f'{type(error).__name__}: {error}'))
         with self._lock:
             self._busy = False
-        self.sampled.emit(snapshot)
+        relay.ready.emit(snapshot)
 
     def close(self):
         """Close the meter on its own thread (the PDH query was opened there) and stop it."""
