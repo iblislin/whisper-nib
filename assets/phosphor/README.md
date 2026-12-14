@@ -48,6 +48,10 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `file-arrow-up` | 逐字稿 page: the drop zone's large icon (#98) |
 | `plus` | 逐字稿 page: the 「加入檔案」 button of the add / delete group (#103) |
 | `trash` | 逐字稿 page: the red 「刪除」 button of the add / delete group (#103) |
+| `pencil-simple` (again) | 修正 page toolbar: the 修正過 stat's icon, the list's edit icon in the same blue (#105) |
+| `check-circle` (again) | 修正 page toolbar: the 完全正確 stat's icon, the list's accept icon in the same green (#105) |
+| `tag` | 修正 page toolbar: the 已標註 stat's icon, neutral grey (#105; `check` is the 標註 button and `check-circle` is 完全正確, so neither reads as "labelled") |
+| `clock` | 修正 page toolbar: the 錄音總長 stat's icon, neutral grey (#105) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)

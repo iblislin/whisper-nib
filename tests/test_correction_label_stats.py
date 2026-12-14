@@ -30,8 +30,9 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QPoint, QSize, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QImage  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionFrame  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -174,13 +175,15 @@ class Durations(Recordings):
         self.assertEqual(cache.seconds('bad.wav'), 0.0)
 
 
-class StatsWidget(Recordings):
+class StatsCase(Recordings):
     def make(self, **kwargs):
         kwargs.setdefault('debounce_ms', 0)
         stats = ls.LabelStats(self.state, **kwargs)
         self.addCleanup(stats.close)
         return stats
 
+
+class StatsWidget(StatsCase):
     def test_four_read_only_numbers_each_with_its_unit_and_no_focus(self):
         stats = self.make()
         for key in ('labelled', 'corrected', 'exact', 'total'):
@@ -262,27 +265,32 @@ def _configure_if_open(app, _real=theme.configure_fomantic):
         pass        # already frozen by an earlier module's widget: keep its configuration
 
 
-class ToolbarRow(Recordings):
-    def setUp(self):
-        super().setUp()
-        # The real stylesheet and base font: sizes depend on them. The process is shared with other
-        # test modules (a leftover base font moved test_rec_indicator_session's wrap by a pixel),
-        # so what was there before is put back afterwards.
-        self._saved = (APP.font(), APP.styleSheet(), APP.style().name())
-        self.addCleanup(self._restore_app)
-        # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
-        # the same process may have built one: configure it only when that has not happened, so
-        # this module passes alone and in any shard order.
-        with mock.patch.object(theme, 'configure_fomantic', side_effect=_configure_if_open):
-            theme.apply_theme(APP)
-        self.page = CorrectionPage(self.state)
-        self.addCleanup(self.page.close)
+def apply_real_theme(case):
+    """The real stylesheet and base font for a test case: sizes depend on them. The process is
+    shared with other test modules (a leftover base font moved test_rec_indicator_session's wrap by
+    a pixel), so what was there before is put back afterwards."""
+    saved = (APP.font(), APP.styleSheet(), APP.style().name())
 
-    def _restore_app(self):
-        font, sheet, style = self._saved
+    def restore():
+        font, sheet, style = saved
         APP.setStyleSheet(sheet)
         APP.setFont(font)
         APP.setStyle(style)
+
+    case.addCleanup(restore)
+    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
+    # the same process may have built one: configure it only when that has not happened, so
+    # this module passes alone and in any shard order.
+    with mock.patch.object(theme, 'configure_fomantic', side_effect=_configure_if_open):
+        theme.apply_theme(APP)
+
+
+class ToolbarRow(Recordings):
+    def setUp(self):
+        super().setUp()
+        apply_real_theme(self)
+        self.page = CorrectionPage(self.state)
+        self.addCleanup(self.page.close)
 
     def show_at(self, width):
         self.page.resize(width, theme.px(60, 16))
@@ -297,6 +305,17 @@ class ToolbarRow(Recordings):
         button, stats = self.page.popup_button, self.page.label_stats
         self.assertLess(self.origin(stats).y(), self.origin(button).y() + button.height())
         self.assertGreater(self.origin(stats).x(), self.origin(button).x() + button.width())
+
+    def test_beside_the_button_the_stats_take_all_the_spare_width_and_stay_on_one_line(self):
+        # The row's trailing stretch once took half the spare width, so the four statistics wrapped
+        # onto two lines on a 1600 px page although they fitted on one (maintainer, 2026-12-14).
+        button, stats = self.page.popup_button, self.page.label_stats
+        wide = button.sizeHint().width() + stats.sizeHint().width() + theme.px(4, 16)
+        self.show_at(wide)
+        one_line = max(child.height() for child in stats.findChildren(QLineEdit))
+        self.assertGreater(self.origin(stats).x(), self.origin(button).x() + button.width())
+        self.assertLess(stats.height(), 2 * one_line,
+                        'the statistics wrapped although the row had room for them on one line')
 
     def test_the_stats_wrap_to_their_own_row_when_the_row_is_narrow(self):
         button, stats = self.page.popup_button, self.page.label_stats
@@ -313,6 +332,165 @@ class ToolbarRow(Recordings):
         self.page.show()
         settle(lambda: False, timeout=0.2)
         self.assertLessEqual(self.page.minimumSizeHint().width(), theme.px(40, 16))
+
+
+class Lengths:
+    """Stands in for DurationCache: every labelled clip lasts `seconds`."""
+
+    def __init__(self, seconds):
+        self._seconds = seconds
+
+    def seconds(self, wav):
+        return self._seconds
+
+
+def long_statuses():
+    """12,345 labelled clips: 1,234 edit (corrected) and 11,111 accept (exactly right)."""
+    statuses = {f'e{i}.wav': 'edit' for i in range(1234)}
+    statuses.update({f'a{i}.wav': 'accept' for i in range(11111)})
+    return statuses
+
+
+def scaled_font(widget, factor):
+    """The widget's font with its point size multiplied by `factor`."""
+    font = QFont(widget.font())
+    font.setPointSizeF(font.pointSizeF() * factor)
+    return font
+
+
+KEYS = ('labelled', 'corrected', 'exact', 'total')
+# (key, Phosphor icon name, colour token, zh-TW title): the two coloured icons are the history
+# list's, the two others neutral grey.
+ICON_CASES = (
+    ('labelled', 'tag', theme.GREY, '已標註'),
+    ('corrected', 'pencil-simple', theme.BLUE, '修正過'),
+    ('exact', 'check-circle', theme.GREEN, '完全正確'),
+    ('total', 'clock', theme.GREY, '錄音總長'),
+)
+
+
+class NumberBoxes(StatsCase):
+    """The number box is as wide as its text (#105): five-digit values are not clipped, at scale 1.0
+    and at 1.5 (QT_SCALE_FACTOR is read when the application starts, so the base font is scaled).
+    The real stylesheet is applied: without it the box's padding is not there to clip the text."""
+
+    def setUp(self):
+        super().setUp()
+        apply_real_theme(self)
+
+    def long_stats(self, factor=1.0):
+        stats = self.make(read=long_statuses, durations=Lengths(599994 / 12345))
+        if factor != 1.0:
+            # Each number box has its own font (the theme sets it), so the box's text is scaled
+            # too, not only the row's: that is the text a 1.5 screen draws at a logical size.
+            for control in [stats.control(key) for key in KEYS]:
+                control.setFont(scaled_font(control, factor))
+            stats.setFont(scaled_font(stats, factor))
+        stats.resize(theme.px(100, 16), theme.px(6, 16))
+        stats.show()
+        self.assertTrue(settle(lambda: stats.control('total').text() == '9,999.9'))
+        return stats
+
+    def assert_text_fits(self, stats, key):
+        control = stats.control(key)
+        text = control.text()
+        advance = control.fontMetrics().horizontalAdvance(text)
+        # Weak on its own: QLineEdit's contentsRect is the whole box, the style's frame, border and
+        # padding are not taken off it, so a clipped text passes this line.
+        self.assertLessEqual(advance, control.contentsRect().width(), key)
+        # The style's text rect (SE_LineEditContents) is what the text is drawn into.
+        option = QStyleOptionFrame()
+        option.initFrom(control)
+        option.rect = control.rect()
+        option.lineWidth = control.style().pixelMetric(QStyle.PM_DefaultFrameWidth, option, control)
+        text_rect = control.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option,
+                                                   control)
+        self.assertLessEqual(advance + 2 * ls.TEXT_MARGIN_PX, text_rect.width(),
+                             f'{key}: {text!r} does not fit a box {control.width()} px wide')
+
+    def test_long_values_are_not_clipped_at_scale_1_0(self):
+        stats = self.long_stats()
+        self.assertEqual([stats.control(key).text() for key in KEYS],
+                         ['12,345', '1,234', '11,111', '9,999.9'])
+        for key in KEYS:
+            self.assert_text_fits(stats, key)
+
+    def test_long_values_are_not_clipped_at_scale_1_5(self):
+        stats = self.long_stats(factor=1.5)
+        self.assertEqual([stats.control(key).text() for key in KEYS],
+                         ['12,345', '1,234', '11,111', '9,999.9'])
+        for key in KEYS:
+            self.assert_text_fits(stats, key)
+
+    def test_the_row_gives_each_box_and_unit_its_size_hint(self):
+        # Measured before the fix: a 197 px item was placed at 172 px and its unit label squeezed.
+        stats = self.long_stats()
+        for key in KEYS:
+            labeled = stats.labeled(key)
+            self.assertGreaterEqual(labeled.width(), labeled.sizeHint().width(), key)
+            self.assertGreaterEqual(labeled.label.width(), labeled.label.sizeHint().width(), key)
+
+
+class StatIcons(StatsCase):
+    """Each title is an icon (#105): the list's icons in the list's colours, and the full title as
+    the tooltip and accessible name of the icon and of the number."""
+
+    def setUp(self):
+        super().setUp()
+        apply_real_theme(self)
+
+    def test_each_stat_shows_its_icon_name_and_colour(self):
+        stats = self.make()
+        for key, name, colour, _title in ICON_CASES:
+            self.assertEqual(stats.icon_name(key), name, key)
+            self.assertEqual(stats.icon_colour(key), colour, key)
+            image = stats.icon(key).pixmap().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+            target = QColor(colour)
+            visible = [image.pixelColor(x, y) for x in range(image.width())
+                       for y in range(image.height()) if image.pixelColor(x, y).alpha() > 0]
+            self.assertGreater(len(visible), 20, f'{key}: the icon is blank')
+            # Edge pixels are premultiplied, so unpremultiplying them amplifies the rounding (a pixel
+            # of alpha 10 can be off by 9): the colour is checked where the coverage is at least half,
+            # where the error is at most a unit. The strokes are thinner than a pixel at this size, so
+            # no pixel need be fully opaque.
+            covered = [p for p in visible if p.alpha() >= 128]
+            self.assertTrue(covered, f'{key}: no pixel with half coverage')
+            for pixel in covered:
+                for channel, value in ((pixel.red(), target.red()), (pixel.green(), target.green()),
+                                       (pixel.blue(), target.blue())):
+                    self.assertLessEqual(abs(channel - value), 2,
+                                         f'{key}: {pixel.name()} (alpha {pixel.alpha()}) is not {colour}')
+
+    def test_the_coloured_icons_equal_the_history_lists_icons(self):
+        stats = self.make()
+        side = stats.fontMetrics().lineSpacing()
+        ratio = stats.devicePixelRatioF()
+        for key, action in (('corrected', 'edit'), ('exact', 'accept')):
+            expected = cpn.status_icon(action, side, ratio).pixmap(QSize(side, side))
+            actual = stats.icon(key).pixmap()
+            self.assertEqual(actual.toImage().convertToFormat(QImage.Format.Format_ARGB32),
+                             expected.toImage().convertToFormat(QImage.Format.Format_ARGB32), key)
+
+    def test_each_icon_is_one_line_of_the_toolbar_text_tall(self):
+        stats = self.make()
+        for key, _name, _colour, _title in ICON_CASES:
+            pixmap = stats.icon(key).pixmap()
+            self.assertEqual(pixmap.height() / pixmap.devicePixelRatio(),
+                             stats.fontMetrics().lineSpacing(), key)
+
+    def test_the_full_title_is_the_tooltip_and_accessible_name_of_icon_and_number(self):
+        stats = self.make()
+        for key, _name, _colour, title in ICON_CASES:
+            for widget in (stats.icon(key), stats.control(key)):
+                self.assertEqual(widget.toolTip(), title, key)
+                self.assertEqual(widget.accessibleName(), title, key)
+
+    def test_no_label_shows_a_title_text_any_more(self):
+        stats = self.make()
+        texts = {label.text() for label in stats.findChildren(QLabel)}
+        for old in ('Labelled', 'Corrected', 'Exactly right', 'Total audio',
+                    '已標註', '修正過', '完全正確', '錄音總長'):
+            self.assertNotIn(old, texts)
 
 
 if __name__ == '__main__':

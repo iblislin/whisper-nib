@@ -172,7 +172,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:655 |
 | `QLabel` | 31 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/api_account.py:156, ui/api_account.py:191, ui/app_window.py:170 and 27 more |
-| `QLineEdit` | 3 | Text input | ui/label_stats.py:157, ui/settings_widgets.py:353, ui/settings_window.py:859 |
+| `QLineEdit` | 3 | Text input | ui/label_stats.py:178, ui/settings_widgets.py:353, ui/settings_window.py:859 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:883 |
 | `QMenu` | 2 | Tray menu | tray.py:105, ui/recent_errors.py:304 |
 | `QPushButton` | 41 | Button (grey, primary, basic) | evalset/ui.py:481, ui/api_account.py:201, ui/app_window.py:214, ui/app_window.py:218 and 37 more |
