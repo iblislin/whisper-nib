@@ -123,7 +123,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.transcript_font', 'Transcript box font'),
     QT_TRANSLATE_NOOP('config:misc.transcript_font', 'The font of the box that shows, in continuous mode, what you have said so far.\n• Label font: the Iansui-based font of the status window; it has every character.\n• Interface font: the font the windows of the program use.\n\nA character the chosen font lacks is drawn from another font of the system. The next text shown uses the new choice.'),
     QT_TRANSLATE_NOOP('config:misc.transcript_typing_ms', 'Transcript typing speed'),
-    QT_TRANSLATE_NOOP('config:misc.transcript_typing_ms', 'New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.\n• 0: the text shows at once, without the typing.\n• Recommended: 50.\n\nA backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.'),
+    QT_TRANSLATE_NOOP('config:misc.transcript_typing_ms', 'New text in the box that shows, in continuous mode, what you have said so far appears one character at a time, this many milliseconds per character.\n• 0: the text shows at once, without the typing.\n• Recommended: 30.\n\nA backlog of text is always typed out within 0.6 seconds, so the box never falls far behind your speech. The next text shown uses the new speed.'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Noise on completion'),
     QT_TRANSLATE_NOOP('config:misc.noise_on_completion', 'Play a short chime once the text has been typed.'),
     QT_TRANSLATE_NOOP('config:misc.save_recordings', 'Save recordings'),

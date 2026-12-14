@@ -1598,10 +1598,10 @@ class Misc(Section):
             'A character the chosen font lacks is drawn from another font of the system. The next '
             'text shown uses the new choice.'))
     # 2026-12-14 (maintainer request): the typing effect's step per character; 0 shows the text at
-    # once. The default is the UI's TYPING_CHAR_MS (50), not imported here: the model layer does not
+    # once. The default is the UI's TYPING_CHAR_MS (30), not imported here: the model layer does not
     # import the UI. A new key with a default needs no schema step (like transcript_font).
     transcript_typing_ms: int = Field(
-        50, ge=0, le=1000, title='Transcript typing speed',
+        30, ge=0, le=1000, title='Transcript typing speed',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.transcript_font', applies_when=[STATUS_WINDOW_ON], step=10, suffix=' ms',
@@ -1610,7 +1610,7 @@ class Misc(Section):
             'New text in the box that shows, in continuous mode, what you have said so far appears one '
             'character at a time, this many milliseconds per character.\n'
             '• 0: the text shows at once, without the typing.\n'
-            '• Recommended: 50.\n\n'
+            '• Recommended: 30.\n\n'
             'A backlog of text is always typed out within 0.6 seconds, so the box never falls far behind '
             'your speech. The next text shown uses the new speed.'))
     noise_on_completion: bool = Field(

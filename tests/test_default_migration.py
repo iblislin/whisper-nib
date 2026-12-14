@@ -192,6 +192,34 @@ class TheApiBaseUrlDefaultIsEmpty(Case):
         self.assertEqual(cm.default_migrations, [])
 
 
+class TheTypingSpeedDefaultIs30(Case):
+    """#93 (2026-12-14): the typing speed's default is 30 ms. A file that still holds rc.10's 50 ms
+    reads as 30, a value the user chose stays, and a missing key gets the default."""
+    TYPING = ('misc', 'transcript_typing_ms')
+
+    def typing_file(self, value):
+        return self.write({'schema_version': config_models.SCHEMA_VERSION,
+                           'misc': {'transcript_typing_ms': value}})
+
+    def test_the_old_50_loads_as_30_and_the_log_says_so(self):
+        cm, log = self.load(self.typing_file(50))
+        self.assertEqual(cm.get_config_value(*self.TYPING), 30)
+        self.assertEqual([(m.path, m.old, m.new) for m in cm.default_migrations],
+                         [('misc.transcript_typing_ms', 50, 30)])
+        self.assertIn('[misc.transcript_typing_ms]', log)
+
+    def test_a_value_the_user_chose_stays(self):
+        cm, _ = self.load(self.typing_file(40))
+        self.assertEqual(cm.get_config_value(*self.TYPING), 40)
+        self.assertEqual(cm.default_migrations, [])
+
+    def test_a_file_without_the_key_gets_30_and_no_migration(self):
+        cm, _ = self.load(self.write({'schema_version': config_models.SCHEMA_VERSION,
+                                      'misc': {'print_to_terminal': True}}))
+        self.assertEqual(cm.get_config_value(*self.TYPING), 30)
+        self.assertEqual(cm.default_migrations, [])
+
+
 class TheValueTypeMatters(unittest.TestCase):
     def test_a_bool_is_not_a_number(self):
         self.assertFalse(config_defaults.same_value(True, 1))

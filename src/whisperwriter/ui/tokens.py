@@ -419,13 +419,14 @@ SESSION_TEXT_MAX_LINES = 5
 TRANSCRIPT_BOX_TEXT = LABEL_TEXT
 JOIN_GRADIENT_FRACTION = 0.25
 # The typing effect of the transcript box (#89 follow-up): new text appears one user-perceived
-# character at a time. TYPING_CHAR_MS is WhisperNib's own choice (the maintainer asked 50 or 100 ms,
-# 2026-12-13): 50 ms types a 40-character segment in 2 s, before the next segment usually arrives.
+# character at a time. TYPING_CHAR_MS is WhisperNib's own choice: the maintainer asked for 50 or 100 ms
+# (2026-12-13, 50 was the first choice) and chose 30 ms on 2026-12-14 after the live preview. 30 ms
+# types a 40-character segment in 1.2 s, before the next segment usually arrives.
 # When more characters are waiting than can be typed at that speed within TYPING_CATCH_UP_MS, the
 # step shortens so the backlog is typed in TYPING_CATCH_UP_MS (the box never lags far behind speech).
 # The default of the setting misc.transcript_typing_ms (0 = no typing effect); RecIndicator hands the
 # setting's value to the box.
-TYPING_CHAR_MS = 50
+TYPING_CHAR_MS = 30
 TYPING_CATCH_UP_MS = DURATION_BASE_MS
 # The live preview beside misc.transcript_typing_ms (settings window, maintainer request 2026-12-14):
 # a complete sample stays this long before the next one starts from empty. WhisperNib's own choice;
