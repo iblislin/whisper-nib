@@ -43,7 +43,7 @@ VIRTUAL_SCREEN = (1600, 1100)       # logical px; the window is its own default 
 # What the page shows. Plain, generic values: a healthy local whisper.cpp setup.
 MODEL_NAME = 'whisper-turbo-zhtw r3.2'
 DEVICE_NAME = 'GPU (Vulkan)'
-ACTIVATION_KEY = 'right ctrl'
+ACTIVATION_KEY = 'ctrl_right'     # the config format; 'right ctrl' showed as an invalid key
 LAST_TRANSCRIPTION_S = 0.8
 LAST_AUDIO_S = 6.2
 LAST_OUTPUT_TOKENS = 34          # #26: the row's token rate (42 tokens/s at 0.8 s)
