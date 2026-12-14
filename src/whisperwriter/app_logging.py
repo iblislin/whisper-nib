@@ -23,6 +23,10 @@ APP_LOGGERS = (
     'streaming_partials',
     'label_stats',
     'whisperwriter.ui.transcript_box',
+    # #48: these log only exception type names and states, never a key, code or token.
+    'whisperwriter.app_sign_in',
+    'whisperwriter.credentials',
+    'whisperwriter.key_health',
 )
 
 # The one handler configure() attaches; calling configure() again reuses it.
