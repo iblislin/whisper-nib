@@ -13,6 +13,10 @@ It has no `schema_version`, so it is version 1 and runs every step of the chain 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_config_win_v014.py
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import shutil
 import sys
 import tempfile

@@ -11,6 +11,10 @@ Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_launchers
 The commands are run with a throwaway HOME and a fake "python" that only prints what it was
 given: nothing of the real home, the real service or the real recordings is touched.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import ast
 import os
 import stat

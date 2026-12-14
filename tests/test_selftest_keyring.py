@@ -14,6 +14,10 @@ anything the selftest prints or reports.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_selftest_keyring -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import io
 import json

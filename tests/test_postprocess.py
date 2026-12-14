@@ -11,6 +11,10 @@ behaviour of the passes themselves is pinned by tests/test_replacements_dsl.py,
 tests/test_exclamation_context.py, tests/test_opencc_cache.py and the transcription spec
 tests, which call them through whisperwriter.transcription (the names are re-exported).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import subprocess

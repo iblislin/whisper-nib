@@ -8,6 +8,10 @@ Run:  PYTHONDONTWRITEBYTECODE=1 ~/venv/whisper-nib-314/bin/python -m unittest te
 Standard library only (so is the module). Nothing reads a real recording or a real checkpoint: every
 directory is built under a TemporaryDirectory.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import ast
 import importlib.util
 import io

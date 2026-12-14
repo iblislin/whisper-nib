@@ -14,6 +14,10 @@ the file. Every test works in a temp dir, never on the user's real configuration
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_overrides
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import shutil
 import sys
 import tempfile

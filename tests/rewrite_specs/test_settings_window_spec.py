@@ -26,6 +26,10 @@ Test seams a rewrite must keep: the module-level names `credentials`, `app_sign_
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
           discover -s tests -p 'test_settings_window_spec.py'
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sandboxed  # noqa: E402,F401
 import copy
 import os
 import sys

@@ -11,6 +11,10 @@ whole arm against a simulated Windows Installer (a fake msiexec that creates and
 a temporary LOCALAPPDATA, with knobs that make an upgrade go wrong). Only CI proves the real
 msiexec, the registry and the program itself.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import hashlib
 import io

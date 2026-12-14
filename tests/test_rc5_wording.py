@@ -6,6 +6,10 @@ user reads it (the translation catalogue and the docs), not the earlier 「熱�
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rc5_wording
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import glob
 import os
 import sys

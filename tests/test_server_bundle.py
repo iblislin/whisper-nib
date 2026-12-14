@@ -10,6 +10,10 @@ temporary folder, one form of reference each.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_server_bundle -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import hashlib
 import importlib.util

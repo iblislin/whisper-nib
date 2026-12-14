@@ -17,6 +17,10 @@ Texts are the zh-TW strings of the design (docs/superpowers/specs/2026-12-11-app
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_api_account -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import datetime
 import os
 import sys

@@ -12,6 +12,10 @@ The launcher is run with a throwaway HOME and a fake venv whose "python" only pr
 was given: the real home, the real venv and the real service are not touched.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import re
 import stat
 import subprocess

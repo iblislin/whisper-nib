@@ -8,6 +8,10 @@ Run:  ~/venv/whisper-writer/bin/python tests/test_evalset_store.py -v
 Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
 recordings/ (the user's voice and dictation) is never read or written.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import stat

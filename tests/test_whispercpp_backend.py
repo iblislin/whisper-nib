@@ -10,6 +10,10 @@ The lifecycle tests start tests/fake_whisper_server.py as the "whisper-server" b
 nothing here needs whisper.cpp, a model or a GPU, and no audio but synthetic silence is
 sent. transcription.transcribe() is never called (it saves recordings).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import io
 import json
 import os
