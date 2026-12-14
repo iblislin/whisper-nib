@@ -128,7 +128,9 @@ def ui(**meta):
       token_budget  'end' | 'start': a text the model reads as a Whisper prompt; the window
                      shows a live token counter under it (ui/token_budget.py), and the value
                      says which end of a text over the cap the model keeps ('end': the last
-                     223 tokens; 'start': the first 223)
+                     223 tokens; 'start': the first 223). A mapping {backend: 'end' | 'start'}
+                     where the backends differ (#73, the hotwords); in API mode the counter
+                     then names no end, the server's engine decides
       openai_unsupported  True: api.openai.com does not receive this text (the counter says so
                      in API mode to that address)
       in_window      False: kept only so older files load; the settings window omits it
@@ -1009,7 +1011,8 @@ class Common(Section):
     hotwords: StringList = Field(
         [], title='Hotwords',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True, list='ordered',
-                             token_budget='start', openai_unsupported=True),
+                             token_budget={'ctranslate2': 'start', 'whispercpp': 'end'},
+                             openai_unsupported=True),
         description=(
             'Words the model tends to mis-hear, given to it again for every 30-second window. '
             'Unlike the initial prompt, this list is never pushed out by text already '
