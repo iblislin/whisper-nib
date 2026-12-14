@@ -132,7 +132,7 @@ class SharedLabels(Case):
         icon_panel = self.panel.list.item(0).data(Qt.UserRole)
         icon_popup = self.popup.list.item(0).data(Qt.UserRole)
         self.assertEqual((icon_panel, icon_popup), ('edit', 'edit'))
-        self.assertEqual(self.panel.committed.toPlainText(), 'corrected text')
+        self.assertEqual(self.panel.committed.toPlainText(), '測試句子編號11 hello 11')   # the recognition
         rows = read_jsonl(os.path.join(self.tmp, 'corrections.jsonl'))
         self.assertEqual([r['wav'] for r in rows], [wav])
 
@@ -141,7 +141,7 @@ class SharedLabels(Case):
         self.panel.edit.setPlainText('fixed in the main window')
         self.panel.verify_button.click()
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'edit')
-        self.assertEqual(self.popup.committed.toPlainText(), 'fixed in the main window')
+        self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')   # the recognition
 
     def test_enter_in_the_embedded_view_labels_and_does_not_paste(self):
         self.open_both()
@@ -634,8 +634,9 @@ class TextAreasShareTheHeight(Case):
 
 
 class DiffHighlight(Case):
-    """#106: the result box (`committed`, top) marks what the correction (`edit`, bottom)
-    changed, in red, and the correction marks what it added, in green; both live."""
+    """#106: the top box (`committed`) always holds the text that was recognised; it marks what
+    the correction (`edit`, bottom) removed from it, in red, and the correction marks what it
+    added, in green; both live. Whether the entry was submitted does not matter."""
 
     def setUp(self):
         super().setUp()
@@ -644,8 +645,15 @@ class DiffHighlight(Case):
         APP.processEvents()
         self.wav = self.state.entries[0][0]
 
-    def commit(self, text, wav=None):
-        self.state.set_label(wav or self.wav, committed=text)
+    def recognise(self, text, wav=None):
+        """Make `text` what was recognised for a row (the first by default) and show that row
+        again, so that both boxes start from it."""
+        wav = wav or self.wav
+        index = next(i for i, (key, _) in enumerate(self.state.entries) if key == wav)
+        self.state.entries[index] = (wav, text)
+        other = self.panel._row_of_entry(1 if index == 0 else 0)
+        self.panel.list.setCurrentRow(other)
+        self.panel.list.setCurrentRow(self.panel._row_of_entry(index))
 
     def spans(self, box):
         return [box.toPlainText()[start:end] for start, end in box.diff_ranges()]
@@ -655,13 +663,13 @@ class DiffHighlight(Case):
         self.panel.update_diff()
 
     def test_a_replace_marks_both_boxes(self):
-        self.commit('今天天氣很好')
+        self.recognise('今天天氣很好')
         self.type_and_settle('今天天器很好')
         self.assertEqual(self.spans(self.panel.committed), ['氣'])
         self.assertEqual(self.spans(self.panel.edit), ['器'])
 
     def test_the_boxes_get_the_deleted_and_the_inserted_colour(self):
-        self.commit('今天天氣很好')
+        self.recognise('今天天氣很好')
         self.type_and_settle('今天天器很好')
         self.assertEqual(self.panel.committed.diff_colour().name().upper(),
                          theme.DIFF_DELETED_BACKGROUND)
@@ -669,25 +677,25 @@ class DiffHighlight(Case):
                          theme.DIFF_INSERTED_BACKGROUND)
 
     def test_an_insertion_marks_only_the_correction(self):
-        self.commit('今天很好')
+        self.recognise('今天很好')
         self.type_and_settle('今天天氣很好')
         self.assertEqual(self.panel.committed.diff_ranges(), [])
         self.assertEqual(self.spans(self.panel.edit), ['天氣'])
 
     def test_a_deletion_marks_only_the_result(self):
-        self.commit('今天天氣很好')
+        self.recognise('今天天氣很好')
         self.type_and_settle('今天很好')
         self.assertEqual(self.spans(self.panel.committed), ['天氣'])
         self.assertEqual(self.panel.edit.diff_ranges(), [])
 
     def test_an_english_word_is_marked_whole(self):
-        self.commit('use whisper here')
+        self.recognise('use whisper here')
         self.type_and_settle('use whispers here')
         self.assertEqual(self.spans(self.panel.committed), ['whisper'])
         self.assertEqual(self.spans(self.panel.edit), ['whispers'])
 
     def test_typing_updates_the_marks_after_the_debounce(self):
-        self.commit('今天天氣很好')
+        self.recognise('今天天氣很好')
         self.type_and_settle('今天天器很好')
         stale = self.panel.edit.diff_ranges()
         self.panel.edit.setPlainText('今天天氣很好嗎')
@@ -705,37 +713,62 @@ class DiffHighlight(Case):
         self.assertEqual(theme.DIFF_DEBOUNCE_MS, theme.DURATION_FAST_MS)
 
     def test_identical_texts_mark_nothing(self):
-        self.commit('今天天氣很好')
+        self.recognise('今天天氣很好')
         self.type_and_settle('今天天器很好')
         self.type_and_settle('今天天氣很好')
         self.assertEqual(self.panel.committed.diff_ranges(), [])
         self.assertEqual(self.panel.edit.diff_ranges(), [])
 
-    def test_an_empty_result_marks_nothing(self):
+    def test_an_untouched_entry_shows_the_recognition_on_top_and_marks_nothing(self):
+        for row in range(self.panel.list.count()):
+            self.panel.list.setCurrentRow(row)
+            self.assertEqual(self.panel.committed.toPlainText(),
+                             self.panel.edit.toPlainText(), f'row {row}')
+            self.assertEqual(self.panel.committed.diff_ranges(), [])
+            self.assertEqual(self.panel.edit.diff_ranges(), [])
+
+    def test_the_top_box_is_the_recognition_even_when_a_correction_was_submitted_before(self):
+        self.recognise('今天天氣很好')
+        self.state.set_label(self.wav, action='edit', committed='今天天器很好')
+        self.assertEqual(self.panel.committed.toPlainText(), '今天天氣很好')
+        self.assertEqual(self.panel.committed.placeholderText(), '')
+
+    def test_an_edited_entry_that_was_not_submitted_is_marked(self):
+        self.recognise('今天天氣很好')
+        self.type_and_settle('今天天器很好')
+        self.assertNotIn(self.wav, self.state.statuses)
+        self.assertEqual(self.spans(self.panel.committed), ['氣'])
+        self.assertEqual(self.spans(self.panel.edit), ['器'])
+
+    def test_submitting_keeps_the_recognition_on_top_and_the_marks(self):
+        self.recognise('今天天氣很好')
+        self.type_and_settle('今天天器很好')
+        self.panel.verify_button.click()
+        self.assertEqual(self.state.statuses[self.wav], 'edit')
+        self.assertEqual(self.panel.committed.toPlainText(), '今天天氣很好')
+        self.assertEqual(self.spans(self.panel.committed), ['氣'])
+        self.assertEqual(self.spans(self.panel.edit), ['器'])
+
+    def test_an_empty_recognition_marks_the_whole_correction(self):
+        self.recognise('')
         self.type_and_settle('something typed')
-        self.assertEqual(self.panel.committed.toPlainText(), '')
-        self.assertEqual(self.panel.edit.diff_ranges(), [])
         self.assertEqual(self.panel.committed.diff_ranges(), [])
+        self.assertEqual(self.spans(self.panel.edit), ['something typed'])
 
     def test_selecting_a_row_marks_at_once(self):
-        other = self.state.entries[1][0]
         self.panel.list.setCurrentRow(1)
         shown = self.panel.edit.toPlainText()
+        self.panel.edit.setPlainText(shown.replace('測', '側'))      # a draft of row 1
+        self.panel.update_diff()
         self.panel.list.setCurrentRow(0)
-        self.commit(shown.replace('測', '側'), other)
+        self.assertEqual(self.panel.edit.diff_ranges(), [])
         self.panel.list.setCurrentRow(1)
         self.assertFalse(self.panel.diff_pending(), 'no wait for a row change')
-        self.assertEqual(self.spans(self.panel.committed), ['側'])
-        self.assertEqual(self.spans(self.panel.edit), ['測'])
-
-    def test_a_new_result_marks_at_once(self):
-        self.type_and_settle('今天天氣很好')
-        self.commit('今天天器很好')
-        self.assertEqual(self.spans(self.panel.committed), ['器'])
-        self.assertEqual(self.spans(self.panel.edit), ['氣'])
+        self.assertEqual(self.spans(self.panel.committed), ['測'])
+        self.assertEqual(self.spans(self.panel.edit), ['側'])
 
     def test_marking_leaves_the_text_and_the_undo_stack_alone(self):
-        self.commit('今天天氣很好')
+        self.recognise('今天天氣很好')
         self.panel.edit.setPlainText('今天天器很好')
         document = self.panel.edit.document()
         before = (self.panel.edit.toPlainText(), self.panel.committed.toPlainText(),
@@ -750,10 +783,12 @@ class DiffHighlight(Case):
 
     def test_the_popup_and_the_main_window_page_have_it_too(self):
         self.popup.open_popup()
-        self.commit('今天天氣很好')
-        self.popup.panel.edit.setPlainText('今天天器很好')
+        shown = self.popup.panel.edit.toPlainText()
+        self.assertEqual(self.popup.panel.committed.toPlainText(), shown)
+        self.popup.panel.edit.setPlainText(shown.replace('測', '側'))
         self.popup.panel.update_diff()
         self.assertTrue(self.popup.panel.committed.diff_ranges())
+        self.assertTrue(self.popup.panel.edit.diff_ranges())
         page = CorrectionPage(self.state)
         self.assertTrue(hasattr(page.panel.edit, 'diff_ranges'))
         self.assertTrue(hasattr(page.panel.committed, 'diff_ranges'))

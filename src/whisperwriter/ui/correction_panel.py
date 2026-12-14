@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The correction view (rc.5 item 5), extracted from the floating popup so the same widget also
-sits in the main window: the recent dictations, what was last submitted for the selected one,
-a text box that keeps a draft per row, the recording's waveform and the key table.
+sits in the main window: the recent dictations, what was recognised for the selected one, with
+a diff against the text box below it (#106), a text box that keeps a draft per row, the recording's waveform and the key table.
 
 `CorrectionSource` is the interface the panel reads and writes through (rows, labels, audio,
 persisting a submission); `CorrectionState` is its dictation implementation, and the only code
@@ -57,7 +57,6 @@ RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'   # app_paths.RECORDINGS_ENV; test
 # fallback. The list shows VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
 VISIBLE_ROWS = 10
-NOT_COMMITTED = QT_TRANSLATE_NOOP('correction_popup', '(not submitted yet)')
 ROW_EXTRA_EM = 0.3
 BOX_EXTRA_EM = 0.7
 COMMITTED_LINES = 2
@@ -741,6 +740,13 @@ class CorrectionSource(QObject):
         """The text the box starts with for a row whose listed text is `original`."""
         return original
 
+    def recognised_text(self, key, original):
+        """What the engine recognised for a row whose listed text is `original`: the panel's top
+        box and the left side of its diff (#106). A source whose listed text can be an edit of
+        the recognition overrides this; by default the listed text is the recognition and a
+        row's box starts from it, so an untouched row shows no marks."""
+        return self.display_text(key, original)
+
     def row_label(self, key, text):
         """The list row's text; `text` is already the display_text."""
         return text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
@@ -821,7 +827,7 @@ class CorrectionState(CorrectionSource):
 
 
 class CorrectionPanel(QWidget):
-    """The correction view: history list, what was last submitted, the text box (a draft is
+    """The correction view: history list, what was recognised, the text box (a draft is
     kept per row), the recording's waveform and the key table.
 
     Extracted from CorrectionPopup (rc.5 item 5) so the same view can sit in the main window.
@@ -899,9 +905,12 @@ class CorrectionPanel(QWidget):
         self._set_visible_rows(VISIBLE_ROWS)
         layout.addWidget(self.list)
 
-        # What was last SUBMITTED for the selected entry, read-only, so a correction can be
-        # checked after the fact (user, 2026-10-23). Not focusable: Tab still goes
-        # list <-> edit box, and it can never be typed into by mistake.
+        # What the engine RECOGNISED for the selected entry, read-only, always (#106, maintainer
+        # 2026-12-14; until then it was what was last submitted, so a correction could be checked
+        # after the fact, user 2026-10-23: whether a row was submitted is now its status icon).
+        # The correction box is compared with it. Not focusable: Tab still goes
+        # list <-> edit box, and it can never be typed into by mistake. The attribute keeps its
+        # old name, `committed`, which the popup, the tests and the docs use.
         # The result box and the correction box share the height the page leaves over, equally
         # (#96): one minimum for both, and a size hint of that minimum (Ignored) so that a
         # parent that gives the panel no extra space sizes both boxes the same.
@@ -913,7 +922,6 @@ class CorrectionPanel(QWidget):
         self.committed.setFont(font)
         self.committed.setMinimumHeight(box_min)
         self.committed.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
-        self.committed.setPlaceholderText(tr(NOT_COMMITTED))
         self.committed.setStyleSheet(
             f'QPlainTextEdit {{ background: {READONLY_BACKGROUND}; color: {READONLY_TEXT}; }}')
         layout.addWidget(self.committed, 1)
@@ -1112,9 +1120,7 @@ class CorrectionPanel(QWidget):
             item = self.list.item(row)
             if self._entries_wav(row) == wav:
                 self._set_status(item, self.state.statuses.get(wav))
-        entry = self._current_entry()
-        if 0 <= entry < len(self.state.entries) and self.state.entries[entry][0] == wav:
-            self._show_committed(entry)
+        # the top box is the recognition, which a label does not change (#106)
 
     def _entries_wav(self, row):
         """The wav of list row `row`; None for a header (or no such row)."""
@@ -1161,7 +1167,7 @@ class CorrectionPanel(QWidget):
             self._shown_wav = wav
             self.edit.moveCursor(QTextCursor.End)
             self._load_audio(row)
-            self._show_committed(row)
+            self._show_recognised(row)
 
     def _keep_draft(self):
         """Remember the text box as the draft of the row it belongs to, unless it holds nothing
@@ -1236,11 +1242,13 @@ class CorrectionPanel(QWidget):
         if self.player.source() is not None:    # loaded fine, so the output failed
             self.timeline.setMessage(tr(NO_AUDIO_OUTPUT))
 
-    def _show_committed(self, row):
-        """Fill the read-only box with what was last submitted for row (empty shows the
-        NOT_COMMITTED placeholder)."""
+    def _show_recognised(self, row):
+        """Fill the read-only box with what was recognised for entry `row`, always (#106): the
+        listed text as the correction box would start from it, without drafts or submitted
+        edits; whether the row was submitted is its status icon. Then compare."""
         if 0 <= row < len(self.state.entries):
-            self.committed.setPlainText(self.state.committed.get(self.state.entries[row][0]) or '')
+            key, listed = self.state.entries[row]
+            self.committed.setPlainText(self.state.recognised_text(key, listed))
             self.update_diff()
 
     def diff_pending(self):
@@ -1248,12 +1256,12 @@ class CorrectionPanel(QWidget):
         return self._diff_timer.isActive()
 
     def update_diff(self):
-        """Compare the result box with the correction box and give each box its blocks (#106):
-        the top one what was removed, the bottom one what was added. Nothing is marked while
-        the texts are the same, or while the top box is empty (nothing to compare with)."""
+        """Compare the recognised text (top) with the correction box and give each box its blocks
+        (#106): the top one what was removed, the bottom one what was added. Nothing is marked
+        while the texts are the same, so an untouched entry shows no marks."""
         self._diff_timer.stop()
-        old, new = self.committed.toPlainText(), self.edit.toPlainText()
-        removed, added = text_diff.diff_ranges(old, new) if old.strip() else ([], [])
+        removed, added = text_diff.diff_ranges(self.committed.toPlainText(),
+                                               self.edit.toPlainText())
         self.committed.set_diff(removed, theme.DIFF_DELETED_BACKGROUND)
         self.edit.set_diff(added, theme.DIFF_INSERTED_BACKGROUND)
 

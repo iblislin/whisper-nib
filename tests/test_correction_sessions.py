@@ -391,7 +391,8 @@ class Selection(Case):
         self.panel.verify_button.click()
         self.assertEqual(self.state.statuses, {WAV_NAMES[6]: 'edit'})
         self.assertEqual(self.panel.list.item(self.row_of(WAV_NAMES[6])).data(Qt.UserRole), 'edit')
-        self.assertEqual(self.panel.committed.toPlainText(), 'corrected inside the session')
+        self.assertEqual(self.panel.committed.toPlainText(),
+                         self.state.display_text(WAV_NAMES[6], dict(self.state.entries)[WAV_NAMES[6]]))
         for row in range(self.panel.list.count()):
             if row != self.row_of(WAV_NAMES[6]):
                 self.assertNotEqual(self.panel.list.item(row).data(Qt.UserRole), 'edit', row)

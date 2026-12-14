@@ -1256,6 +1256,37 @@ class Source(Case):
         self.assertIsNone(self.store.load(record.id).cues[1].edited)
         self.assertEqual(os.listdir(self.recordings), [])
 
+    def test_the_recognised_text_of_an_edited_line_is_what_the_engine_said(self):
+        # #106: the panel's top box is the recognition, the row's text (and the bottom box) the edit
+        source = self.source(self.transcript())
+        self.assertEqual(source.recognised_text('1', source.entries[1][1]), '第1句 text1')
+        source.record('1', source.entries[1][1], '新字', False, False)
+        self.assertEqual(source.entries[1], ('1', '新字'))
+        self.assertEqual(source.recognised_text('1', '新字'), '第1句 text1')
+        self.assertEqual(source.recognised_text('0', source.entries[0][1]), '第0句 text0')
+
+    def test_the_review_panel_shows_the_recognition_on_top_and_marks_the_edit(self):
+        source = self.source(self.transcript())
+        panel = cpn.CorrectionPanel(state=source, pastes=False, shortcuts=False)
+        self.addCleanup(panel.close)
+        panel.show()
+        source.reload()
+        APP.processEvents()
+        panel.list.setCurrentRow(1)
+        self.assertEqual(panel.committed.toPlainText(), '第1句 text1')
+        self.assertEqual((panel.committed.diff_ranges(), panel.edit.diff_ranges()), ([], []))
+        panel.edit.setPlainText('第1句 text2')
+        panel.update_diff()
+        self.assertEqual([panel.committed.toPlainText()[a:b] for a, b in panel.committed.diff_ranges()],
+                         ['text1'])
+        panel.submit()
+        panel.list.setCurrentRow(0)
+        panel.list.setCurrentRow(1)
+        self.assertEqual(panel.committed.toPlainText(), '第1句 text1', 'still the recognition')
+        self.assertEqual(panel.edit.toPlainText(), '第1句 text2', 'the saved edit')
+        self.assertEqual([panel.edit.toPlainText()[a:b] for a, b in panel.edit.diff_ranges()],
+                         ['text2'])
+
     def test_the_audio_of_a_missing_source_is_a_message_at_once(self):
         record = self.transcript()
         os.remove(record.source_path)

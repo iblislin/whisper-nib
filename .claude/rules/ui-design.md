@@ -439,7 +439,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
   is not a themed window.
 - **The 修正 page's two boxes share the rest** (#96, maintainer 2026-12-13): the history list keeps its
-  height; the result box (`committed`, top) and the correction box (`edit`, bottom) of
+  height; the result box (`committed`, top: always the recognised text, #106) and the correction box (`edit`, bottom) of
   `CorrectionPanel` have one minimum, the same height and equal stretch, so they split the space the
   page leaves over equally, and shrink together to that minimum. The same panel in the Win+Q popup
   splits its fixed height the same way and never grows the popup. Guarded by
