@@ -29,6 +29,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import error_log  # noqa: E402
 from whisperwriter.ui import error_list, recent_errors  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 from test_recent_errors import OOM, ORDINAL, Base  # noqa: E402
 
 
@@ -205,19 +206,18 @@ class Painting(ViewBase):
                          block.view.delegate().columns(block.view.viewport().width()))
 
     def test_the_list_holds_no_widget_per_row(self):
-        from PySide6.QtWidgets import QApplication
         empty = self.shown(0)
-        base = len(QApplication.allWidgets())
+        base = len(all_widgets())
         self.assertEqual(empty.row_count(), 0)
         self.log = error_log.ErrorLog(os.path.join(self.dir.name, 'full.json'),
                                       wall=lambda: '2026-12-11T10:00:00')
         for number in range(error_log.LIMIT):
             self.blow(RuntimeError(f'failure {number}'))
-        before = len(QApplication.allWidgets())
+        before = len(all_widgets())
         full = self.shown(0)
         full.refresh()
         self.assertEqual(full.row_count(), error_log.LIMIT)
-        grown = len(QApplication.allWidgets()) - before - base
+        grown = len(all_widgets()) - before - base
         self.assertLess(grown, 40, 'a block of 50 rows made as many widgets as a row of widgets would')
 
     def test_only_the_rows_on_screen_are_painted(self):
@@ -246,12 +246,11 @@ class Painting(ViewBase):
 
 class OpeningARow(ViewBase):
     def test_opening_a_row_grows_that_row_alone_and_measures_only_it(self):
-        from PySide6.QtWidgets import QApplication
         block = self.shown(6)
         view, delegate = block.view, block.view.delegate()
         heights = [view.row_rect(row).height() for row in range(6)]
         measured = delegate.measured
-        widgets = set(QApplication.allWidgets())
+        widgets = set(all_widgets())
         block.toggle_details(3)
         self.settle()
         after = [view.row_rect(row).height() for row in range(6)]
@@ -259,7 +258,7 @@ class OpeningARow(ViewBase):
         self.assertEqual([h for n, h in enumerate(after) if n != 3],
                          [h for n, h in enumerate(heights) if n != 3])
         self.assertEqual(delegate.measured - measured, 1)
-        self.assertEqual(set(QApplication.allWidgets()) - widgets, set())
+        self.assertEqual(set(all_widgets()) - widgets, set())
         self.assertEqual(block.view.model().index(3).data(error_list.EXPANDED_ROLE), True)
 
     def test_closing_it_again_measures_nothing(self):

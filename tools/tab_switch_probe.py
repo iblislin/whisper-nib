@@ -271,7 +271,7 @@ def measure_expand(app, window, clock=time.perf_counter):
     """Open the first of the 診斷 page's recent errors, as a click on its 「詳細」 does:
     (sync_ms, until_painted_ms, widgets_created), the last from the toggle to a grab of the
     window (everything now visible painted). Returns None when the page has no error."""
-    from PySide6.QtWidgets import QApplication
+    from whisperwriter.ui.widgets.widget_lists import all_widgets
     tabs = window.tabs
     tabs.setCurrentIndex(window.diagnostics_index)
     settle(app)
@@ -279,14 +279,14 @@ def measure_expand(app, window, clock=time.perf_counter):
     if not errors_row_count(block):
         return None
     window.grab()
-    before = set(QApplication.allWidgets())
+    before = set(all_widgets())
     start = clock()
     block.toggle_details(0)
     sync = clock()
     app.processEvents()
     window.grab()
     done = clock()
-    created = len(set(QApplication.allWidgets()) - before)
+    created = len(set(all_widgets()) - before)
     return (sync - start) * 1000, (done - start) * 1000, created
 
 

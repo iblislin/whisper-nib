@@ -38,6 +38,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E4
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import transcript_job_support as support  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 from test_correction_popup import FakeStream  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter import gui_thread  # noqa: E402
@@ -439,7 +440,7 @@ class DropZoneOfThePage(Case):
         full_height = zone.height()
         running = self.transcript(name='run.mp4', status=tstore.RUNNING)
         self.queue.current = running.id
-        before = set(QApplication.allWidgets())
+        before = set(all_widgets())
         self.queue.queueChanged.emit()
         APP.processEvents()
         self.assertTrue(zone.compact())
@@ -451,7 +452,7 @@ class DropZoneOfThePage(Case):
         self.assertLess(zone.mapTo(window, QPoint(0, 0)).y(),
                         window.queue_item(running.id).mapTo(window, QPoint(0, 0)).y(),
                         'the strip is above the queue')
-        made = [type(w).__name__ for w in QApplication.allWidgets()
+        made = [type(w).__name__ for w in all_widgets()
                 if w not in before and type(w).__name__ not in ('QueueItem', 'Progress')
                 and not w.parentWidget() is None and window.queue_box.isAncestorOf(w) is False]
         self.assertEqual([m for m in made if m not in ('QLabel', 'QPushButton', 'QWidget',
@@ -497,10 +498,10 @@ class DropZoneOfThePage(Case):
         window = self.window(None)
         window.hide()
         APP.processEvents()
-        before = set(QApplication.allWidgets())
+        before = set(all_widgets())
         window.show()
         APP.processEvents()
-        self.assertEqual([type(w).__name__ for w in QApplication.allWidgets() if w not in before], [])
+        self.assertEqual([type(w).__name__ for w in all_widgets() if w not in before], [])
 
 
 class AddAndDeleteGroup(Case):
@@ -1255,10 +1256,10 @@ class PageIsBuiltOnce(Case):
         window.open_transcript(record.id)
         window.hide()
         APP.processEvents()
-        before = set(QApplication.allWidgets())
+        before = set(all_widgets())
         window.show()
         APP.processEvents()
-        made = [type(w).__name__ for w in QApplication.allWidgets() if w not in before]
+        made = [type(w).__name__ for w in all_widgets() if w not in before]
         self.assertEqual(made, [])
         self.assertTrue(window.queue_item(record.id).isVisible(), 'control: the page is shown')
 
