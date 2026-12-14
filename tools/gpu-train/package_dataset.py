@@ -230,7 +230,7 @@ def card_text(repo_id, report):
 ## How `other` was selected
 
 The unvalidated clips have fewer votes than Common Voice asks for, so their labels are less certain.
-They were kept only when a stock OpenAI Whisper model (`large-v3-turbo`, run on CPU) reads them back close
+They were kept only when a stock OpenAI Whisper model (`large-v3-turbo`, CTranslate2, float16 on a GPU, greedy decoding) reads them back close
 to their label; the threshold, the control measurements and the counts are in
 `docs/train-data-licences.md` of the repository. Clips of speakers who appear in Common Voice's test split,
 and clips whose sentence is a test sentence, were removed from `dev-extra` and `other`, so the test split
