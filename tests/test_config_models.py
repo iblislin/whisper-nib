@@ -336,7 +336,10 @@ class A1LiveLinuxConfig(FacadeCase):
         # rc.5 item 10 folds these into misc.status_indicator at load time (its own tests
         # pin the migration); a live file written before rc.5 still carries them.
         # A file saved since rc.7 item 1 starts with `schema_version`: the file's version.
-        migrated = {'misc.hide_status_window', 'misc.recording_indicator', 'schema_version'}
+        # A file saved by rc.10's Apply may hold the old typing default 50, which now loads as
+        # 30 (config_defaults.HISTORICAL_DEFAULTS; test_default_migration pins it).
+        migrated = {'misc.hide_status_window', 'misc.recording_indicator', 'schema_version',
+                    'misc.transcript_typing_ms'}
         for path, value in leaves.items():
             if path in migrated:
                 continue
