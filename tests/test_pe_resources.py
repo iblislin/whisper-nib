@@ -8,6 +8,10 @@ exe the same way. These tests build tiny PE images (tests/pe_fixture.py).
 Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_pe_resources
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import struct
 import sys
 import tempfile

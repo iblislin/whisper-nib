@@ -7,6 +7,10 @@ the app's own total into network / queue / decode.
 
 Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_api_timing
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import math
 import os
 import re

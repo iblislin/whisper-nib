@@ -10,6 +10,10 @@ runtime's `out of memory` and `cudaErrorInvalidDevice: invalid device ordinal`.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_error_log
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import sys

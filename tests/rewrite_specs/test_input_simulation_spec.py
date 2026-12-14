@@ -14,6 +14,10 @@ sys.platform and supplying a fake user32.
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
           discover -s tests -p 'test_input_simulation_spec.py'
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import ctypes
 import io

@@ -11,6 +11,10 @@ file is shared byte-for-byte with the iOS implementations, so it holds synthetic
 only and must stay self-contained. The tests after the shared cases check what the file
 cannot express: the log lines and that a bad spec never raises.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import sys

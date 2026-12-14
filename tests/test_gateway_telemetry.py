@@ -13,6 +13,10 @@ job sets REQUIRE_GATEWAY_DEPS=1.
 
 Run: REQUIRE_GATEWAY_DEPS=1 ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_gateway_telemetry -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import http.server
 import json
 import logging

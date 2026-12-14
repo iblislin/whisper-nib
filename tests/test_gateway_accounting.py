@@ -15,6 +15,10 @@ would crash tools/run_tests_parallel.py); CI's gateway-unit job sets REQUIRE_GAT
 
 Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_gateway_accounting -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import io
 import json
 import logging

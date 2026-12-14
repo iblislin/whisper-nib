@@ -6,6 +6,10 @@ behaviour spec), every menu item carries a Phosphor icon, and main.py only deleg
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tray
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import ast
 import os
 import sys

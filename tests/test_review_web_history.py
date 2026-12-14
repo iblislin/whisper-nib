@@ -8,6 +8,10 @@ Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_review_web_history
 
 Every file is in a temp dir; the real ~/.claude is never read.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import importlib.machinery
 import importlib.util
 import json

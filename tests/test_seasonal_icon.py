@@ -7,6 +7,10 @@ Blinking, colours and the rest are the normal REC label's. `--simulate-date` pre
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_seasonal_icon
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import datetime
 import os
 import sys

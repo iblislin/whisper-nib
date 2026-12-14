@@ -14,6 +14,10 @@ Run:  QT_QPA_PLATFORM=offscreen \
 The lifecycle tests reuse tests/fake_whisper_server.py (see FakeServerCase), so no
 whisper.cpp, model or GPU is needed.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import glob
 import os
 import sys

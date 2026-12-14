@@ -13,6 +13,10 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 Temp directories only; the GitHub side is test_models.FakeModelsRelease on 127.0.0.1; the engine
 failure is a raised error, no whisper-server is started.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import io
 import os

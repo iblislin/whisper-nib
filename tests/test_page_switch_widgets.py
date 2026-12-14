@@ -11,6 +11,10 @@ offscreen), reusing the probe's helpers, so nothing of the machine's configurati
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_page_switch_widgets.py
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import collections
 import os
 import shutil

@@ -17,6 +17,10 @@ Run:  QT_QPA_PLATFORM=offscreen $PY -m unittest tests.test_streaming_partials -v
 """
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
+import sys
 import tempfile
 import threading
 import time

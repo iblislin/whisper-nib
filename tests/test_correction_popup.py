@@ -9,6 +9,10 @@ Every test points WHISPER_RECORDINGS_DIR at a temp dir holding synthetic text, s
 real recordings/ (the user's voice and dictation) is never read or written. DISPLAY must
 still be set: input_simulation imports pynput, which connects to X at import time.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import subprocess

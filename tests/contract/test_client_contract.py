@@ -10,6 +10,10 @@ sends an undeclared field or a wrong type fails here before any server sees it.
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
          discover -s tests/contract -t . -p 'test_client_contract.py' -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import sys

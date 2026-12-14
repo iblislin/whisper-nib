@@ -19,6 +19,10 @@ and the profile environment variable is blanked. Never the user's real src/confi
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
           discover -s tests -p 'test_utils_spec.py'
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import copy
 import io

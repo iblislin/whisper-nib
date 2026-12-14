@@ -9,6 +9,10 @@ Nothing here touches the real src/config.yaml or %APPDATA%: every path is a temp
 passed explicitly (frozen=, executable=, environ=).
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import shutil
 import sys
 import tempfile

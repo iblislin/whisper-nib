@@ -12,6 +12,10 @@ are all stubbed and the exact command sequence is asserted, the key listener's p
 callbacks are driven by hand, and the correction popup runs on the offscreen platform
 against a temp directory of synthetic text (never the real recordings/).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import io
 import os

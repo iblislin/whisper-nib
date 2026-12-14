@@ -9,6 +9,10 @@ Every test builds a synthetic recordings dir with silent wavs under a TemporaryD
 the real recordings/ (the user's voice and dictation) is never read, and no model is loaded:
 the transcriber is a fake.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import importlib.util
 import io

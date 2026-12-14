@@ -10,6 +10,10 @@ test_transcript_job, the child's preexec in test_pdeathsig.
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_priority -v
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import subprocess
 import sys
 import unittest

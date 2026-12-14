@@ -7,6 +7,10 @@ Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_windows_ci
 
 The Windows-only steps (whisper-server, --selftest, msiexec) run in the workflow itself.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import hashlib
 import io

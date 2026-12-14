@@ -5,13 +5,18 @@ Tests never touch the user's real data: every per-user folder the app resolves
 (app_paths.user_data_dir() and the files in it, ~) lies inside a throwaway sandbox for the
 whole test process. tools/run_tests_parallel.py gives each shard one (WW_TEST_SANDBOX), and
 tests/__init__.py gives one to `python -m unittest tests.test_x` -- the run that once appended
-tens of thousands of tokens/s to the real token-rate.bin.
+tens of thousands of tokens/s to the real token-rate.bin -- and tests/sandboxed.py, imported
+first by every test module, gives one to a module started directly.
 
-This module fails when it runs with no sandbox, i.e. under a bare `unittest discover -s tests`:
-use `discover -s tests -t .` (docs/dev-setup.md) or the parallel runner.
+This module fails when it runs with no sandbox, which means a test module that does not import
+`sandboxed` (tests/test_user_dirs_bootstrap.py names it) or a runner that bypasses both.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_user_dirs_guard
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import os
 import sys
 import unittest
@@ -21,8 +26,8 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 from whisperwriter import app_paths  # noqa: E402
 
-HOW = ('no test sandbox: run the suite with tools/run_tests_parallel.py, or '
-       '`python -m unittest discover -s tests -t .`, or `python -m unittest tests.test_x`')
+HOW = ('no test sandbox: every test module must start with `import sandboxed` (tests/sandboxed.py), '
+       'or run the suite with tools/run_tests_parallel.py')
 
 
 def inside(path, root):

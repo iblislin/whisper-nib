@@ -8,6 +8,10 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tes
 No test leaves this machine: the HTTP tests talk to http.server instances on 127.0.0.1.
 The token in every test is SENTINEL, and the logging tests assert it never shows up.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import hashlib
 import http.server

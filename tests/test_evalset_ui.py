@@ -9,6 +9,10 @@ Every test builds a synthetic recordings dir under a TemporaryDirectory, so the 
 recordings/ (the user's voice and dictation) is never read or written. `play` and
 `Recorder` are replaced with fakes: no audio device is touched.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import stat

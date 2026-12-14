@@ -12,6 +12,10 @@ spelled. No network.
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_python_currency_ci -v
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import shutil
 import stat
 import subprocess

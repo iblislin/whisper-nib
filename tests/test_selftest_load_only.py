@@ -10,6 +10,10 @@ the model file), so the hotwords stay and the report says where the count came f
 
 Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_selftest_load_only
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import argparse
 import contextlib
 import io
