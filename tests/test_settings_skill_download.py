@@ -96,7 +96,8 @@ class OnTheApiPage(Case):
 
     def test_the_window_names_no_setting_for_it(self):
         # the declaration is the field's metadata; control: the metadata is there
-        self.assertEqual(self.window.settings[BASE_URL].meta.get('action'), 'download_server_skill')
+        # #112 added two more actions after it: the first is the one beside the control
+        self.assertEqual(self.window.settings[BASE_URL].meta.get('action')[0], 'download_server_skill')
         source = open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'),
                       encoding='utf-8').read()
         self.assertNotIn('download_server_skill', source)

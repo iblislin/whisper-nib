@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **設定 › API 可以把伺服器架設 skill 直接安裝到 Claude Code，並匯入 skill 寫出的連線檔**（#112）：「安裝到 Claude Code」把內附的 skill 複製到 `$CLAUDE_CONFIG_DIR/skills/whisper-server-setup/`（沒設這個變數就是 `~/.claude/skills/`），已有同名的 skill 時先問「要覆蓋嗎？」，取消什麼都不動，覆蓋時先寫到旁邊的暫存資料夾再換過去，中途失敗舊的資料夾原封不動；「匯入連線設定…」讀 skill 在架設完成時寫出的 `whispernib-connection.json`（網址與是否支援登入，檔案裡永遠沒有金鑰：含 `key`／`token`／`secret`／`password` 字樣的欄位、帶帳號密碼的網址、版本不符、對外網路的 http 都會被拒絕並說明原因），只把「API 網址」填進表單，仍要按「套用」才會儲存。格式見 `docs/server-connection-file.md`；skill 新增 `scripts/write-connection.sh`，測試把它的輸出交給匯入的同一個檢查。
+
 - **狀態頁的 token 速率圖加上中位數橫線與移動中位數曲線**（#95）：橘色虛線是圖上各次口述的中位數，圖例標示「中位數 N tokens/s」，代表「平常的速度」，偶發的 CPU 慢速不會把它拉偏；綠色曲線是每次口述往前共 10 次的移動中位數，換版本之後變慢這類真實的變化會呈現成一個階梯，單一的極端值則不會被跟著走。不畫線性回歸線（橫軸是第幾次口述而不是時間，資料又混著 GPU、CPU 重試與不同模型）；平均值只出現在滑鼠停在資料點上的提示文字裡。圖例在圖太窄時自動換行。中位數與移動中位數的計算在不依賴 Qt 的 `token_rate` 模組，並有測試涵蓋筆數少於視窗、全部相同、含極端值與偶數筆數。
 - **啟動時間：`openai` 與 `sounddevice` 改為用到才載入**（#36）：`import whisperwriter.main` 原本約需 1.3 至 1.9 秒（三次量測 1.87、1.37、1.28 秒），其中 `openai` 套件就占約 0.6 秒，卻只有 API 模式才用得到；`sounddevice` 要到開始錄音才需要。現在 `openai` 在第一次呼叫 API 時才載入、`sounddevice` 在第一次碰麥克風時才載入，同樣的三次量測降為 0.66、0.61、0.71 秒，省下約 0.7 秒。`transcription.OpenAI` 與 `result_thread.sd` 這兩個名稱不變，測試與除錯工具照舊能替換；新增 `tests/test_startup_imports.py`，在全新的直譯器裡檢查載入 `whisperwriter.main` 之後 `sys.modules` 不含這兩個套件。
 

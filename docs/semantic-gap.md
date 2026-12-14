@@ -182,7 +182,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QPushButton` | 42 | Button (grey, primary, basic) | evalset/ui.py:481, ui/api_account.py:201, ui/app_window.py:215, ui/app_window.py:219 and 38 more |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:182, ui/review_dialog.py:157, ui/settings_window.py:401 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 21 | (a layout widget, no look of its own) | ui/api_account.py:168, ui/app_window.py:385, ui/app_window.py:432, ui/correction_panel.py:528 and 17 more |
+| `QWidget` | 22 | (a layout widget, no look of its own) | ui/api_account.py:168, ui/app_window.py:385, ui/app_window.py:432, ui/correction_panel.py:528 and 18 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

@@ -371,14 +371,42 @@ does **not** contain the `otel/` directory (the release workflow copies only `*.
 README): take `deploy/compose/otel/` from the release's source zip. This skill did not exercise
 telemetry in 0.3.0.
 
+## Write the connection file (the last step of a successful setup)
+
+When the checks of step 7 passed, write the file the app can import, so that the user does not
+have to type the Base URL. Run it in the current directory (or where the user said):
+
+```bash
+scripts/write-connection.sh https://whisper.example.com/v1 sign-in Systran/faster-whisper-tiny
+# without sign-in: scripts/write-connection.sh http://127.0.0.1:18180/v1 no-sign-in
+```
+
+The arguments are the Base URL from "Hand back", `sign-in` or `no-sign-in` (the server has the
+account service), and optionally the model names the server serves. It writes
+`whispernib-connection.json` (`--out FILE` for another place):
+
+```json
+{"format": "whispernib-connection", "version": 1, "server_url": "https://whisper.example.com/v1",
+ "sign_in": true, "models": ["Systran/faster-whisper-tiny"], "created": "2026-12-14T10:00:00Z"}
+```
+
+**The file never holds a key, token, secret or password**, so it is safe to move around, and the
+app refuses a file that has a key named like one (`key`, `token`, `secret`, `password`, in any
+case, at any depth) or a URL with `user:password@` in it. Never add one: the user types or signs in
+for the key in the app. The URL is `https`, or `http` only for this machine or a private network
+(the app warns about plain http). Unknown keys are ignored, so do not rely on the app reading any
+other field. Tell the user the file's full path and say: in the app, **Settings, API,
+「匯入連線設定…」 (Import connection…)**, choose the file, then press Apply or OK. Importing only
+fills the Base URL in the form; it saves nothing by itself.
+
 ## Hand back
 
 Tell the user, in their language: the **Base URL** to enter in Settings, API (`http://localhost:18182/v1`
 or `https://<host>/v1`; without sign-in `http://127.0.0.1:18180/v1` plus the key file's path, which
-they read themselves), what runs where (`$DIR`, the Compose project name `whisper-server`), the
-files with secrets and their modes (never their contents), when the client secret expires, the
-checks you ran with their raw output, and what you could not do (the browser sign-in; anything you
-skipped and why).
+they read themselves) or the connection file to import instead, what runs where (`$DIR`, the
+Compose project name `whisper-server`), the files with secrets and their modes (never their
+contents), when the client secret expires, the checks you ran with their raw output, and what you
+could not do (the browser sign-in; anything you skipped and why).
 
 ## Upgrade: server first
 

@@ -3140,6 +3140,134 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>setting_actions:import_connection</name>
+    <message>
+        <source>Import connection…</source>
+        <translation>匯入連線設定…</translation>
+    </message>
+    <message>
+        <source>Read the connection file that the server setup skill wrote (whispernib-connection.json) and fill in the Base URL from it. The file never holds a key, and nothing is saved until you press Apply.</source>
+        <translation>讀取伺服器架設 skill 寫出的連線檔（whispernib-connection.json），把「API 網址」填進來。檔案裡永遠沒有金鑰，按「套用」之前不會儲存任何東西。</translation>
+    </message>
+    <message>
+        <source>Import connection settings</source>
+        <translation>匯入連線設定</translation>
+    </message>
+    <message>
+        <source>Connection file (*.json)</source>
+        <translation>連線檔 (*.json)</translation>
+    </message>
+    <message>
+        <source>This file was not imported</source>
+        <translation>沒有匯入這個檔案</translation>
+    </message>
+    <message>
+        <source>The file could not be read: {reason}</source>
+        <translation>讀不了這個檔案：{reason}</translation>
+    </message>
+    <message>
+        <source>This is not a WhisperNib connection file: it is not a JSON file that this program can read.</source>
+        <translation>這不是 WhisperNib 的連線檔：不是本程式讀得懂的 JSON 檔。</translation>
+    </message>
+    <message>
+        <source>This is not a WhisperNib connection file: its &quot;format&quot; is not &quot;whispernib-connection&quot;.</source>
+        <translation>這不是 WhisperNib 的連線檔：它的 &quot;format&quot; 不是 &quot;whispernib-connection&quot;。</translation>
+    </message>
+    <message>
+        <source>This connection file has version {detail}, and this program reads version {supported} only. Update WhisperNib, or ask the skill for a new file.</source>
+        <translation>這個連線檔的版本是 {detail}，本程式只讀版本 {supported}。請更新 WhisperNib，或請 skill 重新寫一份。</translation>
+    </message>
+    <message>
+        <source>This file has an entry named &quot;{detail}&quot;. A connection file must never carry a key, token, secret or password, so nothing was imported. Delete the file, and enter the key in the settings yourself.</source>
+        <translation>這個檔案裡有一個叫「{detail}」的項目。連線檔絕不能帶金鑰、token、secret 或密碼，所以沒有匯入任何東西。請刪掉這個檔案，金鑰自己在設定裡輸入。</translation>
+    </message>
+    <message>
+        <source>The file has no valid &quot;{detail}&quot;, so nothing was imported.</source>
+        <translation>檔案裡沒有有效的「{detail}」，所以沒有匯入任何東西。</translation>
+    </message>
+    <message>
+        <source>The server address in the file is not a web address (http:// or https://): {detail}</source>
+        <translation>檔案裡的伺服器位址不是網址（http:// 或 https://）：{detail}</translation>
+    </message>
+    <message>
+        <source>The server address in the file holds a user name or password, so nothing was imported.</source>
+        <translation>檔案裡的伺服器位址帶了使用者名稱或密碼，所以沒有匯入任何東西。</translation>
+    </message>
+    <message>
+        <source>The server address uses plain http to {detail}, which is not this computer or your local network. Only https is accepted for it.</source>
+        <translation>伺服器位址對 {detail} 使用不加密的 http，而它不是這台電腦或你的區域網路。這種位址只接受 https。</translation>
+    </message>
+    <message>
+        <source>Imported {name}: the Base URL is now {url}. Press Apply or OK to save it.</source>
+        <translation>已匯入 {name}：「API 網址」現在是 {url}。按「套用」或「確定」才會儲存。</translation>
+    </message>
+    <message>
+        <source>This server has sign-in: use &quot;Sign in…&quot; under Account after you apply.</source>
+        <translation>這個伺服器支援登入：套用之後，用「帳號」底下的「登入…」。</translation>
+    </message>
+    <message>
+        <source>This server has no sign-in: enter an API key below.</source>
+        <translation>這個伺服器沒有登入功能：請在下面輸入 API 金鑰。</translation>
+    </message>
+    <message>
+        <source>Warning: this address uses plain http, so the recordings and the key are not encrypted on the way. Use it only on your own network.</source>
+        <translation>警告：這個位址用不加密的 http，錄音與金鑰在傳送途中不會加密。只在你自己的網路使用。</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:install_server_skill</name>
+    <message>
+        <source>Install for Claude Code</source>
+        <translation>安裝到 Claude Code</translation>
+    </message>
+    <message>
+        <source>Copy the server setup skill into Claude Code&apos;s skills folder. Then you can ask Claude Code to set up a WhisperNib server for you.</source>
+        <translation>把伺服器架設 skill 直接複製到 Claude Code 的 skills 資料夾，之後就能請 Claude Code 幫你架設 WhisperNib 伺服器。</translation>
+    </message>
+    <message>
+        <source>Skill already installed</source>
+        <translation>已安裝過這個 skill</translation>
+    </message>
+    <message>
+        <source>A skill with the same name is already installed. Overwrite it?
+{path}</source>
+        <translation>已有同名的 skill，要覆蓋嗎？
+{path}</translation>
+    </message>
+    <message>
+        <source>Overwrite</source>
+        <translation>覆蓋</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Skill installed</source>
+        <translation>已安裝 skill</translation>
+    </message>
+    <message>
+        <source>Installed to {path}.
+
+Start a new Claude Code session: it loads the skill when it starts. Then ask it to &quot;set up a WhisperNib server for me&quot;.</source>
+        <translation>已安裝到 {path}。
+
+開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill；再請它「幫我架設 WhisperNib 伺服器」。</translation>
+    </message>
+    <message>
+        <source>The old copy could not be removed and is still in {path}. Delete that folder, or Claude Code will read it as a second skill.</source>
+        <translation>舊的備份沒能刪除，還留在 {path}。請把那個資料夾刪掉，否則 Claude Code 會把它當成第二個 skill。</translation>
+    </message>
+    <message>
+        <source>Not installed: {reason}</source>
+        <translation>沒有安裝：{reason}</translation>
+    </message>
+    <message>
+        <source>You are not allowed to write to the skills folder; check its permissions.</source>
+        <translation>你沒有寫入 skills 資料夾的權限，請檢查它的權限。</translation>
+    </message>
+</context>
+<context>
     <name>setting_actions:preview_status_opacity</name>
     <message>
         <source>Preview</source>
