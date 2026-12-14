@@ -57,7 +57,7 @@ This project used to be called WhisperWriter zh-TW; upgrading from an older vers
 
 Start "WhisperNib" from the Start menu. The first launch creates `%APPDATA%\WhisperNib\config.yaml` from the defaults, loads the model (seconds to tens of seconds) and opens the main window. Later launches stay in the tray (bottom right of the taskbar, maybe behind the ^ arrow) and show one notification saying so.
 
-The program listens for the recording hotkey from the moment it starts; there is no Start or Pause button. The default hotkey is the **right Ctrl key** and the default mode is "Toggle": press once to start, press again when you are done, and the text is pasted into the current window (through the clipboard).
+The program listens for the recording hotkey from the moment it starts; there is no Start or Pause button. The default hotkey is the **right Ctrl key** and the default mode is "Continuous": press once to start; each time you pause after a phrase, its text is pasted into the current window (through the clipboard); press again to stop.
 
 ![The Status page of the main window](docs/images/en-status.png)
 
@@ -87,9 +87,9 @@ The Recording page sets the hotkey and the mode.
 
 | Mode | Behaviour |
 |---|---|
-| Continuous | press once to start; phrase after phrase is sent to transcription at each pause while recording goes on, until you press again |
+| Continuous | press once to start; phrase after phrase is sent to transcription at each pause while recording goes on, until you press again (the default) |
 | Auto stop | press once to start; a pause in speech ends the recording |
-| Toggle | press to start, press again to end (the default of the Windows installer) |
+| Toggle | press to start, press again to end |
 | Hold | records while the key is held, ends when you let go |
 
 "Silence duration" sets how long a pause is (only for Continuous and Auto stop); recordings shorter than "Min duration" are thrown away, so an accidental tap types nothing; in Continuous mode "Use previous text as context (previous segment)" hands the previous text to the model as a hint, so segmented recording reads closer to one whole take (on by default: wording is usually more consistent, but an error can be carried forward; turn it off if that happens).

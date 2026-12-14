@@ -153,8 +153,12 @@ class DefaultConfig(unittest.TestCase):
     def test_windows_keys_from_the_template_survive(self):
         ro = self.config['recording_options']
         self.assertEqual(ro['activation_key'], self.template['recording_options']['activation_key'])
-        self.assertEqual(ro['recording_mode'], 'press_to_toggle')
         self.assertEqual(self.config['correction_popup']['hotkey'], 'win+q')
+
+    def test_a_new_user_starts_in_continuous_mode(self):
+        # maintainer 2026-12-15: the shipped default is 「連續」, whatever the template (the
+        # maintainer's own Windows twin) uses; an existing user's file is never re-seeded
+        self.assertEqual(self.config['recording_options']['recording_mode'], 'continuous')
 
     def test_recordings_are_bounded(self):
         self.assertGreater(self.config['misc']['save_recordings'], 0)
