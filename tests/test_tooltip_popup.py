@@ -39,6 +39,7 @@ from fomantic_qt.popup import Popup  # noqa: E402
 
 from test_theme import dispose, themed  # noqa: E402
 from whisperwriter.ui.widgets.tooltip_popup import controller  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 LONG = 'word ' * 25
 CHINESE = '這是一段很長的中文說明，句子之間沒有任何空白，所以只能在字與字之間換行，而且標點不可以出現在行首。' * 2
@@ -492,7 +493,7 @@ class NeverStuck(Base):
         canvas, points = self.chart()
 
         def everywhere():
-            return [w for w in APP.allWidgets() if isinstance(w, Base_)]
+            return [w for w in all_widgets(APP) if isinstance(w, Base_)]
 
         def visible():
             return [w for w in everywhere() if w.isVisible()]

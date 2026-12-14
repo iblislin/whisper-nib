@@ -40,6 +40,7 @@ from shown_windows_support import ShownWindows  # noqa: E402
 
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 SETTLE_ROUNDS = 20   # processEvents passes after a switch, the same count the probe uses
 
@@ -114,9 +115,9 @@ class PagesAreBuiltOnce(unittest.TestCase):
 
     def created_by(self, action):
         """The widgets that exist after `action()` and did not exist before it."""
-        before = set(QApplication.allWidgets())    # the wrappers are held, so ids cannot be reused
+        before = set(all_widgets())    # the wrappers are held, so ids cannot be reused
         action()
-        return [w for w in QApplication.allWidgets() if w not in before]
+        return [w for w in all_widgets() if w not in before]
 
     def test_the_check_sees_a_widget_made_during_the_action(self):
         """The instrument's control: a widget created inside the action must be reported, or a

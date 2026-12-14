@@ -30,6 +30,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.semantic_qt import Modal, Progress, build_stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -110,14 +111,14 @@ class Behaviour(Base):
 
     def test_confirm_helper(self):
         def click_primary():
-            for w in QApplication.topLevelWidgets():
+            for w in top_level_widgets():
                 if isinstance(w, Modal) and w.isVisible():
                     w.primary_button().click()
         QTimer.singleShot(0, click_primary)
         self.assertTrue(Modal.confirm(None, '刪除？', '確定要刪除嗎？', yes='刪除', no='取消'))
 
         def reject():
-            for w in QApplication.topLevelWidgets():
+            for w in top_level_widgets():
                 if isinstance(w, Modal) and w.isVisible():
                     w.reject()
         QTimer.singleShot(0, reject)
@@ -127,7 +128,7 @@ class Behaviour(Base):
         seen = []
 
         def close():
-            for w in QApplication.topLevelWidgets():
+            for w in top_level_widgets():
                 if isinstance(w, Modal) and w.isVisible():
                     seen.append((w.header.text(), [b.text() for b in w.buttons()]))
                     w.primary_button().click()
