@@ -277,7 +277,7 @@ class Legend(unittest.TestCase):
     def test_the_median_is_named_with_its_value_in_the_interface_language(self):
         canvas = self.canvas([10.0, 40.0, 25.0])
         texts = [text for _kind, text in canvas.legend_entries()]
-        self.assertIn('中位數 25.0 tokens/s', texts)
+        self.assertIn('中位數 25.0 token/秒', texts)
         self.assertIn('移動中位數（10 次）', texts)
         self.assertIn('每次口述', texts)
 
