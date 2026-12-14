@@ -6,17 +6,21 @@ spec 5.4): a `ui segment` under the sentences of the transcript shown (#122: it 
 of the detail, so a narrow page shows the sentences first).
 
 Row one picks the format (SRT, WebVTT, ASS, TXT) and the range (all cues, or the rows selected in
-the list), and has 「匯出…」, level with the bottom of the two groups, and the 「進階」 toggle after
-it. Once something was exported for the transcript shown, a `folder-open` icon button is attached
-to 「匯出…」 (one `ui buttons` group) and opens the folder; there is no separate notice of the
-export. Behind 「進階」 (off by default, remembered in ui-state.json under `export_advanced`; the
-widgets are hidden, never rebuilt, and an export uses the saved style either way) is row two, the
+the list), and has 「匯出字幕…」 and 「匯出音訊…」 (#123), level with the bottom of the two groups,
+and the 「進階」 toggle after them. Once something was exported for the transcript shown, a
+`folder-open` icon button is attached to them (one `ui buttons` group) and opens the folder; there
+is no separate notice of the export. 「匯出音訊…」 writes the audio of each line as a file of its own
+(`transcripts.audio_export`): the page runs it, this widget holds its choices (the audio format,
+WAV or FLAC, remembered under `export_audio_format`), its dialogs and its progress row, which is
+built once and only shown while the export runs. Behind 「進階」 (off by default, remembered in
+ui-state.json under `export_advanced`; the widgets are hidden, never rebuilt, and an export uses
+the saved style and audio format either way) is row two, the
 subtitle style: text colour, background colour,
 background opacity and font size, remembered in ui-state.json like the other choices of the
 windows (not in config.yaml: it is not a setting). Under them a preview draws one line of
 subtitle in the style the chosen format will carry. What a format cannot express is greyed with
 the reason (`subtitles.support`): ASS and WebVTT take all four, SRT the text colour only, TXT
-none. 「匯出…」 asks the platform's save dialog for the name, writes the file and never opens it
+none. 「匯出字幕…」 asks the platform's save dialog for the name, writes the file and never opens it
 (#102: one log line per outcome, the main window raised first and the dialog's parent).
 
 The cues keep the absolute times of the source file, so a subtitle file lines up with the
@@ -40,8 +44,8 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_paths, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Modal, Toggle
-from whisperwriter.transcripts import subtitles
+from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Modal, Progress, Toggle
+from whisperwriter.transcripts import audio_export, subtitles
 from whisperwriter.transcripts.subtitles import Style
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ICON_ONLY, PRIMARY_VARIANT, ROLE, VARIANT
@@ -85,9 +89,39 @@ RANGE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Range')
 ALL_TEXT = QT_TRANSLATE_NOOP('transcripts', 'All')
 SELECTION_TEXT = QT_TRANSLATE_NOOP('transcripts', 'Selected ({count})')
 NO_SELECTION = QT_TRANSLATE_NOOP('transcripts', 'Select rows in the list first')
-EXPORT_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export…')
-# the icon-only button attached to 「匯出…」 once something was exported (#122): its word is the
-# accessible name, its tooltip the folder and the file names
+EXPORT_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export subtitles…')
+# #123: the audio of each segment as a file of its own
+EXPORT_AUDIO_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export audio…')
+EXPORT_AUDIO_TIP = QT_TRANSLATE_NOOP(
+    'transcripts', 'Write the audio of each line as its own file, cut from the recording by '
+                   'the times of the subtitles.')
+AUDIO_CANCEL = QT_TRANSLATE_NOOP('transcripts', 'Cancel')
+AUDIO_PROGRESS = QT_TRANSLATE_NOOP('transcripts', 'Exporting audio… {done} / {total}')
+AUDIO_SAVE_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Save the audio as')
+AUDIO_FOLDER_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Choose the folder for the audio files')
+# the new folder an export of several lines makes inside the chosen one
+AUDIO_FOLDER_NAME = QT_TRANSLATE_NOOP('transcripts', '{name} audio segments')
+AUDIO_FILTERS = {
+    'wav': QT_TRANSLATE_NOOP('transcripts', 'WAV audio (*.wav)'),
+    'flac': QT_TRANSLATE_NOOP('transcripts', 'FLAC audio (*.flac)'),
+}
+AUDIO_FORMAT_LABELS = (('wav', 'WAV'), ('flac', 'FLAC'))     # names, the same in every language
+AUDIO_FORMAT_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Audio format')
+AUDIO_FORMAT_TIP = QT_TRANSLATE_NOOP(
+    'transcripts', 'The format of the audio files. Both keep the sample rate and the channels '
+                   'of the recording.')
+AUDIO_FORMAT_HINTS = {
+    'wav': QT_TRANSLATE_NOOP(
+        'transcripts', 'WAV: 16-bit, not compressed; every player opens it, Windows Media Player '
+                       'too.'),
+    'flac': QT_TRANSLATE_NOOP(
+        'transcripts', 'FLAC: 16-bit, lossless and about half the size of WAV; some older '
+                       'players cannot open it.'),
+}
+MORE_FILES = QT_TRANSLATE_NOOP('transcripts', '…and {count} more')
+TIP_FILES = 12              # the files the folder button's tooltip names; the rest is counted
+# the icon-only button attached to the export buttons once something was exported (#122): its
+# word is the accessible name, its tooltip the folder and the file names
 OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open the export folder')
 OPEN_FOLDER_ICON = 'folder-open'
 SAVE_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Save as')
@@ -135,6 +169,7 @@ PREVIEW_TEXT = QT_TRANSLATE_NOOP('transcripts', 'This is how a subtitle looks')
 
 STATE_KEY = 'export_style'          # a key in ui-state.json, like the heatmap's metric
 ADVANCED_KEY = 'export_advanced'    # and whether the style controls are shown (#122)
+AUDIO_FORMAT_KEY = 'export_audio_format'    # 'wav' or 'flac' (#123)
 SAVE_DELAY_MS = 300                 # a slider moves in many steps: one write after it rests
 
 
@@ -216,6 +251,22 @@ def load_advanced():
 def save_advanced(shown):
     """Remember whether the style controls are shown."""
     _remember(ADVANCED_KEY, bool(shown), 'choice to show the style')
+
+
+def load_audio_format():
+    """The remembered audio format; WAV when there is none (no file, unreadable, or a value that
+    is not one of audio_export.FORMATS)."""
+    try:
+        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
+            value = json.load(f)[AUDIO_FORMAT_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
+        return audio_export.DEFAULT_FORMAT
+    return value if value in audio_export.FORMATS else audio_export.DEFAULT_FORMAT
+
+
+def save_audio_format(fmt):
+    """Remember the audio format, keeping the other keys of the file."""
+    _remember(AUDIO_FORMAT_KEY, fmt, 'audio format')
 
 
 # -- the preview ----------------------------------------------------------------------------------
@@ -331,16 +382,23 @@ class _Cell(QWidget):
 
 
 class ExportToolbox(QFrame):
-    """See the module docstring. `set_source(name, cues, selected, start_dir)`: `cues()` and
-    `selected()` return the `subtitles.Cue`s of the transcript and of the rows picked in its list;
-    `refresh()` after either changed. `exportRequested` is the button; `export()` does it.
+    """See the module docstring. `set_source(name, cues, selected, start_dir, numbers=None)`:
+    `cues()` and `selected()` return the `subtitles.Cue`s of the transcript and of the rows picked
+    in its list, `numbers()` the 1-based place in the transcript of each selected row (the number
+    in an audio file's name); `refresh()` after either changed. `exportRequested` is the button;
+    `export()` does it. `exportAudioRequested` is 「匯出音訊…」: the page asks `audio_clips()` and
+    `ask_audio_target()` and runs the export, showing it with `set_audio_busy()` and
+    `set_audio_progress()`; `audioCancelRequested` is the cancel button of its progress row.
 
     `set_exported(paths)` says which files were written for the transcript shown: while there are
-    some, an icon-only button (`open_folder_button`) is attached to 「匯出…」 (one `ui buttons`
-    group) and opens the folder of the last one through `opener(path)`; its tooltip lists the
-    folder and the file names. Without any it is hidden (#122)."""
+    some, an icon-only button (`open_folder_button`) is attached to the export buttons (one `ui
+    buttons` group) and opens the folder of the last one through `opener(path)`; its tooltip lists
+    the folder and the first `TIP_FILES` file names, then how many more. Without any it is hidden
+    (#122)."""
 
     exportRequested = Signal()
+    exportAudioRequested = Signal()
+    audioCancelRequested = Signal()
 
     def __init__(self, parent=None, opener=None):
         super().__init__(parent)
@@ -355,6 +413,8 @@ class ExportToolbox(QFrame):
         self._start_dir = ''
         self._cues = lambda: []
         self._selected = lambda: []
+        self._numbers = None
+        self._audio_busy = False
         self._kind = None               # whether a Shift range (2 rows or more) was selected
         self._loading = True
         self._dirty = False
@@ -381,20 +441,28 @@ class ExportToolbox(QFrame):
         self.export_button.setObjectName('transcripts_export_button')
         self.export_button.setProperty(VARIANT, PRIMARY_VARIANT)
         self.export_button.clicked.connect(lambda _=False: self.exportRequested.emit())
-        # 「匯出…」 and, once something was exported, the icon-only folder button: one `ui buttons`
-        # group (#122). The icon button has no text; its word is the accessible name.
+        # 「匯出字幕…」, 「匯出音訊…」 (#123) and, once something was exported, the icon-only folder
+        # button: one `ui buttons` group (#122). The icon button has no text; its word is the
+        # accessible name. One group rather than a dropdown: both actions stay in view, the row
+        # keeps one bottom line, and the folder button stays attached to what it opens.
+        self.export_audio_button = QPushButton(tr(EXPORT_AUDIO_ACTION))
+        self.export_audio_button.setObjectName('transcripts_export_audio_button')
+        self.export_audio_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.export_audio_button.setToolTip(tr(EXPORT_AUDIO_TIP))
+        self.export_audio_button.clicked.connect(lambda _=False: self.exportAudioRequested.emit())
         self.open_folder_button = QPushButton()
         self.open_folder_button.setObjectName('transcripts_open_export_folder_button')
         self.open_folder_button.setProperty(VARIANT, PRIMARY_VARIANT)
         self.open_folder_button.setProperty(ICON_ONLY, 'true')
         self.open_folder_button.setAccessibleName(tr(OPEN_FOLDER))
         self.open_folder_button.clicked.connect(lambda _=False: self.open_export_folder())
-        # one box size in the group (ui-design.md): a Chinese label makes 「匯出…」 taller than an
-        # icon, so both take the group's height, which is the taller one
-        for button in (self.export_button, self.open_folder_button):
+        # one box size in the group (ui-design.md): a Chinese label makes 「匯出字幕…」 taller than an
+        # icon, so all take the group's height, which is the taller one
+        for button in (self.export_button, self.export_audio_button, self.open_folder_button):
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.export_buttons = Buttons()
         self.export_buttons.add_button(self.export_button)
+        self.export_buttons.add_button(self.export_audio_button)
         self.export_buttons.add_button(self.open_folder_button)
         self.export_buttons.set_visible(self.open_folder_button, False)
         # the format, the range and the button flow like words: in a column of the narrowest width
@@ -416,6 +484,21 @@ class ExportToolbox(QFrame):
         for cell in (self.format_cell, self.range_cell, self.export_cell, self.advanced_cell):
             first.addWidget(cell)
         layout.addLayout(first)
+
+        # the audio export's progress and cancel (#123): built here, shown while it runs. Export
+        # is not a dialog, so there is no window for it.
+        self.audio_progress_box = QWidget()
+        progress_row = QHBoxLayout(self.audio_progress_box)
+        progress_row.setContentsMargins(0, 0, 0, 0)
+        progress_row.setSpacing(gap)
+        self.audio_progress = Progress()
+        self.audio_cancel_button = QPushButton(tr(AUDIO_CANCEL))
+        self.audio_cancel_button.setObjectName('transcripts_export_audio_cancel')
+        self.audio_cancel_button.clicked.connect(lambda _=False: self.audioCancelRequested.emit())
+        progress_row.addWidget(self.audio_progress, 1)
+        progress_row.addWidget(self.audio_cancel_button)
+        layout.addWidget(self.audio_progress_box)
+        self.audio_progress_box.hide()
 
         # row two and the preview: how it looks. One box that is shown or hidden, never rebuilt.
         self.advanced_box = QWidget()
@@ -452,11 +535,22 @@ class ExportToolbox(QFrame):
         self.preview = StylePreview()
         advanced.addWidget(preview_title)
         advanced.addWidget(self.preview)
+        # the audio format (#123): WAV by default, FLAC when chosen; remembered like the style
+        self.audio_group = ButtonGroup([(key, label) for key, label in AUDIO_FORMAT_LABELS],
+                                       load_audio_format())
+        self.audio_cell = _Cell(tr(AUDIO_FORMAT_TITLE), self.audio_group, tr(AUDIO_FORMAT_TIP))
+        advanced.addWidget(self.audio_cell)
+        self.audio_hint = QLabel()
+        self.audio_hint.setProperty(ROLE, 'field-hint')
+        self.audio_hint.setWordWrap(True)
+        advanced.addWidget(self.audio_hint)
         layout.addWidget(self.advanced_box)
         self.advanced_box.setVisible(self.advanced_toggle.isChecked())
         self.advanced_toggle.toggled.connect(self.set_advanced)
 
         self.format_group.valueChanged.connect(lambda _v: self._format_changed())
+        self.audio_group.valueChanged.connect(lambda _v: self._audio_format_changed())
+        self._audio_format_changed()
         self.text_swatches.valueChanged.connect(self._style_changed)
         self.background_swatches.valueChanged.connect(self._style_changed)
         self.opacity.valueChanged.connect(self._style_changed)
@@ -483,13 +577,16 @@ class ExportToolbox(QFrame):
 
     # -- what is exported ------------------------------------------------------------------------
 
-    def set_source(self, source_name, cues, selected, start_dir=''):
+    def set_source(self, source_name, cues, selected, start_dir='', numbers=None):
         """Export `cues()` (or `selected()`) of the transcript `source_name`; the save dialog
-        opens in `start_dir`. The range follows its default again."""
+        opens in `start_dir`. `numbers()` (optional): the 1-based place in the whole transcript
+        of each cue of `selected()`, the number an audio file carries; without it they count from
+        1. The range follows its default again."""
         self._source_name = source_name
         self._start_dir = start_dir
         self._cues = cues
         self._selected = selected
+        self._numbers = numbers
         self._kind = None
         self.refresh()
 
@@ -516,12 +613,15 @@ class ExportToolbox(QFrame):
         if not self._exported:
             return ''
         folder = os.path.dirname(self._exported[-1])
-        names = []
+        names = {}                      # a name once, in the order written (a dict keeps it)
         for path in self._exported:
-            name = os.path.basename(path)
-            if os.path.dirname(path) == folder and name not in names:
-                names.append(name)
-        return '\n'.join([tr(OPEN_FOLDER), folder] + [f'• {name}' for name in names])
+            if os.path.dirname(path) == folder:
+                names.setdefault(os.path.basename(path))
+        shown = list(names)[:TIP_FILES]
+        lines = [tr(OPEN_FOLDER), folder] + [f'• {name}' for name in shown]
+        if len(names) > len(shown):     # an export of a long transcript is hundreds of files
+            lines.append(tr(MORE_FILES).format(count=len(names) - len(shown)))
+        return '\n'.join(lines)
 
     def open_export_folder(self):
         """The folder of the last file exported, in the file manager (the file selected where
@@ -553,7 +653,9 @@ class ExportToolbox(QFrame):
             self.range_group.set_value(SELECTION if kind else ALL)
         if count == 0 and self.range_group.value() == SELECTION:
             self.range_group.set_value(ALL)
-        self.export_button.setEnabled(bool(self._cues()))
+        have = bool(self._cues())
+        self.export_button.setEnabled(have)
+        self.export_audio_button.setEnabled(have and not self._audio_busy)
 
     def format(self):
         return self.format_group.value()
@@ -646,6 +748,74 @@ class ExportToolbox(QFrame):
         else:                                       # the slider and its read-out
             control.slider.setToolTip('' if available else reason)
             control.readout.setToolTip('' if available else reason)
+
+    # -- the audio of each line (#123) ----------------------------------------------------------
+
+    def audio_format(self):
+        return self.audio_group.value()
+
+    def set_audio_format(self, fmt):
+        self.audio_group.set_value(fmt)
+
+    def _audio_format_changed(self):
+        self.audio_hint.setText(tr(AUDIO_FORMAT_HINTS[self.audio_format()]))
+        if not self._loading:
+            save_audio_format(self.audio_format())
+
+    def audio_clips(self):
+        """The `audio_export.Clip`s of the range chosen: its cues with their place in the
+        transcript (all of them: 1, 2, ...; a selection: the places of the selected rows)."""
+        cues = self.chosen_cues()
+        if self.whole() or self._numbers is None:
+            numbers = range(1, len(cues) + 1)
+        else:
+            numbers = self._numbers()
+        return [audio_export.Clip(number, cue.start, cue.end, cue.text)
+                for number, cue in zip(numbers, cues)]
+
+    def suggested_audio_name(self, clip):
+        """`<media stem>_<NNNN>_<HH-MM-SS.mmm>.<ext>`, for a one-line export."""
+        return audio_export.single_name(os.path.splitext(self._source_name)[0], clip,
+                                        self.audio_format())
+
+    def audio_folder_name(self):
+        """The folder an export of several lines makes: `<media stem> 音訊片段`."""
+        return tr(AUDIO_FOLDER_NAME).format(name=os.path.splitext(self._source_name)[0])
+
+    def ask_audio_target(self, clips):
+        """One line: the platform's save dialog, named after the line, and the file it names; more
+        than one: the folder picker, and the folder chosen (the export makes a new one inside it).
+        None when it was cancelled. The main window is raised first and is the dialog's parent."""
+        host = self.window()
+        if host is not None and hasattr(host, 'bring_to_front'):
+            host.bring_to_front()
+        fmt = self.audio_format()
+        if len(clips) == 1:
+            name = self.suggested_audio_name(clips[0])
+            start = os.path.join(self._start_dir, name) if self._start_dir else name
+            path, _selected_filter = QFileDialog.getSaveFileName(
+                host, tr(AUDIO_SAVE_CAPTION), start, tr(AUDIO_FILTERS[fmt]))
+            if path and not os.path.splitext(path)[1]:
+                path += '.' + fmt           # the muxer is named by `-f`, but a file needs its type
+            return path or None
+        folder = QFileDialog.getExistingDirectory(host, tr(AUDIO_FOLDER_CAPTION), self._start_dir)
+        return folder or None
+
+    def audio_busy(self):
+        return self._audio_busy
+
+    def set_audio_busy(self, busy):
+        """Show the progress row and the cancel button while an audio export runs, and keep a
+        second one from starting; hidden again when it ends. Built once, only shown and hidden."""
+        self._audio_busy = bool(busy)
+        self.audio_progress_box.setVisible(self._audio_busy)
+        if self._audio_busy:
+            self.audio_progress.set_percent(0, tr(AUDIO_PROGRESS).format(done=0, total='…'))
+        self.refresh()
+
+    def set_audio_progress(self, done, total):
+        percent = 100.0 * done / total if total else 0.0
+        self.audio_progress.set_percent(percent, tr(AUDIO_PROGRESS).format(done=done, total=total))
 
     # -- remembering ------------------------------------------------------------------------------
 

@@ -5,9 +5,11 @@ FFmpeg as the offline transcriber's decoder (#14).
 
 A media file (MP4, MKV, M4A, ...) goes in, 16 kHz mono signed 16-bit little-endian PCM comes
 out: into a temp file for the whole recording (decode_to_pcm, with progress and cancel), or into
-memory for a short clip (decode_clip, what the correction panel plays). FFmpeg runs as a child
-process, never linked in: the Windows build ships a decode-only LGPL FFmpeg next to the app
-(`<install dir>/ffmpeg/ffmpeg.exe`), Linux uses the `ffmpeg` on PATH.
+memory for a short clip (decode_clip, what the correction panel plays), or cut into a WAV or FLAC
+file of its own at the source's sample rate and channels (cut_clip, #123: the audio of each
+transcript segment). FFmpeg runs as a child process, never linked in: the Windows build ships an
+LGPL FFmpeg next to the app (`<install dir>/ffmpeg/ffmpeg.exe`; it decodes, and writes only these
+formats), Linux uses the `ffmpeg` on PATH.
 
 Everything that goes wrong is a MediaError whose `kind` the window turns into a sentence:
 
@@ -265,6 +267,77 @@ def decode_clip(path, ffmpeg, start_s, duration_s):
     if proc.returncode != 0:
         raise _failure(err.decode('utf-8', errors='replace'))
     return data
+
+
+# The audio formats a clip is written in (#123): the FFmpeg encoder and the muxer of each. Both
+# keep the source's sample rate and channel count (no `-ar`, no `-ac`) and are 16-bit, so the
+# bundled decode-only build needs only the `wav` and `flac` muxers and the `pcm_s16le` and `flac`
+# encoders (packaging/windows/build-ffmpeg.sh).
+CLIP_FORMATS = {'wav': ('pcm_s16le', 'wav'), 'flac': ('flac', 'flac')}
+
+
+def clip_command(ffmpeg, path, start_s, duration_s, out_path, fmt):
+    """
+    The FFmpeg command line that cuts `duration_s` seconds of the first audio stream of `path`
+    from `start_s` into `out_path` as `fmt` ('wav' or 'flac'), 16-bit, with the SOURCE's sample
+    rate and channel count.
+
+    `-ss` goes before `-i` (a seek), and the clip is decoded and re-encoded, so it starts on the
+    exact sample, whatever the container: a stream copy of a compressed source would start on
+    the previous frame or keyframe. `-f` names the muxer, so `out_path` may carry any name (the
+    exporter writes `<name>.part` first). `-y` because the caller owns the name.
+    """
+    encoder, muxer = CLIP_FORMATS[fmt]
+    return [ffmpeg, '-nostdin', '-hide_banner', '-v', 'error', '-y', '-ss', f'{start_s:.3f}',
+            '-i', path, '-t', f'{duration_s:.3f}', '-map', '0:a:0', '-vn', '-c:a', encoder,
+            '-sample_fmt', 's16', '-f', muxer, out_path]
+
+
+def cut_clip(path, ffmpeg, start_s, duration_s, out_path, fmt, cancelled=lambda: False,
+             low_priority=False):
+    """
+    Write one clip of `path` to `out_path` (see `clip_command`); returns the size in bytes.
+
+    `cancelled()` is polled every POLL_S: a True stops FFmpeg (killed after KILL_AFTER_S) and
+    raises MediaError('cancelled'). On any failure the partial `out_path` is removed.
+    `low_priority`: see `_spawn`.
+    """
+    cmd = clip_command(ffmpeg, path, start_s, duration_s, out_path, fmt)
+    proc = _spawn(cmd, low_priority=low_priority, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.PIPE)
+    stderr_lines = collections.deque(maxlen=STDERR_LINES)
+
+    def read_stderr():
+        for line in proc.stderr:
+            stderr_lines.append(line.decode('utf-8', errors='replace'))
+
+    reader = threading.Thread(target=read_stderr, daemon=True)
+    reader.start()
+    done = False
+    try:
+        while proc.poll() is None:
+            if cancelled():
+                _stop(proc)
+                raise MediaError('cancelled')
+            try:
+                proc.wait(POLL_S)
+            except subprocess.TimeoutExpired:
+                pass
+        reader.join(KILL_AFTER_S)
+        if proc.returncode != 0:
+            raise _failure(''.join(stderr_lines))
+        try:
+            size = os.path.getsize(out_path)
+        except OSError as e:
+            raise MediaError('decode_failed', f'no output was written: {e}') from e
+        done = True
+        return size
+    finally:
+        _stop(proc)
+        reader.join(KILL_AFTER_S)
+        proc.stderr.close()
+        if not done:
+            _remove(out_path)
 
 
 def temp_pcm_path():

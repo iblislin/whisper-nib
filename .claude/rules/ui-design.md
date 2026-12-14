@@ -479,30 +479,54 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   latter greyed until a transcript is ticked. An icon-only coloured button takes the icon padding
   (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
   (`ui/export_toolbox.py`) is the last thing of the detail, under the sentences (#122), row one the
-  format, the range, 「匯出…」 and the 「進階」 toggle (the house `semantic_qt.Toggle`, after the
-  button group, wrapping to the next line by the flow layout's width rule); behind 「進階」 are row
-  two, the style (text colour, background colour, background opacity, font size), the format's hint
-  and a live preview. **「進階」 is off by default** (the style is set once and left alone): the
-  style row, the hint and the preview are hidden, never rebuilt, and an export uses the saved
-  style whether they are shown or not; the state is UI state in `ui-state.json` (key
-  `export_advanced`, next to `export_style`), not a setting, and survives a restart. **A format that cannot express an option greys it with the
+  format, the range, the export buttons 「匯出字幕…」 and 「匯出音訊…」 (#123, below) and the 「進階」
+  toggle (the house `semantic_qt.Toggle`, after the button group, wrapping to the next line by the
+  flow layout's width rule); behind 「進階」 are row two, the style (text colour, background colour,
+  background opacity, font size), the format's hint, a live preview and the audio format (#123).
+  **「進階」 is off by default** (the style is set once and left alone): the
+  style row, the hint, the preview and the audio format are hidden, never rebuilt, and an export uses
+  the saved style and audio format whether they are shown or not; the state is UI state in
+  `ui-state.json` (key `export_advanced`, next to `export_style` and `export_audio_format`), not a
+  setting, and survives a restart. **A format that cannot express an option greys it with the
   reason** (`subtitles.support`: ASS and WebVTT all four, SRT the text colour only, TXT none), and the
   value stays. The style is UI state in `ui-state.json` (key `export_style`), not a setting. Colours
   are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
   is not a themed window.
   **There is no notice that a file was exported** (#122): a notice is for a failure only (§ A failure
   is shown). Once something was exported for the transcript shown, an icon-only Phosphor
-  `folder-open` button joins 「匯出…」 in one `ui buttons` group (primary, one box size with 「匯出…」,
-  the weight by physical size like every icon); a click opens the folder of the last file
+  `folder-open` button joins the export buttons in one `ui buttons` group (primary, one box size with
+  them, the weight by physical size like every icon); a click opens the folder of the last file
   (`QDesktopServices`; on Windows Explorer with the file selected, falling back to the folder), its
   tooltip is plain text, therefore a Fomantic popup, listing the folder and one `• ` bullet per file
-  name, and its accessible name is 「開啟匯出資料夾」. It is built once with the toolbox and only
+  name (the first 12, then 「…還有 N 個」: an audio export is hundreds of files), and its accessible
+  name is 「開啟匯出資料夾」. It is built once with the toolbox and only
   shown or hidden: hidden with nothing exported for the transcript shown, hidden again when another
-  one is opened (each transcript keeps its own files for the session). **「匯出…」 and its group are
-  level with the BOTTOM of the format and range groups** (`FlowLayout(align_bottom=True)`): hung
-  from the top, the group sat a few pixels high at wide widths because the cells differ in height
-  (a Chinese label or button is taller than a Latin one). Guarded by
+  one is opened (each transcript keeps its own files for the session). **The export buttons and their
+  group are level with the BOTTOM of the format and range groups** (`FlowLayout(align_bottom=True)`):
+  hung from the top, the group sat a few pixels high at wide widths because the cells differ in
+  height (a Chinese label or button is taller than a Latin one). Guarded by
   `tests/test_export_toolbox.py::BottomAlignment` in both languages.
+  **Exporting the audio of each line** (#123, maintainer 2026-12-15): 「匯出音訊…」 sits in the same
+  `ui buttons` group as 「匯出字幕…」 (the former 「匯出…」) and the folder button: one group and not a
+  dropdown, so both actions stay in view, the row keeps its one bottom line and the folder button stays
+  attached to what it opens. The audio is WAV (16-bit PCM, the default: it plays everywhere) or FLAC
+  (lossless), both at the recording's own sample rate and channel count; the choice is a two-button
+  group behind 「進階」, UI state like the style (`export_audio_format`), used while the section is
+  hidden. It is not a dialog either: **one line** (the range 「選取的 1 條」, a single selected row, or a
+  transcript of one line) asks the native save dialog for one file, named
+  `<media stem>_<NNNN>_<HH-MM-SS.mmm>.<ext>` after the line's place in the transcript and its start;
+  **several lines** ask the native folder picker and make a NEW folder `<media stem> 音訊片段`
+  (English: `<media stem> audio segments`; ` (2)`, ` (3)` when the name exists, never overwritten)
+  holding `0001_<HH-MM-SS.mmm>.<ext>`… and `segments.csv` (file, start, end, text; UTF-8 with a BOM so
+  Excel reads it). FFmpeg cuts from the SOURCE file (`-ss` before `-i`, decoded, never a stream copy)
+  on a thread of its own at low priority; the progress bar and 「取消」 are a row of the toolbox, built
+  once and shown while it runs, never a window. **A cancel or a failure leaves nothing behind** (the
+  folder is removed, a single file is cut to `<name>.part` and renamed when whole); a failure goes
+  through `error_log.report` (stage `export`), a cancel is not one. A source that is gone gives the
+  playback's own message (「找不到原始檔」) and the way to choose the file again. The folder button
+  then opens the new folder. Guarded by `tests/test_audio_export.py`, `tests/test_export_toolbox.py::
+  AudioExport` and `tests/test_transcripts_view.py::AudioExport`; the notes are
+  `docs/transcript-audio-export.md`.
 - **The 修正 page's top is three rows** (#105, maintainer 2026-12-14): the 「以浮動視窗開啟」 button alone,
   left-aligned at its natural size; the four label statistics in equal columns across the whole width
   (`ui/widgets/equal_columns_layout.py`: four columns, else 2 x 2, else one, never wider than the page),

@@ -18,8 +18,13 @@
 #   checks the DLL imports and the folder size, and decodes a fixture with it.
 # - Shared libraries (dynamic linking, LGPL section 6): the avcodec / avformat / avutil /
 #   swresample / avfilter DLLs sit beside ffmpeg.exe and can be replaced by the user.
-# - Decode-only: demuxers and decoders for the audio of common recordings; the only muxer and
-#   encoder are the raw s16le ones src/whisperwriter/transcripts/media.py writes.
+# - Decode first: demuxers and decoders for the audio of common recordings. What it writes is
+#   only what src/whisperwriter/transcripts/media.py asks for: raw s16le (the transcriber's
+#   decode), and, for the audio of each transcript segment (#123), 16-bit WAV (muxer wav, encoder
+#   pcm_s16le) and FLAC (muxer and encoder flac), both at the source's own sample rate and channel
+#   count, which the aresample / aformat filters already enabled below convert to 16-bit when the
+#   decoder gives floats. No video encoder and no lossy audio encoder: those are GPL or far too
+#   heavy for the MSI.
 #   `--disable-autodetect` turns off every library configure would otherwise pick up from the
 #   build machine, threads included, so Windows threads are switched back on explicitly (the
 #   ffmpeg program needs threads; pthreads would add libwinpthread-1.dll).
@@ -80,7 +85,7 @@ configure_args=(
     --enable-decoder=aac,aac_latm,mp3,mp3float,opus,vorbis,flac,alac,ac3,eac3,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8
     --enable-parser=aac,mpegaudio,flac,opus,vorbis,ac3
     --enable-filter=aresample,aformat,anull
-    --enable-muxer=pcm_s16le --enable-encoder=pcm_s16le
+    --enable-muxer=pcm_s16le,wav,flac --enable-encoder=pcm_s16le,flac
     --extra-ldflags=-static-libgcc
 )
 

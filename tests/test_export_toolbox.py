@@ -35,7 +35,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QWidget  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from i18n_support import back_to_source, use_language  # noqa: E402
-from test_theme import themed  # noqa: E402
+from test_theme import dispose, themed  # noqa: E402
 from whisperwriter.transcripts import subtitles  # noqa: E402
 from whisperwriter.transcripts.subtitles import Style  # noqa: E402
 from whisperwriter.ui import export_toolbox  # noqa: E402
@@ -65,8 +65,10 @@ class Case(unittest.TestCase):
 
     def tearDown(self):
         for box in self.toolboxes:
-            box.hide()
-            box.deleteLater()
+            box.flush()         # a box never shown has no hideEvent: its pending save timer would
+            dispose(box)        # fire during a LATER test, into that test's state file; and a
+                                # deleteLater() nothing runs piles up until one test's qWait has
+                                # to delete dozens of boxes before its 300 ms timer can fire
         self._tmp.cleanup()
 
     def toolbox(self, selected=(), cues=CUES, start_dir='', parent=None, show=False):
@@ -523,31 +525,35 @@ class Hosting(Case):
 
 
 class OpenFolderButton(Case):
-    """#122: no notice of an export; an icon-only button joins 「匯出…」 in one `ui buttons` group."""
+    """#122: no notice of an export; an icon-only button joins the export buttons in one
+    `ui buttons` group (#123: 「匯出字幕…」 and 「匯出音訊…」, then the folder button)."""
 
     def test_the_button_is_in_the_same_group_as_export_and_hidden_until_something_is_exported(self):
         box = self.toolbox(show=True)
         group = box.export_buttons
-        self.assertEqual(group.buttons, [box.export_button, box.open_folder_button])
-        self.assertIs(box.export_button.parentWidget(), group)
-        self.assertIs(box.open_folder_button.parentWidget(), group)
+        self.assertEqual(group.buttons, [box.export_button, box.export_audio_button,
+                                         box.open_folder_button])
+        for button in group.buttons:
+            self.assertIs(button.parentWidget(), group)
         self.assertFalse(box.open_folder_button.isVisible())
-        self.assertEqual(box.export_button.property('semanticGroup'), 'only',
-                         'alone, 「匯出…」 keeps both pairs of rounded corners')
+        self.assertEqual(box.export_button.property('semanticGroup'), 'first')
+        self.assertEqual(box.export_audio_button.property('semanticGroup'), 'last',
+                         'without the folder button the audio button ends the group')
         box.set_exported(['/x/talk.srt'])
         self.assertTrue(box.open_folder_button.isVisible())
         self.assertEqual(box.export_button.property('semanticGroup'), 'first')
+        self.assertEqual(box.export_audio_button.property('semanticGroup'), 'middle')
         self.assertEqual(box.open_folder_button.property('semanticGroup'), 'last')
         box.set_exported([])
         self.assertFalse(box.open_folder_button.isVisible())
-        self.assertEqual(box.export_button.property('semanticGroup'), 'only')
+        self.assertEqual(box.export_audio_button.property('semanticGroup'), 'last')
 
     def test_it_is_icon_only_with_a_translated_accessible_name(self):
         box = self.toolbox(show=True)
         button = box.open_folder_button
         self.assertEqual(button.text(), '')
         self.assertEqual(button.property('semanticIconOnly'), 'true')
-        self.assertEqual(button.property('semantic'), 'primary', 'the colour of 「匯出…」')
+        self.assertEqual(button.property('semantic'), 'primary', 'the colour of 「匯出字幕…」')
         box.render_icons()
         self.assertFalse(button.icon().isNull())
         use_language('zh_TW')
@@ -629,7 +635,7 @@ class OpenFolderButton(Case):
 
 
 class BottomAlignment(Case):
-    """#122: 「匯出…」 (with its group) is level with the BOTTOM of the format and range groups.
+    """#122: the export buttons (with their group) are level with the BOTTOM of the format and range groups.
 
     The cause was the flow layout hanging each cell from the top of its line: a cell is a label
     over a control, and the cells differ in height (the empty label of the button's cell, the
@@ -790,6 +796,281 @@ class AdvancedToggle(Case):
         box.set_advanced(False)
         self.assertFalse(box.advanced_toggle.isChecked())
         self.assertFalse(export_toolbox.load_advanced())
+
+
+class AudioExport(Case):
+    """#123: 「匯出音訊…」 beside 「匯出字幕…」; the audio format (WAV, or FLAC) behind 「進階」."""
+
+    def numbered(self, selected_numbers, selected=(), **kwargs):
+        box = ExportToolbox()
+        self.toolboxes.append(box)
+        box.set_source('meeting.mp4', lambda: list(CUES), lambda: list(selected),
+                       kwargs.get('start_dir', ''), numbers=lambda: list(selected_numbers))
+        return box
+
+    def state(self):
+        with open(self.state_file, encoding='utf-8') as f:
+            return json.load(f)
+
+    # -- the format ---------------------------------------------------------------------------
+
+    def test_wav_is_the_default_and_flac_the_other_option(self):
+        box = self.toolbox()
+        self.assertEqual(box.audio_format(), 'wav')
+        self.assertEqual(box.audio_group.options(), ['wav', 'flac'])
+        self.assertEqual([b.text() for b in box.audio_group.buttons], ['WAV', 'FLAC'])
+        self.assertEqual(export_toolbox.load_audio_format(), 'wav', 'no file: WAV')
+
+    def test_flac_is_chosen_in_the_advanced_section_and_remembered(self):
+        box = self.toolbox(show=True)
+        self.assertFalse(box.audio_group.isVisible(), 'behind 「進階」, which is off')
+        box.advanced_toggle.click()
+        self.assertTrue(box.audio_group.isVisible())
+        self.swatch(box.audio_group, 'flac').click()
+        self.assertEqual(box.audio_format(), 'flac')
+        self.assertEqual(self.state()[export_toolbox.AUDIO_FORMAT_KEY], 'flac')
+        again = self.toolbox()
+        self.assertEqual(again.audio_format(), 'flac', 'it comes back with the next toolbox')
+        again.set_audio_format('wav')
+        self.assertEqual(self.state()[export_toolbox.AUDIO_FORMAT_KEY], 'wav')
+
+    def test_opening_the_toolbox_writes_nothing(self):
+        self.toolbox()
+        self.assertFalse(os.path.exists(self.state_file))
+
+    def test_a_value_that_is_not_a_format_is_wav_and_the_other_keys_are_kept(self):
+        for bad in ('mp3', 3, None, ['flac']):
+            with self.subTest(value=bad):
+                with open(self.state_file, 'w', encoding='utf-8') as f:
+                    json.dump({'export_audio_format': bad, 'export_advanced': True}, f)
+                self.assertEqual(self.toolbox().audio_format(), 'wav')
+        with open(self.state_file, 'w', encoding='utf-8') as f:
+            json.dump({'export_advanced': True, 'export_style': {'opacity': 20}}, f)
+        box = self.toolbox()
+        box.set_audio_format('flac')
+        self.assertEqual(self.state()['export_advanced'], True)
+        self.assertEqual(self.state()['export_style'], {'opacity': 20})
+
+    def test_the_audio_format_is_used_while_the_section_is_hidden(self):
+        with open(self.state_file, 'w', encoding='utf-8') as f:
+            json.dump({'export_audio_format': 'flac', 'export_advanced': False}, f)
+        box = self.toolbox(show=True)
+        self.assertFalse(box.advanced())
+        self.assertEqual(box.audio_format(), 'flac')
+
+    def test_each_format_says_what_it_is(self):
+        box = self.toolbox()
+        self.assertIn('every player', box.audio_hint.text())
+        box.set_audio_format('flac')
+        self.assertIn('lossless', box.audio_hint.text())
+
+    def test_the_audio_format_sits_in_the_toolbox_that_never_widens_the_column(self):
+        from whisperwriter.ui.window_base import em
+        from whisperwriter.ui import transcripts_view
+        for language in ('zh_TW', 'en'):
+            use_language(language)
+            try:
+                box = self.toolbox()
+                box.set_advanced(True)
+                with self.subTest(language=language):
+                    self.assertLessEqual(box.minimumSizeHint().width(),
+                                         em(transcripts_view.COLUMN_EM))
+                    self.assertLessEqual(box.audio_group.sizeHint().width(),
+                                         em(transcripts_view.COLUMN_EM))
+            finally:
+                back_to_source()
+
+    # -- the buttons --------------------------------------------------------------------------
+
+    def test_the_button_asks_the_page_and_is_named_for_what_it_writes(self):
+        box = self.toolbox()
+        asked = []
+        box.exportAudioRequested.connect(lambda: asked.append(1))
+        box.export_audio_button.click()
+        self.assertEqual(asked, [1])
+        self.assertEqual(box.export_audio_button.text(), 'Export audio…')
+        self.assertEqual(box.export_button.text(), 'Export subtitles…')
+        use_language('zh_TW')
+        try:
+            other = self.toolbox()
+            self.assertEqual(other.export_audio_button.text(), '匯出音訊…')
+            self.assertEqual(other.export_button.text(), '匯出字幕…')
+        finally:
+            back_to_source()
+
+    def test_nothing_to_export_disables_it_like_the_subtitles(self):
+        box = self.toolbox(cues=[])
+        self.assertFalse(box.export_audio_button.isEnabled())
+        self.assertFalse(box.export_button.isEnabled())
+
+    def test_while_an_export_runs_the_button_waits_and_the_progress_row_shows_with_cancel(self):
+        box = self.toolbox(show=True)
+        self.assertFalse(box.audio_progress_box.isVisible())
+        box.set_audio_busy(True)
+        APP.processEvents()
+        self.assertTrue(box.audio_progress_box.isVisible())
+        self.assertFalse(box.export_audio_button.isEnabled(), 'one at a time')
+        self.assertTrue(box.export_button.isEnabled(), 'a subtitle export is not held up')
+        box.set_audio_progress(3, 12)
+        self.assertEqual(box.audio_progress.percent(), 25)
+        self.assertIn('3 / 12', box.audio_progress.label_text())
+        cancelled = []
+        box.audioCancelRequested.connect(lambda: cancelled.append(1))
+        box.audio_cancel_button.click()
+        self.assertEqual(cancelled, [1])
+        box.set_audio_busy(False)
+        APP.processEvents()
+        self.assertFalse(box.audio_progress_box.isVisible())
+        self.assertTrue(box.export_audio_button.isEnabled())
+
+    def test_a_refresh_while_busy_does_not_enable_the_button_again(self):
+        box = self.toolbox()
+        box.set_audio_busy(True)
+        box.refresh()
+        self.assertFalse(box.export_audio_button.isEnabled())
+
+    def test_the_busy_row_is_built_once_and_shown_hidden_never_rebuilt(self):
+        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        box = self.toolbox(show=True)
+        before = set(all_widgets())
+        for _ in range(3):
+            box.set_audio_busy(True)
+            box.set_audio_progress(1, 3)
+            box.set_audio_busy(False)
+        APP.processEvents()
+        self.assertEqual([type(w).__name__ for w in all_widgets() if w not in before], [])
+
+    # -- the range ----------------------------------------------------------------------------
+
+    def test_all_numbers_the_lines_from_one(self):
+        clips = self.toolbox().audio_clips()
+        self.assertEqual([c.number for c in clips], [1, 2, 3, 4])
+        self.assertEqual([c.start for c in clips], [c.start for c in CUES])
+        self.assertEqual([c.end for c in clips], [c.end for c in CUES])
+        self.assertEqual([c.text for c in clips], [c.text for c in CUES])
+
+    def test_a_selection_keeps_the_places_of_its_rows_in_the_transcript(self):
+        box = self.numbered([2, 3], selected=CUES[1:3])
+        self.assertFalse(box.whole())
+        clips = box.audio_clips()
+        self.assertEqual([c.number for c in clips], [2, 3])
+        self.assertEqual([c.text for c in clips], ['Second sentence.', '第三句'])
+
+    def test_one_selected_row_is_one_clip_when_the_range_is_the_selection(self):
+        box = self.numbered([3], selected=CUES[2:3])
+        box.set_whole(False)
+        self.assertEqual([c.number for c in box.audio_clips()], [3])
+
+    def test_without_a_numbers_provider_a_selection_counts_from_one(self):
+        box = self.toolbox(selected=CUES[1:3])
+        self.assertEqual([c.number for c in box.audio_clips()], [1, 2])
+
+    # -- where it is written ------------------------------------------------------------------
+
+    def test_one_line_asks_for_a_file_named_for_the_media_the_number_and_the_start(self):
+        box = self.numbered([3], selected=CUES[2:3], start_dir=self.tmp)
+        box.set_whole(False)
+        target = os.path.join(self.tmp, 'chosen.wav')
+        with mock.patch.object(QFileDialog, 'getSaveFileName', return_value=(target, '')) as save, \
+                mock.patch.object(QFileDialog, 'getExistingDirectory') as folder:
+            self.assertEqual(box.ask_audio_target(box.audio_clips()), target)
+        folder.assert_not_called()
+        self.assertEqual(save.call_args.args[2],
+                         os.path.join(self.tmp, 'meeting_0003_01-02-20.000.wav'))
+        self.assertIn('*.wav', save.call_args.args[3])
+
+    def test_the_save_filter_follows_the_format_and_a_name_without_a_type_gets_one(self):
+        box = self.numbered([3], selected=CUES[2:3])
+        box.set_whole(False)
+        box.set_audio_format('flac')
+        with mock.patch.object(QFileDialog, 'getSaveFileName',
+                               return_value=(os.path.join(self.tmp, 'bare'), '')) as save:
+            path = box.ask_audio_target(box.audio_clips())
+        self.assertEqual(path, os.path.join(self.tmp, 'bare.flac'))
+        self.assertEqual(os.path.basename(save.call_args.args[2]), 'meeting_0003_01-02-20.000.flac')
+        self.assertIn('*.flac', save.call_args.args[3])
+
+    def test_several_lines_ask_for_a_folder_to_make_the_new_one_in(self):
+        box = self.toolbox(start_dir=self.tmp)
+        with mock.patch.object(QFileDialog, 'getExistingDirectory', return_value=self.tmp) as pick, \
+                mock.patch.object(QFileDialog, 'getSaveFileName') as save:
+            self.assertEqual(box.ask_audio_target(box.audio_clips()), self.tmp)
+        save.assert_not_called()
+        self.assertEqual(pick.call_args.args[2], self.tmp, 'it opens where the recording is')
+
+    def test_cancelling_either_dialog_is_none(self):
+        box = self.toolbox()
+        with mock.patch.object(QFileDialog, 'getExistingDirectory', return_value=''):
+            self.assertIsNone(box.ask_audio_target(box.audio_clips()))
+        box = self.numbered([1], selected=CUES[:1])
+        box.set_whole(False)
+        with mock.patch.object(QFileDialog, 'getSaveFileName', return_value=('', '')):
+            self.assertIsNone(box.ask_audio_target(box.audio_clips()))
+
+    def test_the_main_window_is_raised_first_and_owns_the_dialog(self):
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        order = []
+        host.bring_to_front = mock.Mock(side_effect=lambda: order.append('front'))
+        box = self.toolbox(parent=host)
+
+        def picker(*_args):
+            order.append('pick')
+            return ''
+        with mock.patch.object(QFileDialog, 'getExistingDirectory', side_effect=picker) as pick:
+            box.ask_audio_target(box.audio_clips())
+        self.assertEqual(order, ['front', 'pick'])
+        self.assertIs(pick.call_args.args[0], host)
+
+    def test_the_new_folder_is_named_for_the_media_in_each_language(self):
+        self.assertEqual(self.toolbox().audio_folder_name(), 'meeting audio segments')
+        use_language('zh_TW')
+        try:
+            self.assertEqual(self.toolbox().audio_folder_name(), 'meeting 音訊片段')
+        finally:
+            back_to_source()
+
+
+class ManyFilesTip(Case):
+    """#123: the folder button's tooltip names the first files of a long list and counts the rest."""
+
+    def test_a_long_export_shows_the_first_files_and_how_many_more(self):
+        box = self.toolbox()
+        folder = '/x/meeting audio segments'
+        box.set_exported([f'{folder}/{i:04d}_00-00-00.000.wav' for i in range(1, 101)]
+                         + [f'{folder}/segments.csv'])
+        lines = box.open_folder_button.toolTip().split('\n')
+        shown = export_toolbox.TIP_FILES
+        self.assertEqual(lines[:2], ['Open the export folder', folder])
+        self.assertEqual(lines[2:2 + shown],
+                         [f'• {i:04d}_00-00-00.000.wav' for i in range(1, shown + 1)])
+        self.assertEqual(lines[-1], f'…and {101 - shown} more')
+        self.assertEqual(len(lines), 2 + shown + 1)
+
+    def test_a_short_list_is_all_there_with_no_more_line(self):
+        box = self.toolbox()
+        box.set_exported([f'/x/f/{i}.wav' for i in range(export_toolbox.TIP_FILES)])
+        lines = box.open_folder_button.toolTip().split('\n')
+        self.assertEqual(len(lines), 2 + export_toolbox.TIP_FILES)
+        self.assertFalse(lines[-1].startswith('…'))
+
+    def test_the_count_is_in_zh_tw_too(self):
+        use_language('zh_TW')
+        try:
+            box = self.toolbox()
+            box.set_exported([f'/x/f/{i}.wav' for i in range(export_toolbox.TIP_FILES + 3)])
+            self.assertEqual(box.open_folder_button.toolTip().split('\n')[-1], '…還有 3 個')
+        finally:
+            back_to_source()
+
+    def test_a_list_of_thousands_is_still_quick(self):
+        import time
+        box = self.toolbox()
+        paths = [f'/x/f/{i:05d}.wav' for i in range(20000)]
+        started = time.monotonic()
+        box.set_exported(paths)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertTrue(box.open_folder_button.toolTip().endswith(f'…and {20000 - export_toolbox.TIP_FILES} more'))
 
 
 class FourOptionRule(unittest.TestCase):

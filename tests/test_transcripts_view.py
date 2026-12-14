@@ -1229,6 +1229,393 @@ class Exporting(Case):
         self.assertEqual(positive, [], 'no message says where the file went')
 
 
+class AudioExport(Case):
+    """#123: 「匯出音訊…」 writes the audio of each line as a file of its own, cut from the SOURCE
+    file by FFmpeg on a thread of its own. tests/fake_ffmpeg.py is the ffmpeg here (it records its
+    command line and writes some bytes); tests/test_audio_export.py runs the real one."""
+
+    def setUp(self):
+        super().setUp()
+        self.record = os.path.join(self.tmp, 'record.jsonl')
+        self.pid_file = os.path.join(self.tmp, 'fake.pid')
+        self.dest = os.path.join(self.tmp, 'dest')
+        os.makedirs(self.dest)
+        self.ffmpeg = self.ffmpeg_dir.make(pcm=b'AUDIO' * 20, record=self.record)
+        self.reported = []
+        patch = mock.patch.object(tw.error_log, 'report',
+                                  side_effect=lambda exc, stage=None, fallback=None:
+                                  self.reported.append((exc, stage)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        for window in self.windows:
+            window.cancel_audio_export()
+            window.wait_for_audio_export()
+        super().tearDown()
+
+    def argvs(self):
+        """The command lines of the clips this export cut (the row's own playback decode, which
+        also records, is not one: it has no `-sample_fmt`)."""
+        import json
+        if not os.path.exists(self.record):
+            return []
+        with open(self.record, encoding='utf-8') as f:
+            lines = [json.loads(line)['argv'] for line in f]
+        return [argv for argv in lines if '-sample_fmt' in argv]
+
+    def opened(self, n=3, **kwargs):
+        record = self.transcript(n=n, **kwargs)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        return window, record
+
+    def run_export(self, window, save=None, folder=None):
+        """Click the button with the dialogs answered, and wait for the export to end."""
+        with mock.patch.object(QFileDialog, 'getSaveFileName',
+                               return_value=(save or '', '')) as save_dialog, \
+                mock.patch.object(QFileDialog, 'getExistingDirectory',
+                                  return_value=folder or '') as folder_dialog:
+            job = window.export_audio()
+        if job is not None:
+            wait_until(lambda: not window.audio_exporting(), what='the audio export')
+            APP.processEvents()
+        return job, save_dialog, folder_dialog
+
+    def stem(self):
+        return os.path.splitext(SOURCE_NAME)[0]
+
+    # -- one line ---------------------------------------------------------------------------
+
+    def test_one_selected_line_asks_for_a_file_and_writes_that_one_file(self):
+        window, _record = self.opened()
+        self.click_row(window, 2)
+        window.toolbox.set_whole(False)
+        target = os.path.join(self.dest, 'clip.wav')
+        job, save, folder = self.run_export(window, save=target)
+        self.assertIsNotNone(job)
+        folder.assert_not_called()
+        self.assertEqual(os.path.basename(save.call_args.args[2]),
+                         f'{self.stem()}_0003_01-02-15.000.wav')
+        self.assertEqual(os.listdir(self.dest), ['clip.wav'])
+        argv = self.argvs()[0]
+        self.assertEqual(argv[argv.index('-ss') + 1], '3735.000')
+        self.assertEqual(argv[argv.index('-t') + 1], '2.000')
+        self.assertEqual(argv[argv.index('-i') + 1], window.source.transcript().source_path,
+                         'cut from the SOURCE file')
+        self.assertEqual(window.toolbox.exported(), [target])
+
+    def test_a_transcript_of_one_line_is_one_file_too(self):
+        window, _record = self.opened(n=1)
+        job, save, folder = self.run_export(window, save=os.path.join(self.dest, 'only.wav'))
+        save.assert_called_once()
+        folder.assert_not_called()
+        self.assertEqual(os.listdir(self.dest), ['only.wav'])
+
+    # -- several lines ----------------------------------------------------------------------
+
+    def test_all_the_lines_make_a_new_folder_with_the_clips_and_segments_csv(self):
+        import csv
+        window, _record = self.opened()
+        job, save, folder = self.run_export(window, folder=self.dest)
+        save.assert_not_called()
+        made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
+        self.assertEqual(sorted(os.listdir(made)),
+                         ['0001_01-02-05.000.wav', '0002_01-02-10.000.wav',
+                          '0003_01-02-15.000.wav', 'segments.csv'])
+        self.assertEqual(os.listdir(self.dest), [os.path.basename(made)], 'one new folder')
+        with open(os.path.join(made, 'segments.csv'), encoding='utf-8-sig', newline='') as f:
+            rows = list(csv.reader(f))
+        self.assertEqual(rows[0], ['file', 'start', 'end', 'text'])
+        self.assertEqual(rows[2], ['0002_01-02-10.000.wav', '01:02:10.000', '01:02:12.000',
+                                   '第1句 text1'])
+        self.assertEqual(len(self.argvs()), 3)
+
+    def test_the_csv_carries_the_edited_text(self):
+        window, _record = self.opened()
+        self.edit_row(window, 1, '改過的句子')
+        self.run_export(window, folder=self.dest)
+        made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
+        with open(os.path.join(made, 'segments.csv'), encoding='utf-8-sig') as f:
+            self.assertIn('改過的句子', f.read())
+
+    def test_the_english_folder_is_named_audio_segments(self):
+        from i18n_support import use_language
+        use_language('en')
+        try:
+            window, _record = self.opened()
+            self.run_export(window, folder=self.dest)
+        finally:
+            use_language('zh_TW')           # this module runs under zh_TW (zh_tw_module)
+        self.assertEqual(os.listdir(self.dest), [f'{self.stem()} audio segments'])
+
+    def test_a_second_export_never_overwrites_the_first_it_makes_2_then_3(self):
+        window, _record = self.opened()
+        for _ in range(3):
+            self.run_export(window, folder=self.dest)
+        base = f'{self.stem()} 音訊片段'
+        self.assertEqual(sorted(os.listdir(self.dest)), sorted([base, f'{base} (2)', f'{base} (3)']))
+        for name in os.listdir(self.dest):
+            self.assertEqual(len(os.listdir(os.path.join(self.dest, name))), 4, name)
+
+    def test_a_shift_range_is_numbered_by_its_place_in_the_transcript(self):
+        window, _record = self.opened(n=4)
+        self.click_row(window, 1)
+        self.click_row(window, 3, Qt.ShiftModifier)
+        self.assertFalse(window.toolbox.whole(), 'two rows or more select the range')
+        self.run_export(window, folder=self.dest)
+        made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
+        self.assertEqual(sorted(n for n in os.listdir(made) if n.endswith('.wav')),
+                         ['0002_01-02-10.000.wav', '0003_01-02-15.000.wav', '0004_01-02-20.000.wav'])
+
+    # -- the format -------------------------------------------------------------------------
+
+    def test_wav_is_16_bit_pcm_at_the_source_rate_and_channels(self):
+        window, _record = self.opened()
+        self.run_export(window, folder=self.dest)
+        self.assertEqual(len(self.argvs()), 3)
+        for argv in self.argvs():
+            self.assertEqual(argv[argv.index('-c:a') + 1], 'pcm_s16le')
+            self.assertEqual(argv[argv.index('-f') + 1], 'wav')
+            for option in ('-ar', '-ac'):
+                self.assertNotIn(option, argv)
+
+    def test_flac_is_used_when_it_is_chosen_in_the_advanced_section_and_the_choice_stays(self):
+        import json
+        window, _record = self.opened()
+        window.toolbox.advanced_toggle.setChecked(True)
+        window.toolbox.audio_group.buttons[1].click()
+        self.assertEqual(window.toolbox.audio_format(), 'flac')
+        self.run_export(window, folder=self.dest)
+        made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
+        self.assertEqual(sorted(os.listdir(made)),
+                         ['0001_01-02-05.000.flac', '0002_01-02-10.000.flac',
+                          '0003_01-02-15.000.flac', 'segments.csv'])
+        for argv in self.argvs():
+            self.assertEqual(argv[argv.index('-c:a') + 1], 'flac')
+            self.assertEqual(argv[argv.index('-f') + 1], 'flac')
+            for option in ('-ar', '-ac'):
+                self.assertNotIn(option, argv)
+        with open(os.path.join(self.tmp, 'ui-state.json'), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['export_audio_format'], 'flac')
+
+    # -- the folder button ------------------------------------------------------------------
+
+    def test_the_folder_button_opens_the_new_folder_and_lists_the_files(self):
+        window, _record = self.opened()
+        self.run_export(window, folder=self.dest)
+        made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
+        button = window.toolbox.open_folder_button
+        self.assertTrue(button.isVisible())
+        tip = button.toolTip().split('\n')
+        self.assertEqual(tip[1], made)
+        self.assertIn('• 0001_01-02-05.000.wav', tip)
+        self.assertIn('• segments.csv', tip)
+        with mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
+            button.click()
+        self.assertEqual(open_url.call_args.args[0].toLocalFile(), made)
+
+    def test_a_single_file_opens_its_folder(self):
+        window, _record = self.opened(n=1)
+        target = os.path.join(self.dest, 'one.wav')
+        self.run_export(window, save=target)
+        with mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
+            window.toolbox.open_folder_button.click()
+        self.assertEqual(open_url.call_args.args[0].toLocalFile(), self.dest)
+
+    def test_the_files_stay_with_their_transcript(self):
+        first, record = self.opened(n=2)
+        self.run_export(first, folder=self.dest)
+        other = self.transcript(name='other.mp4', n=2)
+        first.open_transcript(other.id)
+        self.assertFalse(first.toolbox.open_folder_button.isVisible())
+        first.open_transcript(record.id)
+        self.assertTrue(first.toolbox.open_folder_button.isVisible())
+
+    # -- progress and cancel ----------------------------------------------------------------
+
+    def test_progress_runs_to_the_last_line_and_the_row_is_gone_afterwards(self):
+        window, _record = self.opened()
+        seen = []
+        real = window.toolbox.set_audio_progress
+        window.toolbox.set_audio_progress = lambda done, total: (seen.append((done, total)),
+                                                                 real(done, total))
+        self.run_export(window, folder=self.dest)
+        self.assertEqual(seen[-1], (3, 3))
+        self.assertEqual([d for d, _t in seen], sorted(d for d, _t in seen))
+        self.assertFalse(window.toolbox.audio_busy())
+        self.assertFalse(window.toolbox.audio_progress_box.isVisible())
+        self.assertTrue(window.export_audio_button.isEnabled())
+
+    def hanging_export(self, window):
+        """Start an export whose ffmpeg never ends; returns once ffmpeg is running."""
+        self.ffmpeg = self.ffmpeg_dir.make(pcm=b'A' * 10, record=self.record, hang=True,
+                                           pid_file=self.pid_file)
+        with mock.patch.object(QFileDialog, 'getExistingDirectory', return_value=self.dest):
+            job = window.export_audio()
+        self.assertIsNotNone(job)
+        wait_until(lambda: os.path.exists(self.pid_file) and os.path.getsize(self.pid_file) > 0,
+                   what='ffmpeg to start')
+        return job
+
+    def test_while_it_runs_the_row_shows_and_a_second_export_does_not_start(self):
+        window, _record = self.opened()
+        self.hanging_export(window)
+        self.assertTrue(window.audio_exporting())
+        self.assertTrue(window.toolbox.audio_progress_box.isVisible())
+        self.assertFalse(window.export_audio_button.isEnabled())
+        with mock.patch.object(QFileDialog, 'getExistingDirectory') as folder:
+            self.assertIsNone(window.export_audio())
+        folder.assert_not_called()
+        window.toolbox.audio_cancel_button.click()
+        wait_until(lambda: not window.audio_exporting(), what='the cancel')
+
+    def test_cancel_stops_ffmpeg_and_leaves_no_folder_or_file(self):
+        window, _record = self.opened()
+        self.hanging_export(window)
+        with open(self.pid_file) as f:
+            pid = int(f.read())
+        window.toolbox.audio_cancel_button.click()
+        wait_until(lambda: not window.audio_exporting(), what='the cancel')
+        APP.processEvents()
+        self.assertEqual(os.listdir(self.dest), [], 'no half-written folder is kept')
+        self.assertEqual(self.reported, [], 'a cancel is not a failure')
+        self.assertFalse(window.toolbox.open_folder_button.isVisible())
+        self.assertFalse(window.toolbox.audio_progress_box.isVisible())
+        self.assertTrue(window.export_audio_button.isEnabled())
+        wait_until(lambda: self.pid_is_gone(pid), what='ffmpeg to be stopped')
+
+    @staticmethod
+    def pid_is_gone(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    def test_a_failing_ffmpeg_is_reported_like_any_failure_and_leaves_nothing(self):
+        window, _record = self.opened()
+        self.ffmpeg = self.ffmpeg_dir.make(pcm=b'A', record=self.record, exit=1,
+                                           stderr='Invalid data found when processing input\n')
+        self.run_export(window, folder=self.dest)
+        self.assertEqual(os.listdir(self.dest), [])
+        self.assertEqual(len(self.reported), 1)
+        exc, stage = self.reported[0]
+        self.assertEqual(stage, tw.error_log.EXPORT)
+        self.assertIsInstance(exc, tw.media.MediaError)
+        self.assertFalse(window.toolbox.audio_busy())
+        self.assertFalse(window.toolbox.open_folder_button.isVisible())
+
+    def test_each_outcome_is_one_log_line_without_the_transcripts_text(self):
+        import io
+        from contextlib import redirect_stdout
+        window, _record = self.opened()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.run_export(window, folder=self.dest)
+        text = out.getvalue()
+        self.assertIn('wrote 3 audio file(s) (wav)', text)
+        self.assertNotIn('text1', text)
+
+    # -- what stops it ----------------------------------------------------------------------
+
+    def test_cancelling_the_dialog_starts_nothing(self):
+        window, _record = self.opened()
+        job, _save, _folder = self.run_export(window, folder=None)
+        self.assertIsNone(job)
+        self.assertEqual(os.listdir(self.dest), [])
+        self.assertEqual(self.argvs(), [])
+        self.assertFalse(window.toolbox.audio_busy())
+
+    def test_a_missing_source_gives_the_relocation_message_and_does_not_ask_where(self):
+        window, record = self.opened()
+        os.remove(record.source_path)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=False) as confirm, \
+                mock.patch.object(QFileDialog, 'getExistingDirectory') as folder, \
+                mock.patch.object(tw.TranscriptsView, 'relocate') as relocate:
+            self.assertIsNone(window.export_audio())
+        folder.assert_not_called()
+        relocate.assert_not_called()
+        confirm.assert_called_once()
+        self.assertEqual(confirm.call_args.args[1], '找不到原始檔', 'the playback message')
+        self.assertEqual(confirm.call_args.kwargs['yes'], window.relocate_button.text(),
+                         'the word of the button above the sentences')
+        self.assertEqual(self.argvs(), [])
+
+    def test_the_relocation_message_offers_the_same_way_to_point_at_the_file_again(self):
+        window, record = self.opened()
+        os.remove(record.source_path)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True), \
+                mock.patch.object(tw.TranscriptsView, 'relocate') as relocate:
+            self.assertIsNone(window.export_audio())
+        relocate.assert_called_once()
+
+    def test_a_source_that_is_not_the_file_transcribed_counts_as_missing(self):
+        window, record = self.opened()
+        with open(record.source_path, 'ab') as f:
+            f.write(b'more')
+        with mock.patch.object(tw.Modal, 'confirm', return_value=False) as confirm:
+            self.assertIsNone(window.export_audio())
+        confirm.assert_called_once()
+
+    def test_no_ffmpeg_says_so_and_asks_nothing(self):
+        window, _record = self.opened()
+        self.ffmpeg = None
+        with mock.patch.object(tw.Modal, 'message') as message, \
+                mock.patch.object(QFileDialog, 'getExistingDirectory') as folder:
+            self.assertIsNone(window.export_audio())
+        message.assert_called_once()
+        self.assertEqual(message.call_args.args[1], '找不到 FFmpeg')
+        folder.assert_not_called()
+
+    def test_nothing_open_or_no_lines_exports_nothing(self):
+        window = self.window(None)
+        self.assertIsNone(window.export_audio())
+        record = self.transcript(n=0)
+        window.open_transcript(record.id)
+        self.assertFalse(window.export_audio_button.isEnabled())
+        self.assertIsNone(window.export_audio())
+
+    # -- the page ---------------------------------------------------------------------------
+
+    def test_the_button_is_wired_to_the_page(self):
+        window, _record = self.opened()
+        with mock.patch.object(tw.TranscriptsView, 'export_audio') as run:
+            window.export_audio_button.click()
+        run.assert_called_once()
+
+    def test_an_export_opens_no_window_and_posts_no_message(self):
+        from shown_windows_support import ShownWindows
+        window, _record = self.opened()
+        with ShownWindows(allowed=[window.window()]) as shown:
+            self.run_export(window, folder=self.dest)
+            for _ in range(10):
+                APP.processEvents()
+        self.assertFalse(shown.seen, shown.report())
+        positive = [m for m in window.findChildren(tw.Message) if m.isVisible()
+                    and m is not window.review_status]
+        self.assertEqual(positive, [], 'no message says where the files went')
+
+    def test_exporting_and_revisiting_the_page_build_no_widget(self):
+        window, _record = self.opened()
+        self.run_export(window, folder=self.dest)            # the first run may build lazily
+        before = set(all_widgets())
+        self.run_export(window, folder=self.dest)
+        window.hide()
+        APP.processEvents()
+        window.show()
+        APP.processEvents()
+        made = [type(w).__name__ for w in all_widgets() if w not in before]
+        self.assertEqual(made, [])
+
+    def test_the_toolbox_never_asks_for_a_new_window_in_one_column(self):
+        window, _record = self.opened()
+        window.resize(em(tw.COLUMN_EM) + 20, 900)
+        APP.processEvents()
+        self.assertFalse(window.two_columns())
+        self.assertTrue(window.export_audio_button.isVisible())
+
+
 class Themed(Case):
     def test_every_widget_of_the_window_with_its_drop_zone_and_toolbox_is_themed(self):
         from test_theme_coverage import parse_rules, unstyled

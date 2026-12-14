@@ -18,7 +18,9 @@ interrupted, and deleted several at a time after a confirmation. The other holds
 same `CorrectionPanel` the dictation history uses, over a `TranscriptSource`, so every row is one
 subtitle with its time range, a click selects it, Shift+click a range; under it, last, the export
 toolbox (#103, `ui.export_toolbox`) writes all of it or the selected range in the chosen format
-and style. While the transcript being read is still running, a notice sits above its rows and the
+and style, or, with 「匯出音訊…」 (#123), the audio of each line of the range as a file of its own
+(`export_audio`: FFmpeg cuts the SOURCE file on a thread, the toolbox shows the progress and
+「取消」, a cancel or a failure leaves nothing on disk). While the transcript being read is still running, a notice sits above its rows and the
 list follows the new rows to the bottom, unless the user has scrolled up.
 
 The two areas are columns of a `semantic_qt.FieldRow`, the settings window's own rule for a row
@@ -42,14 +44,14 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter import icons
+from whisperwriter import error_log, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import (
     Buttons, DividingHeader, FieldRow, Message, Modal, Progress, Table,
@@ -58,8 +60,9 @@ from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.stylesheet import (
     BASIC_VARIANT, ICON_ONLY, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
 )
-from whisperwriter.transcripts import media, store as transcript_store
-from whisperwriter.ui import drop_zone, theme
+from whisperwriter.transcripts import audio_export, media, store as transcript_store
+from whisperwriter.ui import audio_export_job, drop_zone, theme
+from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
 from whisperwriter.ui.export_toolbox import ExportToolbox
@@ -167,6 +170,9 @@ RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same record
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or length differs from the file that was transcribed.')
 RELOCATE_UNREADABLE = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this file')
+EXPORT_AUDIO_MISSING = QT_TRANSLATE_NOOP(
+    'transcripts', 'The audio is cut from the recording, and the recording was not found. Choose '
+                   'the file again, then export.')
 
 
 def hms(seconds):
@@ -304,6 +310,9 @@ class TranscriptsView(QWidget):
         self.panel = None           # and its CorrectionPanel
         self._notice = ''           # the queue's last engine notice code
         self._exports = {}          # transcript id -> the files exported for it, oldest first
+        self._audio_job = None      # the AudioExportJob running (#123), one at a time
+        self._audio_tid = None      # and the transcript it exports
+        self._audio_what = None     # (format, number of clips, target) of it, for the log line
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
         self._past_ids = []         # the id of each row of the list
         self._items = {}            # id -> the QueueItem of a queue row
@@ -416,7 +425,10 @@ class TranscriptsView(QWidget):
         right_layout.addWidget(self.review_hint)
         self.toolbox = ExportToolbox(opener=open_folder)
         self.export_button = self.toolbox.export_button
+        self.export_audio_button = self.toolbox.export_audio_button
         self.toolbox.exportRequested.connect(self.export)
+        self.toolbox.exportAudioRequested.connect(self.export_audio)
+        self.toolbox.audioCancelRequested.connect(self.cancel_audio_export)
         right_layout.addWidget(self.toolbox)
         right_layout.addStretch(0)
         self._detail_layout = right_layout
@@ -872,7 +884,8 @@ class TranscriptsView(QWidget):
             transcript = self.source.transcript()
             start = os.path.dirname(transcript.source_path)
             self.toolbox.set_source(transcript.source_name, self._all_cues, self._selected_cues,
-                                    start if os.path.isdir(start) else '')
+                                    start if os.path.isdir(start) else '',
+                                    self._selected_numbers)
             self.toolbox.set_exported(self._exports.get(tid, []))
             self.panel.list.itemSelectionChanged.connect(self.toolbox.refresh)
             self.review_host.addWidget(self.panel)
@@ -1007,17 +1020,127 @@ class TranscriptsView(QWidget):
             return []
         return self.source.cues(self.panel.selected_keys())
 
+    def _selected_numbers(self):
+        """The place in the transcript (the first line is 1) of each selected row, in the order
+        of `_selected_cues`: the number an audio file carries."""
+        if self.source is None or self.panel is None:
+            return []
+        count = len(self.source.transcript().cues)
+        return [index + 1 for index in sorted({int(key) for key in self.panel.selected_keys()})
+                if 0 <= index < count]
+
     def export(self):
-        """「匯出…」: the toolbox asks where, in the platform's dialog, and writes the file;
+        """「匯出字幕…」: the toolbox asks where, in the platform's dialog, and writes the file;
         returns the path or None. A written file is not announced (#122): the folder button
-        joins 「匯出…」 and lists it in its tooltip, and stays with this transcript."""
+        joins 「匯出字幕…」 and lists it in its tooltip, and stays with this transcript."""
         if self.source is None:
             return None
         path = self.toolbox.export()
         if path:
-            files = self._exports.setdefault(self.source.tid, [])
-            if path in files:
-                files.remove(path)          # the last one written is the last of the list
-            files.append(path)
-            self.toolbox.set_exported(files)
+            self._remember_exports(self.source.tid, [path])
         return path
+
+    def _remember_exports(self, tid, paths):
+        """The files written for transcript `tid`, last at the end of its list (the folder button
+        opens the folder of the last one)."""
+        files = self._exports.setdefault(tid, [])
+        fresh = set(paths)
+        files[:] = [path for path in files if path not in fresh] + list(paths)
+        if self.source is not None and self.source.tid == tid:
+            self.toolbox.set_exported(files)
+
+    # -- the audio of each line (#123) -------------------------------------------------------
+
+    def audio_exporting(self):
+        """Whether an audio export is running."""
+        return self._audio_job is not None
+
+    def export_audio(self):
+        """「匯出音訊…」: one line asks for a file name, several ask for a folder (and make a new
+        one inside it); then FFmpeg cuts the clips from the SOURCE file on a thread of its own,
+        and the toolbox shows its progress and 「取消」. Returns the job started, None when
+        nothing was started (nothing to write, the recording is gone, no FFmpeg, one is running,
+        the dialog was cancelled)."""
+        if self.source is None or self._audio_job is not None:
+            return None
+        clips = self.toolbox.audio_clips()
+        if not clips:
+            return None
+        transcript = self.source.transcript()
+        if self.store.source_state(transcript) == 'missing':
+            # the same as the playback of a row: no audio without the file, and the way to point
+            # at it again (the message above the sentences has the same button)
+            if Modal.confirm(self, translate(CONTEXT, MISSING_HEADER),
+                             translate(CONTEXT, EXPORT_AUDIO_MISSING),
+                             yes=translate(CONTEXT, RELOCATE), no=translate(CONTEXT, CANCEL)):
+                self.relocate()
+            return None
+        ffmpeg = self.ffmpeg()
+        if not ffmpeg:
+            Modal.message(self, translate(CONTEXT, NO_FFMPEG_HEADER),
+                          translate(CONTEXT, NO_FFMPEG_WINDOWS if sys.platform == 'win32'
+                                    else NO_FFMPEG_LINUX))
+            return None
+        fmt = self.toolbox.audio_format()
+        target = self.toolbox.ask_audio_target(clips)
+        if target is None:
+            print(f'transcripts: export: audio save cancelled ({fmt})')
+            return None
+        source, count = transcript.source_path, len(clips)
+        if count == 1:
+            def work(on_progress, cancelled):
+                on_progress(0, 1)
+                files = audio_export.export_single(clips[0], source, ffmpeg, fmt, target, cancelled)
+                on_progress(1, 1)
+                return files
+        else:
+            folder_name = self.toolbox.audio_folder_name()
+
+            def work(on_progress, cancelled):
+                return audio_export.export_many(clips, source, ffmpeg, fmt, target, folder_name,
+                                                on_progress, cancelled)
+        job = AudioExportJob(work, parent=self)
+        job.progress.connect(self._on_audio_progress)
+        job.finished.connect(self._on_audio_finished)
+        self._audio_job, self._audio_tid, self._audio_what = job, transcript.id, (fmt, count)
+        self.toolbox.set_audio_busy(True)
+        job.start()
+        return job
+
+    def cancel_audio_export(self):
+        """「取消」 of the progress row: FFmpeg is stopped and nothing is left on disk."""
+        if self._audio_job is not None:
+            self._audio_job.cancel()
+
+    @Slot(int, int)
+    def _on_audio_progress(self, done, total):
+        self.toolbox.set_audio_progress(done, total)
+
+    @Slot(object)
+    def _on_audio_finished(self, outcome):
+        """On the GUI thread: the busy state ends, and the files are the folder button's. One log
+        line, never with the transcript's text; a failure goes through `error_log.report` (the
+        toast and the 診斷 page)."""
+        job, tid, (fmt, count) = self._audio_job, self._audio_tid, self._audio_what
+        self._audio_job = self._audio_tid = self._audio_what = None
+        self.toolbox.set_audio_busy(False)
+        if job is not None:
+            job.deleteLater()
+        if outcome.kind == audio_export_job.DONE:
+            print(f'transcripts: export: wrote {count} audio file(s) ({fmt}) to '
+                  f'{os.path.dirname(outcome.files[-1]) if outcome.files else ""}')
+            try:
+                self.store.load(tid)
+            except (KeyError, OSError, ValueError):
+                return          # the transcript was deleted meanwhile: nothing to attach them to
+            self._remember_exports(tid, outcome.files)
+        elif outcome.kind == audio_export_job.CANCELLED:
+            print(f'transcripts: export: audio export cancelled ({fmt}); nothing was kept')
+        else:
+            print(f'transcripts: export: audio export failed ({fmt}): {outcome.error}')
+            error_log.report(outcome.error, stage=error_log.EXPORT)
+
+    def wait_for_audio_export(self, timeout_s=30.0):
+        """Block until the export thread is gone (tests, shutdown)."""
+        job = self._audio_job
+        return True if job is None else job.wait(timeout_s)

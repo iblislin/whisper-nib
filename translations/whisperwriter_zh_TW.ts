@@ -4040,6 +4040,18 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>時間與原始檔相同；TXT 不含時間。</translation>
     </message>
     <message>
+        <source>Export subtitles…</source>
+        <translation>匯出字幕…</translation>
+    </message>
+    <message>
+        <source>Export audio…</source>
+        <translation>匯出音訊…</translation>
+    </message>
+    <message>
+        <source>Write the audio of each line as its own file, cut from the recording by the times of the subtitles.</source>
+        <translation>把每一句的音訊依字幕的時間從錄音檔切出來，各存成一個檔案。</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -4084,8 +4096,48 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>大</translation>
     </message>
     <message>
-        <source>Export…</source>
-        <translation>匯出…</translation>
+        <source>Exporting audio… {done} / {total}</source>
+        <translation>正在匯出音訊… {done} / {total}</translation>
+    </message>
+    <message>
+        <source>Save the audio as</source>
+        <translation>音訊另存為</translation>
+    </message>
+    <message>
+        <source>Choose the folder for the audio files</source>
+        <translation>選擇存放音訊檔的資料夾</translation>
+    </message>
+    <message>
+        <source>{name} audio segments</source>
+        <translation>{name} 音訊片段</translation>
+    </message>
+    <message>
+        <source>WAV audio (*.wav)</source>
+        <translation>WAV 音訊 (*.wav)</translation>
+    </message>
+    <message>
+        <source>FLAC audio (*.flac)</source>
+        <translation>FLAC 音訊 (*.flac)</translation>
+    </message>
+    <message>
+        <source>Audio format</source>
+        <translation>音訊格式</translation>
+    </message>
+    <message>
+        <source>The format of the audio files. Both keep the sample rate and the channels of the recording.</source>
+        <translation>音訊檔的格式。兩種都保留錄音的取樣率與聲道數。</translation>
+    </message>
+    <message>
+        <source>WAV: 16-bit, not compressed; every player opens it, Windows Media Player too.</source>
+        <translation>WAV：16 位元、不壓縮；所有播放器都能開啟，Windows Media Player 也可以。</translation>
+    </message>
+    <message>
+        <source>FLAC: 16-bit, lossless and about half the size of WAV; some older players cannot open it.</source>
+        <translation>FLAC：16 位元、無損，大小約為 WAV 的一半；部分較舊的播放器無法開啟。</translation>
+    </message>
+    <message>
+        <source>…and {count} more</source>
+        <translation>…還有 {count} 個</translation>
     </message>
     <message>
         <source>Open the export folder</source>
@@ -4418,6 +4470,10 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>Cannot read this file</source>
         <translation>無法讀取這個檔案</translation>
+    </message>
+    <message>
+        <source>The audio is cut from the recording, and the recording was not found. Choose the file again, then export.</source>
+        <translation>音訊是從錄音檔切出來的，但找不到這個錄音檔。請重新指定檔案位置，再匯出。</translation>
     </message>
 </context>
 <context>

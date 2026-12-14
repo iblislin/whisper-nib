@@ -23,7 +23,9 @@ Subcommands:
     smoke-kill                       killing the app also kills its whisper-server child
     check-server-manifest PATH       whisper-server.exe carries the activeCodePage UTF-8 manifest (#79)
     check-ffmpeg DIR                 the decode-only FFmpeg (#14): LGPL build configuration, imports only
-                                     system DLLs and its own, under 20 MiB, decodes a fixture
+                                     system DLLs and its own, under 20 MiB, decodes a fixture and
+                                     writes a WAV and a FLAC clip of three of them, each keeping
+                                     the source's sample rate and channels (#123)
                                      (--no-run: the file checks only, on any OS)
     decode-fixtures EXE              every file of tests/fixtures/transcripts/ (and one copied into a
                                      folder named with Chinese characters and spaces) decodes with
@@ -84,6 +86,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -325,6 +328,16 @@ WINDOWS_SYSTEM_DLLS = frozenset(('kernel32.dll', 'msvcrt.dll', 'bcrypt.dll', 'sh
 FFMPEG_FIXTURE = os.path.join(REPO, 'tests', 'fixtures', 'transcripts', 'tones.mp4')
 FFMPEG_FIXTURE_SAMPLES = 6 * 16000           # 6 s at 16 kHz (tools/make_transcript_fixtures.py)
 FFMPEG_SAMPLE_TOLERANCE = 800                # 0.05 s, as tests/test_transcript_media.py
+# #123: the audio of each transcript segment is cut with the bundled FFmpeg (media.cut_clip), so the
+# build must be able to WRITE what the exporter offers. Each fixture below is cut into both formats
+# and the clip read back; `FFMPEG_CLIP_SOURCES` is fixture -> (sample rate, channels) of the SOURCE,
+# which the clip must keep: AAC in MP4 decodes to floats (the build converts them to 16-bit),
+# 8 kHz mono PCM must not be resampled, and Opus in Matroska is 48 kHz.
+FFMPEG_CLIP_FORMATS = ('wav', 'flac')
+FFMPEG_CLIP_SOURCES = {'tones.mp4': (44100, 2), 'tones.wav': (8000, 1), 'tones.mkv': (48000, 2)}
+FFMPEG_CLIP_START_S = 1.0
+FFMPEG_CLIP_LENGTH_S = 2.0
+FFMPEG_CLIP_TOLERANCE_S = 0.05
 
 
 def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
@@ -522,14 +535,81 @@ def cmd_decode_fixtures(args):
     ok(f'{args.exe}: {len(results)} files decoded as expected')
 
 
-def ffmpeg_problems(folder, runner=subprocess.run, decode=None, run_it=True):
+def audio_file_info(path, fmt):
+    """(sample rate, channels, bits per sample, frames) of the WAV or FLAC file `path`, read from
+    its header (no FFmpeg, no third-party package): a WAV through `wave`, a FLAC from its
+    STREAMINFO block. Raises ValueError for a file that is not one."""
+    if fmt == 'wav':
+        try:
+            with wave.open(path, 'rb') as w:
+                return w.getframerate(), w.getnchannels(), w.getsampwidth() * 8, w.getnframes()
+        except (wave.Error, EOFError) as e:
+            raise ValueError(f'not a WAV file: {e}') from None
+    with open(path, 'rb') as f:
+        head = f.read(34)
+    if len(head) < 34 or head[:4] != b'fLaC':
+        raise ValueError('not a FLAC file (no fLaC marker and STREAMINFO block)')
+    # STREAMINFO: 2+2 bytes of block sizes, 3+3 of frame sizes, then 20 bits of rate, 3 of
+    # channels - 1, 5 of bits per sample - 1 and 36 of samples
+    packed = int.from_bytes(head[18:26], 'big')
+    return packed >> 44, ((packed >> 41) & 7) + 1, ((packed >> 36) & 31) + 1, packed & (2 ** 36 - 1)
+
+
+def cut_fixture(path, exe, fmt, out_path):
+    """Cut FFMPEG_CLIP_LENGTH_S seconds of `path` into `out_path` through the app's own code path
+    (media.cut_clip); raises media.MediaError as the app would see it."""
+    from whisperwriter.transcripts import media
+    media.cut_clip(path, exe, FFMPEG_CLIP_START_S, FFMPEG_CLIP_LENGTH_S, out_path, fmt)
+
+
+def clip_problems(exe, cut=None, info=None):
     """
-    (problems, measured) of a decode-only FFmpeg folder (build-ffmpeg.sh's output, or the staged
+    (problems, [(fixture, format, rate, channels, bits, seconds)]) of cutting a WAV and a FLAC clip
+    from each of FFMPEG_CLIP_SOURCES with `exe` (#123): the clip must be written, be a file of
+    that format, keep the source's sample rate and channels, be 16-bit, and be
+    FFMPEG_CLIP_LENGTH_S long (+- FFMPEG_CLIP_TOLERANCE_S). `cut(path, exe, fmt, out)` and
+    `info(path, fmt)` default to cut_fixture and audio_file_info.
+    """
+    from whisperwriter.transcripts import media
+    cut, info = cut or cut_fixture, info or audio_file_info
+    problems, results = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, (rate, channels) in FFMPEG_CLIP_SOURCES.items():
+            for fmt in FFMPEG_CLIP_FORMATS:
+                label = f'{name} -> {fmt}'
+                out = os.path.join(tmp, f'{name}.{fmt}')
+                try:
+                    cut(os.path.join(FIXTURES_DIR, name), exe, fmt, out)
+                    got_rate, got_channels, bits, frames = info(out, fmt)
+                except media.MediaError as e:
+                    problems.append(f'{label}: {e.kind}: {e.detail}')
+                    continue
+                except (OSError, ValueError) as e:
+                    problems.append(f'{label}: the clip cannot be read back: {e}')
+                    continue
+                seconds = frames / got_rate if got_rate else 0.0
+                results.append((name, fmt, got_rate, got_channels, bits, seconds))
+                if (got_rate, got_channels) != (rate, channels):
+                    problems.append(f'{label}: {got_rate} Hz, {got_channels} channel(s); the source '
+                                    f'has {rate} Hz, {channels} and the clip must keep both')
+                if bits != 16:
+                    problems.append(f'{label}: {bits}-bit, expected 16')
+                if abs(seconds - FFMPEG_CLIP_LENGTH_S) > FFMPEG_CLIP_TOLERANCE_S:
+                    problems.append(f'{label}: {seconds:.3f} s long, expected {FFMPEG_CLIP_LENGTH_S} '
+                                    f'+- {FFMPEG_CLIP_TOLERANCE_S}')
+    return problems, results
+
+
+def ffmpeg_problems(folder, runner=subprocess.run, decode=None, run_it=True, clips=None):
+    """
+    (problems, measured) of a decode-first FFmpeg folder (build-ffmpeg.sh's output, or the staged
     <install>\\ffmpeg\\). The files: ffmpeg.exe, one DLL of each FFMPEG_LIBS, the three texts, under
     FFMPEG_MAX_BYTES, every import a Windows system DLL or a DLL of the folder. With `run_it`
     (Windows only, it executes ffmpeg.exe): `-buildconf` printed a configuration without any of
-    FFMPEG_FORBIDDEN, `-L` names the GNU Lesser General Public License, and the fixture decodes
-    to its length (`decode(exe)` -> samples; default: the app's media.decode_to_pcm).
+    FFMPEG_FORBIDDEN, `-L` names the GNU Lesser General Public License, the fixture decodes
+    to its length (`decode(exe)` -> samples; default: the app's media.decode_to_pcm), and it writes
+    a WAV and a FLAC clip of FFMPEG_CLIP_SOURCES that keep each source's rate and channels
+    (`clips(exe)` -> (problems, results); default: clip_problems).
     """
     problems = []
     measured = {'files': {}, 'imports': {}}
@@ -586,6 +666,8 @@ def ffmpeg_problems(folder, runner=subprocess.run, decode=None, run_it=True):
     if abs(samples - FFMPEG_FIXTURE_SAMPLES) > FFMPEG_SAMPLE_TOLERANCE:
         problems.append(f'{os.path.basename(FFMPEG_FIXTURE)} decoded to {samples} samples, '
                         f'expected {FFMPEG_FIXTURE_SAMPLES} +- {FFMPEG_SAMPLE_TOLERANCE}')
+    clip_issues, measured['clips'] = (clips or clip_problems)(exe)
+    problems.extend(clip_issues)
     return problems, measured
 
 
@@ -599,12 +681,16 @@ def cmd_check_ffmpeg(args):
         print(measured['buildconf'].rstrip(), flush=True)
         print(f'  -L: {measured["licence"][:160]}', flush=True)
         print(f'  {os.path.basename(FFMPEG_FIXTURE)}: {measured["samples"]} samples', flush=True)
+        for name, fmt, rate, channels, bits, seconds in measured['clips']:
+            print(f'  clip {name} -> {fmt}: {rate} Hz, {channels} ch, {bits}-bit, {seconds:.3f} s',
+                  flush=True)
     for problem in problems:
         print(f'  {problem}', flush=True)
     if problems:
         fail(f'{args.folder}: {len(problems)} problem(s) with the bundled FFmpeg')
-    ok(f'{args.folder}: LGPL decode-only FFmpeg, {measured["bytes"] / 2 ** 20:.2f} MiB'
-       + ('' if args.no_run else f', fixture decoded to {measured["samples"]} samples'))
+    ok(f'{args.folder}: LGPL FFmpeg (decode, WAV and FLAC clips), {measured["bytes"] / 2 ** 20:.2f} MiB'
+       + ('' if args.no_run else f', fixture decoded to {measured["samples"]} samples, '
+                                 f'{len(measured["clips"])} clips written'))
 
 
 def cmd_stage(args):

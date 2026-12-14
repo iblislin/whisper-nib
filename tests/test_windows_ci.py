@@ -1563,8 +1563,11 @@ class FFmpegInTheBuild(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def check(self, folder, runner=None, samples=96000):
-        return ci.ffmpeg_problems(folder, runner=runner or StubRunner(), decode=lambda exe: samples)
+    def check(self, folder, runner=None, samples=96000, clips=None):
+        """`clips` stands for the WAV / FLAC clip check (the stub exe cannot write one); the
+        default is a clean answer. The real check is in FFmpegClips."""
+        return ci.ffmpeg_problems(folder, runner=runner or StubRunner(), decode=lambda exe: samples,
+                                  clips=clips or (lambda exe: ([], [])))
 
     def test_the_folder_is_where_media_looks(self):
         from whisperwriter.transcripts import media
@@ -1661,6 +1664,121 @@ class FFmpegInTheBuild(unittest.TestCase):
         self.assertNotIn('samples', measured)
 
 
+class FFmpegClips(unittest.TestCase):
+    """#123: `ci.py check-ffmpeg` proves the built ffmpeg can WRITE a WAV and a FLAC clip, and that
+    the clip keeps the source's sample rate and channels. The real cut runs with the system FFmpeg
+    here (never skipped: a machine without one fails with the install hint); the build's own
+    ffmpeg.exe runs the same code on the Windows runner."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    @staticmethod
+    def system_ffmpeg():
+        from whisperwriter.transcripts import media
+        exe = media.ffmpeg_path()
+        if exe is None:
+            raise AssertionError('no ffmpeg found: install ffmpeg (docs/dev-setup.md), or set '
+                                 f'{media.FFMPEG_ENV} to its path')
+        return exe
+
+    def stub_cut(self, rate_of=None, bits=16, frames_of=None, fail=None):
+        """A `cut` that writes a marker file and an `info` that answers what the stub says."""
+        facts = {}
+
+        def cut(path, exe, fmt, out):
+            if fail and fail in os.path.basename(path):
+                from whisperwriter.transcripts import media
+                raise media.MediaError('decode_failed', 'Unsupported codec')
+            with open(out, 'wb') as f:
+                f.write(b'x')
+            facts[out] = os.path.basename(path)
+
+        def info(out, fmt):
+            name = facts[out]
+            rate, channels = ci.FFMPEG_CLIP_SOURCES[name]
+            rate = rate_of(name, fmt) if rate_of else rate
+            frames = (frames_of(name, fmt) if frames_of else ci.FFMPEG_CLIP_LENGTH_S) * rate
+            return rate, channels, bits, int(frames)
+        return cut, info
+
+    def test_a_real_ffmpeg_writes_both_formats_of_every_fixture_and_keeps_rate_and_channels(self):
+        problems, results = ci.clip_problems(self.system_ffmpeg())
+        self.assertEqual(problems, [])
+        self.assertEqual(len(results), len(ci.FFMPEG_CLIP_SOURCES) * len(ci.FFMPEG_CLIP_FORMATS))
+        self.assertEqual({(r[0], r[1]) for r in results},
+                         {(n, f) for n in ci.FFMPEG_CLIP_SOURCES for f in ci.FFMPEG_CLIP_FORMATS})
+        for name, _fmt, rate, channels, bits, seconds in results:
+            self.assertEqual((rate, channels), ci.FFMPEG_CLIP_SOURCES[name])
+            self.assertEqual(bits, 16)
+            self.assertAlmostEqual(seconds, ci.FFMPEG_CLIP_LENGTH_S, delta=ci.FFMPEG_CLIP_TOLERANCE_S)
+
+    def test_the_sources_really_have_the_rates_the_check_expects(self):
+        """The table is the check's truth; the fixtures are what it is measured against."""
+        import wave
+        with wave.open(os.path.join(ci.FIXTURES_DIR, 'tones.wav'), 'rb') as w:
+            self.assertEqual((w.getframerate(), w.getnchannels()), ci.FFMPEG_CLIP_SOURCES['tones.wav'])
+        self.assertEqual(len({rate for rate, _ in ci.FFMPEG_CLIP_SOURCES.values()}), 3,
+                         'three different rates: a resample to one rate cannot pass')
+
+    def test_a_clean_answer_passes_with_the_stub(self):
+        cut, info = self.stub_cut()
+        problems, results = ci.clip_problems('ffmpeg.exe', cut=cut, info=info)
+        self.assertEqual((problems, len(results)), ([], 6))
+
+    def test_a_resample_to_another_rate_is_a_problem(self):
+        cut, info = self.stub_cut(rate_of=lambda name, fmt: 16000)
+        problems, _ = ci.clip_problems('ffmpeg.exe', cut=cut, info=info)
+        self.assertEqual(len(problems), 6, problems)
+        self.assertTrue(all('must keep both' in p for p in problems), problems)
+
+    def test_only_the_flac_that_changed_the_rate_is_named(self):
+        cut, info = self.stub_cut(rate_of=lambda name, fmt: 44100 if fmt == 'flac' else
+                                  ci.FFMPEG_CLIP_SOURCES[name][0])
+        problems, _ = ci.clip_problems('ffmpeg.exe', cut=cut, info=info)
+        self.assertEqual(sorted(p.split(':')[0] for p in problems),
+                         ['tones.mkv -> flac', 'tones.wav -> flac'],
+                         'tones.mp4 is 44.1 kHz already; the WAV clips were not touched')
+
+    def test_a_clip_that_is_not_16_bit_or_the_wrong_length_is_a_problem(self):
+        cut, info = self.stub_cut(bits=24)
+        self.assertTrue(any('24-bit' in p for p in ci.clip_problems('f', cut=cut, info=info)[0]))
+        cut, info = self.stub_cut(frames_of=lambda name, fmt: 0.5)
+        self.assertTrue(any('0.500 s long' in p for p in ci.clip_problems('f', cut=cut, info=info)[0]))
+
+    def test_a_build_that_cannot_write_a_format_names_the_source_and_the_format(self):
+        cut, info = self.stub_cut(fail='tones.mp4')
+        problems, results = ci.clip_problems('ffmpeg.exe', cut=cut, info=info)
+        self.assertEqual(sorted(p.split(':')[0] for p in problems),
+                         ['tones.mp4 -> flac', 'tones.mp4 -> wav'])
+        self.assertIn('Unsupported codec', problems[0])
+        self.assertEqual(len(results), 4, 'the others were still checked')
+
+    def test_a_file_that_is_not_a_wav_or_a_flac_cannot_be_read_back(self):
+        path = os.path.join(self.tmp.name, 'x')
+        with open(path, 'wb') as f:
+            f.write(b'not audio at all' * 5)
+        for fmt in ('wav', 'flac'):
+            with self.subTest(fmt=fmt), self.assertRaises(ValueError):
+                ci.audio_file_info(path, fmt)
+
+    def test_check_ffmpeg_fails_when_the_clips_do(self):
+        folder = fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff'))
+        bad = (['tones.mp4 -> wav: decode_failed: no muxer'], [])
+        problems, _ = ci.ffmpeg_problems(folder, runner=StubRunner(), decode=lambda exe: 96000,
+                                         clips=lambda exe: bad)
+        self.assertEqual(problems, bad[0])
+
+    def test_the_file_only_check_runs_no_clip(self):
+        called = []
+        problems, measured = ci.ffmpeg_problems(
+            fake_ffmpeg_dir(os.path.join(self.tmp.name, 'ff')), runner=StubRunner(), run_it=False,
+            clips=lambda exe: called.append(exe) or ([], []))
+        self.assertEqual((problems, called), ([], []))
+        self.assertNotIn('clips', measured)
+
+
 class DecodeFixtures(unittest.TestCase):
     """`ci.py decode-fixtures`: the staged ffmpeg.exe, on the real Windows runner, decodes every
     media fixture through media.decode_to_pcm, also from a folder named with Chinese characters
@@ -1724,11 +1842,43 @@ class FFmpegBuildScript(unittest.TestCase):
     def test_lgpl_decode_only_shared(self):
         for flag in ('--disable-gpl', '--disable-nonfree', '--enable-shared', '--disable-static',
                      '--disable-everything', '--disable-autodetect', '--disable-network',
-                     '--enable-muxer=pcm_s16le', '--enable-encoder=pcm_s16le'):
+                     '--enable-muxer=pcm_s16le,wav,flac', '--enable-encoder=pcm_s16le,flac'):
             self.assertIn(flag, self.configure)
         for flag in self.configure:
             self.assertFalse(flag.startswith(('--enable-gpl', '--enable-nonfree', '--enable-version3',
                                               '--enable-lib')), flag)
+
+    def flags(self, name):
+        """The comma-separated values of every `--enable-<name>=` option."""
+        values = []
+        for flag in self.configure:
+            if flag.startswith(f'--enable-{name}='):
+                values.extend(flag.split('=', 1)[1].split(','))
+        return values
+
+    def test_it_can_write_the_wav_and_flac_clips_of_each_transcript_segment(self):
+        """#123: the exporter's two formats, and nothing else it did not ask for."""
+        self.assertEqual(sorted(self.flags('muxer')), ['flac', 'pcm_s16le', 'wav'])
+        self.assertEqual(sorted(self.flags('encoder')), ['flac', 'pcm_s16le'])
+
+    def test_every_format_the_exporter_offers_has_its_encoder_and_muxer_in_the_build(self):
+        from whisperwriter.transcripts import media
+        for fmt, (encoder, muxer) in media.CLIP_FORMATS.items():
+            with self.subTest(fmt=fmt):
+                self.assertIn(encoder, self.flags('encoder'))
+                self.assertIn(muxer, self.flags('muxer'))
+
+    def test_the_conversion_to_16_bit_has_its_filters(self):
+        """`-sample_fmt s16` inserts aresample / aformat; without them FLAC from a float decode fails."""
+        for name in ('aresample', 'aformat'):
+            self.assertIn(name, self.flags('filter'))
+
+    def test_still_no_external_library_and_no_video_or_lossy_encoder(self):
+        for flag in self.configure:
+            self.assertFalse(flag.startswith('--enable-lib'), flag)
+        for lossy in ('libmp3lame', 'aac', 'libx264', 'libx265', 'libopus', 'libvorbis', 'h264',
+                      'mpeg4', 'png', 'mjpeg'):
+            self.assertNotIn(lossy, self.flags('encoder'))
 
     def test_the_tarball_is_checked_before_it_is_unpacked(self):
         self.assertLess(self.text.index('sha256sum -c'), self.text.index('tar -C'))
