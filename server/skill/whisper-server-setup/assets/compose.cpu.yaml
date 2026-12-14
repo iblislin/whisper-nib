@@ -1,0 +1,22 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Decode on the CPU with the PUBLISHED images, for a host without a usable GPU (or a trial run).
+# It is compose.cpu-ci.yaml of the Compose bundle minus the `build:` sections: that file builds
+# the images from a repository checkout, which a deployment directory does not have. Use it
+# INSTEAD of compose.cuda.yaml:
+#   overlays.txt:  compose.yaml compose.cpu.yaml [compose.accounts.yaml] [compose.front.yaml]
+#
+# The CUDA backend image refuses to start without a CUDA device (so a broken GPU setup is loud);
+# WHISPERNIB_ALLOW_CPU is the explicit "a CPU run is intended" switch. Never set it in a GPU
+# deployment. Speed: the `tiny` model is fine for checking the setup; a real model on the CPU
+# is many times slower than real time.
+services:
+  gateway:
+    environment:
+      WHISPERNIB_BACKEND_DEVICE: cpu        # what the usage totals are recorded under
+  backend:
+    environment:
+      WHISPERNIB_ALLOW_CPU: "1"
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
