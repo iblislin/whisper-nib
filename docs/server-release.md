@@ -20,7 +20,8 @@ image tags.
 | Gateway image `ghcr.io/<owner>/whisper-server-gateway:X.Y.Z` | GHCR | `server.yml` job `publish` |
 | Account service image `ghcr.io/<owner>/whisper-server-accounts:X.Y.Z` (web sign-in and self-service keys, `deploy/compose/compose.accounts.yaml`) | GHCR | `server.yml` job `publish` |
 | CUDA backend image `ghcr.io/<owner>/whisper-server:X.Y.Z-cuda` | GHCR | `server.yml` job `publish` |
-| `whisper-server-compose-X.Y.Z.tar.gz`: the files of `deploy/compose/`, with `.env.example` already carrying `WHISPERNIB_VERSION=X.Y.Z` and `IMAGE_PREFIX=ghcr.io/<owner>/` | the same GitHub release | `server.yml` job `release-assets` |
+| `whisper-server-compose-X.Y.Z.tar.gz`: every file the compose overlays mount (`tools/server_bundle.py`, #107; `compose.cpu-ci.yaml` builds from a checkout and is left out), with `.env.example` already carrying `WHISPERNIB_VERSION=X.Y.Z` and `IMAGE_PREFIX=ghcr.io/<owner>/` | the same GitHub release | `server.yml` job `release-assets` |
+| `SHA256SUMS-server.txt`: the digests of the server workflow's own assets. A file of its own because `windows-msi.yml` replaces `SHA256SUMS.txt` with `--clobber` and the two workflows run concurrently (#107) | the same GitHub release | `server.yml` job `release-assets` |
 | One SPDX SBOM per image, `whisper-server-gateway-X.Y.Z.spdx.json`, `whisper-server-accounts-X.Y.Z.spdx.json` and `whisper-server-X.Y.Z-cuda.spdx.json` (also attached to the image in the registry as an attestation) | the same GitHub release | `server.yml` jobs `publish` and `release-assets` |
 
 `<owner>` is the lower-cased owner of the repository the workflow runs in; it is never written
