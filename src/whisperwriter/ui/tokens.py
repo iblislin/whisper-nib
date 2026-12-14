@@ -440,6 +440,16 @@ TYPING_CATCH_UP_MS = DURATION_BASE_MS
 # a complete sample stays this long before the next one starts from empty. WhisperNib's own choice;
 # the maintainer asked for 3 to 5 seconds.
 TYPING_PREVIEW_PAUSE_MS = 3000
+# The spinner after the transcript box's last character while a segment is being recognised (#108,
+# maintainer 2026-12-14): the logo's engraved glyph whose pen nib makes the status page logo's turn
+# (LOGO_SPIN_MS, EASE_IN_OUT) and then rests LOGO_SPIN_PAUSE_MS before the next turn, for as long as
+# a segment is in flight. WhisperNib's own, like the rest of the logo's spin: LOGO_SPIN_PAUSE_MS is
+# the duration scale's smallest step; TRANSCRIPT_SPINNER_GAP_EM is the gap between the last
+# character and the spinner; SPINNER_FRAME_MS is how often the turn repaints (about 60 a second,
+# only while the spinner is shown).
+LOGO_SPIN_PAUSE_MS = DURATION_FAST_MS
+TRANSCRIPT_SPINNER_GAP_EM = 0.25
+SPINNER_FRAME_MS = 16
 
 # -- button.css: .ui.button:disabled { opacity: .45 } on a primary button ------------------------
 # Qt has no widget opacity in a stylesheet, so the look is precomputed: PRIMARY (#2185D0) at

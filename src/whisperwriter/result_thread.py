@@ -425,6 +425,11 @@ class ContinuousRecorder(QThread):
     # once, after the last `resultSignal`, so the receiver has every segment when it arrives;
     # never for a cancelled session (`stop()`), which delivers nothing.
     sessionEndedSignal = Signal(bool)
+    # #108: how many segments are in flight (cut and handed to the workers, no result or failure
+    # yet), emitted every time that number changes, always under `_order`, so a receiver sees the
+    # counts in the order they happened. The floating label's transcript box shows a spinner
+    # while it is above zero.
+    recognisingSignal = Signal(int)
 
     LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # how often a silent device is checked for a stop request
     ERROR_SHOWN_S = 2.0          # a mid-session segment error is shown this long, then REC again
@@ -573,6 +578,7 @@ class ContinuousRecorder(QThread):
             sequence = self._queued
             self._queued += 1
             self._outstanding += 1
+            self.recognisingSignal.emit(self._outstanding)      # #108: a segment is in flight
         self.segments_cut = self._queued
         self._jobs.put((sequence, audio))
 
@@ -632,6 +638,9 @@ class ContinuousRecorder(QThread):
                 self._outstanding -= 1
                 if ready is not None and self.is_running:
                     self.resultSignal.emit(ready)
+                # #108: after its result, so the text is in the box before the spinner leaves; a
+                # failed segment (None) leaves the count too
+                self.recognisingSignal.emit(self._outstanding)
 
 
 class _FrameBuffer:
