@@ -749,6 +749,59 @@ class DiffHighlight(Case):
         self.assertEqual(self.spans(self.panel.committed), ['氣'])
         self.assertEqual(self.spans(self.panel.edit), ['器'])
 
+    def submit_earlier(self, text):
+        """A correction submitted in an earlier session for the first row, then a restart: a
+        new state and panel read it from the recordings folder."""
+        with open(os.path.join(self.tmp, 'corrections.jsonl'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'wav': self.wav, 'action': 'edit', 'corrected': text},
+                               ensure_ascii=False) + '\n')
+        self.panel.close()
+        self.state = cpn.CorrectionState()
+        factory = lambda samplerate, channels, callback: FakeStream(samplerate, channels, callback)  # noqa: E731
+        self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False,
+                                         player=AudioPlayer(stream_factory=factory))
+        self.panel.show()
+        self.state.reload()
+        APP.processEvents()
+
+    def test_a_row_submitted_earlier_shows_its_correction_below_with_marks_after_a_reload(self):
+        recognised = self.panel.committed.toPlainText()
+        self.assertTrue(recognised)
+        corrected = recognised.replace('測試', '側試')
+        self.submit_earlier(corrected)
+        self.assertEqual(self.panel.list.currentRow(), self.panel._row_of_entry(0))
+        self.assertEqual(self.panel.committed.toPlainText(), recognised)
+        self.assertEqual(self.panel.edit.toPlainText(), corrected)
+        self.assertEqual(self.spans(self.panel.committed), ['測'])
+        self.assertEqual(self.spans(self.panel.edit), ['側'])
+        self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
+
+    def test_a_draft_still_wins_over_the_submitted_correction(self):
+        recognised = self.panel.committed.toPlainText()
+        self.submit_earlier(recognised.replace('測試', '側試'))
+        self.panel.edit.setPlainText('half a new correction')
+        self.panel.list.setCurrentRow(1)
+        self.assertNotEqual(self.panel.edit.toPlainText(), 'half a new correction')
+        self.panel.list.setCurrentRow(0)
+        self.assertEqual(self.panel.edit.toPlainText(), 'half a new correction')
+        self.assertEqual(self.panel.committed.toPlainText(), recognised)
+
+    def test_leaving_a_submitted_row_untouched_leaves_no_draft(self):
+        recognised = self.panel.committed.toPlainText()
+        self.submit_earlier(recognised.replace('測試', '側試'))
+        self.panel.list.setCurrentRow(1)
+        self.panel.list.setCurrentRow(0)
+        self.assertNotIn(self.wav, self.state.drafts)
+
+    def test_going_back_to_the_recognition_on_a_submitted_row_is_a_new_unsent_edit(self):
+        recognised = self.panel.committed.toPlainText()
+        self.submit_earlier(recognised.replace('測試', '側試'))
+        self.panel.edit.setPlainText(recognised)
+        self.panel.list.setCurrentRow(1)
+        self.panel.list.setCurrentRow(0)
+        self.assertEqual(self.panel.edit.toPlainText(), recognised)
+        self.assertEqual(self.panel.edit.diff_ranges(), [])
+
     def test_an_empty_recognition_marks_the_whole_correction(self):
         self.recognise('')
         self.type_and_settle('something typed')

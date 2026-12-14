@@ -205,6 +205,11 @@ class PopupCase(unittest.TestCase):
             self.popup.list.setCurrentRow(row)
             self.assertEqual(self.popup.committed.toPlainText(),
                              f'測試句子編號{index} hello {index}')
+        # the correction box below starts from what was submitted earlier, else the recognition
+        self.popup.list.setCurrentRow(1)
+        self.assertEqual(self.popup.edit.toPlainText(), '先前送出的修正')
+        self.popup.list.setCurrentRow(2)
+        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號9 hello 9')   # excluded: none
         # Submitting row 0 leaves the recognition on top, and the popup stays open.
         self.popup.list.setCurrentRow(0)
         self.popup.edit.setPlainText('剛剛送出的版本')
@@ -658,9 +663,11 @@ class PopupCase(unittest.TestCase):
         self.wait_paste()
         self.alt(Qt.Key_Down)
         self.alt(Qt.Key_Up)
-        # the read-only box keeps the recognition; the text box starts from the draft again
+        # the read-only box keeps the recognition; the text box starts from what was submitted
+        # (it is no draft: nothing is kept for the row, and a draft would win over it)
         self.assertEqual(self.popup.committed.toPlainText(), '測試句子編號11 hello 11')
-        self.assertEqual(self.popup.edit.toPlainText(), '測試句子編號11 hello 11')
+        self.assertEqual(self.popup.edit.toPlainText(), '送出的修改')
+        self.assertNotIn(WAV_NAMES[11], self.popup.state.drafts)
 
     def test_drafts_survive_closing_and_reopening(self):
         # Win+Q closes the popup as readily as Esc; an edit is never lost by a close (it is

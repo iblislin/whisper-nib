@@ -743,8 +743,8 @@ class CorrectionSource(QObject):
     def recognised_text(self, key, original):
         """What the engine recognised for a row whose listed text is `original`: the panel's top
         box and the left side of its diff (#106). A source whose listed text can be an edit of
-        the recognition overrides this; by default the listed text is the recognition and a
-        row's box starts from it, so an untouched row shows no marks."""
+        the recognition overrides this; by default the listed text is the recognition. A row
+        that was never submitted starts its correction box from it, so it shows no marks."""
         return self.display_text(key, original)
 
     def row_label(self, key, text):
@@ -1161,7 +1161,7 @@ class CorrectionPanel(QWidget):
             wav, indexed = entries[row]
             self._loading = True
             try:
-                self.edit.setPlainText(self.state.drafts.get(wav, self.state.display_text(wav, indexed)))
+                self.edit.setPlainText(self.state.drafts.get(wav, self._seed_text(wav, indexed)))
             finally:
                 self._loading = False
             self._shown_wav = wav
@@ -1169,16 +1169,22 @@ class CorrectionPanel(QWidget):
             self._load_audio(row)
             self._show_recognised(row)
 
+    def _seed_text(self, wav, indexed):
+        """What the correction box starts with for a row that has no draft: what was last
+        submitted for it, else the recognition (#106: the top box shows the recognition, so a
+        submitted correction stays visible below it, with its marks, after a restart too)."""
+        return self.state.committed.get(wav) or self.state.display_text(wav, indexed)
+
     def _keep_draft(self):
         """Remember the text box as the draft of the row it belongs to, unless it holds nothing
-        new: the transcript itself, what was last submitted for that row, or nothing at all."""
+        new: what the box starts with (the last submitted text, else the transcript itself), or
+        nothing at all."""
         wav = self._shown_wav
         if wav is None:
             return
         text = self.edit.toPlainText()
-        original = next((self.state.display_text(w, t) for w, t in self.state.entries if w == wav),
-                        None)
-        unchanged = {(original or '').strip(), (self.state.committed.get(wav) or '').strip(), ''}
+        seed = next((self._seed_text(w, t) for w, t in self.state.entries if w == wav), None)
+        unchanged = {(seed or '').strip(), ''}
         if text.strip() in unchanged:
             self.state.drafts.pop(wav, None)
         else:
@@ -1244,8 +1250,8 @@ class CorrectionPanel(QWidget):
 
     def _show_recognised(self, row):
         """Fill the read-only box with what was recognised for entry `row`, always (#106): the
-        listed text as the correction box would start from it, without drafts or submitted
-        edits; whether the row was submitted is its status icon. Then compare."""
+        recognition itself, never a draft or a submitted edit (those are the correction box's);
+        whether the row was submitted is its status icon. Then compare."""
         if 0 <= row < len(self.state.entries):
             key, listed = self.state.entries[row]
             self.committed.setPlainText(self.state.recognised_text(key, listed))
