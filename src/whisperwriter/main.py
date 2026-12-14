@@ -1679,7 +1679,7 @@ class WhisperWriterApp(QObject):
         return None
 
     def _transcripts_engine_status(self):
-        """What the window needs to know before 「加入檔案…」: 'api', 'no_model', 'cpu' (ready,
+        """What the window needs to know before 「加入檔案」: 'api', 'no_model', 'cpu' (ready,
         but slow: a hint, no block) or None. An engine that is loading or failed is None: the
         job waits for it by itself."""
         options = _model_options() or {}

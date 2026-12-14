@@ -6,11 +6,12 @@ in #80).
 
 Above them a drop zone (#98, `ui.drop_zone`): the whole page takes dropped recordings, and the zone
 says so, full while the queue is empty and a slim strip over the queue when it is not. 「選擇檔案」
-in it, the page's 「加入檔案…」 and a drop all go through `add_files`, which takes the types in
+in it, the page's 「加入檔案」 button and a drop all go through `add_files`, which takes the types in
 `MEDIA_EXTENSIONS` and says 「不支援這種檔案」 about the rest.
 
-Two areas. One holds the queue and the list: a `ui buttons` group of 「加入檔案…」 (a native file
-dialog) and the red 「刪除選取」 (enabled while a transcript is ticked), the files waiting or being
+Two areas. One holds the queue and the list: a `ui buttons` group of two icon-only buttons, 「加入檔案」
+(a native file dialog) and the red 「刪除選取」 (enabled while a transcript is ticked; their words are
+the tooltips and the accessible names), the files waiting or being
 transcribed (each two rows: the file name, then the progress, the time left and 「取消」, the one
 button; a click shows its detail), and the past transcripts, which can be opened, resumed when
 interrupted, and deleted several at a time after a confirmation. The other holds the review: the
@@ -31,7 +32,7 @@ window) keeps the queue running (spec 5.5) and saves a draft in progress.
 
 Starting needs the local engine and FFmpeg (spec 5.3.1). `engine_status()` says what is wrong:
 `'api'` (API mode), `'no_model'` (nothing to load) or None when it is fine; `'cpu'` is accepted as
-"fine, but slow" and shows the hint. The view is built in every case; only 「加入檔案…」, the drop
+"fine, but slow" and shows the hint. The view is built in every case; only 「加入檔案」, the drop
 zone, dropping files and 「繼續」 are disabled, with the reason and the action that fixes it.
 """
 import os
@@ -52,7 +53,7 @@ from whisperwriter.semantic_qt import (
 )
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.stylesheet import (
-    BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
+    BASIC_VARIANT, ICON_ONLY, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
 )
 from whisperwriter.transcripts import media, store as transcript_store
 from whisperwriter.ui import drop_zone, theme
@@ -78,7 +79,7 @@ CPU = 'cpu'
 BLOCKING = (API, NO_MODEL)
 LIVE = (transcript_store.RUNNING, transcript_store.QUEUED)      # a transcript still being made
 
-ADD_FILES = QT_TRANSLATE_NOOP('transcripts', 'Add files…')
+ADD_FILES = QT_TRANSLATE_NOOP('transcripts', 'Add files')
 OPEN_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Add files')
 MEDIA_FILES = QT_TRANSLATE_NOOP('transcripts', 'Audio and video files')
 ALL_FILES = QT_TRANSLATE_NOOP('transcripts', 'All files')
@@ -343,16 +344,22 @@ class TranscriptsView(QWidget):
         self.queue_column = _Column()
         left_layout = QVBoxLayout(self.queue_column)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        # #103: one `ui buttons` group, 「加入檔案…」 and the red 「刪除選取」 (greyed until a
-        # transcript is ticked)
+        # #103: one `ui buttons` group of two icon-only buttons, 「加入檔案」 and the red 「刪除選取」
+        # (greyed until a transcript is ticked). No text: the words are the tooltip (the add
+        # button's tooltip is set in refresh_engine) and the accessible name.
         self.file_buttons = Buttons()
-        self.add_button = QPushButton(translate(CONTEXT, ADD_FILES))
+        self.add_button = QPushButton()
         self.add_button.setObjectName('transcripts_add_button')
         self.add_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.add_button.setProperty(ICON_ONLY, 'true')
+        self.add_button.setAccessibleName(translate(CONTEXT, ADD_FILES))
         self.add_button.clicked.connect(self.choose_files)
-        self.delete_button = QPushButton(translate(CONTEXT, DELETE_SELECTED))
+        self.delete_button = QPushButton()
         self.delete_button.setObjectName('transcripts_delete_button')
         self.delete_button.setProperty(VARIANT, RED_VARIANT)
+        self.delete_button.setProperty(ICON_ONLY, 'true')
+        self.delete_button.setAccessibleName(translate(CONTEXT, DELETE_SELECTED))
+        self.delete_button.setToolTip(translate(CONTEXT, DELETE_SELECTED))
         self.delete_button.clicked.connect(self.delete_selected)
         self.file_buttons.add_button(self.add_button)
         self.file_buttons.add_button(self.delete_button)
@@ -514,7 +521,11 @@ class TranscriptsView(QWidget):
         self.download_button.setVisible(blocker == NO_MODEL)
         self.requirement.actions_widget.setVisible(blocker in (API, NO_MODEL))
         self.add_button.setEnabled(blocker is None)
-        self.add_button.setToolTip(text if blocker else translate(CONTEXT, SELECT_FILES_TIP))
+        # enabled: the button's words, then what it takes; disabled: the reason (the same as the
+        # text under the requirement message)
+        self.add_button.setToolTip(text if blocker else
+                                   translate(CONTEXT, ADD_FILES) + '\n\n'
+                                   + translate(CONTEXT, SELECT_FILES_TIP))
         self.drop_zone.set_available(blocker is None, text)
         if blocker != self._ready_state:
             self._ready_state = blocker
@@ -741,7 +752,7 @@ class TranscriptsView(QWidget):
         return os.path.splitext(path)[1].lower().lstrip('.') in MEDIA_EXTENSIONS
 
     def add_files(self, paths):
-        """The one way into the queue: 「選擇檔案」, 「加入檔案…」 and a drop all end here. Queues
+        """The one way into the queue: 「選擇檔案」, 「加入檔案」 and a drop all end here. Queues
         the files of `paths` of a supported type when we may start and returns the new transcript
         ids; a file of another type is left out and the drop zone says 「不支援這種檔案」."""
         files = [p for p in paths if os.path.isfile(p)]

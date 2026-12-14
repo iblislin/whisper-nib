@@ -4017,10 +4017,6 @@ Takes effect after the program restarts.</source>
         <translation>無法讀取原始檔的這一段</translation>
     </message>
     <message>
-        <source>Add files…</source>
-        <translation>加入檔案…</translation>
-    </message>
-    <message>
         <source>Add files</source>
         <translation>加入檔案</translation>
     </message>

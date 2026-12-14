@@ -53,6 +53,9 @@ RED_VARIANT = 'red'
 BASIC_VARIANT = 'basic'
 # A narrow button holding one symbol gets `.ui.icon.button` padding instead.
 ICON_VARIANT = 'icon'
+# A coloured button with no text (#103, the 逐字稿 page's add and delete buttons) keeps its colour
+# variant and takes the icon button's padding, so its box is the same as an ICON_VARIANT button's.
+ICON_ONLY = 'semanticIconOnly'
 # A button inside a `ui buttons` group: 'first', 'middle', 'last' or 'only'.
 GROUP_POSITION = 'semanticGroup'
 # Set on the selected button of a group while the group has keyboard focus.
@@ -195,6 +198,9 @@ QPushButton[{VARIANT}="{RED_VARIANT}"]:pressed {{ background-color: {RED_ACTIVE}
 QPushButton[{VARIANT}="{RED_VARIANT}"]:disabled {{
     background-color: {RED_DISABLED};
     color: {BUTTON_TEXT_INVERTED};
+}}
+QPushButton[{ICON_ONLY}="true"] {{
+    padding: {pad(ICON_BUTTON_PADDING_EM)};
 }}
 /* .ui.basic.button: the ring is an INSET shadow in Fomantic, so it takes no room; here it is a
    1px border all round, and the padding gives up that pixel on every side so the box is the

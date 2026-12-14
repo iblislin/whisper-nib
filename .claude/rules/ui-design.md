@@ -435,10 +435,12 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   and a `ui icon header`): full while the queue is empty, a slim strip over the queue when it has
   items, built once and re-arranged, never rebuilt. The WHOLE page is the drop target; the zone
   shows the drag (a colour, a solid border and 「放開以加入佇列」; 「不支援這種檔案」 for files it does
-  not take). 「選擇檔案」, 「加入檔案…」 and a drop all end in `TranscriptsView.add_files`, which is the
-  one place that filters by `MEDIA_EXTENSIONS`. Over the file list sits one `ui buttons` group:
-  「加入檔案…」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the latter
-  greyed until a transcript is ticked. Export is **not a dialog**: the toolbox
+  not take). 「選擇檔案」, 「加入檔案」 and a drop all end in `TranscriptsView.add_files`, which is the
+  one place that filters by `MEDIA_EXTENSIONS`. Over the file list sits one `ui buttons` group of two
+  **icon-only** buttons (maintainer, 2026-12-14: no text, the words are the tooltip and the accessible
+  name): 「加入檔案」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the
+  latter greyed until a transcript is ticked. An icon-only coloured button takes the icon padding
+  (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
   (`ui/export_toolbox.py`) sits between the file list and the sentences, row one the format, the
   range and 「匯出…」, row two the style (text colour, background colour, background opacity, font
   size) and under them a live preview. **A format that cannot express an option greys it with the

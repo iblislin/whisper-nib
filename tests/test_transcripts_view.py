@@ -504,8 +504,8 @@ class DropZoneOfThePage(Case):
 
 
 class AddAndDeleteGroup(Case):
-    """#103: one `ui buttons` group, 「加入檔案…」 (plus) and the red 「刪除選取」 (trash); no header
-    over the list, which the tab in the left column already names."""
+    """#103: one `ui buttons` group, 「加入檔案」 (plus) and the red 「刪除選取」 (trash), both icon-only;
+    no header over the list, which the tab in the left column already names."""
 
     def test_the_two_buttons_are_one_group_with_the_icons_and_the_red(self):
         window = self.window(None)
@@ -518,6 +518,40 @@ class AddAndDeleteGroup(Case):
         self.assertFalse(window.add_button.icon().isNull())
         self.assertFalse(window.delete_button.icon().isNull())
         self.assertTrue(group.isVisible())
+
+    def test_both_buttons_are_icon_only_with_their_word_as_tooltip_and_name(self):
+        window = self.window(None)
+        add, delete = window.add_button, window.delete_button
+        for button in (add, delete):
+            self.assertEqual(button.text(), '', 'no visible text: the word is the tooltip')
+            self.assertFalse(button.icon().isNull())
+            self.assertNotEqual(button.accessibleName(), '')
+            self.assertNotIn('…', button.toolTip())
+        self.assertEqual(add.accessibleName(), '加入檔案')
+        self.assertIn('刪除選取', delete.accessibleName())
+        self.assertIn('刪除選取', delete.toolTip())
+        # enabled: the words first, then what the button takes
+        self.assertTrue(add.toolTip().startswith('加入檔案\n\n'), add.toolTip())
+
+    def test_the_add_tooltip_is_the_reason_while_adding_is_blocked(self):
+        window = self.window('api')
+        self.assertFalse(window.add_button.isEnabled())
+        self.assertIn('本機', window.add_button.toolTip())
+        self.assertNotIn('加入檔案', window.add_button.toolTip())
+        self.assertEqual(window.add_button.text(), '')
+
+    def test_the_two_icon_buttons_have_one_box_size(self):
+        window = self.window(None)
+        window.show()
+        APP.processEvents()
+        add, delete = window.add_button, window.delete_button
+        self.assertEqual(add.sizeHint(), delete.sizeHint())
+        self.assertEqual(add.size(), delete.size())
+        for enabled in (False, True):
+            add.setEnabled(enabled)
+            delete.setEnabled(enabled)
+            APP.processEvents()
+            self.assertEqual(add.size(), delete.size(), f'enabled={enabled} changes no size')
 
     def test_the_group_is_there_with_an_empty_list_and_delete_waits_for_a_tick(self):
         window = self.window(None)

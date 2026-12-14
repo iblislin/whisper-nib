@@ -371,6 +371,9 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
 
 - A button opts into a variant with `theme.mark(button, theme.PRIMARY_VARIANT)` (or
   `SECONDARY_VARIANT`, `ICON_VARIANT`); an unmarked button is Semantic's grey default.
+  A coloured button with no text (the 逐字稿 page's 「加入檔案」 and 「刪除選取」, #103) also sets the
+  property `stylesheet.ICON_ONLY` to `'true'`: it keeps its colour and takes the icon button's
+  padding, so it is the same box as an `ICON_VARIANT` button.
   Currently primary: the settings window's **確定** (Enter; **套用** next to it is grey, as one
   `Buttons` group), the updater's **更新**, the primary action of every `Modal` (「套用並關閉」 in
   the unapplied-changes question). The main window
