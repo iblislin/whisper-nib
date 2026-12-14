@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -64,6 +65,9 @@ class Session:
         self.cells = load_cells()
         self.trainer = {"code": 0, "log": "", "write_progress": True, "cmd": None}
         self.fake_modules = self._fake_modules()
+        # distribution -> installed version. A fresh Colab image preinstalls torchao 0.10.0 (#74); step 4
+        # reads it through colab_helpers.installed_version and pip uninstall removes it.
+        self.installed = {"torchao": "0.10.0"}
 
     # --- the fakes -------------------------------------------------------------------------
     def _fake_modules(self):
@@ -145,6 +149,28 @@ class Session:
             return self.trainer["code"]
         return run
 
+    def fake_pip(self):
+        """Step 4 runs `pip install`, then `colab_helpers.remove_old_torchao`, then imports torch,
+        transformers and peft. None of pip is run here: every call is recorded, and an uninstall
+        removes the distribution from `self.installed`."""
+        def run(argv, *args, **kwargs):
+            self.calls.append(("pip", list(argv)))
+            if "uninstall" in argv:
+                self.test.assertEqual(argv[-2:], ["-y", "torchao"])
+                self.installed.pop("torchao", None)
+            return subprocess.CompletedProcess(argv, 0)
+        return run
+
+    def fake_packages(self):
+        """Stand-ins for what step 4 imports after pip: only the version strings are printed."""
+        torch = types.ModuleType("torch")
+        torch.__version__, torch.version = "2.6.0+cu124", types.SimpleNamespace(cuda="12.4")
+        transformers = types.ModuleType("transformers")
+        transformers.__version__ = "4.57.6"
+        peft = types.ModuleType("peft")
+        peft.__version__ = "0.21.0"
+        return {"torch": torch, "transformers": transformers, "peft": peft}
+
     # --- running cells ---------------------------------------------------------------------
     def run(self, *numbers, **settings):
         """Run cells by their `#@title N.` number; `settings` change form fields of the cell."""
@@ -155,13 +181,19 @@ class Session:
             if n == 1:
                 src = src.replace('REPO_DIR = "/tmp/whisper-nib"', f"REPO_DIR = {REPO!r}")
             real = ch.run_logged
-            with mock.patch.dict(os.environ, {"HOME": self.home}), \
-                    mock.patch.dict(sys.modules, self.fake_modules), \
-                    mock.patch.object(ch, "query_gpus", lambda *a, **k: self.gpus), \
-                    mock.patch.object(ch, "detect_platform", lambda *a, **k: self.platform), \
-                    mock.patch.object(ch, "run_logged", self.fake_run_logged(real)), \
-                    mock.patch.object(ch, "run_and_watch", self.fake_run_and_watch()), \
-                    contextlib.redirect_stdout(self.out):
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.dict(os.environ, {"HOME": self.home}))
+                stack.enter_context(mock.patch.dict(sys.modules, self.fake_modules))
+                stack.enter_context(mock.patch.object(ch, "query_gpus", lambda *a, **k: self.gpus))
+                stack.enter_context(mock.patch.object(ch, "detect_platform", lambda *a, **k: self.platform))
+                stack.enter_context(mock.patch.object(ch, "run_logged", self.fake_run_logged(real)))
+                stack.enter_context(mock.patch.object(ch, "run_and_watch", self.fake_run_and_watch()))
+                if n == 4:      # pip and the package imports are stand-ins; subprocess.run stays real elsewhere
+                    stack.enter_context(mock.patch.dict(sys.modules, self.fake_packages()))
+                    stack.enter_context(mock.patch.object(subprocess, "run", self.fake_pip()))
+                    stack.enter_context(mock.patch.object(
+                        ch, "installed_version", lambda name: self.installed.get(name)))
+                stack.enter_context(contextlib.redirect_stdout(self.out))
                 exec(compile(src, f"<cell {n}>", "exec"), self.ns)
         return self
 
@@ -198,7 +230,7 @@ def make_world(test, tmp):
     return package, shards
 
 
-FIRST_RUN = (1, 2, 3, 5, 6, 7)
+FIRST_RUN = (1, 2, 3, 4, 5, 6, 7)      # step 4 runs against the pip and package stand-ins of Session
 
 
 @unittest.skipIf(td.pa is None, "pyarrow is required")
@@ -280,7 +312,7 @@ class NotebookRehearsal(unittest.TestCase):
         self.assertEqual(ch.file_sha256(os.path.join(p.mix_work, "train_mix.jsonl")), first_mix)
         # the vocabulary written the first time was kept, not rewritten
         self.assertIn("沿用既有的詞彙檔", second.text)
-        self.assertEqual(first.calls[0][0], "snapshot_download")
+        self.assertEqual([c[0] for c in first.calls if c[0] != "pip"][0], "snapshot_download")   # step 4's pip comes first
 
     def test_a_mix_that_changed_after_checkpoints_exist_is_refused_before_hours_of_training(self):
         self.session().run(*FIRST_RUN)
@@ -442,6 +474,35 @@ class NotebookRehearsal(unittest.TestCase):
         merges = [c for c in s2.calls if c[0] == "run" and "merge_and_convert.sh" in " ".join(c[1])]
         self.assertEqual(len(merges), 1)                              # the merge is redone because ggml needs it
         self.assertFalse(os.path.exists(os.path.join(self.paths().outputs_dir, names["ct2"] + ".part")))
+
+    # --------------------------------------------------------------------------------------
+    # step 4: the torchao that Colab preinstalls and the pinned peft refuses (#74)
+    def uninstalls(self, s):
+        return [c[1] for c in s.calls if c[0] == "pip" and "uninstall" in c[1]]
+
+    def test_step_4_removes_the_torchao_that_colabs_image_preinstalls(self):
+        s = self.session().run(1, 4)              # a new session starts with Colab's torchao 0.10.0
+        self.assertEqual(self.uninstalls(s), [[sys.executable, "-m", "pip", "uninstall", "-y", "torchao"]])
+        self.assertNotIn("torchao", s.installed)
+        self.assertIn("移除 torchao 0.10.0", s.text)
+        self.assertIn("Removing torchao 0.10.0", s.text)
+        self.assertIn("安裝完成", s.text)           # the cell still reaches its last line
+
+    def test_step_4_leaves_an_absent_torchao_alone(self):
+        s = self.session()
+        s.installed = {}
+        s.run(1, 4)
+        self.assertEqual(self.uninstalls(s), [])
+        self.assertNotIn("移除 torchao", s.text)
+        self.assertIn("安裝完成", s.text)
+
+    def test_step_4_leaves_a_torchao_that_peft_accepts_alone(self):
+        s = self.session()
+        s.installed = {"torchao": "0.16.1"}
+        s.run(1, 4)
+        self.assertEqual(self.uninstalls(s), [])
+        self.assertEqual(s.installed, {"torchao": "0.16.1"})
+        self.assertNotIn("移除 torchao", s.text)
 
 
 if __name__ == "__main__":

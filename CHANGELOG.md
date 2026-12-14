@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **Colab 訓練的第 4 步會移除 Colab 預設的 torchao（低於 0.16），修正第 8 步的 `ImportError: Found an incompatible version of torchao`**（#74）：peft 遇到比 0.16 舊的 torchao 會直接報錯，而訓練程式不使用 torchao，所以移除它不影響結果。
+
 ## 0.3.0-rc.12
 
 第十二個 0.3.0 候選版（測試版）：修正頁的統計改為獨立一排、圖示與單位接在數字框上的 labeled input、加上「修正過／完全正確」的比例條；逐字稿框打字速度預設改為 20 毫秒；設定 › API 可以下載「架設 WhisperNib 伺服器」的 agent skill（MSI 內附）；並補上 rc.11 沒有產出的伺服器發佈檔。

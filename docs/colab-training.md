@@ -144,6 +144,10 @@ checkpoint 寫不進去時，訓練不會停，但第 8 步的 log 會出現 `WA
 
 **第 8 步說 out of memory。** T4 的記憶體小：把 `BATCH_SIZE` 改成 2、`GRAD_ACCUM` 改成 16（乘起來仍是 32），並用新的 `RUN_NAME`。
 
+**第 8 步印出 `ImportError: Found an incompatible version of torchao`。** 原因：Colab 預設安裝的 torchao 是 0.10.0，而第 4 步安裝的 peft 0.21.0 遇到比 0.16 舊的 torchao，不會把它當成沒裝，而是直接報錯。訓練程式本身不用 torchao。第 4 步現在會在安裝套件之後，自動移除低於 0.16 的 torchao，並印出一行說明，所以從頭「全部執行」就不會再遇到。
+如果你的執行階段是在這個修正之前開的：在一個新的程式碼格執行 `!pip uninstall -y torchao`，然後重新執行第 8 步。若還是同樣的錯誤，選單「執行階段 → 重新啟動執行階段」，再「全部執行」（進度存在雲端硬碟，不會遺失）。
+*English: step 8 prints `ImportError: Found an incompatible version of torchao`. Colab preinstalls torchao 0.10.0, and the pinned peft 0.21.0 raises for any torchao older than 0.16 instead of treating it as absent; the trainer never uses torchao. Step 4 now removes it automatically after installing the packages. For a session opened before this fix, run `!pip uninstall -y torchao` in a new cell and run step 8 again; if the error remains, choose Runtime → Restart runtime, then Run all (progress on Drive is kept).*
+
 **第 7 步說訓練資料和上次不一樣。** 資料集、NTUML 或你的錄音變了。有意更換資料就用新的 `RUN_NAME`；沒有的話確認第 3 步的設定與上次完全相同。
 
 **我關掉分頁了。** 執行階段會在幾分鐘到幾十分鐘後被收回，進度停在最近一次 checkpoint。重新打開、「全部執行」即可接續。

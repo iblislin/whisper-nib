@@ -605,5 +605,64 @@ class HelperScriptsAreWired(unittest.TestCase):
             ast.parse(read(os.path.join(TOOLS, name)), name)     # no bytecode file is written
 
 
+class TorchaoBeforePeft(unittest.TestCase):
+    """Step 4 removes an installed torchao older than TORCHAO_MIN (0.16): the pinned peft raises
+    ImportError for it instead of treating it as absent (#74). The runner is injected, so no pip runs."""
+
+    def decide(self, found, code=0):
+        calls, lines = [], []
+
+        class Done:
+            returncode = code
+
+        def run(argv):
+            calls.append(list(argv))
+            return Done
+
+        removed = ch.remove_old_torchao(lookup=lambda name: found, run=run, log=lines.append)
+        return removed, calls, lines
+
+    def test_the_colab_image_torchao_is_removed_with_pip_and_the_reason_is_printed(self):
+        removed, calls, lines = self.decide('0.10.0')
+        self.assertEqual(removed, '0.10.0')
+        self.assertEqual(calls, [[sys.executable, '-m', 'pip', 'uninstall', '-y', 'torchao']])
+        self.assertEqual(len(lines), 1)                       # one line, Chinese and English together
+        self.assertIn('移除 torchao 0.10.0', lines[0])
+        self.assertIn('Removing torchao 0.10.0', lines[0])
+        self.assertIn('0.16', lines[0])
+
+    def test_every_version_below_the_minimum_is_removed(self):
+        for found in ('0.9.0', '0.15.9', '0.10.0+cu121'):
+            removed, calls, _ = self.decide(found)
+            self.assertEqual(removed, found, found)
+            self.assertEqual(len(calls), 1, found)
+
+    def test_the_minimum_and_newer_are_left_alone(self):
+        for found in ('0.16.0', '0.16.1', '0.17.0', '1.0.0'):
+            removed, calls, lines = self.decide(found)
+            self.assertIsNone(removed, found)
+            self.assertEqual((calls, lines), ([], []), found)
+
+    def test_an_absent_or_unreadable_version_is_left_alone(self):
+        for found in (None, '', 'unknown'):
+            removed, calls, lines = self.decide(found)
+            self.assertIsNone(removed, found)
+            self.assertEqual((calls, lines), ([], []), found)
+
+    def test_a_failed_uninstall_stops_the_cell_with_a_message(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            self.decide('0.10.0', code=1)
+        self.assertIn('torchao', str(ctx.exception))
+
+    def test_release_tuple_ignores_local_and_dev_suffixes(self):
+        self.assertEqual(ch.release_tuple('0.10.0+cu121'), (0, 10, 0))
+        self.assertEqual(ch.release_tuple('0.16.0.dev1'), (0, 16, 0))
+        self.assertIsNone(ch.release_tuple('unknown'))
+        self.assertIsNone(ch.release_tuple(None))
+
+    def test_installed_version_of_a_missing_distribution_is_none(self):
+        self.assertIsNone(ch.installed_version('whisper-nib-no-such-distribution-74'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -324,6 +324,7 @@ pkgs = list(ch.PINNED_PACKAGES) + list(ch.OTHER_PACKAGES)
 done = subprocess.run([sys.executable, "-m", "pip", "install", "-q"] + pkgs)
 if done.returncode != 0:
     raise RuntimeError("套件安裝失敗：請再執行一次這一格；還是失敗就把上面的錯誤訊息貼到 GitHub issue。 pip failed: run again, or report the error above.")
+ch.remove_old_torchao()   # Colab's preinstalled torchao is too old for the pinned peft (#74)
 import torch, transformers, peft
 print(f"torch {torch.__version__} (cuda {torch.version.cuda}) | transformers {transformers.__version__} | peft {peft.__version__}")
 print("安裝完成。 Done.")

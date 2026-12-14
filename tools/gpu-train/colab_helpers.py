@@ -18,11 +18,14 @@ What is here
     prints a progress line while it works;
   * integrity checks (SHA256SUMS of the hosted dataset, the layout of a user's recordings folder,
     whether the rebuilt mix equals the one the checkpoints were trained on);
-  * the text that tells the user how to install the finished model in WhisperNib.
+  * the text that tells the user how to install the finished model in WhisperNib;
+  * step 4's package fix-up: removing the preinstalled torchao that the pinned peft refuses
+    (remove_old_torchao).
 
 Nothing here prints a label or a transcript: counts and file names only.
 """
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -53,6 +56,9 @@ PINNED_PACKAGES = (
     "faster-whisper==1.2.1",
 )
 OTHER_PACKAGES = ("soundfile", "librosa", "pyarrow", "huggingface_hub")
+# The pinned peft raises ImportError for an installed torchao older than this, instead of treating
+# it as absent. Colab preinstalls an older torchao, so step 4 calls remove_old_torchao() (#74).
+TORCHAO_MIN = (0, 16)
 
 WHISPER_CPP_TAG = "v1.9.6"  # the converter the shipped r3.2 ggml files were made with (96ec4d9)
 WHISPER_CPP_URL = "https://github.com/ggml-org/whisper.cpp"
@@ -267,6 +273,49 @@ def judge_gpu(gpus, platform="colab"):
                 f"Found {names}, but the memory is too small (about 15 GB needed): large-v3 will not fit. "
                 "Use a T4 or a larger GPU.")
     return ("ok", f"已取得 GPU：{names}。可以繼續。", f"GPU found: {names}. You can continue.")
+
+
+# ---------------------------------------------------------------------------------------------
+# Packages: the preinstalled torchao that the pinned peft refuses (step 4, #74)
+# ---------------------------------------------------------------------------------------------
+
+def installed_version(name):
+    """The installed version of the distribution `name`, or None when it is not installed."""
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def release_tuple(version):
+    """'0.10.0' -> (0, 10, 0). Only the leading numeric release counts ('+cu121' and '.dev1' are
+    ignored). None when the string has no numeric release at all."""
+    m = re.match(r"\s*(\d+(?:\.\d+)*)", version or "")
+    return tuple(int(n) for n in m.group(1).split(".")) if m else None
+
+
+def remove_old_torchao(lookup=None, run=None, log=print):
+    """Uninstall an installed torchao older than TORCHAO_MIN. Colab preinstalls torchao 0.10.0, and the
+    pinned peft raises ImportError for it when LoRA is injected (step 8). The trainer never imports
+    torchao, so removing it changes nothing else. Nothing is done when torchao is absent, at
+    TORCHAO_MIN or newer, or has a version string without a numeric release.
+
+    `lookup(name)` returns the installed version or None, and `run(argv)` returns an object with a
+    `returncode`. Both default to the real ones, resolved at call time so a test can replace them.
+    -> the version that was removed, or None."""
+    found = (installed_version if lookup is None else lookup)("torchao")
+    release = release_tuple(found)
+    if release is None or release >= TORCHAO_MIN:
+        return None
+    minimum = ".".join(str(n) for n in TORCHAO_MIN)
+    log(f"移除 torchao {found}：Colab 預設的版本太舊，peft 拒絕 {minimum} 以下的版本；"
+        "訓練程式不使用 torchao，所以移除它不影響結果。 "
+        f"Removing torchao {found}: Colab's preinstalled version is too old for peft (it rejects "
+        f"anything below {minimum}); the trainer does not use torchao, so nothing changes.")
+    runner = subprocess.run if run is None else run
+    if runner([sys.executable, "-m", "pip", "uninstall", "-y", "torchao"]).returncode != 0:
+        raise RuntimeError("移除 torchao 失敗，請再執行一次這一格。 Could not remove torchao: run this cell again.")
+    return found
 
 
 # ---------------------------------------------------------------------------------------------
