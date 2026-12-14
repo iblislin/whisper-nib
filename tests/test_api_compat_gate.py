@@ -9,6 +9,10 @@ The unit tests never need the oasdiff binary: they use a fake runner and a throw
 repository. ONE integration test runs the real binary; it is skipped with a printed reason when
 the binary is absent (set REQUIRE_OASDIFF=1 and it fails instead, which is what CI does).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import importlib.util
 import io

@@ -8,6 +8,10 @@ worker thread and only while the widget is visible.
 Synthetic data only. Run:
   QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_activity_heatmap
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import datetime
 import json
 import os

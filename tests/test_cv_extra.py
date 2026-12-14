@@ -9,6 +9,10 @@ Run:  PYTHONDONTWRITEBYTECODE=1 ~/venv/whisper-nib-314/bin/python -m unittest te
 
 Fixtures only: tiny TSVs, silent or noise audio, a fake transcriber. No network, no model, no GPU.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import importlib.util
 import io
 import json

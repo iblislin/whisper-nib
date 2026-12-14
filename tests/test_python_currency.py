@@ -11,6 +11,10 @@ https://peps.python.org/api/release-cycle.json as it stood on 2026-12-10 (3.12 a
 security, 3.14 in bugfix) and of the python.org installer list at the same date (3.12.10 is the
 last 3.12 release with a Windows installer; 3.14.0 .. 3.14.2 have one).
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import datetime
 import importlib.util

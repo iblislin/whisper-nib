@@ -11,6 +11,10 @@ queue's jobs are never run (the queue itself is tested in test_transcripts_queue
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcripts_wiring -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import json
 import os
 import subprocess

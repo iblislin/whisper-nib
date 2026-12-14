@@ -6,6 +6,10 @@ i18n (rc.4 wave F): English source strings, a zh_TW translation, the language ch
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_i18n
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import re
 import sys
 import unittest

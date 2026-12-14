@@ -8,6 +8,10 @@ recordings and log folder settings, and the load-time hotkey conflict that warns
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_config_rc4d.py
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import re
 import sys
 import unittest

@@ -11,6 +11,10 @@ Synthetic only: no model, no network, fake clocks, the fake whisper-server of te
 """
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
+import sys
 import threading
 import time
 import types

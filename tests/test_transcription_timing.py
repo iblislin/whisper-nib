@@ -6,6 +6,10 @@ by the recording's length.
 
 Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_transcription_timing
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import math
 import os
 import sys

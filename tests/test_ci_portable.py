@@ -9,6 +9,10 @@ The zips are built from a fake staged package; the rules the app applies to the 
 (where it finds its model, where its config goes, why the in-app updater stays off) are asked of
 the real modules. Only CI proves the frozen program running from the unzipped folder.
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import argparse
 import contextlib
 import io

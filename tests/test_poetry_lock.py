@@ -13,6 +13,10 @@ cannot reach the MSI build. They read both files directly: no Poetry is needed t
 Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_poetry_lock
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import re
 import sys
 import tomllib

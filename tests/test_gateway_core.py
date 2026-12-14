@@ -18,6 +18,10 @@ REQUIRE_GATEWAY_DEPS=1, which turns the skip into a failure there.
 
 Run: ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_gateway_core -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import io
 import json
 import logging

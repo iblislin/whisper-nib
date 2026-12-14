@@ -24,6 +24,10 @@ behaviour as an untranslated interface is put in its place, so the test runs in 
 
 Run: REQUIRE_GATEWAY_DEPS=1 PYTHONPATH=src:server ~/venv/whisper-nib-gateway/bin/python -m unittest tests.test_app_sign_in_e2e -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import datetime
 import io

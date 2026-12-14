@@ -10,6 +10,10 @@ SIGKILLed holder does not block the next launch, and a hung primary gives NOT_RE
 a bounded time.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import signal
 import subprocess
 import sys

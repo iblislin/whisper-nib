@@ -5,6 +5,10 @@ transcripts.store: the transcript JSON model and the single writer behind it (#1
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_store -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import collections
 import json
 import os

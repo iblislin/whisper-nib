@@ -6,9 +6,11 @@ A throwaway home for a test process, so nothing a test writes through the app's 
 per-user folders.
 
 tools/run_tests_parallel.py gives each shard such a home itself (tools.run_tests_parallel.
-isolated_env, and says so in WW_TEST_SANDBOX). A run that does not go through it --
-`python -m unittest tests.test_x` -- gets one here, from tests/__init__.py, before any test
-module is imported. tests/test_user_dirs_guard.py checks that one of the two applied.
+isolated_env, and says so in WW_TEST_SANDBOX). A run that does not go through it gets one here:
+from tests/__init__.py for `python -m unittest tests.test_x`, and from tests/sandboxed.py, which
+every test module imports first, for a module started directly (`cd tests && python -m unittest
+test_x`, `python tests/test_x.py`). tests/test_user_dirs_guard.py checks that one of them applied,
+tests/test_user_dirs_bootstrap.py that every module imports sandboxed.
 """
 import atexit
 import os

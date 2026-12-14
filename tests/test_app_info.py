@@ -6,6 +6,10 @@ app_info: what the 「關於」 section says about this build (rc.4 wave E).
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_app_info
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import subprocess
 import sys
 import unittest

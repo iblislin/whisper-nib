@@ -20,6 +20,10 @@ Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest te
 """
 import os
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
+import sys
 import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')

@@ -18,6 +18,10 @@ run without it fails here rather than skips.
 
 Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ct2_prompt_cap
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import inspect
 import os
 import sys

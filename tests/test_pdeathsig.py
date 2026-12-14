@@ -10,6 +10,10 @@ The Linux cases use real processes through tests/pdeathsig_helper.py and kill on
 that helper printed or this test started.
 """
 import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import os
 import signal
 import subprocess
 import sys

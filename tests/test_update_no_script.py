@@ -12,6 +12,10 @@ trojan downloader. These tests keep it out and pin the MSI side of the new path:
 
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_update_no_script
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import ast
 import io
 import os

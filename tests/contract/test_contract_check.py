@@ -9,6 +9,10 @@ need no GPU, no model and no network beyond 127.0.0.1.
 
 Run: ~/venv/whisper-writer/bin/python -m unittest discover -s tests/contract -t . -v
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sandboxed  # noqa: E402,F401
 import contextlib
 import importlib.util
 import io

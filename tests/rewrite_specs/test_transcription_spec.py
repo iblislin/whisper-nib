@@ -16,6 +16,10 @@ assertion here formats os.environ.
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
           discover -s tests -p 'test_transcription_spec.py'
 """
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sandboxed  # noqa: E402,F401
 import datetime as real_datetime
 import io
 import json
