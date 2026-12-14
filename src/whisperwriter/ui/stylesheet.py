@@ -33,6 +33,7 @@ from .tokens import (
     BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
     BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE, RED,
 )
+from .tokens import ROW_ACTIVE, ROW_ACTIVE_TEXT
 from .tokens import (CELL_PADDING_EM, TABLE_HEADER_PADDING_EM, TABLE_INDENT_EM, TABLE_ROW_BORDER,
                      TABLE_STRIPE)
 from .tokens import (
@@ -877,6 +878,12 @@ QListView[{ROLE}="error-list"] {{
 *[{ROLE}="table-cell"][semanticHover="true"] {{
     background: {ROW_HOVER};
     color: {ROW_HOVER_TEXT};
+}}
+/* table.css `.ui.table tr.active`: the open row, after the hover so it keeps its colour under the
+   pointer (`.ui.selectable.table tr.active:hover` has the same values) */
+*[{ROLE}="table-cell"][semanticActive="true"] {{
+    background: {ROW_ACTIVE};
+    color: {ROW_ACTIVE_TEXT};
 }}
 
 /* --- site.variables (Fomantic): custom scrollbars ---------------------------------- */

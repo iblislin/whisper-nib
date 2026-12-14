@@ -177,6 +177,10 @@ HINT_TEXT = 'rgba(0, 0, 0, 0.6)'
 # -- table.css: .ui.selectable.table tbody tr:hover ---------------------------------------------
 ROW_HOVER = 'rgba(0, 0, 0, 0.05)'
 ROW_HOVER_TEXT = TEXT_STRONG
+# table.css: .ui.table tr.active (and `.ui.selectable.table tr.active:hover`, the same values): the
+# row that is open, apart from the hover highlight (#122: the open transcript of the 逐字稿 list)
+ROW_ACTIVE = '#E0E0E0'
+ROW_ACTIVE_TEXT = 'rgba(0, 0, 0, 0.87)'
 # .ui.table thead th { background: #F9FAFB }
 TABLE_HEADER_BACKGROUND = '#F9FAFB'
 

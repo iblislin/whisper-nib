@@ -58,6 +58,7 @@ RECORDINGS_DIR_ENV = 'WHISPER_RECORDINGS_DIR'   # app_paths.RECORDINGS_ENV; test
 # fallback. The list shows VISIBLE_ROWS at a time and scrolls, so the window does not grow with it.
 MAX_ENTRIES = 100
 VISIBLE_ROWS = 10
+QWIDGETSIZE_MAX = 16777215      # Qt's "no maximum" for a widget's height
 ROW_EXTRA_EM = 0.3
 BOX_EXTRA_EM = 0.7
 COMMITTED_LINES = 2
@@ -842,11 +843,15 @@ class CorrectionPanel(QWidget):
     closeRequested = Signal()
 
     def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
-                 parent=None):
+                 parent=None, stretch_list=False):
         """`state`: the CorrectionSource to show (the dictation history when none is given).
         `pastes`: whether Enter hands the text on; None takes the source's default.
-        `player`: an AudioPlayer (tests pass one with a fake output stream)."""
+        `player`: an AudioPlayer (tests pass one with a fake output stream).
+        `stretch_list` (the 逐字稿 page, #122): the list takes all the height the panel is given
+        (never fewer rows than `visible_rows()`) and the two text boxes keep one fixed height,
+        instead of the two boxes sharing it (#96) under a list of fixed height."""
         super().__init__(parent)
+        self._stretch_list = stretch_list
         self.state = state if state is not None else CorrectionState(self)
         self.pastes = self.state.pastes if pastes is None else pastes
         font = font if font is not None else panel_font()
@@ -903,7 +908,7 @@ class CorrectionPanel(QWidget):
         self.list.setItemDelegate(_RowDelegate(base, self.list))   # session line + header
         self.list.ensurePolished()   # the frame width comes from the stylesheet
         self._set_visible_rows(VISIBLE_ROWS)
-        layout.addWidget(self.list)
+        layout.addWidget(self.list, 1 if stretch_list else 0)
 
         # What the engine RECOGNISED for the selected entry, read-only, always (#106, maintainer
         # 2026-12-14; until then it was what was last submitted, so a correction could be checked
@@ -922,17 +927,23 @@ class CorrectionPanel(QWidget):
         self.committed.setFont(font)
         self.committed.setMinimumHeight(box_min)
         self.committed.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+        if stretch_list:       # a fixed height the layout can count on (not Ignored)
+            self.committed.setFixedHeight(box_min)
+            self.committed.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.committed.setStyleSheet(
             f'QPlainTextEdit {{ background: {READONLY_BACKGROUND}; color: {READONLY_TEXT}; }}')
-        layout.addWidget(self.committed, 1)
+        layout.addWidget(self.committed, 0 if stretch_list else 1)
 
         self.edit = _TextEdit()
         self.edit.setFont(font)
         self.edit.setMinimumHeight(box_min)
         self.edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+        if stretch_list:       # a fixed height the layout can count on (not Ignored)
+            self.edit.setFixedHeight(box_min)
+            self.edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         # Tab must move focus to the list; the default would insert a tab character.
         self.edit.setTabChangesFocus(True)
-        layout.addWidget(self.edit, 1)
+        layout.addWidget(self.edit, 0 if stretch_list else 1)
 
         # The recording: [play/pause] [waveform = scrubber] [0:03 / 0:12] [標註]. The play
         # button (inside the timeline) and the label button are NoFocus so Enter never
@@ -1016,7 +1027,13 @@ class CorrectionPanel(QWidget):
     def _set_visible_rows(self, rows):
         """Show exactly `rows` history rows (plus the list's frame); more entries scroll."""
         self._visible_rows = rows
-        self.list.setFixedHeight(rows * self._row_px + 2 * self.list.frameWidth())
+        height = rows * self._row_px + 2 * self.list.frameWidth()
+        if getattr(self, '_stretch_list', False):
+            self.list.setMinimumHeight(height)      # the list grows from here (#122)
+            self.list.setMaximumHeight(QWIDGETSIZE_MAX)
+            self.list.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        else:
+            self.list.setFixedHeight(height)
 
     def set_visible_rows(self, rows):
         self._set_visible_rows(rows)

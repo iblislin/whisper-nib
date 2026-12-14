@@ -8,6 +8,10 @@ one above the other, exactly as they would without the row (Fomantic's `stackabl
 this with a media query; here it is the row's own width).
 
 `FieldRow` holds the fields; `RowLayout` is its layout and can be used on its own.
+
+`fill_height=True` (the 逐字稿 page, #122): side by side, the columns are as tall as the row is
+given, not only as tall as the tallest needs, so a column can stretch its own content; stacked,
+each field keeps the height it needs.
 """
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtWidgets import QLayout, QWidget
@@ -18,10 +22,11 @@ class RowLayout(QLayout):
     size hint; otherwise stacked, each as wide as the layout. Height depends on the width, so
     the layout reports `heightForWidth`."""
 
-    def __init__(self, parent=None, spacing=0):
+    def __init__(self, parent=None, spacing=0, fill_height=False):
         super().__init__(parent)
         self._items = []
         self._gap = spacing
+        self.fill_height = fill_height
         self.setContentsMargins(0, 0, 0, 0)
 
     # QLayout interface ---------------------------------------------------------------------
@@ -91,6 +96,8 @@ class RowLayout(QLayout):
         if self.side_by_side(area.width()):
             column = (area.width() - self._gap * (len(shown) - 1)) // len(shown)
             height = self._heights(area.width(), True)[0]
+            if self.fill_height:                # the columns take the height the row is given
+                height = max(height, area.height())
             for index, item in enumerate(shown):
                 item.setGeometry(QRect(QPoint(area.left() + index * (column + self._gap), area.top()),
                                        QSize(column, height)))
@@ -115,16 +122,22 @@ class RowLayout(QLayout):
         shown = self._items_shown()
         margins = self.contentsMargins()
         width = max((item.minimumSize().width() for item in shown), default=0)
-        height = sum(item.minimumSize().height() for item in shown) + self._gap * max(0, len(shown) - 1)
+        if self.fill_height:
+            # side by side the row is only as tall as its tallest column; when it stacks, its
+            # height-for-width says so and the page that hosts it scrolls (#122)
+            height = max((item.minimumSize().height() for item in shown), default=0)
+        else:
+            height = (sum(item.minimumSize().height() for item in shown)
+                      + self._gap * max(0, len(shown) - 1))
         return QSize(width + margins.left() + margins.right(), height + margins.top() + margins.bottom())
 
 
 class FieldRow(QWidget):
     """A widget holding fields in a `RowLayout`: `add_field(widget)` for each."""
 
-    def __init__(self, spacing=0, parent=None):
+    def __init__(self, spacing=0, parent=None, fill_height=False):
         super().__init__(parent)
-        self.row_layout = RowLayout(self, spacing)
+        self.row_layout = RowLayout(self, spacing, fill_height)
         self.fields = []
 
     def add_field(self, widget):

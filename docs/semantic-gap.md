@@ -174,15 +174,15 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:666 |
-| `QLabel` | 29 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/api_account.py:156, ui/api_account.py:191, ui/app_window.py:171 and 25 more |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:662 |
+| `QLabel` | 28 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/api_account.py:156, ui/api_account.py:191, ui/app_window.py:171 and 24 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:353, ui/settings_window.py:859 |
-| `QListWidget` | 1 | History list | ui/correction_panel.py:883 |
+| `QListWidget` | 1 | History list | ui/correction_panel.py:888 |
 | `QMenu` | 2 | Tray menu | tray.py:88, ui/recent_errors.py:307 |
 | `QPushButton` | 42 | Button (grey, primary, basic) | evalset/ui.py:481, ui/api_account.py:201, ui/app_window.py:215, ui/app_window.py:219 and 38 more |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:182, ui/review_dialog.py:157, ui/settings_window.py:401 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 22 | (a layout widget, no look of its own) | ui/api_account.py:168, ui/app_window.py:385, ui/app_window.py:432, ui/correction_panel.py:528 and 18 more |
+| `QWidget` | 23 | (a layout widget, no look of its own) | ui/api_account.py:168, ui/app_window.py:385, ui/app_window.py:432, ui/correction_panel.py:529 and 19 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

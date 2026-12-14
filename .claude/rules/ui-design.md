@@ -440,7 +440,32 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
   detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
-  A list that grows while it is read follows its newest row unless the user has scrolled up.
+  **The order in each state** (#122, maintainer 2026-12-15). One column, top to bottom: the drop
+  zone, the queue and the list, the sentences, the export toolbox LAST. Two columns (a wide window,
+  up to full screen): the LEFT column is the drop zone (limited to that column's width, with the
+  requirement message and the status line under it), then the queue and the list; the RIGHT column
+  is the sentences at the top, as tall as the page, with the export toolbox under them. The drop
+  zone, the sentences and the toolbox are in the same columns in both states, so the switch by
+  width re-places the widgets that exist and builds none (`FieldRow(fill_height=True)`: side by
+  side the columns are as tall as the page; stacked each keeps the height it needs). **In the
+  sentences the LIST takes all the extra height** (`CorrectionPanel(stretch_list=True)`: never
+  fewer rows than `visible_rows()`), and the result box and the correction box under it keep ONE
+  fixed height; this is the 逐字稿 page's own arrangement, the 修正 page and the Win+Q popup keep
+  the #96 rule below. A list that grows while it is read follows its newest row unless the user
+  has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
+  **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
+  click on any cell of a row but the first (the tick box's cell, which keeps its own job:
+  selection for 「刪除選取」) opens it in the sentences area (`semantic_qt.Table.
+  enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
+  open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
+  `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it
+  follows the open transcript: another row opened moves it, deleting the open one (or closing the
+  review) clears it, and a rebuild of the list keeps it. **There is no title over the sentences**:
+  the highlighted row says which file is open, and the name is the accessible description of the
+  area (`review_box` and the panel). Keyboard: the list is one tab stop; Up and Down move the
+  highlight and open that transcript (Up with nothing open takes the last row, Down the first),
+  Enter or Space opens the highlighted one; each tick box is its own tab stop and Space toggles it
+  while it has the focus. Guarded by `tests/test_transcripts_view.py::OpeningFromTheList`.
 - **The 逐字稿 page's drop zone, button group and export toolbox** (#98, #103, maintainer 2026-12-13).
   The page carries no title of its own (the tab says it). On top is the **drop zone**
   (`ui/drop_zone.py`, a `ui placeholder segment` with a dashed border, a 3em Phosphor `file-arrow-up`
@@ -453,13 +478,31 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   name): 「加入檔案」 (Phosphor `plus`, primary) and the red 「刪除選取」 (`trash`, `RED_VARIANT`), the
   latter greyed until a transcript is ticked. An icon-only coloured button takes the icon padding
   (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
-  (`ui/export_toolbox.py`) sits between the file list and the sentences, row one the format, the
-  range and 「匯出…」, row two the style (text colour, background colour, background opacity, font
-  size) and under them a live preview. **A format that cannot express an option greys it with the
+  (`ui/export_toolbox.py`) is the last thing of the detail, under the sentences (#122), row one the
+  format, the range, 「匯出…」 and the 「進階」 toggle (the house `semantic_qt.Toggle`, after the
+  button group, wrapping to the next line by the flow layout's width rule); behind 「進階」 are row
+  two, the style (text colour, background colour, background opacity, font size), the format's hint
+  and a live preview. **「進階」 is off by default** (the style is set once and left alone): the
+  style row, the hint and the preview are hidden, never rebuilt, and an export uses the saved
+  style whether they are shown or not; the state is UI state in `ui-state.json` (key
+  `export_advanced`, next to `export_style`), not a setting, and survives a restart. **A format that cannot express an option greys it with the
   reason** (`subtitles.support`: ASS and WebVTT all four, SRT the text colour only, TXT none), and the
   value stays. The style is UI state in `ui-state.json` (key `export_style`), not a setting. Colours
   are a palette of swatches (`ui/widgets/colour_swatches.py`), because the platform's colour dialog
   is not a themed window.
+  **There is no notice that a file was exported** (#122): a notice is for a failure only (§ A failure
+  is shown). Once something was exported for the transcript shown, an icon-only Phosphor
+  `folder-open` button joins 「匯出…」 in one `ui buttons` group (primary, one box size with 「匯出…」,
+  the weight by physical size like every icon); a click opens the folder of the last file
+  (`QDesktopServices`; on Windows Explorer with the file selected, falling back to the folder), its
+  tooltip is plain text, therefore a Fomantic popup, listing the folder and one `• ` bullet per file
+  name, and its accessible name is 「開啟匯出資料夾」. It is built once with the toolbox and only
+  shown or hidden: hidden with nothing exported for the transcript shown, hidden again when another
+  one is opened (each transcript keeps its own files for the session). **「匯出…」 and its group are
+  level with the BOTTOM of the format and range groups** (`FlowLayout(align_bottom=True)`): hung
+  from the top, the group sat a few pixels high at wide widths because the cells differ in height
+  (a Chinese label or button is taller than a Latin one). Guarded by
+  `tests/test_export_toolbox.py::BottomAlignment` in both languages.
 - **The 修正 page's top is three rows** (#105, maintainer 2026-12-14): the 「以浮動視窗開啟」 button alone,
   left-aligned at its natural size; the four label statistics in equal columns across the whole width
   (`ui/widgets/equal_columns_layout.py`: four columns, else 2 x 2, else one, never wider than the page),

@@ -4,26 +4,29 @@
 The content of the main window's 「逐字稿」 page (#14, plan Task 10, spec 5.5; moved into the page
 in #80).
 
-Above them a drop zone (#98, `ui.drop_zone`): the whole page takes dropped recordings, and the zone
-says so, full while the queue is empty and a slim strip over the queue when it is not. 「選擇檔案」
-in it, the page's 「加入檔案」 button and a drop all go through `add_files`, which takes the types in
-`MEDIA_EXTENSIONS` and says 「不支援這種檔案」 about the rest.
+The drop zone (#98, `ui.drop_zone`) is the top of the queue column: the whole page takes dropped
+recordings, and the zone says so, full while the queue is empty and a slim strip over the queue
+when it is not. 「選擇檔案」 in it, the page's 「加入檔案」 button and a drop all go through
+`add_files`, which takes the types in `MEDIA_EXTENSIONS` and says 「不支援這種檔案」 about the rest.
 
-Two areas. One holds the queue and the list: a `ui buttons` group of two icon-only buttons, 「加入檔案」
-(a native file dialog) and the red 「刪除選取」 (enabled while a transcript is ticked; their words are
-the tooltips and the accessible names), the files waiting or being
+Two areas. One holds the drop zone, the queue and the list: a `ui buttons` group of two icon-only
+buttons, 「加入檔案」 (a native file dialog) and the red 「刪除選取」 (enabled while a transcript is
+ticked; their words are the tooltips and the accessible names), the files waiting or being
 transcribed (each two rows: the file name, then the progress, the time left and 「取消」, the one
 button; a click shows its detail), and the past transcripts, which can be opened, resumed when
 interrupted, and deleted several at a time after a confirmation. The other holds the review: the
 same `CorrectionPanel` the dictation history uses, over a `TranscriptSource`, so every row is one
-subtitle with its time range, a click selects it, Shift+click a range; above it the export
+subtitle with its time range, a click selects it, Shift+click a range; under it, last, the export
 toolbox (#103, `ui.export_toolbox`) writes all of it or the selected range in the chosen format
 and style. While the transcript being read is still running, a notice sits above its rows and the
 list follows the new rows to the bottom, unless the user has scrolled up.
 
 The two areas are columns of a `semantic_qt.FieldRow`, the settings window's own rule for a row
 of fields: side by side when each can have `COLUMN_EM`, otherwise stacked, the queue above its
-detail.
+detail (#122: so a narrow page reads drop zone, queue, list, sentences, toolbox). Side by side the
+columns are as tall as the page, and the sentence list takes the height the review has left (the
+two text boxes under it keep their height) with the toolbox under it. Nothing is rebuilt to
+switch: the same widgets are placed again.
 
 The view only shows and asks. The queue (`transcripts.queue.TranscriptQueue`) runs the jobs and
 is the single writer of a running transcript; an edit made here goes through the store as well,
@@ -39,8 +42,8 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFontMetrics
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
@@ -83,7 +86,6 @@ ADD_FILES = QT_TRANSLATE_NOOP('transcripts', 'Add files')
 OPEN_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Add files')
 MEDIA_FILES = QT_TRANSLATE_NOOP('transcripts', 'Audio and video files')
 ALL_FILES = QT_TRANSLATE_NOOP('transcripts', 'All files')
-OPEN =QT_TRANSLATE_NOOP('transcripts', 'Open')
 RESUME = QT_TRANSLATE_NOOP('transcripts', 'Resume')
 CANCEL = QT_TRANSLATE_NOOP('transcripts', 'Cancel')
 DELETE_SELECTED = QT_TRANSLATE_NOOP('transcripts', 'Delete selected')
@@ -165,8 +167,6 @@ RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same record
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'Its size or length differs from the file that was transcribed.')
 RELOCATE_UNREADABLE = QT_TRANSLATE_NOOP('transcripts', 'Cannot read this file')
-EXPORTED = QT_TRANSLATE_NOOP('transcripts', 'Exported to {name}')
-OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open folder')
 
 
 def hms(seconds):
@@ -286,10 +286,12 @@ class TranscriptsView(QWidget):
     """`queue`: the TranscriptQueue; `store`: its TranscriptStore; `engine_status()`: None, 'api',
     'no_model' or 'cpu' (see the module docstring). `on_switch_to_local()` and
     `on_download_model()` are the actions of the two messages. `ffmpeg` (keyword) returns the
-    FFmpeg path or None, `player_factory` (keyword) the AudioPlayer of a review panel."""
+    FFmpeg path or None, `player_factory` (keyword) the AudioPlayer of a review panel,
+    `open_folder` (keyword) what the export's folder button calls with the last file written (the
+    file manager by default)."""
 
     def __init__(self, queue, store, engine_status, on_switch_to_local, on_download_model,
-                 parent=None, *, ffmpeg=None, player_factory=None):
+                 parent=None, *, ffmpeg=None, player_factory=None, open_folder=None):
         super().__init__(parent)
         self.queue = queue
         self.store = store
@@ -301,8 +303,9 @@ class TranscriptsView(QWidget):
         self.source = None          # the TranscriptSource of the transcript being reviewed
         self.panel = None           # and its CorrectionPanel
         self._notice = ''           # the queue's last engine notice code
-        self._exported_path = None  # the file the last export wrote (its folder is opened)
+        self._exports = {}          # transcript id -> the files exported for it, oldest first
         self._checked = set()       # ids ticked in the list, for 「刪除選取」
+        self._past_ids = []         # the id of each row of the list
         self._items = {}            # id -> the QueueItem of a queue row
         self._last_progress = {}    # id -> (processed_s, total_s) the queue last reported
         self._ready_state = None
@@ -315,10 +318,10 @@ class TranscriptsView(QWidget):
         self.main_layout.setContentsMargins(0, 0, 0, 0)
         self.main_layout.setSpacing(gap)
 
-        # the drop zone (#98) and what stops us from starting ---------------------------------
+        # the drop zone (#98) and what stops us from starting: the top of the queue column (#122),
+        # so a wide page has it over the queue only and a narrow one over everything
         self.drop_zone = DropZone(MEDIA_EXTENSIONS)
         self.drop_zone.chooseRequested.connect(self.choose_files)
-        self.main_layout.addWidget(self.drop_zone)
 
         self.requirement = Message(variant='warning')
         self.requirement.setObjectName('transcripts_requirement')
@@ -331,19 +334,20 @@ class TranscriptsView(QWidget):
         self.requirement.add_action(self.switch_button)
         self.requirement.add_action(self.download_button)
         self.requirement.hide()
-        self.main_layout.addWidget(self.requirement)
 
         self.status_line = QLabel()
         self.status_line.setObjectName('transcripts_status')
         self.status_line.setProperty(ROLE, 'field-hint')
         self.status_line.setWordWrap(True)
         self.status_line.hide()
-        self.main_layout.addWidget(self.status_line)
 
-        # one column: the queue and the list --------------------------------------------------
+        # one column: the drop zone, the queue and the list -----------------------------------
         self.queue_column = _Column()
         left_layout = QVBoxLayout(self.queue_column)
         left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.addWidget(self.drop_zone)
+        left_layout.addWidget(self.requirement)
+        left_layout.addWidget(self.status_line)
         # #103: one `ui buttons` group of two icon-only buttons, 「加入檔案」 and the red 「刪除選取」
         # (greyed until a transcript is ticked). No text: the words are the tooltip (the add
         # button's tooltip is set in refresh_engine) and the accessible name.
@@ -375,6 +379,9 @@ class TranscriptsView(QWidget):
         self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
                                  translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
                                  ''], stretch=[0, 5, 5, 4, 2, 0])
+        # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript
+        self.past_table.enable_row_activation(inert_columns=(0,))
+        self.past_table.rowActivated.connect(self._past_row_activated)
         left_layout.addWidget(self.past_table)
         self.empty_hint = QLabel(translate(CONTEXT, EMPTY_HINT))
         self.empty_hint.setProperty(ROLE, 'field-hint')
@@ -386,28 +393,6 @@ class TranscriptsView(QWidget):
         self.detail_column = _Column()
         right_layout = QVBoxLayout(self.detail_column)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        head = QHBoxLayout()
-        self.title_label = QLabel()
-        self.title_label.setProperty(ROLE, 'field-label')
-        self.title_label.setWordWrap(True)
-        head.addWidget(self.title_label, 1)
-        self.review_head = QWidget()
-        self.review_head.setLayout(head)
-        head.setContentsMargins(0, 0, 0, 0)
-        right_layout.addWidget(self.review_head)
-        # the export toolbox (#103), between the list and the sentences
-        self.toolbox = ExportToolbox()
-        self.export_button = self.toolbox.export_button
-        self.toolbox.exportRequested.connect(self.export)
-        right_layout.addWidget(self.toolbox)
-        self.export_notice = Message(variant='positive')
-        self.export_notice.setObjectName('transcripts_export_notice')
-        self.export_folder_button = QPushButton(translate(CONTEXT, OPEN_FOLDER))
-        self.export_folder_button.setProperty(VARIANT, BASIC_VARIANT)
-        self.export_folder_button.clicked.connect(self.open_export_folder)
-        self.export_notice.add_action(self.export_folder_button)
-        self.export_notice.hide()
-        right_layout.addWidget(self.export_notice)
         self.review_status = Message(variant='info')
         self.review_status.setObjectName('transcripts_review_status')
         right_layout.addWidget(self.review_status)
@@ -419,21 +404,29 @@ class TranscriptsView(QWidget):
         self.relocate_button.clicked.connect(self.relocate)
         self.missing_message.add_action(self.relocate_button)
         right_layout.addWidget(self.missing_message)
-        self.review_host = QVBoxLayout()
+        # the sentences (#122): they take all the height the column has, and the export toolbox
+        # is the last thing under them
+        self.review_box = QWidget()
+        self.review_host = QVBoxLayout(self.review_box)
         self.review_host.setContentsMargins(0, 0, 0, 0)
-        right_layout.addLayout(self.review_host)
+        right_layout.addWidget(self.review_box)
         self.review_hint = QLabel(translate(CONTEXT, REVIEW_HINT))
         self.review_hint.setProperty(ROLE, 'field-hint')
         self.review_hint.setWordWrap(True)
         right_layout.addWidget(self.review_hint)
-        right_layout.addStretch(1)
+        self.toolbox = ExportToolbox(opener=open_folder)
+        self.export_button = self.toolbox.export_button
+        self.toolbox.exportRequested.connect(self.export)
+        right_layout.addWidget(self.toolbox)
+        right_layout.addStretch(0)
+        self._detail_layout = right_layout
+        self._detail_spacer = right_layout.count() - 1
 
         # the settings rows' rule: side by side while each column can have COLUMN_EM
-        self.columns = FieldRow(gap * 2)
+        self.columns = FieldRow(gap * 2, fill_height=True)
         self.columns.add_field(self.queue_column)
         self.columns.add_field(self.detail_column)
-        self.main_layout.addWidget(self.columns)
-        self.main_layout.addStretch(1)
+        self.main_layout.addWidget(self.columns, 1)
 
         queue.queueChanged.connect(self._queue_changed)
         queue.jobProgress.connect(self._on_progress)
@@ -460,6 +453,7 @@ class TranscriptsView(QWidget):
             button.setIconSize(QSize(side, side))
             button.setIcon(icons.icon(name, side, qcolor(colour), ratio))
         self.drop_zone.render_icons(ratio)
+        self.toolbox.render_icons(ratio)
 
     def event(self, event):
         if event.type() == QEvent.DevicePixelRatioChange:
@@ -613,7 +607,9 @@ class TranscriptsView(QWidget):
                               time.strftime('%Y-%m-%d', time.localtime(transcript.created)),
                               hms(transcript.duration_s), str(len(transcript.cues)),
                               self._past_actions(transcript)])
+        self._past_ids = [t.id for t in shown]
         self.past_table.set_rows(past_rows)
+        self._sync_open_row()
         self._fit_columns(self.past_table, {2: '0000-00-00', 3: '0:00:00', 4: '0000'})
         self.past_table.setVisible(bool(past_rows))
         self.delete_button.setEnabled(bool(self._checked))
@@ -704,15 +700,27 @@ class TranscriptsView(QWidget):
         return host
 
     def _past_actions(self, transcript):
+        """The last cell: 「繼續」 for an interrupted transcript, nothing otherwise (a click on the
+        row opens it, #122)."""
+        if transcript.status != transcript_store.INTERRUPTED:
+            return ''
         tid = transcript.id
-        entries = [('eye', translate(CONTEXT, OPEN),
-                    lambda _=False, t=tid: self.open_transcript(t), True)]
-        if transcript.status == transcript_store.INTERRUPTED:
-            entries.append(('play', translate(CONTEXT, RESUME),
-                            lambda _=False, t=tid: self.queue.resume(t), self.can_start()))
-        host = self._buttons(entries)
+        host = self._buttons([('play', translate(CONTEXT, RESUME),
+                               lambda _=False, t=tid: self.queue.resume(t), self.can_start())])
         host.setProperty('tid', tid)
         return host
+
+    def _past_row_activated(self, row):
+        """A click, Up / Down, Enter or Space on a row of the list."""
+        if 0 <= row < len(self._past_ids):
+            self.open_transcript(self._past_ids[row])
+
+    def _sync_open_row(self):
+        """The row of the open transcript is the highlighted one; none when it is not in the list
+        (a file still in the queue, nothing open)."""
+        tid = self.source.tid if self.source is not None else None
+        row = self._past_ids.index(tid) if tid in self._past_ids else None
+        self.past_table.set_active_row(row)
 
     def _on_progress(self, tid, processed_s, total_s):
         self._last_progress = {tid: (processed_s, total_s)}
@@ -813,6 +821,8 @@ class TranscriptsView(QWidget):
             self._show_review(None)     # saves its drafts BEFORE the folder goes
         self._checked -= set(ids)
         self.store.delete(ids)
+        for tid in ids:
+            self._exports.pop(tid, None)
         return True
 
     # -- the review --------------------------------------------------------------------------
@@ -838,7 +848,6 @@ class TranscriptsView(QWidget):
             area.ensureWidgetVisible(self.detail_column, 0, 0)
 
     def _close_review(self):
-        self.export_notice.hide()
         self.toolbox.flush()
         self.toolbox.clear_source()
         if self.panel is not None:
@@ -857,13 +866,14 @@ class TranscriptsView(QWidget):
             self.source = TranscriptSource(self.store, tid, ffmpeg=self.ffmpeg, parent=self)
             player = self._player_factory() if self._player_factory is not None else None
             self.panel = CorrectionPanel(state=self.source, pastes=False, shortcuts=False,
-                                         player=player)
+                                         player=player, stretch_list=True)
             self.panel.empty_label.setText(translate(CONTEXT, NO_SUBTITLES))
             self.source.labelChanged.connect(self._row_label_changed)
             transcript = self.source.transcript()
             start = os.path.dirname(transcript.source_path)
             self.toolbox.set_source(transcript.source_name, self._all_cues, self._selected_cues,
                                     start if os.path.isdir(start) else '')
+            self.toolbox.set_exported(self._exports.get(tid, []))
             self.panel.list.itemSelectionChanged.connect(self.toolbox.refresh)
             self.review_host.addWidget(self.panel)
             self.panel.show()
@@ -874,6 +884,7 @@ class TranscriptsView(QWidget):
             QTimer.singleShot(0, self._apply_scroll)    # the list has its size only after this
         for item_id, item in self._items.items():
             item.set_open(item_id == tid)
+        self._sync_open_row()
         self._refresh_review()
 
     def _row_label_changed(self, key):
@@ -923,15 +934,21 @@ class TranscriptsView(QWidget):
     def _refresh_review(self):
         """The title, the notices and the export button for the transcript shown."""
         has = self.source is not None
-        self.review_head.setVisible(has)
         self.toolbox.setVisible(has)
         self.review_hint.setVisible(not has)
+        # the sentences take the height of the column; with none open the hint is all there is
+        self._detail_layout.setStretchFactor(self.review_box, 1 if has else 0)
+        self._detail_layout.setStretch(self._detail_spacer, 0 if has else 1)
         if not has:
             self.review_status.hide()
             self.missing_message.hide()
             return
         transcript = self.source.transcript()
-        self.title_label.setText(self._name_text(transcript))
+        # no title over the sentences (#122): the highlighted row of the list says which file is
+        # open, and a screen reader gets the name as the description of the area
+        self.review_box.setAccessibleDescription(self._name_text(transcript))
+        if self.panel is not None:
+            self.panel.setAccessibleDescription(self._name_text(transcript))
         self.toolbox.refresh()          # the lines to write, and how many rows are selected
         status = transcript.status
         header = text = ''
@@ -992,19 +1009,15 @@ class TranscriptsView(QWidget):
 
     def export(self):
         """「匯出…」: the toolbox asks where, in the platform's dialog, and writes the file;
-        returns the path or None. A written file is confirmed on the page with the folder
-        action."""
+        returns the path or None. A written file is not announced (#122): the folder button
+        joins 「匯出…」 and lists it in its tooltip, and stays with this transcript."""
         if self.source is None:
             return None
         path = self.toolbox.export()
         if path:
-            self._exported_path = path
-            self.export_notice.setText(translate(CONTEXT, EXPORTED).format(
-                name=os.path.basename(path)))
-            self.export_notice.show()
+            files = self._exports.setdefault(self.source.tid, [])
+            if path in files:
+                files.remove(path)          # the last one written is the last of the list
+            files.append(path)
+            self.toolbox.set_exported(files)
         return path
-
-    def open_export_folder(self):
-        """「開啟資料夾」: the folder the last export was written to, in the file manager."""
-        if self._exported_path:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(self._exported_path)))

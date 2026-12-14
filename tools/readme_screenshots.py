@@ -68,7 +68,8 @@ DAY = datetime.date(2026, 12, 14)             # a fixed day: the pictures do not
 SERVER = 'https://asr.example.com/v1'   # the example server of the API picture
 SETTLE_S = 5.0
 BACKDROP = '#f4f4f4'            # what the REC label and its box are drawn on (they float over any window)
-TRANSCRIPTS_HEIGHT = 1100      # the page is long: drop zone, queue, list, the open transcript
+TRANSCRIPTS_HEIGHT = 1340     # the page is long (one column): drop zone, queue, list, the open
+                               # transcript and, last, its export toolbox
 STATUS_HEIGHT = 1075         # logical px: tall enough for the heatmap, the table and the chart
 
 # What the pictures say. One synthetic text set per language: neutral office sentences.
@@ -245,9 +246,9 @@ class Shooter:
             yield manager
 
     @contextlib.contextmanager
-    def main_window(self, height=None, **sections):
+    def main_window(self, height=None, width=None, **sections):
         """The real main window over the synthetic Status data, shown; hidden afterwards. It has
-        its natural size, or `height` logical pixels tall."""
+        its natural size, or `width` x `height` logical pixels."""
         from PySide6.QtCore import QObject, Signal
         from whisperwriter import app_info
         from whisperwriter.ui.app_window import AppWindow
@@ -268,8 +269,8 @@ class Shooter:
             window.set_resource_sampler(sampler)
             window.set_token_rate_source(synthetic_rates)
             window.show()
-            if height is not None:
-                window.resize(window.width(), height)
+            if height is not None or width is not None:
+                window.resize(width or window.width(), height or window.height())
             window.status_page.heatmap.set_days(shared.synthetic_days(datetime.date.today()))
             window.status_page.refresh_facts()
             window.status_page.token_rate_chart.refresh()
@@ -387,6 +388,13 @@ class Shooter:
     def shot_transcripts(self):
         """The Transcripts page: the drop zone, one file being transcribed, the list of finished
         transcripts, and one of them open with its export toolbox."""
+        return self.transcripts_page()
+
+    def transcripts_page(self, width=None, height=TRANSCRIPTS_HEIGHT, export=False,
+                         advanced=False):
+        """The Transcripts page as `shot_transcripts` draws it, at `width` x `height` logical px
+        (the window's natural width without `width`); `export` has the open transcript exported
+        first (the folder button joins 「匯出…」), `advanced` shows the style controls."""
         from PySide6.QtCore import QObject, Signal
         sys.path.insert(0, os.path.join(REPO, 'tests'))
         import transcript_job_support as support
@@ -453,7 +461,7 @@ class Shooter:
         queue = Queue()
         queue.current = running.id
         ffmpeg = support.FakeFfmpegDir(self.root).make(pcm=support.tone_pcm(), duration_s=30.0)
-        with self.main_window(height=TRANSCRIPTS_HEIGHT) as window:
+        with self.main_window(height=height, width=width) as window:
             view = tw.TranscriptsView(queue, store, lambda: None, lambda: None, lambda: None,
                                       ffmpeg=lambda: ffmpeg)
             window.set_transcripts_view(view)
@@ -465,6 +473,13 @@ class Shooter:
             self.wait(lambda: view.panel is not None and view.panel.list.count() > 0,
                       'the subtitle list')
             view.panel.list.setCurrentRow(1)
+            view.toolbox.set_advanced(advanced)
+            if export:
+                folder = os.path.join(self.root, 'exports')
+                for name in (os.path.splitext(texts['media'][0])[0] + ext
+                             for ext in ('.srt', '.vtt')):
+                    view.toolbox.export = lambda p=os.path.join(folder, name): p
+                    view.export()
             self.pump(20)
             scroll.verticalScrollBar().setValue(0)      # opening a transcript scrolled to it
             self.pump(8)

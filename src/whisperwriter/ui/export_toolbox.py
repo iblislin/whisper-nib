@@ -2,10 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The export toolbox of the 「逐字稿」 page (#103; it replaced the pop-up `ExportDialog` of #14,
-spec 5.4): a `ui segment` between the file list and the sentences of the transcript shown.
+spec 5.4): a `ui segment` under the sentences of the transcript shown (#122: it is the LAST thing
+of the detail, so a narrow page shows the sentences first).
 
 Row one picks the format (SRT, WebVTT, ASS, TXT) and the range (all cues, or the rows selected in
-the list), and has 「匯出…」. Row two is the subtitle style: text colour, background colour,
+the list), and has 「匯出…」, level with the bottom of the two groups, and the 「進階」 toggle after
+it. Once something was exported for the transcript shown, a `folder-open` icon button is attached
+to 「匯出…」 (one `ui buttons` group) and opens the folder; there is no separate notice of the
+export. Behind 「進階」 (off by default, remembered in ui-state.json under `export_advanced`; the
+widgets are hidden, never rebuilt, and an export uses the saved style either way) is row two, the
+subtitle style: text colour, background colour,
 background opacity and font size, remembered in ui-state.json like the other choices of the
 windows (not in config.yaml: it is not a setting). Under them a preview draws one line of
 subtitle in the style the chosen format will carry. What a format cannot express is greyed with
@@ -22,20 +28,23 @@ the cues when it needs them, so a transcript still being made exports what is th
 """
 import json
 import os
+import sys
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QFont, QFontMetrics, QPainter, QPainterPath, QPen,
+)
 from PySide6.QtWidgets import (
-    QFileDialog, QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from whisperwriter import app_paths
+from whisperwriter import app_paths, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, LabeledSlider, Modal
+from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Modal, Toggle
 from whisperwriter.transcripts import subtitles
 from whisperwriter.transcripts.subtitles import Style
 from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ICON_ONLY, PRIMARY_VARIANT, ROLE, VARIANT
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.colour_swatches import ColourSwatches
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
@@ -77,6 +86,10 @@ ALL_TEXT = QT_TRANSLATE_NOOP('transcripts', 'All')
 SELECTION_TEXT = QT_TRANSLATE_NOOP('transcripts', 'Selected ({count})')
 NO_SELECTION = QT_TRANSLATE_NOOP('transcripts', 'Select rows in the list first')
 EXPORT_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export…')
+# the icon-only button attached to 「匯出…」 once something was exported (#122): its word is the
+# accessible name, its tooltip the folder and the file names
+OPEN_FOLDER = QT_TRANSLATE_NOOP('transcripts', 'Open the export folder')
+OPEN_FOLDER_ICON = 'folder-open'
 SAVE_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Save as')
 WRITE_FAILED_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Could not save the file')
 SAVE_FILTERS = {
@@ -113,15 +126,37 @@ STYLE_HINTS = {
         'transcripts', 'ASS keeps the style in the file; players that draw ASS follow it.'),
     'txt': QT_TRANSLATE_NOOP('transcripts', 'Plain text has no style.'),
 }
+ADVANCED = QT_TRANSLATE_NOOP('transcripts', 'Advanced')
+ADVANCED_TIP = QT_TRANSLATE_NOOP(
+    'transcripts', 'Show the subtitle style and its preview. While they are hidden, an export '
+                   'uses the style saved last.')
 PREVIEW_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Preview')
 PREVIEW_TEXT = QT_TRANSLATE_NOOP('transcripts', 'This is how a subtitle looks')
 
 STATE_KEY = 'export_style'          # a key in ui-state.json, like the heatmap's metric
+ADVANCED_KEY = 'export_advanced'    # and whether the style controls are shown (#122)
 SAVE_DELAY_MS = 300                 # a slider moves in many steps: one write after it rests
 
 
 def tr(text):
     return translate(CONTEXT, text)
+
+
+def reveal_command(path):
+    """The Windows Explorer command that opens the folder of `path` with the file selected, as
+    (program, arguments); None off Windows or when `path` is not a file that exists."""
+    if sys.platform != 'win32' or not os.path.isfile(path):
+        return None
+    return 'explorer.exe', ['/select,', os.path.normpath(path)]
+
+
+def open_in_file_manager(path):
+    """Show the file `path` in the file manager: on Windows the folder with the file selected
+    (when that works), anywhere else its folder. Returns whether something was opened."""
+    command = reveal_command(path)
+    if command is not None and QProcess.startDetached(command[0], command[1]):
+        return True
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
 
 
 # -- the remembered style -----------------------------------------------------------------------
@@ -142,9 +177,9 @@ def load_style():
     return style
 
 
-def save_style(style):
-    """Remember `style`, keeping the other keys of the file. Best effort: failing to write must
-    never break the page."""
+def _remember(key, value, what):
+    """Write `value` under `key` of ui-state.json, keeping the other keys. Best effort: failing
+    to write must never break the page."""
     try:
         path = app_paths.ui_state_path()
         try:
@@ -154,12 +189,33 @@ def save_style(style):
             state = {}
         if not isinstance(state, dict):
             state = {}
-        state[STATE_KEY] = style.to_mapping()
+        state[key] = value
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(state, f)
     except (OSError, ValueError) as e:
-        print(f'transcripts: export: could not remember the style: {e}')
+        print(f'transcripts: export: could not remember the {what}: {e}')
+
+
+def save_style(style):
+    """Remember `style`, keeping the other keys of the file."""
+    _remember(STATE_KEY, style.to_mapping(), 'style')
+
+
+def load_advanced():
+    """Whether the style controls are shown; off when there is no file, it is unreadable or the
+    value is not a boolean."""
+    try:
+        with open(app_paths.ui_state_path(), encoding='utf-8') as f:
+            value = json.load(f)[ADVANCED_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return value is True
+
+
+def save_advanced(shown):
+    """Remember whether the style controls are shown."""
+    _remember(ADVANCED_KEY, bool(shown), 'choice to show the style')
 
 
 # -- the preview ----------------------------------------------------------------------------------
@@ -229,6 +285,23 @@ class StylePreview(QWidget):
 
 # -- the toolbox ----------------------------------------------------------------------------------
 
+class _Level(QWidget):
+    """A control that sits in a row of taller ones: as tall as `reference`'s size hint, the control
+    centred in it, so the row's bottom line is the same and the control reads level with them."""
+
+    def __init__(self, control, reference, parent=None):
+        super().__init__(parent)
+        self._reference = reference
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(control, 0, Qt.AlignVCenter)
+        self.control = control
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        return QSize(hint.width(), max(hint.height(), self._reference.sizeHint().height()))
+
+
 class _Cell(QWidget):
     """A form field: a bold label above its control (the stacked `ui form`), as wide as the
     control or `preferred_em`."""
@@ -260,12 +333,19 @@ class _Cell(QWidget):
 class ExportToolbox(QFrame):
     """See the module docstring. `set_source(name, cues, selected, start_dir)`: `cues()` and
     `selected()` return the `subtitles.Cue`s of the transcript and of the rows picked in its list;
-    `refresh()` after either changed. `exportRequested` is the button; `export()` does it."""
+    `refresh()` after either changed. `exportRequested` is the button; `export()` does it.
+
+    `set_exported(paths)` says which files were written for the transcript shown: while there are
+    some, an icon-only button (`open_folder_button`) is attached to 「匯出…」 (one `ui buttons`
+    group) and opens the folder of the last one through `opener(path)`; its tooltip lists the
+    folder and the file names. Without any it is hidden (#122)."""
 
     exportRequested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, opener=None):
         super().__init__(parent)
+        self._opener = opener if opener is not None else open_in_file_manager
+        self._exported = []
         self.setObjectName('transcripts_export_toolbox')
         base = max(1, self.fontInfo().pixelSize())
         self.setStyleSheet(
@@ -301,18 +381,47 @@ class ExportToolbox(QFrame):
         self.export_button.setObjectName('transcripts_export_button')
         self.export_button.setProperty(VARIANT, PRIMARY_VARIANT)
         self.export_button.clicked.connect(lambda _=False: self.exportRequested.emit())
+        # 「匯出…」 and, once something was exported, the icon-only folder button: one `ui buttons`
+        # group (#122). The icon button has no text; its word is the accessible name.
+        self.open_folder_button = QPushButton()
+        self.open_folder_button.setObjectName('transcripts_open_export_folder_button')
+        self.open_folder_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.open_folder_button.setProperty(ICON_ONLY, 'true')
+        self.open_folder_button.setAccessibleName(tr(OPEN_FOLDER))
+        self.open_folder_button.clicked.connect(lambda _=False: self.open_export_folder())
+        # one box size in the group (ui-design.md): a Chinese label makes 「匯出…」 taller than an
+        # icon, so both take the group's height, which is the taller one
+        for button in (self.export_button, self.open_folder_button):
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.export_buttons = Buttons()
+        self.export_buttons.add_button(self.export_button)
+        self.export_buttons.add_button(self.open_folder_button)
+        self.export_buttons.set_visible(self.open_folder_button, False)
         # the format, the range and the button flow like words: in a column of the narrowest width
         # (COLUMN_EM) they wrap, so the toolbox never makes its column wider than the page's rule.
-        # The button's cell has an empty label so that it sits level with the controls beside it.
-        first = FlowLayout(spacing=gap, line_spacing=gap)
+        # The button group's cell has an empty label, and the line is aligned at its BOTTOM (#122):
+        # the cells differ in height (a Chinese label or button is taller than a Latin one), and
+        # hung from the top the group sat a few pixels above the bottom of the others.
+        first = FlowLayout(spacing=gap, line_spacing=gap, align_bottom=True)
         self.format_cell = _Cell(tr(FORMAT_TITLE), self.format_group, tr(FORMAT_HINT))
         self.range_cell = _Cell(tr(RANGE_TITLE), self.range_group)
-        self.export_cell = _Cell(' ', self.export_button)
-        for cell in (self.format_cell, self.range_cell, self.export_cell):
+        self.export_cell = _Cell(' ', self.export_buttons)
+        # 「進階」: the style controls are set once and then left alone, so they hide behind a
+        # toggle (off by default, remembered); the toggle follows the button group and wraps
+        # with the others
+        self.advanced_toggle = Toggle(tr(ADVANCED), load_advanced())
+        self.advanced_toggle.setObjectName('transcripts_export_advanced')
+        self.advanced_toggle.setToolTip(tr(ADVANCED_TIP))
+        self.advanced_cell = _Level(self.advanced_toggle, self.export_buttons)
+        for cell in (self.format_cell, self.range_cell, self.export_cell, self.advanced_cell):
             first.addWidget(cell)
         layout.addLayout(first)
 
-        # row two: how it looks -------------------------------------------------------------------
+        # row two and the preview: how it looks. One box that is shown or hidden, never rebuilt.
+        self.advanced_box = QWidget()
+        advanced = QVBoxLayout(self.advanced_box)
+        advanced.setContentsMargins(0, 0, 0, 0)
+        advanced.setSpacing(gap)
         self.text_swatches = ColourSwatches([(c, tr(n)) for c, n in TEXT_COLOURS],
                                             self._style.text_colour)
         self.background_swatches = ColourSwatches([(c, tr(n)) for c, n in BACKGROUND_COLOURS],
@@ -330,19 +439,22 @@ class ExportToolbox(QFrame):
         }
         for cell in self.cells.values():
             second.addWidget(cell)
-        layout.addLayout(second)
+        advanced.addLayout(second)
 
         self.style_hint = QLabel()
         self.style_hint.setProperty(ROLE, 'field-hint')
         self.style_hint.setWordWrap(True)
-        layout.addWidget(self.style_hint)
+        advanced.addWidget(self.style_hint)
 
         # the preview -----------------------------------------------------------------------------
         preview_title = QLabel(tr(PREVIEW_TITLE))
         preview_title.setProperty(ROLE, 'field-label')
         self.preview = StylePreview()
-        layout.addWidget(preview_title)
-        layout.addWidget(self.preview)
+        advanced.addWidget(preview_title)
+        advanced.addWidget(self.preview)
+        layout.addWidget(self.advanced_box)
+        self.advanced_box.setVisible(self.advanced_toggle.isChecked())
+        self.advanced_toggle.toggled.connect(self.set_advanced)
 
         self.format_group.valueChanged.connect(lambda _v: self._format_changed())
         self.text_swatches.valueChanged.connect(self._style_changed)
@@ -352,6 +464,22 @@ class ExportToolbox(QFrame):
         self._loading = False
         self._format_changed()
         self.refresh()
+
+    # -- the style controls ------------------------------------------------------------------------
+
+    def advanced(self):
+        """Whether the style controls and the preview are shown."""
+        return self.advanced_toggle.isChecked()
+
+    def set_advanced(self, shown):
+        """Show or hide the style controls and the preview, and remember it. An export uses the
+        style either way."""
+        shown = bool(shown)
+        if self.advanced_toggle.isChecked() != shown:
+            self.advanced_toggle.setChecked(shown)      # comes back here through toggled
+            return
+        self.advanced_box.setVisible(shown)
+        save_advanced(shown)
 
     # -- what is exported ------------------------------------------------------------------------
 
@@ -367,6 +495,48 @@ class ExportToolbox(QFrame):
 
     def clear_source(self):
         self.set_source('', lambda: [], lambda: [])
+        self.set_exported([])
+
+    # -- what was exported ----------------------------------------------------------------------
+
+    def exported(self):
+        """The files written for the transcript shown, oldest first."""
+        return list(self._exported)
+
+    def set_exported(self, paths):
+        """Show the folder button when `paths` is not empty, with a tooltip that lists the folder
+        of the last file and the names of the files in it, one per line."""
+        self._exported = list(paths)
+        shown = bool(self._exported)
+        self.export_buttons.set_visible(self.open_folder_button, shown)
+        self.open_folder_button.setToolTip(self.folder_tip() if shown else '')
+
+    def folder_tip(self):
+        """Plain text for the popup: the word, the folder, then a bulleted file name each."""
+        if not self._exported:
+            return ''
+        folder = os.path.dirname(self._exported[-1])
+        names = []
+        for path in self._exported:
+            name = os.path.basename(path)
+            if os.path.dirname(path) == folder and name not in names:
+                names.append(name)
+        return '\n'.join([tr(OPEN_FOLDER), folder] + [f'• {name}' for name in names])
+
+    def open_export_folder(self):
+        """The folder of the last file exported, in the file manager (the file selected where
+        the platform can). Does nothing without an export."""
+        if self._exported:
+            self._opener(self._exported[-1])
+
+    def render_icons(self, dpr=None):
+        """The folder icon at the pixel ratio of the screen (the weight follows the physical
+        size), in the primary button's text colour."""
+        side = max(1, self.fontInfo().pixelSize())
+        ratio = self.devicePixelRatioF() if dpr is None else dpr
+        self.open_folder_button.setIconSize(QSize(side, side))
+        self.open_folder_button.setIcon(
+            icons.icon(OPEN_FOLDER_ICON, side, qcolor(tokens.BUTTON_TEXT_INVERTED), ratio))
 
     def refresh(self):
         """Re-ask the providers: the number of selected rows, and whether there is anything to

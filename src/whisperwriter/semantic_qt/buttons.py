@@ -25,21 +25,37 @@ class Buttons(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.buttons = []
+        self._hidden = set()        # ids of the buttons not offered now (set_visible)
 
     def add_button(self, button):
         """Append a QPushButton; every button's position in the group is set again."""
         self.layout().addWidget(button)
         self.buttons.append(button)
-        count = len(self.buttons)
-        for i, each in enumerate(self.buttons):
-            if count == 1:
+        self._refresh_positions()
+        return button
+
+    def set_visible(self, button, visible):
+        """Show or hide one button of the group (#122: the folder button joins 「匯出…」 only once
+        something was exported). The shown buttons keep the group's rounded outer corners."""
+        if visible:
+            self._hidden.discard(id(button))
+        else:
+            self._hidden.add(id(button))
+        button.setVisible(visible)
+        self._refresh_positions()
+        self.updateGeometry()
+
+    def _refresh_positions(self):
+        """`first` / `middle` / `last` (or `only`) among the shown buttons."""
+        shown = [b for b in self.buttons if id(b) not in self._hidden]
+        for i, each in enumerate(shown):
+            if len(shown) == 1:
                 position = 'only'
             else:
-                position = 'first' if i == 0 else 'last' if i == count - 1 else 'middle'
-            each.setProperty(GROUP_POSITION, position)
-            _repolish(each)
-        return button
+                position = 'first' if i == 0 else 'last' if i == len(shown) - 1 else 'middle'
+            if each.property(GROUP_POSITION) != position:
+                each.setProperty(GROUP_POSITION, position)
+                _repolish(each)
 
     def button(self, index):
         return self.buttons[index]
-

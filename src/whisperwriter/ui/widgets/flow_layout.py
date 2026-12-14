@@ -6,14 +6,21 @@ next one does not fit (CSS `display: flex; flex-wrap: wrap`). Its minimum size i
 single item, so a widget in it is never squeezed below its size hint -- the line breaks
 instead -- and the height depends on the width (`heightForWidth`). Used for the keys of a
 chord, which must never be clipped (0.2.1 #36).
+
+`align_bottom=True` (the export toolbox, #122) puts the items of a line level at their BOTTOM
+edges, like `align-items: flex-end`; by default they hang from the top of the line. Items of one
+line differ in height whenever a font falls back for a script (a Chinese label is taller than a
+Latin one), and then a control that must sit on the line of its neighbours' bottoms is lower
+or higher by the difference.
 """
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtWidgets import QLayout
 
 
 class FlowLayout(QLayout):
-    def __init__(self, parent=None, spacing=0, line_spacing=None):
+    def __init__(self, parent=None, spacing=0, line_spacing=None, align_bottom=False):
         super().__init__(parent)
+        self._align_bottom = align_bottom
         self._items = []
         self._gap = spacing
         self._line_gap = spacing if line_spacing is None else line_spacing
@@ -53,18 +60,28 @@ class FlowLayout(QLayout):
     def _arrange(self, width, rect=None):
         """Place every item in lines no wider than `width`; returns the height used. With
         `rect`, also sets each item's geometry (the lines start at rect's top-left)."""
-        x = y = line_height = 0
+        lines = [[]]
+        x = 0
         for item in self._shown():
             size = item.sizeHint()
-            if x and x + size.width() > width:
+            if lines[-1] and x + size.width() > width:
+                lines.append([])
                 x = 0
-                y += line_height + self._line_gap
-                line_height = 0
-            if rect is not None:
-                item.setGeometry(QRect(QPoint(rect.left() + x, rect.top() + y), size))
+            lines[-1].append((item, size))
             x += size.width() + self._gap
-            line_height = max(line_height, size.height())
-        return y + line_height
+        y = 0
+        for number, line in enumerate(lines):
+            line_height = max((size.height() for _item, size in line), default=0)
+            if number:
+                y += self._line_gap
+            if rect is not None:
+                x = 0
+                for item, size in line:
+                    top = y + (line_height - size.height() if self._align_bottom else 0)
+                    item.setGeometry(QRect(QPoint(rect.left() + x, rect.top() + top), size))
+                    x += size.width() + self._gap
+            y += line_height
+        return y
 
     def heightForWidth(self, width):
         margins = self.contentsMargins()

@@ -33,7 +33,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLabel, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -671,6 +671,199 @@ class Lists(Case):
         self.assertFalse(os.path.exists(os.path.join(self.store.root, record.id)))
 
 
+class OpeningFromTheList(Case):
+    """#122: a click on a row of the list opens the transcript (the tick box's cell excepted), the
+    open row stays highlighted, and the keys work; there is no eye button and no title."""
+
+    def three(self):
+        records = [self.transcript(name=f'{name}.mp4', n=2) for name in ('a', 'b', 'c')]
+        window = self.window(None)
+        order = [window._past_ids.index(r.id) for r in records]
+        return window, dict(zip((r.id for r in records), order))
+
+    def row_cells(self, window, row):
+        table = window.past_table
+        return [table.cell(row, column) for column in range(table.column_count())]
+
+    def active_rows(self, window):
+        table = window.past_table
+        return [row for row in range(table.row_count())
+                if all(c.property('semanticActive') for c in self.row_cells(window, row))
+                and not any(c.property('semanticActive') for r in range(table.row_count())
+                            if r != row for c in self.row_cells(window, r))]
+
+    def test_there_is_no_eye_button_and_an_interrupted_row_keeps_only_resume(self):
+        self.transcript(name='done.mp4')
+        self.transcript(name='cut.mp4', status=tstore.INTERRUPTED)
+        window = self.window(None)
+        table = window.past_table
+        words = []
+        for row in range(table.row_count()):
+            widget = table.cell_widget(row, 5)
+            words.append(sorted(self.buttons(widget)) if widget is not None else [])
+        self.assertEqual(sorted(words), [[], ['繼續']])
+        everything = [b.toolTip() for b in window.findChildren(QPushButton)]
+        self.assertNotIn('開啟', everything)
+
+    def test_a_click_on_every_cell_but_the_tick_box_opens_the_transcript(self):
+        window, _rows = self.three()
+        target = self.store.list()[1].id
+        row = window._past_ids.index(target)
+        for column in range(1, window.past_table.column_count()):
+            window._show_review(None)
+            self.assertIsNone(window.source)
+            cell = window.past_table.cell(row, column)
+            QTest.mouseClick(cell, Qt.LeftButton)
+            with self.subTest(column=column):
+                self.assertIsNotNone(window.source, f'column {column}')
+                self.assertEqual(window.source.tid, target)
+                self.assertTrue(window.panel.isVisible())
+
+    def test_a_click_on_the_tick_box_cell_does_not_open_it_and_the_box_keeps_its_job(self):
+        window, _rows = self.three()
+        cell = window.past_table.cell(0, 0)
+        QTest.mouseClick(cell, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2))      # its padding
+        self.assertIsNone(window.source)
+        box = window.past_table.cell_widget(0, 0)
+        self.assertIsInstance(box, QCheckBox)
+        QTest.mouseClick(box, Qt.LeftButton)
+        self.assertTrue(box.isChecked())
+        self.assertIsNone(window.source)
+        self.assertTrue(window.delete_button.isEnabled())
+
+    def test_the_highlight_is_on_exactly_the_open_row_and_follows_it(self):
+        window, rows = self.three()
+        self.assertEqual(self.active_rows(window), [], 'nothing open: nothing highlighted')
+        self.assertIsNone(window.past_table.active_row())
+        for tid, row in rows.items():
+            window.open_transcript(tid)
+            with self.subTest(open=row):
+                self.assertEqual(self.active_rows(window), [row])
+                self.assertEqual(window.past_table.active_row(), row)
+
+    def test_the_open_row_is_painted_in_the_active_colour_not_the_hover_one(self):
+        from whisperwriter.ui import tokens
+        window, rows = self.three()
+        tid = next(iter(rows))
+        window.open_transcript(tid)
+        APP.processEvents()
+        cell = window.past_table.cell(rows[tid], 1)
+        colour = cell.grab().toImage().pixelColor(2, cell.height() // 2)
+        self.assertEqual(colour.name().upper(), tokens.ROW_ACTIVE)
+        self.assertNotEqual(tokens.ROW_ACTIVE, tokens.ROW_HOVER)
+
+    def test_the_active_colour_is_fomantics_active_row(self):
+        from whisperwriter.ui import tokens
+        css_path = os.path.join(REPO, 'server', 'accounts', 'static', 'fomantic', 'fomantic.css')
+        with open(css_path, encoding='utf-8') as f:
+            css = f.read()
+        self.assertIn('.ui.table tr.active{box-shadow:0 0 0 rgba(0,0,0,.87) inset;'
+                      'background:#e0e0e0;color:rgba(0,0,0,.87)}', css)
+        self.assertIn('.ui.selectable.table tr.active:hover{background:#e0e0e0;'
+                      'color:rgba(0,0,0,.87)}', css)
+        self.assertEqual(tokens.ROW_ACTIVE.lower(), '#e0e0e0')
+        self.assertEqual(tokens.ROW_ACTIVE_TEXT, 'rgba(0, 0, 0, 0.87)')
+
+    def test_deleting_the_open_transcript_clears_the_highlight(self):
+        window, rows = self.three()
+        tid = next(iter(rows))
+        window.open_transcript(tid)
+        self.assertEqual(len(self.active_rows(window)), 1)
+        window.set_checked(tid)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            window.delete_selected()
+        self.assertEqual(window.past_table.row_count(), 2)
+        self.assertIsNone(window.past_table.active_row())
+        self.assertEqual(self.active_rows(window), [])
+
+    def test_deleting_another_transcript_keeps_the_highlight_on_the_open_one(self):
+        window, rows = self.three()
+        open_id, other = list(rows)[0], list(rows)[1]
+        window.open_transcript(open_id)
+        window.set_checked(other)
+        with mock.patch.object(tw.Modal, 'confirm', return_value=True):
+            window.delete_selected()
+        row = window._past_ids.index(open_id)
+        self.assertEqual(self.active_rows(window), [row])
+
+    def test_the_highlight_survives_the_list_being_rebuilt(self):
+        window, rows = self.three()
+        tid = list(rows)[2]
+        window.open_transcript(tid)
+        window.refresh_lists()
+        self.assertEqual(self.active_rows(window), [window._past_ids.index(tid)])
+
+    def test_the_title_over_the_sentences_is_gone_and_its_name_is_the_description(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.assertFalse(hasattr(window, 'title_label'))
+        self.assertFalse(hasattr(window, 'review_head'))
+        texts = [label.text() for label in window.detail_column.findChildren(QLabel)]
+        self.assertNotIn(SOURCE_NAME, texts)
+        self.assertEqual(window.review_box.accessibleDescription(), SOURCE_NAME)
+        self.assertEqual(window.panel.accessibleDescription(), SOURCE_NAME)
+
+    def test_up_and_down_move_the_highlight_and_open_that_transcript(self):
+        window, rows = self.three()
+        table = window.past_table
+        table.setFocus()
+        QTest.keyClick(table, Qt.Key_Down)
+        self.assertEqual(table.active_row(), 0, 'Down with nothing open: the first row')
+        self.assertEqual(window.source.tid, window._past_ids[0])
+        QTest.keyClick(table, Qt.Key_Down)
+        self.assertEqual(table.active_row(), 1)
+        self.assertEqual(window.source.tid, window._past_ids[1])
+        QTest.keyClick(table, Qt.Key_Down)
+        QTest.keyClick(table, Qt.Key_Down)
+        self.assertEqual(table.active_row(), 2, 'it stops at the last row')
+        QTest.keyClick(table, Qt.Key_Up)
+        self.assertEqual(window.source.tid, window._past_ids[1])
+        self.assertEqual(self.active_rows(window), [1])
+
+    def test_up_with_nothing_open_takes_the_last_row(self):
+        window, _rows = self.three()
+        QTest.keyClick(window.past_table, Qt.Key_Up)
+        self.assertEqual(window.source.tid, window._past_ids[-1])
+
+    def test_enter_and_space_open_the_transcript(self):
+        window, _rows = self.three()
+        table = window.past_table
+        for key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            window._show_review(None)
+            table.set_active_row(2)
+            QTest.keyClick(table, key)
+            with self.subTest(key=key):
+                self.assertEqual(window.source.tid, window._past_ids[2])
+
+    def test_the_tick_box_is_still_reachable_with_tab_and_toggles_with_space(self):
+        window, _rows = self.three()
+        table = window.past_table
+        self.assertTrue(table.focusPolicy() & Qt.TabFocus, 'the list is one tab stop')
+        box = table.cell_widget(0, 0)
+        self.assertTrue(box.focusPolicy() & Qt.TabFocus, 'and so is each tick box')
+        box.setFocus()
+        self.assertTrue(box.hasFocus())
+        QTest.keyClick(box, Qt.Key_Space)
+        self.assertTrue(box.isChecked())
+        self.assertIsNone(window.source, 'Space on the box ticks it, it does not open')
+        QTest.keyClick(box, Qt.Key_Space)
+        self.assertFalse(box.isChecked())
+
+    def test_a_revisit_with_a_transcript_open_creates_no_widget_and_keeps_the_highlight(self):
+        window, rows = self.three()
+        tid = list(rows)[1]
+        window.open_transcript(tid)
+        window.hide()
+        APP.processEvents()
+        before = set(all_widgets())
+        window.show()
+        APP.processEvents()
+        made = [type(w).__name__ for w in all_widgets() if w not in before]
+        self.assertEqual(made, [])
+        self.assertEqual(self.active_rows(window), [window._past_ids.index(tid)])
+
+
 class Review(Case):
     def test_rows_are_cues_with_their_time_range(self):
         record = self.transcript(n=3)
@@ -679,7 +872,7 @@ class Review(Case):
         labels = [window.panel.list.item(i).text() for i in range(window.panel.list.count())]
         self.assertEqual(labels[0], '01:02:05–01:02:07  第0句 text0')
         self.assertEqual(len(labels), 3)
-        self.assertEqual(window.title_label.text(), SOURCE_NAME)
+        self.assertFalse(hasattr(window, 'title_label'), 'no title over the sentences (#122)')
         self.assertTrue(window.export_button.isEnabled())
         self.assertFalse(window.panel.verify_button.isVisible(), 'a transcript has no 標註')
 
@@ -889,15 +1082,15 @@ class Exporting(Case):
         index = window.toolbox.range_group.options().index('selection')
         self.assertIn('3', window.toolbox.range_group.buttons[index].text())
 
-    def test_the_toolbox_sits_between_the_list_and_the_sentences_and_only_with_one_open(self):
+    def test_the_toolbox_is_under_the_sentences_and_only_with_one_open(self):
         record = self.transcript(n=2)
         window = self.window(None)
         self.assertFalse(window.toolbox.isVisible(), 'nothing is open: nothing to export')
         window.open_transcript(record.id)
         self.assertTrue(window.toolbox.isVisible())
         top = window.toolbox.mapTo(window, QPoint(0, 0)).y()
-        self.assertLess(top, window.panel.mapTo(window, QPoint(0, 0)).y(),
-                        'the toolbox is above the sentences')
+        panel_bottom = window.panel.mapTo(window, QPoint(0, window.panel.height())).y()
+        self.assertGreaterEqual(top, panel_bottom, 'the toolbox is under the sentences')
         self.assertEqual(window.toolbox.parentWidget(), window.detail_column)
 
     def test_a_transcript_without_lines_has_nothing_to_export(self):
@@ -922,38 +1115,118 @@ class Exporting(Case):
         self.assertIn('color: #FFFF00;', text)
         self.assertIn('第0句', text)
 
-    def test_a_written_export_shows_the_notice_and_its_folder_action_opens_the_folder(self):
+    def export_to(self, window, target):
+        with mock.patch.object(tw.ExportToolbox, 'export', return_value=target):
+            window.export_button.click()
+
+    def test_a_written_export_shows_no_notice_but_the_folder_button_joins_export(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        button = window.toolbox.open_folder_button
+        self.assertFalse(button.isVisible(), 'nothing exported yet')
+        target = os.path.join(self.tmp, 'exported', 'talk.srt')
+        self.export_to(window, target)
+        self.assertFalse(hasattr(window, 'export_notice'), 'there is no separate notice any more')
+        self.assertTrue(button.isVisible())
+        self.assertIs(button.parentWidget(), window.toolbox.export_button.parentWidget(),
+                      'one group with 「匯出…」')
+        self.assertEqual(window.toolbox.export_button.property('semanticGroup'), 'first')
+        self.assertEqual(button.property('semanticGroup'), 'last')
+
+    def test_the_folder_button_tooltip_lists_the_folder_and_the_exported_files(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        folder = os.path.join(self.tmp, 'exported')
+        self.export_to(window, os.path.join(folder, '會議.srt'))
+        self.export_to(window, os.path.join(folder, '會議.vtt'))
+        lines = window.toolbox.open_folder_button.toolTip().split('\n')
+        self.assertEqual(lines[0], '開啟匯出資料夾')
+        self.assertEqual(lines[1:], [folder, '• 會議.srt', '• 會議.vtt'])
+        self.assertEqual(window.toolbox.open_folder_button.accessibleName(), '開啟匯出資料夾')
+
+    def test_a_click_on_the_folder_button_calls_the_opener_with_the_last_file(self):
+        record = self.transcript(n=2)
+        opened = []
+        window = self.window(None)
+        window.toolbox._opener = opened.append
+        window.open_transcript(record.id)
+        target = os.path.join(self.tmp, 'exported', 'talk.srt')
+        self.export_to(window, target)
+        window.toolbox.open_folder_button.click()
+        self.assertEqual(opened, [target])
+
+    def test_the_view_takes_the_opener_as_a_keyword(self):
+        record = self.transcript(n=2)
+        opened = []
+        window = tw.TranscriptsView(
+            self.queue, self.store, lambda: None, lambda: None, lambda: None,
+            ffmpeg=lambda: self.ffmpeg, open_folder=opened.append)
+        self.windows.append(window)
+        window.show()
+        window.open_transcript(record.id)
+        self.export_to(window, '/x/y.srt')
+        window.toolbox.open_folder_button.click()
+        self.assertEqual(opened, ['/x/y.srt'])
+
+    def test_the_real_opener_opens_the_folder_of_the_file(self):
         record = self.transcript(n=2)
         window = self.window(None)
         window.open_transcript(record.id)
         target = os.path.join(self.tmp, 'exported', 'talk.srt')
-        with mock.patch.object(tw.ExportToolbox, 'export', return_value=target), \
-                mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
-            window.export_button.click()
-            self.assertTrue(window.export_notice.isVisible())
-            self.assertIn('talk.srt', window.export_notice.text())
-            window.export_folder_button.click()
+        self.export_to(window, target)
+        with mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
+            window.toolbox.open_folder_button.click()
         open_url.assert_called_once()
         self.assertEqual(open_url.call_args.args[0].toLocalFile(), os.path.dirname(target))
 
-    def test_a_cancelled_export_shows_no_notice(self):
+    def test_a_cancelled_export_leaves_the_button_hidden(self):
         record = self.transcript(n=2)
         window = self.window(None)
         window.open_transcript(record.id)
-        with mock.patch.object(tw.ExportToolbox, 'export', return_value=None):
-            window.export_button.click()
-        self.assertFalse(window.export_notice.isVisible())
+        self.export_to(window, None)
+        self.assertFalse(window.toolbox.open_folder_button.isVisible())
 
-    def test_the_notice_goes_when_another_transcript_is_opened(self):
+    def test_the_button_follows_the_transcript_shown(self):
         first = self.transcript(n=2)
         other = self.transcript(name='other.mp4', n=2)
         window = self.window(None)
+        button = window.toolbox.open_folder_button
         window.open_transcript(first.id)
-        with mock.patch.object(tw.ExportToolbox, 'export', return_value='/x/y.srt'):
-            window.export_button.click()
-        self.assertTrue(window.export_notice.isVisible())
+        self.export_to(window, '/x/y.srt')
+        self.assertTrue(button.isVisible())
         window.open_transcript(other.id)
-        self.assertFalse(window.export_notice.isVisible())
+        self.assertFalse(button.isVisible(), 'another transcript: nothing exported for it')
+        self.export_to(window, '/x/z.srt')
+        self.assertTrue(button.isVisible())
+        self.assertNotIn('y.srt', button.toolTip(), 'the files of the first are not this one\'s')
+        window.open_transcript(first.id)
+        self.assertTrue(button.isVisible(), 'the first one was exported')
+        self.assertIn('y.srt', button.toolTip())
+        self.assertNotIn('z.srt', button.toolTip())
+
+    def test_closing_the_review_hides_the_button(self):
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        self.export_to(window, '/x/y.srt')
+        window._show_review(None)
+        self.assertFalse(window.toolbox.open_folder_button.isVisible())
+
+    def test_an_export_opens_no_window_and_posts_no_message(self):
+        from shown_windows_support import ShownWindows
+        record = self.transcript(n=2)
+        window = self.window(None)
+        window.open_transcript(record.id)
+        with ShownWindows(allowed=[window.window()]) as shown:
+            self.export_to(window, os.path.join(self.tmp, 'exported', 'talk.srt'))
+            for _ in range(10):
+                APP.processEvents()
+        self.assertFalse(shown.seen, shown.report())
+        positive = [m for m in window.findChildren(tw.Message) if m.isVisible()
+                    and m is not window.review_status]
+        self.assertEqual(positive, [], 'no message says where the file went')
 
 
 class Themed(Case):
@@ -1226,6 +1499,129 @@ class Responsive(Case):
         window.resize(2 * column + gap + 2 * window.contentsMargins().left(), 900)
         APP.processEvents()
         self.assertTrue(window.two_columns())
+
+
+class DetailArrangement(Case):
+    """#122: one column reads drop zone, queue and list, sentences, toolbox; two columns put the
+    drop zone over the queue only, and the sentences over the toolbox with the sentence list taking
+    the height (the text boxes keep theirs). The same widgets are placed again, none is built."""
+
+    def open_view(self, n=40):
+        record = self.transcript(n=n)
+        self.queue.current = self.transcript(name='run.mp4', status=tstore.RUNNING).id
+        window = self.window(None)
+        window.open_transcript(record.id)
+        return window
+
+    def at(self, window, em_width, height=900):
+        window.resize(em(em_width), height)
+        for _ in range(3):
+            APP.processEvents()
+
+    @staticmethod
+    def top(widget, window):
+        return widget.mapTo(window, QPoint(0, 0)).y()
+
+    @staticmethod
+    def bottom(widget, window):
+        return widget.mapTo(window, QPoint(0, widget.height())).y()
+
+    def test_one_column_reads_drop_zone_queue_sentences_toolbox(self):
+        window = self.open_view()
+        self.at(window, tw.COLUMN_EM * 1.5, 3000)
+        self.assertFalse(window.two_columns())
+        order = [window.drop_zone, window.queue_box, window.past_table, window.panel,
+                 window.toolbox]
+        tops = [self.top(widget, window) for widget in order]
+        self.assertEqual(tops, sorted(tops), 'top to bottom: ' + str(tops))
+        self.assertGreaterEqual(self.top(window.queue_box, window),
+                                self.bottom(window.drop_zone, window))
+        self.assertGreaterEqual(self.top(window.toolbox, window),
+                                self.bottom(window.panel, window))
+        self.assertGreaterEqual(self.top(window.panel, window),
+                                self.bottom(window.past_table, window))
+
+    def test_two_columns_put_the_drop_zone_in_the_left_column_only(self):
+        window = self.open_view()
+        self.at(window, tw.COLUMN_EM * 3)
+        self.assertTrue(window.two_columns())
+        left = window.queue_column
+        self.assertIs(window.drop_zone.parentWidget(), left)
+        zone_right = window.drop_zone.mapTo(window, QPoint(window.drop_zone.width(), 0)).x()
+        column_right = left.mapTo(window, QPoint(left.width(), 0)).x()
+        self.assertLessEqual(zone_right, column_right, 'the zone stops at the left column')
+        self.assertLess(zone_right, window.detail_column.mapTo(window, QPoint(0, 0)).x(),
+                        'and does not reach the right column')
+        self.assertEqual(self.top(window.drop_zone, window), self.top(left, window),
+                         'it is the top of the left column')
+        self.assertLess(self.bottom(window.drop_zone, window), self.top(window.queue_box, window))
+
+    def test_two_columns_put_the_sentences_at_the_top_of_the_right_column_over_the_toolbox(self):
+        window = self.open_view()
+        self.at(window, tw.COLUMN_EM * 3)
+        right = window.detail_column
+        self.assertTrue(window.panel.isVisible())
+        self.assertLess(self.top(window.panel, window), self.top(window.toolbox, window))
+        self.assertLessEqual(self.bottom(window.panel, window), self.top(window.toolbox, window))
+        self.assertLess(self.top(window.panel, window) - self.top(right, window),
+                        window.panel.list.height() // 4,
+                        'the sentences start at the top of the column')
+        self.assertLessEqual(self.bottom(window.toolbox, window), self.bottom(right, window))
+
+    def test_the_sentence_list_takes_the_extra_height_and_the_text_boxes_do_not(self):
+        window = self.open_view(n=80)
+        panel = window.panel
+        rows, boxes = [], []
+        for height in (1000, 1400, 1900):
+            self.at(window, tw.COLUMN_EM * 3, height)
+            rows.append(panel.list.viewport().height() // panel.row_px())
+            boxes.append((panel.edit.height(), panel.committed.height()))
+        self.assertLess(rows[0], rows[1])
+        self.assertLess(rows[1], rows[2])
+        self.assertGreaterEqual(rows[0], panel.visible_rows(), 'never fewer than the minimum')
+        self.assertEqual(len(set(boxes)), 1, f'the text boxes keep their height: {boxes}')
+        for height in (1000, 1900):
+            self.at(window, tw.COLUMN_EM * 3, height)
+            geometry = [w.geometry() for w in (panel.list, panel.committed, panel.edit,
+                                               panel.timeline)]
+            for above, below in zip(geometry, geometry[1:]):
+                self.assertLessEqual(above.bottom(), below.top(),
+                                     f'the panel\'s parts do not overlap at {height}: {geometry}')
+            self.assertLessEqual(geometry[-1].bottom(), panel.height())
+        self.assertLessEqual(self.bottom(window.toolbox, window), 1900)
+
+    def test_the_list_is_never_shorter_than_its_minimum_rows_in_either_state(self):
+        window = self.open_view(n=80)
+        panel = window.panel
+        minimum = panel.visible_rows() * panel.row_px() + 2 * panel.list.frameWidth()
+        for width in (1.5, 3):
+            self.at(window, tw.COLUMN_EM * width, 1000)
+            with self.subTest(width=width):
+                self.assertGreaterEqual(panel.list.height(), minimum)
+                self.assertEqual(panel.edit.height(), panel.committed.height())
+
+    def test_switching_between_one_and_two_columns_builds_nothing(self):
+        window = self.open_view()
+        self.at(window, tw.COLUMN_EM * 3)
+        window.toolbox.set_exported(['/x/y.srt'])
+        before = set(all_widgets())
+        for width in (1.5, 3, 1.5, 3):
+            self.at(window, tw.COLUMN_EM * width)
+            self.assertEqual(window.two_columns(), width == 3)
+        window.hide()
+        APP.processEvents()
+        window.show()
+        APP.processEvents()
+        made = [type(w).__name__ for w in all_widgets() if w not in before]
+        self.assertEqual(made, [])
+        self.assertTrue(window.toolbox.open_folder_button.isVisible(), 'control: it was shown')
+
+    def test_with_no_transcript_open_the_hint_is_under_the_title_not_at_the_bottom(self):
+        self.queue.current = self.transcript(name='run.mp4', status=tstore.RUNNING).id
+        window = self.window(None)
+        self.at(window, tw.COLUMN_EM * 3, 1500)
+        self.assertTrue(window.review_hint.isVisible())
+        self.assertLess(self.top(window.review_hint, window), 400)
 
 
 class ReviewBoxes(Case):

@@ -28,7 +28,7 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `question` | correction popup list: weak label (grey) |
 | `x` | close button of a frameless window (status window; `src/whisperwriter/ui/window_base.py`) |
 | `gear-six` | tray menu: 設定 (opens the window) |
-| `folder-open` | tray menu: 開啟記錄資料夾 |
+| `folder-open` | tray menu: 開啟記錄資料夾; 逐字稿 page: the icon-only button joined to 「匯出…」 that opens the export folder (#122) |
 | `download-simple` | tray menu: 下載並更新 (shown once an update is found) |
 | `power` | tray menu: 結束 |
 | `pencil-simple` / `arrows-clockwise` (again) | tray menu: 修正最近的口述 / 檢查更新 |

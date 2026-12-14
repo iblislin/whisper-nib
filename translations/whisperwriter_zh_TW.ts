@@ -4073,6 +4073,10 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>匯出…</translation>
     </message>
     <message>
+        <source>Open the export folder</source>
+        <translation>開啟匯出資料夾</translation>
+    </message>
+    <message>
         <source>Save as</source>
         <translation>另存新檔</translation>
     </message>
@@ -4157,6 +4161,14 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>純文字沒有樣式。</translation>
     </message>
     <message>
+        <source>Advanced</source>
+        <translation>進階</translation>
+    </message>
+    <message>
+        <source>Show the subtitle style and its preview. While they are hidden, an export uses the style saved last.</source>
+        <translation>顯示字幕樣式與預覽。隱藏時，匯出會使用上次儲存的樣式。</translation>
+    </message>
+    <message>
         <source>Preview</source>
         <translation>預覽</translation>
     </message>
@@ -4183,10 +4195,6 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>All files</source>
         <translation>所有檔案</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>開啟</translation>
     </message>
     <message>
         <source>Resume</source>
@@ -4291,14 +4299,6 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>FFmpeg not found</source>
         <translation>找不到 FFmpeg</translation>
-    </message>
-    <message>
-        <source>Exported to {name}</source>
-        <translation>已匯出到〈{name}〉</translation>
-    </message>
-    <message>
-        <source>Open folder</source>
-        <translation>開啟資料夾</translation>
     </message>
     <message>
         <source>No transcripts yet. Add a recording, or drop it on this page.</source>

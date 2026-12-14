@@ -10,12 +10,18 @@ columns line up. A value never pushes the page sideways: it wraps inside its cel
 path with no spaces gets invisible break opportunities (a zero-width space after `\\`, `/`,
 `_`, `.`, `-`, `:`, `=` and `,`) for display only; the raw value is the cell's tooltip.
 Colours, borders and padding are the stylesheet's (`QLabel[semanticRole="table-cell"]` ...);
-the stripe and hover states are the dynamic properties `semanticStripe` / `semanticHover`, an
-indented first cell `semanticIndent` (its level).
+the stripe, hover and active states are the dynamic properties `semanticStripe` /
+`semanticHover` / `semanticActive`, an indented first cell `semanticIndent` (its level).
+
+A table whose rows OPEN something (the 逐字稿 list, #122) calls `enable_row_activation()`: a click
+on any cell but the inert ones (the tick box's column), and Up / Down / Enter / Space while the
+table has the focus, emit `rowActivated(row)`; the caller opens what the row stands for and calls
+`set_active_row(row)` (`ui table tr.active`, apart from the hover), and the table moves the
+highlight itself on Up / Down. The cells' own widgets (a check box, a button) keep their clicks.
 """
 import re
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from .detach import detach
@@ -47,7 +53,9 @@ class _HoverFilter(QObject):
 
     def eventFilter(self, obj, event):
         kind = event.type()
-        if kind == QEvent.Enter:
+        if kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            self.table._clicked(obj)
+        elif kind == QEvent.Enter:
             self.table._hover(obj, True)
         elif kind == QEvent.Leave:
             self.table._hover(obj, False)
@@ -65,9 +73,14 @@ class Span:
 
 
 class Table(QFrame):
+    rowActivated = Signal(int)      # a row was clicked or chosen with the keys (row index)
+
     def __init__(self, headers, stretch=None, parent=None):
         super().__init__(parent)
         self.setProperty(ROLE, 'table')
+        self._activatable = False
+        self._inert = ()            # columns whose cells do not activate their row
+        self._active = None         # the row shown as `tr.active`, or None
         self._columns = len(headers)
         self._rows = []             # [[cell widget, ...]]
         self._values = []           # [[the widget the caller gave, or None]]
@@ -125,6 +138,7 @@ class Table(QFrame):
                 cell.setProperty('semanticIndent', int(indents[r]))
             cell.setProperty('semanticStripe', r % 2 == 1)
             cell.setProperty('semanticHover', False)
+            cell.setProperty('semanticActive', False)
             cell.installEventFilter(self._filter)
             self._row_of[cell] = r
             self._grid.addWidget(cell, grid_row, column)
@@ -162,6 +176,7 @@ class Table(QFrame):
                 # on Windows) for a frame, once per cell, on every rebuild (#14)
                 detach(cell, delete=True)
         self._rows, self._values, self._row_of = [], [], {}
+        self._active = None
         self._detail_frames, self._detail_values = {}, {}
         grid_row = 1                    # the header is grid row 0
         for r, row in enumerate(rows):
@@ -228,3 +243,53 @@ class Table(QFrame):
             if bool(member.property('semanticHover')) != on:
                 member.setProperty('semanticHover', on)
                 _repolish(member)
+
+    # -- rows that open something --------------------------------------------------------------
+    def enable_row_activation(self, inert_columns=()):
+        """Rows can be chosen: a click on a cell outside `inert_columns`, or Up / Down / Enter /
+        Space with the focus on the table, emits `rowActivated(row)`. The table takes the focus
+        with Tab (one stop; the widgets in its cells have their own)."""
+        self._activatable = True
+        self._inert = tuple(inert_columns)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def active_row(self):
+        return self._active
+
+    def set_active_row(self, row):
+        """Highlight `row` as the open one (`tr.active`); None clears it."""
+        if row is not None and not 0 <= row < len(self._rows):
+            row = None
+        self._active = row
+        for index, cells in enumerate(self._rows):
+            for member in set(cells):
+                if bool(member.property('semanticActive')) != (index == row):
+                    member.setProperty('semanticActive', index == row)
+                    _repolish(member)
+
+    def _clicked(self, cell):
+        row = self._row_of.get(cell)
+        if not self._activatable or row is None:
+            return
+        column = self._rows[row].index(cell) if cell in self._rows[row] else -1
+        if column in self._inert:
+            return
+        self.rowActivated.emit(row)
+
+    def keyPressEvent(self, event):
+        if not self._activatable or not self._rows:
+            return super().keyPressEvent(event)
+        key = event.key()
+        if key in (Qt.Key_Down, Qt.Key_Up):
+            last = len(self._rows) - 1
+            if self._active is None:
+                row = 0 if key == Qt.Key_Down else last
+            else:
+                row = min(last, max(0, self._active + (1 if key == Qt.Key_Down else -1)))
+            self.set_active_row(row)
+            self.rowActivated.emit(row)
+        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.rowActivated.emit(self._active if self._active is not None else 0)
+        else:
+            return super().keyPressEvent(event)
+        event.accept()

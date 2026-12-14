@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QDesktopServices  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget  # noqa: E402
@@ -520,6 +520,276 @@ class Hosting(Case):
             box.export()
         self.assertEqual(order, ['front', 'save'])
         self.assertIs(save.call_args.args[0], host)
+
+
+class OpenFolderButton(Case):
+    """#122: no notice of an export; an icon-only button joins 「匯出…」 in one `ui buttons` group."""
+
+    def test_the_button_is_in_the_same_group_as_export_and_hidden_until_something_is_exported(self):
+        box = self.toolbox(show=True)
+        group = box.export_buttons
+        self.assertEqual(group.buttons, [box.export_button, box.open_folder_button])
+        self.assertIs(box.export_button.parentWidget(), group)
+        self.assertIs(box.open_folder_button.parentWidget(), group)
+        self.assertFalse(box.open_folder_button.isVisible())
+        self.assertEqual(box.export_button.property('semanticGroup'), 'only',
+                         'alone, 「匯出…」 keeps both pairs of rounded corners')
+        box.set_exported(['/x/talk.srt'])
+        self.assertTrue(box.open_folder_button.isVisible())
+        self.assertEqual(box.export_button.property('semanticGroup'), 'first')
+        self.assertEqual(box.open_folder_button.property('semanticGroup'), 'last')
+        box.set_exported([])
+        self.assertFalse(box.open_folder_button.isVisible())
+        self.assertEqual(box.export_button.property('semanticGroup'), 'only')
+
+    def test_it_is_icon_only_with_a_translated_accessible_name(self):
+        box = self.toolbox(show=True)
+        button = box.open_folder_button
+        self.assertEqual(button.text(), '')
+        self.assertEqual(button.property('semanticIconOnly'), 'true')
+        self.assertEqual(button.property('semantic'), 'primary', 'the colour of 「匯出…」')
+        box.render_icons()
+        self.assertFalse(button.icon().isNull())
+        use_language('zh_TW')
+        try:
+            other = self.toolbox()
+            self.assertEqual(other.open_folder_button.accessibleName(), '開啟匯出資料夾')
+            other.set_exported(['/x/talk.srt'])
+            self.assertIn('開啟匯出資料夾', other.open_folder_button.toolTip())
+        finally:
+            back_to_source()
+
+    def test_the_tooltip_lists_the_folder_and_the_file_names_one_per_line_as_bullets(self):
+        box = self.toolbox()
+        box.set_exported(['/elsewhere/old.txt', '/x/y/talk.srt', '/x/y/talk.vtt', '/x/y/talk.srt'])
+        lines = box.open_folder_button.toolTip().split('\n')
+        self.assertEqual(lines[0], 'Open the export folder')
+        self.assertEqual(lines[1:], ['/x/y', '• talk.srt', '• talk.vtt'],
+                         'the folder of the last file, then the files in it, a name once')
+
+    def test_clicking_it_opens_the_folder_through_the_opener(self):
+        opened = []
+        box = ExportToolbox(opener=opened.append)
+        self.toolboxes.append(box)
+        box.set_exported(['/x/y/talk.srt'])
+        box.show()
+        APP.processEvents()
+        box.open_folder_button.click()
+        self.assertEqual(opened, ['/x/y/talk.srt'])
+
+    def test_the_default_opener_opens_the_folder_with_the_desktop_services(self):
+        target = os.path.join(self.tmp, 'out', 'talk.srt')
+        box = self.toolbox()
+        box.set_exported([target])
+        with mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
+            box.open_folder_button.click()
+        open_url.assert_called_once()
+        self.assertEqual(open_url.call_args.args[0].toLocalFile(), os.path.dirname(target))
+
+    def test_on_windows_the_file_is_selected_when_it_exists(self):
+        path = os.path.join(self.tmp, 'talk.srt')
+        self.assertIsNone(export_toolbox.reveal_command(path), 'not Windows here, or no file')
+        with open(path, 'wb') as f:
+            f.write(b'x')
+        with mock.patch.object(export_toolbox.sys, 'platform', 'win32'):
+            program, args = export_toolbox.reveal_command(path)
+            self.assertEqual(program, 'explorer.exe')
+            self.assertEqual(args, ['/select,', os.path.normpath(path)])
+            self.assertIsNone(export_toolbox.reveal_command(path + '.gone'))
+            with mock.patch.object(export_toolbox.QProcess, 'startDetached',
+                                   return_value=True) as start, \
+                    mock.patch.object(QDesktopServices, 'openUrl') as open_url:
+                self.assertTrue(export_toolbox.open_in_file_manager(path))
+            start.assert_called_once_with('explorer.exe', args)
+            open_url.assert_not_called()
+            with mock.patch.object(export_toolbox.QProcess, 'startDetached',
+                                   return_value=False), \
+                    mock.patch.object(QDesktopServices, 'openUrl', return_value=True) as open_url:
+                self.assertTrue(export_toolbox.open_in_file_manager(path))
+            open_url.assert_called_once()
+
+    def test_clearing_the_source_hides_it_again(self):
+        box = self.toolbox(show=True)
+        box.set_exported(['/x/talk.srt'])
+        box.clear_source()
+        self.assertFalse(box.open_folder_button.isVisible())
+        self.assertEqual(box.exported(), [])
+
+    def test_the_two_buttons_have_one_box_size_in_both_languages(self):
+        for language in ('zh_TW', 'en'):
+            use_language(language)
+            try:
+                box = self.toolbox(show=True)
+                box.set_exported(['/x/talk.srt'])
+                APP.processEvents()
+                with self.subTest(language=language):
+                    self.assertEqual(box.export_button.height(), box.open_folder_button.height())
+            finally:
+                back_to_source()
+
+
+class BottomAlignment(Case):
+    """#122: 「匯出…」 (with its group) is level with the BOTTOM of the format and range groups.
+
+    The cause was the flow layout hanging each cell from the top of its line: a cell is a label
+    over a control, and the cells differ in height (the empty label of the button's cell, the
+    Chinese label of the range's, a Chinese button against a Latin one), so the button sat a few
+    pixels above the groups' bottom edge once the three shared a line."""
+
+    def bottoms(self, box):
+        controls = {'format': box.format_group, 'range': box.range_group,
+                    'export': box.export_buttons}
+        cells = {'format': box.format_cell, 'range': box.range_cell, 'export': box.export_cell}
+        return ({name: ctl.mapTo(box, QPoint(0, 0)).y() + ctl.height()
+                 for name, ctl in controls.items()},
+                {name: (cell.y(), cell.y() + cell.height()) for name, cell in cells.items()})
+
+    def check_language(self, language, widths):
+        for exported in (False, True):
+            box = self.toolbox()
+            box.set_exported(['/x/talk.srt'] if exported else [])
+            box.show()
+            for label, width in widths.items():
+                box.resize(width, 600)
+                APP.processEvents()
+                bottoms, extents = self.bottoms(box)
+                names = sorted(bottoms)
+                shared = 0
+                for i, one in enumerate(names):
+                    for other in names[i + 1:]:
+                        if (extents[one][0] < extents[other][1]
+                                and extents[other][0] < extents[one][1]):   # one line
+                            shared += 1
+                            with self.subTest(language=language, width=label,
+                                              exported=exported, pair=(one, other)):
+                                self.assertLessEqual(abs(bottoms[one] - bottoms[other]), 1,
+                                                     f'{bottoms}')
+                if label == 'wide':
+                    with self.subTest(language=language, exported=exported, check='control'):
+                        self.assertEqual(shared, 3, 'control: all three cells share a line')
+            box.hide()
+
+    def test_the_bottoms_are_equal_within_a_pixel_on_every_line_in_both_languages(self):
+        from whisperwriter.ui import transcripts_view
+        from whisperwriter.ui.window_base import em
+        widths = {'narrow': em(transcripts_view.COLUMN_EM), 'medium': em(45), 'wide': em(90)}
+        for language in ('zh_TW', 'en'):
+            use_language(language)
+            try:
+                self.check_language(language, widths)
+            finally:
+                back_to_source()
+
+
+class AdvancedToggle(Case):
+    """#122: the style controls and the preview sit behind a 「進階」 toggle, off by default."""
+
+    def hidden_widgets(self, box):
+        """What the toggle shows and hides: the four style cells, the format hint, the preview."""
+        return [*box.cells.values(), box.style_hint, box.preview]
+
+    def test_it_is_off_by_default_and_the_style_controls_are_hidden(self):
+        box = self.toolbox(show=True)
+        self.assertFalse(box.advanced())
+        self.assertFalse(box.advanced_toggle.isChecked())
+        self.assertEqual(box.advanced_toggle.text(), 'Advanced')
+        for widget in self.hidden_widgets(box):
+            with self.subTest(widget=type(widget).__name__):
+                self.assertFalse(widget.isVisible())
+
+    def test_it_is_the_house_toggle_labelled_in_both_languages_after_the_export_group(self):
+        from whisperwriter.semantic_qt import Toggle
+        box = self.toolbox(show=True)
+        self.assertIsInstance(box.advanced_toggle, Toggle)
+        self.assertIn('hidden', box.advanced_toggle.toolTip())
+        box.resize(1500, 600)
+        APP.processEvents()
+        self.assertGreater(box.advanced_toggle.mapTo(box, QPoint(0, 0)).x(),
+                           box.export_buttons.mapTo(box, QPoint(box.export_buttons.width(), 0)).x())
+        use_language('zh_TW')
+        try:
+            self.assertEqual(self.toolbox().advanced_toggle.text(), '進階')
+        finally:
+            back_to_source()
+
+    def test_toggling_shows_and_hides_exactly_those_controls(self):
+        box = self.toolbox(show=True)
+        always = [box.format_group, box.range_group, box.export_button, box.advanced_toggle]
+        box.advanced_toggle.click()
+        self.assertTrue(box.advanced())
+        for widget in self.hidden_widgets(box):
+            self.assertTrue(widget.isVisible(), type(widget).__name__)
+        for widget in always:
+            self.assertTrue(widget.isVisible())
+        box.advanced_toggle.click()
+        self.assertFalse(box.advanced())
+        for widget in self.hidden_widgets(box):
+            self.assertFalse(widget.isVisible(), type(widget).__name__)
+        for widget in always:
+            self.assertTrue(widget.isVisible())
+
+    def test_an_export_uses_the_saved_style_while_the_controls_are_hidden(self):
+        with open(self.state_file, 'w', encoding='utf-8') as f:
+            json.dump({'export_style': Style('#FFFF00', '#000080', 40, 'large').to_mapping()}, f)
+        box = self.toolbox(show=True)
+        self.assertFalse(box.advanced())
+        box.set_format('ass')
+        box.set_whole(True)
+        self.assertFalse(box.preview.isVisible())
+        target = os.path.join(self.tmp, 'hidden.ass')
+        with mock.patch.object(QFileDialog, 'getSaveFileName', return_value=(target, '')):
+            box.export()
+        with open(target, 'rb') as f:
+            self.assertEqual(f.read(),
+                             subtitles.encode('ass', CUES, Style('#FFFF00', '#000080', 40, 'large')))
+
+    def test_the_state_survives_a_restart_and_keeps_the_style(self):
+        box = self.toolbox(show=True)
+        box.set_style(Style('#00FF00', '#404040', 25, 'small'))
+        box.advanced_toggle.click()
+        box.flush()
+        with open(self.state_file, encoding='utf-8') as f:
+            state = json.load(f)
+        self.assertIs(state['export_advanced'], True)
+        self.assertEqual(state['export_style']['size'], 'small', 'the style key is kept')
+        again = self.toolbox(show=True)
+        self.assertTrue(again.advanced())
+        self.assertTrue(again.preview.isVisible())
+        again.advanced_toggle.click()
+        third = self.toolbox(show=True)
+        self.assertFalse(third.advanced())
+        self.assertFalse(third.preview.isVisible())
+        with open(self.state_file, encoding='utf-8') as f:
+            self.assertIs(json.load(f)['export_advanced'], False)
+
+    def test_a_value_that_is_not_a_boolean_is_off(self):
+        for value in ('yes', 1, None, [True]):
+            with self.subTest(value=value):
+                with open(self.state_file, 'w', encoding='utf-8') as f:
+                    json.dump({'export_advanced': value}, f)
+                self.assertFalse(export_toolbox.load_advanced())
+
+    def test_toggling_builds_no_widget_and_a_revisit_builds_none(self):
+        from whisperwriter.ui.widgets.widget_lists import all_widgets
+        box = self.toolbox(show=True)
+        before = set(all_widgets())
+        for _ in range(2):
+            box.advanced_toggle.click()
+            box.advanced_toggle.click()
+        box.hide()
+        APP.processEvents()
+        box.show()
+        APP.processEvents()
+        self.assertEqual([type(w).__name__ for w in all_widgets() if w not in before], [])
+
+    def test_the_setter_follows_the_toggle_both_ways_and_is_remembered(self):
+        box = self.toolbox(show=True)
+        box.set_advanced(True)
+        self.assertTrue(box.advanced_toggle.isChecked())
+        self.assertTrue(box.preview.isVisible())
+        box.set_advanced(False)
+        self.assertFalse(box.advanced_toggle.isChecked())
+        self.assertFalse(export_toolbox.load_advanced())
 
 
 class FourOptionRule(unittest.TestCase):
