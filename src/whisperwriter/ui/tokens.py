@@ -423,7 +423,8 @@ JOIN_GRADIENT_FRACTION = 0.25
 # 2026-12-13): 50 ms types a 40-character segment in 2 s, before the next segment usually arrives.
 # When more characters are waiting than can be typed at that speed within TYPING_CATCH_UP_MS, the
 # step shortens so the backlog is typed in TYPING_CATCH_UP_MS (the box never lags far behind speech).
-# The dev override WHISPERNIB_TYPING_MS (0 = no typing effect) is read in transcript_box.py.
+# The default of the setting misc.transcript_typing_ms (0 = no typing effect); RecIndicator hands the
+# setting's value to the box.
 TYPING_CHAR_MS = 50
 TYPING_CATCH_UP_MS = DURATION_BASE_MS
 

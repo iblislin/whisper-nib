@@ -95,7 +95,7 @@ from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
-from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, px, scaled
+from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, px, scaled
 from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
@@ -301,7 +301,7 @@ class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
-                 random_source=None, transcript_font_source=None):
+                 random_source=None, transcript_font_source=None, transcript_typing_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -316,7 +316,8 @@ class RecIndicator(QWidget):
         seasonal.today) and random_source: one returning a float in [0, 1) (default: random.random),
         the two inputs of the seasonal REC icon (#82), which tests pin; transcript_font_source:
         a callable returning TRANSCRIPT_FONTS' choice for the transcript box (default: the
-        `misc.transcript_font` setting)."""
+        `misc.transcript_font` setting); transcript_typing_source: a callable returning the box's
+        typing step in ms per character (default: the `misc.transcript_typing_ms` setting)."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -383,6 +384,7 @@ class RecIndicator(QWidget):
         self._partial = ''                           # streaming partial text after the wave (#66)
         self._session_text = ''                      # what the continuous session has said so far (#75)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
+        self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
         self._box = TranscriptBox(self.masked, self.background_opacity)
         self.destroyed.connect(self._box.deleteLater)
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
@@ -583,7 +585,7 @@ class RecIndicator(QWidget):
             return
         font = transcript_font(self._transcript_font_source())
         self._box.place(self._session_text, font, self.geometry(), self._anchor[0] == 'bottom',
-                        self._screen_rect)
+                        self._screen_rect, typing_ms=self._transcript_typing_source())
         self._refresh_shape()
 
     @staticmethod
@@ -593,6 +595,14 @@ class RecIndicator(QWidget):
             return ConfigManager.get_config_value('misc', 'transcript_font')
         except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
             return DEFAULT_TRANSCRIPT_FONT
+
+    @staticmethod
+    def _configured_transcript_typing():
+        from whisperwriter.utils import ConfigManager     # not at import time: the model layer is heavy
+        try:
+            return ConfigManager.get_config_value('misc', 'transcript_typing_ms')
+        except RuntimeError:        # no configuration loaded (a bare widget in a test): the default
+            return TYPING_CHAR_MS
 
     def _partial_x(self, x_after_icon, em):
         """Where the partial text starts: after the text and the waveform."""

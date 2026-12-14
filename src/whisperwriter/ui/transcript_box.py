@@ -11,14 +11,11 @@ rec_indicator.py for why each one is there). The text flows on up to the whole w
 screen the label is on and shows the newest SESSION_TEXT_MAX_LINES lines.
 
 This module only draws and places. The owner (`RecIndicator`) decides WHEN the box shows, which
-font it has and where the label is: it hands all three to `place()`.
+font it has, its typing speed and where the label is: it hands all of them to `place()`.
 
 New text types in one character at a time (#89 follow-up): `place()` is given the full text, the box
 shows the part typed so far, and its own timer types the next character (`advance_typing()`).
 """
-import logging
-import os
-
 from PySide6.QtCore import QPointF, QRectF, QTextBoundaryFinder, QTimer, Qt
 from PySide6.QtGui import (
     QFont, QFontInfo, QFontMetrics, QFontMetricsF, QPainter, QTextLayout, QTextOption,
@@ -32,10 +29,6 @@ from whisperwriter.ui.theme import (
 )
 from whisperwriter.ui.tokens import TYPING_CATCH_UP_MS, TYPING_CHAR_MS
 from whisperwriter.ui.widgets.colour import qcolor
-
-log = logging.getLogger(__name__)
-
-TYPING_ENV = 'WHISPERNIB_TYPING_MS'
 
 
 def wrap_lines(text, font, width):
@@ -58,26 +51,6 @@ def wrap_lines(text, font, width):
         lines.append(text[line.textStart():line.textStart() + line.textLength()])
     layout.endLayout()
     return lines
-
-
-def typing_ms_from_env(environ):
-    """TYPING_CHAR_MS, or the dev override in `environ` (WHISPERNIB_TYPING_MS: whole milliseconds per
-    character; 0 shows the text at once). An invalid value is ignored, with one log warning."""
-    raw = environ.get(TYPING_ENV)
-    if raw is None:
-        return TYPING_CHAR_MS
-    try:
-        value = int(raw)
-    except ValueError:
-        value = -1
-    if value < 0:
-        log.warning('%s=%r is not a whole number of milliseconds; ignored', TYPING_ENV, raw)
-        return TYPING_CHAR_MS
-    return value
-
-
-# Read once, at import: the dev override is an environment variable (see typing_ms_from_env).
-TYPING_STEP_MS = typing_ms_from_env(os.environ)
 
 
 def grapheme_ends(text):
@@ -129,6 +102,7 @@ class TranscriptBox(QWidget):
         self._shown = 0             # the shown part is _text[:_shown], always a character boundary
         self._placement = None      # (font, label rect, above, screen) of the last place() with text
         self._step_ms = 0           # the interval between two characters now (see _take_new_text)
+        self._typing_ms = TYPING_CHAR_MS    # the step per character for the next text (see place)
         self._timer = QTimer(self)  # types the next character when it fires (advance_typing)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.advance_typing)
@@ -181,14 +155,16 @@ class TranscriptBox(QWidget):
 
     # -- placing ---------------------------------------------------------------------------------
 
-    def place(self, text, font, label_rect, above, screen):
+    def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS):
         """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
         when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
         the label's screen). Nothing to show closes the box. The width is the text's until it fills
         a line, then the whole screen's less its margins, so a long text never makes the box jump
         as it grows; it is never narrower than the label, and is centred on the label (its middle
         is the label's middle, so a box of the label's width lands exactly on its left edge), unless
-        the screen's edge moves it back inside the margin."""
+        the screen's edge moves it back inside the margin. `typing_ms` is the milliseconds per
+        character for the text this call takes (misc.transcript_typing_ms, handed in by the owner the
+        way it hands the font); 0 shows the whole text at once."""
         if not text:
             self._text, self._ends, self._shown, self._lines = '', [], 0, []
             self._square = frozenset()
@@ -197,6 +173,7 @@ class TranscriptBox(QWidget):
             self.hide()
             return
         self._placement = (font, label_rect, above, screen)
+        self._typing_ms = typing_ms
         if text != self._text:
             self._take_new_text(text)
         self._relayout()
@@ -210,8 +187,8 @@ class TranscriptBox(QWidget):
         return self._shown < len(self._text)
 
     def typing_step_ms(self):
-        """The interval between two characters now: TYPING_STEP_MS, or less while a backlog has to be
-        typed out within TYPING_CATCH_UP_MS (see _take_new_text)."""
+        """The interval between two characters now: the step the box was given (place's typing_ms), or
+        less while a backlog has to be typed out within TYPING_CATCH_UP_MS (see _take_new_text)."""
         return self._step_ms
 
     def advance_typing(self):
@@ -233,11 +210,12 @@ class TranscriptBox(QWidget):
         """Take a new full text. The part already shown stays shown while the new text starts with it,
         so typing carries on past it; a text that does not start with it (replaced or corrected) shows
         at once, with no retyping. The characters still waiting are typed one per step, every
-        TYPING_STEP_MS, and the step is shortened when a backlog of N characters would take longer
-        than TYPING_CATCH_UP_MS at that speed: the step becomes TYPING_CATCH_UP_MS // N, so the backlog
-        is typed in TYPING_CATCH_UP_MS. With the effect off (TYPING_STEP_MS 0) the text shows at once."""
+        the box's step (place's typing_ms), and the step is shortened when a backlog of N characters
+        would take longer than TYPING_CATCH_UP_MS at that speed: the step becomes TYPING_CATCH_UP_MS // N,
+        so the backlog is typed in TYPING_CATCH_UP_MS. With the effect off (a step of 0) the text shows
+        at once."""
         ends = grapheme_ends(text)
-        if TYPING_STEP_MS == 0 or not text.startswith(self.shown_text()):
+        if self._typing_ms == 0 or not text.startswith(self.shown_text()):
             shown = len(text)
         else:
             # The new text may have joined the last shown character to a combining mark: keep the
@@ -246,7 +224,7 @@ class TranscriptBox(QWidget):
         self._text, self._ends, self._shown = text, ends, shown
         waiting = sum(1 for end in ends if end > shown)
         if waiting:
-            self._step_ms = max(1, min(TYPING_STEP_MS, TYPING_CATCH_UP_MS // waiting))
+            self._step_ms = max(1, min(self._typing_ms, TYPING_CATCH_UP_MS // waiting))
             self._timer.start(self._step_ms)
         else:
             self._timer.stop()

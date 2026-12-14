@@ -45,6 +45,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'misc.transcript_font': 'label',    # #89
+                               'misc.transcript_typing_ms': 50,    # 2026-12-14
                                'recording_options.max_duration': 300000,   # 0.2.1 #60
                                'recording_options.normalise_audio': True,   # #83
                                'misc.transcripts_low_priority': True}   # #79
