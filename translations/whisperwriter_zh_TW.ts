@@ -2103,6 +2103,10 @@ Takes effect after the program restarts.</source>
         <translation>字型錯誤</translation>
     </message>
     <message>
+        <source>Save failed</source>
+        <translation>儲存失敗</translation>
+    </message>
+    <message>
         <source>GPU</source>
         <translation>GPU</translation>
     </message>
@@ -2129,6 +2133,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Font</source>
         <translation>字型</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>儲存</translation>
     </message>
     <message>
         <source>GPU memory is full</source>
@@ -2173,6 +2181,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
+    </message>
+    <message>
+        <source>The file was not saved</source>
+        <translation>檔案沒有存好</translation>
     </message>
     <message>
         <source>The old text was not replaced</source>
@@ -2231,6 +2243,10 @@ Takes effect after the program restarts.</source>
         <translation>Shift+Enter 無法取代上一次貼上的內容，修正後的文字已當成新文字貼上</translation>
     </message>
     <message>
+        <source>The file could not be written</source>
+        <translation>檔案無法寫入</translation>
+    </message>
+    <message>
         <source>Close other programs that use the GPU, or reload the model</source>
         <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
     </message>
@@ -2283,6 +2299,10 @@ Takes effect after the program restarts.</source>
         <translation>請自行刪除舊的文字；詳細資料會說明為什麼不能取代</translation>
     </message>
     <message>
+        <source>Choose another folder or file name, and check that the disk has room</source>
+        <translation>請換一個資料夾或檔名，並確認磁碟還有空間</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2329,6 +2349,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Delete the old text by hand</source>
         <translation>請自行刪除舊的文字</translation>
+    </message>
+    <message>
+        <source>Choose another folder</source>
+        <translation>請換一個資料夾</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -2846,6 +2870,10 @@ Takes effect after the program restarts.</source>
         <translation>font：介面字型無法載入</translation>
     </message>
     <message>
+        <source>export: a file cannot be saved</source>
+        <translation>export：檔案無法儲存</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -2876,6 +2904,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The next start of the program cannot load its font and uses the system one.</source>
         <translation>下次啟動程式時無法載入字型，改用系統字型。</translation>
+    </message>
+    <message>
+        <source>The next file you save (the server setup skill zip) fails as a full disk does.</source>
+        <translation>下一次儲存檔案（伺服器架設 skill 的 zip）會像磁碟已滿一樣失敗。</translation>
     </message>
 </context>
 <context>
@@ -3070,6 +3102,37 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Play the sound once</source>
         <translation>播放一次這個聲音</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:download_server_skill</name>
+    <message>
+        <source>Download the server setup skill</source>
+        <translation>下載伺服器架設 skill</translation>
+    </message>
+    <message>
+        <source>Save the agent skill that sets up a WhisperNib server as a zip file. No network is needed.</source>
+        <translation>把架設 WhisperNib 伺服器的 agent skill 存成 zip 檔，不需要網路。</translation>
+    </message>
+    <message>
+        <source>Save the server setup skill</source>
+        <translation>儲存伺服器架設 skill</translation>
+    </message>
+    <message>
+        <source>Zip archive (*.zip)</source>
+        <translation>Zip 壓縮檔 (*.zip)</translation>
+    </message>
+    <message>
+        <source>Exported to {name}</source>
+        <translation>已匯出到〈{name}〉</translation>
+    </message>
+    <message>
+        <source>Put the unzipped whisper-server-setup folder in your coding agent&apos;s skills folder (for Claude Code: ~/.claude/skills/), then ask it to &quot;set up a WhisperNib server for me&quot;.</source>
+        <translation>把解壓後的 whisper-server-setup 資料夾放到你的 coding agent 的 skills 資料夾（例如 Claude Code 是 ~/.claude/skills/），再請它『幫我架設 WhisperNib 伺服器』。</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>開啟資料夾</translation>
     </message>
 </context>
 <context>

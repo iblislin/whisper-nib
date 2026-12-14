@@ -347,8 +347,9 @@ class TheSetting(unittest.TestCase):
         with_buttons = [path for path, s in w.settings.items() if s.field.action_buttons]
         # (0.2.1 #34 added the status position's 「預覽」 beside the sound's 「試聽」)
         # (#10 added the status opacity's 「預覽」 after the position's)
-        self.assertEqual(with_buttons, ['misc.noise_on_completion', 'misc.status_position',
-                                        'misc.status_opacity'])
+        # (#67 added the Base URL's 「下載伺服器架設 skill」, the form's first setting with one)
+        self.assertEqual(with_buttons, ['model_options.api.base_url', 'misc.noise_on_completion',
+                                        'misc.status_position', 'misc.status_opacity'])
 
     def test_the_button_plays_the_chime_and_does_not_change_the_setting(self):
         w = window(self)

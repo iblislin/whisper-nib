@@ -23,15 +23,29 @@ only asks `attach(name, field)` for the action the field declares.
                     wave is a simulated speech waveform (ui.preview_wave, 0.2.1 #45); the real
                     recording never uses that generator.
 
+    download_server_skill
+                    「下載伺服器架設 skill」 (Phosphor `download-simple`, #67): saves the server
+                    setup skill as a zip, from the app's own files and without network access
+                    (skill_export.py), through the platform's save dialog. The button does not touch
+                    the setting's value. A written file is confirmed under the setting: 「已匯出到
+                    〈檔名〉」, the one line about where a coding agent keeps skills, and a second
+                    button 「開啟資料夾」 on a line of its own under the confirmation; a cancel writes nothing and
+                    leaves an earlier confirmation as it was; a failure goes through
+                    error_log.report (stage 'export') and takes the confirmation away. Every outcome
+                    is one line on stdout.
+
 A new action is one entry in ACTIONS: its label and tooltip (English source, translated like
 the window's own texts; `context` names their translation context when it is not CONTEXT, for a
 word two actions would otherwise translate alike), its Phosphor icon and the function run when
 the button is clicked.
 """
-from PySide6.QtCore import QSize, QTimer
-from PySide6.QtWidgets import QPushButton
+import os
 
-from whisperwriter import icons
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QWidget
+
+from whisperwriter import error_log, icons, skill_export
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.tokens import BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
 from whisperwriter.ui.widgets.colour import qcolor
@@ -43,6 +57,7 @@ CONTEXT = 'setting_actions'
 PREVIEW_SOUND = 'preview_sound'
 PREVIEW_STATUS_POSITION = 'preview_status_position'
 PREVIEW_STATUS_OPACITY = 'preview_status_opacity'
+DOWNLOAD_SERVER_SKILL = 'download_server_skill'
 POSITION_PATH = 'misc.status_position'
 OPACITY_PATH = 'misc.status_opacity'
 # How long the previewed status label stays (user 2026-12-07: "about 3 seconds").
@@ -159,6 +174,91 @@ def run_preview_status_opacity(field):
     _preview_status(field, None, field.control.value())
 
 
+# -- download_server_skill (#67) -------------------------------------------------------------
+SKILL_CONTEXT = 'setting_actions:download_server_skill'
+SKILL_TEXT = QT_TRANSLATE_NOOP('setting_actions:download_server_skill', 'Download the server setup skill')
+SKILL_TIP = QT_TRANSLATE_NOOP(
+    'setting_actions:download_server_skill',
+    'Save the agent skill that sets up a WhisperNib server as a zip file. No network is needed.')
+SKILL_CAPTION = QT_TRANSLATE_NOOP('setting_actions:download_server_skill',
+                                  'Save the server setup skill')
+SKILL_FILTER = QT_TRANSLATE_NOOP('setting_actions:download_server_skill', 'Zip archive (*.zip)')
+SKILL_EXPORTED = QT_TRANSLATE_NOOP('setting_actions:download_server_skill', 'Exported to {name}')
+SKILL_WHERE = QT_TRANSLATE_NOOP(
+    'setting_actions:download_server_skill',
+    "Put the unzipped whisper-server-setup folder in your coding agent's skills folder (for "
+    'Claude Code: ~/.claude/skills/), then ask it to "set up a WhisperNib server for me".')
+SKILL_OPEN_FOLDER = QT_TRANSLATE_NOOP('setting_actions:download_server_skill', 'Open folder')
+
+
+def _skill_tr(text):
+    return translate(SKILL_CONTEXT, text)
+
+
+def _skill_open_folder(field):
+    path = getattr(field, 'skill_saved_path', None)
+    if path:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+
+def _skill_feedback(field, path):
+    """Under the field: what was written and where a coding agent keeps skills, then the button
+    that opens the folder on a line of its own (beside the download button it would make the
+    action row wider than the English page at the minimum width); nothing for None (a failed
+    save). The button is made on the first save and then only shown or hidden."""
+    field.skill_saved_path = path
+    line = getattr(field, 'skill_open_line', None)
+    if path is None:
+        field.set_hint('')
+        if line is not None:
+            line.hide()
+        return
+    field.set_hint(_skill_tr(SKILL_EXPORTED).format(name=os.path.basename(path)) + '\n'
+                   + _skill_tr(SKILL_WHERE))
+    if line is None:
+        button = QPushButton(_skill_tr(SKILL_OPEN_FOLDER))
+        button.setObjectName(f'{DOWNLOAD_SERVER_SKILL}_open_folder_button')
+        button.setAutoDefault(False)
+        side = max(1, button.fontInfo().pixelSize())
+        button.setIcon(icons.icon('folder-open', side, qcolor(theme.BUTTON_TEXT)))
+        button.setIconSize(QSize(side, side))
+        button.clicked.connect(lambda _checked=False: _skill_open_folder(field))
+        line = QWidget()
+        line.setAttribute(Qt.WA_TranslucentBackground, True)
+        row = QHBoxLayout(line)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(button)
+        row.addStretch(1)
+        field.add_line(line)
+        field.skill_open_line = line
+    line.show()
+
+
+def run_download_server_skill(field):
+    """Ask where to save (the platform's dialog, in front of the settings window, named after the
+    app's version) and write the skill's zip there."""
+    version = skill_export.app_version()
+    host = field.window()
+    if hasattr(host, 'bring_to_front'):
+        host.bring_to_front()
+    path, _selected_filter = QFileDialog.getSaveFileName(
+        host, _skill_tr(SKILL_CAPTION), skill_export.default_name(version), _skill_tr(SKILL_FILTER))
+    if not path:
+        print('settings: server skill: save cancelled')
+        return
+    if not os.path.splitext(path)[1]:
+        path += '.zip'
+    try:
+        skill_export.write_zip(path, version)
+    except Exception as e:      # whatever it was, the user is told and the log keeps it
+        print(f'settings: server skill: write to {path} failed: {e}')
+        _skill_feedback(field, None)
+        error_log.report(e, stage=error_log.EXPORT)
+        return
+    print(f'settings: server skill: wrote {path}, {os.path.getsize(path)} bytes')
+    _skill_feedback(field, path)
+
+
 ACTIONS = {
     PREVIEW_SOUND: {
         'text': QT_TRANSLATE_NOOP('setting_actions', 'Preview'),
@@ -182,6 +282,13 @@ ACTIONS = {
                                      'Show the status window for 3 seconds with the selected opacity'),
         'icon': 'eye',
         'run': run_preview_status_opacity,
+    },
+    DOWNLOAD_SERVER_SKILL: {
+        'context': SKILL_CONTEXT,
+        'text': SKILL_TEXT,
+        'tooltip': SKILL_TIP,
+        'icon': 'download-simple',
+        'run': run_download_server_skill,
     },
 }
 

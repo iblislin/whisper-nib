@@ -711,6 +711,32 @@ def check_fomantic(rep):
        f"{found['noto_flags']} flags")
 
 
+def repo_skill_files():
+    """How many files the server setup skill has in this checkout (#67): every file of
+    server/skill/whisper-server-setup/ but bytecode, the rule of skill_export.skill_files."""
+    root = os.path.join(REPO, 'server', 'skill', 'whisper-server-setup')
+    count = 0
+    for _folder, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d != '__pycache__']
+        count += sum(1 for name in names if not name.endswith('.pyc'))
+    return count
+
+
+def check_skill(rep):
+    """#67: the frozen app finds as many files of the server setup skill as the repository has,
+    so Settings > API saves the whole skill offline. A spec that forgot the folder finds 0, one
+    that lost a file finds fewer (selftest.add_skill)."""
+    expected = repo_skill_files()
+    if expected < 4:                 # the checkout is wrong, not the build: SKILL.md + 3 scripts
+        fail(f'the repository has {expected} skill files under server/skill/whisper-server-setup')
+    found = rep.get('skill_files')
+    if found != expected:
+        fail(f'the frozen app finds {found!r} files of the server setup skill, the repository '
+             f'has {expected}: server/skill/whisper-server-setup is missing from the bundle '
+             f'(whisperwriter.spec datas)')
+    ok(f'server setup skill: {found} files, as in the repository')
+
+
 def check_tokenizer(rep):
     """rc.6 item 5: the frozen app counted the known string with the bundled Whisper tokenizer
     and got the number smoke-expect.json says (the prompt-token counters work in the MSI)."""
@@ -772,6 +798,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_chime(rep)
     check_tokenizer(rep)
     check_fomantic(rep)
+    check_skill(rep)
     check_keyring(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
@@ -843,6 +870,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_chime(rep)
     check_tokenizer(rep)
     check_fomantic(rep)
+    check_skill(rep)
     check_keyring(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "

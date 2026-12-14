@@ -5,7 +5,7 @@ Dev-only switch that makes the next failure of one kind happen on purpose (0.3.0
 path of the error handling can be shown and tested without touching the real GPU, the network or
 the clipboard.
 
-    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone|font
+    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone|font|export
     WHISPERNIB_SIMULATE_ERROR=paste,network        (the environment form; comma-separated)
 
 An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
@@ -27,6 +27,8 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `font`: the next start-up (ui/theme.latin_family) cannot load the bundled Latin font
   and falls back to the platform font. A `take()` site, but the font is loaded once per run, so
   from the 診斷 menu it only takes effect at the next start of the program.
+- `export` (#67): the next write of a file the user asked to save (the server setup skill's zip,
+  skill_export.write_zip, through ui/setting_actions.py) fails as a full disk does.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -50,7 +52,7 @@ import sys
 import threading
 
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
-         'font')
+         'font', 'export')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -67,6 +69,7 @@ _SHAPES = {
     'paste': (OSError, 'the paste target did not accept the text (simulated)'),
     'network': (ConnectionError, 'Connection error. (simulated)'),
     'font': (RuntimeError, 'Qt could not load font FQTLatin-Regular.ttf (simulated)'),
+    'export': (OSError, 'No space left on device (simulated)'),
 }
 
 _armed = []

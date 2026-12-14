@@ -105,7 +105,8 @@ def ui(**meta):
                      `option` runs as `other`, so the window selects `other` for it; the stored
                      value is returned unchanged until another option is chosen (#51: an old
                      int8 on CUDA is int8_float16, CUDA_COMPUTE_TYPES)
-      action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity': a
+      action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity' |
+                     'download_server_skill' (#67, on the Base URL): a
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
                      the value
@@ -1034,7 +1035,8 @@ class Api(Section):
         None, title='Base URL',
         # empty (null) means OpenAI's own address; the window shows it as the placeholder (#86)
         json_schema_extra=ui(apply='live', portability=MACHINE, format='url',
-                             placeholder='https://api.openai.com/v1'),
+                             placeholder='https://api.openai.com/v1',
+                             action='download_server_skill'),
         description=(
             "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
             'point it at a server of your own (for example on your network).'))

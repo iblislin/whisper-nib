@@ -486,6 +486,7 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'chime_found': True,
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
+                'skill_files': ci.repo_skill_files(),
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}
 
@@ -570,6 +571,73 @@ class FomanticQtInTheFrozenApp(unittest.TestCase):
             ci.check_no_model_report(no_model_report())          # control
             with self.assertRaises(SystemExit):
                 ci.check_no_model_report(no_model_report(fomantic_qt={'fonts': 0}))
+
+
+class ServerSkillInTheFrozenApp(unittest.TestCase):
+    """#67: Settings > API saves the server setup skill from files the MSI ships
+    (`<bundle>/server/skill/whisper-server-setup`). The selftest counts what the frozen app
+    finds; CI fails a report whose count is not the repository's, so a spec that forgot the
+    folder (or one file of it) fails the build instead of shipping a button that saves a
+    partial zip."""
+
+    def good_report(self, tmp):
+        return PydanticInTheFrozenApp('good_report').good_report(tmp)
+
+    def check(self, rep):
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_selftest_report(rep)
+
+    def test_control_the_repository_has_the_skill_and_the_fixture_counts_it(self):
+        expected = ci.repo_skill_files()
+        self.assertGreater(expected, 3)                          # SKILL.md, 3 scripts, 3 assets
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.good_report(tmp)['skill_files'], expected)
+            self.check(self.good_report(tmp))                    # the full report passes
+
+    def test_the_count_is_the_one_the_app_makes_of_the_same_folder(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        from whisperwriter import skill_export
+        self.assertEqual(ci.repo_skill_files(), len(skill_export.skill_files()))
+
+    def test_a_count_that_differs_from_the_repositorys_fails(self):
+        expected = ci.repo_skill_files()
+        with tempfile.TemporaryDirectory() as tmp:
+            for wrong in (0, 1, expected - 1, expected + 1, None, '7'):
+                rep = self.good_report(tmp)
+                rep['skill_files'] = wrong
+                with self.assertRaises(SystemExit, msg=repr(wrong)):
+                    self.check(rep)
+            rep = self.good_report(tmp)
+            del rep['skill_files']
+            with self.assertRaises(SystemExit):
+                self.check(rep)
+
+    def test_the_no_model_and_the_load_only_reports_are_checked_too(self):
+        sys.path.insert(0, os.path.join(REPO, 'tests'))
+        from test_ci_app_only import no_model_report
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.check_no_model_report(no_model_report())          # control
+            with self.assertRaises(SystemExit):
+                ci.check_no_model_report(no_model_report(skill_files=0))
+
+    def test_the_spec_bundles_every_file_of_the_folder_where_the_app_looks(self):
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),
+                  encoding='utf-8') as f:
+            spec = f.read()
+        start = spec.index('SKILL_SRC = ')
+        fragment = spec[start:spec.index("# OpenCC's dictionaries", start)]
+        scope = {'os': os, 'ROOT': REPO, 'datas': []}
+        exec(compile(fragment, 'whisperwriter.spec (skill datas)', 'exec'), scope)   # noqa: S102
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        from whisperwriter import skill_export
+        # where the bundle puts each file is where skill_export.skill_dir() reads it, file for file
+        placed = sorted(os.path.join(dest, os.path.basename(src)).replace(os.sep, '/')
+                        for src, dest in scope['datas'])
+        wanted = sorted('/'.join(skill_export.SKILL_RELATIVE) + '/' + name
+                        for name in skill_export.skill_files())
+        self.assertGreater(len(wanted), 3)                       # control: there are files to place
+        self.assertEqual(placed, wanted)
+        self.assertTrue(all(os.path.isfile(src) for src, _dest in scope['datas']))
 
 
 class KeyringInTheFrozenApp(unittest.TestCase):

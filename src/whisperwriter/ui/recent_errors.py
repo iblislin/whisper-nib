@@ -56,6 +56,7 @@ _KIND_TITLES = {
     'target-gone': QT_TRANSLATE_NOOP(
         'recent_errors', 'target-gone: the window of a continuous dictation was closed'),
     'font': QT_TRANSLATE_NOOP('recent_errors', 'font: the interface font does not load'),
+    'export': QT_TRANSLATE_NOOP('recent_errors', 'export: a file cannot be saved'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -77,6 +78,8 @@ _KIND_NOTES = {
         'The next continuous dictation finds the window it started in closed when it pastes.'),
     'font': QT_TRANSLATE_NOOP(
         'recent_errors', 'The next start of the program cannot load its font and uses the system one.'),
+    'export': QT_TRANSLATE_NOOP(
+        'recent_errors', 'The next file you save (the server setup skill zip) fails as a full disk does.'),
 }
 
 

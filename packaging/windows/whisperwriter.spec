@@ -80,6 +80,20 @@ datas = [
     (os.path.join(TRANSLATIONS, 'whisperwriter_*.qm'), 'translations'),
     (os.path.join(QT_TRANSLATIONS, 'qtbase_zh_TW.qm'), 'translations'),
 ]
+# The server setup skill (#67): Settings > API saves it as a zip WITHOUT network access
+# (skill_export.skill_dir reads <bundle>/server/skill/whisper-server-setup), so the whole folder is
+# bundled, file by file (the same relative layout; bytecode is not part of it). The selftest counts
+# the files the frozen app finds and CI fails the build unless that equals the repository's
+# (selftest.add_skill, ci.check_skill).
+SKILL_SRC = os.path.join(ROOT, 'server', 'skill', 'whisper-server-setup')
+for _folder, _dirs, _names in os.walk(SKILL_SRC):
+    _dirs[:] = sorted(d for d in _dirs if d != '__pycache__')
+    for _name in sorted(_names):
+        if not _name.endswith('.pyc'):
+            datas.append((os.path.join(_folder, _name),
+                          os.path.normpath(os.path.join(
+                              'server', 'skill', 'whisper-server-setup',
+                              os.path.relpath(_folder, SKILL_SRC)))))
 # OpenCC's dictionaries (.ocd2) and config JSON live inside the package.
 datas += collect_data_files('opencc')
 binaries = collect_dynamic_libs('opencc')

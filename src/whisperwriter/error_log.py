@@ -53,7 +53,8 @@ PASTE = 'paste'
 NETWORK = 'network'
 MICROPHONE = 'microphone'       # the input stream could not be opened or broke (stage 'recording')
 FONT = 'font'                   # the UI font could not be loaded at start-up (stage 'font', ui/theme.py)
-CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT)
+EXPORT = 'export'               # a file the user asked to save could not be written (stage 'export', #67)
+CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
 STANDALONE_STAGES = ('model_load', 'paste')
@@ -66,7 +67,7 @@ CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcript
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 REPLACE_REFUSED = 'replace-refused'     # Shift+Enter could not replace, so it pasted new text (#84)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
-         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED)
+         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED, EXPORT)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
 # (the correction paste's own notice), so no second toast and no error label.
 QUIET_CODES = (REPLACE_REFUSED,)
@@ -91,6 +92,7 @@ _LABELS = {
     NETWORK: QT_TRANSLATE_NOOP('error_log', 'Network error'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone error'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'Font error'),
+    EXPORT: QT_TRANSLATE_NOOP('error_log', 'Save failed'),
 }
 # the diagnostics table's category column
 _NAMES = {
@@ -101,6 +103,7 @@ _NAMES = {
     NETWORK: QT_TRANSLATE_NOOP('error_log', 'Network'),
     MICROPHONE: QT_TRANSLATE_NOOP('error_log', 'Microphone'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'Font'),
+    EXPORT: QT_TRANSLATE_NOOP('error_log', 'Save'),
 }
 # the toast's title
 _TITLES = {
@@ -116,6 +119,7 @@ _TITLES = {
     NO_AUDIO: QT_TRANSLATE_NOOP('error_log', 'No sound from the microphone'),
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The window was closed'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
+    EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
 }
 # one line for the table: what happened
@@ -140,6 +144,7 @@ _SUMMARIES = {
     REPLACE_REFUSED: QT_TRANSLATE_NOOP(
         'error_log', 'Shift+Enter could not replace the last paste, so the corrected text was '
         'pasted as new text'),
+    EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file could not be written'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -167,6 +172,8 @@ _ADVICE = {
         'fails again, reinstall it'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP(
         'error_log', 'Delete the old text by hand; the details say why the replace was refused'),
+    EXPORT: QT_TRANSLATE_NOOP(
+        'error_log', 'Choose another folder or file name, and check that the disk has room'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -184,6 +191,7 @@ _HINTS = {
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
+    EXPORT: QT_TRANSLATE_NOOP('error_log', 'Choose another folder'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -315,6 +323,8 @@ def classify(exc, stage=None):
         return PASTE, 'paste'
     if stage == FONT:
         return FONT, FONT
+    if stage == EXPORT:
+        return EXPORT, EXPORT
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

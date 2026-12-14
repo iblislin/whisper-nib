@@ -181,6 +181,20 @@ def add_fomantic(report):
     print(f'selftest: fomantic-qt data files: {report["fomantic_qt"]}', flush=True)
 
 
+def add_skill(report):
+    """#67: how many files of the server setup skill the app finds where it reads them
+    (`<bundle>/server/skill/whisper-server-setup`). A build whose spec forgot the skill finds 0
+    and the button saves an empty zip; CI compares the count with the repository's
+    (ci.check_skill)."""
+    from whisperwriter import skill_export
+    try:
+        report['skill_files'] = len(skill_export.skill_files()) if os.path.isdir(
+            skill_export.skill_dir()) else 0
+    except OSError:
+        report['skill_files'] = 0
+    print(f'selftest: server setup skill files: {report["skill_files"]}', flush=True)
+
+
 KEYRING_PROBE_SERVICE = 'WhisperNib-selftest'     # not the service of the user's own keys
 KEYRING_PROBE_USER = 'probe'
 KEYRING_PROBE_TIMEOUT_S = 10.0
@@ -306,6 +320,7 @@ def run(args):
     add_chime(report)
     add_tokenizer(report)
     add_fomantic(report)
+    add_skill(report)
     add_keyring(report)
     ConfigManager.initialize()
     if args.no_gpu:
