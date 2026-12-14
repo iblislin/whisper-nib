@@ -28,6 +28,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import Modal, Progress, build_stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
@@ -147,8 +148,8 @@ class Look(Base):
 
     def test_rendered_white_with_a_grey_action_bar(self):
         sheet = APP.styleSheet()
-        self.addCleanup(lambda: APP.setStyleSheet(sheet))
-        APP.setStyleSheet(build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
+        self.addCleanup(lambda: set_style_sheet(APP, sheet))
+        set_style_sheet(APP, build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
         m = self.modal('標題', '內容')
         m.add_action('確定', 'accept', primary=True)
         m.show()

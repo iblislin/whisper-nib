@@ -31,6 +31,7 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import ChipEditor, build_stylesheet, has_error_state, tokens  # noqa: E402
 from whisperwriter.semantic_qt.chip_editor import CHIP_MIME  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
@@ -253,8 +254,8 @@ class Keycap(Base):
 class Rendered(Base):
     def test_renders_with_the_stylesheet(self):
         sheet = APP.styleSheet()
-        self.addCleanup(lambda: APP.setStyleSheet(sheet))
-        APP.setStyleSheet(build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
+        self.addCleanup(lambda: set_style_sheet(APP, sheet))
+        set_style_sheet(APP, build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
         e = self.shown(self.editor())
         e.set_text('a, b')
         APP.processEvents()

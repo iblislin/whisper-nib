@@ -12,9 +12,12 @@ under PySide::getWrapperForQObject). With the collector off for the call, every 
 list is still alive when it is wrapped; once returned, the list's wrappers keep them alive. The
 collector is put back only if it was on.
 
-This is the one module that calls the two Qt functions; tests/test_widget_lists_scan.py fails
-on a call anywhere else in src/, tests/ or tools/. It imports nothing of the app, so tests and
-tools can use it without pulling in the theme.
+`QApplication.setStyle()` and `setStyleSheet()` take the same kind of copy inside Qt and then
+call Python code while walking it (#119; see `set_style`), so they are made here too.
+
+This is the one module that calls these Qt functions on the application;
+tests/test_widget_lists_scan.py fails on a call anywhere else in src/, tests/ or tools/. It
+imports nothing of the app, so tests and tools can use it without pulling in the theme.
 """
 import gc
 
@@ -42,3 +45,27 @@ def top_level_widgets(app=None):
     """`app.topLevelWidgets()` with the collector off; `app` defaults to `QApplication`."""
     source = QApplication if app is None else app
     return _collector_held(source.topLevelWidgets)
+
+
+def set_style(app, style):
+    """`app.setStyle(style)` with the collector off (#119).
+
+    QApplication::setStyle copies Qt's widget list first, then unpolishes, repolishes and
+    sends every widget in the copy a StyleChange event. Those calls reach Python overrides
+    (`event`, `changeEvent`, ...), and a GC pass due then runs inside them: a widget freed by
+    it leaves Qt's own set but not setStyle's copy, so the next StyleChange goes to freed memory
+    (SIGSEGV in QCoreApplication::notifyInternal2 under QApplication::setStyle). With the
+    collector off every widget in the copy is still alive when it is reached. `style` is a
+    style name or a QStyle, as Qt takes either."""
+    _collector_held(lambda: app.setStyle(style))
+
+
+def set_style_sheet(app, sheet):
+    """`app.setStyleSheet(sheet)` with the collector off (#119).
+
+    Setting the first sheet or removing the last one ends in QApplication::setStyle (the
+    2026-12-14 core: the binding called setStyleSheet, which tail-calls setStyle, and the
+    StyleChange loop reached a freed widget); see `set_style`. Replacing a sheet repolishes
+    the widgets it styled instead, from a copied list as well; that path was not seen to crash
+    (tests/fixtures/set_style_gc_probe.py), and holding the collector costs it nothing."""
+    _collector_held(lambda: app.setStyleSheet(sheet))

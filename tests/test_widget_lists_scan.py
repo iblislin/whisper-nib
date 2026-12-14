@@ -11,6 +11,12 @@ strings (docstrings that explain the bug) do not count, and flags any `.allWidge
 `.topLevelWidgets` attribute, called or not (a bound method kept and called later is the same
 bare call). ALLOWED names the files that must make the raw call, each with its reason.
 
+#119 adds the application's `setStyle` and `setStyleSheet`: Qt walks its own copy of the widget
+list inside them and calls Python code on the way (SIGSEGV in QCoreApplication::notifyInternal2
+under QApplication::setStyle), so they go through `set_style` / `set_style_sheet`. A widget's
+own `setStyleSheet` is not that call, so these two names count only on an application receiver
+(`app`, `APP`, `QApplication`, `qApp`, `QApplication.instance()`).
+
 Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_widget_lists_scan
 """
 import os
@@ -26,26 +32,40 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOTS = ('src', 'tests', 'tools')
 NAMES = frozenset({'allWidgets', 'topLevelWidgets'})
+APP_NAMES = frozenset({'setStyle', 'setStyleSheet'})      # only on an application receiver
+APP_RECEIVERS = frozenset({'app', 'APP', 'QApplication', 'qApp'})
 HELPER = 'src/whisperwriter/ui/widgets/widget_lists.py'
 ALLOWED = {
     HELPER: 'the helpers themselves',
     'tests/test_all_widgets_gc.py': "the oracle: the helpers' result equals Qt's own call",
     'tests/fixtures/all_widgets_gc_probe.py': 'the unprotected arm that shows the crash, run by hand',
+    'tests/fixtures/set_style_gc_probe.py': 'the unprotected arms that show #119, run by hand',
 }
 
 
+def _application_receiver(before):
+    """Whether the tokens before `.` end in an application: `app`, `cls.app`,
+    `QApplication.instance()` ..."""
+    if before and before[-1].type == tokenize.NAME:
+        return before[-1].string in APP_RECEIVERS
+    return [t.string for t in before[-3:]] == ['instance', '(', ')']
+
+
 def bare_calls(source):
-    """(line, name) of every `.allWidgets` / `.topLevelWidgets` attribute in Python source."""
+    """(line, name) of every `.allWidgets` / `.topLevelWidgets` attribute in Python source, and
+    of every `.setStyle` / `.setStyleSheet` attribute on an application."""
     found = []
-    previous = None
+    seen = []
     for tok in tokenize.generate_tokens(io.StringIO(source).readline):
         if tok.type in (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
                         tokenize.DEDENT):
             continue
-        if (tok.type == tokenize.NAME and tok.string in NAMES and previous is not None
-                and previous.type == tokenize.OP and previous.string == '.'):
+        dotted = bool(seen) and seen[-1].type == tokenize.OP and seen[-1].string == '.'
+        if tok.type == tokenize.NAME and dotted and (
+                tok.string in NAMES
+                or (tok.string in APP_NAMES and _application_receiver(seen[:-1]))):
             found.append((tok.start[0], tok.string))
-        previous = tok
+        seen.append(tok)
     return found
 
 
@@ -76,13 +96,14 @@ class BareWidgetListCalls(unittest.TestCase):
 
     def test_no_bare_call_outside_the_allow_list(self):
         outside = {path: found for path, found in self.hits.items() if path not in ALLOWED}
-        self.assertEqual(outside, {}, 'use all_widgets() / top_level_widgets() from '
-                         'whisperwriter.ui.widgets.widget_lists (#115, #116)')
+        self.assertEqual(outside, {}, 'use all_widgets() / top_level_widgets() / set_style() / '
+                         'set_style_sheet() from whisperwriter.ui.widgets.widget_lists '
+                         '(#115, #116, #119)')
 
     def test_control_the_helper_itself_is_found(self):
-        # the scan really reads the helper module and really recognises both calls in it
+        # the scan really reads the helper module and really recognises the four calls in it
         self.assertEqual(sorted(name for _, name in self.hits.get(HELPER, [])),
-                         ['allWidgets', 'topLevelWidgets'])
+                         ['allWidgets', 'setStyle', 'setStyleSheet', 'topLevelWidgets'])
 
     def test_control_the_scan_reads_every_root(self):
         for root in ROOTS:
@@ -119,6 +140,19 @@ class TheScanCatches(unittest.TestCase):
     def test_a_call_split_over_lines(self):
         self.assertEqual(self.planted('found = (QApplication\n         .allWidgets())\n'),
                          [(2, 'allWidgets')])
+
+    def test_the_application_style_calls(self):
+        # #119: every application receiver the tests and the theme use
+        self.assertEqual(self.planted('APP.setStyle("Fusion")\n'
+                                      'cls.app.setStyleSheet(sheet)\n'
+                                      'QApplication.instance().setStyleSheet("")\n'
+                                      'self.addCleanup(app.setStyleSheet, old)\n'),
+                         [(1, 'setStyle'), (2, 'setStyleSheet'), (3, 'setStyleSheet'),
+                          (4, 'setStyleSheet')])
+
+    def test_not_a_widgets_own_style_sheet(self):
+        self.assertEqual(self.planted('label.setStyleSheet("")\nself.setStyle(style)\n'
+                                      'set_style_sheet(APP, sheet)\n'), [])
 
     def test_not_a_comment_a_docstring_or_the_helpers(self):
         self.assertEqual(self.planted('"""QApplication.allWidgets() is unsafe."""\n'

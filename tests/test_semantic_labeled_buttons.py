@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import ButtonGroup, LabeledButtonGroup, build_stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt import labeled_buttons  # noqa: E402
 
@@ -128,8 +129,8 @@ class Look(unittest.TestCase):
 
     def setUp(self):
         sheet = APP.styleSheet()
-        self.addCleanup(lambda: APP.setStyleSheet(sheet))
-        APP.setStyleSheet(build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
+        self.addCleanup(lambda: set_style_sheet(APP, sheet))
+        set_style_sheet(APP, build_stylesheet(max(1, QFontInfo(APP.font()).pixelSize())))
         self.host = QWidget()
         self.group = LabeledButtonGroup(OPTIONS, 'a', gap=10, parent=self.host)
         self.addCleanup(self.host.deleteLater)
