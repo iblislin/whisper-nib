@@ -454,8 +454,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
 - **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
   switch: do it on a worker thread and show a placeholder until it returns.
-- **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`.
-- **Guard.** `tests/test_page_switch_widgets.py` fails when a revisit of any page creates a widget.
+- **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`, with the page
+  FULL: a page that lists user data (the 診斷 page's recent errors) is measured with `--errors
+  synthetic` (50 entries), because an empty list hid a 0.5 s rebuild on every visit.
+- **Guard.** `tests/test_page_switch_widgets.py` fails when a revisit of any page creates a widget
+  (its 診斷 page holds 50 errors).
 
 ## A failure is shown, said in plain words, and kept (0.3.0 #69, user 2026-12-11)
 
