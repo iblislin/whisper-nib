@@ -6,23 +6,31 @@
 # faster-whisper can load directly.
 #
 # Usage (run INSIDE the breeze-train:cu124 container):
-#   bash merge_and_convert.sh <adapter_dir> <merged_hf_dir> <ct2_out_dir> [base_model]
+#   bash merge_and_convert.sh [--best-dev] <adapter_dir> <merged_hf_dir> <ct2_out_dir> [base_model]
 #
+# --best-dev    : optional; <adapter_dir> is then the run's --checkpoint-dir and its best-dev/ adapter
+#                 (lowest dev loss, train_lora_r32.py --keep-best-dev) is merged. Default: off.
 # adapter_dir   : e.g. /work/models/smoke-50/final  (peft adapter, saved by train_lora.py)
 # merged_hf_dir : where to write the merged full-precision HF model
 # ct2_out_dir   : where to write the CT2 model (this is what faster-whisper loads)
 # base_model    : defaults to openai/whisper-large-v3-turbo
 set -euo pipefail
 
+BEST_DEV=()
+if [ "${1:-}" = "--best-dev" ]; then
+    BEST_DEV=(--best-dev)
+    shift
+fi
 ADAPTER_DIR="${1:?adapter_dir required}"
 MERGED_DIR="${2:?merged_hf_dir required}"
 CT2_DIR="${3:?ct2_out_dir required}"
 BASE_MODEL="${4:-openai/whisper-large-v3-turbo}"
 
-echo "== merging adapter $ADAPTER_DIR onto $BASE_MODEL -> $MERGED_DIR =="
+echo "== merging adapter $ADAPTER_DIR${BEST_DEV:+/best-dev} onto $BASE_MODEL -> $MERGED_DIR =="
 # merge_adapter.py sits next to this script; it also guarantees the merged model is the plain Whisper
-# architecture (no CTC auxiliary head, #91).
-python3 "$(dirname "$(readlink -f "$0")")/merge_adapter.py" "$ADAPTER_DIR" "$MERGED_DIR" "$BASE_MODEL"
+# architecture (no CTC auxiliary head, #91). With --best-dev, ADAPTER_DIR is the training run's
+# --checkpoint-dir and the adapter merged is its best-dev/ (--keep-best-dev), not a final adapter.
+python3 "$(dirname "$(readlink -f "$0")")/merge_adapter.py" ${BEST_DEV[@]+"${BEST_DEV[@]}"} "$ADAPTER_DIR" "$MERGED_DIR" "$BASE_MODEL"
 echo "== converting $MERGED_DIR -> CT2 fp16 $CT2_DIR =="
 ct2-transformers-converter \
     --model "$MERGED_DIR" \

@@ -33,6 +33,7 @@ test_resumable_train.py in this directory.
 """
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -180,6 +181,38 @@ def make_warmup_scheduler(optimizer, warmup_steps):
     w = warmup_steps if warmup_steps and warmup_steps > 0 else 0
     return torch.optim.lr_scheduler.LambdaLR(
         optimizer, lambda e: min(1.0, (e + 1) / w) if w else 1.0)
+
+
+DECAY_KINDS = ("none", "linear", "cosine")
+
+
+def make_scheduler(optimizer, warmup_steps, decay="none", total_steps=None):
+    """Warmup (as make_warmup_scheduler), then the decay `decay` down to ~0 at step `total_steps`.
+
+    The factor applied to the base lr by optimizer step k (1-indexed) is
+        min(1, k / warmup) * decay_factor(p),   p = max(0, k - 1 - warmup) / (total - warmup)
+    with decay_factor = 1 - p (linear) or 0.5 * (1 + cos(pi * p)) (cosine). So the first step after
+    the warmup runs at the full lr, the last step (k = total) at 1 / (total - warmup) of it (linear),
+    and p never exceeds 1. The curve is a function of the step counter only, and the counter is in
+    the scheduler's state, so a resumed run continues the same curve: there is no restart. `total`
+    is part of the curve, so a resume with another total_steps is a different run (the trainer puts
+    it in the fingerprint when a decay is on). decay="none" is make_warmup_scheduler itself."""
+    if decay not in DECAY_KINDS:
+        raise ValueError(f"unknown lr decay {decay!r}; choose from {DECAY_KINDS}")
+    if decay == "none":
+        return make_warmup_scheduler(optimizer, warmup_steps)
+    w = warmup_steps if warmup_steps and warmup_steps > 0 else 0
+    if not total_steps or total_steps <= w:
+        raise ValueError(f"lr decay {decay!r} needs total_steps > warmup_steps, "
+                         f"got total_steps={total_steps!r} warmup_steps={w}")
+    span = total_steps - w
+
+    def factor(completed):
+        k = completed + 1
+        warm = min(1.0, k / w) if w else 1.0
+        p = min(1.0, max(0, k - 1 - w) / span)
+        return warm * ((1.0 - p) if decay == "linear" else 0.5 * (1.0 + math.cos(math.pi * p)))
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, factor)
 
 
 def make_loader(dataset, sampler, batch_size, collate_fn):
@@ -434,7 +467,8 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
                  batch_size, max_steps, manager, checkpoint_every, fingerprint, args_for_meta,
                  save_adapter, log, deadline_reached=lambda: False, on_step=None,
                  start=(0, 0, 0), resumed_final=False, progress_path=None, is_main=True,
-                 step_suffix=lambda: "", extra_state=None):
+                 step_suffix=lambda: "", extra_state=None, before_step=None, max_grad_norm=None,
+                 stop_at_step=None):
     """The optimizer-step loop of train_lora_r32.py, with checkpointing and the data position.
 
     forward_loss(batch) -> scalar loss tensor (device moves, dtype, autocast live in the caller), or
@@ -442,6 +476,13 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
     #91): the parts are averaged per step like the loss and go into the step line and progress.json
     as `name` and `<name>_loss`.
     extra_state() -> dict merged into trainer_state.pt (the CTC head); None adds nothing.
+    before_step(step) runs before each optimizer step with the 1-indexed step about to run (a
+    function of the counter in the checkpoint, so a resumed run continues, e.g. the CTC weight ramp).
+    max_grad_norm: clip the global gradient norm to this value after the GradScaler has unscaled the
+    gradients (so the limit is on the true gradient), and add ` gnorm=<norm before clipping>` to the
+    step line; None (default) = no clipping and the step line is what it was.
+    stop_at_step: stop (with a final checkpoint, stop_reason "stop_at_step") once this many steps
+    are done, WITHOUT changing max_steps, which fixes the LR curve; a later run continues from it.
     start = (step, epoch, batches_in_epoch) from apply_resume (or (0, 0, 0)).
     on_step(step, loss, lr) runs after the step is logged and before its checkpoint (dev loss;
     a test raises from it to simulate a crash).
@@ -509,10 +550,15 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
         if step >= max_steps:
             stop_reason = "max_steps"
             break
+        if stop_at_step is not None and step >= stop_at_step:
+            stop_reason = "stop_at_step"
+            break
         if deadline_reached():
             stop_reason = "deadline"
             break
 
+        if before_step is not None:
+            before_step(step + 1)
         lr_now = scheduler.get_last_lr()[0]
         optimizer.zero_grad()
         micro_loss_sum = 0.0
@@ -527,6 +573,12 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
             loss = out / grad_accum
             scaler.scale(loss).backward()
             micro_loss_sum += loss.item() * grad_accum
+        gnorm_text = ""
+        if max_grad_norm is not None:
+            scaler.unscale_(optimizer)          # the limit is on the true gradient, not the scaled one
+            gnorm = torch.nn.utils.clip_grad_norm_(
+                [p for group in optimizer.param_groups for p in group["params"]], max_grad_norm)
+            gnorm_text = f" gnorm={float(gnorm):.4f}"
         scaler.step(optimizer)
         scaler.update()
         scheduler.step()
@@ -535,7 +587,7 @@ def run_training(*, forward_loss, optimizer, scheduler, scaler, loader, sampler,
         step_loss = micro_loss_sum / grad_accum
         step_parts = {name: total / grad_accum for name, total in part_sums.items()}
         parts_text = "".join(f" {name}={value:.4f}" for name, value in step_parts.items())
-        log(f"step={step}/{max_steps} loss={step_loss:.4f}{parts_text} lr={lr_now:.6g} "
+        log(f"step={step}/{max_steps} loss={step_loss:.4f}{parts_text} lr={lr_now:.6g}{gnorm_text} "
             f"elapsed_s={time.time() - t_start:.1f} epoch={epoch} "
             f"batch_in_epoch={batches_in_epoch}{step_suffix()}")
         if on_step is not None:
