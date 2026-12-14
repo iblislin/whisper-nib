@@ -98,6 +98,13 @@ class Redaction(unittest.TestCase):
 
 
 class Precedence(unittest.TestCase):
+    def setUp(self):
+        # The credential cache is per process: a key an earlier module stored (test_window_
+        # lifecycle, test_mode_segments) would otherwise win over this test's config (#48).
+        from whisperwriter import credentials
+        credentials.reset_cache()
+        self.addCleanup(credentials.reset_cache)
+
     def test_recordings_dir_env_over_config_over_default(self):
         secs = sections(env=environ(WHISPER_RECORDINGS_DIR='/env/rec'),
                         cfg=config(recordings_dir='/cfg/rec'))
