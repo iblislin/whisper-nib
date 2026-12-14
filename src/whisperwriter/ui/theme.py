@@ -171,6 +171,14 @@ CHART_GRID = TABLE_ROW_BORDER    # the horizontal grid lines
 CHART_AXIS = BORDER_SEGMENT      # the two axis lines
 CHART_LABEL_FONT_EM = SESSION_HEADER_FONT_EM         # tick names, `.ui.sub.header`
 CHART_LABEL_GAP_EM = 0.5         # between the tick names and the plot
+# #95: the median line and the rolling-median curve, and the legend that names them
+CHART_MEDIAN = ORANGE            # the dashed horizontal median line (`.orange` of Fomantic)
+CHART_MEDIAN_LINE_EM = 0.12      # its width: thinner than the data, it is a reference
+CHART_MEDIAN_DASH = (4, 3)       # dash and gap, in line widths (Qt's custom dash pattern unit)
+CHART_TREND = GREEN              # the rolling-median curve (`.green` of Fomantic)
+CHART_TREND_LINE_EM = 0.2        # its width: above the data's 0.16, it is the reading
+CHART_LEGEND_SWATCH_EM = 1.6     # the line sample before a legend entry
+CHART_LEGEND_GAP_EM = 1.0        # between two legend entries
 
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
 CARET_IMAGE = 'theme-caret-down.png'

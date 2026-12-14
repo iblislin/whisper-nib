@@ -12,8 +12,15 @@ ring of `token_rate.TokenRateStore`, handed over through `set_source(callable(n)
 read is a copy of at most 500 floats, so it happens on the GUI thread, but only while the page
 is visible. It is painted with QPainter, no QtCharts.
 
-The geometry (`axis_for`, `x_ticks`, `y_ticks`, `plot_points`) is plain functions, so the tests
-need no pixels.
+Two lines read the data for the user (#95): a dashed horizontal MEDIAN line ("the usual speed",
+labelled with its value in the legend) and a rolling-median curve over the last
+`token_rate.ROLLING_WINDOW` dictations (the trend: a real change, such as a slower version, shows as
+a step). No regression line: the X axis is the count of dictations, not time, and the data mixes
+GPU, CPU retries and models. The mean is only in the tooltip text. The numbers come from
+`token_rate` (no Qt); a three-entry legend above the plot names the lines.
+
+The geometry (`axis_for`, `x_ticks`, `y_ticks`, `plot_points`, `value_y`, `median_line`,
+`legend_rows`) is plain functions, so the tests need no pixels.
 """
 import json
 import math
@@ -41,6 +48,12 @@ SUBTITLE = QT_TRANSLATE_NOOP('token_rate_chart', 'Tokens per second, last {n} di
 LENGTH_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'How many recent dictations the chart shows')
 EMPTY = QT_TRANSLATE_NOOP('token_rate_chart', 'No dictation with a token count yet')
 POINT_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Dictation {index}: {rate} tokens/s')
+TREND_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Rolling median: {value} tokens/s')
+MEDIAN_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Median of those shown: {value} tokens/s')
+MEAN_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Mean of those shown: {value} tokens/s')
+LEGEND_DATA = QT_TRANSLATE_NOOP('token_rate_chart', 'Each dictation')
+LEGEND_TREND = QT_TRANSLATE_NOOP('token_rate_chart', 'Rolling median ({n} dictations)')
+LEGEND_MEDIAN = QT_TRANSLATE_NOOP('token_rate_chart', 'Median {value} tokens/s')
 
 
 def tr(text):
@@ -156,6 +169,46 @@ def plot_points(rates, plot, axis):
             for i, rate in enumerate(rates)]
 
 
+def value_y(value, plot, axis):
+    """The pixel row of the rate `value` in `plot` (the same scale as `plot_points`)."""
+    width_y = (axis.y_max - axis.y_min) or 1
+    return plot.bottom() - (value - axis.y_min) / width_y * plot.height()
+
+
+def median_line(rates, plot, axis):
+    """((x1, y), (x2, y)) of the median line across the whole `plot`, or None without data."""
+    value = token_rate.median(rates)
+    if value is None:
+        return None
+    y = value_y(value, plot, axis)
+    return (plot.left(), y), (plot.right(), y)
+
+
+def trend_points(rates, plot, axis, window=token_rate.ROLLING_WINDOW):
+    """[(x, y)] in pixels of the rolling median: one per dictation, on the data's own X."""
+    return plot_points(token_rate.rolling_median(rates, window), plot, axis)
+
+
+def legend_rows(widths, available, gap):
+    """Which legend entries (indices into `widths`) go on which row: in order, `gap` between
+    two on a row, a new row when the next would pass `available`. An entry wider than a whole row
+    still gets a row of its own."""
+    rows, row, used = [], [], 0
+    for index, width in enumerate(widths):
+        need = width if not row else gap + width
+        if row and used + need > available:
+            rows.append(row)
+            row, used, need = [], 0, width
+        row.append(index)
+        used += need
+    if row:
+        rows.append(row)
+    return rows
+
+
+DATA, TREND, MEDIAN = 'data', 'trend', 'median'     # the three things a legend entry can name
+
+
 # -- the canvas --------------------------------------------------------------------------------
 
 class TokenRateCanvas(QWidget):
@@ -164,22 +217,36 @@ class TokenRateCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._rates = []
+        self._median = None           # the median of the shown rates (#95)
+        self._trend = []              # their rolling median, one per rate
         self._length = DEFAULT_LENGTH  # the chosen N: the X axis always runs to it
         self._hover = None            # index of the point under the pointer
         self.setMouseTracking(True)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        policy.setHeightForWidth(True)          # the legend wraps onto more rows when narrow
+        self.setSizePolicy(policy)
 
     # -- data ------------------------------------------------------------------------------
     def set_rates(self, rates, length):
         rates = list(rates or [])
         if rates != self._rates or length != self._length:
             self._rates = rates
+            self._median = token_rate.median(rates)
+            self._trend = token_rate.rolling_median(rates)
             self._length = length
             self._hover = None
             self.update()
 
     def rates(self):
         return list(self._rates)
+
+    def median(self):
+        """The median of the shown rates; None without any."""
+        return self._median
+
+    def trend(self):
+        """The rolling median of the shown rates, one value per rate."""
+        return list(self._trend)
 
     def axis(self):
         return axis_for(self._rates, self._length)
@@ -194,23 +261,77 @@ class TokenRateCanvas(QWidget):
         return font
 
     def sizeHint(self):
-        return QSize(theme.px(40, self._base()), theme.px(theme.CHART_HEIGHT_EM, self._base()))
+        width = theme.px(40, self._base())
+        return QSize(width, self.heightForWidth(width))
 
     def minimumSizeHint(self):
-        return QSize(theme.px(12, self._base()), theme.px(theme.CHART_HEIGHT_EM, self._base()))
+        width = theme.px(12, self._base())
+        return QSize(width, self.heightForWidth(width))
 
-    def plot_rect(self):
-        """The plot area: room on the left for the Y names, below for the X names, half a name
-        at the top and right so the end names are not cut off."""
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        """The plot's height plus the legend's rows at this `width` (the legend wraps)."""
+        return theme.px(theme.CHART_HEIGHT_EM, self._base()) + self._legend_block(width)
+
+    def _frame(self):
+        """(font metrics, gap, left margin, right margin) of the plot, from the data's axis."""
         metrics = QFontMetrics(self._small_font())
         gap = theme.px(theme.CHART_LABEL_GAP_EM, self._base())
         axis = self.axis()
         left = max(metrics.horizontalAdvance(format_tick(t)) for t in y_ticks(axis.y_max)) + gap
         right = metrics.horizontalAdvance(format_tick(x_ticks(axis.x_max)[-1])) / 2
-        top = metrics.height() / 2
+        return metrics, gap, left, right
+
+    # -- the legend: what each line is -------------------------------------------------------
+    def legend_entries(self):
+        """[(kind, text)] of the legend, in order. The median's value is part of its text; with no
+        data the entries still exist (the space is kept, nothing is drawn)."""
+        median = self._median if self._median is not None else 0.0
+        return [(DATA, tr(LEGEND_DATA)),
+                (TREND, tr(LEGEND_TREND).format(n=token_rate.ROLLING_WINDOW)),
+                (MEDIAN, tr(LEGEND_MEDIAN).format(value=f'{median:.1f}'))]
+
+    def _legend_widths(self, metrics):
+        base = self._base()
+        sample = theme.px(theme.CHART_LEGEND_SWATCH_EM, base)
+        gap = theme.px(theme.CHART_LABEL_GAP_EM, base)
+        return [sample + gap + metrics.horizontalAdvance(text) + 1
+                for _kind, text in self.legend_entries()]
+
+    def _legend_layout(self, width):
+        """(rows of entry indices, their widths) for a canvas `width`: the legend starts at the
+        plot's left edge and may use the rest."""
+        metrics, _gap, left, right = self._frame()
+        widths = self._legend_widths(metrics)
+        available = max(1, width - left - right)
+        gap = theme.px(theme.CHART_LEGEND_GAP_EM, self._base())
+        return legend_rows(widths, available, gap), widths
+
+    def _legend_block(self, width):
+        """Height of the legend and the gap under it."""
+        metrics, gap, _left, _right = self._frame()
+        rows, _widths = self._legend_layout(width)
+        return len(rows) * metrics.height() + (len(rows) - 1) * (gap // 2) + gap
+
+    def plot_rect(self):
+        """The plot area: the legend on top, room on the left for the Y names, below for the X
+        names, half a name at the top and right so the end names are not cut off."""
+        metrics, gap, left, right = self._frame()
+        top = self._legend_block(self.width()) + metrics.height() / 2
         bottom = metrics.height() + gap
         return QRectF(left, top, max(1.0, self.width() - left - right),
                       max(1.0, self.height() - top - bottom))
+
+    # -- the lines the plot holds, in pixels (what paintEvent draws) -----------------------------
+    def median_line(self):
+        """((x1, y), (x2, y)) of the median line, or None without data."""
+        return median_line(self._rates, self.plot_rect(), self.axis())
+
+    def trend_points(self):
+        """[(x, y)] of the rolling-median curve, one per dictation."""
+        return trend_points(self._rates, self.plot_rect(), self.axis())
 
     # -- text ------------------------------------------------------------------------------
     def _nearest(self, x):
@@ -220,7 +341,15 @@ class TokenRateCanvas(QWidget):
         return min(range(len(points)), key=lambda i: abs(points[i][0] - x))
 
     def tooltip_for(self, index):
-        return tr(POINT_TIP).format(index=index + 1, rate=f'{self._rates[index]:.1f}')
+        """The point's rate, then the rolling median there, the median and the MEAN of the shown
+        rates, one per line -- the mean is only ever in this text (#95). Plain lines, no blank line
+        or bullet: that would make it a structured tip whose TipBody takes the mouse (the
+        popup must stay transparent for it, tests/test_tooltip_popup.py)."""
+        return '\n'.join([
+            tr(POINT_TIP).format(index=index + 1, rate=f'{self._rates[index]:.1f}'),
+            tr(TREND_TIP).format(value=f'{self._trend[index]:.1f}'),
+            tr(MEDIAN_TIP).format(value=f'{self._median:.1f}'),
+            tr(MEAN_TIP).format(value=f'{token_rate.mean(self._rates):.1f}')])
 
     def event(self, event):
         if event.type() == QEvent.ToolTip:
@@ -287,6 +416,10 @@ class TokenRateCanvas(QWidget):
             painter.setBrush(Qt.NoBrush)
             painter.drawPath(line)
 
+        if self._rates:
+            self._paint_median(painter, base)
+            self._paint_trend(painter, base)
+
         painter.setPen(QPen(qcolor(theme.CHART_AXIS), hairline))
         painter.drawLine(plot.bottomLeft(), plot.bottomRight())
         painter.drawLine(plot.topLeft(), plot.bottomLeft())
@@ -312,9 +445,69 @@ class TokenRateCanvas(QWidget):
             width = metrics.horizontalAdvance(format_tick(tick)) + 2
             painter.drawText(QRectF(x - width / 2, plot.bottom() + gap, width, metrics.height()),
                              Qt.AlignHCenter | Qt.AlignVCenter, format_tick(tick))
-        if not self._rates:
+        if self._rates:
+            self._paint_legend(painter, metrics)
+        else:
             painter.drawText(plot, Qt.AlignCenter, tr(EMPTY))
         painter.end()
+
+    # -- the lines and their legend ----------------------------------------------------------
+    def _pen(self, kind, base):
+        """The pen of a line: the data's, the trend's or the median's (dashed). One place, so
+        the legend's sample is the line itself."""
+        if kind == MEDIAN:
+            pen = QPen(qcolor(theme.CHART_MEDIAN),
+                       max(1.0, theme.px(theme.CHART_MEDIAN_LINE_EM, base)))
+            pen.setDashPattern(list(theme.CHART_MEDIAN_DASH))
+            pen.setCapStyle(Qt.FlatCap)
+        elif kind == TREND:
+            pen = QPen(qcolor(theme.CHART_TREND),
+                       max(1.0, theme.px(theme.CHART_TREND_LINE_EM, base)))
+            pen.setCapStyle(Qt.RoundCap)
+        else:
+            pen = QPen(qcolor(theme.PRIMARY), max(1.0, theme.px(theme.CHART_LINE_EM, base)))
+            pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        return pen
+
+    def _paint_median(self, painter, base):
+        (x1, y), (x2, _y) = self.median_line()
+        painter.setPen(self._pen(MEDIAN, base))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawLine(QPointF(x1, y), QPointF(x2, y))
+
+    def _paint_trend(self, painter, base):
+        points = [QPointF(x, y) for x, y in self.trend_points()]
+        painter.setPen(self._pen(TREND, base))
+        painter.setBrush(Qt.NoBrush)
+        if len(points) == 1:
+            painter.drawPoint(points[0])
+        elif points:
+            curve = QPainterPath(points[0])
+            for point in points[1:]:
+                curve.lineTo(point)
+            painter.drawPath(curve)
+
+    def _paint_legend(self, painter, metrics):
+        """One sample of each line, then its name, in rows from the plot's left edge."""
+        base = self._base()
+        entries = self.legend_entries()
+        rows, widths = self._legend_layout(self.width())
+        _m, label_gap, left, _right = self._frame()
+        sample = theme.px(theme.CHART_LEGEND_SWATCH_EM, base)
+        between = theme.px(theme.CHART_LEGEND_GAP_EM, base)
+        for row_number, row in enumerate(rows):
+            top = row_number * (metrics.height() + label_gap // 2)
+            x = float(left)
+            for index in row:
+                kind, text = entries[index]
+                painter.setPen(self._pen(kind, base))
+                y = top + metrics.height() / 2
+                painter.drawLine(QPointF(x, y), QPointF(x + sample, y))
+                painter.setPen(qcolor(theme.HINT_TEXT))
+                painter.drawText(QRectF(x + sample + label_gap, top, widths[index], metrics.height()),
+                                 Qt.AlignLeft | Qt.AlignVCenter, text)
+                x += widths[index] + between
 
 
 # -- the widget --------------------------------------------------------------------------------

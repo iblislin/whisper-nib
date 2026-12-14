@@ -253,6 +253,23 @@ four short labels fit one row in both languages) is remembered in `ui-state.json
 | plot height | `CHART_HEIGHT_EM` | 12 em | ours |
 | hovered point | `CHART_POINT_EM`, `PRIMARY` | radius 0.3 em; the tooltip is a fomantic-qt `Popup` at the point (`show_tip`, #25) | `popup.css` |
 
+Two lines read the data (#95, maintainer 2026-12-13): a dashed horizontal **median** line across the
+plot and a **rolling-median** curve (the median of the last 10 dictations at each dictation; a window
+near the start uses the fewer there are). No regression line: the X axis counts dictations, not
+time, and the data mixes GPU, CPU retries and models, so a real change is a step. The mean is only
+in the tooltip text (one line each for the point, the rolling median, the median and the mean; plain
+lines, no blank line or bullet, so the popup stays a plain label that is transparent for the
+mouse). A legend of three entries (a line sample and its name) sits above the plot, from the plot's
+left edge, and wraps onto more rows when the chart is narrow (`heightForWidth`; the plot keeps its
+height). Their colours are Fomantic's named colours, already tokens; the two lines differ in shape
+as well as colour (dashed and thin against solid and thick), so colour is not the only cue.
+
+| Part | Token(s) | Value | Source |
+|---|---|---|---|
+| median line | `CHART_MEDIAN` (= `ORANGE`), `CHART_MEDIAN_LINE_EM`, `CHART_MEDIAN_DASH` | `#F2711C`, 0.12 em wide, dashes 4 : 3 line widths | `ORANGE` is `colors.css` `.orange` (the 「需要重新啟動」 badge's colour); width and dash are ours |
+| rolling-median curve | `CHART_TREND` (= `GREEN`), `CHART_TREND_LINE_EM` | `#21BA45`, 0.2 em wide (the data line is 0.16 em) | `GREEN` is `colors.css` `.green`; the width is ours |
+| legend | `CHART_LEGEND_SWATCH_EM`, `CHART_LEGEND_GAP_EM`, `CHART_LABEL_GAP_EM`, `CHART_LABEL_FONT_EM`, `HINT_TEXT` | sample 1.6 em, 1 em between entries, 0.5 em between a sample and its name | ours; the type is the tick names' |
+
 ### 0.2.2 additions: the labeled button (#73, `src/whisperwriter/semantic_qt/labeled_buttons.py`)
 
 A `ui labeled button` (a button joined to a `ui basic label`) used as one choice of a group. Every

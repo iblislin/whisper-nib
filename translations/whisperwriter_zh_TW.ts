@@ -3845,6 +3845,30 @@ Takes effect after the program restarts.</source>
         <source>Dictation {index}: {rate} tokens/s</source>
         <translation>第 {index} 次口述：{rate} token/秒</translation>
     </message>
+    <message>
+        <source>Rolling median: {value} tokens/s</source>
+        <translation>移動中位數：{value} token/秒</translation>
+    </message>
+    <message>
+        <source>Median of those shown: {value} tokens/s</source>
+        <translation>圖上各次的中位數：{value} token/秒</translation>
+    </message>
+    <message>
+        <source>Mean of those shown: {value} tokens/s</source>
+        <translation>圖上各次的平均值：{value} token/秒</translation>
+    </message>
+    <message>
+        <source>Each dictation</source>
+        <translation>每次口述</translation>
+    </message>
+    <message>
+        <source>Rolling median ({n} dictations)</source>
+        <translation>移動中位數（{n} 次）</translation>
+    </message>
+    <message>
+        <source>Median {value} tokens/s</source>
+        <translation>中位數 {value} tokens/s</translation>
+    </message>
 </context>
 <context>
     <name>transcripts</name>
