@@ -82,6 +82,13 @@ class FakeTabs(QObject):
 class LogRouting(unittest.TestCase):
     def setUp(self):
         self.root = logging.getLogger()
+        # An earlier module in the same process may have run configure(): start from a module
+        # with no handler of its own, and put that one back afterwards.
+        self.saved_handler = app_logging._handler
+        self.saved_was_attached = self.saved_handler in self.root.handlers
+        if self.saved_was_attached:
+            self.root.removeHandler(self.saved_handler)
+        app_logging._handler = None
         self.handlers_before = list(self.root.handlers)
         self.root_level = self.root.level
 
@@ -89,6 +96,9 @@ class LogRouting(unittest.TestCase):
         for handler in list(self.root.handlers):
             if handler not in self.handlers_before:
                 self.root.removeHandler(handler)
+        app_logging._handler = self.saved_handler
+        if self.saved_was_attached:
+            self.root.addHandler(self.saved_handler)
         self.root.setLevel(self.root_level)
         for name in app_logging.APP_LOGGERS:
             logging.getLogger(name).setLevel(logging.NOTSET)
