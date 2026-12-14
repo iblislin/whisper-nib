@@ -61,6 +61,10 @@ OVERRIDES = {
     # must be kept for it to work; bounded, unlike the user's own keep-everything setting.
     # They live in the per-user folder's recordings\ (app_paths.recordings_dir).
     'misc': {'save_recordings': 500},
+    # maintainer 2026-12-15: a new user starts in 「連續」 (the schema's default too); the
+    # template's press_to_toggle is the maintainer's own Windows choice. Seeding happens on
+    # first run only, so an existing user's mode is never changed.
+    'recording_options': {'recording_mode': 'continuous'},
     'correction_popup': {'hotkey': 'win+q'},
 }
 
