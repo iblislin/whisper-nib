@@ -58,8 +58,10 @@ engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)
 
 ## Rendered PNGs
 
-`../microphone.png` and `../pencil.png` are loaded by file name (tray icon, status window) at
-16-32 logical px, so they are rendered from the **Regular** SVG at 32 px, with `@2x` files
+`../microphone.png` and `../pencil.png` were the tray icon's pictures; since #77 the tray draws its
+own (`src/whisperwriter/tray_icon.py`) and nothing loads these two files any more (they are still
+bundled and pinned by `tests/test_assets.py`; removing them is a separate clean-up). They were
+loaded by file name at 16-32 logical px, so they are rendered from the **Regular** SVG at 32 px, with `@2x` files
 at 64 px that Qt picks automatically on a 2x screen:
 
 ```sh

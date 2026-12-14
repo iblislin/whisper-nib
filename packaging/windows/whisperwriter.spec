@@ -66,8 +66,10 @@ datas = [
     (os.path.join(ASSETS, 'icons', '*.svg'), os.path.join('assets', 'icons')),
     (os.path.join(ASSETS, 'icons', 'LICENSE'), os.path.join('assets', 'icons')),
     # The app logo (Apache-2.0): logo.svg is read at run time for the indicator's engraved
-    # glyph; ship its notice with it.
+    # glyph, logo-small.svg (the heavier flat artwork below 33 px) for the tray icon (#77); ship
+    # its notice with them.
     (os.path.join(ASSETS, 'logo', 'logo.svg'), os.path.join('assets', 'logo')),
+    (os.path.join(ASSETS, 'logo', 'logo-small.svg'), os.path.join('assets', 'logo')),
     (os.path.join(ASSETS, 'logo', 'LICENSE'), os.path.join('assets', 'logo')),
     # The floating label's font while the playful status text is on (#71) and the transcript
     # box's (#89): the whole Iansui-derived Light font, SIL OFL 1.1; rec_indicator loads it at run

@@ -7,17 +7,16 @@ Written clean-room in rc.5 from a description of the behaviour (the rc.5 item 15
 from the code it replaces in main.py. `Tray` owns one QSystemTrayIcon whose picture follows the
 recording state, a click that opens the window, and a menu of callbacks supplied by the
 application. Every menu item has a Phosphor icon (`icons.menu_icon`); the menu is a plain QMenu,
-so the application's theme styles it like every other menu.
+so the application's theme styles it like every other menu. The pictures are drawn by
+`tray_icon` (white line art on a solid rounded square, #77).
 """
-import os
-
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from PySide6.QtCore import QObject
 
-from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
+from whisperwriter import tray_icon
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 # English source texts (context 'main', where they were before the tray moved out of it).
@@ -63,18 +62,6 @@ def loading_tooltip(stage_text):
     return message_tooltip(stage_text)
 
 
-def _asset(name):
-    return os.path.join(app_paths.bundle_dir(), 'assets', name)
-
-
-def logo_icon():
-    """The app logo: the .ico, which carries artwork per size, else the 256 px PNG."""
-    ico = QIcon(_asset('whispernib-logo.ico'))
-    if ico.availableSizes():
-        return ico
-    return QIcon(_asset('whispernib-logo.png'))
-
-
 class Tray(QObject):
     """The tray icon, its menu and its status pictures.
 
@@ -93,11 +80,7 @@ class Tray(QObject):
         self._on_open_window = on_open_window
         self._tooltip = ''
         self._extra_line = None
-        self.icons = {
-            'idle': logo_icon(),
-            'recording': QIcon(_asset('microphone.png')),
-            'transcribing': QIcon(_asset('pencil.png')),
-        }
+        self.icons = {state: tray_icon.make_icon(state) for state in tray_icon.STATES}
         self.icon = QSystemTrayIcon(self.icons['idle'], app)
         self._apply_tooltip(tray_tooltip('idle'))
         self.icon.activated.connect(self._activated)
@@ -132,7 +115,7 @@ class Tray(QObject):
 
     def set_status(self, status):
         """Picture and tooltip for a status. Only recording and transcribing have a picture of
-        their own (loading and error show the idle logo); an unknown status reads as idle."""
+        their own (loading and error show the idle picture); an unknown status reads as idle."""
         gui_thread.assert_gui_thread('Tray.set_status')
         self.icon.setIcon(self.icons.get(status, self.icons['idle']))
         self._apply_tooltip(tray_tooltip(status if status in TOOLTIP_STATUSES else 'idle'))
