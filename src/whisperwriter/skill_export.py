@@ -91,6 +91,18 @@ def stamp(skill_md, version):
     return stamped + rest
 
 
+def skill_contents(version, root=None):
+    """(name, bytes, unix mode) of every file of the skill, SKILL.md stamped with `version`
+    (None: unchanged); the one reading of the folder that the zip and the install share."""
+    root = root or skill_dir()
+    for name in skill_files(root):
+        with open(os.path.join(root, *name.split('/')), 'rb') as f:
+            data = f.read()
+        if name == 'SKILL.md' and version:
+            data = stamp(data.decode('utf-8'), version).encode('utf-8')
+        yield name, data, EXECUTABLE if name.endswith('.sh') else PLAIN
+
+
 def _entry(name, mode):
     info = zipfile.ZipInfo(f'{SKILL_NAME}/{name}', ENTRY_TIME)
     info.create_system = 3                       # Unix: the mode below is read on extraction
@@ -103,18 +115,12 @@ def write_zip(dest, version, root=None):
     """Write the skill to `dest` as a zip, SKILL.md stamped with `version` (None: unchanged).
     Raises OSError (or ValueError for a SKILL.md without its version line) and leaves no file
     at `dest` and no half-written one next to it. Returns `dest`."""
-    root = root or skill_dir()
-    names = skill_files(root)
     partial = f'{dest}.part'
     try:
         simulate.fire('export')     # #69: `--simulate-error export` (a no-op without the switch)
         with zipfile.ZipFile(partial, 'w') as z:
-            for name in names:
-                with open(os.path.join(root, *name.split('/')), 'rb') as f:
-                    data = f.read()
-                if name == 'SKILL.md' and version:
-                    data = stamp(data.decode('utf-8'), version).encode('utf-8')
-                z.writestr(_entry(name, EXECUTABLE if name.endswith('.sh') else PLAIN), data)
+            for name, data, mode in skill_contents(version, root):
+                z.writestr(_entry(name, mode), data)
         os.replace(partial, dest)
     except BaseException:
         try:

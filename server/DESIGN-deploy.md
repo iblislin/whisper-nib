@@ -66,7 +66,11 @@ agent.
   with app X.Y.Z sets up server X.Y.Z.
 - **How users get it:** Settings → API → 「下載伺服器架設 skill」 saves the zip bundled in the
   MSI (offline, no repo access needed), with a one-line note on where to unpack it for their
-  agent.
+  agent. Since #112 the page also has 「安裝到 Claude Code」 (copies the folder straight to
+  `$CLAUDE_CONFIG_DIR/skills/` or `~/.claude/skills/`, asking before it overwrites) and
+  「匯入連線設定…」: the skill ends a setup by writing `whispernib-connection.json` (the Base URL and
+  whether the server has sign-in, never a key) and the app fills the Base URL from it
+  (`docs/server-connection-file.md`).
 - **What it covers, in order:** detect the host (GPU vendor, driver, Docker / Kubernetes, NVIDIA
   toolkit or `/dev/dri`) → choose image variant and Compose vs Helm → identity provider setup
   (Entra ID app registration, GitLab application) → issue the first admin and API key → optional

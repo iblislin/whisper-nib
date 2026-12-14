@@ -106,10 +106,13 @@ def ui(**meta):
                      value is returned unchanged until another option is chosen (#51: an old
                      int8 on CUDA is int8_float16, CUDA_COMPUTE_TYPES)
       action         'preview_sound' | 'preview_status_position' | 'preview_status_opacity' |
-                     'download_server_skill' (#67, on the Base URL): a
+                     'download_server_skill' (#67, on the Base URL) |
+                     'install_server_skill' | 'import_connection' (#112, on the Base URL): a
                      button beside the control that
                      does something (ui/setting_actions.py names the actions); it never changes
-                     the value
+                     the value, except that 'import_connection' fills the control in (the form
+                     only, nothing is saved). A list of names gives several buttons: the first
+                     beside the control, the rest on a line of their own under it
       font_sample    True: the value names a font (misc.transcript_font's label / interface); a
                      line of sample text beside the control is drawn in that font and redrawn as
                      the choice changes (#93)
@@ -1039,7 +1042,8 @@ class Api(Section):
         # empty (null) means OpenAI's own address; the window shows it as the placeholder (#86)
         json_schema_extra=ui(apply='live', portability=MACHINE, format='url',
                              placeholder='https://api.openai.com/v1',
-                             action='download_server_skill'),
+                             action=['download_server_skill', 'install_server_skill',
+                                     'import_connection']),
         description=(
             "Address of an OpenAI-compatible transcription API. Keep OpenAI's address, or "
             'point it at a server of your own (for example on your network).'))

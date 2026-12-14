@@ -28,7 +28,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
@@ -37,6 +37,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import LabeledButtonGroup
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
 from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.ui import theme
 
 CONTEXT = 'activity_heatmap'
@@ -426,18 +427,6 @@ class HeatmapGrid(QWidget):
 
 # -- the widget ------------------------------------------------------------------------------
 
-class _Relay(QObject):
-    """Carries a read from the worker thread to the GUI thread (a queued signal) (#116).
-
-    The worker must not emit a signal of the widget: PySide checks the sender is alive, then
-    releases the GIL and calls QMetaObject::metacall on it, so a GUI thread deleting the widget
-    in that gap left the worker reading freed memory (core 2602666, SIGSEGV in metacall on the
-    thread `heatmap_0`). The relay has no parent and the worker holds a reference to it while it
-    emits, so the sender cannot be deleted under the emit; the widget's death only disconnects
-    the relay, and Qt drops a delivery already queued for it."""
-    ready = Signal(object)
-
-
 class ActivityHeatmap(QWidget):
     """The grid with the three total boxes under it (they choose the metric). `set_source(callable)`
     gives it the `{iso date: counters}` provider; the data are read on a worker thread, never on
@@ -448,7 +437,7 @@ class ActivityHeatmap(QWidget):
         self._source = None
         self._busy = False
         self._lock = threading.Lock()
-        self._relay = _Relay()
+        self._relay = WorkerRelay()      # #116: the worker emits on this, never on the widget
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='heatmap')
         executor = self._executor
         self.destroyed.connect(lambda *_: executor.shutdown(wait=False))

@@ -88,6 +88,10 @@ class TranscriptSource(CorrectionSource):
         self._closed = False
         self._writing = False
         self._request = 0
+        # The pool MUST be created before the relay (#118): Qt deletes a QObject's children in
+        # the order they were created, and `~QThreadPool` waits for the running jobs, so a job
+        # has finished emitting on the relay before the relay dies with the source. Swapped, a
+        # transcript switch crashes the app (tests/test_transcript_source_clip.py).
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(CLIP_THREADS)
         self._relay = _Relay(self)
