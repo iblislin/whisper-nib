@@ -11,8 +11,8 @@ a LOGO_SPIN_PAUSE_MS rest, again and again.
   box), the wrap that keeps it inside the box, a box that does not change size when it comes and
   goes, the one timer that runs only while the spinner is shown;
 - the painter (`NibSpinnerPainter`): the cycle's pacing and the engraving's pixels;
-- the REC label (`RecIndicator.set_recognising`): the box shows with just the spinner, and the
-  session's end clears it.
+- the REC label (`RecIndicator.set_recognising`): an empty box stays closed while a segment is in
+  flight (#108), and the session's end clears it.
 The counting of segments in flight is tests/test_continuous_recording.py; the nib's turn itself is
 tests/test_nib_spinner.py.
 
@@ -27,7 +27,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
-from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QRect  # noqa: E402
 from PySide6.QtGui import QFontMetrics, QFontMetricsF  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -53,6 +53,21 @@ class FakeScreen:
 
     def geometry(self):
         return self.rect
+
+
+class ShowCounter(QObject):
+    """Counts the Show events of the widget it is installed on: a widget that was visible at any
+    moment received one, so a count of 0 says it was never drawn."""
+
+    def __init__(self, widget):
+        super().__init__(widget)
+        self.shows = 0
+        widget.installEventFilter(self)
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        if event.type() == QEvent.Show:
+            self.shows += 1
+        return False
 
 
 class BoxCase(unittest.TestCase):
@@ -115,15 +130,38 @@ class A_Where_it_is(BoxCase):
         advance = QFontMetricsF(self.box.font()).horizontalAdvance(lines[-1])
         self.assertGreaterEqual(rect.left(), pad_h + advance)       # wrapped text is left-aligned
 
-    def test_with_nothing_shown_yet_it_is_alone_and_centred_in_the_box(self):
+    def test_an_empty_box_with_a_segment_in_flight_stays_closed(self):
+        # (#108) nothing to show: a segment being recognised draws nothing until its text arrives
+        counter = ShowCounter(self.box)
         self.place('', recognising=True)
+        self.assertTrue(self.box.recognising())
+        self.assertFalse(self.box.isVisible())
+        self.assertFalse(self.box.spinner_timer_active())
+        self.assertEqual(counter.shows, 0)
+
+    def test_text_arriving_while_recognising_shows_the_text_and_the_spinner_after_it(self):
+        counter = ShowCounter(self.box)
+        self.place('', recognising=True)
+        self.assertEqual(counter.shows, 0)      # the control: the box is only counted once it shows
+        self.place(SHORT, recognising=True)
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.lines(), [SHORT])
+        rect = self.box.spinner_rect()
+        advance = QFontMetricsF(self.box.font()).horizontalAdvance(SHORT)
+        self.assertGreaterEqual(rect.left(), self.box.line_x(0) + advance)
+        self.assertTrue(self.box.spinner_timer_active())
+        self.assertGreaterEqual(counter.shows, 1)
+
+    def test_a_first_character_still_waiting_to_be_typed_shows_the_spinner_alone(self):
+        # the one case left with no line of text: the text is in the box, its first character is not
+        # typed yet, so the spinner stands alone and centred until that character lands
+        self.box.place(SHORT, self.font, self.label, False, self.screen, typing_ms=30,
+                       recognising=True)
         self.assertTrue(self.box.isVisible())
         self.assertEqual(self.box.lines(), [])
         rect = self.box.spinner_rect()
         self.assertEqual(rect.height(), self.line_height())
         self.assertAlmostEqual(rect.center().x(), self.box.width() / 2, delta=1)
-        pad_v, _ = self.box._padding()
-        self.assertEqual(self.box.height(), self.line_height() + 2 * pad_v)
 
     def test_the_first_characters_still_typing_in_leave_it_after_the_last_shown_one(self):
         self.box.place(SHORT, self.font, self.label, False, self.screen, typing_ms=30, recognising=True)
@@ -202,7 +240,7 @@ class D_The_timer(BoxCase):
         self.assertTrue(self.box.spinner_timer_active())
 
     def test_closing_the_box_stops_it(self):
-        self.place('', recognising=True)
+        self.place(SHORT, recognising=True)
         self.assertTrue(self.box.spinner_timer_active())
         self.place('', recognising=False)
         self.assertFalse(self.box.isVisible())
@@ -376,19 +414,28 @@ class G_On_the_label(unittest.TestCase):
         self.addCleanup(self.box.hide)
         self.badge.updateStatus('recording')
 
-    def test_a_segment_in_flight_shows_the_box_with_just_the_spinner(self):
-        self.assertFalse(self.box.isVisible())
+    def test_a_segment_in_flight_shows_nothing_while_the_session_has_said_nothing(self):
+        counter = ShowCounter(self.box)
         self.badge.set_recognising(True)
         self.assertTrue(self.badge.recognising())
-        self.assertTrue(self.box.isVisible())
-        self.assertEqual(self.box.lines(), [])
-        self.assertIsNotNone(self.box.spinner_rect())
-
-    def test_when_the_last_result_is_in_the_empty_box_closes_again(self):
-        self.badge.set_recognising(True)
-        self.badge.set_recognising(False)
         self.assertFalse(self.box.isVisible())
         self.assertFalse(self.box.spinner_timer_active())
+        self.assertEqual(counter.shows, 0)
+
+    def test_text_arriving_during_a_segment_shows_the_text_and_then_the_spinner(self):
+        self.badge.set_recognising(True)
+        self.badge.set_session_text(SHORT)
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.lines(), [SHORT])
+        self.assertIsNotNone(self.box.spinner_rect())
+        self.assertTrue(self.box.spinner_timer_active())
+
+    def test_a_segment_that_ends_with_no_text_never_shows_the_box(self):
+        counter = ShowCounter(self.box)
+        self.badge.set_recognising(True)
+        self.badge.set_recognising(False)
+        self.assertEqual(counter.shows, 0)
+        self.assertFalse(self.box.isVisible())
 
     def test_text_and_spinner_come_and_go_independently(self):
         self.badge.set_session_text(SHORT)

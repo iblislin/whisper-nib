@@ -20,8 +20,8 @@ While a segment is being recognised (#108) `place(..., recognising=True)` makes 
 spinner (ui/widgets/spinner.py) right after the last shown character, one line high. The box always
 keeps the spinner's width free after the last character, shown or not, so the box never changes
 size when the spinner comes and goes: it wraps and sizes as if the spinner were there. An empty box
-with a segment in flight shows just the spinner. One timer repaints the turn, and runs only while
-the spinner is on and the box is shown.
+with a segment in flight is closed and shows nothing until its text arrives (#108). One timer
+repaints the turn, and runs only while the spinner is on and the box is shown.
 """
 import time
 
@@ -186,7 +186,8 @@ class TranscriptBox(QWidget):
     def spinner_rect(self):
         """Where the spinner is drawn (box coordinates): a square one line high, right after the
         last shown character on the last line, vertically centred on that line; alone and centred
-        when nothing is shown yet. None while the spinner is off."""
+        while the box has text but none of it is typed yet (an empty box is closed). None while the
+        spinner is off."""
         if not self._recognising:
             return None
         pad_v, _pad_h = self._padding()
@@ -269,12 +270,13 @@ class TranscriptBox(QWidget):
         the screen's edge moves it back inside the margin. `typing_ms` is the milliseconds per
         character for the text this call takes (misc.transcript_typing_ms, handed in by the owner the
         way it hands the font); 0 shows the whole text at once. `recognising` (#108) is whether a
-        segment is being recognised: the spinner then follows the last shown character, and with no
-        text at all the box shows just the spinner (nothing to show AND not recognising closes it)."""
+        segment is being recognised: the spinner then follows the last shown character. With no text
+        at all the box closes, recognising or not: a segment in flight shows nothing until its text
+        arrives (#108)."""
         if recognising and not self._recognising:
             self._spin_started = self._clock()      # a turn starts when the spinner comes on
-        self._recognising = recognising
-        if not text and not recognising:
+        self._recognising = recognising             # kept while the box is closed (no text yet)
+        if not text:
             self._text, self._ends, self._shown, self._lines = '', [], 0, []
             self._square = frozenset()
             self._placement = None

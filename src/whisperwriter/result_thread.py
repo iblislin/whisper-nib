@@ -428,7 +428,7 @@ class ContinuousRecorder(QThread):
     # #108: how many segments are in flight (cut and handed to the workers, no result or failure
     # yet), emitted every time that number changes, always under `_order`, so a receiver sees the
     # counts in the order they happened. The floating label's transcript box shows a spinner
-    # while it is above zero.
+    # while it is above zero and the box has text.
     recognisingSignal = Signal(int)
 
     LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # how often a silent device is checked for a stop request

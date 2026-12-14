@@ -585,8 +585,9 @@ class RecIndicator(QWidget):
 
     def set_recognising(self, recognising):
         """Whether a segment of the continuous session is being recognised, as main.py counts them
-        (#108): the transcript box then shows a spinner after the last character, or alone when
-        the session has said nothing yet. One spinner however many segments are in flight."""
+        (#108): the transcript box then shows a spinner after the last character. While the session
+        has said nothing yet the box stays closed, so a segment in flight shows nothing until its
+        text arrives. One spinner however many segments are in flight."""
         gui_thread.assert_gui_thread('RecIndicator.set_recognising')
         recognising = bool(recognising)
         if recognising == self._recognising:
