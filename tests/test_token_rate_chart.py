@@ -139,6 +139,203 @@ class Axes(unittest.TestCase):
         self.assertIn('0', y_labels)
 
 
+def is_orange(image, x, y):
+    """Is the pixel orange-ish (the median colour, antialiased onto white or the blue area): red
+    well above blue and not below green. Grey, the blue data line and the green trend are not."""
+    pixel = image.pixelColor(int(round(x)), int(round(y)))
+    return pixel.red() - pixel.blue() >= 40 and pixel.red() >= pixel.green()
+
+
+def is_green(image, x, y):
+    """Is the pixel green-ish (the trend colour, antialiased): green well above red, not below blue."""
+    pixel = image.pixelColor(int(round(x)), int(round(y)))
+    return pixel.green() - pixel.red() >= 40 and pixel.green() >= pixel.blue()
+
+
+class MedianAndTrendLines(unittest.TestCase):
+    """#95: the dashed median line and the rolling-median curve, where the data say."""
+
+    # a steady 30 with one slow take (the outlier) and a step up to 50 at the end
+    RATES = [30.0, 31.0, 29.0, 30.0, 2.0, 30.0, 31.0, 29.0, 30.0, 30.0,
+             50.0, 51.0, 49.0, 50.0, 50.0, 50.0, 51.0, 49.0, 50.0, 50.0]
+
+    def setUp(self):
+        patched_config(self)
+        isolate_state(self)
+
+    def canvas(self, rates=None, length=100, width=700):
+        canvas = trc.TokenRateCanvas()
+        self.addCleanup(dispose, canvas)
+        canvas.set_rates(self.RATES if rates is None else rates, length)
+        canvas.resize(width, canvas.heightForWidth(width))
+        return canvas
+
+    def test_the_median_is_not_pulled_by_the_outlier_and_the_mean_would_be(self):
+        canvas = self.canvas(self.RATES[:10])
+        self.assertEqual(canvas.median(), 30.0)
+        self.assertLess(token_rate.mean(self.RATES[:10]), 28.0)
+
+    def test_the_median_line_is_one_horizontal_line_across_the_plot_at_the_median(self):
+        canvas = self.canvas()
+        plot, axis = canvas.plot_rect(), canvas.axis()
+        (x1, y1), (x2, y2) = canvas.median_line()
+        self.assertEqual((x1, x2), (plot.left(), plot.right()))
+        self.assertEqual(y1, y2)
+        self.assertAlmostEqual(y1, plot.bottom() - 40.0 / axis.y_max * plot.height())   # 30..50 -> 40
+        self.assertEqual(token_rate.median(self.RATES), 40.0)
+
+    def test_the_median_line_follows_the_axis_scale_not_the_data_size(self):
+        plot = QRectF(10, 5, 200, 100)
+        axis = trc.axis_for([0.0, 50.0], 100)                       # 0 .. 50
+        self.assertEqual(trc.value_y(0.0, plot, axis), 105.0)       # the bottom edge
+        self.assertEqual(trc.value_y(25.0, plot, axis), 55.0)       # half way
+        self.assertEqual(trc.value_y(50.0, plot, axis), 5.0)        # the top edge
+        self.assertEqual(trc.median_line([0.0, 25.0, 50.0], plot, axis),
+                         ((10.0, 55.0), (210.0, 55.0)))
+        self.assertIsNone(trc.median_line([], plot, axis))
+
+    def test_the_trend_has_a_point_per_dictation_on_the_data_own_x(self):
+        canvas = self.canvas()
+        trend = canvas.trend_points()
+        data = trc.plot_points(canvas.rates(), canvas.plot_rect(), canvas.axis())
+        self.assertEqual(len(trend), len(self.RATES))
+        self.assertEqual([x for x, _y in trend], [x for x, _y in data])
+
+    def test_the_trend_y_is_the_rolling_median_and_ignores_the_outlier(self):
+        canvas = self.canvas()
+        plot, axis = canvas.plot_rect(), canvas.axis()
+        trend = canvas.trend_points()
+        rolling = token_rate.rolling_median(self.RATES)
+        for index in (0, 4, 9, 14, 19):
+            self.assertAlmostEqual(trend[index][1], trc.value_y(rolling[index], plot, axis), msg=index)
+        self.assertEqual(rolling[4], 30.0)             # the 2.0 is not followed
+        self.assertEqual(rolling[19], 50.0)            # the step is
+
+    def paint(self, canvas):
+        return canvas.grab().toImage()
+
+    def test_the_median_line_is_painted_in_the_median_colour_at_its_y(self):
+        canvas = self.canvas()
+        image = self.paint(canvas)
+        (x1, y), (x2, _y) = canvas.median_line()
+        row = round(y)
+        orange = [sum(is_orange(image, x, r) for x in range(int(x1), int(x2)))
+                  for r in range(image.height())]
+        self.assertGreater(orange[row] + orange[row - 1] + orange[row + 1], (x2 - x1) * 0.4)
+        busiest = max(range(len(orange)), key=orange.__getitem__)
+        self.assertLessEqual(abs(busiest - row), 1)
+        far = [n for r, n in enumerate(orange) if abs(r - row) > 3 and r > canvas.plot_rect().top()]
+        self.assertLess(max(far), (x2 - x1) * 0.1)      # nothing else of that colour in the plot
+
+    def test_the_trend_is_painted_in_its_colour_on_every_point(self):
+        canvas = self.canvas()
+        image = self.paint(canvas)
+        for index in (2, 7, 12, 18):
+            x, y = canvas.trend_points()[index]
+            self.assertTrue(any(is_green(image, x, y + dy) for dy in (-1, 0, 1)), index)
+            self.assertFalse(is_green(image, x, y + 12), index)     # and not 12 px away
+
+    def test_a_mean_in_place_of_a_median_would_move_the_line(self):
+        canvas = self.canvas(self.RATES[:10])
+        y_median = canvas.median_line()[0][1]
+        plot, axis = canvas.plot_rect(), canvas.axis()
+        self.assertGreater(trc.value_y(token_rate.mean(self.RATES[:10]), plot, axis), y_median + 1)
+
+    def test_nothing_is_drawn_for_a_line_without_data(self):
+        canvas = self.canvas([])
+        self.assertIsNone(canvas.median_line())
+        self.assertEqual(canvas.trend_points(), [])
+        self.assertIsNone(canvas.median())
+        self.paint(canvas)                              # and it paints
+
+    def test_one_dictation_draws_both_lines(self):
+        canvas = self.canvas([33.0])
+        self.assertEqual(canvas.median(), 33.0)
+        self.assertEqual(len(canvas.trend_points()), 1)
+        self.paint(canvas)
+
+
+class Legend(unittest.TestCase):
+    def setUp(self):
+        patched_config(self)
+        isolate_state(self)
+
+    def canvas(self, rates, width=700):
+        canvas = trc.TokenRateCanvas()
+        self.addCleanup(dispose, canvas)
+        canvas.set_rates(rates, 100)
+        canvas.resize(width, canvas.heightForWidth(width))
+        return canvas
+
+    def test_rows_fill_in_order_and_wrap_when_the_next_does_not_fit(self):
+        self.assertEqual(trc.legend_rows([50, 50, 50], 400, 10), [[0, 1, 2]])
+        self.assertEqual(trc.legend_rows([50, 50, 50], 120, 10), [[0, 1], [2]])     # 50+10+50=110
+        self.assertEqual(trc.legend_rows([50, 50, 50], 100, 10), [[0], [1], [2]])
+        self.assertEqual(trc.legend_rows([500], 100, 10), [[0]])        # too wide: still shown
+        self.assertEqual(trc.legend_rows([], 100, 10), [])
+
+    def test_the_median_is_named_with_its_value_in_the_interface_language(self):
+        canvas = self.canvas([10.0, 40.0, 25.0])
+        texts = [text for _kind, text in canvas.legend_entries()]
+        self.assertIn('中位數 25.0 token/秒', texts)
+        self.assertIn('移動中位數（10 次）', texts)
+        self.assertIn('每次口述', texts)
+
+    def test_the_english_legend(self):
+        from i18n_support import back_to_source, use_language
+        back_to_source()
+        self.addCleanup(use_language, 'zh_TW')
+        canvas = self.canvas([10.0, 40.0, 25.0])
+        self.assertEqual([text for _kind, text in canvas.legend_entries()],
+                         ['Each dictation', 'Rolling median (10 dictations)',
+                          'Median 25.0 tokens/s'])
+
+    def test_the_legend_is_painted_above_the_plot(self):
+        canvas = self.canvas(synthetic(30))
+        drawn = painted_texts(canvas)
+        plot_top = canvas.plot_rect().top()
+        names = {text: rect for rect, text in drawn}
+        for _kind, text in canvas.legend_entries():
+            self.assertIn(text, names)
+            self.assertLess(names[text].bottom(), plot_top)
+
+    def test_a_narrow_chart_wraps_the_legend_and_grows_taller_instead_of_overlapping(self):
+        wide, narrow = self.canvas(synthetic(30), 900), self.canvas(synthetic(30), 260)
+        self.assertGreater(narrow.height(), wide.height())
+        for canvas in (wide, narrow):
+            plot_top = canvas.plot_rect().top()
+            for rect, text in painted_texts(canvas):
+                if text in [t for _k, t in canvas.legend_entries()]:
+                    self.assertLess(rect.bottom(), plot_top)
+        narrow.grab()
+
+    def test_the_plot_keeps_the_same_height_whatever_the_legend_takes(self):
+        wide, narrow = self.canvas(synthetic(30), 900), self.canvas(synthetic(30), 260)
+        self.assertAlmostEqual(wide.plot_rect().height(), narrow.plot_rect().height(), delta=1.5)
+
+    def test_the_height_does_not_jump_when_the_first_data_arrive(self):
+        canvas = self.canvas([])
+        empty = canvas.heightForWidth(700)
+        canvas.set_rates(synthetic(5), 100)
+        self.assertEqual(canvas.heightForWidth(700), empty)
+
+    def test_the_tooltip_carries_the_rolling_median_the_median_and_the_mean(self):
+        canvas = self.canvas([10.0, 20.0, 60.0])
+        text = canvas.tooltip_for(2)
+        lines = text.split('\n')
+        self.assertEqual(lines[0], '第 3 次口述：60.0 token/秒')
+        self.assertIn('移動中位數：20.0 token/秒', lines)          # median of 10, 20, 60
+        self.assertIn('圖上各次的中位數：20.0 token/秒', lines)
+        self.assertIn('圖上各次的平均值：30.0 token/秒', lines)
+        self.assertNotIn('', lines)             # no blank line: it stays a plain, one-block tip
+
+    def test_the_mean_is_only_in_the_tooltip(self):
+        canvas = self.canvas([10.0, 20.0, 60.0])
+        for _kind, text in canvas.legend_entries():
+            self.assertNotIn('平均', text)
+            self.assertNotIn('ean', text)
+
+
 class Length(unittest.TestCase):
     def setUp(self):
         patched_config(self)

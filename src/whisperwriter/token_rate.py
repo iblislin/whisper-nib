@@ -34,6 +34,40 @@ MAX_RECORDS = 500
 # the lengths the status page offers; the ring holds the largest
 LENGTHS = (50, 100, 200, 500)
 DEFAULT_LENGTH = 100
+# the window of the chart's rolling-median curve, in records (#95)
+ROLLING_WINDOW = 10
+
+
+def median(values):
+    """The middle of `values` (the mean of the two middle ones for an even count); None when
+    there are none. One slow take (a CPU retry, a cold start) does not move it, which is why the
+    chart's reference line is this and not the mean (#95)."""
+    ordered = sorted(values)
+    count = len(ordered)
+    if not count:
+        return None
+    middle = count // 2
+    if count % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def mean(values):
+    """The arithmetic mean of `values`; None when there are none (the chart's tooltip only)."""
+    values = list(values)
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def rolling_median(values, window=ROLLING_WINDOW):
+    """One median per record: of that record and the `window` - 1 before it, so a record near the
+    start uses the fewer there are and the result is as long as `values` (it lines up with the
+    chart's points). A step change shows as a step, an isolated outlier not at all. A window
+    below 1 counts as 1."""
+    values = list(values)
+    window = max(1, int(window))
+    return [median(values[max(0, i - window + 1):i + 1]) for i in range(len(values))]
 
 
 def encode(rates):
