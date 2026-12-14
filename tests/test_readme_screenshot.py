@@ -46,6 +46,13 @@ def listing(root):
                   for folder, _dirs, names in os.walk(root) for name in names + _dirs)
 
 
+class SyntheticHotkeyIsValid(unittest.TestCase):
+    def test_the_pictured_activation_key_passes_the_settings_check(self):
+        # 'right ctrl' was pictured in the README with 「無法辨識的按鍵」 under it (0.3.0)
+        from whisperwriter.config_models import activation_keys_error
+        self.assertIsNone(activation_keys_error(shot.ACTIVATION_KEY))
+
+
 class SyntheticData(unittest.TestCase):
     TODAY = datetime.date(2026, 12, 9)
 

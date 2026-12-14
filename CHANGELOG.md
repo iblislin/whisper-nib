@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **README 的「錄音」截圖不再顯示「無法辨識的按鍵」**（#81）：截圖用的虛構設定把快捷鍵寫成 `right ctrl`（不是設定檔的格式），改為 `ctrl_right`，畫面顯示「右 Ctrl」；並加測試確保截圖用的快捷鍵通過設定的檢查。全部截圖依目前介面重拍。
+
 ## 0.3.0
 
 0.3.0 正式版。與 0.2.x 相比的重點（細節見下方 0.3.0-rc.1 到 rc.12）：「逐字稿」頁把影音檔轉成可修正的逐字稿並匯出 SRT／WebVTT／ASS／TXT（#14）；WhisperNib 伺服器（gateway、帳號服務、API key）與架設它的 agent skill（#21、#48、#67）；修正頁的改動標示、標註統計與比例條；連續模式的打字預覽與筆尖 spinner；失敗時以白話說明原因並保留於「診斷」頁（#69）；以及在 Colab 上微調自己模型的 notebook 與公開的 Common Voice 訓練資料集（#74）。本版另修正以下問題：
