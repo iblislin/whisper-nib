@@ -132,7 +132,7 @@ ELEMENTS = [
     element('Textarea', ['semantic_qt.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit'],
+    element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit', 'semantic_qt.DiffPlainTextEdit'],
             'collections/form: ui form textarea', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='border, radius and focus colour only (no padding rule, so a window may size the '
                   'box from the font)',

@@ -315,6 +315,11 @@ BODY_BACKGROUND = '#F9FAFB'
 # segment.css `.ui.secondary.segment`: the read-only "last submitted" box
 READONLY_BACKGROUND = '#F3F4F5'
 READONLY_TEXT = 'rgba(0, 0, 0, 0.6)'
+# The correction panel's diff blocks (#106): WhisperNib's own, Fomantic has no diff style. GitHub's
+# word-level diff colours in its light theme, as the maintainer named them in #106 (red `#FFCECB`,
+# green `#ABF2BC`): the top box marks what the correction removed, the bottom box what it added.
+DIFF_DELETED_BACKGROUND = '#FFCECB'
+DIFF_INSERTED_BACKGROUND = '#ABF2BC'
 # table.css `.ui.table tr td { border-top: 1px solid rgba(34,36,38,.1) }`: a table row divider
 TABLE_ROW_BORDER = 'rgba(34, 36, 38, 0.1)'
 # table.css `.ui.compact.table td` padding .5em .7em
@@ -365,6 +370,9 @@ DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600
 DURATION_SLOW_MS = 1200
 DURATION_EXTRA_SLOW_MS = 2400
+# How long the correction panel waits after the last keystroke before it compares the two boxes
+# again (#106). WhisperNib's own, not an animation: the scale's smallest step.
+DIFF_DEBOUNCE_MS = DURATION_FAST_MS
 # CSS easing keywords as the cubic-bezier(x1, y1, x2, y2) control points they stand for (the
 # curve runs from (0, 0) to (1, 1)); motion.cubic_bezier_curve() turns one into a QEasingCurve.
 # Qt's built-in polynomial in-out types are NOT these curves (they differ by up to ~0.1 of the

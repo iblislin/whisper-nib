@@ -28,7 +28,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import (
     QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPixmap, QTextCursor,
@@ -42,7 +42,9 @@ from PySide6.QtWidgets import (
 from whisperwriter import app_paths
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter import text_diff
 from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whisperwriter.ui.widgets.fonts import base_font
 from whisperwriter.ui.widgets.waveform import AudioTimeline
 from whisperwriter.ui import theme
@@ -630,7 +632,7 @@ class _ShortcutTable(QWidget):
         painter.end()
 
 
-class _TextEdit(QPlainTextEdit):
+class _TextEdit(DiffPlainTextEdit):
     """Enter submits, Shift+Enter submits as verified, Ctrl+Enter is the newline; Alt+Up /
     Alt+Down ask for the previous / next row (plain Up/Down still move the caret).
 
@@ -905,7 +907,7 @@ class CorrectionPanel(QWidget):
         # parent that gives the panel no extra space sizes both boxes the same.
         box_extra = theme.px(BOX_EXTRA_EM, base)
         box_min = line * BOX_MIN_LINES + box_extra
-        self.committed = QPlainTextEdit()
+        self.committed = DiffPlainTextEdit()
         self.committed.setReadOnly(True)
         self.committed.setFocusPolicy(Qt.NoFocus)
         self.committed.setFont(font)
@@ -963,6 +965,13 @@ class CorrectionPanel(QWidget):
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
         self.edit.textChanged.connect(self._text_typed)
+        # The diff blocks (#106): the two boxes are compared a moment after the last change of
+        # the correction, and at once when a row or a result is put in.
+        self._diff_timer = QTimer(self)
+        self._diff_timer.setSingleShot(True)
+        self._diff_timer.setInterval(theme.DIFF_DEBOUNCE_MS)
+        self._diff_timer.timeout.connect(self.update_diff)
+        self.edit.textChanged.connect(self._diff_timer.start)
         self.verify_button.clicked.connect(self.label_only)
         self.timeline.playPauseRequested.connect(self.toggle_playback)
         self.timeline.seekRequested.connect(self.player.setPosition)
@@ -1232,6 +1241,21 @@ class CorrectionPanel(QWidget):
         NOT_COMMITTED placeholder)."""
         if 0 <= row < len(self.state.entries):
             self.committed.setPlainText(self.state.committed.get(self.state.entries[row][0]) or '')
+            self.update_diff()
+
+    def diff_pending(self):
+        """Whether a change of the correction is waiting for its comparison."""
+        return self._diff_timer.isActive()
+
+    def update_diff(self):
+        """Compare the result box with the correction box and give each box its blocks (#106):
+        the top one what was removed, the bottom one what was added. Nothing is marked while
+        the texts are the same, or while the top box is empty (nothing to compare with)."""
+        self._diff_timer.stop()
+        old, new = self.committed.toPlainText(), self.edit.toPlainText()
+        removed, added = text_diff.diff_ranges(old, new) if old.strip() else ([], [])
+        self.committed.set_diff(removed, theme.DIFF_DELETED_BACKGROUND)
+        self.edit.set_diff(added, theme.DIFF_INSERTED_BACKGROUND)
 
     def toggle_playback(self):
         """Play / pause the selected recording (the timeline's button)."""
