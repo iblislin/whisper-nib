@@ -186,7 +186,7 @@ class LabelStats(QWidget):
         control.setObjectName(f'label_stats_{key}')
         control.setReadOnly(True)
         control.setFocusPolicy(Qt.NoFocus)      # a click does not move the focus border
-        control.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        control.setAlignment(Qt.AlignCenter)    # centred between icon and unit (maintainer 2026-12-14)
         control.setToolTip(tr(title))
         control.setAccessibleName(tr(title))
         self._fit_number(control)

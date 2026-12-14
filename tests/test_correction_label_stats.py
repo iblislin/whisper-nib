@@ -192,6 +192,12 @@ class StatsWidget(StatsCase):
             self.assertEqual(control.focusPolicy(), Qt.NoFocus, key)
             self.assertTrue(stats.unit(key), key)
 
+    def test_the_numbers_are_centred_in_their_boxes(self):
+        # the maintainer asked for middle alignment on Windows B (2026-12-14)
+        stats = self.make()
+        for key in ('labelled', 'corrected', 'exact', 'total'):
+            self.assertEqual(stats.control(key).alignment(), Qt.AlignCenter, key)
+
     def test_the_totals_come_from_the_background_read(self):
         write_clip(self.tmp, 'a.wav', 30)
         write_clip(self.tmp, 'b.wav', 10)
