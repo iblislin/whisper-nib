@@ -4,8 +4,10 @@
 tools/readme_screenshots.py (#81): the pictures of README.md and README.en.md are rendered from
 synthetic data only, and the READMEs and the tool agree on which pictures exist.
 
-What is pinned: every picture a README shows is a PNG in docs/images and every picture the tool
-writes is shown by the README of its language (a new picture needs a place in both); the
+What is pinned: the pictures are stored in Git LFS (`.gitattributes`), and a clone that has only
+the 130-byte pointer files fails with a message that says so; every picture a README shows is a
+PNG in docs/images and every picture the tool writes is shown by the README of its language (a
+new picture needs a place in both); the
 synthetic recordings folder holds the labels the Correction picture's statistics count; and a real
 render (a child process, as the tool runs: the pixel ratio is fixed when the QApplication is
 created) writes sane PNGs without touching a decoy home folder.
@@ -32,11 +34,15 @@ import readme_screenshots as shots  # noqa: E402
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 IMAGES = os.path.join(REPO, 'docs', 'images')
 README = {'zh_TW': 'README.md', 'en': 'README.en.md'}
+LFS_POINTER_HEADER = b'version https://git-lfs.github.com/spec/v1'
 
 
 def png_size(path):
     with open(path, 'rb') as f:
-        head = f.read(24)
+        head = f.read(max(24, len(LFS_POINTER_HEADER)))
+    assert not head.startswith(LFS_POINTER_HEADER), (
+        f'{os.path.relpath(path, REPO)} is a Git LFS pointer: run `git lfs install` once, '
+        'then `git lfs pull` (docs/dev-setup.md)')
     assert head[:8] == PNG_SIGNATURE, f'{path} is not a PNG'
     return struct.unpack('>II', head[16:24])
 
@@ -46,6 +52,38 @@ def referenced_images(readme):
     with open(os.path.join(REPO, readme), encoding='utf-8') as f:
         text = f.read()
     return set(re.findall(r'(?:\]\(|src=")docs/images/([^)"\s]+)', text))
+
+
+class GitLfs(unittest.TestCase):
+    def test_gitattributes_routes_the_readme_pictures_to_lfs_and_leaves_assets_alone(self):
+        def filter_of(path):
+            done = subprocess.run(['git', 'check-attr', 'filter', '--', path], cwd=REPO,
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip().rsplit(': ', 1)[-1]
+        for name in sorted(os.listdir(IMAGES)):
+            if name.endswith('.png'):
+                self.assertEqual(filter_of(f'docs/images/{name}'), 'lfs', name)
+        self.assertEqual(filter_of('docs/images/zh-TW-status.png'), 'lfs')        # control
+        self.assertEqual(filter_of('docs/images/colab/step-1.png'), 'lfs')
+        # the app ships these and the tests and PyInstaller read them from the checkout
+        self.assertEqual(filter_of('assets/microphone.png'), 'unspecified')
+
+    def test_a_pointer_file_fails_with_a_message_that_names_the_fix(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pointer = os.path.join(folder, 'zh-TW-status.png')
+            with open(pointer, 'w') as f:
+                f.write(f'{LFS_POINTER_HEADER.decode()}\noid sha256:{"0" * 64}\nsize 12345\n')
+            with self.assertRaises(AssertionError) as caught:
+                png_size(pointer)
+            self.assertIn('is a Git LFS pointer', str(caught.exception))
+            self.assertIn('git lfs pull', str(caught.exception))
+
+    def test_the_pictures_in_the_working_tree_are_real_pngs_not_pointers(self):
+        names = [n for n in os.listdir(IMAGES) if n.endswith('.png')]
+        self.assertGreaterEqual(len(names), 14)
+        for name in names:
+            png_size(os.path.join(IMAGES, name))
 
 
 class Naming(unittest.TestCase):

@@ -13,7 +13,6 @@ import sandboxed  # noqa: E402,F401
 import ast
 import os
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
@@ -21,15 +20,14 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStyle, QSystemTrayIcon  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import tray  # noqa: E402
+from whisperwriter import tray_icon  # noqa: E402
 
-ASSETS = os.path.join(REPO, 'assets')
 SETTINGS, CORRECT, LOGS, EXIT = '設定', '修正最近的口述', '開啟記錄資料夾', '結束'
 CHECK, DOWNLOAD = '檢查更新', ''     # the download item has no text until an update is found
 
@@ -87,19 +85,20 @@ class Icon(TrayCase):
         self.assertEqual(self.calls, ['window', 'window'])
 
     def test_set_status_maps_every_status_to_its_icon_and_tooltip(self):
-        idle = QIcon(os.path.join(ASSETS, 'whispernib-logo.ico'))
-        microphone = QIcon(os.path.join(ASSETS, 'microphone.png'))
-        pencil = QIcon(os.path.join(ASSETS, 'pencil.png'))
-        self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo')
-        expected = (('recording', microphone, 'recording'), ('transcribing', pencil, 'transcribing'),
+        # #77: every picture is tray_icon's solid rounded square; loading and error show idle's
+        pictures = {state: tray_icon.make_icon(state) for state in tray_icon.STATES}
+        idle, recording, transcribing = (pictures[s] for s in tray_icon.STATES)
+        self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo glyph')
+        expected = (('recording', recording, 'recording'), ('transcribing', transcribing, 'transcribing'),
                     ('error', idle, 'error'), ('loading', idle, 'loading'), ('idle', idle, 'idle'),
                     ('something-else', idle, 'idle'))
         for status, picture, word in expected:
             self.tray.set_status(status)
             self.assertTrue(same_picture(self.tray.icon.icon(), picture), status)
             self.assertEqual(self.tray.icon.toolTip(), tray.tray_tooltip(word), status)
-        self.assertFalse(same_picture(microphone, pencil), 'control: the pictures differ')
-        self.assertFalse(same_picture(microphone, idle), 'control: the pictures differ')
+        self.assertFalse(same_picture(recording, transcribing), 'control: the pictures differ')
+        self.assertFalse(same_picture(recording, idle), 'control: the pictures differ')
+        self.assertFalse(same_picture(transcribing, idle), 'control: the pictures differ')
 
     def test_the_status_icons_are_exposed_by_state_name(self):
         self.assertEqual(set(self.tray.icons), {'idle', 'recording', 'transcribing'})
@@ -127,17 +126,6 @@ class Icon(TrayCase):
                 mock.patch.object(QSystemTrayIcon, 'showMessage') as show:
             self.tray.show_message('WhisperNib', '你好')
         show.assert_not_called()
-
-    def test_the_logo_falls_back_to_the_png_when_the_ico_cannot_be_read(self):
-        with tempfile.TemporaryDirectory() as bundle:
-            os.makedirs(os.path.join(bundle, 'assets'))
-            with open(os.path.join(ASSETS, 'whispernib-logo.png'), 'rb') as f:
-                data = f.read()
-            with open(os.path.join(bundle, 'assets', 'whispernib-logo.png'), 'wb') as f:
-                f.write(data)
-            with mock.patch.object(tray.app_paths, 'bundle_dir', return_value=bundle):
-                icon = tray.logo_icon()
-                self.assertTrue(same_picture(icon, QIcon(os.path.join(ASSETS, 'whispernib-logo.png'))))
 
 
 class Menu(TrayCase):

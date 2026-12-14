@@ -25,7 +25,10 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 **The root holds only:** `README.md`, `README.en.md`, `LICENSE`, `NOTICE`, `LICENSING.md`,
 `CHANGELOG.md`, the configuration templates (`config.zh-TW.yaml`, `config.zh-TW.windows.yaml` —
 many tools and docs point at them by path), the dependency manifest (`pyproject.toml` /
-`poetry.lock`, #17), `.gitignore`, `.github/`, `.claude/`,
+`poetry.lock`, #17), `.gitignore`, `.gitattributes` (git reads it only from the
+checkout root or below: it routes the regenerated README screenshots `docs/images/**/*.png` to
+Git LFS, #81; `assets/` stays out of LFS because the app ships them and the tests read them from
+the checkout), `.github/`, `.claude/`,
 and the directories above. A new file at the root needs a reason written in the commit message,
 and this table updated.
 
