@@ -29,7 +29,7 @@ import wave
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame, QVBoxLayout, QWidget
 
@@ -40,6 +40,7 @@ from whisperwriter.ui.correction_panel import (STATUS_ICONS, audio_path, label_s
                                                phosphor_icon, status_icon)
 from whisperwriter.ui.ratio_bar import RatioBar
 from whisperwriter.ui.widgets.equal_columns_layout import EqualColumnsLayout
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 log = logging.getLogger('label_stats')
 
@@ -141,8 +142,6 @@ class LabelStats(QWidget):
     `read` returns wav -> action (default: every labelled clip); `durations` is a DurationCache.
     `debounce_ms` is how long to wait after the last change before reading again."""
 
-    loaded = Signal(object)     # a Tally, delivered to the GUI thread by a queued connection
-
     def __init__(self, state, read=None, durations=None, debounce_ms=None, parent=None):
         super().__init__(parent)
         self._read = read or label_statuses
@@ -156,7 +155,10 @@ class LabelStats(QWidget):
         self._timer.setSingleShot(True)
         self._timer.setInterval(theme.DURATION_FAST_MS if debounce_ms is None else debounce_ms)
         self._timer.timeout.connect(self._submit)
-        self.loaded.connect(self._apply)
+        # #117: the worker delivers a Tally on this relay (queued to the GUI thread), never with
+        # a signal of the widget, which the GUI thread may be deleting right now
+        self._relay = WorkerRelay()
+        self._relay.ready.connect(self._apply)
 
         self._base = max(1, self.fontInfo().pixelSize())
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -282,21 +284,20 @@ class LabelStats(QWidget):
 
     def _submit(self):
         try:
-            self._executor.submit(self._work)
+            self._executor.submit(self._work, self._relay)
         except RuntimeError:        # shut down with the widget
             pass
 
-    def _work(self):
-        """On the worker thread: the labels, then the length of each labelled clip."""
+    def _work(self, relay):
+        """On the worker thread: the labels, then the length of each labelled clip. It touches
+        only Python state of the widget, never its Qt side; the result goes out through `relay`,
+        which this call keeps alive (#117)."""
         try:
             result = tally(self._read(), self._durations.seconds)
         except Exception:
             log.exception('the label statistics could not be read')
             return
-        try:
-            self.loaded.emit(result)
-        except RuntimeError:        # the widget was deleted while reading
-            pass
+        relay.ready.emit(result)
 
     def _apply(self, result):
         self._show_counts(result)
