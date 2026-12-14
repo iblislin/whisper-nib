@@ -953,12 +953,14 @@ class CorrectionPanel(QWidget):
         # A Semantic button is 1em (its line-height) + 2 x .78571429em tall, the same as the
         # circular play button; Qt would size it from the font's taller line spacing.
         self.verify_button.setFixedHeight(self.timeline.diameter())
-        self.verify_button.setVisible(self.state.can_verify)
         recording = QHBoxLayout()
         recording.setSpacing(theme.px(0.5, base))
         recording.addWidget(self.timeline, 1)
         recording.addWidget(self.verify_button)
         layout.addLayout(recording)
+        # only now, with the button inside the panel: setVisible(True) on a widget that has no
+        # parent yet shows it as a top-level window of its own (#14)
+        self.verify_button.setVisible(self.state.can_verify)
 
         # What the keys do: a table instead of the one-line hint (rc.4).
         self.shortcuts = _ShortcutTable(font)
