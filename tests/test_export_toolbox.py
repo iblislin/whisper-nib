@@ -36,6 +36,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_theme import dispose, themed  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 from whisperwriter.transcripts import subtitles  # noqa: E402
 from whisperwriter.transcripts.subtitles import Style  # noqa: E402
 from whisperwriter.ui import export_toolbox  # noqa: E402
@@ -367,7 +368,14 @@ class Remembering(Case):
         box = self.toolbox()
         self.swatch(box.text_swatches, '#00FF00').click()
         self.assertFalse(os.path.exists(self.state_file), 'not at once: a slider would write on every tick')
-        QTest.qWait(export_toolbox.SAVE_DELAY_MS + 200)
+        def saved():
+            try:
+                return self.read()[export_toolbox.STATE_KEY]['text_colour'] == '#00FF00'
+            except (OSError, ValueError, KeyError):    # not written yet, or being written
+                return False
+
+        assert_within(self, saved,
+                      f'the click to be saved by itself ({export_toolbox.SAVE_DELAY_MS} ms pause)')
         self.assertEqual(self.read()[export_toolbox.STATE_KEY]['text_colour'], '#00FF00')
 
     def test_hiding_the_toolbox_saves_at_once(self):

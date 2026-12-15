@@ -19,6 +19,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -320,10 +321,12 @@ class FocusFadeHelper(unittest.TestCase):
             self.skipTest('offscreen platform gave no focus')
         self.assertTrue(fade.is_animating())
         self.assertEqual(fade.animation.duration(), tokens.FOCUS_FADE_MS)
-        QTest.qWait(tokens.FOCUS_FADE_MS + 80)
+        assert_within(self, lambda: not fade.is_animating() and 'border-color' in a.styleSheet(),
+                      'the focus fade to end holding the focus colour')
         self.assertIn('border-color', a.styleSheet())      # focused: holds the focus colour
         b.setFocus()
-        QTest.qWait(tokens.FOCUS_FADE_MS + 80)
+        assert_within(self, lambda: a.styleSheet() == '',
+                      'the fade out to give the app stylesheet back')
         self.assertEqual(a.styleSheet(), '')                # at rest: the app stylesheet again
 
 

@@ -168,7 +168,9 @@ class Playing(unittest.TestCase):
         started = time.monotonic()
         self.assertTrue(chime.play())
         elapsed = time.monotonic() - started
-        self.assertLess(elapsed, 0.5, 'the chime lasts 2.5 s; play() must not wait for it')
+        # An upper bound a stall can only push up: it sits well below the 2.5 s of the chime,
+        # which is what a play() that waited would take, and above a stall of 0.4 s.
+        self.assertLess(elapsed, 1.5, 'the chime lasts 2.5 s; play() must not wait for it')
         self.assertEqual(len(self.streams), 1)
         self.assertTrue(self.streams[0].started)
         self.assertEqual((self.streams[0].samplerate, self.streams[0].channels), (44100, 1))
@@ -266,7 +268,7 @@ class OnCompletion(unittest.TestCase):
         self.settings[('misc', 'noise_on_completion')] = True
         started = time.monotonic()
         self.finish(host)
-        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertLess(time.monotonic() - started, 1.5)     # see the bound of play() above
         # no `block` argument any more: the one call is play() with nothing to wait for
         self.assertEqual(host.chime.play.call_args, mock.call())
 

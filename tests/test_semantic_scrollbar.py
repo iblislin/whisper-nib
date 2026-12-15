@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
-import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +29,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.semantic_qt import ScrollbarFade, build_stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 
 def hover(bar, pos):
@@ -109,13 +109,11 @@ class Fade(unittest.TestCase):
         APP.processEvents()
 
     def wait_for_fade(self):
-        """Until the fade has finished (5 s ceiling), rather than a fixed FADE_MS + 80 ms: on
-        a loaded machine the animation's timer can start late (#66: a parallel full run once
-        saw the thumb still at its start colour after 280 ms)."""
+        """Until the fade has finished, rather than a fixed FADE_MS + 80 ms: on a loaded machine
+        the animation's timer can start late (#66: a parallel full run once saw the thumb still
+        at its start colour after 280 ms)."""
         QTest.qWait(tokens.SCROLLBAR_FADE_MS)
-        deadline = time.monotonic() + 5.0
-        while self.fade.is_animating() and time.monotonic() < deadline:
-            QTest.qWait(20)
+        assert_within(self, lambda: not self.fade.is_animating(), 'the scrollbar fade to finish')
 
     def test_hovering_the_thumb_fades_to_the_hover_colour(self):
         self.assertEqual(self.fade.animation.duration(), tokens.SCROLLBAR_FADE_MS)
@@ -207,9 +205,12 @@ class QtOwnedScrollBar(unittest.TestCase):
         del fade
         bar.deleteLater()
         del bar
-        QTest.qWait(10)
-        APP.sendPostedEvents(None, QEvent.DeferredDelete)
-        self.collect()
+        def gone():
+            APP.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.collect()
+            return key not in scrollbar._fades
+
+        assert_within(self, gone, 'the destroyed bar to drop its fade entry')
         self.assertNotIn(key, scrollbar._fades)
 
 

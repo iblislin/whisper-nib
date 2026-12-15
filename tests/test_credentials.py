@@ -162,9 +162,14 @@ class FileFallbackTest(CredentialsCase):
         with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
             credentials.store(SERVER, SENTINEL)
             credentials.reset_cache()
+            reads = self.fake.reads
             started = time.monotonic()
             self.assertEqual(credentials.get(SERVER), SENTINEL)
-            self.assertLess(time.monotonic() - started, 0.15)
+            # Not waited for: the blocked store is not asked at all. (That was a bound of 0.15 s
+            # on the time, which a stall of the process breaks; a call that waited would have
+            # spent the whole 0.2 s timeout, and now shows as a read of the store.)
+            self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_a_get_that_blocks_returns_no_key_in_time_and_is_not_retried_at_once(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
@@ -173,9 +178,11 @@ class FileFallbackTest(CredentialsCase):
             started = time.monotonic()
             self.assertIsNone(credentials.get(SERVER))
             self.assertLess(time.monotonic() - started, 1.5)
+            reads = self.fake.reads
             started = time.monotonic()
             self.assertIsNone(credentials.get(SERVER))
-            self.assertLess(time.monotonic() - started, 0.15)
+            self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL

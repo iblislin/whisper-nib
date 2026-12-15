@@ -63,4 +63,23 @@ def install(case):
     case.addCleanup(patch.stop)
     credentials.reset()
     case.addCleanup(credentials.reset)
+    # Registered last, so it runs FIRST: before the cache is reset and the fake store, the file
+    # path and the keyring are put back (#135).
+    case.addCleanup(join_prefetch_threads, case)
     return fake
+
+
+def join_prefetch_threads(case):
+    """Wait for every `credential-prefetch` thread (credentials.prefetch: started by
+    main._prepare_api_key and by the account panel's refresh, and never waited for).
+
+    A prefetch reads the store and THEN writes what it read into the process-wide cache. One
+    that was between the two when its test ended wrote into the NEXT test's cache: the key of
+    test_a_failed_migration_... was the answer test_a_leftover_config_key_... got from
+    credentials.get() (#135). The program has the same ordering hazard on one origin: a late
+    prefetch overwrites what store() cached in the meantime."""
+    import threading
+    for thread in threading.enumerate():
+        if thread.name == 'credential-prefetch':
+            thread.join(20)
+            case.assertFalse(thread.is_alive(), 'a credential prefetch outlived its test')

@@ -329,6 +329,8 @@ class Coalescing(IndicatorCase):
         self.addCleanup(self.badge.hide)
         self.badge.updateStatus('recording')
         self.badge.pulse.stop()                            # the pulse repaints on its own
+        # A flush, not a wait for a result: qWait runs the event loop at least once, which
+        # delivers the repaints the show queued; nothing asserted below depends on how long.
         QTest.qWait(150)
         painted.clear()
         clock = QElapsedTimer()
@@ -364,7 +366,7 @@ class Coalescing(IndicatorCase):
     def test_levels_without_an_event_loop_turn_cause_no_repaint(self):
         self.badge.updateStatus('recording')
         self.badge.pulse.stop()
-        QTest.qWait(150)
+        QTest.qWait(150)            # a flush, as above: the loop runs at least once
         calls = []
         with mock.patch.object(RecIndicator, 'update', lambda widget, *a: calls.append(1)):
             for _ in range(200):

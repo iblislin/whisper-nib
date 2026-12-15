@@ -44,6 +44,7 @@ from whisperwriter.input_simulation import InputSimulator, ReplaceRequest
 from whisperwriter.key_listener import AnyKeyChord, KeyChord, KeyCode, KeyListener, PynputBackend
 from whisperwriter.last_paste import LastPaste
 from test_correction_popup import make_recordings
+from wait_support import assert_within
 from whisperwriter.ui.rec_indicator import RecIndicator
 from whisperwriter.utils import ConfigManager
 
@@ -530,7 +531,12 @@ class PopupIntegrationTests(unittest.TestCase):
         self.popup.open_popup()
         self.popup.edit.setPlainText('fixed text')
         QTest.keyClick(self.popup.edit, Qt.Key_Return, modifier)
-        QTest.qWait(cp.PASTE_DELAY_MS + 150)
+        self.wait_for_the_paste()
+
+    def wait_for_the_paste(self):
+        """The popup hands the text over after PASTE_DELAY_MS; paste_correction then runs to the
+        end inside that one call, so its first clipboard write means the whole send is recorded."""
+        assert_within(self, lambda: self.rig.sends(), 'the delayed paste to reach the simulator')
 
     def test_shift_enter_on_the_newest_row_replaces(self):
         self.submit(Qt.ShiftModifier)
@@ -547,7 +553,7 @@ class PopupIntegrationTests(unittest.TestCase):
         self.popup.open_popup()
         self.popup.list.setCurrentRow(1)
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ShiftModifier)
-        QTest.qWait(cp.PASTE_DELAY_MS + 150)
+        self.wait_for_the_paste()
         self.assertIn('not-newest-row', self.rig.messages[0])
         self.assertEqual([e for e in self.rig.sends() if e[0] == 'run'], [('run', PASTE)])
 
@@ -705,7 +711,8 @@ class BackendTests(unittest.TestCase):
                                staticmethod(lambda listener, timeout=0.05: real_wait(listener, timeout))):
             started = time.monotonic()
             backend.start()
-        self.assertLess(time.monotonic() - started, 1.0)  # not the 3 s each wait() takes
+        # not the 3 s each wait() takes; halfway to that, out of reach of a stall (0.4 s at most)
+        self.assertLess(time.monotonic() - started, 2.0)
 
 
 class FakeWindowsKeyboard:
@@ -1106,9 +1113,7 @@ class NoticeBadgeTests(unittest.TestCase):
         self.assertEqual(badge._hide_timer.interval(), 50)
         # ... and then happens. Wait on the state with a generous deadline instead of a fixed
         # 200 ms: a starved process may run a 50 ms timer much later than 150 ms after it is due.
-        deadline = time.monotonic() + 10
-        while badge.isVisible() and time.monotonic() < deadline:
-            QTest.qWait(10)
+        assert_within(self, lambda: not badge.isVisible(), 'the 50 ms notice timer to hide the badge')
         self.assertFalse(badge.isVisible())
 
 

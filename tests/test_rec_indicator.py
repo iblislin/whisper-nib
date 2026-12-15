@@ -12,7 +12,6 @@ import sandboxed  # noqa: E402,F401
 import datetime
 import os
 import sys
-import time
 import unittest
 from unittest import mock
 
@@ -20,6 +19,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from i18n_support import zh_tw_module  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 _PLAIN = []
 
@@ -110,16 +110,12 @@ class KeptBehaviour(unittest.TestCase):
         self.addCleanup(self.badge.hide)
 
     def test_an_error_hides_itself(self):
-        from PySide6.QtTest import QTest
         with mock.patch.object(rec_indicator, 'ERROR_HIDE_MS', 50):
             self.badge.updateStatus('error')
         self.assertTrue(self.badge.isVisible())
         # Wait for the hide rather than a fixed 200 ms: on a loaded machine the 50 ms timer can
         # fire late (a full suite on main once saw it still visible after 200 ms).
-        # (PySide6's QTest has no qWaitFor, so poll with a 5 s ceiling.)
-        deadline = time.monotonic() + 5.0
-        while self.badge.isVisible() and time.monotonic() < deadline:
-            QTest.qWait(20)
+        assert_within(self, lambda: not self.badge.isVisible(), 'the 50 ms error timer to hide the badge')
         self.assertFalse(self.badge.isVisible())
 
     def test_an_unknown_status_hides_it(self):
@@ -692,11 +688,11 @@ class Morph(unittest.TestCase):
 
     def test_it_really_runs_and_ends_on_the_transcribing_label(self):
         from PySide6.QtCore import QAbstractAnimation
-        from PySide6.QtTest import QTest
         self.badge.updateStatus('recording')
         self.badge.updateStatus('transcribing')
         self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Running)
-        QTest.qWait(self.tokens.DURATION_FAST_MS + 200)
+        assert_within(self, lambda: self.badge.morph.state() == QAbstractAnimation.Stopped,
+                      f'the {self.tokens.DURATION_FAST_MS} ms morph to the transcribing label to end')
         self.assertEqual(self.badge.morph.state(), QAbstractAnimation.Stopped)
         self.assertEqual(self.badge.width(), self.transcribing_width)
 

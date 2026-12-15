@@ -13,7 +13,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
-import time
 import unittest
 from unittest import mock
 
@@ -22,6 +21,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
+from wait_support import wait_for  # noqa: E402
 
 _TODAY = []
 
@@ -64,12 +64,10 @@ def within(field, widget):
     return QRect(widget.mapTo(field, QPoint(0, 0)), widget.size())
 
 
-def wait_until(condition, seconds=2.0):
-    end = time.monotonic() + seconds
-    while not condition() and time.monotonic() < end:
-        APP.processEvents()
-        time.sleep(0.005)
-    return condition()
+def wait_until(condition):
+    """True when `condition` came true within wait_support.LIMIT_S (the shared wait; it had a
+    2 s limit, and a stall of the process counts against such a limit)."""
+    return wait_for(condition, step_ms=5)
 
 
 class Preview(unittest.TestCase):
@@ -247,7 +245,7 @@ class Preview(unittest.TestCase):
         self.assertTrue(preview.wave_timer.isActive())
         self.assertEqual(preview.wave_timer.interval(), rec_indicator.WAVE_PEAK_MS)
         self.assertTrue(wait_until(
-            lambda: preview.indicator.levels() != full[:rec_indicator.WAVE_PEAKS], 1.0))
+            lambda: preview.indicator.levels() != full[:rec_indicator.WAVE_PEAKS]))
         shown = preview.indicator.levels()
         starts = [k for k in range(1, 401) if full[k:k + rec_indicator.WAVE_PEAKS] == shown]
         self.assertEqual(len(starts), 1, 'the buffer is one window of the simulated wave')
@@ -257,7 +255,7 @@ class Preview(unittest.TestCase):
                                       rec_indicator.WAVE_PEAK_MS / 1000)
         self.button.click()
         preview = self.preview()
-        self.assertTrue(wait_until(lambda: preview.indicator.levels() != expected, 1.0))
+        self.assertTrue(wait_until(lambda: preview.indicator.levels() != expected))
         self.button.click()
         self.assertIs(self.preview(), preview)
         self.assertEqual(preview.indicator.levels(), expected)
@@ -268,13 +266,17 @@ class Preview(unittest.TestCase):
         self.button.click()
         preview = self.preview()
         self.assertTrue(preview.wave_timer.isActive())
+        # The positive control of the absence asserted below: the wave DOES move while it runs.
+        running = preview.indicator.levels()
+        self.assertTrue(wait_until(lambda: preview.indicator.levels() != running),
+                        'control: the wave moves while the preview runs')
         preview.duration_ms = 40                    # the end of the preview, not 3 s from now
         self.button.click()
         self.assertTrue(wait_until(lambda: not preview.indicator.isVisible()))
         self.assertFalse(preview.timer.isActive())
         self.assertFalse(preview.wave_timer.isActive())
         frozen = preview.indicator.levels()
-        QTest.qWait(150)
+        QTest.qWait(150)            # five ticks of the 30 ms wave timer: an absence, see the control above
         self.assertEqual(preview.indicator.levels(), frozen)
 
 
