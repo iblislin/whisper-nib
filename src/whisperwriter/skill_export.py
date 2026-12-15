@@ -17,6 +17,8 @@ repository, which the Windows MSI ships as `<bundle>/server/skill/whisper-server
   the skill installs the server of the release it came with. The repository's copy is never
   changed. A build that is not a release (a source checkout between tags: `dev (abc1234)`, a
   `git describe` with a distance) has no version to stamp, and the skill keeps its own.
+- A skill folder that is missing or holds no file raises ValueError (`skill_contents`), for the zip
+  and the install alike: an empty zip is never written (#128).
 - The file is written under a temporary name next to the destination and moved into place at the
   end, so a failure leaves nothing behind.
 
@@ -96,6 +98,22 @@ def stamp(skill_md, version):
     return stamped + rest
 
 
+def stamped_version(skill_md):
+    """The `metadata.whispernib-version` that SKILL.md's front matter holds (str: the text of a
+    SKILL.md), or None when there is no front matter, no such line or an empty value. Reading
+    only: `stamp` is the writer."""
+    if not skill_md.startswith('---\n'):
+        return None
+    end = skill_md.find('\n---', 4)
+    if end < 0:
+        return None
+    match = _VERSION_LINE.search(skill_md[:end])
+    if match is None:
+        return None
+    value = match.group(0)[len(match.group(1)):].strip().strip('"').strip()
+    return value or None
+
+
 def is_text(name):
     """Whether the skill file `name` is read as text (its line ends are the skill's to set):
     decided by the suffix, never by sniffing the content, so a binary file added to the skill
@@ -115,10 +133,15 @@ def to_lf(name, data):
 def skill_contents(version, root=None):
     """(name, bytes, unix mode) of every file of the skill, text files with LF line ends whatever
     the checkout made of them (`to_lf`), SKILL.md stamped with `version` (None: unchanged); the
-    one reading of the folder that the zip and the install share."""
+    one reading of the folder that the zip and the install share. A folder that is missing or
+    holds no file raises ValueError at the first item: an empty zip, or an install of an empty
+    folder, is never the answer (the installation's skill is damaged, not the disk)."""
     root = root or skill_dir()
     simulate.fire('skill')          # #126: `--simulate-error skill` (a no-op without the switch)
-    for name in skill_files(root):
+    names = skill_files(root)
+    if not names:
+        raise ValueError(f'the skill folder {root} is missing or has no files')
+    for name in names:
         with open(os.path.join(root, *name.split('/')), 'rb') as f:
             data = to_lf(name, f.read())
         if name == 'SKILL.md' and version:

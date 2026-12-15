@@ -10,7 +10,8 @@ What is pinned: both buttons are on the page in both languages and the page neve
 than its viewport at the minimum width; the install target follows CLAUDE_CONFIG_DIR (the tests
 point it into a throwaway folder: nothing here touches the real ~/.claude); a fresh install shows
 the themed result message with the path; an existing folder asks through the themed Modal
-(「覆蓋」 primary, 「取消」), cancelling changes nothing and overwriting replaces it; a failure
+(「更新」 primary, 「取消」; #128 has the states, tests/test_settings_skill_manage.py), cancelling
+changes nothing and confirming replaces it; a failure
 keeps the old folder, goes through error_log.report and says the reason under the setting; the
 import fills the Base URL in the FORM only (the stored config is not touched), says whether
 sign-in is available, warns for plain http, and a refused file (version, address, a `token` key)
@@ -156,9 +157,12 @@ class OnTheApiPageInChinese(Case):
                 self.button(INSTALL).click()
         self.assertTrue(shown.called)
         (modal,) = made
-        self.assertIn('已有同名的 skill，要覆蓋嗎？', modal.text_label.text())
-        self.assertEqual([b.text() for b in modal.buttons()], ['取消', '覆蓋'])
-        self.assertEqual(modal.primary_button().text(), '覆蓋')
+        # a folder nobody recorded (made by hand, or by 0.3.1-rc.1 / rc.2): the one question of
+        # #128 says so, names the folder and where the old one is kept
+        self.assertIn('沒有紀錄這份 skill 是哪個版本', modal.text_label.text())
+        self.assertIn(self.target, modal.text_label.text())
+        self.assertEqual([b.text() for b in modal.buttons()], ['取消', '更新'])
+        self.assertEqual(modal.primary_button().text(), '更新')
 
 
 class Installing(Case):
@@ -175,7 +179,8 @@ class Installing(Case):
         asked, told, out = self.click_install()
         asked.assert_not_called()                       # nothing to overwrite: no question
         self.assertEqual(sorted(os.listdir(os.path.join(self.config, 'skills'))), ['whisper-server-setup'])
-        self.assertEqual(sorted(os.listdir(self.target)), ['SKILL.md', 'assets', 'scripts'])
+        self.assertEqual(sorted(os.listdir(self.target)),
+                         [skill_install.MANIFEST_NAME, 'SKILL.md', 'assets', 'scripts'])
         with open(os.path.join(self.target, 'SKILL.md'), encoding='utf-8') as f:
             self.assertIn('whispernib-version: "0.3.0-rc.12"', f.read())
         told.assert_called_once()
@@ -201,7 +206,7 @@ class Installing(Case):
         asked.assert_called_once()
         (parent, title, text), kwargs = asked.call_args
         self.assertIn(self.target, text)
-        self.assertEqual(kwargs, {'yes': 'Overwrite', 'no': 'Cancel'})
+        self.assertEqual(kwargs, {'yes': 'Update', 'no': 'Cancel'})
         told.assert_not_called()
         self.assertEqual(sorted(os.listdir(self.target)), ['my-notes.txt', 'scripts'])
         self.assertTrue(os.path.exists(marker))                 # nothing replaced

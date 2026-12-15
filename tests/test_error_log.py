@@ -147,6 +147,36 @@ class TheSkillThatCannotBePrepared(unittest.TestCase):
             simulate.fire('skill')
 
 
+class TheSkillThatCannotBeRemoved(unittest.TestCase):
+    """#128: removing the skill from Claude Code can fail (a program holds a file of the folder
+    open). It is a failure of its own: 「The file was not saved」 would say the wrong thing."""
+
+    def test_the_remove_stage_has_its_own_code_in_the_export_category(self):
+        for error in (PermissionError(13, 'Access is denied'), OSError('x'), RuntimeError('y')):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(error_log.classify(error, error_log.SKILL_REMOVE),
+                                 ('export', 'skill-not-removed'))
+        self.assertIn('skill-not-removed', error_log.CODES)
+
+    def test_the_words_are_about_a_folder_that_stayed_not_about_saving(self):
+        for text in (error_log.code_title('skill-not-removed'),
+                     error_log.code_summary('skill-not-removed'),
+                     error_log.code_advice('skill-not-removed'),
+                     error_log.code_hint('skill-not-removed')):
+            self.assertTrue(text)
+            self.assertNotIn('儲存', text)
+            self.assertNotIn('磁碟', text)
+        self.assertIn('移除', error_log.code_title('skill-not-removed'))
+        self.assertIn('原樣', error_log.code_advice('skill-not-removed'))
+
+    def test_the_simulated_failure_is_a_permission_error_spent_after_one_use(self):
+        self.addCleanup(simulate.disarm)
+        simulate.arm('skill-remove')
+        with self.assertRaises(PermissionError):
+            simulate.fire('skill-remove')
+        simulate.fire('skill-remove')           # control: spent, the next one passes
+
+
 class Texts(unittest.TestCase):
     def test_the_label_says_a_short_reason_in_zh_tw(self):
         self.assertEqual(error_log.category_label('gpu'), 'GPU 錯誤')
@@ -317,7 +347,7 @@ class Simulate(unittest.TestCase):
     def test_the_kinds_are_the_five_of_the_issue_the_dead_microphone_of_76_the_gone_window_of_75_and_the_font(self):
         self.assertEqual(simulate.KINDS,
                          ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network',
-                          'dead-mic', 'target-gone', 'font', 'export', 'skill'))
+                          'dead-mic', 'target-gone', 'font', 'export', 'skill', 'skill-remove'))
 
     def test_dev_mode_is_off_unless_asked_for(self):
         self.assertFalse(simulate.dev_mode([], {}))
