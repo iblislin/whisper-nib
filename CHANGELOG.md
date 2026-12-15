@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **伺服器架設 skill 先問使用情境再選路徑，新增個人用的 Windows 主機路徑**：skill 的第一步改成問使用者（一個人還是團隊、GPU 在哪台機器與廠牌、那台機器的作業系統、WhisperNib 跑在哪裡、有沒有 Docker），再依答案選：app 與 GPU 在同一台機器就不需要伺服器；只有自己用、GPU 在 Windows 主機、app 在那台機器的虛擬機或同一個私有網路的另一台機器，就用新的 `references/personal-windows-host.md`（直接用 Windows 版 app 內附的 `whisper-server.exe`，綁在主機的一個虛擬網卡位址，加一條只限該程式、連接埠與網段的防火牆規則，不用 Docker、沒有金鑰）；團隊、登入、多把金鑰或 Linux 主機維持原本的 Docker 路徑，內容不變。這份說明寫著實測過與沒測過的部分，並記下三個與這條路徑有關的 app 現況（沒有金鑰時請求會失敗、一般 whisper-server 會被當成「伺服器比 app 舊」、熱詞不會被這種伺服器讀取）（#127）。
+
 ## 0.3.1-rc.2
 
 第二個 0.3.1 候選版（測試版）：在 rc.1 之上只改系統匣圖示：平常的圖示恢復成 0.3.0 的樣子，錄音中維持紅色底，轉寫中改為較深的藍色底。

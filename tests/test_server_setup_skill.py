@@ -198,5 +198,130 @@ class DetectHostTests(unittest.TestCase):
                 self.assertIn(heading, proc.stdout, f'{name}: {heading}')
 
 
+SIDECAR_NAME = 'personal-windows-host.md'
+SIDECAR_REL = 'references/' + SIDECAR_NAME
+SIDECAR = os.path.join(SKILL, 'references', SIDECAR_NAME)
+
+
+def step_zero(text):
+    """The section of SKILL.md between '## 0.' and the rules."""
+    start = text.index('## 0. Ask about the situation')
+    return text[start:text.index('## Rules that hold for the whole task')]
+
+
+class ScenarioFirstTests(unittest.TestCase):
+    """#127: the skill asks about the situation before it does anything and picks a path; the
+    personal path is a sidecar document in the skill's own folder."""
+
+    def setUp(self):
+        self.text = read(SKILL_MD)
+
+    def test_the_questions_come_before_the_rules_and_before_every_step(self):
+        zero = self.text.index('## 0. Ask about the situation')
+        self.assertLess(zero, self.text.index('## Rules that hold for the whole task'))
+        self.assertLess(zero, self.text.index('## Needs on the host'))
+        self.assertLess(zero, self.text.index('## 1. Look at the host'))
+
+    def test_it_asks_who_where_the_gpu_is_the_os_where_the_app_runs_and_docker(self):
+        block = step_zero(self.text).lower()
+        for word in ('who will use it', 'gpu', 'nvidia', 'windows', 'vm', 'same network',
+                     'internet', 'docker', 'in one message', 'skip'):
+            self.assertIn(word, block, word)
+
+    def test_the_table_names_all_three_paths(self):
+        block = step_zero(self.text)
+        self.assertIn('**No server is needed.**', block)
+        self.assertIn('**Personal sidecar.**', block)
+        self.assertIn('**Docker path.**', block)
+        self.assertIn('`references/' + SIDECAR_NAME + '`', block)
+
+    def test_the_old_ask_section_is_gone_so_nothing_is_asked_twice(self):
+        self.assertNotIn('## What to ask the user first', self.text)
+
+    def test_the_description_triggers_the_personal_case(self):
+        head = self.text.split('\n---', 1)[0]
+        description = [line for line in head.splitlines() if line.startswith('description:')][0]
+        for word in ('personal', 'Windows', 'VM', 'no Docker', 'whisper-server.exe'):
+            self.assertIn(word, description, word)
+
+    def test_the_rules_still_say_never_0_0_0_0_for_the_sidecar_too(self):
+        self.assertIn('never `0.0.0.0`', self.text)
+
+
+class SidecarTests(unittest.TestCase):
+
+    def setUp(self):
+        self.text = read(SIDECAR)
+
+    def test_the_file_exists_and_skill_md_links_it_with_when_to_read_it(self):
+        self.assertTrue(os.path.isfile(SIDECAR))
+        skill = read(SKILL_MD)
+        self.assertIn(SIDECAR_REL, skill)
+        self.assertIn('Read `' + SIDECAR_REL + '` and follow it', skill)
+
+    def test_it_is_one_level_below_the_skill_folder(self):
+        self.assertEqual(os.path.relpath(SIDECAR, SKILL).count(os.sep), 1)
+
+    def test_the_command_has_the_route_the_app_posts_to_and_one_named_address(self):
+        self.assertIn("'--inference-path', '/v1/audio/transcriptions'", self.text)
+        self.assertIn("'--host', $ip", self.text)
+        for line in self.text.splitlines():
+            if line.lstrip().startswith(('$flags', "'--host'", '& $server')):
+                self.assertNotIn('0.0.0.0', line)
+
+    def test_it_never_binds_the_wildcard_address(self):
+        for match in re.finditer(r'0\.0\.0\.0', self.text):
+            around = self.text[max(0, match.start() - 60):match.end() + 60]
+            self.assertRegex(around, r'(?i)never|do not|not `0\.0\.0\.0`|0\.0\.0\.0`?\.', around)
+
+    def test_the_flags_taken_from_the_app_are_there_with_a_reason_each(self):
+        for flag in ('-bs 5 -bo 5', '-sns', '--carry-initial-prompt', '--vad -vm', '-ng', '-nfa',
+                     '--inference-path'):
+            self.assertIn('| `' + flag, self.text, flag)
+
+    def test_the_firewall_rule_is_limited_to_program_port_and_remote_subnet_and_has_an_undo(self):
+        self.assertIn('New-NetFirewallRule', self.text)
+        for part in ('-Program $server', '-LocalPort $port', '-RemoteAddress "$ip/$prefix"'):
+            self.assertIn(part, self.text, part)
+        self.assertIn('Remove-NetFirewallRule', self.text)
+        self.assertIn('ask first', self.text)
+
+    def test_the_key_the_app_needs_is_explained(self):
+        self.assertIn('any non-empty text', self.text)
+        self.assertIn('Missing credentials', self.text)
+
+    def test_it_says_what_was_tested_and_what_was_not(self):
+        self.assertIn('## What was tested, and what was not', self.text)
+        self.assertIn('**Not tested:**', self.text)
+
+    def test_it_holds_no_secret_like_value(self):
+        self.assertIsNotNone(re.search(r'[A-Za-z0-9]{8,}', self.text))        # control: the scan has input
+        for number, line in enumerate(self.text.splitlines(), 1):
+            self.assertIsNone(re.search(r'[A-Za-z0-9+_=-]{32,}', line.replace('---', '')),
+                              f'line {number}: a long token-like run')
+            self.assertIsNone(re.search(r'(?i)(bearer\s+\S{8,}|sk-[A-Za-z0-9]{10,}|ghp_|glpat-)', line),
+                              f'line {number}')
+            self.assertIsNone(re.search(r'(?i)\b(password|secret|token|api[_-]?key)\s*[:=]\s*\S{6,}', line),
+                              f'line {number}')
+
+
+class SidecarIsPartOfTheExportedSkillTests(unittest.TestCase):
+
+    def test_the_skill_files_and_the_exported_zip_contain_it(self):
+        sys.path.insert(0, os.path.join(REPO, 'src'))
+        import tempfile
+        import zipfile
+        from whisperwriter import skill_export
+        self.assertIn(SIDECAR_REL, skill_export.skill_files())
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = os.path.join(tmp, 'skill.zip')
+            skill_export.write_zip(dest, '0.3.1')
+            with zipfile.ZipFile(dest) as z:
+                names = z.namelist()
+                self.assertIn('whisper-server-setup/' + SIDECAR_REL, names)
+                self.assertEqual(z.read('whisper-server-setup/' + SIDECAR_REL),
+                                 open(SIDECAR, 'rb').read())
+
+
 if __name__ == '__main__':
     unittest.main()
