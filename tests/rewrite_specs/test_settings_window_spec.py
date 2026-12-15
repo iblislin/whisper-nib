@@ -153,6 +153,8 @@ class Case(unittest.TestCase):
         # the real exception class (the window catches it), and "no key cached" by default
         self.credentials.CredentialError = credentials_module.CredentialError
         self.credentials.peek.return_value = None
+        # whether the environment's key applies to a server is the real rule (#132)
+        self.credentials.env_key_applies.side_effect = credentials_module.env_key_applies
         # what is remembered of the signed-in account is a file under the user's data folder
         patch = mock.patch.object(sw, 'app_sign_in')
         self.app_sign_in = patch.start()
@@ -1082,6 +1084,16 @@ class SecretField(Case):
         self.assertEqual(self.key(w).widget.text(), '')
         self.assertIn('OPENAI_API_KEY', self.key(w).widget.placeholderText())
         self.assertNotIn('sk-from-env', self.key(w).widget.placeholderText())
+
+    def test_the_environment_variable_is_not_named_for_a_server_of_ones_own(self):
+        # #132: it is the key of api.openai.com only, so it does not override this field
+        os.environ['OPENAI_API_KEY'] = 'sk-from-env'
+        w = self.make(overrides={BASE_URL: 'http://192.168.0.5:8000/v1'})
+        self.assertEqual(self.key(w).widget.placeholderText(), '')
+        self.credentials.peek.return_value = ('sk-stored', credentials_module.Backend('file', '/x'))
+        w2 = self.make()
+        self.assertTrue(self.key(w2).widget.placeholderText())
+        self.assertNotIn('OPENAI_API_KEY', self.key(w2).widget.placeholderText())
 
     def test_a_saved_key_shows_as_a_placeholder_not_as_text(self):
         self.credentials.peek.return_value = ('sk-stored', credentials_module.Backend('file', '/x'))

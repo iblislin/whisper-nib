@@ -84,6 +84,34 @@ class ApiKeyMissing(Exception):
     api_key_missing = True
 
 
+def _environment_headers_withheld(api_key):
+    """`default_headers` for a client of a server that is not the OpenAI API (#132).
+
+    The openai library fills what it is not given from the environment: `OPENAI_ORG_ID` and
+    `OPENAI_PROJECT_ID` become the headers OpenAI-Organization / OpenAI-Project, and every line
+    of `OPENAI_CUSTOM_HEADERS` ('Name: value', one per line) becomes a header of its own. Like
+    the key, they are meant for OpenAI and must not reach another server. A header given as
+    `Omit()` is dropped by the library, whatever the environment says; the names are read the
+    way the library reads them (up to the first colon, trimmed). One name cannot be omitted:
+    `Authorization`, because dropping it drops the real key too (measured: the library then
+    refuses to build the request). A custom `Authorization` line of the environment is therefore
+    overwritten with the key this call sends, under the same spelling.
+
+    The key itself is always passed explicitly, so `OPENAI_API_KEY` is never read by the library
+    (`OPENAI_ADMIN_KEY` and `OPENAI_WEBHOOK_SECRET` do not become a header of a transcription
+    request): all of it is pinned by tests/test_env_key_scope.py, which records what a local
+    server receives."""
+    from openai import Omit
+    headers = {'OpenAI-Organization': Omit(), 'OpenAI-Project': Omit()}
+    for line in (os.environ.get('OPENAI_CUSTOM_HEADERS') or '').split('\n'):
+        colon = line.find(':')
+        if colon < 0:
+            continue
+        name = line[:colon].strip()        # '' too: the library makes a header of it as well
+        headers[name] = f'Bearer {api_key}' if name.lower() == 'authorization' else Omit()
+    return headers
+
+
 def _authentication_error():
     """`openai.AuthenticationError`, for the `except` of the API request (#36). Only evaluated
     once an exception is already propagating, by which time openai is imported."""
@@ -785,7 +813,8 @@ def _bool_field(value):
 def _extension_fields(base_url, model_options):
     """Decoding options for a self-hosted whisper-server, or None for OpenAI itself.
 
-    (spec quirk, kept) OpenAI is recognised by a case-sensitive substring test on the URL.
+    OpenAI is recognised by `server_version.is_openai`: an https URL whose parsed host is
+    api.openai.com (#132; it used to be a substring test, which made a look-alike host "OpenAI").
     """
     if server_version.is_openai(base_url):
         return None
@@ -872,6 +901,9 @@ def transcribe_api(audio_data, context=None):
     Without a key (environment or credential store) (#129): the OpenAI API raises ApiKeyMissing
     before any request; any other server is sent the placeholder NO_KEY_PLACEHOLDER (a server of
     one's own may need no key), and a 401 from it is marked `server_needs_key` for error_log.
+    An OPENAI_API_KEY of the environment is the key of the OpenAI API only (#132): another server
+    gets its own stored key or none, and when the variable is set a 401 is also marked
+    `env_key_withheld`, so the words can say why it was not sent.
     """
     model_options = ConfigManager.get_config_section('model_options')
     api = model_options['api']
@@ -893,7 +925,8 @@ def transcribe_api(audio_data, context=None):
     if ask_server:
         extension['post_processing'] = _post_processing_part(
             ConfigManager.get_config_section('post_processing'))
-    # The key of the server in use: a real OPENAI_API_KEY first, else the credential store's
+    # The key of the server in use: for the OpenAI API a real OPENAI_API_KEY first, else the
+    # credential store's; for any other server only the store's, never the environment's (#132).
     # (#48; cached after the first read, so a dictation does not wait for the store).
     api_key, key_source = credentials.effective_key(base_url or OPENAI_DEFAULT_BASE_URL)
     if not api_key:
@@ -903,9 +936,12 @@ def transcribe_api(audio_data, context=None):
         if server_version.is_openai(base_url):
             raise ApiKeyMissing(API_KEY_MISSING)
         api_key = NO_KEY_PLACEHOLDER
-    client = OpenAI(api_key=api_key,
-                    base_url=base_url or OPENAI_DEFAULT_BASE_URL,
-                    timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
+    client_options = dict(api_key=api_key, base_url=base_url or OPENAI_DEFAULT_BASE_URL,
+                          timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
+    if not server_version.is_openai(base_url):
+        # #132: what the library would read from the environment is for OpenAI alone
+        client_options['default_headers'] = _environment_headers_withheld(api_key)
+    client = OpenAI(**client_options)
     request = dict(
         model=api.get('model'),
         file=('audio.wav', _wav_bytes(levelled(audio_data)), 'audio/wav'),
@@ -925,6 +961,10 @@ def transcribe_api(audio_data, context=None):
             # key: it wants one and none is set. Nothing to judge for key_health, and the words
             # must not say the key is wrong.
             error.server_needs_key = True
+            # #132: someone who relied on OPENAI_API_KEY for a server of their own is told why
+            # it is no longer sent (only the fact; the key is not read here)
+            if credentials.env_key_withheld(base_url or OPENAI_DEFAULT_BASE_URL):
+                error.env_key_withheld = True
         else:
             # #48: a 401 is told to key_health, which decides on a thread of its own whether the
             # key is really refused (a fresh /health, then one authenticated call); the error

@@ -78,10 +78,12 @@ REPLACE_REFUSED = 'replace-refused'     # Shift+Enter could not replace, so it p
 SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
 NO_KEY = 'no-key'               # the OpenAI API was asked for with no key set (#129)
 SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request that carried no key (#129)
+# #132: the same, and OPENAI_API_KEY is set in the environment: it is only sent to api.openai.com
+SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED, EXPORT,
-         SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY)
+         SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
 # (the correction paste's own notice), so no second toast and no error label.
 QUIET_CODES = (REPLACE_REFUSED,)
@@ -139,6 +141,7 @@ _TITLES = {
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
+    SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -171,6 +174,9 @@ _SUMMARIES = {
         'error_log', 'The OpenAI API needs an API key, and none is set'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The server refused the request: it needs an API key, and none is set'),
+    SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
+        'error_log', 'The server refused the request: it needs an API key, and none is set for '
+        'it. OPENAI_API_KEY from the environment is only sent to api.openai.com'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -212,6 +218,10 @@ _ADVICE = {
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'Enter the key this server gave you in Settings > API (or sign in, if the '
         'server has sign-in), then try again'),
+    SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
+        'error_log', 'OPENAI_API_KEY from the environment is only sent to api.openai.com, never '
+        'to another server. Enter the key this server gave you in Settings > API (or sign in, if '
+        'the server has sign-in), then try again'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -234,6 +244,8 @@ _HINTS = {
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the folder'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
+    SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
+        'error_log', 'Enter its key in Settings > API; OPENAI_API_KEY is only sent to OpenAI'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -353,6 +365,8 @@ def classify(exc, stage=None):
     if any(getattr(error, 'api_key_missing', False) for error in chain):
         return TRANSCRIBE, NO_KEY           # #129: OpenAI asked for with no key
     if any(getattr(error, 'server_needs_key', False) for error in chain):
+        if any(getattr(error, 'env_key_withheld', False) for error in chain):
+            return TRANSCRIBE, SERVER_NEEDS_KEY_ENV     # #132
         return TRANSCRIBE, SERVER_NEEDS_KEY     # #129: a 401 to a request that carried no key
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):

@@ -404,14 +404,32 @@ def delete(base_url):
         raise CredentialError(f'the credential store refused the removal ({type(exc).__name__})')
 
 
+def _env_key(environ):
+    return (os.environ if environ is None else environ).get(ENV_VAR) or None
+
+
+def env_key_applies(base_url, environ=None):
+    """True when OPENAI_API_KEY is set and `base_url` is the OpenAI API (#132): the one case in
+    which the environment's key is used. Every page that says where the key comes from asks
+    this, so they cannot disagree with `effective_key`."""
+    from whisperwriter import server_version     # lazy: it imports httpx
+    return _env_key(environ) is not None and server_version.is_openai(base_url)
+
+
+def env_key_withheld(base_url, environ=None):
+    """True when OPENAI_API_KEY is set but is NOT used for `base_url`, because that is not the
+    OpenAI API (#132). Only the fact is known here, never the key."""
+    return _env_key(environ) is not None and not env_key_applies(base_url, environ)
+
+
 def effective_key(base_url, environ=None):
-    """(key, source) the app sends: a real, non-empty OPENAI_API_KEY in the environment (source
-    'env'), else the stored key (source: the backend name), else (None, None). `environ` is the
-    REAL environment: nothing copies a saved key into it any more."""
-    environ = os.environ if environ is None else environ
-    from_env = environ.get(ENV_VAR)
-    if from_env:
-        return from_env, 'env'
+    """(key, source) the app sends to the server at `base_url`: a real, non-empty OPENAI_API_KEY
+    in the environment (source 'env') when the server is the OpenAI API and ONLY then (#132: a
+    key exported for OpenAI is never sent to another server), else the key stored for that
+    server (source: the backend name), else (None, None). An empty `base_url` means OpenAI.
+    `environ` is the REAL environment: nothing copies a saved key into it any more."""
+    if env_key_applies(base_url, environ):
+        return _env_key(environ), 'env'
     key, used = _get(base_url)
     if key and used is not None:
         return key, used.name
