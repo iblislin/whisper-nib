@@ -8,7 +8,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ## 未發佈
 
 - **API 模式連到一般的 whisper-server（沒有驗證、只有自己用）不再出錯**：`/health` 只回 `{"status":"ok"}` 的伺服器不再被當成「比 app 舊的 WhisperNib 伺服器」，所以不會再跳出一次「請更新伺服器」的通知（只有確實是舊版快照伺服器、或回報的版本比 app 低的，才會提示）；不是 api.openai.com 的伺服器在沒有儲存金鑰時，app 會送一個佔位字串讓請求能發出去（不會儲存、不會顯示），金鑰欄位留空即可；若這個伺服器其實要金鑰而回 401，訊息會說「這個伺服器需要 API 金鑰」，不會說金鑰失效；api.openai.com 沒有金鑰時則直接說明需要金鑰。金鑰欄位的說明與匯入連線後的提示一併改成實情（#129）。
-- **伺服器架設 skill 先問使用情境再選路徑，新增個人用的 Windows 主機路徑**：skill 的第一步改成問使用者（一個人還是團隊、GPU 在哪台機器與廠牌、那台機器的作業系統、WhisperNib 跑在哪裡、有沒有 Docker），再依答案選：app 與 GPU 在同一台機器就不需要伺服器；只有自己用、GPU 在 Windows 主機、app 在那台機器的虛擬機或同一個私有網路的另一台機器，就用新的 `references/personal-windows-host.md`（直接用 Windows 版 app 內附的 `whisper-server.exe`，綁在主機的一個虛擬網卡位址，加一條只限該程式、連接埠與網段的防火牆規則，不用 Docker、沒有金鑰）；團隊、登入、多把金鑰或 Linux 主機維持原本的 Docker 路徑，內容不變。這份說明寫著實測過與沒測過的部分，並記下三個與這條路徑有關的 app 現況（沒有金鑰時請求會失敗、一般 whisper-server 會被當成「伺服器比 app 舊」、熱詞不會被這種伺服器讀取）（#127）。
+- **伺服器架設 skill 先問使用情境再選路徑，新增個人用的 Windows 主機路徑**：skill 的第一步改成問使用者（一個人還是團隊、GPU 在哪台機器與廠牌、那台機器的作業系統、WhisperNib 跑在哪裡、有沒有 Docker），再依答案選：app 與 GPU 在同一台機器就不需要伺服器；只有自己用、GPU 在 Windows 主機、app 在那台機器的虛擬機或同一個私有網路的另一台機器，就用新的 `references/personal-windows-host.md`（直接用 Windows 版 app 內附的 `whisper-server.exe`，綁在主機的一個虛擬網卡位址，加一條只限該程式、連接埠與網段的防火牆規則，不用 Docker、沒有金鑰）；團隊、登入、多把金鑰或 Linux 主機維持原本的 Docker 路徑，內容不變。這份說明寫著實測過與沒測過的部分，並記下熱詞不會被這種伺服器讀取（#127）。
 - **Windows 版「下載伺服器架設 skill」與「安裝到 Claude Code」不再失敗**（#126）：Windows 版打包時 skill 的檔案是 CRLF 換行，匯出時因此失敗；現在 skill 一律以 LF 換行匯出（shell 腳本在 Linux 上才跑得動），建置時並會真的匯出一次來驗證。這類失敗的訊息也不再叫你換資料夾或清磁碟空間，而是說明程式內附的 skill 無法準備好、請回報。
 - 連續模式只錄到一段時，修正頁也會標示「連續錄音 HH:MM · 1 段」（#125）
 
