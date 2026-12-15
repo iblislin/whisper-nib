@@ -13,6 +13,7 @@ import sandboxed  # noqa: E402,F401
 import ast
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -28,6 +29,11 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import tray  # noqa: E402
 from whisperwriter import tray_icon  # noqa: E402
 
+ASSETS = os.path.join(REPO, 'assets')
+# #124: what v0.3.0 shows for the idle tray icon, measured from a `git archive v0.3.0` tree
+V030_ICO_SHA256 = '913141f5c9cb2c0a5a7df877dde7a46a73ac417e2aa6d3144db2844088cf85df'
+V030_ICO_SIZES_HASHED = (16, 20, 24, 32, 48, 64)    # sizes the .ico carries itself (no rescaling)
+V030_IDLE_PIXELS_SHA256 = '70822013b920dce89f2a1f9d1930eaff580a7d9371582bb3bf4b9cea6cb92cec'
 SETTINGS, CORRECT, LOGS, EXIT = '設定', '修正最近的口述', '開啟記錄資料夾', '結束'
 CHECK, DOWNLOAD = '檢查更新', ''     # the download item has no text until an update is found
 
@@ -85,10 +91,11 @@ class Icon(TrayCase):
         self.assertEqual(self.calls, ['window', 'window'])
 
     def test_set_status_maps_every_status_to_its_icon_and_tooltip(self):
-        # #77: every picture is tray_icon's solid rounded square; loading and error show idle's
-        pictures = {state: tray_icon.make_icon(state) for state in tray_icon.STATES}
-        idle, recording, transcribing = (pictures[s] for s in tray_icon.STATES)
-        self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo glyph')
+        # #124: idle is the 0.3.0 logo icon; #77: recording and transcribing are tray_icon's
+        # solid rounded squares; loading and error show idle's
+        idle = tray.logo_icon()
+        recording, transcribing = (tray_icon.make_icon(s) for s in tray_icon.ACTIVE_STATES)
+        self.assertTrue(same_picture(self.tray.icon.icon(), idle), 'idle is the logo')
         expected = (('recording', recording, 'recording'), ('transcribing', transcribing, 'transcribing'),
                     ('error', idle, 'error'), ('loading', idle, 'loading'), ('idle', idle, 'idle'),
                     ('something-else', idle, 'idle'))
@@ -99,6 +106,63 @@ class Icon(TrayCase):
         self.assertFalse(same_picture(recording, transcribing), 'control: the pictures differ')
         self.assertFalse(same_picture(recording, idle), 'control: the pictures differ')
         self.assertFalse(same_picture(transcribing, idle), 'control: the pictures differ')
+
+    def test_the_idle_icon_is_the_0_3_0_logo_icon_and_the_logo_png_is_the_fallback(self):
+        # #124: the restored 0.3.0 pictures, not tray_icon's. Pinned three ways: the .ico file is
+        # the one 0.3.0 shipped (its sha256 below was taken from the v0.3.0 tree), the QIcon is
+        # QIcon(that file), and the pixels at the sizes the .ico carries hash to what 0.3.0 drew.
+        import hashlib
+        from PySide6.QtGui import QIcon, QImage
+        ico_path = os.path.join(ASSETS, 'whispernib-logo.ico')
+        with open(ico_path, 'rb') as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), V030_ICO_SHA256)
+        idle = self.tray.icons['idle']
+        self.assertEqual(sorted((s.width(), s.height()) for s in idle.availableSizes()),
+                         [(n, n) for n in (16, 20, 24, 32, 48, 64, 128, 256)])
+        digest = hashlib.sha256()
+        for n in V030_ICO_SIZES_HASHED:
+            image = idle.pixmap(n, n).toImage()
+            self.assertEqual(image, QIcon(ico_path).pixmap(n, n).toImage(), n)
+            converted = image.convertToFormat(QImage.Format_ARGB32)     # keep it alive: constBits()
+            digest.update(bytes(converted.constBits()))                 # does not own the memory
+        self.assertEqual(digest.hexdigest(), V030_IDLE_PIXELS_SHA256)
+        with tempfile.TemporaryDirectory() as bundle:
+            os.makedirs(os.path.join(bundle, 'assets'))
+            with open(os.path.join(ASSETS, 'whispernib-logo.png'), 'rb') as f:
+                data = f.read()
+            with open(os.path.join(bundle, 'assets', 'whispernib-logo.png'), 'wb') as f:
+                f.write(data)
+            with mock.patch.object(tray.app_paths, 'bundle_dir', return_value=bundle):
+                icon = tray.logo_icon()
+                self.assertTrue(same_picture(icon, QIcon(os.path.join(ASSETS, 'whispernib-logo.png'))))
+
+    def test_idle_is_not_the_solid_square_of_the_active_states(self):
+        # #124: at every tray size the idle picture's edge is the logo's pale surface, not the
+        # white-line-art-on-blue-or-red square tray_icon draws for recording and transcribing, and
+        # it is a different picture from both. Corners are transparent (rounded) from 24 px up;
+        # below that the logo's own antialiasing leaves a faint corner, as in 0.3.0.
+        from PySide6.QtGui import QColor
+        from whisperwriter import icons
+        from whisperwriter.ui import tokens
+        squares = [QColor(c).rgb() for c in (icons.LOGO_FLOOR, tokens.RED, tokens.PRIMARY)]
+        idle = self.tray.icons['idle']
+        for size in (16, 20, 24, 32):
+            for scale in (1.0, 1.25, 1.5, 2.0):
+                n = round(size * scale)
+                image = idle.pixmap(n, n).toImage()
+                mid = n // 2
+                for x, y in ((0, mid), (n - 1, mid), (mid, 0), (mid, n - 1)):
+                    edge = image.pixelColor(x, y)
+                    self.assertEqual(edge.alpha(), 255, (n, x, y))
+                    self.assertNotIn(edge.rgb(), squares, (n, x, y))
+                    self.assertGreater(edge.red() + edge.green() + edge.blue(), 3 * 200, (n, x, y))
+                if n >= 24:
+                    for x, y in ((0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)):
+                        self.assertEqual(image.pixelColor(x, y).alpha(), 0, (n, x, y))
+                for state in tray_icon.ACTIVE_STATES:
+                    self.assertNotEqual(image, tray_icon.render_image(state, n), (state, n))
+        self.assertEqual(tray_icon.make_icon('transcribing').pixmap(32, 32).toImage().pixelColor(
+            16, 0).rgb(), QColor(tokens.PRIMARY).rgb(), 'control: an active square is coloured')
 
     def test_the_status_icons_are_exposed_by_state_name(self):
         self.assertEqual(set(self.tray.icons), {'idle', 'recording', 'transcribing'})

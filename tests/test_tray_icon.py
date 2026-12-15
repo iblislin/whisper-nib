@@ -1,9 +1,10 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#77: the tray icon is white line art on a SOLID rounded square with no outer border (idle and
-transcribing: the logo's blue; recording: red). src/whisperwriter/tray_icon.py draws every picture
-and tools/tray_icon_sketches.py renders the same function.
+#77, narrowed by #124: the two ACTIVE tray pictures are white line art on a SOLID rounded square
+with no outer border (transcribing: Fomantic's primary blue; recording: red). src/whisperwriter/
+tray_icon.py draws them and tools/tray_icon_sketches.py renders the same function. The idle
+picture is the 0.3.0 logo icon (tray.logo_icon, pinned in tests/test_tray.py), never a square.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tray_icon
 """
@@ -28,7 +29,7 @@ from whisperwriter.ui import tokens  # noqa: E402
 
 LOGICAL_SIZES = (16, 20, 24, 32)
 SCALES = (1.0, 1.25, 1.5, 2.0)
-EXPECTED = {'idle': icons.LOGO_FLOOR, 'recording': tokens.RED, 'transcribing': icons.LOGO_FLOOR}
+EXPECTED = {'recording': tokens.RED, 'transcribing': tokens.PRIMARY}
 
 
 def physical_sizes():
@@ -116,11 +117,22 @@ class EveryStateAtEverySize(unittest.TestCase):
 
 
 class Colours(unittest.TestCase):
-    def test_idle_and_transcribing_are_the_logo_blue_and_recording_is_red(self):
-        self.assertEqual(tray_icon.state_colour('idle'), QColor(icons.LOGO_FLOOR))
-        self.assertEqual(tray_icon.state_colour('transcribing'), QColor(icons.LOGO_FLOOR))
+    def test_transcribing_is_the_primary_blue_and_recording_is_red(self):
+        self.assertEqual(tray_icon.state_colour('transcribing'), QColor(tokens.PRIMARY))
         self.assertEqual(tray_icon.state_colour('recording'), QColor(tokens.RED))
-        self.assertNotEqual(QColor(icons.LOGO_FLOOR), QColor(tokens.RED), 'control')
+        self.assertNotEqual(QColor(tokens.PRIMARY), QColor(tokens.RED), 'control')
+
+    def test_transcribing_is_a_darker_blue_than_the_logo_so_it_tells_apart_from_idle(self):
+        # #124: idle is the pale-blue logo; transcribing on the same blue was hard to tell apart
+        def luminance(colour):
+            return 0.2126 * colour.red() + 0.7152 * colour.green() + 0.0722 * colour.blue()
+        self.assertLess(luminance(tray_icon.state_colour('transcribing')),
+                        luminance(QColor(icons.LOGO_FLOOR)))
+        self.assertNotEqual(tray_icon.state_colour('transcribing'), QColor(icons.LOGO_FLOOR))
+
+    def test_idle_has_no_square_colour(self):
+        with self.assertRaises(ValueError):
+            tray_icon.state_colour('idle')
 
     def test_the_line_art_colour_is_the_logo_highlight(self):
         self.assertEqual(tray_icon.line_colour(), QColor(icons.LOGO_HIGHLIGHT))
@@ -131,20 +143,27 @@ class Colours(unittest.TestCase):
 
 
 class Pictures(unittest.TestCase):
-    def test_the_three_states_draw_three_different_pictures(self):
-        for physical in physical_sizes():
-            images = [tray_icon.render_image(s, physical) for s in tray_icon.STATES]
-            for i, first in enumerate(images):
-                for second in images[i + 1:]:
-                    self.assertNotEqual(first, second, physical)
+    def test_the_active_states_are_recording_and_transcribing_only(self):
+        self.assertEqual(tray_icon.ACTIVE_STATES, ('recording', 'transcribing'))
+        self.assertEqual(set(EXPECTED), set(tray_icon.ACTIVE_STATES))
 
-    def test_an_unknown_state_reads_as_idle(self):
-        self.assertEqual(tray_icon.render_image('something-else', 32),
-                         tray_icon.render_image('idle', 32))
+    def test_the_two_active_states_draw_different_pictures(self):
+        for physical in physical_sizes():
+            recording, transcribing = (tray_icon.render_image(s, physical)
+                                       for s in tray_icon.ACTIVE_STATES)
+            self.assertNotEqual(recording, transcribing, physical)
+
+    def test_idle_and_unknown_states_are_not_drawn_here(self):
+        # #124: idle is the 0.3.0 logo icon (tray.logo_icon); a square for idle must not come back
+        for state in ('idle', 'something-else'):
+            with self.assertRaises(ValueError):
+                tray_icon.render_image(state, 32)
+            with self.assertRaises(ValueError):
+                tray_icon.make_icon(state)
 
     def test_the_icon_carries_a_picture_for_every_size_and_it_is_the_drawn_one(self):
         from PySide6.QtCore import QSize
-        for state in tray_icon.STATES:
+        for state in tray_icon.ACTIVE_STATES:
             icon = tray_icon.make_icon(state)
             for physical in physical_sizes():
                 self.assertIn(QSize(physical, physical), icon.availableSizes(), (state, physical))
@@ -164,7 +183,7 @@ class ArtworkByPhysicalSize(unittest.TestCase):
 
     def test_the_weight_changes_the_picture_at_the_boundary(self):
         from unittest import mock
-        for state in tray_icon.STATES:
+        for state in tray_icon.ACTIVE_STATES:
             heavy = tray_icon.render_image(state, 32)
             with mock.patch.object(tray_icon, 'TRAY_THIN_MIN_PX', 32):
                 thin = tray_icon.render_image(state, 32)
@@ -177,9 +196,9 @@ class ArtworkByPhysicalSize(unittest.TestCase):
             return sum(image.pixelColor(x, y).alpha() == 255
                        and near(rgb(image.pixelColor(x, y)), (255, 255, 255), 60)
                        for x in range(image.width()) for y in range(image.height()))
-        heavy = white_pixels(tray_icon.render_image('idle', 32))
+        heavy = white_pixels(tray_icon.render_image('transcribing', 32))
         with mock.patch.object(tray_icon, 'TRAY_THIN_MIN_PX', 32):
-            thin = white_pixels(tray_icon.render_image('idle', 32))
+            thin = white_pixels(tray_icon.render_image('transcribing', 32))
         self.assertGreater(heavy, thin)
 
 

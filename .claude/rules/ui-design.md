@@ -112,18 +112,29 @@ extend this section rather than styling a page by hand.
   20-30 December icons is drawn by this project to Phosphor's specification (256 grid, stroke 16 / 8, round
   caps and joins) and lives in `assets/icons/`, never in `assets/phosphor/`, which holds Phosphor's files
   unmodified; it follows the same weight rule.
-  **The one exception to the weight threshold** (#77, maintainer 2026-12-14): the TRAY icon keeps the
-  heavier artwork (the logo's flat `logo-small.svg`, Phosphor's Regular microphone) **up to and
-  including 32 physical px** and is Thin only from 33 (`tray_icon.TRAY_THIN_MIN_PX`; every other icon
-  stays Thin from 24). Reason: the tray picture is white line art on a solid blue or red square,
-  and a Thin stroke (8/256 of the glyph, under 1 device px at 24 to 32 px) turns into a faint
-  light-blue smudge on that blue (white on `LOGO_FLOOR` is already only 3.0:1); at 24 to 32 px the
-  logo glyph's nib and microphone body (idle, transcribing) were not readable in the before / after
-  crops, while the heavier artwork is. The red recording microphone is still readable in Thin
-  there; it takes the same threshold so that the three states never change weight at different
-  sizes. It is the tray's alone: no other icon sits on a coloured square. Known limit: from 36
-  physical px (150 % and more on a 24 px slot, 225 % on a 16 px one) it is Thin again and faint on
-  blue; revisit if a user reports it.
+  **The one exception to the weight threshold** (#77, maintainer 2026-12-14; narrowed by #124,
+  2026-12-15): the two ACTIVE tray pictures, recording and transcribing, keep the heavier artwork
+  (the logo's flat `logo-small.svg`, Phosphor's Regular microphone) **up to and including 32
+  physical px** and are Thin only from 33 (`tray_icon.TRAY_THIN_MIN_PX`; every other icon stays
+  Thin from 24). Reason: those pictures are white line art on a solid blue or red square, and a Thin
+  stroke (8/256 of the glyph, under 1 device px at 24 to 32 px) turns into a faint light-blue smudge
+  on blue (white on the old `LOGO_FLOOR` square was only 3.0:1); at 24 to 32 px the logo glyph's nib
+  and microphone body (transcribing) were not readable in the before / after crops, while the
+  heavier artwork is. The red recording microphone is still readable in Thin there; it takes the
+  same threshold so that the two states never change weight at different sizes. It is those two
+  pictures' alone: no other icon sits on a coloured square. Known limit: from 36 physical px (150 %
+  and more on a 24 px slot, 225 % on a 16 px one) they are Thin again and faint on blue; revisit if
+  a user reports it.
+  **The idle tray picture is not part of this** (#124, maintainer 2026-12-15 after trying
+  0.3.1-rc.1): it is the app logo exactly as 0.3.0 showed it (`tray.logo_icon`, the .ico with
+  artwork per size; `tests/test_tray.py` pins it to the 0.3.0 pixels), so the everyday icon never
+  changed and only the two states that mean "busy" stand out. **The transcribing square is
+  `tokens.PRIMARY`, not `icons.LOGO_FLOOR`** (#124, same day): it must tell apart from the pale-blue
+  idle logo at a glance, and `LOGO_FLOOR` is a light blue close to it. Measured (WCAG contrast,
+  `tools/tray_icon_sketches.py`): white line art on `PRIMARY` 3.94:1 against 3.00:1 on
+  `LOGO_FLOOR`; the square against the Win11 dark / light taskbar 4.33 / 3.55 (was 5.68 / 2.70),
+  against the Linux dark / light panel 3.86 / 3.45 (was 5.07 / 2.63): a little less against dark,
+  clearly more against light, all above 3:1.
 
 - **Animation durations**: one that a Fomantic CSS rule defines is copied from that rule
   (toggle 300 ms, popup 200 ms, modal 500 ms …). An animation Fomantic does not define takes a

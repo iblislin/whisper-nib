@@ -1,27 +1,32 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The tray icon's pictures (#77): white line art on a SOLID rounded square, no outer border.
+The tray icon's two ACTIVE pictures (#77, narrowed by #124): white line art on a SOLID rounded
+square, no outer border, for recording and transcribing.
 
-Why a background at all: the logo's own picture is a pale blue square with an engraved glyph, and
-the old recording and transcribing pictures were bare white-less line art on nothing, so on a
-dark taskbar they were thin dark strokes that nearly vanished and on a light one the logo
-vanished. A solid square carries its own contrast against either bar.
+The idle picture is not drawn here: since #124 it is the app logo exactly as 0.3.0 showed it
+(`tray.logo_icon`, the .ico with artwork per size). The maintainer wants the everyday icon
+unchanged and only the two states that mean "the program is busy" to stand out.
 
-One function draws every picture: `render_image(state, physical)`. The tray (`tray.Tray`) shows
+Why a background at all: the old recording and transcribing pictures were bare line art on
+nothing, so on a dark taskbar they were thin dark strokes that nearly vanished. A solid square
+carries its own contrast against either bar.
+
+One function draws both pictures: `render_image(state, physical)`. The tray (`tray.Tray`) shows
 it, and `tools/tray_icon_sketches.py` renders the same function, so the sketch sheet is exactly
 what ships.
 
 Where the values come from (nothing here is a copy of another module's value):
-- the background of idle and transcribing: `icons.LOGO_FLOOR`, the logo's groove-floor blue, the
-  only blue the logo defines in code (maintainer 2026-12-14: the lower contrast of white on it is
-  accepted); recording: `tokens.RED`, the red of the REC label and the red buttons;
+- the background of transcribing: `tokens.PRIMARY`, Fomantic's primary blue, a clearly DARKER
+  blue than the logo's, so that the three states tell apart at a glance (maintainer 2026-12-15,
+  #124: idle is the pale-blue logo, transcribing was nearly the same blue as it, #77 had used
+  `icons.LOGO_FLOOR`); recording: `tokens.RED`, the red of the REC label and the red buttons;
 - the white line art: `icons.LOGO_HIGHLIGHT`;
 - the corner radius: Fomantic's 4 px at a 16 px icon (`tokens.RADIUS_PX`), i.e. a quarter of the
   side, scaled with the icon;
-- idle and transcribing draw the logo's own glyph (a microphone with a pen nib), the nib turned
-  by `icons._paint_nib_turn` while transcribing (the tray shows one still picture per state; it
-  does not animate); recording draws the Phosphor microphone.
+- transcribing draws the logo's own glyph (a microphone with a pen nib), the nib turned by
+  `icons._paint_nib_turn` (the tray shows one still picture per state; it does not animate);
+  recording draws the Phosphor microphone.
 
 Artwork by PHYSICAL size (.claude/rules/ui-design.md § Look, icon weight): below
 `TRAY_THIN_MIN_PX` the heavier flat artwork (the logo's `logo-small.svg`, Phosphor's Regular
@@ -34,7 +39,7 @@ import re
 from whisperwriter import app_paths
 from whisperwriter import icons
 
-STATES = ('idle', 'recording', 'transcribing')
+ACTIVE_STATES = ('recording', 'transcribing')   # idle is `tray.logo_icon`, not drawn here (#124)
 
 # The first physical size drawn in the Thin artwork. The rest of the program uses
 # `icons.THIN_MIN_PX` (24); on a solid square the Thin glyph is too faint from 24 to 32 px, so the
@@ -59,11 +64,18 @@ def weight_for(physical):
     return 'thin' if physical >= TRAY_THIN_MIN_PX else 'regular'
 
 
+def _check_state(state):
+    if state not in ACTIVE_STATES:
+        raise ValueError(f'tray_icon draws only {ACTIVE_STATES}, not {state!r} '
+                         '(the idle picture is tray.logo_icon, #124)')
+
+
 def state_colour(state):
-    """The square's colour: the logo's blue, or red while recording."""
+    """The square's colour: red while recording, Fomantic's primary blue while transcribing."""
     from PySide6.QtGui import QColor
     from whisperwriter.ui import tokens
-    return QColor(tokens.RED if state == 'recording' else icons.LOGO_FLOOR)
+    _check_state(state)
+    return QColor(tokens.RED if state == 'recording' else tokens.PRIMARY)
 
 
 def line_colour():
@@ -144,8 +156,10 @@ def _paint_microphone(painter, physical):
 
 
 def render_image(state, physical):
-    """The tray picture of `state` as a physical x physical QImage: the solid rounded square
-    (transparent outside it) with the white line art. An unknown state reads as idle."""
+    """The tray picture of an active `state` as a physical x physical QImage: the solid rounded
+    square (transparent outside it) with the white line art. Any other state (idle included) is a
+    ValueError: idle is not drawn here."""
+    _check_state(state)
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QImage, QPainter, QPainterPath
     image = QImage(physical, physical, QImage.Format_ARGB32_Premultiplied)

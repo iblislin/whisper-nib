@@ -7,13 +7,17 @@ Written clean-room in rc.5 from a description of the behaviour (the rc.5 item 15
 from the code it replaces in main.py. `Tray` owns one QSystemTrayIcon whose picture follows the
 recording state, a click that opens the window, and a menu of callbacks supplied by the
 application. Every menu item has a Phosphor icon (`icons.menu_icon`); the menu is a plain QMenu,
-so the application's theme styles it like every other menu. The pictures are drawn by
-`tray_icon` (white line art on a solid rounded square, #77).
+so the application's theme styles it like every other menu. The idle picture is the app logo
+(the 0.3.0 icon, #124); the recording and transcribing pictures are drawn by `tray_icon` (white
+line art on a solid rounded square, #77).
 """
-from PySide6.QtGui import QAction
+import os
+
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from PySide6.QtCore import QObject
 
+from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
 from whisperwriter import tray_icon
@@ -62,6 +66,20 @@ def loading_tooltip(stage_text):
     return message_tooltip(stage_text)
 
 
+def _asset(name):
+    return os.path.join(app_paths.bundle_dir(), 'assets', name)
+
+
+def logo_icon():
+    """The app logo: the .ico, which carries artwork per size, else the 256 px PNG. The idle
+    picture, exactly as 0.3.0 showed it (#124: the 0.3.1-rc.1 solid square of #77 is for the two
+    active states only)."""
+    ico = QIcon(_asset('whispernib-logo.ico'))
+    if ico.availableSizes():
+        return ico
+    return QIcon(_asset('whispernib-logo.png'))
+
+
 class Tray(QObject):
     """The tray icon, its menu and its status pictures.
 
@@ -80,7 +98,8 @@ class Tray(QObject):
         self._on_open_window = on_open_window
         self._tooltip = ''
         self._extra_line = None
-        self.icons = {state: tray_icon.make_icon(state) for state in tray_icon.STATES}
+        self.icons = {'idle': logo_icon()}
+        self.icons.update({state: tray_icon.make_icon(state) for state in tray_icon.ACTIVE_STATES})
         self.icon = QSystemTrayIcon(self.icons['idle'], app)
         self._apply_tooltip(tray_tooltip('idle'))
         self.icon.activated.connect(self._activated)

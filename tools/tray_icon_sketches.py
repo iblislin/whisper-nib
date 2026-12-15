@@ -2,7 +2,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Sheet of the tray icons as they ship (#77). It changes nothing in the app.
+Sheet of the tray icons as they ship (#77, #124). It changes nothing in the app.
 
     QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/tray_icon_sketches.py \
         --out build/tray-sketches
@@ -10,10 +10,13 @@ Sheet of the tray icons as they ship (#77). It changes nothing in the app.
 writes `<out>/tray-sketches.png` (the whole sheet) and `<out>/tray-sketches-16px.png` (the 16 px
 column at 2x, nearest-neighbour, for a close look) and prints the contrast ratios.
 
-Every picture is drawn by `whisperwriter.tray_icon.render_image`, the function the tray itself
-uses, so the sheet shows exactly what ships (white line art on a solid rounded square, no outer
-border; see that module for where each colour, the radius and the artwork come from). It began as
-the sketch sheet that the shape was chosen from (rounded square or circle; the rounded square won).
+The idle rows show the plain 0.3.0 icon, `tray.logo_icon()`, the very QIcon the tray shows at
+rest (#124); they are kept (not dropped) so the sheet shows the three states side by side and one
+can judge that they tell apart. The recording and transcribing rows are drawn by
+`whisperwriter.tray_icon.render_image`, the function the tray itself uses, so the sheet shows
+exactly what ships (white line art on a solid rounded square, no outer border; see that module
+for where each colour, the radius and the artwork come from). It began as the sketch sheet that
+the shape was chosen from (rounded square or circle; the rounded square won).
 
 Rows are state x background; columns are the tray sizes 16, 20, 24 and 32 logical px at display
 scales 1.0, 1.25, 1.5 and 2.0. Every cell is drawn at the PHYSICAL size (logical x scale,
@@ -48,6 +51,18 @@ HEADER_H = 44
 ROW_GAP_STATE = 8               # extra space between two states
 
 
+STATES = ('idle', 'recording', 'transcribing')
+
+
+def state_image(state, px):
+    """The picture the tray shows for `state` at `px` device pixels: idle is the logo's .ico (what
+    0.3.0 showed), the others are drawn by tray_icon."""
+    from whisperwriter import tray, tray_icon
+    if state == 'idle':
+        return tray.logo_icon().pixmap(px, px).toImage()
+    return tray_icon.render_image(state, px)
+
+
 def physical_px(logical, scale):
     return max(1, round(logical * scale))
 
@@ -73,7 +88,7 @@ def render_sheet(logical_sizes, zoom=1):
     from whisperwriter import tray_icon
     cell = CELL * zoom
     columns = [(s, sc) for s in logical_sizes for sc in SCALES]
-    states = tray_icon.STATES
+    states = STATES
     rows = [(state, bg) for state in states for bg in BACKGROUNDS]
     width = LABEL_W + len(columns) * cell
     height = HEADER_H + len(rows) * cell + (len(states) - 1) * ROW_GAP_STATE
@@ -103,7 +118,7 @@ def render_sheet(logical_sizes, zoom=1):
                              f'{state} / {label}')
             for i, (size, scale) in enumerate(columns):
                 px = physical_px(size, scale)
-                image = tray_icon.render_image(state, px)
+                image = state_image(state, px)
                 if zoom > 1:
                     image = image.scaled(px * zoom, px * zoom, Qt.IgnoreAspectRatio,
                                          Qt.FastTransformation)
@@ -120,14 +135,16 @@ def render_sheet(logical_sizes, zoom=1):
 
 def print_contrast():
     """White line art on each square colour, and each square colour on each background (WCAG:
-    3:1 is the bar for a graphical object, 4.5:1 for small text)."""
+    3:1 is the bar for a graphical object, 4.5:1 for small text). `transcribing-was` is #77's
+    LOGO_FLOOR square, for comparison with the PRIMARY one that replaced it (#124)."""
     from PySide6.QtGui import QColor
-    from whisperwriter import tray_icon
+    from whisperwriter import icons, tray_icon
     white = tray_icon.line_colour()
     print('contrast ratios (WCAG; 3:1 is the bar for a graphical object)')
-    for state in ('idle', 'recording'):
-        colour = tray_icon.state_colour(state)
-        line = f'  {state:10s} {colour.name().upper()}  white line art on it {contrast(white, colour):.2f}'
+    squares = [(state, tray_icon.state_colour(state)) for state in tray_icon.ACTIVE_STATES]
+    squares.append(('transcribing-was', QColor(icons.LOGO_FLOOR)))
+    for state, colour in squares:
+        line = f'  {state:16s} {colour.name().upper()}  white line art on it {contrast(white, colour):.2f}'
         for label, bg in BACKGROUNDS:
             line += f' | on {label} {contrast(colour, QColor(bg)):.2f}'
         print(line)
