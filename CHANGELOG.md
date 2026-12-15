@@ -8,6 +8,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ## 未發佈
 
 - **Windows 版「下載伺服器架設 skill」與「安裝到 Claude Code」不再失敗**（#126）：Windows 版打包時 skill 的檔案是 CRLF 換行，匯出時因此失敗；現在 skill 一律以 LF 換行匯出（shell 腳本在 Linux 上才跑得動），建置時並會真的匯出一次來驗證。這類失敗的訊息也不再叫你換資料夾或清磁碟空間，而是說明程式內附的 skill 無法準備好、請回報。
+- 連續模式只錄到一段時，修正頁也會標示「連續錄音 HH:MM · 1 段」（#125）
 
 ## 0.3.1-rc.2
 

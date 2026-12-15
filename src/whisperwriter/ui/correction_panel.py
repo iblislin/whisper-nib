@@ -238,9 +238,11 @@ def read_sessions(wavs):
 
 def session_layout(entries, sessions):
     """The list's rows for `entries` (newest first): [('entry', index, grouped)] with a
-    [('header', session id, count)] in front of the top row of every run of two or more
-    neighbouring entries of one session. `grouped` says the entry's row carries the session's
-    line. Single takes (and a session with one row in the list) are plain, unmarked rows."""
+    [('header', session id, count)] in front of the top row of every run of neighbouring
+    entries of one session. A run of one counts too (#125): a continuous session the VAD never
+    split is still a session, so its single row is labelled. `grouped` says the entry's row
+    carries the session's line. An entry whose wav is not in `sessions` (a single take, a
+    toggle, hold or auto-stop take) is a plain, unmarked row."""
     rows = []
     start = 0
     while start < len(entries):
@@ -252,7 +254,7 @@ def session_layout(entries, sessions):
                 if nxt is None or nxt.session_id != info.session_id:
                     break
                 stop += 1
-        grouped = info is not None and stop - start >= 2
+        grouped = info is not None
         if grouped:
             rows.append(('header', info.session_id, stop - start))
         rows += [('entry', index, grouped) for index in range(start, stop)]
@@ -262,11 +264,15 @@ def session_layout(entries, sessions):
 
 def session_header(session_id, count):
     """「連續錄音 HH:MM · N 段」: the header of a session's rows; the time is the session's
-    start, taken from its id (the shape of a wav name, 'YYYYMMDD-HHMMSS-mmm')."""
+    start, taken from its id (the shape of a wav name, 'YYYYMMDD-HHMMSS-mmm'). One segment
+    has its own source text, 'segment' in the singular (#125); lupdate needs both literals."""
     stamp = session_id[9:13]
     clock = f'{stamp[:2]}:{stamp[2:]}' if stamp.isdigit() and len(stamp) == 4 else '--:--'
-    return translate('correction_popup', 'Continuous {time} · {count} segments').format(
-        time=clock, count=count)
+    if count == 1:
+        text = translate('correction_popup', 'Continuous {time} · 1 segment')
+    else:
+        text = translate('correction_popup', 'Continuous {time} · {count} segments')
+    return text.format(time=clock, count=count)
 
 
 def display_text(indexed_text):
@@ -658,7 +664,7 @@ class _TextEdit(DiffPlainTextEdit):
 
 
 HEADER_ROLE = Qt.UserRole + 1       # item data: True on a session header (not an entry)
-GROUP_ROLE = Qt.UserRole + 2        # item data: True on the row of a session of two or more
+GROUP_ROLE = Qt.UserRole + 2        # item data: True on the row of a session (one row or more)
 
 
 class _RowDelegate(QStyledItemDelegate):
