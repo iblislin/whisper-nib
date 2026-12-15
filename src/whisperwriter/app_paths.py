@@ -20,6 +20,12 @@ launchers arrange. In the frozen Windows build (docs/windows-msi.md):
 Relative paths in model_options.whispercpp are resolved against the install dir, so the
 shipped default config does not depend on where the MSI put the app.
 
+The frozen Linux build (the AppImage, #33, docs/linux-appimage.md) has the same layout inside
+the mounted image, <mount>/usr/lib/whispernib/, a new place on every start, and its user data in
+~/.config/WhisperNib (or the old ~/.config/WhisperWriter), the folder the source install keeps
+its statistics and downloaded models in. The source install's own src/config.yaml and
+recordings/ are neither read nor written by it.
+
 Everything here is a pure function of its arguments or of sys/os.environ, so the
 resolution rules are testable on Linux by passing `frozen`, `executable`, `meipass` and
 `environ` explicitly.
@@ -382,6 +388,12 @@ def prepare_frozen_environment():
         if sys.stderr is None:
             sys.stderr = log
     os.chdir(bundle_dir())
+    if sys.platform == 'linux':
+        # #33, the AppImage: xdg-open and the like must not load the bundle's libraries, nor keep
+        # the image mounted after this program ended
+        from whisperwriter import appimage
+        appimage.clean_child_environment(bundle_dir(), os.environ)
+        appimage.close_files_in_children()
     # Recordings: no WHISPER_RECORDINGS_DIR is pre-set any more (rc.4), since it would hide
     # misc.recordings_dir; recordings_dir() resolves the same %APPDATA% default itself.
     config = user_config_path()

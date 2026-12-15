@@ -781,6 +781,9 @@ offered to the status page as the fact `last_api_timing`.
   `sys.argv[1:]` (changed in #18: from source `sys.argv[0]` is the path of
   `src/whisperwriter/main.py`, which cannot run as a script because it imports the
   `whisperwriter` package; the child finds the package through the inherited `PYTHONPATH`).
+  On Linux a frozen program that runs from an AppImage (#33, `appimage.appimage_file()`) starts the
+  `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
+  process.
 - `run()`: `sys.exit(app.exec())`.
 
 ## 17. Activation key handling

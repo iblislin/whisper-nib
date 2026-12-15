@@ -19,6 +19,7 @@ Behavioural contract: docs/rewrite-specs/input_simulation.md.
 """
 import ctypes
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -198,12 +199,16 @@ def read_clipboard_for_restore():
             return pyperclip.paste()
         except (pyperclip.PyperclipException, UnicodeDecodeError):
             return None
+    reader = ['xclip', '-selection', 'clipboard', '-o']
+    bundled_xsel = getattr(sys, 'frozen', False) and not shutil.which('xclip')
+    if bundled_xsel:
+        # #33: the AppImage carries xsel, which says "nothing there" with an empty output
+        reader = ['xsel', '--clipboard', '--output']
     try:
-        done = subprocess.run(['xclip', '-selection', 'clipboard', '-o'],
-                              capture_output=True, timeout=CLIPBOARD_READ_TIMEOUT_S)
+        done = subprocess.run(reader, capture_output=True, timeout=CLIPBOARD_READ_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
         return None
-    if done.returncode != 0:
+    if done.returncode != 0 or (bundled_xsel and not done.stdout):
         return None   # nothing on the clipboard, or nothing offered as text
     try:
         return done.stdout.decode('utf-8')

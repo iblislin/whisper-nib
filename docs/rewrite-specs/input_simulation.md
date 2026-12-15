@@ -92,6 +92,8 @@ should not be restored. Must never block indefinitely.
    - timeout or `OSError` (e.g. xclip missing) → `None`;
    - non-zero exit status (empty clipboard, no text target) → `None`;
    - output decoded as UTF-8 → that string; undecodable output (an image, e.g. PNG) → `None`.
+   - In the frozen Linux build (the AppImage, #33) on a host without `xclip`: the bundled
+     `xsel --clipboard --output` instead, where an empty output → `None` as well.
 3. On Windows: return `pyperclip.paste()`; a pyperclip error or a decode error → `None`.
 
 ### 4.4 `active_window_id() -> str | None`

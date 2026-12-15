@@ -107,6 +107,9 @@ VARIANTS = ('q8_0', 'f16', 'app')       # what models/variant.txt of an install 
 # rc.5 item 22: the in-app updater always fetches the app-only MSI, whatever is installed; a
 # model comes from the models release (src/whisperwriter/models.py), never from the MSI.
 APP_VARIANT = 'app'
+# #33: what models/variant.txt of the Linux AppImage says. Not in VARIANTS: nothing here can
+# update one (the assets and the installer are Windows'), so availability() says no.
+APPIMAGE_VARIANT = 'appimage'
 
 CHECK_INTERVAL_S = 24 * 3600
 FIRST_CHECK_DELAY_S = 15
@@ -426,13 +429,14 @@ def load_token(bundle_dir):
 
 
 def installed_variant(install_dir):
-    """'q8_0' / 'f16' / 'app' from models/variant.txt, which ci.py stage writes; None if unknown."""
+    """'q8_0' / 'f16' / 'app' from models/variant.txt, which ci.py stage writes ('appimage' in the
+    Linux AppImage, packaging/linux/); None if unknown."""
     try:
         with open(os.path.join(install_dir, 'models', 'variant.txt'), encoding='utf-8-sig') as f:
             v = f.read().strip()
     except OSError:
         return None
-    return v if v in VARIANTS else None
+    return v if v in VARIANTS or v == APPIMAGE_VARIANT else None
 
 
 def updates_dirs(environ=None):
@@ -460,6 +464,8 @@ def availability(frozen, build_info, variant):
         return False, 'not a frozen build'
     if parse_version(build_info.get('version')) is None:
         return False, 'build version unknown'
+    if variant == APPIMAGE_VARIANT:
+        return False, 'AppImage: download the new file from the releases page'
     if variant not in VARIANTS:
         return False, 'installed variant unknown'
     return True, 'enabled'

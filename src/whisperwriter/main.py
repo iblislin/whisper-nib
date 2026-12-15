@@ -1868,6 +1868,16 @@ class WhisperWriterApp(QObject):
             args = sys.argv[1:]
         else:
             args = ['-m', 'whisperwriter', *sys.argv[1:]]
+        if getattr(sys, 'frozen', False) and sys.platform == 'linux':
+            # #33: an AppImage is restarted through its file; sys.executable is on a mount that
+            # goes away with this process
+            from whisperwriter import appimage
+            if appimage.appimage_file(sys.executable, os.environ):
+                program, args, folder, extra = appimage.restart_command(
+                    sys.executable, args, os.environ)
+                os.environ.update(extra)
+                QProcess.startDetached(program, args, folder)
+                return
         QProcess.startDetached(sys.executable, args)
 
     def run(self):
