@@ -195,6 +195,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 6. **某張顯示卡上轉寫出亂碼**：先確認是用 q8_0 還是 f16；可以試著設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`，並把 `logs` 傳回來。Intel 內建顯示晶片上，Flash attention 預設自動關閉（它是這類晶片上當機的主要嫌疑，而且比較慢），不必手動調整。
 7. **輸出有簡體字，或固定出現同一個錯字**：確認「語言」是「中文（zh）」；到「後處理」頁把「OpenCC 轉換」設成 `s2tw`（只轉字）或 `s2twp`（連用語一起換）；固定聽錯的詞放進「固定替換」，專有名詞放進「自訂詞彙（hotwords）」。
 8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或不是 Windows 安裝版。
+9. **Windows 重新開機後打不開，跳出「Failed to start embedded python interpreter」**：先前某次更新留下的舊檔案在重新開機時蓋掉了新的。再安裝一次目前的版本就會修好，設定會保留（原因見 [`docs/windows-msi.md`](docs/windows-msi.md)）。
 
 ## 開發
 

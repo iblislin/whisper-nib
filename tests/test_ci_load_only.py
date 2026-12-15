@@ -62,7 +62,7 @@ def report(**over):
            'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
-           'skill_export_stamped': True,
+           'skill_export_stamped': True, 'library_held': False,
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
            'model_source': 'bundled', 'server_pid': 1234,

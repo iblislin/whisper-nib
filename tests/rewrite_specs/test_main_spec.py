@@ -1776,7 +1776,8 @@ class UpdaterSpec(Base):
                                     reason='why', parent=host, before_install=host.preserve_model,
                                     prepare_exit=host.prepare_update_exit,
                                     exit_now=updater.hard_exit,
-                                    installed=updater.load_build_info(main.app_paths.bundle_dir()).get('version'))
+                                    installed=updater.load_build_info(main.app_paths.bundle_dir()).get('version'),
+                                    install_dir=main.app_paths.install_dir(frozen=True))      # #130
         self.assertIs(host.update_controller, cls.return_value)
         self.assertEqual(host.update_reason, 'why')
 

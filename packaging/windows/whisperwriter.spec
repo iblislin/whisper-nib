@@ -121,6 +121,8 @@ hiddenimports = [
     # imported inside functions or under `if __name__ == '__main__'`
     'whisperwriter.app_paths', 'whisperwriter.selftest', 'whisperwriter.whispercpp_backend',
     'whisperwriter.win_hotkey', 'whisperwriter.win_job', 'whisperwriter.updater',
+    # #130: who uses the install folder's files, and what is queued for the next restart
+    'whisperwriter.install_files',
     # rc.8 item 7: the --replay debug flag's microphone stand-in (debug_trace imports it lazily)
     'whisperwriter.replay_input',
     # #120: the --trace-cursor flag (main.py imports the trace inside a function); stdlib ctypes only

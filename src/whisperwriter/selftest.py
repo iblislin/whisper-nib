@@ -284,6 +284,21 @@ def add_keyring(report):
           f'round trip {report["keyring_roundtrip"]}', flush=True)
 
 
+def add_library_held(report):
+    """#130: whether this process keeps base_library.zip open. It must not: Windows Installer can
+    then replace it only at a restart (install_files.py). Called after add_keyring, whose entry
+    points are what used to open it. None where it cannot be told (not frozen, not Windows)."""
+    from whisperwriter import app_paths
+    from whisperwriter import install_files
+    report['library_held'] = None
+    if app_paths.is_frozen() and sys.platform == 'win32':
+        library = os.path.join(app_paths.bundle_dir(), install_files.LIBRARY)
+        exe_users = install_files.programs_using([sys.executable])
+        if os.getpid() in exe_users:          # the control: the instrument does see this process
+            report['library_held'] = os.getpid() in install_files.programs_using([library])
+    print(f'selftest: {install_files.LIBRARY} held open: {report["library_held"]}', flush=True)
+
+
 def add_tokenizer(report):
     """rc.6 item 5: the prompt-token counters work in the frozen app. Count a known string with
     the tokenizer the app would use (the bundled assets/whisper-tokenizer.json) and report the
@@ -361,6 +376,7 @@ def run(args):
     add_fomantic(report)
     add_skill(report)
     add_keyring(report)
+    add_library_held(report)
     ConfigManager.initialize()
     if args.no_gpu:
         ConfigManager.set_config_value('cpu', 'model_options', 'whispercpp', 'device')

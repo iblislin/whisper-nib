@@ -4563,6 +4563,14 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperNib 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
     </message>
     <message>
+        <source>WhisperNib will not start after the next restart</source>
+        <translation>下次重新開機後，WhisperNib 會打不開</translation>
+    </message>
+    <message>
+        <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
+        <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;重新開機之後，請再安裝一次 &lt;b&gt;{version}&lt;/b&gt; 版，就會修好，設定會保留。重新開機之前安裝沒有用。&lt;br&gt;&lt;br&gt;下載頁面：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
+    </message>
+    <message>
         <source>This version cannot update itself ({reason})</source>
         <translation>這個版本無法自動更新（{reason}）</translation>
     </message>
@@ -4650,6 +4658,14 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
     </message>
     <message>
+        <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>
+        <translation>Windows 還有先前安裝的檔案要等重新開機才能處理，請先重新開機再更新</translation>
+    </message>
+    <message>
+        <source>Other programs still use files of WhisperNib: {programs}. Close them, then update again</source>
+        <translation>還有其他程式正在使用 WhisperNib 的檔案：{programs}。請先關閉它們，再更新一次</translation>
+    </message>
+    <message>
         <source>Download cancelled</source>
         <translation>已取消下載</translation>
     </message>
@@ -4672,6 +4688,10 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>Updated to {version}.</source>
         <translation>已更新到 {version}。</translation>
+    </message>
+    <message>
+        <source>Updated to {version}, but a file was in use and Windows replaces it only when it restarts. Restart Windows now, and before any further update.</source>
+        <translation>已更新到 {version}，但有檔案正在使用中，要等 Windows 重新開機才會換成新的。請現在重新開機，重新開機之前不要再更新。</translation>
     </message>
     <message>
         <source>The update to {version} was cancelled; the current version stays in use.</source>
