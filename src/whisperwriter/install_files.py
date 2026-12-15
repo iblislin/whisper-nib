@@ -357,6 +357,14 @@ def repair_plan(operations, folder):
     return plan if plan and not broken_by_restart(operations, folder, plan) else {}
 
 
+def restart_outlook(folder, operations=None):
+    """(the files of `folder` the next restart breaks, whether repair() can prevent it), for the
+    warning. Files and registry: never on the GUI thread."""
+    operations = read_operations() if operations is None else operations
+    files = broken_by_restart(operations, folder)
+    return files, bool(files and repair_plan(operations, folder))
+
+
 def _landing(operations, folder):
     """{normalized target: {normalized path: path}} of the files whose bytes reach that target at
     any point of the queue, as if each of them existed."""

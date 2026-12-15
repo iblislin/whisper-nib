@@ -49,6 +49,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from wait_support import assert_within  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import correction_ipc  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
@@ -2340,7 +2341,10 @@ class IpcServerSpec(Base):
             self.assertTrue(client.waitForConnected(2000))
             client.write(payload)
             client.waitForBytesWritten(2000)
-            QTest.qWait(150)
+            # The server hangs up after every line it has read, understood or not: the hang-up
+            # is the proof that the payload was handled (not a hope that 150 ms was enough).
+            assert_within(self, lambda: client.state() == QLocalSocket.UnconnectedState,
+                          f'the server to read {payload!r} and hang up')
             client.abort()
 
         try:

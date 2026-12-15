@@ -332,7 +332,9 @@ class HealthTest(GatewayCase):
         reply = client.get('/health')
         elapsed = time.monotonic() - t0
         self.assertEqual(reply.status_code, 200)
-        self.assertLess(elapsed, 0.5)
+        # The decode is held by `gate` until the test sets it, so a /health that waited for it
+        # would not answer at all: the bound only has to stay out of reach of a stall (0.4 s).
+        self.assertLess(elapsed, 5.0)
         self.assertTrue(worker.is_alive(), 'the decode finished before /health was asked')
         gate.set()
         worker.join(5)

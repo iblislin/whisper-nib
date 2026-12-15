@@ -188,6 +188,7 @@ class FlashAttnOnTheServer(FakeServerCase):
         # With flash attention on, this fake "loads the model" for 20 s; with -nfa at once.
         t0 = time.monotonic()
         b = self.backend(prompt_tokens=7, slow_load_with_fa_s=20, **using(INTEL_VK_WINDOWS))
+        # 20 s is what the first server's load takes if it is waited for; 10 s sits halfway.
         self.assertLess(time.monotonic() - t0, 10, 'the first server must be stopped before its load')
         argvs = self.argvs()
         self.assertEqual(len(argvs), 2)

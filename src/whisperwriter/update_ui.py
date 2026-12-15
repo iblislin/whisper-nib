@@ -30,7 +30,7 @@ from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Modal, Progress, is_loading, set_loading
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # English source texts (context 'update_ui'), translated where they are shown.
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
@@ -198,6 +198,8 @@ class UpdateController(QObject):
     checkFinished = Signal(object, object, bool)    # update, error, manual
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
+    _restartChecked = Signal(object, object)        # (broken files, repairable), error
+    _restartRepaired = Signal(object, object)       # whether the repair worked, error
     # something the Updates tab shows changed: a check began or ended, a download began or ended
     stateChanged = Signal()
 
@@ -209,10 +211,6 @@ class UpdateController(QObject):
         # queued for the next restart; None (tests, no installation) checks neither
         self.install_dir = install_dir
         self.restart_modal = None
-        self._restart_relay = WorkerRelay()
-        self._restart_relay.ready.connect(self.on_restart_checked)
-        self._repair_relay = WorkerRelay()
-        self._repair_relay.ready.connect(self.on_restart_repaired)
         # #77: called on the GUI thread right before msiexec starts, to release everything that
         # holds a file of the install dir (main.py: cleanup() and the tray icon); then
         # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
@@ -249,6 +247,14 @@ class UpdateController(QObject):
         self.checkFinished.connect(self.on_check_finished)
         self.downloadProgress.connect(self.on_download_progress)
         self.downloadFinished.connect(self.on_download_finished)
+        self._restartChecked.connect(self.on_restart_checked)
+        self._restartRepaired.connect(self.on_restart_repaired)
+        # every worker reports through this; the signals above are emitted on the GUI thread (#134)
+        self._relay = WorkerRelay()
+        self._relay.ready.connect(self._from_worker)
+
+    def _from_worker(self, message):
+        reemit(self, message)
 
     # -- tray menu ---------------------------------------------------------------------------
 
@@ -299,22 +305,10 @@ class UpdateController(QObject):
 
     def check_restart(self):
         """Once per run: ask on a worker thread whether the next restart breaks the program."""
-        updater.Worker(functools.partial(self._look_at_restart, self.install_dir),
-                       functools.partial(self._deliver, self._restart_relay)).start()
+        updater.Worker(functools.partial(install_files.restart_outlook, self.install_dir),
+                       functools.partial(self._relay.send, '_restartChecked')).start()
 
-    @staticmethod
-    def _look_at_restart(folder):
-        """Worker thread: (files the restart breaks, whether repair() can prevent it)."""
-        operations = install_files.read_operations()
-        files = install_files.broken_by_restart(operations, folder)
-        return files, bool(files and install_files.repair_plan(operations, folder))
-
-    @staticmethod
-    def _deliver(relay, result, error):
-        """Worker thread: hand `result` (None after an error) over; it holds only the relay."""
-        relay.ready.emit(result)
-
-    def on_restart_checked(self, found):
+    def on_restart_checked(self, found, error=None):
         files, repairable = found or ([], False)
         if not files or self.restart_modal is not None:
             return
@@ -327,9 +321,9 @@ class UpdateController(QObject):
     def repair_restart(self):
         """#133, 「立即修復」: make the queued operations harmless on a worker thread."""
         updater.Worker(functools.partial(install_files.repair, self.install_dir),
-                       functools.partial(self._deliver, self._repair_relay)).start()
+                       functools.partial(self._relay.send, '_restartRepaired')).start()
 
-    def on_restart_repaired(self, repaired):
+    def on_restart_repaired(self, repaired, error=None):
         print(f'updater: repair before the restart {"succeeded" if repaired else "failed"}')
         self.restart_modal.show_result(bool(repaired))
 
@@ -348,8 +342,10 @@ class UpdateController(QObject):
         self.stateChanged.emit()
         if manual and self.check_action is not None:
             self.check_action.setEnabled(False)
-        updater.Worker(lambda: self.updater.check()[0],
-                       lambda result, error: self.checkFinished.emit(result, error, manual)).start()
+        upd, relay = self.updater, self._relay
+        updater.Worker(lambda: upd.check()[0],
+                       lambda result, error: relay.send('checkFinished', result, error, manual)
+                       ).start()
 
     def on_check_finished(self, update, error, manual):
         self.checking = False
@@ -406,20 +402,22 @@ class UpdateController(QObject):
         if self.update_action is not None:
             self.update_action.setEnabled(False)
         event, folder = self.cancel_event, self.install_dir
+        upd, updates_dir, before_install = self.updater, self.updates_dir, self.before_install
+        relay = self._relay
 
         def work():
             if folder:
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
-            path = self.updater.download(update, self.updates_dir,
-                                         progress=self.downloadProgress.emit, cancel=event)
-            if self.before_install is not None:
-                self.before_install()
+            path = upd.download(update, updates_dir, cancel=event,
+                                progress=functools.partial(relay.send, 'downloadProgress'))
+            if before_install is not None:
+                before_install()
             if folder:
                 # while the program still runs, so that it can go on running when the answer is no
                 updater.check_files_free(folder, children_too=False)
             return path
 
-        updater.Worker(work, self.downloadFinished.emit).start()
+        updater.Worker(work, functools.partial(relay.send, 'downloadFinished')).start()
 
     def on_download_progress(self, done, total):
         modal = self.progress_modal
@@ -561,6 +559,11 @@ class ModelController(QObject):
         self._downloadProgress.connect(self.on_download_progress)
         self._downloadFinished.connect(self.on_download_finished)
         self._modelChecked.connect(self.on_model_checked)
+        self._relay = WorkerRelay()         # as UpdateController's
+        self._relay.ready.connect(self._from_worker)
+
+    def _from_worker(self, message):
+        reemit(self, message)
 
     # -- what the list reads ------------------------------------------------------------------
     @property
@@ -614,7 +617,8 @@ class ModelController(QObject):
             self.listingChanged.emit()
             return
         self.listing_busy = True
-        updater.Worker(lambda: models.fetch_listing(client), self._listFinished.emit).start()
+        updater.Worker(lambda: models.fetch_listing(client),
+                       functools.partial(self._relay.send, '_listFinished')).start()
 
     def on_list_finished(self, listing, error):
         self.listing_busy = False
@@ -663,7 +667,7 @@ class ModelController(QObject):
         self._stop_checks()
         cancel = self.check_cancel = threading.Event()
         client, listing = self.client, self.listing
-        cache = self.digests or models.DIGESTS
+        cache, relay = self.digests or models.DIGESTS, self._relay
         for remote in pending:
             self._set_check(remote.key, VERIFYING)
 
@@ -683,7 +687,7 @@ class ModelController(QObject):
                     print(f'models: could not check {remote.file}: {type(e).__name__}')
                     check = models.LocalCheck('unverified', None)
                 if not cancel.is_set():
-                    self._modelChecked.emit(cancel, remote, check)
+                    relay.send('_modelChecked', cancel, remote, check)
 
         threading.Thread(target=work, daemon=True, name='model-verify').start()
 
@@ -736,6 +740,7 @@ class ModelController(QObject):
         self.stateChanged.emit()
         self.rowChanged.emit(key)
         client, listing, event = self.client, self.listing, self.cancel_event
+        relay = self._relay
         if replace:
             folder, name = os.path.split(replace)
         else:
@@ -743,8 +748,8 @@ class ModelController(QObject):
         updater.Worker(
             lambda: models.download_model(
                 client, listing, remote, folder, cancel=event, name=name,
-                progress=lambda done, total: self._downloadProgress.emit(key, done, total)),
-            lambda path, error: self._downloadFinished.emit(key, path, error)).start()
+                progress=functools.partial(relay.send, '_downloadProgress', key)),
+            functools.partial(relay.send, '_downloadFinished', key)).start()
 
     def cancel(self):
         """「取消」 on the downloading row; the worker stops and removes its partial file."""

@@ -622,16 +622,21 @@ class QueueEndpointTest(LimitsCase):
         self.assertTrue(started.wait(WAIT), 'the first decode never started')
         second = self.start(client, outcome, 'second')
         self.assertTrue(parked.wait(WAIT), 'the second request never queued')
-        time.sleep(0.3)             # both now take at least this long: one decoding, one waiting
+        # Times are measured by the server, so a stall of the process lengthens them, never
+        # shortens them: the lower bounds (>= HELD) are safe; the upper bounds sit at 0.5 s, far
+        # enough above a normal run (milliseconds) for a stall of 0.4 s, and below `held`, which
+        # is what wrong bookkeeping (the wait counted as decoding) would show.
+        held = 0.6
+        time.sleep(held)            # both now take at least this long: one decoding, one waiting
         gate.set()
         first.join(WAIT)
         second.join(WAIT)
         timing = {name: api_timing.parse_server_timing(outcome[name].headers['server-timing'])
                   for name in ('first', 'second')}
-        self.assertLess(timing['first']['queue'], 0.15, 'the first request did not wait')
-        self.assertGreaterEqual(timing['first']['decode'], 0.25)
-        self.assertGreaterEqual(timing['second']['queue'], 0.25)
-        self.assertLess(timing['second']['decode'], 0.25,
+        self.assertLess(timing['first']['queue'], 0.5, 'the first request did not wait')
+        self.assertGreaterEqual(timing['first']['decode'], held - 0.05)
+        self.assertGreaterEqual(timing['second']['queue'], held - 0.05)
+        self.assertLess(timing['second']['decode'], 0.5,
                         'the wait must not be counted as decoding')
 
     def test_a_refused_queue_reply_has_no_server_timing(self):

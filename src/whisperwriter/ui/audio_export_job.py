@@ -18,6 +18,7 @@ from typing import NamedTuple
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter.transcripts import media, priority
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 DONE = 'done'
 CANCELLED = 'cancelled'
@@ -43,9 +44,15 @@ class AudioExportJob(QObject):
         self._low_priority = low_priority
         self._cancel = threading.Event()
         self._thread = None
+        # no parent: the page deletes this job as soon as `finished` is in, which is while the
+        # thread may still be inside the emit that brought it (#134)
+        self._relay = WorkerRelay()
+        self._relay.ready.connect(self._from_worker)
 
     def start(self):
-        self._thread = threading.Thread(target=self._main, name='audio-export', daemon=True)
+        self._thread = threading.Thread(
+            target=self._main, args=(self._work, self._low_priority, self._cancel, self._relay),
+            name='audio-export', daemon=True)
         self._thread.start()
         return self
 
@@ -61,18 +68,18 @@ class AudioExportJob(QObject):
             self._thread.join(timeout_s)
         return self._thread is None or not self._thread.is_alive()
 
-    def _main(self):
+    def _from_worker(self, message):
+        reemit(self, message)
+
+    @staticmethod
+    def _main(work, low_priority, cancel, relay):       # the thread: it does not hold the job
         try:
-            if self._low_priority:
+            if low_priority:
                 priority.lower_current_thread()         # per thread: from inside it
-            files = self._work(lambda done, total: self.progress.emit(done, total),
-                               self._cancel.is_set)
+            files = work(lambda done, total: relay.send('progress', done, total), cancel.is_set)
             outcome = Outcome(DONE, list(files))
         except media.MediaError as e:
             outcome = Outcome(CANCELLED, []) if e.kind == 'cancelled' else Outcome(FAILED, [], e)
         except BaseException as e:      # a bug must still end the busy state, never hang it
             outcome = Outcome(FAILED, [], e)
-        try:
-            self.finished.emit(outcome)
-        except RuntimeError:
-            pass                        # the page was deleted while the export ran
+        relay.send('finished', outcome)     # dropped by Qt when the page is gone

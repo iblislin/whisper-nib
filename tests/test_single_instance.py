@@ -912,7 +912,8 @@ class ProcessSpec(unittest.TestCase):
     def test_a_hung_primary_gives_not_responding_within_a_bounded_time(self):
         primary = self.spawn('hang', mode='hang', stay=30)
         self.assertEqual(primary.stdout.readline().split()[0], PRIMARY)
-        time.sleep(0.3)                   # it is listening (but never runs its event loop)
+        # It is listening (but never runs its event loop): the helper says so on its next line.
+        self.assertEqual(primary.stdout.readline().strip(), 'listening')
         second = self.spawn('hang', timeout=2.0)
         outcome, started, _ = second.stdout.readline().split()
         # measured from the moment the launch started claiming, so interpreter start-up

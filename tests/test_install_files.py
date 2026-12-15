@@ -29,6 +29,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 from i18n_support import use_language, zh_tw_module  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -647,14 +648,6 @@ class TheTray(unittest.TestCase):
 
     # #133: 「立即修復」, with real files
 
-    def pump(self, until):
-        for _ in range(1000):
-            APP.processEvents()
-            if until():
-                return
-            threading.Event().wait(0.01)
-        self.fail('nothing arrived')
-
     def warned(self, rig):
         """A controller whose check found what `rig` has queued, after the real worker's answer."""
         patch = mock.patch.object(files, 'read_operations', rig.read)
@@ -665,7 +658,7 @@ class TheTray(unittest.TestCase):
         out.__enter__()
         self.addCleanup(out.__exit__, None, None, None)
         ctl.check_restart()
-        self.pump(lambda: ctl.restart_modal is not None)
+        assert_within(self, lambda: ctl.restart_modal is not None, 'the warning')
         return ctl
 
     def test_a_repair_from_the_button_makes_the_restart_safe_and_says_so(self):
@@ -685,7 +678,7 @@ class TheTray(unittest.TestCase):
             self.assertTrue(modal.isVisible(), 'it stays open while the repair runs')
             self.assertTrue(update_ui.is_loading(modal.repair_button))
             modal.repair_button.click()                  # a second click does nothing
-            self.pump(lambda: not update_ui.is_loading(modal.repair_button))
+            assert_within(self, lambda: not update_ui.is_loading(modal.repair_button), 'the repair')
         self.assertEqual(len(threads), 1)
         self.assertIsNot(threads[0], threading.main_thread())
         self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
@@ -703,7 +696,7 @@ class TheTray(unittest.TestCase):
             with self.subTest(failure=failure), mock.patch.object(files, 'repair', **failure), \
                     contextlib.redirect_stderr(io.StringIO()):
                 modal.repair_button.click()
-                self.pump(lambda: not update_ui.is_loading(modal.repair_button))
+                assert_within(self, lambda: not update_ui.is_loading(modal.repair_button), 'the repair')
                 text = modal.text_label.text()
                 for words in ('修復沒有成功', '再安裝一次 <b>0.3.0</b>', update_ui.DOWNLOAD_PAGE):
                     self.assertIn(words, text)
@@ -718,7 +711,7 @@ class TheTray(unittest.TestCase):
             modal.close()
             self.assertFalse(modal.isVisible())
             go.set()
-            self.pump(modal.isVisible)
+            assert_within(self, modal.isVisible, 'the dialog with the result')
         self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
 
     def test_nothing_is_offered_for_a_mere_deletion(self):
@@ -728,15 +721,13 @@ class TheTray(unittest.TestCase):
 
     def test_the_workers_hold_neither_the_controller_nor_the_dialog(self):
         ctl = self.warned(Rig(self))
-        for start, relay in ((ctl.check_restart, ctl._restart_relay), (ctl.repair_restart, ctl._repair_relay)):
+        for start, signal in ((ctl.check_restart, '_restartChecked'), (ctl.repair_restart, '_restartRepaired')):
             with mock.patch.object(updater, 'Worker') as worker:
                 start()
             work, done = worker.call_args.args
-            for part, expected in ((work, (ctl.install_dir,)), (done, (relay,))):
-                self.assertEqual((part.args, part.keywords), (expected, {}))
-                self.assertFalse(hasattr(part.func, '__self__'), 'a bound method holds its object')
-                self.assertIsNone(part.func.__closure__)
-            self.assertIsNone(relay.parent())
+            self.assertEqual((work.args, work.func.__module__), ((ctl.install_dir,), files.__name__))
+            self.assertEqual((done.args, done.func), ((signal,), ctl._relay.send))
+        self.assertIsNone(ctl._relay.parent())
 
     def start(self, platform, install_dir=FOLDER):
         ctl = self.controller(install_dir)

@@ -163,9 +163,14 @@ class FileFallbackTest(CredentialsCase):
         with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
             credentials.store(SERVER, SENTINEL)
             credentials.reset_cache()
+            reads = self.fake.reads
             started = time.monotonic()
             self.assertEqual(credentials.get(SERVER), SENTINEL)
-            self.assertLess(time.monotonic() - started, 0.15)
+            # Not waited for: the blocked store is not asked at all. (That was a bound of 0.15 s
+            # on the time, which a stall of the process breaks; a call that waited would have
+            # spent the whole 0.2 s timeout, and now shows as a read of the store.)
+            self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_a_get_that_blocks_returns_no_key_in_time_and_is_not_retried_at_once(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
@@ -174,9 +179,11 @@ class FileFallbackTest(CredentialsCase):
             started = time.monotonic()
             self.assertIsNone(credentials.get(SERVER))
             self.assertLess(time.monotonic() - started, 1.5)
+            reads = self.fake.reads
             started = time.monotonic()
             self.assertIsNone(credentials.get(SERVER))
-            self.assertLess(time.monotonic() - started, 0.15)
+            self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
@@ -276,6 +283,80 @@ class CacheTest(CredentialsCase):
         reads = self.fake.reads
         self.assertEqual(credentials.get(SERVER), SENTINEL)
         self.assertEqual(self.fake.reads, reads)
+
+
+class SlowReadTest(CredentialsCase):
+    """#136: a key stored or removed while a slow store is being read. The read's answer is old
+    by then and must not end up in the cache."""
+
+    def held_prefetch(self):
+        """A prefetch whose read has its answer and is held before it returns; gives the
+        function that lets it go and waits for the thread."""
+        read = self.fake.get_password
+        has_read, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+
+        def held(service, username):
+            self.fake.get_password = read           # the first read only
+            value = read(service, username)
+            has_read.set()
+            go_on.wait(20)
+            return value
+        self.fake.get_password = held
+        # the read runs on the program's own helper thread, with a time limit of its own
+        patch = mock.patch.object(credentials, '_call', lambda function, *args: function(*args))
+        patch.start()
+        self.addCleanup(patch.stop)
+        thread = credentials.prefetch(SERVER)
+        self.assertTrue(has_read.wait(20))
+
+        def release():
+            go_on.set()
+            thread.join(20)
+            self.assertFalse(thread.is_alive())
+        return release
+
+    def test_a_key_stored_meanwhile_stays(self):
+        release = self.held_prefetch()              # it found no key
+        credentials.store(SERVER, SENTINEL)
+        release()
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_key_replaced_meanwhile_is_the_new_one(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        release = self.held_prefetch()              # it found the old key
+        credentials.store(SERVER, SENTINEL_2)
+        release()
+        self.assertEqual(credentials.get(SERVER), SENTINEL_2)
+
+    def test_a_key_removed_meanwhile_does_not_come_back(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        release = self.held_prefetch()
+        credentials.delete(SERVER)
+        release()
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_read_that_began_during_the_removal_does_not_bring_it_back(self):
+        credentials.store(SERVER, SENTINEL)
+        remove, releases = self.fake.delete_password, []
+
+        def slow_remove(service, username):
+            releases.append(self.held_prefetch())   # the store still has the key
+            remove(service, username)
+        self.fake.delete_password = slow_remove
+        credentials.delete(SERVER)
+        releases[0]()
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_removal_of_another_servers_key_costs_one_more_read_and_nothing_else(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        release = self.held_prefetch()
+        credentials.delete(OTHER_SERVER)
+        release()
+        self.assertEqual(credentials.peek(SERVER)[0], SENTINEL)
 
 
 class EffectiveKeyTest(CredentialsCase):

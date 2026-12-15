@@ -28,11 +28,11 @@ sys.path.insert(0, os.path.join(repo, 'tests'))
 
 from PySide6.QtCore import QEvent, QPoint  # noqa: E402
 from PySide6.QtGui import QFontMetricsF, QHelpEvent  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget  # noqa: E402
 
 app = QApplication([])
 from i18n_support import back_to_source, use_language  # noqa: E402
+from wait_support import wait_for  # noqa: E402
 from fomantic_qt import _box  # noqa: E402
 from fomantic_qt.popup import Popup  # noqa: E402
 
@@ -124,8 +124,10 @@ for language in ('en', 'zh_TW'):
         pos = QPoint(button.width() // 2, button.height() // 2)
         QApplication.sendEvent(button, QHelpEvent(QEvent.ToolTip, pos, button.mapToGlobal(pos)))
         app.processEvents()
-        QTest.qWait(400)        # the popup's 200 ms fade-in is over: it is drawn at full strength
-        popups = [p for p in window.findChildren(Popup) if p.state() == 'visible']
+        # The popup's 200 ms fade-in is over: it is drawn at full strength. Wait for the phase,
+        # not for a time: after a stall of the process a fixed 400 ms measured a half faded popup.
+        wait_for(lambda: all(p.phase() != 'in' for p in window.findChildren(Popup)), timeout_s=20)
+        popups =[p for p in window.findChildren(Popup) if p.state() == 'visible']
         record = {'case': name, 'language': language, 'text': text, 'popups': len(popups)}
         if popups:
             record.update(measure(window, popups[0]))

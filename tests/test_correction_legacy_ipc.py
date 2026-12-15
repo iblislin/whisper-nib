@@ -26,12 +26,13 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QObject
-from PySide6.QtNetwork import QLocalServer
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from wait_support import assert_within  # noqa: E402
 from whisperwriter import correction_ipc  # noqa: E402
 
 HOST_ID = 'legacy-ipc-test-host'
@@ -129,7 +130,10 @@ class Recorder(QObject):
         sock = self.server.nextPendingConnection()
         self.connections += 1
         sock.readyRead.connect(lambda s=sock: self.received.append(bytes(s.readAll()).decode()))
-        sock.disconnected.connect(sock.deleteLater)
+        # No `disconnected -> deleteLater`: the socket is a child of the server and dies with it.
+        # A deleteLater that was still queued when the test ended (nothing waits for the client
+        # any more) fired in the NEXT test, after the server's own destruction had deleted the
+        # socket: "shared QObject was deleted directly", then SIGSEGV (#135, pyside-pitfalls 6).
 
     def close(self):
         self.server.close()
@@ -150,6 +154,20 @@ class FallbackCase(unittest.TestCase):
         self.addCleanup(recorder.close)
         return recorder
 
+    def flush(self, *recorders):
+        """Run the event loop until every connection the client made to these servers has been
+        accepted, then return. A client that exits has already connected and written (or never
+        did); what is left is the servers' event loop noticing. The proof is a control connection
+        of our own: the listen queue is first in, first out, so when it is accepted every earlier
+        one has been. Counts below are therefore `connections - 1` for a recorder flushed here."""
+        for recorder in recorders:
+            before = recorder.connections
+            control = QLocalSocket()
+            control.connectToServer(recorder.server.fullServerName())
+            assert_within(self, lambda: recorder.connections > before,
+                          'the server to accept a control connection of the test')
+            control.abort()
+
     def run_client(self, *args):
         env = {k: v for k, v in os.environ.items() if k != correction_ipc.IPC_NAME_ENV}
         env.update(QT_QPA_PLATFORM='offscreen', TMPDIR=self.tmp,
@@ -161,7 +179,6 @@ class FallbackCase(unittest.TestCase):
         deadline = time.time() + 10
         while proc.poll() is None and time.time() < deadline:
             QTest.qWait(20)     # keep the servers' event loop turning while the client runs
-        QTest.qWait(100)
         out, err = proc.communicate()
         return proc.returncode, err.decode()
 
@@ -169,6 +186,7 @@ class FallbackCase(unittest.TestCase):
         legacy = self.listen(self.legacy_path)
         code, err = self.run_client('open')
         self.assertEqual((code, err), (0, ''))
+        assert_within(self, lambda: legacy.received, 'the legacy server to read the request')
         self.assertEqual(legacy.received, ['open\n'])
         self.assertFalse(os.path.exists(self.new_path))
 
@@ -186,7 +204,8 @@ class FallbackCase(unittest.TestCase):
         code, err = self.run_client()
         self.assertEqual(code, 1)
         self.assertIn('not running', err)
-        self.assertEqual((squatter.connections, squatter.received), (0, []))
+        self.flush(squatter)          # an absence: whatever the client sent has been accepted by now
+        self.assertEqual((squatter.connections - 1, squatter.received), (0, []))
 
     def test_no_new_name_never_tries_legacy(self):
         import importlib.machinery
@@ -212,8 +231,10 @@ class FallbackCase(unittest.TestCase):
         new, legacy = self.listen(self.new_path), self.listen(self.legacy_path)
         code, err = self.run_client()
         self.assertEqual((code, err), (0, ''))
+        assert_within(self, lambda: new.received, 'the new server to read the request')
         self.assertEqual(new.received, ['toggle\n'])
-        self.assertEqual(legacy.connections, 0)
+        self.flush(legacy)            # an absence: the new server answered, so nothing went here
+        self.assertEqual((legacy.connections - 1, legacy.received), (0, []))
 
 
 if __name__ == '__main__':

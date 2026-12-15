@@ -394,7 +394,11 @@ class SlowWriteTest(AccountingCase):
                                 files={'file': ('a.wav', tiny_wav(), 'audio/wav')})
             elapsed = time.monotonic() - started
         self.assertEqual(reply.status_code, 200)
-        self.assertLess(elapsed, 0.3, 'the response waited for the usage write')
+        # The usage write takes 1.0 s: a response that waited for it took at least that long. The
+        # bound sits below it and far above a normal run, so a stall of the process (0.4 s at
+        # most) cannot reach it; and the write itself cannot have finished yet.
+        self.assertLess(elapsed, 0.9, 'the response waited for the usage write')
+        self.assertFalse(written.is_set(), 'the response waited for the usage write')
         self.assertTrue(written.wait(WAIT), 'the usage record was never written')
         self.assertEqual(self.book().usage_rows(self.key_id)[0].requests, 1)
 

@@ -38,6 +38,7 @@ from PySide6.QtWidgets import QApplication
 
 from whisperwriter.ui import correction_popup as cp
 from whisperwriter.audio_player import AudioPlayer
+from wait_support import assert_within, wait_out_timers
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -125,8 +126,21 @@ class PopupCase(unittest.TestCase):
     def weak(self):
         return read_jsonl(os.path.join(self.tmp, 'corrections-weak.jsonl'))
 
-    def wait_paste(self):
-        QTest.qWait(cp.PASTE_DELAY_MS + 150)
+    def wait_paste(self, count=1):
+        """Until the popup has handed `count` texts over (it does so PASTE_DELAY_MS after the
+        submit), instead of looking after a fixed PASTE_DELAY_MS + 150 ms."""
+        assert_within(self, lambda: len(self.pasted) >= count, f'{count} delayed paste(s)')
+
+    def wait_no_paste(self):
+        """For a test that says NOTHING was pasted: runs until a timer of the paste delay, started
+        now, has fired. A paste the submit scheduled (a timer of that length started earlier)
+        has therefore run already; the positive control is every test that calls wait_paste."""
+        wait_out_timers(self, cp.PASTE_DELAY_MS, 'a scheduled paste')
+
+    def wait_exactly_one_paste(self):
+        """One paste, and no second one behind it (the list fires its Enter twice)."""
+        self.wait_paste()
+        self.wait_no_paste()
 
     # -- opening -----------------------------------------------------------
 
@@ -230,7 +244,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.popup.list.setFocus()
         QTest.keyClick(self.popup.list, Qt.Key_Return)
-        self.wait_paste()
+        self.wait_exactly_one_paste()
         self.assertEqual(len(self.pasted), 1)
 
     def test_a_weak_enter_does_not_downgrade_a_strong_label_on_screen(self):
@@ -239,7 +253,7 @@ class PopupCase(unittest.TestCase):
         self.wait_paste()
         self.popup._last_submit = 0.0                                      # skip debounce
         QTest.keyClick(self.popup.edit, Qt.Key_Return)                     # weak
-        self.wait_paste()
+        self.wait_paste(2)
         self.assertEqual(self.popup.list.item(0).data(Qt.UserRole), 'accept')
 
     def test_toggle_opens_refocuses_and_closes(self):
@@ -280,7 +294,7 @@ class PopupCase(unittest.TestCase):
     def test_ctrl_enter_inserts_newline_and_does_not_submit(self):
         self.popup.open_popup()
         QTest.keyClick(self.popup.edit, Qt.Key_Return, Qt.ControlModifier)
-        self.wait_paste()
+        self.wait_no_paste()
         self.assertTrue(self.popup.isVisible())
         self.assertIn('\n', self.popup.edit.toPlainText())
         self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
@@ -367,7 +381,7 @@ class PopupCase(unittest.TestCase):
     def test_label_button_labels_but_neither_pastes_nor_closes(self):
         self.popup.open_popup()
         QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
-        self.wait_paste()
+        self.wait_no_paste()
         rows = self.corrections()
         self.assertEqual([(r['wav'], r['action'], r['source']) for r in rows],
                          [(WAV_NAMES[11], 'accept', 'inline-verified')])
@@ -380,7 +394,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.popup.edit.setPlainText('按鈕改過的句子')
         QTest.mouseClick(self.popup.verify_button, Qt.LeftButton)
-        self.wait_paste()
+        self.wait_no_paste()
         self.assertEqual([(r['action'], r['corrected']) for r in self.corrections()],
                          [('edit', '按鈕改過的句子')])
         self.assertEqual(self.pasted, [])
@@ -423,7 +437,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.popup.edit.setPlainText('would have been an edit')
         QTest.keyClick(self.popup.edit, Qt.Key_Escape)
-        self.wait_paste()
+        self.wait_no_paste()
         self.assertFalse(self.popup.isVisible())
         self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'labeled')))
@@ -535,7 +549,8 @@ class PopupCase(unittest.TestCase):
             self.press_strip()
         self.popup.move(21, 22)
         self.assertIsNone(cp.load_position())  # debounced, not yet
-        QTest.qWait(cp.SAVE_POSITION_DELAY_MS + 200)
+        assert_within(self, lambda: cp.load_position() == QPoint(21, 22),
+                      'the debounced write of the dragged position')
         self.assertEqual(cp.load_position(), QPoint(21, 22))
 
     def test_placement_at_the_pointer_is_never_saved(self):
@@ -605,7 +620,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.popup.edit.setPlainText('   ')
         QTest.keyClick(self.popup.edit, Qt.Key_Return)
-        self.wait_paste()
+        self.wait_no_paste()
         self.assertFalse(self.popup.isVisible())
         self.assertEqual((self.corrections(), self.weak(), self.pasted), ([], [], []))
 
@@ -687,7 +702,7 @@ class PopupCase(unittest.TestCase):
         self.popup.open_popup()
         self.popup.list.setFocus()
         QTest.keyClick(self.popup.list, Qt.Key_Return)
-        self.wait_paste()
+        self.wait_exactly_one_paste()
         self.assertEqual(len(self.weak()), 1)
         self.assertEqual(len(self.pasted), 1)
 
@@ -1041,12 +1056,12 @@ class IpcCase(unittest.TestCase):
             QTest.qWait(20)  # keep the server's event loop turning while the client runs
         # The client exits once its line is written, before the server has read it (#66: on
         # a loaded machine 100 ms was not enough). A served request ends in an open or a
-        # close; wait for that (5 s ceiling; PySide6's QTest has no qWaitFor), and only 100 ms
-        # where nothing is expected to happen.
+        # close; wait for that (PySide6's QTest has no qWaitFor), and only 100 ms where nothing
+        # is expected to happen (a client that failed found no server by that name, so there is
+        # nothing that could still arrive: the wait is a courtesy, not a proof).
         if proc.returncode == 0:
-            served = time.monotonic() + 5.0
-            while not (self.opened or self.closed) and time.monotonic() < served:
-                QTest.qWait(20)
+            assert_within(self, lambda: self.opened or self.closed,
+                          'the server to act on the client\'s request', step_ms=20)
         else:
             QTest.qWait(100)
         out, err = proc.communicate()
@@ -1083,7 +1098,11 @@ class IpcCase(unittest.TestCase):
             self.assertTrue(s.waitForConnected(1000))
             s.write(payload)
             s.waitForBytesWritten(1000)
-            QTest.qWait(100)
+            # The server answers every line it has read, understood or not, by hanging up: the
+            # hang-up is the proof that this payload was read and ignored, so the assertion below
+            # is not a hope that 100 ms was long enough.
+            assert_within(self, lambda: s.state() == QLocalSocket.UnconnectedState,
+                          f'the server to read {payload!r} and hang up')
             s.abort()
         self.assertEqual(self.opened, [])
 

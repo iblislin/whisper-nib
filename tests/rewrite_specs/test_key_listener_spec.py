@@ -35,6 +35,7 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from wait_support import assert_within, sleep_pump  # noqa: E402
 from whisperwriter import key_listener as kl  # noqa: E402
 from whisperwriter.key_listener import (  # noqa: E402
     GENERIC_MODIFIERS, AnyKeyChord, InputBackend, InputEvent, KeyChord, KeyCode, KeyListener,
@@ -668,7 +669,7 @@ class EvdevBackendSpec(unittest.TestCase):
             self.received.append(event)
             self.cond.notify_all()
 
-    def wait_for(self, n, timeout=5.0):
+    def wait_for(self, n, timeout=20.0):
         deadline = time.monotonic() + timeout
         with self.cond:
             while len(self.received) < n:
@@ -740,7 +741,8 @@ class EvdevBackendSpec(unittest.TestCase):
         dev0, dev1 = self.devices.values()
         with Silence() as s:
             dev0.push(OSError(errno.ENODEV, 'No such device'))
-            time.sleep(0.3)
+            assert_within(self, lambda: dev0 not in self.backend.devices,
+                          'the backend to drop the device that vanished', pump=sleep_pump)
             dev1.push([ev('KEY_B', 1)])
             self.assertEqual(self.wait_for(1), [(K.B, PRESS)])
         self.assertIn('Device /dev/input/event0 is no longer available. Removing it.', s.lines())
