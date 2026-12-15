@@ -180,7 +180,7 @@ class Installing(Case):
         asked.assert_not_called()                       # nothing to overwrite: no question
         self.assertEqual(sorted(os.listdir(os.path.join(self.config, 'skills'))), ['whisper-server-setup'])
         self.assertEqual(sorted(os.listdir(self.target)),
-                         [skill_install.MANIFEST_NAME, 'SKILL.md', 'assets', 'scripts'])
+                         [skill_install.MANIFEST_NAME, 'SKILL.md', 'assets', 'references', 'scripts'])
         with open(os.path.join(self.target, 'SKILL.md'), encoding='utf-8') as f:
             self.assertIn('whispernib-version: "0.3.0-rc.12"', f.read())
         told.assert_called_once()
