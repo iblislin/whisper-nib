@@ -17,6 +17,7 @@ import contextlib
 import importlib.metadata
 import importlib.util
 import io
+import runpy
 import subprocess
 import tempfile
 import threading
@@ -228,13 +229,20 @@ print(library and 'base_library.zip' in held, 'other.zip' in held)
         self.assertIs(importlib.metadata.FastPath.zip_children, before)
         self.assertFalse(files._skip_library(None), 'a Python without the private name')
 
-    def test_main_does_it_after_the_claim_and_before_the_heavy_imports(self):
-        with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
-            text = f.read()
-        call = text.index('install_files.leave_library_closed()')
-        self.assertGreater(call, text.index('_CLAIM = single_instance.claim_at_entry'))
-        for later in ('import ctranslate2', 'from PySide6', 'import credentials', 'import config_models'):
-            self.assertLess(call, text.index(later), later)
+    HOOK = os.path.join(REPO, 'packaging', 'windows', 'rth_library_closed.py')
+
+    def test_a_run_time_hook_of_the_frozen_build_does_it(self):
+        # main.py is too late: PyInstaller's run-time hook for setuptools opens the zip before it
+        # (the first 0.3.1-rc.3 build). PyInstaller runs the spec's hooks before its own.
+        with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
+            self.assertIn("runtime_hooks=[os.path.join(SPECPATH, 'rth_library_closed.py')]", f.read())
+        with mock.patch.object(files, 'leave_library_closed') as close:
+            runpy.run_path(self.HOOK)
+        close.assert_called_once_with()
+
+    def test_a_failure_of_the_hook_does_not_stop_the_start(self):
+        with mock.patch.object(files, 'leave_library_closed', side_effect=RuntimeError):
+            runpy.run_path(self.HOOK)
 
 
 class Waiting(unittest.TestCase):

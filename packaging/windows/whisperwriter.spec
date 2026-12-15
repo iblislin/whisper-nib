@@ -221,6 +221,8 @@ a = Analysis(
     datas=datas,
     hiddenimports=hiddenimports,
     excludes=excludes,
+    # #130: before PyInstaller's own hooks; the one for setuptools would open base_library.zip for good
+    runtime_hooks=[os.path.join(SPECPATH, 'rth_library_closed.py')],
     noarchive=False,
 )
 

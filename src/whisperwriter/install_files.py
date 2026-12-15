@@ -12,9 +12,10 @@ updates replace the file directly and end with 0, and the next restart still put
 over the new one. With _internal\\base_library.zip, the standard library of the bundled Python,
 that is the end of the program when the two versions have different Pythons.
 
-Who held it: the program itself, for its whole life. importlib.metadata (asked for entry points by
-keyring) opens every zip on sys.path to look for *.dist-info and keeps it open in a cache. It was
-the only file of the folder held that way. Hence, in this order:
+Who held it: the program itself, for its whole life. importlib.metadata opens every zip on sys.path
+to look for *.dist-info and keeps it open in a cache; PyInstaller's run-time hook for setuptools
+asks it for a version before main.py runs. It was the only file of the folder held that way. Hence,
+in this order:
 
   leave_library_closed()   the program never keeps the zip open, so an MSI run over a running
                            program replaces everything in place (measured: exit code 0, nothing
@@ -56,7 +57,8 @@ def leave_library_closed():
     """
     Keep importlib.metadata from holding base_library.zip open: its search of that one zip is
     answered with "no packages in there", which is true (PyInstaller puts the *.dist-info folders
-    next to it). True when done. Call it before anything asks for a package's metadata.
+    next to it). True when done. It has to run before anything asks for a package's metadata, so
+    packaging/windows/rth_library_closed.py calls it, ahead of PyInstaller's own run-time hooks.
 
     The name patched is not a public one; a Python without it leaves things as they are, and the
     selftest's `library_held` then fails the Windows build (ci.check_library_not_held).

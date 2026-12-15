@@ -286,8 +286,8 @@ def add_keyring(report):
 
 def add_library_held(report):
     """#130: whether this process keeps base_library.zip open. It must not: Windows Installer can
-    then replace it only at a restart (install_files.py). Called after add_keyring, whose entry
-    points are what used to open it. None where it cannot be told (not frozen, not Windows)."""
+    then replace it only at a restart (install_files.py). Called after add_keyring, which
+    asks for entry points, one of the things that can open it. None where it cannot be told (not frozen, not Windows)."""
     from whisperwriter import app_paths
     from whisperwriter import install_files
     report['library_held'] = None

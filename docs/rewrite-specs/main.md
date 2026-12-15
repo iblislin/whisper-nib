@@ -913,9 +913,7 @@ in the correction history like every other transcription, and `stop_result_threa
 ## 18. The `if __name__ == '__main__'` block
 
 In this order. First `tls.use_os_trust_store()`: it comes before any HTTPS, and it writes
-nothing (pinned by `tests/test_tls.py`). Outside the block, right after the claim and before the
-heavy imports, a run as `__main__` also calls `install_files.leave_library_closed()` (#130; only
-the frozen Windows build does anything there).
+nothing (pinned by `tests/test_tls.py`).
 
 **(0) The single-instance guard** (0.2.1, replacing the rc.8 [QUIRK] of §1 and §10;
 `docs/single-instance-design.md`).

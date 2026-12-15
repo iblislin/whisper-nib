@@ -139,11 +139,11 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 2. 關掉程式再裝 0.3.0：回傳 **0**，檔案直接換成 0.3.0 的，但 1. 的排隊動作和 `TBM….tmp` 都還在（解除安裝也不會帶走它們）。
 3. 重新開機時 Windows 照排隊執行，0.2.4 的標準程式庫（Python 3.12）蓋掉 0.3.0 的（Python 3.14），直譯器載不了它。
 
-**誰佔著檔案**：程式自己，而且從啟動到結束都佔著。`keyring` 向 `importlib.metadata` 查 entry point，`importlib.metadata` 會打開 `sys.path` 上的每個 zip 找 `*.dist-info`，並留在快取裡不關。使用中的 DLL 與 EXE，Windows Installer 可以先搬開再放新的；以一般方式開啟（沒有 `FILE_SHARE_DELETE`）的檔案不行，只能等重新開機。整個安裝資料夾裡只有 `base_library.zip` 是這樣被佔著的。程式內更新不會碰到（程式在 msiexec 檢查檔案前幾秒就結束了，實測沒有排隊），手動執行 MSI 而程式還開著就會。
+**誰佔著檔案**：程式自己，而且從啟動到結束都佔著。PyInstaller 替 `setuptools` 附的啟動步驟（`pyi_rth_setuptools`）在 `main.py` 之前就向 `importlib.metadata` 查 setuptools 的版本，`importlib.metadata` 會打開 `sys.path` 上的每個 zip 找 `*.dist-info`，並留在快取裡不關。使用中的 DLL 與 EXE，Windows Installer 可以先搬開再放新的；以一般方式開啟（沒有 `FILE_SHARE_DELETE`）的檔案不行，只能等重新開機。整個安裝資料夾裡只有 `base_library.zip` 是這樣被佔著的。程式內更新不會碰到（程式在 msiexec 檢查檔案前幾秒就結束了，實測沒有排隊），手動執行 MSI 而程式還開著就會。
 
 **0.3.1 起的做法**（`src/whisperwriter/install_files.py`）：
 
-- **程式不再佔著 `base_library.zip`**（`leave_library_closed()`，`main.py` 在單一執行個體檢查之後馬上呼叫）。實測：同樣是程式開著時裝新版，msiexec 回傳 0，安裝資料夾沒有任何排隊動作（只剩 `C:\Config.Msi\*.rbf` 的清理，無害）。凍結後的 `--selftest` 回報 `library_held`，CI 要求它是 `false`。
+- **程式不再佔著 `base_library.zip`**（`leave_library_closed()`，由 PyInstaller 的啟動步驟 `packaging/windows/rth_library_closed.py` 呼叫，排在 PyInstaller 自己的步驟之前；放在 `main.py` 太晚，0.3.1-rc.3 的第一次建置就是因此被 CI 擋下）。實測：同樣是程式開著時裝新版，msiexec 回傳 0，安裝資料夾沒有任何排隊動作（只剩 `C:\Config.Msi\*.rbf` 的清理，無害）。凍結後的 `--selftest` 回報 `library_held`，CI 要求它是 `false`。
 - **程式內更新**：下載前先看安裝資料夾有沒有排隊中的動作，有就請使用者先重新開機；啟動 msiexec 前等其他程式放開安裝資料夾的檔案（Restart Manager 查詢，最多 15 秒；先在程式還開著時查一次，`cleanup()` 之後再查一次並確認 whisper-server 已結束），還有人佔著就列出名稱並停止更新，不讓 msiexec 去排隊。
 - **3010 與 1641 不再當成單純的成功**：下次啟動的通知會說要重新開機與原因。
 - **警告**：啟動 20 秒後在背景執行緒讀一次排隊清單（讀取不需要系統管理員權限），按順序推演重新開機後的結果；只有真的會讓程式打不開（檔案被刪、換成別的 Python 的標準程式庫、換成內容不同的檔案）才跳出說明視窗，每次執行最多一次。只是把同一個更新做完的排隊不會警告。

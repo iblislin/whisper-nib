@@ -892,7 +892,7 @@ def check_library_not_held(rep):
     held = rep.get('library_held')
     if held is not False:
         fail(f'base_library.zip held open by the running program: {held!r}, expected False '
-             '(install_files.leave_library_closed, called in main.py, no longer works)')
+             '(install_files.leave_library_closed, called by rth_library_closed.py, came too late or no longer works)')
     ok('the running program does not hold base_library.zip open')
 
 
