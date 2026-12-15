@@ -1751,6 +1751,10 @@ Takes effect after the program restarts.</source>
         <translation>標註</translation>
     </message>
     <message>
+        <source>Continuous {time} · 1 segment</source>
+        <translation>連續錄音 {time} · 1 段</translation>
+    </message>
+    <message>
         <source>Continuous {time} · {count} segments</source>
         <translation>連續錄音 {time} · {count} 段</translation>
     </message>

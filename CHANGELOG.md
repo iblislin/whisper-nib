@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- 連續模式只錄到一段時，修正頁也會標示「連續錄音 HH:MM · 1 段」（#125）
+
 ## 0.3.1-rc.2
 
 第二個 0.3.1 候選版（測試版）：在 rc.1 之上只改系統匣圖示：平常的圖示恢復成 0.3.0 的樣子，錄音中維持紅色底，轉寫中改為較深的藍色底。
