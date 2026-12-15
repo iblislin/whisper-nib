@@ -26,7 +26,9 @@
 
 所以比 2.34 舊的發行版（Ubuntu 20.04、Debian 11、RHEL 8）不管怎麼建都跑不了。在 2.34 的 AlmaLinux 9 上建可以多涵蓋 RHEL 9 系，但那不是桌面的主流，而且 Ubuntu 22.04 有兩個實際的好處：它是要支援的最舊系統，`libstdc++` 與 xcb 函式庫自然不會太新；套件庫有帶日期的 snapshot，`apt` 裝的東西也能釘住。建好的檔案實測最高要求 `GLIBC_2.35`（`libavformat`、whisper.cpp），`check_bundle.py` 超過就讓建置失敗。
 
-**apt 的來源**是 `https://snapshot.ubuntu.com/ubuntu/<日期>`。2026-12-15 開發時這個服務有好幾個小時對大部分日期回 503，所以 `build.sh` 有 `--apt-base` 可以改用一般鏡像；用了會寫在 `build-manifest.txt` 的 `apt:` 那一行，**那樣的檔案不拿來發佈**。
+**apt 的來源**是 `https://snapshot.ubuntu.com/ubuntu/<日期>`。2026-12-15 開發時這個服務有好幾個小時對大部分日期回 503，所以 `build.sh` 有 `--apt-base` 可以改用一般鏡像；用了會寫在 `build-manifest.txt` 的 `apt:` 那一行，**那樣的檔案不拿來發佈**。同一天稍晚服務恢復後，用 snapshot 從頭建置成功；它很慢，光是建置用的映像檔就下載了二十幾分鐘，所以 CI 快取這個映像檔。
+
+**可重現**：原生部分不變時，同一個 commit 建兩次的 AppImage 逐位元組相同（實測）。
 
 ## Python 3.14 與凍結
 
