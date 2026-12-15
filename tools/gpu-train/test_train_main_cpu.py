@@ -735,6 +735,95 @@ class MainSmoke(unittest.TestCase):
         self.assertEqual(self.best_json("s")["step"], self.best_json("r")["step"])
         self.assertTrue(os.path.isfile(os.path.join(self.best_dir("r"), "ctc_head.pt")))
 
+    # ------------------------------------------------------------------ --distill-teacher (#111)
+
+    def teacher_dir(self, seed=11):
+        """A random teacher with another decoder depth than the student's 3 layers."""
+        cfg = WhisperConfig.from_pretrained(self.base)
+        cfg.decoder_layers = 5
+        torch.manual_seed(seed)
+        path = os.path.join(self.tmp, f"teacher{seed}")
+        WhisperForConditionalGeneration(cfg).save_pretrained(path)
+        return path
+
+    ARM_A = {"--ctc-weight": "0.1", "--ctc-norm": "frames", "--ctc-warmup-steps": "4", "--max-grad-norm": "1.0",
+             "--spec-augment": None, "--lr-decay": "cosine", "--weight-decay": "0.05", "--lora-dropout": "0.1"}
+
+    def test_zero_weight_is_bitwise_arm_a_also_with_a_teacher_named(self):
+        self.train("a", **self.ARM_A, **self.dev())
+        self.train("z", **self.ARM_A, **self.dev(),
+                   **{"--distill-teacher": self.teacher_dir(), "--distill-weight": "0"})
+        self.assert_run_equal("a", "z")
+        self.assertEqual(self.ctc_lines("a"), self.ctc_lines("z"))
+        self.assertEqual(self.dev_series("a"), self.dev_series("z"))
+        self.assertNotIn(" kd=", self.log_text("z"))
+        self.train("b", **self.ARM_A, **self.dev(),
+                   **{"--distill-teacher": self.teacher_dir(), "--distill-weight": "1"})
+        self.assert_different_adapter(self.final_adapter("a"), self.final_adapter("b"))     # control
+
+    def test_the_total_is_the_ordinary_loss_plus_the_weighted_term_and_the_dev_loss_has_none(self):
+        self.train("b", **self.ARM_A, **self.dev(), **{"--distill-teacher": self.teacher_dir(),
+                   "--distill-weight": "0.7", "--distill-temperature": "2"})
+        seen = 0
+        for line in self.steps_logged("b"):
+            m = re.search(r" step=(\d+)/\d+ loss=(\S+) ce=(\S+) ctc=(\S+) kd=(\S+) lr=", line)
+            if m:
+                step, total, ce, ctc, kd = int(m[1]), *(float(m[i]) for i in range(2, 6))
+                w = 0.1 * min(1.0, step / 4)
+                self.assertAlmostEqual(total, (1 - w) * ce + w * ctc + 0.7 * kd, delta=2e-3)
+                self.assertGreater(kd, 0)
+                seen += 1
+        self.assertEqual(seen, 6)
+        self.assertNotIn("dev_kd", self.log_text("b"))
+        self.assertEqual(self.best_json("b")["metric"], "dev_ce")
+
+    def test_a_distillation_run_resumes_bitwise_and_other_settings_are_refused(self):
+        kd = {"--distill-teacher": self.teacher_dir(), "--distill-weight": "1", "--distill-temperature": "2"}
+        self.train("s", **self.ARM_A, **self.dev(), **kd)
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=3, **self.ARM_A, **self.dev(), **kd)
+        self.train("r", **self.ARM_A, **self.dev(), **kd)
+        self.assert_run_equal("s", "r")
+        self.assertEqual(self.best_json("s")["step"], self.best_json("r")["step"])
+        for over in ({"--distill-weight": "0.5"}, {"--distill-temperature": "1"}, {"--distill-weight": "0"},
+                     {"--distill-teacher": self.teacher_dir(12)}, {"--distill-teacher-input": "augmented"}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("r", **self.ARM_A, **self.dev(), **{**kd, **over})
+            self.assertEqual(cm.exception.code, 3)
+            self.assertIn("distill: checkpoint=", self.log_text("r").split("RESUME REFUSED")[-1])
+        # the checkpoint and the exported adapter hold nothing of the teacher
+        state = torch.load(os.path.join(self.ckpt_root("s"), "ckpt-6", rt.STATE_FILE), weights_only=False)
+        self.assertFalse([k for k in state if "teacher" in k or "distill" in k])
+        self.assertFalse([k for k in self.adapter("s") if "lora_" not in k])
+
+    def test_the_teacher_hears_the_clean_batch_unless_told_otherwise(self):
+        import distill
+        real = distill.teacher_logits
+
+        def heard(run, choice):
+            seen = []
+
+            def spy(teacher, features, dec_in):
+                seen.append(features.clone())
+                return real(teacher, features, dec_in)
+            with mock.patch.object(distill, "teacher_logits", spy), self.spy_spec_augment() as spec:
+                self.train(run, **self.SPEC, **{"--distill-teacher": self.teacher_dir(), "--distill-weight": "1",
+                                               "--max-steps": "2", "--distill-teacher-input": choice})
+            return seen, spec
+        for choice, key in (("clean", "in"), ("augmented", "out")):
+            seen, spec = heard(choice, choice)
+            self.assertEqual(len(seen), 4)
+            for got, s in zip(seen, spec):
+                self.assertFalse(torch.equal(s["in"], s["out"]))
+                self.assertTrue(torch.equal(got, s[key]))
+
+    def test_bad_distillation_options_are_refused_at_start(self):
+        for over in ({"--distill-weight": "1"}, {"--distill-weight": "-1"}, {"--distill-temperature": "0"},
+                     {"--distill-teacher": os.path.join(self.tmp, "nowhere")}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("x", **over)
+            self.assertEqual(cm.exception.code, 2)
+
     def test_tiny_model_is_not_turbo_shaped(self):
         # the smoke model must differ from both turbo (4 decoder layers) and Breeze (80 mel)
         cfg = WhisperConfig.from_pretrained(self.base)

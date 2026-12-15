@@ -15,6 +15,10 @@ repository.
 | `ctc_aux.py` | the CTC auxiliary loss of #91 (`--ctc-weight`): the character set, `tolerant_ctc_loss`, the loss combination, and the export guard; needs only torch. Imported by `train_lora_r32.py` and `merge_adapter.py`; see "CTC auxiliary loss" |
 | `best_dev.py` | `--keep-best-dev`: the keeper of the lowest-dev-loss adapter (`<checkpoint-dir>/best-dev/`); standard library only. See "Regularisation and the best-dev checkpoint" |
 | `spec_augment.py` | `--spec-augment`: SpecAugment on the log-mel input of the training batches; needs only torch |
+| `distill.py` | `--distill-teacher` / `--distill-weight`: online logit distillation from a frozen teacher (#111). See "Online distillation and r6" |
+| `build_train_mix_r6.py` | the r6 mix: the teacher's public rows, the Common Voice 25 clips two teachers agree on, and the user's clips, without any row that touches an evaluation set by clip, sentence, speaker or decoded audio |
+| `pipeline_r6.sh`, `launch_r6.sh` | r6 (#111): the mix and its gates, arm A (recipe and data), arm B (A + distillation), smoke runs; GPU 1 only |
+| `test_distill.py`, `test_build_train_mix_r6.py` | CPU tests of the two above (the trainer wiring is in `test_train_main_cpu.py`) |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
@@ -223,6 +227,37 @@ bit-for-bit what it was before** (same weights, same log lines, same checkpoints
   still resume): the explicit `--weight-decay`, `--lr-decay` kind and `--max-steps`, the `--spec-augment`
   settings, `--max-grad-norm`, and (inside the CTC entry) a non-default `--ctc-norm` and `--ctc-warmup-steps`. `--keep-best-dev` is not part of it (it selects, it does not change training).
 
+## Online distillation and r6 (#111)
+
+| Option | Meaning |
+|---|---|
+| `--distill-teacher DIR` | a merged plain Whisper model (`merge_adapter.py`'s output) with the student's vocabulary, mel bins and window; anything else is refused at start. The decoder depth may differ, that is the point (32 layers teach 4) |
+| `--distill-weight W` | total loss = the ordinary loss (CE, or CE and CTC, **unchanged**) + W · KD. Default **0 = off**: the teacher is not even loaded and the run is bit-for-bit the one without these options |
+| `--distill-temperature T` | KD = T² · mean of KL(teacher‖student) over the positions with a label, both logits divided by T before the softmax. Positions without a label (padding, and the `<\|startofprev\|>` prompt) count for nothing, exactly as in the CE |
+| `--distill-teacher-input {clean,augmented}` | with `--spec-augment`: the teacher hears the batch before masking (default), or the student's own masked features |
+
+* The teacher runs under `no_grad` in eval mode on every training batch, outside the LoRA model, the
+  optimizer and every checkpoint; its outputs live for one batch and nothing is cached on disk. It draws
+  no random numbers, so both arms see the same batches, masks and dropout.
+* Step lines gain `kd=<KD>`. The dev loss has no distillation term: `dev_ce`, and therefore best-dev, means
+  the same in both arms.
+* The teacher's weights (a digest, not the path), W, T and the teacher's input are part of what a resume is
+  compared on.
+
+`launch_r6.sh` runs the two arms. They differ only in the options above:
+
+```
+export GPU_TRAIN_DIR=...                 # train/, data/, eval/, models/, logs/, private-r6/
+bash train/r6/launch_r6.sh mix           # one mix for both arms, its overlap checks and label gates
+bash train/r6/launch_r6.sh a             # arm A, detached; the same command again resumes it
+bash train/r6/launch_r6.sh b             # arm B, after arm A (GPU 1 holds one run)
+```
+
+`build_train_mix_r6.py` drops every public row that touches the **full** Common Voice test split, another
+evaluation set or the dev clips, checks the finished mix again, and refuses to write it unless each check
+first finds a row planted from the held-out data. `--extra-user-dir DIR --mix NAME` on the `mix` step makes
+another mix with one more user set appended; no other row changes.
+
 ## Checks
 
 ```
@@ -244,8 +279,9 @@ cd tools/gpu-train
 /tmp/resume-venv/bin/python -m unittest -v test_resumable_train         # about 1 minute
 /tmp/resume-venv/bin/python -m unittest -v test_ctc_aux test_ctc_export  # a few seconds
 /tmp/resume-venv/bin/python -m unittest -v test_best_dev test_spec_augment test_merge_best_dev   # seconds
+/tmp/resume-venv/bin/python -m unittest -v test_distill test_build_train_mix_r6                  # seconds
 RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
-  /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # about 4 minutes (33 tests)
+  /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # some minutes; "skipped" = no tokenizer found
 ```
 
 * `test_resumable_train.py` trains a tiny real Whisper (128 mel, 3 decoder layers) with a real

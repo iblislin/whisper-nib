@@ -93,6 +93,7 @@ from peft import LoraConfig, get_peft_model
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import best_dev            # noqa: E402  (--keep-best-dev: the lowest-dev-loss adapter)
 import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
+import distill             # noqa: E402  (--distill-teacher: online logit distillation, #111)
 import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
 import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
@@ -518,6 +519,20 @@ def main():
                      help="clip the global gradient norm to this value (after the GradScaler "
                           "unscales); the step line then also shows gnorm=<norm before clipping>. "
                           "Default: no clipping, as before")
+    ap.add_argument("--distill-teacher", default=None,
+                     help="#111: directory of a merged plain Whisper model (merge_adapter.py's output) "
+                          "with the same vocabulary and mel bins. With --distill-weight > 0 it runs "
+                          "frozen next to the student on every training batch and the total loss "
+                          "becomes the ordinary loss + weight * T^2 * KL(teacher || student)")
+    ap.add_argument("--distill-weight", type=float, default=0.0,
+                     help="weight of the distillation term, added to the unchanged ordinary loss. "
+                          "0 (default) = off: the teacher is not even loaded and the run is exactly "
+                          "what it was without these options")
+    ap.add_argument("--distill-temperature", type=float, default=1.0,
+                     help="both logits are divided by T before the softmax; the term is scaled by T^2")
+    ap.add_argument("--distill-teacher-input", choices=distill.TEACHER_INPUTS, default="clean",
+                     help="what the teacher hears when --spec-augment is on: clean (default) = the "
+                          "batch before masking, augmented = the student's own masked features")
     ap.add_argument("--stop-at-step", type=int, default=None,
                      help="stop, with a final checkpoint, once this many steps are done, without "
                           "touching --max-steps (which fixes the LR curve): for a pilot that must see "
@@ -555,6 +570,14 @@ def main():
         ap.error("--ctc-norm / --ctc-warmup-steps need --ctc-weight > 0 (they would do nothing)")
     if args.max_grad_norm is not None and not args.max_grad_norm > 0:
         ap.error(f"--max-grad-norm must be positive, got {args.max_grad_norm}")
+    if args.distill_weight < 0:
+        ap.error(f"--distill-weight must not be negative, got {args.distill_weight}")
+    if not args.distill_temperature > 0:
+        ap.error(f"--distill-temperature must be positive, got {args.distill_temperature}")
+    if args.distill_weight > 0 and not args.distill_teacher:
+        ap.error("--distill-weight needs --distill-teacher")
+    if args.distill_teacher and not os.path.isdir(args.distill_teacher):
+        ap.error(f"--distill-teacher: no such directory: {args.distill_teacher}")
     if args.stop_at_step is not None and args.stop_at_step < 1:
         ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
     if args.keep_best_dev and not args.dev_manifest:
@@ -729,6 +752,22 @@ def main():
         if args.ctc_warmup_steps:
             log(f"CTC weight warm-up: 0 -> {args.ctc_weight} linearly over the first "
                 f"{args.ctc_warmup_steps} optimizer steps (the dev loss uses the full weight)")
+
+    # Online distillation (#111, arm B): the frozen teacher lives OUTSIDE the student (not in peft, DDP,
+    # the optimizer or any checkpoint). Off (weight 0): it is not loaded and nothing below exists.
+    teacher = None
+    if args.distill_weight > 0:
+        teacher = distill.load_teacher(args.distill_teacher, base_cfg)
+        teacher.cuda(LOCAL_RANK)
+        fingerprint["distill"] = {"teacher_sha256": distill.teacher_digest(args.distill_teacher),
+                                  "weight": args.distill_weight, "temperature": args.distill_temperature,
+                                  "teacher_input": args.distill_teacher_input}
+        log(f"distillation: teacher {args.distill_teacher} ({teacher.config.decoder_layers} decoder layers, "
+            f"sha256 {fingerprint['distill']['teacher_sha256'][:16]}) weight={args.distill_weight} "
+            f"temperature={args.distill_temperature} teacher_input={args.distill_teacher_input} "
+            "(training batches only; the dev loss stays the ordinary one)")
+    elif args.distill_teacher:
+        log("distillation: --distill-weight is 0, the teacher is not loaded")
 
     dev_rows = None
     if args.dev_manifest and IS_MAIN:
@@ -913,8 +952,16 @@ def main():
         dec_in = batch["decoder_input_ids"].cuda(LOCAL_RANK)
         with torch.autocast(device_type="cuda", dtype=torch.float16):
             out = model(input_features=input_features, decoder_input_ids=dec_in, labels=labels)
-            return ctc_aux.loss_from_output(out, batch, ctc_head, ctc_weight_now["w"],
-                                            norm=args.ctc_norm)
+            result = ctc_aux.loss_from_output(out, batch, ctc_head, ctc_weight_now["w"],
+                                              norm=args.ctc_norm)
+            if teacher is None:
+                return result
+            heard = input_features
+            if args.distill_teacher_input == "clean" and spec_cfg is not None:
+                heard = batch["input_features"].cuda(LOCAL_RANK).half()
+            kd = distill.distill_loss(out.logits, distill.teacher_logits(teacher, heard, dec_in),
+                                      labels, args.distill_temperature)
+            return distill.add_distill_loss(result, out.loss, kd, args.distill_weight)
 
     def before_step(step):
         """The CTC weight of the step about to run (--ctc-warmup-steps): a function of the step
