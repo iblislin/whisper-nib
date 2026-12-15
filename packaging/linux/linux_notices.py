@@ -94,8 +94,9 @@ def ubuntu_entries(stage, problems):
                 problems.append(f'{name}: no Ubuntu package owns {real}')
     entries = []
     for package, names in sorted(found.items()):
-        version = subprocess.run(['dpkg-query', '-W', '-f', '${Version}', package],
-                                 capture_output=True, text=True, check=True).stdout
+        version, source = subprocess.run(
+            ['dpkg-query', '-W', '-f', '${Version} ${source:Package}/${source:Version}', package],
+            capture_output=True, text=True, check=True).stdout.split()
         copyright_file = f'/usr/share/doc/{package}/copyright'
         if not os.path.isfile(copyright_file):
             problems.append(f'{package}: no {copyright_file}')
@@ -103,7 +104,7 @@ def ubuntu_entries(stage, problems):
         entries.append(notices.Entry(
             f'Ubuntu package {package} ({", ".join(sorted(set(names)))})', version,
             'see its copyright file below', [('copyright', read(copyright_file))],
-            f'https://launchpad.net/ubuntu/+source/{package} (binary package name)'))
+            f'https://launchpad.net/ubuntu/+source/{source}'))
     return entries
 
 
