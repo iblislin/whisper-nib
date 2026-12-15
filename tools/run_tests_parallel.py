@@ -30,8 +30,9 @@ How it works:
   afterwards, plus QT_QPA_PLATFORM=offscreen. Nothing a test writes through those can reach
   the real ~/.config/WhisperWriter, and two shards never share a temp dir.
 - Between two modules of a shard the worker deletes what the first scheduled with
-  `deleteLater()` (unittest runs no event loop, so those objects would stay alive) and puts
-  fomantic-qt's configuration back to its defaults.
+  `deleteLater()` (unittest runs no event loop, so those objects would stay alive), collects
+  the widgets it left in reference cycles and puts fomantic-qt's configuration back to its
+  defaults.
 - A module that asserts real wall-clock timing declares `PARALLEL_SAFE = False` at module
   level. Those run after the parallel shards have finished, one at a time, each alone in its
   own isolated shard, so no other shard competes for the CPU while they measure.
@@ -44,6 +45,7 @@ Wrap it the way every test run on the workstation is wrapped (docs/dev-setup.md)
 Standard library only: it runs before any package is installed.
 """
 import argparse
+import gc
 import json
 import os
 import re
@@ -213,6 +215,20 @@ def flush_deferred_deletes():
         core.QCoreApplication.sendPostedEvents(None, core.QEvent.Type.DeferredDelete)
 
 
+def collect_garbage_widgets():
+    """Run the cycle collector here, on the main thread, with no Qt call on the stack (#134).
+
+    A widget that only a reference cycle keeps alive is freed whenever the collector next runs,
+    in some later module: on a worker thread, or inside a Qt call that walks a widget list, that
+    is a crash blamed on the wrong module (.claude/rules/pyside-pitfalls.md). Measured over the
+    whole suite on 2026-12-16: live garbage widgets were left at 1 of 258 module boundaries (8, by
+    test_semantic_qt); at 79 there were also wrappers of widgets Qt had deleted, 340,000 in all.
+    The passes took 66 s of the 12 shards together, 9 s of the worst one. Only when QtWidgets was
+    imported: nothing else is at risk."""
+    if 'PySide6.QtWidgets' in sys.modules:
+        gc.collect()
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -227,6 +243,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     for index, name in enumerate(modules, 1):
         started = time.monotonic()
         flush_deferred_deletes()
+        collect_garbage_widgets()
         reset_fomantic_config()        # before the import: a module may apply the theme there
         try:
             suite = loader.loadTestsFromName(name)

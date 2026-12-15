@@ -414,6 +414,45 @@ class ModuleImportTest(unittest.TestCase):
                 names = list(json.load(handle)['modules'])
             self.assertLess(names.index('test_a_schedules'), names.index('test_b_checks'))
 
+    def test_a_widget_left_in_a_cycle_is_destroyed_before_the_next_module(self):
+        # #134: otherwise the collector frees it at a moment nobody chose, in a later module
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.run_tree(
+                d,
+                test_a_leaks='''
+                    import gc
+                    import sys
+                    import unittest
+                    from PySide6.QtWidgets import QApplication, QWidget
+
+                    APP = QApplication.instance() or QApplication(sys.argv)
+                    GONE = []
+
+                    class T(unittest.TestCase):
+                        def test_leave_a_cycle(self):
+                            gc.disable()        # only the runner may collect it
+                            widget = QWidget()
+                            widget.itself = widget
+                            widget.destroyed.connect(lambda *_: GONE.append(True))
+                            sys.modules['garbage_widget_probe'] = GONE
+                ''',
+                test_b_checks='''
+                    import sys
+                    import unittest
+
+                    class T(unittest.TestCase):
+                        def test_it_was_destroyed(self):
+                            self.assertEqual(sys.modules['garbage_widget_probe'], [True])
+                ''')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                names = list(json.load(handle)['modules'])
+            self.assertLess(names.index('test_a_leaks'), names.index('test_b_checks'))
+
     def test_a_genuine_import_error_is_still_an_error(self):
         with tempfile.TemporaryDirectory() as d:
             proc = self.run_tree(d, test_broken='import no_such_module_for_issue_24\n')
