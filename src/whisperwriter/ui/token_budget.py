@@ -22,6 +22,7 @@ from whisperwriter import config_models
 from whisperwriter import prompt_budget
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.colour import set_note
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 COUNT_DEBOUNCE_MS = 250       # how long after the last keystroke the counters are recomputed
 
@@ -91,7 +92,7 @@ class TokenBudget(QObject):
     line says why instead of showing a number.
     """
 
-    computed = Signal(int, object)    # (sequence, result), emitted by the worker thread
+    computed = Signal(int, object)    # (sequence, result) of a count, emitted on the GUI thread
 
     def __init__(self, window, parent=None):
         super().__init__(parent or window)
@@ -113,6 +114,8 @@ class TokenBudget(QObject):
         self.timer.timeout.connect(self.count_if_shown)
         self.pending = False              # a count the hidden window waits to show (#3)
         self.computed.connect(self.apply)
+        self._relay = WorkerRelay()       # no parent; the worker sends on it, not on us (#134)
+        self._relay.ready.connect(self._from_worker)
         watched = list(self.items) + [
             window.settings[path] for path in prompt_budget.CONTEXT_SETTINGS.values()
             if path in window.settings]
@@ -172,11 +175,13 @@ class TokenBudget(QObject):
         self.pending = False
         self.sequence += 1
         self.thread = threading.Thread(
-            target=self.work, args=(self.sequence, self.snapshot()), daemon=True)
+            target=self.work, args=(self.sequence, self.snapshot(), self._relay), daemon=True)
         self.thread.start()
 
-    def work(self, sequence, snapshot):
-        """On the worker thread: count every shown text with the model's tokenizer."""
+    @staticmethod
+    def work(sequence, snapshot, relay):
+        """On the worker thread: count every shown text with the model's tokenizer. Static on
+        purpose: it holds neither this object nor the window (#131, #134)."""
         result = {'unsent': snapshot['unsent'], 'kept': snapshot['kept'], 'counts': {},
                   'reason': None}
         try:
@@ -186,10 +191,10 @@ class TokenBudget(QObject):
                     result['counts'][path] = prompt_budget.count_tokens(text, tokenizer)
         except prompt_budget.TokenizerUnavailable as problem:
             result['reason'] = problem.reason
-        try:
-            self.computed.emit(sequence, result)
-        except RuntimeError:
-            pass        # the window was deleted while counting
+        relay.send('computed', sequence, result)
+
+    def _from_worker(self, message):
+        reemit(self, message)
 
     def apply(self, sequence, result):
         """Show a result, unless a later edit has already started a newer count."""

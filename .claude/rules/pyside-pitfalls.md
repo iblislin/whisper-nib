@@ -53,6 +53,15 @@ The underlying facts:
    over `self`. `_work` is a `@staticmethod` that gets what it needs (the reader, a lock, the relay)
    as arguments, so the widget dies where the GUI thread drops it.
    `tests/test_worker_relay.py::TheWorkerHoldsNoWidget` pins it per widget; a new one is added there.
+   An owner with several signals gets them back through `relay.send('name', ...)` and `reemit`.
+   **Never hand a worker a bound `<signal>.emit`**, not even the relay's: PySide's bound emit does
+   not keep its sender alive (#134). Pass the relay or `relay.send`.
+   The one exception is a `QThread` that emits its own signals and that nobody deletes
+   (`ResultThread`): no parent, no `deleteLater()`, so every thread that emits for it must HOLD it,
+   with a lambda over `self` (#134: the token count outlived its recorder).
+   Scan: `tests/test_worker_scan.py` (also rule 6's `deleteLater`). A new helper that runs its
+   caller's function on a thread is added to its `HANDOFFS`; an exception goes into `ALLOWED` with
+   its reason. It cannot see a widget behind a plain value (a reader that closes over one).
 4. **Never detach a widget with a bare `setParent(None)`.** Use `semantic_qt/detach.py`
    `detach(widget, delete=...)`: it hides first, so a widget that is still shown never becomes a
    top-level window for a moment (on Windows a flash with a title bar per widget, #14, #114).
@@ -67,6 +76,7 @@ The underlying facts:
    is a C++ connection, PySide never learns that Qt deletes the widget, and the wrapper goes on owning
    it. Call it from Python in the slot, as `rec_indicator._delete_later` does
    (`tests/test_transcript_box.py`, `tests/fixtures/label_box_delete_probe.py`).
+   Scan: `tests/test_worker_scan.py` (#134).
 7. **Destruction order between siblings can be load-bearing.** Qt deletes children in creation
    order: `TranscriptSource` creates its `QThreadPool` before its relay so the pool's destructor
    waits for the clip jobs before the relay dies (#118). Comment such an order where it is

@@ -21,7 +21,7 @@ What it says, by state (`.state`):
                  the reason, and that a key can be typed by hand
 
 and, as one warning block under any of them: that the environment variable OPENAI_API_KEY overrides
-the key of this page, that there is no system keyring so the key sits in a file (and where), that an
+the key of this page (only when the server is the OpenAI API, #132), that there is no system keyring so the key sits in a file (and where), that an
 earlier plaintext key could not be moved yet (and why), and what the last action failed with.
 
 The sign-in and the sign-out wait on a worker thread (`app_sign_in.finish` blocks until the browser
@@ -30,7 +30,6 @@ server could influence is a fixed sentence (app_sign_in.SignInFailed); a key is 
 credential store.
 """
 import collections
-import os
 import threading
 from urllib.parse import urlsplit
 
@@ -50,6 +49,7 @@ from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'api_account'
 EDIT_DEBOUNCE_MS = 400   # after the last keystroke in the Base URL field
@@ -136,7 +136,6 @@ class ApiAccountPanel(QWidget):
     API key's Setting when the window made this panel (its field is told when the key changes)."""
 
     changed = Signal()
-    _done = Signal(str, object, object)      # kind, result, error: from a worker thread, queued
 
     def __init__(self, base_url=None, setting=None, clock=None, parent=None):
         super().__init__(parent)
@@ -182,7 +181,8 @@ class ApiAccountPanel(QWidget):
         self._edit_timer = QTimer(self)
         self._edit_timer.setSingleShot(True)
         self._edit_timer.timeout.connect(self.refresh)
-        self._done.connect(self._on_done)
+        self._relay = WorkerRelay()       # no parent; the worker holds it, never the panel (#134)
+        self._relay.ready.connect(self._answered)
         self.refresh()
 
     # building --------------------------------------------------------------------------------
@@ -244,7 +244,7 @@ class ApiAccountPanel(QWidget):
             self.state = 'unavailable'
         self._problem = self._key_problem(base_url) if key else None
         self._show(base_url, reason, backend, account)
-        self._refresh_key_placeholder()
+        self._refresh_key_placeholder(base_url)
         if pending and self._retries < MAX_RETRIES:
             self._retries += 1
             self._retry_timer.start(RETRY_MS)
@@ -253,12 +253,12 @@ class ApiAccountPanel(QWidget):
         """refresh() after the Base URL stopped changing (a keystroke is not a new server)."""
         self._edit_timer.start(EDIT_DEBOUNCE_MS)
 
-    def _refresh_key_placeholder(self):
+    def _refresh_key_placeholder(self, base_url=None):
         """The key field's placeholder (「已儲存…」 / the environment override) follows the key."""
         widget = getattr(self.setting, 'widget', None)
         if widget is not None and hasattr(widget, 'setPlaceholderText'):
             from whisperwriter.ui import settings_window
-            widget.setPlaceholderText(settings_window.key_placeholder())
+            widget.setPlaceholderText(settings_window.key_placeholder(base_url))
 
     def _show(self, base_url, reason, backend, account):
         state = self.state
@@ -286,7 +286,7 @@ class ApiAccountPanel(QWidget):
         self.buttons_holder.setVisible(any(not b.isHidden() for b in (
             self.sign_in_button, self.cancel_button, self.copy_link_button, self.sign_out_button,
             self.web_button, self.remove_button)))
-        self._show_notice(reason)
+        self._show_notice(reason, base_url)
         self.title.setVisible(any(not w.isHidden() for w in (
             self.status, self.storage, self.hint, self.notice, self.buttons_holder)))
 
@@ -318,7 +318,7 @@ class ApiAccountPanel(QWidget):
             return KeyProblem('expiring', found.days, found.date)
         return None
 
-    def _show_notice(self, reason):
+    def _show_notice(self, reason, base_url):
         lines = []
         if self._transient:
             lines.append(self._transient)
@@ -330,7 +330,7 @@ class ApiAccountPanel(QWidget):
                                                      date=self._problem.date))
         if reason in app_sign_in.UNAVAILABLE_TEXTS and reason != 'no_accounts':
             lines.append(translate('sign_in', app_sign_in.UNAVAILABLE_TEXTS[reason]))
-        if os.environ.get('OPENAI_API_KEY'):
+        if credentials.env_key_applies(base_url):      # #132: only the OpenAI API uses it
             lines.append(tr(ENV_NOTICE))
         problem = credentials.migration_problem()
         if problem:
@@ -410,19 +410,21 @@ class ApiAccountPanel(QWidget):
 
     # the worker ------------------------------------------------------------------------------
     def _start(self, kind, work):
+        """Run `work()` on a worker thread. `work` runs there too, so it must not hold the panel."""
         self._busy = kind == 'sign_out'
+        threading.Thread(target=self._work, args=(kind, work, self._relay),
+                         name=f'api-account-{kind}', daemon=True).start()
 
-        def run():
-            try:
-                result, error = work(), None
-            except Exception as caught:       # reported as a fixed sentence by _on_done
-                result, error = None, caught
-            try:
-                self._done.emit(kind, result, error)
-            except RuntimeError:              # the panel was deleted meanwhile
-                pass
+    @staticmethod
+    def _work(kind, work, relay):             # the worker thread: it holds no widget (#131)
+        try:
+            result, error = work(), None
+        except Exception as caught:           # reported as a fixed sentence by _on_done
+            result, error = None, caught
+        relay.ready.emit((kind, result, error))
 
-        threading.Thread(target=run, name=f'api-account-{kind}', daemon=True).start()
+    def _answered(self, answer):
+        self._on_done(*answer)
 
     def _on_done(self, kind, result, error):
         self._busy = False

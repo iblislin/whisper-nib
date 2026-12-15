@@ -207,7 +207,8 @@ class KeyCaptureButton(QPushButton):
         self.setDown(True)
         self._source = self.source_provider()
         if self._source is not None:
-            self._source.begin(lambda key, pressed: self._relay.event.emit(key, pressed))
+            relay = self._relay         # the listener's thread holds this, not the button (#134)
+            self._source.begin(lambda key, pressed: relay.event.emit(key, pressed))
         else:
             self.grabKeyboard()
 

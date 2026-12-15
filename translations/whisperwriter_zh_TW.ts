@@ -1886,6 +1886,10 @@ Takes effect after the program restarts.</source>
         <translation>預設</translation>
     </message>
     <message>
+        <source>OPENAI_API_KEY is only sent to api.openai.com; enter the key of this server in Settings &gt; API</source>
+        <translation>OPENAI_API_KEY 只會送給 api.openai.com；請到「設定 › API」輸入這個伺服器的金鑰</translation>
+    </message>
+    <message>
         <source>Environment variable {name}</source>
         <translation>環境變數 {name}</translation>
     </message>
@@ -2298,6 +2302,10 @@ Takes effect after the program restarts.</source>
         <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有設定</translation>
     </message>
     <message>
+        <source>The server refused the request: it needs an API key, and none is set for it. OPENAI_API_KEY from the environment is only sent to api.openai.com</source>
+        <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有為它設定。環境變數 OPENAI_API_KEY 只會送給 api.openai.com</translation>
+    </message>
+    <message>
         <source>Close other programs that use the GPU, or reload the model</source>
         <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
     </message>
@@ -2370,6 +2378,10 @@ Takes effect after the program restarts.</source>
         <translation>請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
     </message>
     <message>
+        <source>OPENAI_API_KEY from the environment is only sent to api.openai.com, never to another server. Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
+        <translation>環境變數 OPENAI_API_KEY 只會送給 api.openai.com，不會送給其他伺服器。請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2436,6 +2448,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Enter its key in the settings</source>
         <translation>請在設定輸入它的金鑰</translation>
+    </message>
+    <message>
+        <source>Enter its key in Settings &gt; API; OPENAI_API_KEY is only sent to OpenAI</source>
+        <translation>請到「設定 › API」輸入它的金鑰；OPENAI_API_KEY 只會送給 OpenAI</translation>
     </message>
     <message>
         <source>unknown device</source>

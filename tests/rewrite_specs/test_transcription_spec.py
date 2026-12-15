@@ -741,10 +741,17 @@ class ApiSpec(Base):
                 self.call('', env_key=None)
         effective.assert_called_once_with('https://api.openai.com/v1')
 
-    def test_a_real_environment_variable_still_wins_over_the_store(self):
+    def test_a_real_environment_variable_still_wins_over_the_store_for_openai(self):
         with mock.patch.object(tr.credentials, 'get', return_value='sk-stored'):
-            rec = self.call('https://whisper.example.com/v1', env_key='sk-from-env')
+            rec = self.call('https://api.openai.com/v1', env_key='sk-from-env')
         self.assertEqual(rec['client']['api_key'], 'sk-from-env')
+
+    def test_the_environment_variable_is_not_the_key_of_another_server(self):
+        # #132: the store's key of that server, whatever the environment holds
+        stored = ('sk-stored', tr.credentials.Backend('file', None))
+        with mock.patch.object(tr.credentials, '_get', return_value=stored):
+            rec = self.call('https://whisper.example.com/v1', env_key='sk-from-env')
+        self.assertEqual(rec['client']['api_key'], 'sk-stored')
 
     def test_request_to_openai_has_no_extra_fields(self):
         rec = self.call('https://api.openai.com/v1', hotwords='Kafka')
@@ -786,11 +793,13 @@ class ApiSpec(Base):
             'vad_filter': 'false', 'condition_on_previous_text': 'true',
             'temperature_fallback': '0.0,0.2,0.4,0.6,0.8,1.0'})
 
-    def test_openai_detection_is_a_substring_test(self):
-        # [QUIRK] any URL containing api.openai.com counts as OpenAI; case matters
-        self.assertIsNone(self.call('http://proxy.local/api.openai.com/v1')
-                          ['request']['extra_body'])
-        self.assertIsNotNone(self.call('https://API.OPENAI.COM/v1')['request']['extra_body'])
+    def test_openai_detection_is_by_the_parsed_host_and_https(self):
+        # #132 (was a case-sensitive substring test): the key of the environment goes where this
+        # says OpenAI, so a look-alike is a server of one's own and the host's case does not matter
+        self.assertIsNotNone(self.call('http://proxy.local/api.openai.com/v1')
+                             ['request']['extra_body'])
+        self.assertIsNotNone(self.call('http://api.openai.com/v1')['request']['extra_body'])
+        self.assertIsNone(self.call('https://API.OPENAI.COM/v1')['request']['extra_body'])
 
 
 # --------------------------------------------------------------------------------------------

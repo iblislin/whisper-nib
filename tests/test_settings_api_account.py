@@ -478,10 +478,18 @@ class StorageTest(PanelCase):
 
     def test_the_environment_variable_notice(self):
         os.environ['OPENAI_API_KEY'] = 'sk-from-env-not-shown'
+        self.base = 'https://api.openai.com/v1'      # #132: the variable is OpenAI's alone
         panel = self.panel()
         self.assertFalse(panel.notice.isHidden())
         self.assertIn('目前使用環境變數 OPENAI_API_KEY 的值，這頁的金鑰不會生效。', panel.notice.text())
         self.assertNotIn('sk-from-env-not-shown', panel.notice.text())
+
+    def test_no_environment_variable_notice_for_a_server_it_is_not_sent_to(self):
+        # #132: the key on this page IS what is used for this server, so the page must not say
+        # the variable overrides it
+        os.environ['OPENAI_API_KEY'] = 'sk-from-env-not-shown'
+        panel = self.panel()
+        self.assertNotIn('OPENAI_API_KEY', panel.notice.text())
 
     def test_the_file_backend_notice_names_the_file(self):
         keyring.set_keyring(keyring.backends.fail.Keyring())
@@ -513,6 +521,7 @@ class StorageTest(PanelCase):
 
     def test_the_notices_stack_in_priority_order_not_replace_each_other(self):
         os.environ['OPENAI_API_KEY'] = 'x'
+        self.base = 'https://api.openai.com/v1'
         keyring.set_keyring(keyring.backends.fail.Keyring())
         credentials.reset()
         credentials.backend()

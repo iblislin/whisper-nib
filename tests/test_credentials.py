@@ -40,6 +40,7 @@ import fake_keyring  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 
 SERVER = 'https://whisper.example.com/v1'
+OPENAI = 'https://api.openai.com/v1'
 OTHER_SERVER = 'http://127.0.0.1:8000/v1'
 SENTINEL = 'sk-SENTINEL-do-not-log-0123456789'
 SENTINEL_2 = 'sk-SENTINEL-second-9876543210'
@@ -285,10 +286,37 @@ class CacheTest(CredentialsCase):
 
 
 class EffectiveKeyTest(CredentialsCase):
-    def test_a_real_environment_variable_wins_and_is_reported_as_env(self):
+    def test_a_real_environment_variable_wins_for_openai_and_is_reported_as_env(self):
+        credentials.store(OPENAI, SENTINEL)
+        for base_url in (OPENAI, 'https://api.openai.com/v1/', 'HTTPS://API.OPENAI.COM/v1', '', None):
+            key, source = credentials.effective_key(base_url, {'OPENAI_API_KEY': SENTINEL_2})
+            self.assertEqual((key, source), (SENTINEL_2, 'env'), base_url)
+
+    def test_the_environment_variable_is_never_the_key_of_another_server(self):
+        # #132: a key exported for OpenAI is not sent to a server of one's own
+        env = {'OPENAI_API_KEY': SENTINEL_2}
+        self.assertEqual(credentials.effective_key(SERVER, env), (None, None))
         credentials.store(SERVER, SENTINEL)
-        key, source = credentials.effective_key(SERVER, {'OPENAI_API_KEY': SENTINEL_2})
-        self.assertEqual((key, source), (SENTINEL_2, 'env'))
+        self.assertEqual(credentials.effective_key(SERVER, env), (SENTINEL, 'other'))
+
+    def test_a_look_alike_of_openai_is_another_server(self):
+        env = {'OPENAI_API_KEY': SENTINEL_2}
+        for base_url in ('https://api.openai.com.evil.example/v1', 'https://api.openai.com@other/v1',
+                         'https://evil.example/api.openai.com/v1', 'http://api.openai.com/v1',
+                         'https://api.openai.com:8443/v1', 'https://api.openai.com\\@other/v1',
+                         'https://notapi.openai.com/v1', 'https://api.openai.com./v1'):
+            self.assertEqual(credentials.effective_key(base_url, env), (None, None), base_url)
+            self.assertFalse(credentials.env_key_applies(base_url, env), base_url)
+            self.assertTrue(credentials.env_key_withheld(base_url, env), base_url)
+
+    def test_what_the_pages_ask_agrees_with_what_is_sent(self):
+        for base_url in (OPENAI, '', None, SERVER):
+            for env in ({}, {'OPENAI_API_KEY': ''}, {'OPENAI_API_KEY': SENTINEL_2}):
+                with self.subTest(base_url=base_url, env=env):
+                    sent = credentials.effective_key(base_url, env)[1] == 'env'
+                    self.assertEqual(credentials.env_key_applies(base_url, env), sent)
+                    if not env.get('OPENAI_API_KEY'):
+                        self.assertFalse(credentials.env_key_withheld(base_url, env))
 
     def test_an_empty_environment_variable_does_not_win(self):
         credentials.store(SERVER, SENTINEL)
@@ -309,7 +337,8 @@ class EffectiveKeyTest(CredentialsCase):
 
     def test_environ_defaults_to_the_real_environment(self):
         with mock.patch.dict(os.environ, {'OPENAI_API_KEY': SENTINEL_2}):
-            self.assertEqual(credentials.effective_key(SERVER), (SENTINEL_2, 'env'))
+            self.assertEqual(credentials.effective_key(OPENAI), (SENTINEL_2, 'env'))
+            self.assertEqual(credentials.effective_key(SERVER), (None, None))     # #132
 
 
 class AdoptFileEntriesTest(CredentialsCase):

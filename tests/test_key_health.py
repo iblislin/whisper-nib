@@ -410,10 +410,17 @@ class TranscriptionHookTest(Case):
         report = self.call(BASE)
         report.assert_called_once_with(BASE, 'other')
 
-    def test_the_environment_source_is_passed_on(self):
+    def test_the_environment_source_is_passed_on_for_openai(self):
+        # #132: the environment's key is OpenAI's alone (key_health then ignores it: not ours)
+        with mock.patch.dict(os.environ, {'OPENAI_API_KEY': KEY}):
+            report = self.call('https://api.openai.com/v1')
+        report.assert_called_once_with('https://api.openai.com/v1', 'env')
+
+    def test_the_environment_key_is_not_sent_to_our_server_so_nothing_is_reported(self):
+        # #132: no key was sent, so no key was refused
         with mock.patch.dict(os.environ, {'OPENAI_API_KEY': KEY}):
             report = self.call(BASE)
-        report.assert_called_once_with(BASE, 'env')
+        report.assert_not_called()
 
     def test_other_errors_are_not_reported(self):
         report = self.call(BASE, raises=RuntimeError('network'))
