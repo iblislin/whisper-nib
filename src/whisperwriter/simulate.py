@@ -32,6 +32,9 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `skill` (#126): the next read of the server setup skill's files (skill_export.skill_contents,
   shared by the zip and 「安裝到 Claude Code」) fails as a SKILL.md without its front matter does,
   which is not a disk problem and is told differently.
+- `skill-remove` (#128): the next removal of the skill from Claude Code (skill_install.remove,
+  from the trash button in Settings > API) fails as a folder that a program holds open does, and
+  the folder stays as it was.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -55,7 +58,7 @@ import sys
 import threading
 
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
-         'font', 'export', 'skill')
+         'font', 'export', 'skill', 'skill-remove')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'
@@ -74,6 +77,7 @@ _SHAPES = {
     'font': (RuntimeError, 'Qt could not load font FQTLatin-Regular.ttf (simulated)'),
     'export': (OSError, 'No space left on device (simulated)'),
     'skill': (ValueError, 'SKILL.md has no front matter (simulated)'),
+    'skill-remove': (PermissionError, 'Access is denied: the skill folder is in use (simulated)'),
 }
 
 _armed = []

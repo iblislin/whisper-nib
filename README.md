@@ -112,7 +112,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 **API 模式**（開啟「使用 API」）：錄音會**送到你設定的伺服器**，不再留在本機。「API 網址」預設留白，代表 OpenAI（欄位以提示文字顯示 `https://api.openai.com/v1`），也可以填自己的相容伺服器；「模型」可以選 OpenAI 的名稱，或輸入你的伺服器要的名稱；「API 金鑰」存放在作業系統的認證儲存區（Windows 認證管理員、Linux 的 Secret Service；兩者都沒有時才存成只有你的帳號能讀的檔案），不寫進設定檔，儲存後也不會再顯示；每個伺服器各存一把。伺服器支援時，設定頁的「登入…」會開啟瀏覽器登入，金鑰直接進儲存區，不經過剪貼簿。自己設定環境變數 `OPENAI_API_KEY` 時，它優先於儲存區的金鑰。自訂詞彙（hotwords）會送給 `api.openai.com` 以外的伺服器，OpenAI 的 API 沒有這個欄位，不會收到。本機專用的設定在 API 模式下不會顯示；兩邊的設定都會保留，來回切換不會遺失。
 
-下圖是 API 模式的設定（網址是範例）：「API 網址」旁邊的「下載伺服器架設 skill」按鈕把「架設 WhisperNib 伺服器」的 agent skill 存成 zip（不需要網路），交給你自己的 coding agent 就能照著架好伺服器；伺服器支援登入時，「帳號」底下有「登入…」按鈕。用 Claude Code 的人可以按「安裝到 Claude Code」，直接把這個 skill 裝進 `~/.claude/skills/`（已有同名的 skill 時會先問你要不要覆蓋）；skill 架好伺服器之後會寫出一個不含金鑰的 `whispernib-connection.json`，按「匯入連線設定…」選它就能把「API 網址」填好（格式見 [docs/server-connection-file.md](docs/server-connection-file.md)）。
+下圖是 API 模式的設定（網址是範例）：「API 網址」旁邊的「下載伺服器架設 skill」按鈕把「架設 WhisperNib 伺服器」的 agent skill 存成 zip（不需要網路），交給你自己的 coding agent 就能照著架好伺服器；伺服器支援登入時，「帳號」底下有「登入…」按鈕。用 Claude Code 的人可以按「安裝到 Claude Code」，直接把這個 skill 裝進 `~/.claude/skills/`；裝好之後同一個按鈕會顯示已安裝的版本（「已安裝 0.3.1（最新）」），有新版時變成「更新 skill（0.3.0 → 0.3.1）」，旁邊的紅色垃圾桶按鈕可以把它從 Claude Code 移除（執行中的伺服器、它的設定與金鑰不受影響）；你改過 skill 的檔案時，更新與移除都會列出改過的檔案，並把舊的資料夾留在 `~/.claude/whispernib-skill-backups/`，不會直接刪掉；skill 架好伺服器之後會寫出一個不含金鑰的 `whispernib-connection.json`，按「匯入連線設定…」選它就能把「API 網址」填好（格式見 [docs/server-connection-file.md](docs/server-connection-file.md)）。
 
 ![設定的 API 模式：登入與下載伺服器架設 skill](docs/images/zh-TW-api.png)
 
@@ -195,6 +195,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 6. **某張顯示卡上轉寫出亂碼**：先確認是用 q8_0 還是 f16；可以試著設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`，並把 `logs` 傳回來。Intel 內建顯示晶片上，Flash attention 預設自動關閉（它是這類晶片上當機的主要嫌疑，而且比較慢），不必手動調整。
 7. **輸出有簡體字，或固定出現同一個錯字**：確認「語言」是「中文（zh）」；到「後處理」頁把「OpenCC 轉換」設成 `s2tw`（只轉字）或 `s2twp`（連用語一起換）；固定聽錯的詞放進「固定替換」，專有名詞放進「自訂詞彙（hotwords）」。
 8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或不是 Windows 安裝版。
+9. **Windows 重新開機後打不開，跳出「Failed to start embedded python interpreter」**：先前某次更新留下的舊檔案在重新開機時蓋掉了新的。再安裝一次目前的版本就會修好，設定會保留（原因見 [`docs/windows-msi.md`](docs/windows-msi.md)）。
 
 ## 開發
 

@@ -884,6 +884,18 @@ def check_keyring(rep):
     ok(f"keyring: {rep['keyring_backend']}, round trip {rep.get('keyring_roundtrip')}")
 
 
+def check_library_not_held(rep):
+    """#130: the running program must not keep _internal\\base_library.zip open. Windows Installer
+    can then replace that file only at a restart, and the queued replace outlives later updates:
+    it once put an old Python's library under a newer program. None (the instrument did not see
+    the process at all) fails as well."""
+    held = rep.get('library_held')
+    if held is not False:
+        fail(f'base_library.zip held open by the running program: {held!r}, expected False '
+             '(install_files.leave_library_closed, called in main.py, no longer works)')
+    ok('the running program does not hold base_library.zip open')
+
+
 def check_selftest_report(rep, expect_probe=None, variant=None, version=None, update_token=None,
                           model_source=None, model_file=None, load_only=False):
     """`load_only` says which kind of run this must be (#12): False is the full run (a
@@ -909,6 +921,7 @@ def check_selftest_report(rep, expect_probe=None, variant=None, version=None, up
     check_fomantic(rep)
     check_skill(rep)
     check_keyring(rep)
+    check_library_not_held(rep)
     if rep.get('backend') != 'whispercpp' or rep.get('use_api'):
         fail('selftest did not run the whisper.cpp backend')
     if load_only:
@@ -981,6 +994,7 @@ def check_no_model_report(rep, expect_probe=None, variant=None, version=None, up
     check_fomantic(rep)
     check_skill(rep)
     check_keyring(rep)
+    check_library_not_held(rep)
     if rep.get('no_model') is not True:
         fail(f"the selftest did not take the no-model case (model_source {rep.get('model_source')!r}, "
              f"model_file {rep.get('model_file')!r}): a model is on this machine")

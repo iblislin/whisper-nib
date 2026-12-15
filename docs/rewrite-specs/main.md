@@ -704,7 +704,8 @@ offered to the status page as the fact `last_api_timing`.
   reason`; `update_controller = UpdateController(self.notify, self.exit_app, auto_check=<updates.
   auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
   self.preserve_model, prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
-  installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>)`. `auto_check` is
+  installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>,
+  install_dir=app_paths.install_dir())` (the last one since #130). `auto_check` is
   true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
 - `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
   `tray_icon` (missing → none). The update controller calls it right before it starts msiexec;
@@ -912,7 +913,9 @@ in the correction history like every other transcription, and `stop_result_threa
 ## 18. The `if __name__ == '__main__'` block
 
 In this order. First `tls.use_os_trust_store()`: it comes before any HTTPS, and it writes
-nothing (pinned by `tests/test_tls.py`).
+nothing (pinned by `tests/test_tls.py`). Outside the block, right after the claim and before the
+heavy imports, a run as `__main__` also calls `install_files.leave_library_closed()` (#130; only
+the frozen Windows build does anything there).
 
 **(0) The single-instance guard** (0.2.1, replacing the rc.8 [QUIRK] of §1 and §10;
 `docs/single-instance-design.md`).

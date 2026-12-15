@@ -43,13 +43,36 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 BASE = 'http://127.0.0.1:9/v1'
 OTHER = 'http://127.0.0.2:9/v1'
 AUDIO = (np.arange(3200, dtype=np.int16) - 1600) * 7
+# What the snapshot server (server/server.py) answers: no `version`, but its own two fields.
+SNAPSHOT = {'status': 'ok', 'model': 'large-v3', 'compute_type': 'float16'}
+# What whisper.cpp's whisper-server answers (#129): not a WhisperNib server.
+WHISPER_CPP = {'status': 'ok'}
 
 
 class Classify(unittest.TestCase):
     """The `classify` table of the plan, one test per row."""
 
     def test_snapshot_health_without_version_is_server_older(self):
-        self.assertEqual(sv.classify('0.3.0', {'status': 'ok'}), 'server_older')
+        self.assertEqual(sv.classify('0.3.0', SNAPSHOT), 'server_older')
+
+    def test_whisper_cpps_answer_is_not_a_whispernib_server(self):
+        # #129: {"status": "ok"} is what whisper-server answers; it is not "older", it is not ours
+        self.assertEqual(sv.classify('0.3.0', WHISPER_CPP), 'not_ours')
+
+    def test_an_answer_without_version_is_ours_only_with_both_snapshot_fields(self):
+        for health in ({'status': 'ok', 'model': 'x'}, {'status': 'ok', 'compute_type': 'x'},
+                       {}, {'ready': True}):
+            self.assertEqual(sv.classify('0.3.0', health), 'not_ours', health)
+        self.assertEqual(sv.classify('0.3.0', {'model': 'x', 'compute_type': 'y'}), 'server_older')
+
+    def test_a_versioned_answer_is_never_not_ours(self):
+        # the answer of a gateway, with or without its optional fields
+        self.assertEqual(sv.classify('0.3.0', {'status': 'ok', 'version': '0.3.0'}), 'supported')
+        self.assertEqual(sv.classify('0.3.0', {'version': '0.2.0'}), 'server_older')
+
+    def test_garbage_is_unknown(self):
+        for health in (None, 'ok', 3, ['status'], True):
+            self.assertEqual(sv.classify('0.3.0', health), 'unknown', health)
 
     def test_unreachable_server_is_unknown(self):
         self.assertEqual(sv.classify('0.3.0', None), 'unknown')
@@ -78,7 +101,8 @@ class Classify(unittest.TestCase):
 
     def test_dev_build_is_never_a_warning(self):
         for app in ('dev', 'dev (a1b2c3d)', None, ''):
-            self.assertEqual(sv.classify(app, {'status': 'ok'}), 'unknown', app)
+            self.assertEqual(sv.classify(app, SNAPSHOT), 'unknown', app)
+            self.assertEqual(sv.classify(app, WHISPER_CPP), 'unknown', app)
             self.assertEqual(sv.classify(app, {'version': '0.1.0'}), 'unknown', app)
 
     def test_prerelease_and_tag_forms_are_read(self):
@@ -281,7 +305,7 @@ class NeverBlocking(Isolated):
 
 
 class Warning(Isolated):
-    OLD = {'status': 'ok'}      # a snapshot server: no version key
+    OLD = SNAPSHOT      # a snapshot server: no version key
 
     def test_the_snapshot_server_warns(self):
         sv.record(BASE, self.OLD)
@@ -289,6 +313,21 @@ class Warning(Isolated):
         title, message = self.notices[0]
         self.assertEqual(title, 'WhisperNib')
         self.assertEqual(message, 'The server is older than this app; please update the server.')
+
+    def test_a_plain_whisper_server_does_not_warn(self):
+        """#129: whisper.cpp's {"status": "ok"} is not a WhisperNib server, older or not."""
+        sv.record(BASE, WHISPER_CPP)
+        self.assertEqual(self.notices, [])
+        sv.set_notifier(None)           # nothing waits for a notifier either
+        sv.record(OTHER, WHISPER_CPP)
+        late = []
+        sv.set_notifier(lambda title, message: late.append(message))
+        self.assertEqual(late, [])
+
+    def test_the_control_the_snapshot_still_warns_in_the_same_run(self):
+        sv.record(BASE, WHISPER_CPP)
+        sv.record(OTHER, SNAPSHOT)
+        self.assertEqual(len(self.notices), 1)
 
     def test_warning_shown_once_per_base_url(self):
         sv.record(BASE, self.OLD)
@@ -341,6 +380,17 @@ class CapabilityRules(Isolated):
         sv.record(OTHER, {'version': '0.3.0', 'capabilities': 'post_processing'})
         self.assertEqual(sv.capabilities(BASE), frozenset())
         self.assertEqual(sv.capabilities(OTHER), frozenset())
+
+    def test_what_a_server_that_is_not_ours_lists_is_not_read(self):
+        # #129: capabilities and an account advert are read from a WhisperNib server only
+        advert = {'url': 'https://accounts.example.com', 'app_sign_in': True}
+        sv.record(BASE, {'status': 'ok', 'capabilities': ['post_processing'], 'accounts': advert})
+        self.assertEqual(sv.capabilities(BASE), frozenset())
+        self.assertIsNone(sv.accounts(BASE))
+        sv.record(OTHER, {'version': '0.3.0', 'capabilities': ['post_processing'],
+                          'accounts': advert})                     # the control: ours is read
+        self.assertEqual(sv.capabilities(OTHER), frozenset({'post_processing'}))
+        self.assertEqual(sv.accounts(OTHER), advert)
 
     def test_non_string_capabilities_are_dropped(self):
         sv.record(BASE, {'version': '0.3.0', 'capabilities': ['post_processing', 7, None]})
@@ -497,14 +547,27 @@ class SnapshotServer(Dictation):
     def test_snapshot_health_is_server_older_and_local_postprocessing(self):
         self.pp.update(replacements=['a=>ab'], add_trailing_space=True)
         server = self.serve('a')
-        sv.record(BASE, {'status': 'ok'})                  # a snapshot: no version, no capabilities
+        sv.record(BASE, SNAPSHOT)                  # a snapshot: no version, no capabilities
         calls = self.content_calls()
         text = self.dictate(server)
         self.assertEqual(text, 'ab ')
         self.assertEqual(calls.call_count, 1, 'the content steps ran locally, once')
         self.assertNotIn('post_processing', server.parts(server.requests[0]))
         self.assertEqual(len(self.notices), 1, 'the older server was announced')
-        self.assertEqual(sv.classify(self.APP_VERSION, {'status': 'ok'}), 'server_older')
+        self.assertEqual(sv.classify(self.APP_VERSION, SNAPSHOT), 'server_older')
+
+    def test_a_plain_whisper_server_is_dictated_to_without_a_notice(self):
+        """#129: whisper.cpp's answer: local post-processing as with any server that sends no
+        capabilities, and nothing said about the server being old."""
+        self.pp.update(replacements=['a=>ab'], add_trailing_space=True)
+        server = self.serve('a')
+        sv.record(BASE, WHISPER_CPP)
+        calls = self.content_calls()
+        self.assertEqual(self.dictate(server), 'ab ')
+        self.assertEqual(calls.call_count, 1)
+        self.assertNotIn('post_processing', server.parts(server.requests[0]))
+        self.assertEqual(self.notices, [])
+        self.assertEqual(sv.capabilities(BASE), frozenset())
 
     def test_a_server_without_the_capability_gets_no_extension_and_no_warning(self):
         self.pp.update(replacements=['a=>ab'])

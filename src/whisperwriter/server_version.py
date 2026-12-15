@@ -32,6 +32,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 SUPPORTED = 'supported'
 SERVER_OLDER = 'server_older'
 UNKNOWN = 'unknown'
+NOT_OURS = 'not_ours'        # answers /health, but is not a WhisperNib server (#129)
 
 PROBE_TIMEOUT_S = 2.0
 RETRY_AFTER_S = 60.0
@@ -71,11 +72,29 @@ def _series(version):
     return (0, version[1]) if version[0] == 0 else (version[0],)
 
 
-def classify(app_version, health):
-    """'supported', 'server_older' or 'unknown' for the server whose /health is `health`.
+def is_snapshot(health):
+    """True for the answer of the snapshot server that predates version reporting
+    (`{"status": "ok", "model": ..., "compute_type": ...}`, server/server.py): the only server
+    without a `version` that is recognisably a WhisperNib one."""
+    return isinstance(health, dict) and 'version' not in health \
+        and 'model' in health and 'compute_type' in health
 
-    No `version` key is the snapshot server, older than any version-reporting app. `health` None
-    (unreachable, not JSON) and a dev build of the app are 'unknown': never a warning.
+
+def _is_ours(health):
+    """True when `health` is the answer of a WhisperNib server, old or new: it reports a
+    `version`, or it is the snapshot. Whatever else answers /health says nothing we may read."""
+    return isinstance(health, dict) and ('version' in health or is_snapshot(health))
+
+
+def classify(app_version, health):
+    """'supported', 'server_older', 'not_ours' or 'unknown' for the server whose /health is `health`.
+
+    A `health` without a `version` is the snapshot server, older than any version-reporting app,
+    only when it is recognisably that server (it reports `model` and `compute_type`: is_snapshot).
+    Any other answer without a version, such as whisper.cpp's own `{"status": "ok"}` (#129), is
+    not a WhisperNib server: 'not_ours', never a warning, and nothing about it is read as "older"
+    (`capabilities` of it stay empty). `health` None (unreachable, not JSON) and a dev build of
+    the app are 'unknown': never a warning.
     """
     if not isinstance(health, dict):
         return UNKNOWN
@@ -83,7 +102,7 @@ def classify(app_version, health):
     if app is None:
         return UNKNOWN
     if 'version' not in health:
-        return SERVER_OLDER
+        return SERVER_OLDER if is_snapshot(health) else NOT_OURS
     server = _parse(health['version'])
     if server is None:
         return UNKNOWN
@@ -223,7 +242,7 @@ def capabilities(base_url):
         return frozenset()
     with _lock:
         known, health = _fresh(base_url)
-    listed = health.get('capabilities') if known and health else None
+    listed = health.get('capabilities') if known and _is_ours(health) else None
     if not isinstance(listed, list):
         return frozenset()
     return frozenset(item for item in listed if isinstance(item, str))
@@ -238,7 +257,7 @@ def accounts(base_url):
         return None
     with _lock:
         known, health = _fresh(base_url)
-    advert = health.get('accounts') if known and health else None
+    advert = health.get('accounts') if known and _is_ours(health) else None
     if not isinstance(advert, dict):
         return None
     url, enabled = advert.get('url'), advert.get('app_sign_in')

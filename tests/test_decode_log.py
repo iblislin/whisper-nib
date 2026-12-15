@@ -350,7 +350,8 @@ class Backends(Env):
     def test_api_records_the_model_and_the_prompt(self):
         self.cm.config['model_options']['use_api'] = True
         self.mo['api'].update(model='whisper-1', base_url='')
-        with mock.patch.object(transcription, 'OpenAI', FakeOpenAI):
+        with mock.patch.object(transcription, 'OpenAI', FakeOpenAI), \
+                mock.patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-test'}):     # OpenAI needs one (#129)
             self.dictate()
         row = self.jsonl('decode.jsonl')[0]
         self.assertEqual((row['backend'], row['model']), ('api', 'whisper-1'))
@@ -383,7 +384,8 @@ class Backends(Env):
     def test_openai_and_local_rows_have_no_trace(self):
         self.cm.config['model_options']['use_api'] = True
         self.mo['api'].update(model='whisper-1', base_url='')
-        with mock.patch.object(transcription, 'OpenAI', FakeOpenAI):
+        with mock.patch.object(transcription, 'OpenAI', FakeOpenAI), \
+                mock.patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-test'}):     # OpenAI needs one (#129)
             self.dictate()
         self.cm.config['model_options']['use_api'] = False
         self.dictate()                      # the local engine

@@ -16,17 +16,20 @@ models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
 """
 import os
+import sys
 import threading
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
 from whisperwriter import icons
+from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Modal, Progress
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 # English source texts (context 'update_ui'), translated where they are shown.
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
@@ -117,6 +120,31 @@ def confirm_text(update, installed):
             size=human_size(update.size), url=update.html_url)
 
 
+# #130: when the running program asks what Windows has queued for its folder: after the start-up
+# work, and off the GUI thread.
+RESTART_CHECK_DELAY_S = 20
+DOWNLOAD_PAGE = 'https://github.com/iblislin/whisper-nib/releases'
+
+
+def restart_warning_modal(installed, parent=None):
+    """The warning that the next restart of Windows stops this installation from starting (#130),
+    with the repair; it does not block the program."""
+    modal = Modal(
+        translate('update_ui', 'WhisperNib will not start after the next restart'),
+        translate(
+            'update_ui',
+            'An earlier update could not replace a file that was in use, so Windows will put an '
+            'old file back the next time it restarts. Until then WhisperNib keeps working.'
+            '<br><br>After the restart, install version <b>{version}</b> again: that repairs it, '
+            'and your settings are kept. Installing it before the restart does not help.<br><br>'
+            'Download page: <a href="{url}">{url}</a>').format(
+                version=installed or '', url=DOWNLOAD_PAGE),
+        parent)
+    modal.setModal(False)
+    modal.add_action(translate('update_ui', 'Close'), REJECT)
+    return modal
+
+
 class UpdateController(QObject):
     """
     Owns the updater for one app run. `notify(title, message)` shows a tray notification;
@@ -131,8 +159,14 @@ class UpdateController(QObject):
 
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
-                 installed=None):
+                 installed=None, install_dir=None):
         super().__init__(parent)
+        # #130: the folder whose files an update must find free, and whose files Windows may have
+        # queued for the next restart; None (tests, no installation) checks neither
+        self.install_dir = install_dir
+        self.restart_modal = None
+        self._restart_relay = WorkerRelay()
+        self._restart_relay.ready.connect(self.on_restart_checked)
         # #77: called on the GUI thread right before msiexec starts, to release everything that
         # holds a file of the install dir (main.py: cleanup() and the tray icon); then
         # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
@@ -191,6 +225,8 @@ class UpdateController(QObject):
     def start(self):
         """Report the previous update's outcome; schedule the automatic checks."""
         self.report_last_result()
+        if self.install_dir and sys.platform == 'win32':
+            QTimer.singleShot(RESTART_CHECK_DELAY_S * 1000, self, self.check_restart)
         if self.updater is None or not self.auto_check:
             if self.updater is not None:
                 print('updater: automatic checks off (updates.auto_check: false)')
@@ -212,6 +248,23 @@ class UpdateController(QObject):
             for folder in self.updates_dirs:
                 updater.prune(folder, keep=None)   # the installed MSI is no longer needed
         self.notify(tr(DIALOG_TITLE), message)
+
+    # -- what Windows has queued for the next restart (#130) ------------------------------------
+
+    def check_restart(self):
+        """Once per run: ask on a worker thread whether the next restart breaks the program."""
+        folder, relay = self.install_dir, self._restart_relay
+        updater.Worker(
+            lambda: install_files.broken_by_restart(install_files.read_operations(), folder),
+            lambda files, error: relay.ready.emit(files or [])).start()
+
+    def on_restart_checked(self, files):
+        if not files or self.restart_modal is not None:
+            return
+        print(f'updater: the next restart of Windows replaces or deletes {files}')
+        self.restart_modal = restart_warning_modal(
+            getattr(self.updater, 'installed', None) or self.installed)
+        self.restart_modal.show()
 
     # -- check -------------------------------------------------------------------------------
 
@@ -285,13 +338,18 @@ class UpdateController(QObject):
         self.progress_modal.show()
         if self.update_action is not None:
             self.update_action.setEnabled(False)
-        event = self.cancel_event
+        event, folder = self.cancel_event, self.install_dir
 
         def work():
+            if folder:
+                updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = self.updater.download(update, self.updates_dir,
                                          progress=self.downloadProgress.emit, cancel=event)
             if self.before_install is not None:
                 self.before_install()
+            if folder:
+                # while the program still runs, so that it can go on running when the answer is no
+                updater.check_files_free(folder, children_too=False)
             return path
 
         updater.Worker(work, self.downloadFinished.emit).start()
@@ -358,12 +416,18 @@ class UpdateController(QObject):
         def launch_failed(error):
             # everything was already released: say why, then quit normally
             self._installer_failed(error)
+            if isinstance(error, updater.UpdateError):
+                # #130, files still in use: the tray icon, and its notifications, are gone by now
+                Modal.message(None, tr(DIALOG_TITLE), translate(
+                    'update_ui', 'Update failed: {error}. The current version stays in '
+                                 'use.').format(error=error))
             self.quit_app()
 
         try:
             updater.install_and_exit(path, version, installed, self.updates_dir,
                                      prepare_exit=self.prepare_exit,
-                                     on_launch_failed=launch_failed, exit_=self._exit_now)
+                                     on_launch_failed=launch_failed, exit_=self._exit_now,
+                                     install_dir=self.install_dir)
         except updater.UpdateError as e:
             self._installer_failed(e)       # nothing was released: the program keeps running
 

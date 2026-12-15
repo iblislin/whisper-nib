@@ -54,6 +54,11 @@ if _CLAIM == single_instance.WOKE:
 from whisperwriter import process_priority  # noqa: E402
 _PRIORITY_NOTE = process_priority.raise_startup_priority() if __name__ == '__main__' else None
 
+# #130: before anything below asks for a package's metadata, which would keep base_library.zip of the
+# frozen program open for its whole life, and an MSI could then replace it only at a restart.
+from whisperwriter import install_files  # noqa: E402
+_LIBRARY_CLOSED = install_files.leave_library_closed() if __name__ == '__main__' else None
+
 # On Windows the system's MSVC runtime has to be loaded before Qt brings its own, older copy,
 # or loading a CTranslate2 model crashes. The MSI ships without the package; that is fine.
 if os.name == 'nt':
@@ -1440,7 +1445,8 @@ class WhisperWriterApp(QObject):
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
             upd=upd, reason=reason, parent=self, before_install=self.preserve_model,
             prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
-            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
+            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'),
+            install_dir=app_paths.install_dir())
 
     def prepare_update_exit(self):
         """#77: right before msiexec starts, release everything that holds a file of the install

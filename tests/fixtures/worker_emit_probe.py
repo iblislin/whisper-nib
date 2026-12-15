@@ -7,8 +7,9 @@ thread, let the worker start its read, and delete the object while the read is b
 
     python -I tests/fixtures/worker_emit_probe.py <repo> <site> <iterations>
 
-`site` is `label_stats` (ui/label_stats.py, LabelStats._work) or `resource_sampler`
-(ui/status_page.py, ResourceSampler._work). It is the same race as #116 (heatmap_emit_probe.py,
+`site` is `label_stats` (ui/label_stats.py, LabelStats._work), `resource_sampler`
+(ui/status_page.py, ResourceSampler._work) or `skill_buttons` (ui/skill_buttons.py,
+SkillButtons._work, #128). It is the same race as #116 (heatmap_emit_probe.py,
 core 2602666): the worker used to deliver its result with `self.<signal>.emit(...)`, a signal of
 the object the GUI thread deletes. PySide checks the sender is alive, releases the GIL and calls
 QMetaObject::metacall on it; a GUI thread deleting the object in that gap leaves the worker on
@@ -72,7 +73,30 @@ def build_resource_sampler():
     return sampler, sampler._executor
 
 
-BUILD = {'label_stats': build_label_stats, 'resource_sampler': build_resource_sampler}[site]
+def build_skill_buttons():
+    """#128: the button group of 「安裝到 Claude Code」 reads the installed skill on a thread of its
+    own (ui/skill_buttons.py, SkillButtons._work); its `refresh()` starts a plain thread, which the
+    stand-in executor below joins."""
+    from whisperwriter.ui import skill_buttons
+
+    def reader():
+        read.set()
+        return None     # a read that found nothing is still delivered
+
+    group = skill_buttons.SkillButtons(lambda: None, lambda: None, reader)
+    group.refresh()
+    read.wait(5)
+
+    class Joiner:
+        def shutdown(self, wait=True):
+            for thread in threading.enumerate():
+                if thread.name == 'skill-inspect':
+                    thread.join(5)
+    return group, Joiner()
+
+
+BUILD = {'label_stats': build_label_stats, 'resource_sampler': build_resource_sampler,
+         'skill_buttons': build_skill_buttons}[site]
 
 state = tempfile.mkdtemp(prefix='wwemit-probe')
 os.environ['APPDATA'] = state       # nothing the sites write may land in a real profile

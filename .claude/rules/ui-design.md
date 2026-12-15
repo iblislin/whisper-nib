@@ -562,6 +562,22 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   labels, values); rebuild only when the structure changes (a table's row count, a section appearing).
 - **No I/O on show.** No full-settings validation, file read or network call in `showEvent` or on a tab
   switch: do it on a worker thread and show a placeholder until it returns.
+- **A button whose state lives outside the form is a group read on a worker thread** (#128,
+  maintainer 2026-12-16: Settings > API 「安裝到 Claude Code」). Its state (which version of the skill
+  is installed, whether it was edited) is read from disk by a worker (`ui/skill_buttons.py`,
+  `SkillButtons`, reporting on a `WorkerRelay`) when the group is shown and again after each write,
+  never at start-up and never on the GUI thread; until the answer is in, the plain install text
+  shows, and the click handlers look at the folder again when they act. It is **one `ui buttons`
+  group, not one button that changes meaning**: left the state's main action with its version in the
+  text (install / 「更新 skill（0.3.0 → 0.3.1）」 / a disabled 「已安裝 0.3.1（最新）」), right an
+  **icon-only red trash button** (Phosphor `trash`, `RED_VARIANT`, `ICON_ONLY`, tooltip and
+  accessible name 「從 Claude Code 移除」) that exists only while the skill is installed, because a
+  button that turns into 「移除」 right after an install invites an accidental second click and with
+  an update on offer both actions are needed. Built once; a state change updates text, icon,
+  enabled and the trash button's visibility in place. Every action that replaces or removes files
+  asks ONE themed question that names the folder and says what is kept (an edited or unrecorded
+  copy goes to a backup folder outside `skills/`, never deleted), and the result message says
+  where the backup is. Guarded by `tests/test_settings_skill_manage.py`.
 - **Measure.** A new or heavily changed page is timed with `tools/tab_switch_probe.py`, with the page
   FULL: `--full` fills every page that lists user data to its cap (the 診斷 page's 50 recent errors,
   the 狀態 page's 365-day heatmap and 500 token rates, 100 history entries, 100 past transcripts and
