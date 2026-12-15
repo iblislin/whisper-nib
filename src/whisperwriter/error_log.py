@@ -59,6 +59,10 @@ EXPORT = 'export'               # a file the user asked to save could not be wri
 # its own code, because the words of 'export' (another folder, free disk space) are for an
 # OSError only. The caller picks it for any exception that is not an OSError.
 SKILL = 'skill'
+# Another stage (#128): the skill's folder in Claude Code could not be removed or moved away (a
+# program holds a file in it open, or the folder is protected). Also reported in the 'export'
+# category, with its own code: 「The file was not saved」 would say the wrong thing.
+SKILL_REMOVE = 'skill-remove'
 CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
@@ -72,9 +76,12 @@ CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcript
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 REPLACE_REFUSED = 'replace-refused'     # Shift+Enter could not replace, so it pasted new text (#84)
 SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
+NO_KEY = 'no-key'               # the OpenAI API was asked for with no key set (#129)
+SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request that carried no key (#129)
+SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED, EXPORT,
-         SKILL_UNREADABLE)
+         SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
 # (the correction paste's own notice), so no second toast and no error label.
 QUIET_CODES = (REPLACE_REFUSED,)
@@ -128,7 +135,10 @@ _TITLES = {
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
+    SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'The skill was not removed'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
+    NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
+    SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
 }
 # one line for the table: what happened
 _SUMMARIES = {
@@ -155,6 +165,12 @@ _SUMMARIES = {
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file could not be written'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP(
         'error_log', 'The server setup skill inside this installation could not be read or prepared'),
+    SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP(
+        'error_log', "The server setup skill's folder in Claude Code could not be removed"),
+    NO_KEY: QT_TRANSLATE_NOOP(
+        'error_log', 'The OpenAI API needs an API key, and none is set'),
+    SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
+        'error_log', 'The server refused the request: it needs an API key, and none is set'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -187,6 +203,15 @@ _ADVICE = {
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP(
         'error_log', 'The fault is in the program, not in where you saved it. Please report it, '
         'with the details of this entry'),
+    SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP(
+        'error_log', 'The folder is still there as it was. Close Claude Code and any terminal or '
+        'editor that has a file of it open, then try again; the details say which file'),
+    NO_KEY: QT_TRANSLATE_NOOP(
+        'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
+        'your own'),
+    SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
+        'error_log', 'Enter the key this server gave you in Settings > API (or sign in, if the '
+        'server has sign-in), then try again'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -206,6 +231,9 @@ _HINTS = {
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'Choose another folder'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'Please report this'),
+    SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the folder'),
+    NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
+    SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -322,6 +350,10 @@ def classify(exc, stage=None):
         return PASTE, TARGET_GONE           # #75: its message names a window, not a cause to read
     if any(getattr(error, 'replace_refused', False) for error in chain):
         return PASTE, REPLACE_REFUSED       # #84: its message is the guard's reason, not an OS error
+    if any(getattr(error, 'api_key_missing', False) for error in chain):
+        return TRANSCRIBE, NO_KEY           # #129: OpenAI asked for with no key
+    if any(getattr(error, 'server_needs_key', False) for error in chain):
+        return TRANSCRIBE, SERVER_NEEDS_KEY     # #129: a 401 to a request that carried no key
     text =' | '.join(str(error) for error in chain)
     if _CUDA.search(text):
         if _NO_DEVICE.search(text):
@@ -341,6 +373,8 @@ def classify(exc, stage=None):
         return EXPORT, EXPORT
     if stage == SKILL:
         return EXPORT, SKILL_UNREADABLE
+    if stage == SKILL_REMOVE:
+        return EXPORT, SKILL_NOT_REMOVED
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

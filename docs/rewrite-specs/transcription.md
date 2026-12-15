@@ -330,7 +330,8 @@ off when missing.
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
 
 1. Client: `OpenAI(api_key=<`credentials.effective_key(base_url)`: a non-empty `OPENAI_API_KEY` of
-   the environment, else the key stored for that server, or None if there is neither>, base_url=<api.base_url, or
+   the environment, else the key stored for that server, or, if there is neither, the placeholder or an error (#129, see the
+   end of this section)>, base_url=<api.base_url, or
    'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
    call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
    as the empty field's placeholder.)
@@ -371,10 +372,17 @@ Errors from the SDK (network, HTTP status, timeout after retries) propagate to t
 
 - **[QUIRK]** OpenAI detection is a case-sensitive substring test: a proxy URL that merely contains
   `api.openai.com` gets no extension fields, and `https://API.OPENAI.COM/v1` gets them.
-- **[QUIRK]** without any key (neither the environment variable nor a stored one) the client is built with `api_key=None`; the real SDK then
-  raises a missing-credentials error at construction even for a self-hosted server that needs no
-  key (measured 2026-12-06 with the installed SDK), although the setting's description says such a
-  server "may not need one". Only the `None` argument is pinned by the tests.
+- **(0.3.1, #129) Without any key** (neither the environment variable nor a stored one) the SDK
+  would raise a missing-credentials error at construction (measured 2026-12-06), even for a
+  self-hosted server that needs no key. So: for the OpenAI API (an empty `base_url`, or one containing
+  `api.openai.com`) `transcribe_api` raises `ApiKeyMissing` (plain words: a key is needed; error_log
+  code `no-key`) before any request; for any other server the client gets the placeholder
+  `NO_KEY_PLACEHOLDER` (`'no-key-needed'`) as its key, which is never stored, never shown and never
+  logged, and `key_source` stays `None`. A 401 from such a request is re-raised marked
+  `server_needs_key` (error_log code `server-needs-key`: this server needs a key and none is
+  set) and is **not** passed to `key_health` (nothing was refused: no key was sent). A key from
+  the environment or the store is sent as before, to whatever server `base_url` names (an
+  `OPENAI_API_KEY` of the environment too: that was never limited to OpenAI).
 
 ### 5.9 Recordings: `recordings_dir()`, `save_recording(audio, keep)`, `log_recording(name, seconds, text)`
 

@@ -83,9 +83,18 @@ ELEMENTS = [
             notes='0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are '
                   'buttons with a basic label (the unit) joined to their right; the chosen one is '
                   'primary; the buttons are the Button group states, the label has none'),
-    element('Button group (actions)', ['semantic_qt.Buttons'],
+    element('Button group (actions)', ['semantic_qt.Buttons', 'SkillButtons'],
             'elements/button: ui buttons (grey + primary)', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'composite', notes='coloured members are pending in the harness'),
+            S(Y, Y, Y, Y, NA), 'composite',
+            notes='coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, '
+                  '#128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only '
+                  'red trash button'),
+    element('Button (red, destructive)', ['QPushButton[red]'],
+            'elements/button: ui red button', STYLED, None,
+            S(Y, Y, Y, Y, NA), 'qss',
+            notes='harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page\'s '
+                  '「刪除選取」, #128 the trash button that removes the skill from Claude Code; '
+                  'both icon-only (`semanticIconOnly`: the icon button\'s padding)'),
     element('Vertical tab item', ['semantic_qt._TabButton[vtab]'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',

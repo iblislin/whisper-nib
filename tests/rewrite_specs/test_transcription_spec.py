@@ -709,12 +709,22 @@ class ApiSpec(Base):
         self.assertEqual(self.call('http://10.0.0.5:8000/v1')['client']['base_url'],
                          'http://10.0.0.5:8000/v1')
 
-    def test_empty_key_and_url_fall_back(self):
-        rec = self.call('', env_key='')
-        self.assertIsNone(rec['client']['api_key'])
+    def test_empty_url_falls_back_to_openai_and_without_a_key_that_is_an_error(self):
+        # #129 (was: the client got api_key=None and the SDK raised its own text): OpenAI with no
+        # key is ApiKeyMissing before any client exists; with a key the empty url is OpenAI's
+        for env_key in ('', None):
+            with self.assertRaises(tr.ApiKeyMissing):
+                self.call('', env_key=env_key)
+        rec = self.call('', env_key='sk-env')
+        self.assertEqual(rec['client']['api_key'], 'sk-env')
         self.assertEqual(rec['client']['base_url'], 'https://api.openai.com/v1')
-        rec = self.call('', env_key=None)
-        self.assertIsNone(rec['client']['api_key'])
+
+    def test_a_server_of_ones_own_without_a_key_gets_the_placeholder(self):
+        # #129: nothing from the environment or the store; not api.openai.com
+        for env_key in ('', None):
+            rec = self.call('http://10.0.0.5:8000/v1', env_key=env_key)
+            self.assertEqual(rec['client']['api_key'], tr.NO_KEY_PLACEHOLDER)
+            self.assertEqual(rec['client']['base_url'], 'http://10.0.0.5:8000/v1')
 
     def test_without_an_environment_key_the_client_gets_the_stored_key_of_that_server(self):
         # #48: the key lives in the credential store, one per server origin
@@ -727,7 +737,8 @@ class ApiSpec(Base):
     def test_an_empty_base_url_asks_the_store_for_the_openai_key(self):
         with mock.patch.object(tr.credentials, 'effective_key',
                                return_value=(None, None)) as effective:
-            self.call('', env_key=None)
+            with self.assertRaises(tr.ApiKeyMissing):     # #129: nothing stored, so no request
+                self.call('', env_key=None)
         effective.assert_called_once_with('https://api.openai.com/v1')
 
     def test_a_real_environment_variable_still_wins_over_the_store(self):

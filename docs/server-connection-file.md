@@ -83,8 +83,30 @@ the reader cannot drift apart.
 Settings → API → 「安裝到 Claude Code」 (Install for Claude Code) copies the bundled skill to
 `$CLAUDE_CONFIG_DIR/skills/whisper-server-setup/` (`~/.claude/skills/whisper-server-setup/` when
 the variable is not set; the user's profile folder on Windows). A folder already there is only
-replaced after a confirmation, atomically: the new copy is written to a hidden sibling first, the
-old folder is renamed to `whisper-server-setup.bak`, the new one renamed into place and the
-`.bak` removed; a failure at any step leaves the old folder as it was
-(`src/whisperwriter/skill_install.py`, `tests/test_skill_install.py`). The zip download next to
-it stays for other agents.
+replaced after one confirmation, atomically: the new copy is written to a hidden sibling first,
+the old folder is moved aside, the new one renamed into place and the old one dealt with; a
+failure at any step leaves the old folder as it was (`src/whisperwriter/skill_install.py`,
+`tests/test_skill_install.py`). The zip download next to it stays for other agents.
+
+**The button knows what is installed** (#128). The install also writes `.whispernib-skill.json`
+into the skill's folder: `{"format": 1, "version": "0.3.1" | null, "files": {"SKILL.md":
+"<sha256>", ...}}` (`version` is what SKILL.md was stamped with, null for a build without one).
+It is a dot-file that SKILL.md does not name, so Claude Code does not read it as part of the
+skill; the zip download does not hold it. From it the app tells, on a worker thread when the API
+settings are shown (never at start-up, never on its own initiative): not installed, up to date,
+older (the button reads 「更新 skill（0.3.0 → 0.3.1）」), newer than this app (a downgrade, with a
+warning), or unknown (no manifest, an unreadable one, or one of a later `format`: installed by
+0.3.1-rc.1 / rc.2 or by hand). Versions are ordered as the updater orders them (0.3.1-rc.2 <
+0.3.1-rc.10 < 0.3.1); the same version, or a build without one, is decided by the content. The
+files are compared to the manifest, so an edit is told and named (changed, deleted, added);
+`.DS_Store`, `Thumbs.db`, `desktop.ini`, `__pycache__` and `*.pyc` are never an edit.
+
+An unedited copy is deleted (a removal) or replaced (an update). **An edited copy, one with extra
+files and one with no usable manifest is never deleted**: it is moved to
+`<config folder>/whispernib-skill-backups/whisper-server-setup-<YYYYMMDD-HHMMSS>` (a `-2`, `-3`
+suffix when the name exists, so an earlier backup is never overwritten), outside `skills/` because
+Claude Code would load a backup inside it as a second skill. The red trash button next to the
+install button removes the skill the same way; a running server, its settings and its keys are
+not touched. A symlink (a developer's checkout) or a Windows junction is never followed: removing
+removes the link only, and an update replaces the link with a copy and writes nothing through it.
+Both actions look at the folder at the moment they act, not at what the page showed.

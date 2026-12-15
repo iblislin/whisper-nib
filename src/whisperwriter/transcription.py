@@ -71,6 +71,19 @@ def OpenAI(*args, **kwargs):
     return client_class(*args, **kwargs)
 
 
+# #129: what a server that needs no key is sent when none is stored. It is not a key: never
+# stored, never shown, never written to a log; `key_source` stays None so nothing downstream
+# treats it as one.
+NO_KEY_PLACEHOLDER = 'no-key-needed'
+API_KEY_MISSING = ('An API key is needed for api.openai.com, and none is set. '
+                   'Enter one in Settings > API.')
+
+
+class ApiKeyMissing(Exception):
+    """The OpenAI API was asked for without a key. error_log words it (`api_key_missing`)."""
+    api_key_missing = True
+
+
 def _authentication_error():
     """`openai.AuthenticationError`, for the `except` of the API request (#36). Only evaluated
     once an exception is already propagating, by which time openai is imported."""
@@ -856,7 +869,9 @@ def transcribe_api(audio_data, context=None):
     A new client per call, with a short timeout and a few retries, so a request stuck in a
     stalled tunnel is resent rather than waiting out the SDK's long default. SDK errors
     propagate.
-    (spec quirk, kept) Without a key (environment or credential store) the client gets api_key=None.
+    Without a key (environment or credential store) (#129): the OpenAI API raises ApiKeyMissing
+    before any request; any other server is sent the placeholder NO_KEY_PLACEHOLDER (a server of
+    one's own may need no key), and a 401 from it is marked `server_needs_key` for error_log.
     """
     model_options = ConfigManager.get_config_section('model_options')
     api = model_options['api']
@@ -881,7 +896,14 @@ def transcribe_api(audio_data, context=None):
     # The key of the server in use: a real OPENAI_API_KEY first, else the credential store's
     # (#48; cached after the first read, so a dictation does not wait for the store).
     api_key, key_source = credentials.effective_key(base_url or OPENAI_DEFAULT_BASE_URL)
-    client = OpenAI(api_key=api_key or None,
+    if not api_key:
+        # #129: OpenAI needs a key and the library's own text for its absence says nothing a user
+        # can act on; any other server may need none (a whisper-server of one's own), so the
+        # library gets a placeholder it is never asked to remember (key_source stays None).
+        if server_version.is_openai(base_url):
+            raise ApiKeyMissing(API_KEY_MISSING)
+        api_key = NO_KEY_PLACEHOLDER
+    client = OpenAI(api_key=api_key,
                     base_url=base_url or OPENAI_DEFAULT_BASE_URL,
                     timeout=API_TIMEOUT_SECONDS, max_retries=API_MAX_RETRIES)
     request = dict(
@@ -897,10 +919,17 @@ def transcribe_api(audio_data, context=None):
             response = client.audio.transcriptions.create(**request)
         else:
             response = _timed_api_request(client, request)
-    except _authentication_error():
-        # #48: a 401 is told to key_health, which decides on a thread of its own whether the key
-        # is really refused (a fresh /health, then one authenticated call); the error goes on
-        key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
+    except _authentication_error() as error:
+        if key_source is None:
+            # #129: no key was sent (the placeholder is not one), so the server did not refuse a
+            # key: it wants one and none is set. Nothing to judge for key_health, and the words
+            # must not say the key is wrong.
+            error.server_needs_key = True
+        else:
+            # #48: a 401 is told to key_health, which decides on a thread of its own whether the
+            # key is really refused (a fresh /health, then one authenticated call); the error
+            # goes on
+            key_health.report_unauthorized(base_url or OPENAI_DEFAULT_BASE_URL, key_source)
         raise
     raw_text = getattr(response, 'raw_text', None)
     if ask_server and isinstance(raw_text, str):
