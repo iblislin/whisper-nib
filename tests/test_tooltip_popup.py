@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -444,7 +445,15 @@ class NeverStuck(Base):
         QApplication.sendEvent(widget, QEvent(QEvent.Leave))
         QTest.qWait(70 + 260)       # the hide delay plus the whole fade out
 
+    GONE_WITHIN_S = 3       # far below the popup's own lifetime (10 s and more)
+
     def assert_none_left(self, why):
+        """No popup is left, at the latest GONE_WITHIN_S from now: the hide delay, the fade and
+        the deferred delete fill the waits above almost entirely, so a short stall of the
+        process left the last step for after them. A popup that is stuck stays far longer."""
+        deadline = time.monotonic() + self.GONE_WITHIN_S
+        while self.everything() and time.monotonic() < deadline:
+            QTest.qWait(20)
         self.assertEqual(shown(self.window), [], why)
         self.assertEqual(self.everything(), [], why + ' (an orphan popup is hidden or alive)')
 
