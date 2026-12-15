@@ -17,10 +17,17 @@ already queued for a receiver that is gone.
 
     self._relay = WorkerRelay()                  # GUI thread, in __init__
     self._relay.ready.connect(self._apply)       # the receiver lives on the GUI thread
-    executor.submit(self._work, self._relay)     # the worker gets the relay as an argument
+    executor.submit(self._work, self._read, self._relay)    # all the worker needs, as arguments
 
-    def _work(self, relay):                      # worker thread: read only Python state of
-        relay.ready.emit(result)                 # `self`, never its Qt side
+    @staticmethod                                # worker thread: it holds no widget
+    def _work(read, relay):
+        relay.ready.emit(read())
+
+`_work` of a widget is static (#131, cores 1523562 and 417635): a bound method, or a closure over
+`self`, makes the worker hold the widget. When the GUI thread drops its own reference first, the
+worker's is the last one; shiboken then queues the widget's destruction for the main thread
+(Py_AddPendingCall), which runs it at whatever Python code comes next, be it an event filter
+called from inside a Qt function that is walking a list of widgets.
 """
 from PySide6.QtCore import QObject, Signal
 

@@ -18,11 +18,14 @@ that is already set (Qt repolishes the widgets it styled instead of calling setS
 crash here at any margin (2026-12-14, 15/15 survived), so it has no arm: a test of it could not
 fail.
 
-Why it crashed: QApplication::setStyle takes a copy of Qt's widget list (`allWidgets()`) first,
+This is one way for a widget to die inside the walk, not the one the suite hit: the 2026-12-14
+core (1523562) and its repeat through the helpers (417635) were a widget whose last reference was
+a worker thread's (#131, worker_last_ref_probe.py beside this file).
+
+Why these arms crash: QApplication::setStyle takes a copy of Qt's widget list (`allWidgets()`) first,
 then unpolishes, repolishes and sends every widget in the copy a StyleChange event.
 `setStyleSheet` ends in that same `setStyle` when it sets the first sheet or removes the last
-one (the 2026-12-14 core: the binding called QApplication::setStyleSheet, which tail-calls
-setStyle). Those calls reach Python overrides (`event`, `changeEvent`, ...), and Python code is
+one (it tail-calls it). Those calls reach Python overrides (`event`, `changeEvent`, ...), and Python code is
 where a due GC pass runs: if it frees a Python-owned widget held only by a dead cycle, ~QWidget
 removes it from Qt's own set but not from setStyle's copy, and the next StyleChange goes to
 freed memory (SIGSEGV in QCoreApplication::notifyInternal2 under QApplication::setStyle).

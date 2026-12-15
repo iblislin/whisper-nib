@@ -7,6 +7,9 @@ sites are the label statistics (ui/label_stats.py) and the resource sampler (ui/
 the heatmap's own tests are in test_activity_heatmap.py (`Refresh`). The crash itself is
 reproduced by tests/fixtures/worker_emit_probe.py in a child process.
 
+#131: nor may the worker hold a widget at all (`TheWorkerHoldsNoWidget`, for both widgets that
+read on a worker; tests/fixtures/worker_last_ref_probe.py).
+
 Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_worker_relay.py
 """
 import os
@@ -96,15 +99,16 @@ class SiteCase(unittest.TestCase):
     def watch_work(self, cls):
         self.errors, self.finished = [], threading.Event()
         original = cls._work
+        static = isinstance(vars(cls)['_work'], staticmethod)      # a widget's (#131)
 
-        def wrapped(owner, relay):
+        def wrapped(*args):
             try:
-                original(owner, relay)
+                original(*args)
             except BaseException as error:
                 self.errors.append(error)
             finally:
                 self.finished.set()
-        patcher = mock.patch.object(cls, '_work', wrapped)
+        patcher = mock.patch.object(cls, '_work', staticmethod(wrapped) if static else wrapped)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -197,6 +201,31 @@ class ResourceSamplerSite(SiteCase):
         for _ in range(5):
             APP.processEvents()                 # no delivery to the deleted sampler
         self.assertEqual(self.errors, [])
+
+
+class TheWorkerHoldsNoWidget(unittest.TestCase):
+    """#131, cores 1523562 and 417635: SIGSEGV under QApplication::setStyle in test_ratio_bar's
+    clean-up. The worker held the widget through the bound method it was given, so a widget the
+    GUI thread had dropped lived until the read ended, and shiboken destroyed it from a pending
+    call, in the middle of setStyle's walk over a copied widget list. A worker that holds no
+    widget cannot decide when one dies: it is destroyed where the GUI thread drops it."""
+
+    def run_probe(self, site):
+        # Measured 2026-12-15 (PySide6 6.12.1, Python 3.14): before the fix (arm `bound`) every
+        # run died, 30 of 30 per site; arm `app` and the control `bound_kept` 0 of 90 each. The
+        # real test, 50 times in one process: 4 of 12 processes died before, 0 of 60 after.
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'worker_last_ref_probe.py')
+        done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler', probe, REPO, site, 'app'],
+                              env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                              capture_output=True, text=True, timeout=240)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertIn('survived, 10 of 10 destroyed before the style change', done.stdout)
+
+    def test_label_stats_dropped_during_a_read_are_destroyed_at_once(self):
+        self.run_probe('label_stats')
+
+    def test_a_heatmap_dropped_during_a_read_is_destroyed_at_once(self):
+        self.run_probe('heatmap')
 
 
 class Crash(unittest.TestCase):

@@ -284,16 +284,18 @@ class LabelStats(QWidget):
 
     def _submit(self):
         try:
-            self._executor.submit(self._work, self._relay)
+            self._executor.submit(self._work, self._read, self._durations, self._relay)
         except RuntimeError:        # shut down with the widget
             pass
 
-    def _work(self, relay):
-        """On the worker thread: the labels, then the length of each labelled clip. It touches
-        only Python state of the widget, never its Qt side; the result goes out through `relay`,
-        which this call keeps alive (#117)."""
+    @staticmethod
+    def _work(read, durations, relay):
+        """On the worker thread: the labels, then the length of each labelled clip. Static on
+        purpose: a bound method would make the worker hold the widget, and when that is the last
+        reference the widget is destroyed at a moment nobody chose (#131). The result goes out
+        through `relay`, which this call keeps alive (#117)."""
         try:
-            result = tally(self._read(), self._durations.seconds)
+            result = tally(read(), durations.seconds)
         except Exception:
             log.exception('the label statistics could not be read')
             return

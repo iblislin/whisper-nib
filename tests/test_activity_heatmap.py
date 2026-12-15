@@ -571,7 +571,7 @@ class Refresh(unittest.TestCase):
         self.heatmap.set_source(self.source)
         self.heatmap.show()
         pump(lambda: self.calls)
-        pump(lambda: not self.heatmap._busy)
+        pump(lambda: not self.heatmap._reading.locked())
         self.heatmap.hide()
         count = len(self.calls)
         self.assertFalse(self.heatmap.refresh())
@@ -590,7 +590,7 @@ class Refresh(unittest.TestCase):
         self.assertTrue(pump(lambda: self.calls))
         self.assertFalse(self.heatmap.refresh())
         release.set()
-        self.assertTrue(pump(lambda: not self.heatmap._busy))
+        self.assertTrue(pump(lambda: not self.heatmap._reading.locked()))
         self.assertEqual(len(self.calls), 1)
 
     def test_a_failing_source_leaves_the_data_alone(self):
@@ -601,7 +601,7 @@ class Refresh(unittest.TestCase):
         self.heatmap.set_source(broken)
         self.heatmap.show()
         self.assertTrue(pump(lambda: self.calls))
-        pump(lambda: not self.heatmap._busy)
+        pump(lambda: not self.heatmap._reading.locked())
         APP.processEvents()
         self.assertEqual(self.heatmap.grid.value_on(DAY), 7)
 
