@@ -150,6 +150,18 @@ class Cancelled(UpdateError):
     pass
 
 
+class RestartBreaks(UpdateError):
+    """No update may run before Windows restarts, and that restart would stop the program from
+    starting (#133): never tell the user to restart first. `files` are what it breaks,
+    `repairable` whether install_files.repair() can prevent it; update_ui opens its warning."""
+
+    def __init__(self, files, repairable):
+        super().__init__(translate(
+            'updater', 'WhisperNib would not start after the next restart of Windows, because an '
+                       'earlier update left an old file waiting. That has to be repaired first'))
+        self.files, self.repairable = files, repairable
+
+
 class HttpStatusError(UpdateError):
     """GitHub answered an HTTP error status. `code` is the status; `had_token` says whether the
     request that got it carried the Authorization header (a redirect target's does not)."""
@@ -891,10 +903,15 @@ def check_nothing_queued(folder):
     version again, and the restart would put that over the new one. Repairing again at the new
     version's first start would leave a gap (a shutdown before it, or a start that never comes)
     in which a restart breaks the program. Waiting for the restart has no gap: it empties the
-    queue, and it is safe because of the repair."""
-    queued = install_files.queued_here(install_files.read_operations(), folder)
+    queue, and it is safe because of the repair. Where it is not safe, the error is RestartBreaks,
+    which does not ask for the restart."""
+    operations = install_files.read_operations()
+    queued = install_files.queued_here(operations, folder)
     if queued:
         print(f'updater: {len(queued)} operations on the install folder wait for a restart')
+        files, repairable = install_files.restart_outlook(folder, operations)
+        if files:
+            raise RestartBreaks(files, repairable)
         raise UpdateError(translate(
             'updater', 'Windows still has to finish an earlier installation the next time it '
                        'restarts. Restart Windows first, then update'))

@@ -552,6 +552,17 @@ class TheUpdater(unittest.TestCase):
         with mock.patch.object(files, 'read_operations', return_value=files.parse_operations(NOISE)):
             updater.check_nothing_queued(FOLDER)
 
+    def test_a_restart_that_breaks_the_program_is_never_asked_for(self):
+        for queue, repairable in ((None, True), ([('base_library.zip', '')], False)):
+            rig = Rig(self, queue)
+            with self.subTest(repairable=repairable), mock.patch.object(files, 'read_operations', rig.read), \
+                    self.assertRaises(updater.RestartBreaks) as cm:
+                silent(updater.check_nothing_queued, rig.folder)
+            self.assertEqual((cm.exception.files, cm.exception.repairable),
+                             ([rig.path('base_library.zip')], repairable))
+            self.assertIn('要先修復才能更新', str(cm.exception))       # --update-from-file's report
+            self.assertNotIn('請先重新開機', str(cm.exception))
+
     def children(self, *pids):
         self.killed = []
         return [SimpleNamespace(pid=pid, kill=lambda pid=pid: self.killed.append(pid)) for pid in pids]
@@ -608,8 +619,10 @@ class TheTray(unittest.TestCase):
                 self.addCleanup(use_language, 'zh_TW')
                 modal = update_ui.RestartWarning('0.3.0')
                 self.addCleanup(modal.deleteLater)
+                modal.warn(False)
                 self.assertEqual(modal.windowTitle(), title)
-                self.assertIsNone(modal.repair_button, 'nothing is offered that cannot be done')
+                self.assertTrue(modal.repair_button.isHidden(), 'nothing is offered that cannot be done')
+                self.assertTrue(modal.close_button.isDefault())
                 for word in (*words, update_ui.DOWNLOAD_PAGE):
                     self.assertIn(word, modal.text_label.text())
                 self.assertFalse(modal.isModal(), 'it does not block the program')
@@ -716,8 +729,123 @@ class TheTray(unittest.TestCase):
 
     def test_nothing_is_offered_for_a_mere_deletion(self):
         ctl = self.warned(Rig(self, queue=[('base_library.zip', '')]))
-        self.assertIsNone(ctl.restart_modal.repair_button)
+        self.assertTrue(ctl.restart_modal.repair_button.isHidden())
         self.assertIn('再安裝一次', ctl.restart_modal.text_label.text())
+
+    # an update refused because something of ours is queued (#133)
+
+    def refuse(self, rig, ctl=None):
+        """Confirm an update in `ctl` (made here: no check has run yet) with `rig` queued, through
+        the real worker. Returns (controller, the notices, what the progress dialog said or None)."""
+        patch = mock.patch.object(files, 'read_operations', rig.read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        ctl = ctl or self.controller(rig.folder)
+        notices = []
+        ctl.notify = lambda title, text: notices.append(text)
+        ctl.updater = SimpleNamespace(installed='0.3.0', download=mock.Mock(side_effect=AssertionError('downloaded')))
+        ctl.pending = SimpleNamespace(version='0.3.1', size=1, msi={'name': 'a.msi'})
+        self.addCleanup(ctl._close_progress)
+        with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            ctl.start_update()
+            self.assertTrue(ctl.downloading, 'control: the update did start')
+            assert_within(self, lambda: not ctl.downloading, 'the refusal')
+        progress = ctl.progress_modal
+        return ctl, notices, progress and progress.progress.label_text()
+
+    def assertWarnedInstead(self, refused, button):
+        ctl, notices, progress = refused
+        self.assertEqual((notices, progress), ([], None), 'no failure is shown beside the warning')
+        self.assertTrue(ctl.restart_modal.isVisible())
+        self.assertEqual(ctl.restart_modal.windowTitle(), '下次重新開機後，WhisperNib 會打不開')
+        self.assertEqual(ctl.restart_modal.repair_button.isVisible(), button)
+        return ctl
+
+    RESTART_FIRST = '請先重新開機再更新'
+
+    def test_a_harmless_queue_still_asks_for_the_restart(self):
+        rig = Rig(self)
+        rig.library(TEMP_NAME, importlib.util.MAGIC_NUMBER, 'the same Python')
+        ctl, notices, progress = self.refuse(rig)
+        self.assertEqual(len(notices), 1)
+        self.assertIn(self.RESTART_FIRST, notices[0])
+        self.assertIn(self.RESTART_FIRST, progress)
+        self.assertIsNone(ctl.restart_modal)
+
+    def test_before_the_first_check_a_refusal_opens_the_warning_and_the_check_adds_nothing(self):
+        ctl = self.assertWarnedInstead(self.refuse(Rig(self)), button=True)
+        modal = ctl.restart_modal
+        modal.close_button.click()
+        silent(ctl.on_restart_checked, ([LIBRARY], True))       # the check 20 s after the start
+        self.assertIs(ctl.restart_modal, modal)
+        self.assertFalse(modal.isVisible(), 'the user has seen it and closed it')
+
+    def test_a_refusal_with_nothing_to_repair_gives_the_advice(self):
+        ctl = self.assertWarnedInstead(self.refuse(Rig(self, queue=[('base_library.zip', '')])), button=False)
+        self.assertIn('再安裝一次 <b>0.3.0</b>', ctl.restart_modal.text_label.text())
+
+    def test_every_refusal_brings_the_one_warning_back(self):
+        rig = Rig(self)
+        ctl = self.warned(rig)
+        modal = ctl.restart_modal
+        with mock.patch.object(modal, 'raise_') as front, mock.patch.object(modal, 'activateWindow') as active:
+            self.assertWarnedInstead(self.refuse(rig, ctl), button=True)            # it was open
+            self.assertEqual((front.call_count, active.call_count), (1, 1))
+            for _ in range(2):
+                modal.close_button.click()
+                self.assertFalse(modal.isVisible())
+                self.assertWarnedInstead(self.refuse(rig, ctl), button=True)        # it was closed
+        self.assertIs(ctl.restart_modal, modal)
+
+    def test_a_refusal_after_a_failed_repair_offers_it_again(self):
+        rig = Rig(self)
+        ctl = self.warned(rig)
+        modal = ctl.restart_modal
+        with mock.patch.object(files, 'repair', return_value=False):
+            modal.repair_button.click()
+            assert_within(self, modal.repair_button.isHidden, 'the failed repair')
+        self.assertWarnedInstead(self.refuse(rig, ctl), button=True)
+        self.assertNotIn('修復沒有成功', modal.text_label.text())
+        self.assertTrue(modal.repair_button.isDefault())
+
+    def test_after_the_repair_a_refusal_asks_for_the_restart_again(self):
+        rig = Rig(self)
+        ctl = self.assertWarnedInstead(self.refuse(rig), button=True)
+        modal = ctl.restart_modal
+        with contextlib.redirect_stdout(io.StringIO()):
+            modal.repair_button.click()
+            assert_within(self, modal.repair_button.isHidden, 'the repair')
+        self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
+        self.assertIn('下一次更新要等 Windows 重新開機之後才能安裝', modal.text_label.text())
+        modal.close_button.click()
+        _ctl, notices, _progress = self.refuse(rig, ctl)
+        self.assertIn(self.RESTART_FIRST, notices[0])
+        self.assertFalse(modal.isVisible())
+
+    def test_a_refusal_during_the_repair_leaves_it_running(self):
+        rig = Rig(self)
+        ctl = self.warned(rig)
+        modal, go = ctl.restart_modal, threading.Event()
+        self.addCleanup(go.set)
+        with mock.patch.object(files, 'repair', lambda folder: go.wait(20)):
+            modal.repair_button.click()
+            self.refuse(rig, ctl)
+            modal.warn(False)           # an answer taken in the middle of the repair
+            self.assertTrue(update_ui.is_loading(modal.repair_button))
+            self.assertTrue(modal.repair_button.isVisible())
+            go.set()
+            assert_within(self, modal.repair_button.isHidden, 'the repair')
+        self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
+
+    def test_a_cancelled_update_still_warns(self):
+        ctl = self.controller()
+        ctl.notify = mock.Mock()
+        ctl.cancel_event = threading.Event()
+        ctl.cancel_event.set()
+        silent(ctl.on_download_finished, None, updater.RestartBreaks([LIBRARY], True))
+        self.assertTrue(ctl.restart_modal.isVisible())
+        ctl.notify.assert_not_called()
 
     def test_the_workers_hold_neither_the_controller_nor_the_dialog(self):
         ctl = self.warned(Rig(self))

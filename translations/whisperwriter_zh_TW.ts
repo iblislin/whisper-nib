@@ -4936,6 +4936,10 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>{name} 的 SHA-256 不符（下載的檔案可能損壞）</translation>
     </message>
     <message>
+        <source>WhisperNib would not start after the next restart of Windows, because an earlier update left an old file waiting. That has to be repaired first</source>
+        <translation>先前某次更新留下一個等著放回的舊檔案，Windows 下次重新開機後 WhisperNib 會打不開，要先修復才能更新</translation>
+    </message>
+    <message>
         <source>GitHub answered {reason}</source>
         <translation>GitHub 回應 {reason}</translation>
     </message>
