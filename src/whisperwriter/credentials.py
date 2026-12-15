@@ -69,6 +69,8 @@ class CredentialWriteError(CredentialError):
 
 _lock = threading.RLock()        # the file, the cache and the store state
 _cache = {}                      # origin -> (key or None, Backend)
+_forgotten = 0                   # how often cached keys were dropped; see _get (#136)
+READ_ATTEMPTS = 3
 _probe = None                    # (keyring object, kind) of the system store, or None
 _probed = False
 _blocked_until = 0.0
@@ -79,14 +81,25 @@ def reset():
     change that must re-probe)."""
     global _probe, _probed, _blocked_until
     with _lock:
-        _cache.clear()
+        _forget()
         _probe, _probed, _blocked_until = None, False, 0.0
 
 
 def reset_cache():
     """Forget the cached keys only."""
+    _forget()
+
+
+def _forget(origin_=None):
+    """Drop the cached key of `origin_`, or every one, and make a read of the store that is under
+    way now not count (`_get`)."""
+    global _forgotten
     with _lock:
-        _cache.clear()
+        if origin_ is None:
+            _cache.clear()
+        else:
+            _cache.pop(origin_, None)
+        _forgotten += 1
 
 
 def file_path():
@@ -356,15 +369,27 @@ def _lookup(origin_):
 
 
 def _get(base_url):
+    """(key or None, Backend or None), from the cache or else read and cached.
+
+    The read is made without the lock, because a credential store may take seconds, so a key can
+    be stored or removed while it runs. What it read is then old (#136: a sign-in during the
+    start-up prefetch left the program without its key until the next start): the key `store`
+    cached meanwhile wins, and after a removal the store is read again."""
     origin_ = origin(base_url)
-    with _lock:
-        if origin_ in _cache:
-            return _cache[origin_]
-    key, used = _lookup(origin_)
-    if used is not None:     # a read that failed or timed out is not remembered
+    for _ in range(READ_ATTEMPTS):
         with _lock:
-            _cache[origin_] = (key, used)
-    return key, used
+            if origin_ in _cache:
+                return _cache[origin_]
+            seen = _forgotten
+        key, used = _lookup(origin_)
+        with _lock:
+            if origin_ in _cache:
+                return _cache[origin_]
+            if _forgotten == seen:
+                if used is not None:    # a read that failed or timed out is not remembered
+                    _cache[origin_] = (key, used)
+                return key, used
+    return key, used                    # removed again and again: answered, not remembered
 
 
 def get(base_url):
@@ -385,7 +410,7 @@ def delete(base_url):
     origin_ = origin(base_url)
     user = _user(origin_)
     with _lock:
-        _cache.pop(origin_, None)
+        _forget(origin_)
         entries = _read_file()
         if entries and user in entries:
             del entries[user]
@@ -402,6 +427,8 @@ def delete(base_url):
         if type(exc).__name__ in ('PasswordDeleteError', 'NoKeyringError'):
             return
         raise CredentialError(f'the credential store refused the removal ({type(exc).__name__})')
+    finally:
+        _forget(origin_)        # a read that began before the removal was done has the old key
 
 
 def _env_key(environ):
@@ -568,5 +595,5 @@ def adopt_file_entries():
             del entries[user]
             _write_file(entries)
             moved += 1
-        _cache.clear()
+        _forget()
         return moved

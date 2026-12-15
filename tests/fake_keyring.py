@@ -76,8 +76,7 @@ def join_prefetch_threads(case):
     A prefetch reads the store and THEN writes what it read into the process-wide cache. One
     that was between the two when its test ended wrote into the NEXT test's cache: the key of
     test_a_failed_migration_... was the answer test_a_leftover_config_key_... got from
-    credentials.get() (#135). The program has the same ordering hazard on one origin: a late
-    prefetch overwrites what store() cached in the meantime."""
+    credentials.get() (#135). The program had the same hazard on one origin (#136)."""
     import threading
     for thread in threading.enumerate():
         if thread.name == 'credential-prefetch':
