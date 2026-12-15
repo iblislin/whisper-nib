@@ -618,7 +618,7 @@ class ListenWindow(_EvalWindow):
         # listen_queue reads every candidate's wav header (~20 s on a cold cache with the
         # real ~10k files), so it runs once, off the GUI thread; Save/Skip then pop from
         # the in-memory list. A daemon thread, so closing the window mid-load never waits.
-        self._relay = WorkerRelay()         # no parent: the worker keeps it alive (#134)
+        self._relay = WorkerRelay()         # no parent: the worker keeps it alive
         self._relay.ready.connect(self._on_queue_read)
         threading.Thread(target=self._load_queue, args=(rec_dir, self._relay),
                          daemon=True).start()
