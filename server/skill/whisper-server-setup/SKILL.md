@@ -8,9 +8,9 @@ metadata:
 
 # Set up a WhisperNib server
 
-This skill sets up server **0.3.0** (`metadata.whispernib-version`): the skill that ships with app
-X.Y.Z installs server X.Y.Z, and a gateway, backend and account service of different releases are
-not supported. Use that version unless the user names another, and spell it exactly as the release
+This skill sets up the server release its own front matter names (`metadata.whispernib-version`, at
+the top of this file): the skill that ships with app X.Y.Z installs server X.Y.Z, and a gateway,
+backend and account service of different releases are not supported. Use that version unless the user names another, and spell it exactly as the release
 tag does (`0.3.0`, or `0.3.0-rc.10` for a candidate).
 
 Paths such as `scripts/...`, `assets/...` and `references/...` are relative to this skill's folder.
@@ -110,8 +110,8 @@ stops you until the user decides; `WARN` is something to tell them. Then decide:
 | NVIDIA GPU **and** the NVIDIA Container Toolkit (`docker run --rm --gpus device=N ubuntu:24.04 nvidia-smi -L` lists the GPU) | CUDA variant: `compose.cuda.yaml`, set `GPU_ID` |
 | NVIDIA GPU, **no toolkit** (`failed to discover GPU vendor from CDI: no known GPU vendor found`) | Ask whether to install the toolkit (a system package; the vendor's repository). Without a yes: CPU variant |
 | No GPU, or a trial run | CPU variant: `assets/compose.cpu.yaml` (the published CUDA backend image with the explicit CPU switch; `compose.cpu-ci.yaml` of the bundle builds from a checkout, which you do not have) |
-| AMD / Intel (`/dev/dri` only) | The Vulkan image is a preview and not released in 0.3.0: CPU variant |
-| Kubernetes | The Helm chart is not published in 0.3.0: Compose on one host |
+| AMD / Intel (`/dev/dri` only) | The Vulkan image is a preview and not released yet: CPU variant |
+| Kubernetes | The Helm chart is not published yet: Compose on one host |
 
 A GPU that other programs already use: check `nvidia-smi --query-gpu=memory.used,memory.total` and
 say how much is free before you reserve it; a larger model needs more.
@@ -120,8 +120,11 @@ say how much is free before you reserve it; a larger model needs more.
 
 The bundle is what the server's README tells operators to use; prefer it to any repository copy.
 
+Replace `X.Y.Z` with the version from the front matter (or the exact candidate, e.g.
+`0.3.0-rc.10`) before you run this:
+
 ```bash
-VER=0.3.0                                  # or the exact candidate, e.g. 0.3.0-rc.10
+VER=X.Y.Z                                  # metadata.whispernib-version of this file
 DIR=$HOME/whispernib-server                # the user's choice
 mkdir -m 700 "$DIR"                        # fails if it exists: do not reuse a directory you did not make
 printf 'VER=%s\n' "$VER" > "$DIR/.skill-env"   # the later blocks read the version from here

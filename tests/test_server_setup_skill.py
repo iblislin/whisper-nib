@@ -107,6 +107,14 @@ class BundleTests(unittest.TestCase):
         self.assertIn('printf \'VER=%s\\n\' "$VER" > "$DIR/.skill-env"', self.text)
         self.assertIn('. "$DIR/.skill-env"', self.text)
 
+    def test_only_the_front_matter_names_the_version_to_install(self):
+        # The export stamps the app's version into the front matter only: a second copy in the
+        # body went stale (the skill of 0.3.1-rc.4 told the agent to set up server 0.3.0).
+        body = self.text.split('\n---\n', 1)[1]
+        self.assertIn('\nVER=X.Y.Z ', body)
+        self.assertNotRegex(body, r'(?m)^VER=\d')
+        self.assertNotRegex(body, r'sets up server \**\d')
+
 
 class OverlayAndSecretTests(unittest.TestCase):
 

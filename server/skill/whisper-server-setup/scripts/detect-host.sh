@@ -58,7 +58,7 @@ else
     say "BLOCK docker is not installed"
 fi
 if command -v kubectl >/dev/null 2>&1; then
-    say "kubectl present (the Helm chart is not published in 0.3.0; use Compose on one host)"
+    say "kubectl present (the Helm chart is not published yet; use Compose on one host)"
 fi
 
 say "== GPU"
@@ -94,7 +94,7 @@ if [ "$nvidia" = 1 ]; then
     fi
 fi
 if [ -d /dev/dri ]; then
-    say "/dev/dri: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')(AMD / Intel path; the Vulkan image is a preview and not released in 0.3.0)"
+    say "/dev/dri: $(ls /dev/dri 2>/dev/null | tr '\n' ' ')(AMD / Intel path; the Vulkan image is a preview and not released yet)"
 fi
 
 say "== ports (listening on this host)"
