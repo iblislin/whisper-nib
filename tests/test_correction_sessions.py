@@ -5,11 +5,12 @@ rc.5 item 26, the reading half: continuous sessions grouped in the correction li
 
 `recordings/sessions.tsv` (written by the continuous recorder, tests/test_session_sidecar.py)
 tells which WAV is segment N of which session. The list -- in the popup AND the embedded 修正
-page, through the one shared CorrectionState -- draws the rows of a session that has two or
-more segments with a continuous thin PRIMARY line on their left, and puts a small header
-「連續錄音 HH:MM · N 段」 (English "Continuous HH:MM · N segments") before the session's top row
-(the list is newest first). A single take is unmarked. The header cannot be selected and the
-keyboard moves over it; a missing or malformed sidecar is simply "everything is a single take".
+page, through the one shared CorrectionState -- draws the rows of a session with a continuous
+thin PRIMARY line on their left, and puts a small header 「連續錄音 HH:MM · N 段」 (English
+"Continuous HH:MM · N segments"; one segment: 「連續錄音 HH:MM · 1 段」, "· 1 segment", #125)
+before the session's top row (the list is newest first). A session of one row counts too. A
+single take is unmarked. The header cannot be selected and the keyboard moves over it; a
+missing or malformed sidecar is simply "everything is a single take".
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_correction_sessions
 """
@@ -161,10 +162,17 @@ class Layout(unittest.TestCase):
         rows = cpn.session_layout(self.entries(4), sessions)
         self.assertEqual(rows[0], ('header', 'S', 4))
 
-    def test_one_visible_segment_is_a_single_take(self):
+    def test_one_visible_segment_gets_a_header_and_the_line(self):
         sessions = {'w1.wav': self.info('S', 4)}
         rows = cpn.session_layout(self.entries(3), sessions)
-        self.assertTrue(all(kind == 'entry' and not marked for kind, _i, marked in rows))
+        self.assertEqual(rows, [('entry', 0, False), ('header', 'S', 1), ('entry', 1, True),
+                                ('entry', 2, False)])
+
+    def test_a_wav_outside_the_sidecar_next_to_a_group_stays_plain(self):
+        sessions = {'w0.wav': self.info('S', 2), 'w1.wav': self.info('S', 1)}
+        rows = cpn.session_layout(self.entries(3), sessions)
+        self.assertEqual(rows, [('header', 'S', 2), ('entry', 0, True), ('entry', 1, True),
+                                ('entry', 2, False)])
 
     def test_two_sessions_next_to_each_other_are_two_groups(self):
         sessions = {'w0.wav': self.info('B', 2), 'w1.wav': self.info('B', 1),
@@ -175,10 +183,12 @@ class Layout(unittest.TestCase):
         self.assertEqual(rows[3], ('header', 'A', 2))
 
     def test_a_take_between_two_segments_of_one_session_splits_the_run(self):
-        # Never produced by the recorder; if the files say so, a run is what is adjacent.
+        # Never produced by the recorder; if the files say so, a run is what is adjacent. Each
+        # side is a run of one, so each is labelled on its own (#125), and the take is plain.
         sessions = {'w0.wav': self.info('S', 3), 'w2.wav': self.info('S', 2)}
         rows = cpn.session_layout(self.entries(3), sessions)
-        self.assertTrue(all(kind == 'entry' and not marked for kind, _i, marked in rows))
+        self.assertEqual(rows, [('header', 'S', 1), ('entry', 0, True), ('entry', 1, False),
+                                ('header', 'S', 1), ('entry', 2, True)])
 
     def test_every_entry_appears_once_and_in_order(self):
         sessions = {'w1.wav': self.info('S', 2), 'w2.wav': self.info('S', 1)}
@@ -189,6 +199,12 @@ class Layout(unittest.TestCase):
 class Header(unittest.TestCase):
     def test_zh_tw_text(self):
         self.assertEqual(cpn.session_header('20261023-101400-100', 3), '連續錄音 10:14 · 3 段')
+
+    def test_zh_tw_text_for_one_segment(self):
+        self.assertEqual(cpn.session_header('20261023-101400-100', 1), '連續錄音 10:14 · 1 段')
+
+    def test_zh_tw_text_for_two_segments(self):
+        self.assertEqual(cpn.session_header('20261023-101400-100', 2), '連續錄音 10:14 · 2 段')
 
     def test_the_time_is_the_start_of_the_session(self):
         self.assertTrue(cpn.session_header('20261206-090500-001', 2).startswith('連續錄音 09:05'))
@@ -205,6 +221,14 @@ class HeaderInEnglish(unittest.TestCase):
     def test_english_text(self):
         self.assertEqual(cpn.session_header('20261023-101400-100', 3),
                          'Continuous 10:14 · 3 segments')
+
+    def test_english_text_for_one_segment_is_singular(self):
+        self.assertEqual(cpn.session_header('20261023-101400-100', 1),
+                         'Continuous 10:14 · 1 segment')
+
+    def test_english_text_for_two_segments_is_plural(self):
+        self.assertEqual(cpn.session_header('20261023-101400-100', 2),
+                         'Continuous 10:14 · 2 segments')
 
 
 class Case(Env):
@@ -238,27 +262,36 @@ class Case(Env):
         return self.panel._row_of_entry(index)
 
     # newest first: entry i is WAV_NAMES[11 - i]; with the headers the list reads
-    #   e11 e10 e9 e8 [H A] e7 e6 e5 e4 e3 [H B] e2 e1 e0
-    EXPECTED = [11, 10, 9, 8, 'A', 7, 6, 5, 4, 3, 'B', 2, 1, 0]
+    #   e11 [H C] e10 e9 e8 [H A] e7 e6 e5 e4 e3 [H B] e2 e1 e0
+    # ('C' is the one-row session of SID_C, #125; its header says 1 segment.)
+    EXPECTED = [11, 'C', 10, 9, 8, 'A', 7, 6, 5, 4, 3, 'B', 2, 1, 0]
 
 
 class GroupedList(Case):
-    def test_headers_stand_before_the_top_row_of_each_session_of_two_or_more(self):
+    def test_headers_stand_before_the_top_row_of_each_session(self):
         self.show()
-        self.assertEqual(self.panel.list.count(), 14)
+        self.assertEqual(self.panel.list.count(), 15)
         for row, expected in enumerate(self.EXPECTED):
             text = self.panel.list.item(row).text()
             if expected == 'A':
                 self.assertEqual(text, '連續錄音 10:14 · 3 段')
             elif expected == 'B':
                 self.assertEqual(text, '連續錄音 10:09 · 2 段')
+            elif expected == 'C':
+                self.assertEqual(text, '連續錄音 10:10 · 1 段')
             else:
                 self.assertIn(f'hello {expected}', text)
 
-    def test_a_single_take_and_a_session_with_one_row_have_no_header(self):
+    def test_a_session_with_one_row_has_a_header_and_a_single_take_has_none(self):
         self.show()
-        # SID_C has one row in the list (WAV_NAMES[10] = e10): it stays a plain row.
-        self.assertEqual(sum(1 for r in range(14) if self.panel.list.item(r).text().startswith('連續錄音')), 2)
+        headers = [self.panel.list.item(r).text() for r in range(15)
+                   if self.panel.list.item(r).text().startswith('連續錄音')]
+        self.assertEqual(headers, ['連續錄音 10:10 · 1 段', '連續錄音 10:14 · 3 段',
+                                   '連續錄音 10:09 · 2 段'])
+        # the one-row session's row carries the line (WAV_NAMES[10] = row 2); singles do not
+        self.assertTrue(self.panel.list.item(2).data(cpn.GROUP_ROLE))
+        self.assertFalse(self.panel.list.item(0).data(cpn.GROUP_ROLE))
+        self.assertFalse(self.panel.list.item(14).data(cpn.GROUP_ROLE))
 
     def test_the_state_entries_stay_the_plain_history(self):
         self.show()
@@ -266,13 +299,13 @@ class GroupedList(Case):
 
     def test_the_header_is_neither_selectable_nor_enabled(self):
         self.show()
-        item = self.panel.list.item(4)
+        item = self.panel.list.item(5)              # the header of session A
         self.assertFalse(item.flags() & Qt.ItemIsSelectable)
         self.assertFalse(item.flags() & Qt.ItemIsEnabled)
 
     def test_the_rows_keep_their_height_so_the_list_still_shows_exactly_ten(self):
         self.show()
-        heights = {self.panel.list.item(r).sizeHint().height() for r in range(14)}
+        heights = {self.panel.list.item(r).sizeHint().height() for r in range(15)}
         self.assertEqual(heights, {self.panel.row_px()})
         self.assertEqual(self.panel.list.viewport().height(), cpn.VISIBLE_ROWS * self.panel.row_px())
 
@@ -303,7 +336,7 @@ class GroupedList(Case):
         APP.processEvents()
         self.assertEqual(self.selected_wav(), WAV_NAMES[6])
         self.assertEqual(self.panel.list.currentRow(), self.row_of(WAV_NAMES[6]))
-        self.assertEqual(self.panel.list.count(), 15)
+        self.assertEqual(self.panel.list.count(), 16)
 
 
 class Selection(Case):
@@ -314,14 +347,25 @@ class Selection(Case):
 
     def test_down_skips_the_header_and_up_comes_back_over_it(self):
         self.show()
-        self.panel.list.setCurrentRow(3)                  # e8, just above the header of A
+        self.panel.list.setCurrentRow(4)                  # e8, just above the header of A
         self.panel.list.setFocus()
         QTest.keyClick(self.panel.list, Qt.Key_Down)
         self.assertEqual(self.selected_wav(), WAV_NAMES[7])
-        self.assertEqual(self.panel.list.currentRow(), 5)
+        self.assertEqual(self.panel.list.currentRow(), 6)
         QTest.keyClick(self.panel.list, Qt.Key_Up)
         self.assertEqual(self.selected_wav(), WAV_NAMES[8])
-        self.assertEqual(self.panel.list.currentRow(), 3)
+        self.assertEqual(self.panel.list.currentRow(), 4)
+
+    def test_keys_skip_the_header_of_a_one_row_session_both_ways(self):
+        self.show()
+        self.panel.list.setFocus()
+        self.assertEqual(self.selected_wav(), WAV_NAMES[11])
+        QTest.keyClick(self.panel.list, Qt.Key_Down)      # over the header of C (row 1)
+        self.assertEqual(self.selected_wav(), WAV_NAMES[10])
+        self.assertEqual(self.panel.list.currentRow(), 2)
+        QTest.keyClick(self.panel.list, Qt.Key_Up)        # and back over it
+        self.assertEqual(self.selected_wav(), WAV_NAMES[11])
+        self.assertEqual(self.panel.list.currentRow(), 0)
 
     def test_walking_down_visits_every_entry_once_in_order(self):
         self.show()
@@ -336,14 +380,14 @@ class Selection(Case):
 
     def test_the_edit_box_follows_the_selection_over_a_header(self):
         self.show()
-        self.panel.list.setCurrentRow(3)
+        self.panel.list.setCurrentRow(4)
         self.panel.list.setFocus()
         QTest.keyClick(self.panel.list, Qt.Key_Down)
         self.assertEqual(self.panel.edit.toPlainText(), '測試句子編號7 hello 7')
 
     def test_alt_down_and_up_from_the_text_box_step_over_the_header(self):
         self.show()
-        self.panel.list.setCurrentRow(3)
+        self.panel.list.setCurrentRow(4)
         self.panel.edit.setFocus()
         self.panel._step_row(1)
         self.assertEqual(self.selected_wav(), WAV_NAMES[7])
@@ -369,22 +413,22 @@ class Selection(Case):
 
     def test_clicking_a_header_changes_nothing(self):
         self.show()
-        self.panel.list.setCurrentRow(3)
+        self.panel.list.setCurrentRow(4)
         APP.processEvents()
-        rect = self.panel.list.visualItemRect(self.panel.list.item(4))
+        rect = self.panel.list.visualItemRect(self.panel.list.item(5))
         QTest.mouseClick(self.panel.list.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center())
-        self.assertEqual(self.panel.list.currentRow(), 3)
+        self.assertEqual(self.panel.list.currentRow(), 4)
         self.assertEqual(self.selected_wav(), WAV_NAMES[8])
 
     def test_code_that_lands_on_a_header_is_moved_to_the_top_row_below_it(self):
         self.show()
-        self.panel.list.setCurrentRow(4)            # the header of session A
-        self.assertEqual(self.panel.list.currentRow(), 5)
+        self.panel.list.setCurrentRow(5)            # the header of session A
+        self.assertEqual(self.panel.list.currentRow(), 6)
         self.assertEqual(self.selected_wav(), WAV_NAMES[7])
 
     def test_a_row_below_a_header_can_still_be_clicked(self):
         self.show()
-        rect = self.panel.list.visualItemRect(self.panel.list.item(6))
+        rect = self.panel.list.visualItemRect(self.panel.list.item(7))
         QTest.mouseClick(self.panel.list.viewport(), Qt.LeftButton, Qt.NoModifier, rect.center())
         self.assertEqual(self.selected_wav(), WAV_NAMES[6])
 
@@ -408,6 +452,40 @@ class Selection(Case):
         self.assertEqual(self.panel.list.item(self.row_of(wav)).data(Qt.UserRole), 'accept')
 
 
+class OneRowSessionOnTop(Env):
+    """#125: the newest take is the only row of its session. The list opens on that entry,
+    with the session's header above it, never on the header."""
+    def setUp(self):
+        super().setUp()
+        write_sidecar(self.tmp, rows=[(WAV_NAMES[11], SID_C, 1, '')])
+        patcher = mock.patch.object(cp, 'active_window_id', lambda: '0xACTIVE')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        factory = lambda samplerate, channels, callback: FakeStream(samplerate, channels, callback)  # noqa: E731
+        self.state = cpn.CorrectionState()
+        self.panel = cpn.CorrectionPanel(state=self.state, pastes=False, shortcuts=False,
+                                         player=AudioPlayer(stream_factory=factory))
+        self.addCleanup(self.panel.close)
+
+    def show(self):
+        self.panel.show()
+        self.state.reload()
+        APP.processEvents()
+
+    def test_the_header_stands_above_the_newest_entry(self):
+        self.show()
+        self.assertEqual(self.panel.list.count(), 13)     # 12 entries and one header
+        self.assertEqual(self.panel.list.item(0).text(), '連續錄音 10:10 · 1 段')
+        self.assertTrue(self.panel.list.item(1).data(cpn.GROUP_ROLE))
+
+    def test_the_list_opens_on_the_entry_not_the_header(self):
+        self.show()
+        self.assertEqual(self.panel.list.currentRow(), 1)
+        self.assertEqual(self.panel._shown_wav, WAV_NAMES[11])
+        self.assertFalse(self.panel.list.item(0).isSelected())
+        self.assertIn('hello 11', self.panel.list.item(1).text())
+
+
 class Drawing(Case):
     """The left line: PRIMARY, thin, continuous over the rows of a session, absent elsewhere."""
     def image(self):
@@ -424,21 +502,26 @@ class Drawing(Case):
     def test_the_rows_of_a_session_carry_a_primary_line_on_their_left(self):
         image = self.image()
         primary = QColor(theme.PRIMARY)
-        for row in (5, 6, 7):                           # e7 e6 e5 of session A
+        for row in (6, 7, 8):                           # e7 e6 e5 of session A
             colours = self.left_edge(image, row)
             self.assertTrue(all(c.rgb() == primary.rgb() for c in colours), row)
 
+    def test_a_one_row_session_carries_the_line_too(self):
+        image = self.image()
+        primary = QColor(theme.PRIMARY)
+        self.assertTrue(all(c.rgb() == primary.rgb() for c in self.left_edge(image, 2)))   # e10
+
     def test_the_line_is_continuous_from_the_first_row_to_the_last(self):
         image = self.image()
-        top = self.panel.list.visualItemRect(self.panel.list.item(5)).top()
-        bottom = self.panel.list.visualItemRect(self.panel.list.item(7)).bottom()
+        top = self.panel.list.visualItemRect(self.panel.list.item(6)).top()
+        bottom = self.panel.list.visualItemRect(self.panel.list.item(8)).bottom()
         primary = QColor(theme.PRIMARY).rgb()
         self.assertEqual([y for y in range(top, bottom + 1) if QColor(image.pixel(0, y)).rgb() != primary], [])
 
     def test_the_line_is_thin_and_a_theme_length(self):
         image = self.image()
         primary = QColor(theme.PRIMARY).rgb()
-        rect = self.panel.list.visualItemRect(self.panel.list.item(6))
+        rect = self.panel.list.visualItemRect(self.panel.list.item(7))
         y = (rect.top() + rect.bottom()) // 2
         run = 0
         while QColor(image.pixel(run, y)).rgb() == primary:
@@ -449,7 +532,7 @@ class Drawing(Case):
     def test_single_takes_and_headers_have_no_line(self):
         image = self.image()
         primary = QColor(theme.PRIMARY).rgb()
-        for row in (0, 1, 2, 3, 4, 8, 9, 10, 13):      # singles, and the two headers (4, 10)
+        for row in (0, 1, 3, 4, 5, 9, 10, 11, 14):     # singles, and the three headers (1, 5, 11)
             colours = self.left_edge(image, row)
             self.assertFalse(any(c.rgb() == primary for c in colours), row)
 
@@ -457,9 +540,9 @@ class Drawing(Case):
         image = self.image()
         self.panel.list.verticalScrollBar().setValue(self.panel.list.verticalScrollBar().maximum())
         APP.processEvents()
-        image = self.panel.list.viewport().grab().toImage()      # the last ten rows: 4..13
+        image = self.panel.list.viewport().grab().toImage()      # the last ten rows: 5..14
         primary = QColor(theme.PRIMARY).rgb()
-        for row in (11, 12):
+        for row in (12, 13):
             self.assertTrue(all(c.rgb() == primary for c in self.left_edge(image, row)), row)
 
     def test_a_selected_row_keeps_its_line(self):

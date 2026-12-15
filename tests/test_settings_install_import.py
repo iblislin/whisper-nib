@@ -250,6 +250,20 @@ class Installing(Case):
         (entry,) = self.log.entries()
         self.assertEqual(entry['error_type'], 'PermissionError')
 
+    def test_a_valueerror_says_the_skill_could_not_be_prepared_not_a_disk_problem(self):
+        """#126: the install shares skill_contents with the zip, so it failed the same way."""
+        with mock.patch.object(skill_install, 'install',
+                               side_effect=ValueError('SKILL.md has no front matter')):
+            self.click_install()
+        hint = self.field.hint()
+        self.assertIn('Not installed: ', hint)
+        self.assertIn('skill', hint)
+        self.assertIn('report', hint.lower())
+        self.assertNotIn('front matter', hint)         # the log has it; the user gets plain words
+        (entry,) = self.log.entries()
+        self.assertEqual((entry['category'], entry['code']), ('export', 'skill-unreadable'))
+        self.assertEqual(entry['error_type'], 'ValueError')
+
     def test_a_success_after_a_failure_takes_the_reason_away(self):
         simulate.arm('export')
         self.click_install()

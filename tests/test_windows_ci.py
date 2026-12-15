@@ -486,7 +486,9 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'pydantic': '2.14.4', 'pydantic_core': '2.50.5', 'chime_found': True,
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,
-                'skill_files': ci.repo_skill_files(),
+                'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
+                'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
+                'skill_export_cr': 0, 'skill_export_stamped': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}
 
@@ -612,6 +614,47 @@ class ServerSkillInTheFrozenApp(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.check(rep)
 
+    def test_a_failed_export_fails_the_build_and_says_why(self):
+        """#126: the frozen app writes the zip with a release version; an exception there
+        (the SKILL.md of a CRLF bundle was one) is a build failure, not a button that fails
+        for the user."""
+        with tempfile.TemporaryDirectory() as tmp:
+            rep = self.good_report(tmp)
+            rep.update(skill_export_ok=False,
+                       skill_export_error='ValueError: SKILL.md has no front matter')
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                ci.check_selftest_report(rep)
+            self.assertIn('no front matter', out.getvalue())
+
+    def test_a_cr_in_an_exported_entry_fails_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad in (1, 4, None, '0', True):
+                rep = self.good_report(tmp)
+                rep['skill_export_cr'] = bad
+                with self.subTest(cr=bad), self.assertRaises(SystemExit):
+                    self.check(rep)
+
+    def test_a_report_that_says_nothing_about_the_export_fails(self):
+        # an old selftest, or one that never ran the export, must not pass for a good one
+        with tempfile.TemporaryDirectory() as tmp:
+            for key in ('skill_export_ok', 'skill_export_cr', 'skill_export_entries',
+                        'skill_export_stamped'):
+                rep = self.good_report(tmp)
+                del rep[key]
+                with self.subTest(missing=key), self.assertRaises(SystemExit):
+                    self.check(rep)
+
+    def test_an_export_with_fewer_entries_or_without_the_stamp_fails(self):
+        expected = ci.repo_skill_files()
+        with tempfile.TemporaryDirectory() as tmp:
+            for key, bad in (('skill_export_entries', expected - 1), ('skill_export_entries', 0),
+                             ('skill_export_stamped', False), ('skill_export_stamped', None)):
+                rep = self.good_report(tmp)
+                rep[key] = bad
+                with self.subTest(key=key, bad=bad), self.assertRaises(SystemExit):
+                    self.check(rep)
+
     def test_the_no_model_and_the_load_only_reports_are_checked_too(self):
         sys.path.insert(0, os.path.join(REPO, 'tests'))
         from test_ci_app_only import no_model_report
@@ -619,6 +662,10 @@ class ServerSkillInTheFrozenApp(unittest.TestCase):
             ci.check_no_model_report(no_model_report())          # control
             with self.assertRaises(SystemExit):
                 ci.check_no_model_report(no_model_report(skill_files=0))
+            with self.assertRaises(SystemExit):
+                ci.check_no_model_report(no_model_report(skill_export_cr=2))
+            with self.assertRaises(SystemExit):
+                ci.check_no_model_report(no_model_report(skill_export_ok=False))
 
     def test_the_spec_bundles_every_file_of_the_folder_where_the_app_looks(self):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),

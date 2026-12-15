@@ -54,6 +54,11 @@ NETWORK = 'network'
 MICROPHONE = 'microphone'       # the input stream could not be opened or broke (stage 'recording')
 FONT = 'font'                   # the UI font could not be loaded at start-up (stage 'font', ui/theme.py)
 EXPORT = 'export'               # a file the user asked to save could not be written (stage 'export', #67)
+# A stage, not a category (#126): the server setup skill inside this installation could not be
+# read or prepared. Its failure is reported in the 'export' category (nothing was saved) but with
+# its own code, because the words of 'export' (another folder, free disk space) are for an
+# OSError only. The caller picks it for any exception that is not an OSError.
+SKILL = 'skill'
 CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
@@ -66,8 +71,10 @@ NO_AUDIO = 'no-audio'           # the stream opened and delivered nothing (resul
 CPU_FAILED = 'cpu-failed'       # the CPU retry of a take failed too (transcription.CpuRetryFailed)
 TARGET_GONE = 'target-gone'     # a continuous session's window was closed before its paste (#75)
 REPLACE_REFUSED = 'replace-refused'     # Shift+Enter could not replace, so it pasted new text (#84)
+SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
-         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED, EXPORT)
+         'network', MICROPHONE, NO_AUDIO, TARGET_GONE, FONT, REPLACE_REFUSED, EXPORT,
+         SKILL_UNREADABLE)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
 # (the correction paste's own notice), so no second toast and no error label.
 QUIET_CODES = (REPLACE_REFUSED,)
@@ -120,6 +127,7 @@ _TITLES = {
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The window was closed'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
+    SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
 }
 # one line for the table: what happened
@@ -145,6 +153,8 @@ _SUMMARIES = {
         'error_log', 'Shift+Enter could not replace the last paste, so the corrected text was '
         'pasted as new text'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file could not be written'),
+    SKILL_UNREADABLE: QT_TRANSLATE_NOOP(
+        'error_log', 'The server setup skill inside this installation could not be read or prepared'),
 }
 # what to do, in full (the table)
 _ADVICE = {
@@ -174,6 +184,9 @@ _ADVICE = {
         'error_log', 'Delete the old text by hand; the details say why the replace was refused'),
     EXPORT: QT_TRANSLATE_NOOP(
         'error_log', 'Choose another folder or file name, and check that the disk has room'),
+    SKILL_UNREADABLE: QT_TRANSLATE_NOOP(
+        'error_log', 'The fault is in the program, not in where you saved it. Please report it, '
+        'with the details of this entry'),
 }
 # what to do, short enough for one line of a toast
 _HINTS = {
@@ -192,6 +205,7 @@ _HINTS = {
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'Choose another folder'),
+    SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'Please report this'),
 }
 # stands for the device's name when PortAudio would not say (the sentences above carry {device})
 UNKNOWN_DEVICE = QT_TRANSLATE_NOOP('error_log', 'unknown device')
@@ -325,6 +339,8 @@ def classify(exc, stage=None):
         return FONT, FONT
     if stage == EXPORT:
         return EXPORT, EXPORT
+    if stage == SKILL:
+        return EXPORT, SKILL_UNREADABLE
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

@@ -9,3 +9,10 @@
 # them from the checkout) and the few never-regenerated pictures elsewhere (docs/mockups/).
 # A clone needs `git lfs install` once, otherwise the files are 130-byte pointer files (docs/dev-setup.md).
 docs/images/**/*.png filter=lfs diff=lfs merge=lfs -text
+
+# The server setup skill is packaged into the Windows app and written out for Linux (#126): its
+# .sh scripts run there, and SKILL.md must start with `---\n`. The Windows runner's checkout
+# (core.autocrlf) made every file CRLF, the MSI shipped them so, and the export failed. `eol=lf`
+# keeps the checkout LF on every platform; skill_export.to_lf is the second line of defence.
+# A binary file added to the skill needs its own `binary` line after this one.
+server/skill/** text eol=lf
