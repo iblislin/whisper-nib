@@ -184,6 +184,269 @@ class AfterTheRestart(unittest.TestCase):
             self.assertIsNone(files.library_python(path))
 
 
+TEMP_NAME = 'TBM2A37.tmp'
+
+
+class Rig:
+    """An install folder of real files and a queue over them. The default is what docs/windows-msi.md
+    records: 0.2.4's library waits as TBM2A37.tmp, `delete base_library.zip, rename the .tmp to it`
+    (no '!'). `queue` is (source, target) pairs of names in _internal, or whole paths; a target
+    with a leading '!' replaces an existing file."""
+    QUEUE = [('base_library.zip', ''), (TEMP_NAME, 'base_library.zip')]
+
+    def __init__(self, testcase, queue=None, old=(TEMP_NAME,)):
+        tmp = tempfile.TemporaryDirectory()
+        testcase.addCleanup(tmp.cleanup)
+        self.outside = tmp.name
+        self.folder = os.path.join(tmp.name, 'WhisperNib')
+        self.internal = os.path.join(self.folder, '_internal')
+        os.makedirs(self.internal)
+        self.good = self.library('base_library.zip', importlib.util.MAGIC_NUMBER, 'now')
+        self.old = [self.library(name, OLD_PYTHON, name) for name in old]
+        self.strings = list(NOISE)
+        for source, target in queue or self.QUEUE:
+            flag, target = ('!', target[1:]) if target.startswith('!') else ('', target)
+            self.strings += ['\\??\\' + self.path(source), flag + '\\??\\' + self.path(target) if target else '']
+        self.reads = 0
+
+    def path(self, name):
+        return os.path.join(self.internal, name)      # an absolute `name` stays as it is
+
+    def library(self, name, mark, text):
+        with zipfile.ZipFile(self.path(name), 'w') as z:
+            z.writestr('encodings/__init__.pyc', mark + text.encode() * 2000)
+        return self.bytes(name)
+
+    def bytes(self, name):
+        with open(self.path(name), 'rb') as f:
+            return f.read()
+
+    def names(self):
+        return sorted(os.listdir(self.internal))
+
+    def read(self):
+        self.reads += 1
+        return files.parse_operations(self.strings)
+
+    def broken(self):
+        return files.broken_by_restart(self.read(), self.folder)
+
+    def repair(self):
+        return silent(files.repair, self.folder, self.read)
+
+    def restart(self):
+        """What Windows does with the queue, strictly: a rename without '!' does not replace an
+        existing file. Written apart from install_files, as the judge of it."""
+        pairs, self.strings = list(zip(self.strings[::2], self.strings[1::2])), []
+        for source, target in pairs:
+            source, replace, target = source[4:], target.startswith('!'), target.lstrip('!')[4:]
+            if not os.path.exists(source):
+                continue
+            if not target:
+                os.remove(source)
+            elif replace or not os.path.exists(target):
+                os.replace(source, target)
+
+
+class RepairBeforeTheRestart(unittest.TestCase):
+    """#133: the waiting file gets the installed one's bytes."""
+
+    def test_the_recorded_case_breaks_without_the_repair(self):
+        rig = Rig(self)
+        self.assertEqual(rig.broken(), [rig.path('base_library.zip')])
+        rig.restart()
+        self.assertEqual(rig.bytes('base_library.zip'), rig.old[0], 'control: the old library is back')
+
+    def test_the_recorded_case_is_harmless_after_it(self):
+        rig = Rig(self)
+        self.assertEqual(files.repair_plan(rig.read(), rig.folder),
+                         {rig.path(TEMP_NAME): rig.path('base_library.zip')})
+        rig.reads = 0
+        self.assertTrue(rig.repair())
+        self.assertEqual(rig.reads, 2, 'the queue is read again afterwards')
+        self.assertEqual(rig.names(), [TEMP_NAME, 'base_library.zip'], 'no copy is left over')
+        self.assertEqual(rig.bytes(TEMP_NAME), rig.good)
+        self.assertEqual(rig.broken(), [], 'the next start of the program warns of nothing')
+        self.assertTrue(rig.repair(), 'a second repair has nothing to do')
+        with mock.patch.object(files, 'read_operations', rig.read), self.assertRaises(updater.UpdateError):
+            silent(updater.check_nothing_queued, rig.folder)
+        rig.restart()
+        self.assertEqual((rig.names(), rig.bytes('base_library.zip')), (['base_library.zip'], rig.good))
+        with mock.patch.object(files, 'read_operations', rig.read):
+            updater.check_nothing_queued(rig.folder)         # an update may run again
+
+    def test_an_installation_after_the_repair_makes_it_stale_and_is_seen(self):
+        # why check_nothing_queued keeps refusing: the repaired copy is the old version again
+        rig = Rig(self)
+        self.assertTrue(rig.repair())
+        with mock.patch.object(files.importlib.util, 'MAGIC_NUMBER', b'\x99\x0e\r\n'):
+            newer = rig.library('base_library.zip', b'\x99\x0e\r\n', 'a later Python')
+            self.assertEqual(rig.broken(), [rig.path('base_library.zip')])
+            self.assertTrue(rig.repair(), 'and a manual installation can be repaired again')
+        rig.restart()
+        self.assertEqual(rig.bytes('base_library.zip'), newer)
+
+    def test_a_newer_version_installed_under_the_running_program_is_repaired_too(self):
+        # its library is of another Python than the one that runs now; the same bytes are as good
+        rig = Rig(self)
+        newer = rig.library('base_library.zip', b'\x99\x0e\r\n', 'a later Python')
+        self.assertTrue(rig.repair())
+        rig.restart()
+        self.assertEqual(rig.bytes('base_library.zip'), newer)
+
+    def test_every_file_that_lands_on_the_library_is_rewritten(self):
+        # two updates, both queued; Windows does not replace without '!', so either may win
+        two = ['TBM1.tmp', 'TBM2.tmp']
+        for queue in ([('base_library.zip', ''), ('TBM1.tmp', 'base_library.zip'),
+                       ('base_library.zip', ''), ('TBM2.tmp', 'base_library.zip')],
+                      [('base_library.zip', ''), ('TBM1.tmp', 'base_library.zip'),
+                       ('TBM2.tmp', 'base_library.zip')],
+                      [('base_library.zip', ''), ('TBM1.tmp', '!base_library.zip'),
+                       ('TBM2.tmp', '!base_library.zip')]):
+            with self.subTest(queue=queue):
+                rig = Rig(self, queue, two)
+                self.assertTrue(rig.repair())
+                self.assertEqual([rig.bytes(name) for name in two], [rig.good] * 2)
+                rig.restart()
+                self.assertEqual(rig.bytes('base_library.zip'), rig.good)
+
+    def test_a_waiting_file_moved_in_two_steps(self):
+        rig = Rig(self, [('TBM1.tmp', 'TBM2.tmp'), ('base_library.zip', ''), ('TBM2.tmp', 'base_library.zip')],
+                  ['TBM1.tmp'])
+        self.assertTrue(rig.repair())
+        rig.restart()
+        self.assertEqual(rig.bytes('base_library.zip'), rig.good)
+
+    def test_another_file_of_the_program(self):
+        rig = Rig(self, [('python314.dll', ''), ('TBM7.tmp', 'python314.dll')], ['TBM7.tmp'])
+        with open(rig.path('python314.dll'), 'wb') as f:
+            f.write(b'the installed one')
+        self.assertTrue(rig.repair())
+        rig.restart()
+        self.assertEqual(rig.bytes('python314.dll'), b'the installed one')
+
+    def test_a_waiting_file_that_is_gone_is_put_back(self):
+        rig = Rig(self, old=())
+        self.assertEqual(rig.broken(), [rig.path('base_library.zip')], 'only the deletion would work')
+        self.assertTrue(rig.repair())
+        rig.restart()
+        self.assertEqual(rig.bytes('base_library.zip'), rig.good)
+
+    def refused(self, rig):
+        before = {name: rig.bytes(name) for name in rig.names() if os.path.isfile(rig.path(name))}
+        self.assertTrue(rig.broken(), 'control: the restart does break it')
+        self.assertEqual(files.repair_plan(rig.read(), rig.folder), {})
+        with mock.patch.object(files.tempfile, 'mkstemp', side_effect=AssertionError('wrote')):
+            self.assertFalse(rig.repair())
+        self.assertEqual({name: rig.bytes(name) for name in before}, before)
+
+    def test_what_cannot_be_repaired_is_left_alone(self):
+        for why, queue in (
+                ('only a deletion', [('base_library.zip', '')]),
+                ('the deletion comes last', [(TEMP_NAME, '!base_library.zip'), ('base_library.zip', '')]),
+                ('the waiting file is deleted first', [(TEMP_NAME, ''), *Rig.QUEUE]),
+                ('moved out of the folder', [('base_library.zip', '/elsewhere/base_library.zip')]),
+                ('one of two files has only a deletion', [*Rig.QUEUE, ('other.dll', '')]),
+                ('a source with ..', [('base_library.zip', ''),
+                                      (os.path.join('..', '_internal', TEMP_NAME), 'base_library.zip')])):
+            with self.subTest(why=why):
+                rig = Rig(self, queue)
+                with open(rig.path('other.dll'), 'wb') as f:
+                    f.write(b'x')
+                self.refused(rig)
+
+    def test_a_file_of_the_program_is_never_written(self):
+        rig = Rig(self, [('base_library.zip', ''), ('vital.dll', 'base_library.zip')], ['vital.dll'])
+        self.refused(rig)
+
+    def test_a_file_outside_the_folder_is_never_written(self):
+        rig = Rig(self)
+        stranger = os.path.join(rig.outside, 'TBM2A37.tmp')
+        rig.library(stranger, OLD_PYTHON, 'elsewhere')
+        rig = Rig(self, [('base_library.zip', ''), (stranger, 'base_library.zip')])
+        self.refused(rig)
+
+    def test_a_link_is_never_followed(self):
+        for what in ('the file', 'a folder on the way'):
+            with self.subTest(what=what):
+                if what == 'the file':
+                    rig = Rig(self, old=())
+                    secret = rig.library(os.path.join(rig.outside, 'theirs'), OLD_PYTHON, 'theirs')
+                    os.symlink(os.path.join(rig.outside, 'theirs'), rig.path(TEMP_NAME))
+                else:
+                    rig = Rig(self, [('base_library.zip', ''), (os.path.join('sub', 'theirs.tmp'),
+                                                                'base_library.zip')], ())
+                    os.mkdir(os.path.join(rig.outside, 'real'))
+                    secret = rig.library(os.path.join(rig.outside, 'real', 'theirs.tmp'), OLD_PYTHON, 'theirs')
+                    os.symlink(os.path.join(rig.outside, 'real'), rig.path('sub'))
+                self.refused(rig)
+                found = os.path.join(rig.outside, *(('theirs',) if what == 'the file' else ('real', 'theirs.tmp')))
+                self.assertEqual(rig.bytes(found), secret)
+
+    def test_a_windows_reparse_point_counts_as_a_link(self):
+        rig, real = Rig(self), os.lstat
+        point = files.stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+        def lstat(path):
+            info = real(path)
+            return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=point if path == rig.internal else 0)
+        with mock.patch.object(files.os, 'lstat', lstat):
+            self.assertEqual(files.repair_plan(rig.read(), rig.folder), {})
+            point = 0
+            self.assertNotEqual(files.repair_plan(rig.read(), rig.folder), {}, 'control')
+
+    def test_a_folder_in_place_of_the_waiting_file(self):
+        rig = Rig(self, old=())
+        os.mkdir(rig.path(TEMP_NAME))
+        self.assertEqual(files.repair_plan(rig.read(), rig.folder), {})
+
+    def test_a_failure_at_any_step_leaves_everything_as_it_was(self):
+        def broken_copy(source, out):
+            out.write(b'half')
+            raise OSError(28, 'No space left on device')
+        steps = {
+            'no copy can be created': (files.tempfile, 'mkstemp', {'side_effect': PermissionError()}),
+            'the disk is full': (files.shutil, 'copyfileobj', {'side_effect': broken_copy}),
+            'the copy is not flushed': (files.os, 'fsync', {'side_effect': OSError()}),
+            'the copy is wrong': (files.shutil, 'copyfileobj',
+                                  {'side_effect': lambda source, out: out.write(b'wrong')}),
+            # what Windows answers while another program holds the waiting file open
+            'the waiting file is held open': (files.os, 'replace', {'side_effect': PermissionError()}),
+        }
+        for step, (where, name, failure) in steps.items():
+            with self.subTest(step=step):
+                rig = Rig(self)
+                with mock.patch.object(where, name, **failure) as failed:
+                    self.assertFalse(rig.repair())
+                failed.assert_called()
+                self.assertEqual(rig.names(), [TEMP_NAME, 'base_library.zip'])
+                self.assertEqual((rig.bytes(TEMP_NAME), rig.bytes('base_library.zip')), (rig.old[0], rig.good))
+                self.assertTrue(rig.repair(), 'and it works once the reason is gone')
+
+    def test_nothing_is_replaced_before_every_copy_is_good(self):
+        queue = [('base_library.zip', ''), ('TBM1.tmp', 'base_library.zip'), ('TBM2.tmp', 'base_library.zip')]
+        rig = Rig(self, queue, ['TBM1.tmp', 'TBM2.tmp'])
+        real, calls = files.shutil.copyfileobj, []
+
+        def second_fails(source, out):
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError()
+            real(source, out)
+        with mock.patch.object(files.shutil, 'copyfileobj', second_fails):
+            self.assertFalse(rig.repair())
+        self.assertEqual([rig.bytes('TBM1.tmp'), rig.bytes('TBM2.tmp')], rig.old)
+        self.assertEqual(rig.names(), ['TBM1.tmp', 'TBM2.tmp', 'base_library.zip'])
+
+    def test_success_is_claimed_only_for_what_the_queue_says_afterwards(self):
+        rig = Rig(self)
+        first, answers = rig.read(), []
+        later = files.parse_operations(['\\??\\' + rig.path('base_library.zip'), ''])
+        answers[:] = [first, first + later]          # something else was queued meanwhile
+        self.assertFalse(silent(files.repair, rig.folder, lambda: answers.pop(0)))
+        self.assertFalse(silent(files.repair, rig.folder, lambda: []), 'a queue that cannot be read proves nothing')
+
+
 class TheLibraryStaysClosed(unittest.TestCase):
     """importlib.metadata is what held base_library.zip for the program's whole life (an audit
     hook in the frozen 0.3.0 showed the one open() that was not closed)."""
@@ -342,22 +605,24 @@ class TheTray(unittest.TestCase):
             with self.subTest(language=language):
                 use_language(language)
                 self.addCleanup(use_language, 'zh_TW')
-                modal = update_ui.restart_warning_modal('0.3.0')
+                modal = update_ui.RestartWarning('0.3.0')
                 self.addCleanup(modal.deleteLater)
                 self.assertEqual(modal.windowTitle(), title)
+                self.assertIsNone(modal.repair_button, 'nothing is offered that cannot be done')
                 for word in (*words, update_ui.DOWNLOAD_PAGE):
                     self.assertIn(word, modal.text_label.text())
                 self.assertFalse(modal.isModal(), 'it does not block the program')
 
     def test_it_is_shown_once_and_only_when_something_breaks(self):
         ctl = self.controller()
-        ctl.on_restart_checked([])
-        self.assertIsNone(ctl.restart_modal)
-        silent(ctl.on_restart_checked, [LIBRARY])
+        for nothing in (([], False), None):              # None: the check itself failed
+            ctl.on_restart_checked(nothing)
+            self.assertIsNone(ctl.restart_modal)
+        silent(ctl.on_restart_checked, ([LIBRARY], False))
         shown = ctl.restart_modal
         self.assertTrue(shown.isVisible())
         shown.close()
-        silent(ctl.on_restart_checked, [LIBRARY])
+        silent(ctl.on_restart_checked, ([LIBRARY], False))
         self.assertIs(ctl.restart_modal, shown)
         self.assertFalse(shown.isVisible(), 'once per session')
 
@@ -379,6 +644,99 @@ class TheTray(unittest.TestCase):
         self.assertIsNone(ctl.restart_modal, 'the answer is delivered by the event loop')
         silent(APP.processEvents)
         self.assertIsNotNone(ctl.restart_modal)
+
+    # #133: 「立即修復」, with real files
+
+    def pump(self, until):
+        for _ in range(1000):
+            APP.processEvents()
+            if until():
+                return
+            threading.Event().wait(0.01)
+        self.fail('nothing arrived')
+
+    def warned(self, rig):
+        """A controller whose check found what `rig` has queued, after the real worker's answer."""
+        patch = mock.patch.object(files, 'read_operations', rig.read)
+        patch.start()
+        self.addCleanup(patch.stop)
+        ctl = self.controller(rig.folder)
+        out = contextlib.redirect_stdout(io.StringIO())
+        out.__enter__()
+        self.addCleanup(out.__exit__, None, None, None)
+        ctl.check_restart()
+        self.pump(lambda: ctl.restart_modal is not None)
+        return ctl
+
+    def test_a_repair_from_the_button_makes_the_restart_safe_and_says_so(self):
+        rig = Rig(self)
+        ctl = self.warned(rig)
+        modal, threads = ctl.restart_modal, []
+        self.assertEqual(modal.repair_button.text(), '立即修復')
+        self.assertIn('不需要系統管理員權限', modal.text_label.text())
+        self.assertNotIn('再安裝一次', modal.text_label.text())
+        real = files.repair
+
+        def repair(folder):
+            threads.append(threading.current_thread())
+            return real(folder)
+        with mock.patch.object(files, 'repair', repair):
+            modal.repair_button.click()
+            self.assertTrue(modal.isVisible(), 'it stays open while the repair runs')
+            self.assertTrue(update_ui.is_loading(modal.repair_button))
+            modal.repair_button.click()                  # a second click does nothing
+            self.pump(lambda: not update_ui.is_loading(modal.repair_button))
+        self.assertEqual(len(threads), 1)
+        self.assertIsNot(threads[0], threading.main_thread())
+        self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
+        self.assertEqual(modal.header.text(), modal.windowTitle())
+        self.assertIn('照常啟動', modal.text_label.text())
+        self.assertFalse(modal.repair_button.isVisible())
+        self.assertEqual(rig.bytes(TEMP_NAME), rig.good)
+        modal.close_button.click()
+        self.assertFalse(modal.isVisible())
+
+    def test_a_failed_repair_keeps_the_advice_to_install_again(self):
+        ctl = self.warned(Rig(self))
+        modal = ctl.restart_modal
+        for failure in ({'return_value': False}, {'side_effect': RuntimeError('x')}):
+            with self.subTest(failure=failure), mock.patch.object(files, 'repair', **failure), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                modal.repair_button.click()
+                self.pump(lambda: not update_ui.is_loading(modal.repair_button))
+                text = modal.text_label.text()
+                for words in ('修復沒有成功', '再安裝一次 <b>0.3.0</b>', update_ui.DOWNLOAD_PAGE):
+                    self.assertIn(words, text)
+                self.assertEqual(modal.windowTitle(), '下次重新開機後，WhisperNib 會打不開')
+
+    def test_a_dialog_closed_during_the_repair_comes_back_with_the_result(self):
+        ctl = self.warned(Rig(self))
+        modal = ctl.restart_modal
+        go = threading.Event()
+        with mock.patch.object(files, 'repair', lambda folder: go.wait(10)):
+            modal.repair_button.click()
+            modal.close()
+            self.assertFalse(modal.isVisible())
+            go.set()
+            self.pump(modal.isVisible)
+        self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
+
+    def test_nothing_is_offered_for_a_mere_deletion(self):
+        ctl = self.warned(Rig(self, queue=[('base_library.zip', '')]))
+        self.assertIsNone(ctl.restart_modal.repair_button)
+        self.assertIn('再安裝一次', ctl.restart_modal.text_label.text())
+
+    def test_the_workers_hold_neither_the_controller_nor_the_dialog(self):
+        ctl = self.warned(Rig(self))
+        for start, relay in ((ctl.check_restart, ctl._restart_relay), (ctl.repair_restart, ctl._repair_relay)):
+            with mock.patch.object(updater, 'Worker') as worker:
+                start()
+            work, done = worker.call_args.args
+            for part, expected in ((work, (ctl.install_dir,)), (done, (relay,))):
+                self.assertEqual((part.args, part.keywords), (expected, {}))
+                self.assertFalse(hasattr(part.func, '__self__'), 'a bound method holds its object')
+                self.assertIsNone(part.func.__closure__)
+            self.assertIsNone(relay.parent())
 
     def start(self, platform, install_dir=FOLDER):
         ctl = self.controller(install_dir)
@@ -443,6 +801,45 @@ class TheWindowsBuild(unittest.TestCase):
         for bad in ({'library_held': True}, {'library_held': None}, {}):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 silent(self.ci.check_library_not_held, bad)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'reads /proc')
+    def test_the_queue_repair_step_runs_and_notices_a_repair_that_does_nothing(self):
+        """`ci.py queue-repair-test`, with a fake queue and Windows' refusal to replace an open file."""
+        library = os.path.join(tempfile.mkdtemp(), 'base_library.zip')
+        self.addCleanup(lambda: (os.remove(library), os.rmdir(os.path.dirname(library))))
+        with zipfile.ZipFile(library, 'w') as z:
+            z.writestr('encodings/__init__.pyc', importlib.util.MAGIC_NUMBER + b'\0' * 12)
+        real = os.replace
+
+        def replace(source, target):
+            held = set()
+            for fd in os.listdir('/proc/self/fd'):
+                with contextlib.suppress(OSError):
+                    held.add(os.readlink('/proc/self/fd/' + fd))
+            if target in held:
+                raise PermissionError(target)
+            real(source, target)
+
+        def run():
+            queue = []
+            with tempfile.TemporaryDirectory() as root, \
+                    mock.patch.object(files.os, 'replace', replace), \
+                    mock.patch.object(files, 'read_operations', lambda: list(queue)):
+                return silent(self.ci.queue_repair_problems, library, root, lambda source, target: queue.append(
+                    files.Operation(source, target or '')), os.symlink)
+        self.assertEqual(run(), [])
+        with mock.patch.object(files, 'repair', lambda folder: True):
+            self.assertIn('the waiting file holds the installed library: False, expected True', run())
+
+    def test_the_workflow_runs_the_queue_repair_step_on_the_staged_library(self):
+        import yaml
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            steps = yaml.safe_load(f)['jobs']['msi']['steps']
+        names = [s.get('name', '') for s in steps]
+        i = names.index('Repair a replace queued for the next restart')
+        self.assertIn('ci.py queue-repair-test build/stage/_internal/base_library.zip', steps[i]['run'])
+        self.assertGreater(i, names.index('Stage q8_0'))
+        self.assertNotIn('if', steps[i])
 
     def test_the_selftest_reports_it_with_a_control(self):
         from whisperwriter import app_paths

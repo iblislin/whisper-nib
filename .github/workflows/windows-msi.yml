@@ -333,6 +333,12 @@ jobs:
       - name: Smoke - the staged FFmpeg decodes every media fixture
         run: python packaging/windows/ci.py decode-fixtures build/stage/ffmpeg/ffmpeg.exe
 
+      # #133: an old base_library.zip that Windows is to put back at the next restart (queued with
+      # MoveFileEx in a temporary folder, the queue put back afterwards) is replaced by a copy of
+      # the installed one: the file operations on real Windows, everything but the restart.
+      - name: Repair a replace queued for the next restart
+        run: python packaging/windows/ci.py queue-repair-test build/stage/_internal/base_library.zip
+
       # #79: the staged whisper-server.exe must carry the activeCodePage UTF-8 manifest (a cached
       # build from before it, or a failed embedding, would otherwise ship without it).
       - name: Check whisper-server.exe carries the UTF-8 code page manifest

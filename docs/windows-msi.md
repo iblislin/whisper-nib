@@ -133,6 +133,8 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 
 **修復**：在重新開機**之後**，再執行一次目前版本的 MSI（Releases 頁下載）。設定、模型、錄音都不受影響。重新開機**之前**安裝沒有用，排隊中的動作不會被拿掉。
 
+**還沒重新開機、程式已經跳出警告**（0.3.2 起，#133）：按視窗裡的「立即修復」，看到「已修復，現在可以放心重新開機」就可以重新開機，不必再安裝。視窗沒有這個按鈕，或修復沒有成功，就照上面的方法在重新開機後再安裝一次。
+
 **發生了什麼**（2026-12-15 在測試 VM 上用公開的 MSI 重現到「重新開機」之前；重新開機會做的取代是用複製檔案模擬的）：
 
 1. WhisperNib 0.2.3 開著時安裝 0.2.4：msiexec 回傳 **3010**（事件記錄 `MsiInstaller` 1038／1029），並在 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager` 的 `PendingFileRenameOperations` 排了「刪除 `_internal\base_library.zip`，再把 `_internal\TBM2A37.tmp` 改名成它」。那個 `TBM….tmp` 就是 0.2.4 的 `base_library.zip`。
@@ -148,7 +150,31 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 - **3010 與 1641 不再當成單純的成功**：下次啟動的通知會說要重新開機與原因。
 - **警告**：啟動 20 秒後在背景執行緒讀一次排隊清單（讀取不需要系統管理員權限），按順序推演重新開機後的結果；只有真的會讓程式打不開（檔案被刪、換成別的 Python 的標準程式庫、換成內容不同的檔案）才跳出說明視窗，每次執行最多一次。只是把同一個更新做完的排隊不會警告。
 
+**0.3.2 起：重新開機前先修好**（#133，`install_files.repair_plan()` 與 `repair()`）：
+
+- **原理**：排隊清單要系統管理員才能改，但等著改名的 `_internal\TBM….tmp` 在使用者自己的資料夾裡，可以直接換掉（在測試 VM 上確認過）。把它的內容換成目前安裝的 `base_library.zip`，重新開機時 Windows 刪掉原檔、再把同樣的內容放回來，結果不變。
+- **會寫哪些檔案**：按順序推演，排隊中**每一個**會落到那個檔案上的 `.tmp` 都換掉，不只最後一個（沒有 `!` 的改名遇到目標已存在時會失敗，所以不去猜哪一個會成功；內容都一樣就沒有差別）。只寫安裝資料夾裡的 `.tmp`；在資料夾外、路徑含 `..`、或途中有連結或 reparse point 的一律不碰。有一個檔案救不了就整個不做，因為程式還是打不開。
+- **怎麼寫**：在旁邊寫一份新檔、flush 到磁碟、逐位元組和安裝的檔案比對，全部的複本都對了才逐一以原子取代換上。任何一步失敗，原本的檔案不變，複本刪掉。最後重新讀一次排隊清單再推演，沒有東西會壞才說成功。
+- **建立檔案有沒有用**：排了改名、但 `TBM….tmp` 已經不見（例如被清理工具刪掉）時有用：Windows 會跳過那個改名，只剩前面的刪除生效；把檔案補回去，改名就會把內容放回來，所以這種也修。**只排了刪除時沒有用**：後面沒有任何動作會把複本搬過去，加一個要系統管理員權限。把檔案設成唯讀或加拒絕刪除的權限也不做：開機時以 SYSTEM 執行的 session manager 理不理會它沒有文件、也沒測過，還會擋到之後的更新與解除安裝。
+- **修好之後仍然要先重新開機才能更新**（`updater.check_nothing_queued` 沒有放寬）。換上的複本是**現在**這一版的；如果再更新，它就又變成舊版，重新開機會把舊檔放回來。另一種做法是更新後第一次啟動時再修一次，但更新完到那次啟動之間若關機，或程式根本沒啟動，就打不開了。等重新開機沒有這個空檔：排隊清單會清空，而且修好之後重新開機是安全的。手動安裝 MSI 擋不住，但下次啟動 20 秒後會再檢查、再警告、可以再修一次。
+- **CI**：`ci.py queue-repair-test`（步驟「Repair a replace queued for the next restart」）在 Windows runner 上用真的 `MoveFileEx` 與真的登錄值排入同樣的兩個動作，驗證檔案被其他程式開著時修復失敗且什麼都沒變、放開後修復成功、不會穿過 junction，再手動做一次重新開機會做的刪除與改名；結束時把登錄值還原。
+
+**還沒在 Windows 上證明的部分（#133）**：上面的 CI 步驟還沒跑過；真的重新開機、凍結後的程式按下按鈕、防毒軟體在場時的取代，也都沒有測過。測試機可以重新開機時照這份清單做：
+
+1. 裝 0.2.3 並讓它開著，安裝 0.2.4（msiexec 應回傳 3010）；結束程式，安裝要測的版本（應回傳 0）。
+2. 用下面的指令確認排隊清單有「`_internal\base_library.zip`、空字串、`_internal\TBM….tmp`、`_internal\base_library.zip`」，並記下有沒有 `!`。
+3. 用 `Get-FileHash` 記下 `base_library.zip` 與 `TBM….tmp` 的 SHA-256（兩者應不同），以及 `icacls` 對兩個檔案的輸出。
+4. 以一般使用者（非系統管理員）啟動程式，約 20 秒後應出現有「立即修復」的警告。先**不要**按。
+5. 用另一個程式開著 `TBM….tmp`（PowerShell：`$f = [IO.File]::Open('<路徑>', 'Open', 'Read', 'None')`），按「立即修復」：應顯示修復沒有成功；`$f.Close()` 後兩個雜湊值應與第 3 步相同，`_internal` 裡沒有 `whispernib-repair-*.tmp`。
+6. 重新啟動程式，等警告再出現，按「立即修復」：應顯示已修復；`TBM….tmp` 的雜湊值應等於 `base_library.zip`，`base_library.zip` 沒有變。
+7. 再重新啟動程式，等 30 秒：不應再有警告。按「檢查更新」並更新（有新版時）：應被擋下並請你先重新開機。
+8. **重新開機。** 程式應能啟動；`base_library.zip` 的雜湊值與第 3 步相同；`TBM….tmp` 不見了；排隊清單沒有 WhisperNib；`icacls` 顯示使用者仍有完整權限；之後可以更新與解除安裝。
+9. 對照組（還原到第 3 步的快照）：不修復就重新開機，程式應打不開。這一步才證明第 8 步是修復的功勞。
+10. 還原到第 3 步的快照，刪掉 `TBM….tmp`，修復後重新開機：程式應能啟動。
+
 **考慮過但沒採用**：
+
+- **每版一個內容資料夾**（PyInstaller 的 `contents_directory`，例如 `_internal-0.4.0`，#133 第 2 點）：見下方的評估。
 
 - MSI 的 `REBOOT=ReallySuppress`（`/norestart` 就是它）只是不問要不要重新開機，照樣排隊；沒有任何 Windows Installer 屬性能「禁止排隊」。
 - Restart Manager（`MSIRMSHUTDOWN`、`MSIRESTARTMANAGERCONTROL`）：實測的記錄寫著 `Successfully shut down all applications`，程式其實還開著、檔案照樣排隊，不能當成保證；強制關閉又會跳過停止 whisper-server。
@@ -161,6 +187,30 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 ```powershell
 (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager').PendingFileRenameOperations | Select-String WhisperNib
 ```
+
+### 評估：每版一個內容資料夾（#133 第 2 點，沒有實作）
+
+想法：`_internal` 改成帶版本的名字，舊的排隊動作指到的就是沒人用的資料夾。結論：**現在不值得做**。只有紙上評估，沒有在 Windows 上試。
+
+**哪裡寫死了 `_internal`**（2026-12-16 用 `rg --no-ignore --hidden -c _internal` 量的，對照組 `whisper.cpp` 在 `server/` 有命中）：
+
+| 地方 | 結果 | 要改什麼 |
+|---|---|---|
+| `src/` | 5 行，全是註解或 docstring | 無。程式從 `sys._MEIPASS` 取得資料夾（`app_paths.bundle_dir()`） |
+| `packaging/windows/whisperwriter.spec` | 沒有指名 | `EXE(…)` 加 `contents_directory`，版本要在凍結前就知道 |
+| `packaging/windows/WhisperWriter.wxs` | 0 | 無。`<Files Include="…\**">` 收整個資料夾 |
+| `packaging/windows/shim/`、開始功能表捷徑 | 0 | 無。只指到 `WhisperNib.exe` |
+| `packaging/windows/ci.py` | 4 行程式（必要檔案、`restage-version` 寫 `build-info.json`、讀安裝後的版本、`queue-repair-test` 的假資料夾），2 行註解 | 改成找出資料夾；`restage-version` 只改 `build-info.json` 就當成新版，會變成還要改資料夾名，而名字寫在 exe 裡，得重新凍結一次才測得到更新 |
+| `.github/workflows/windows-msi.yml` | 2 行 | 路徑 |
+| 更新程式、`--selftest` | 0 行程式 | 無 |
+| 伺服器 skill（`server/skill/`） | 0 | 無。它指的是 `whisper.cpp\whisper-server.exe` |
+| `tests/` | `test_ci_portable.py`、`test_windows_ci.py`、`test_ci_app_only.py`、`test_updater.py` 的假資料夾，加上 0.2.3 檔案清單 | 跟著 `ci.py` 改 |
+
+**從 0.3.x 更新時**：MajorUpgrade 先移除舊產品再裝新的，所以舊 `_internal` 的檔案會被拿掉，新資料夾整個是新的。已經排隊的舊動作會刪一個不存在的檔案，再把 `TBM….tmp` 改名成沒人用的 `_internal\base_library.zip`：無害，只留下一個檔案的空殼資料夾，要另外清。0.3.1 以後的程式內更新仍會先請使用者重新開機，除非一併放寬 `check_nothing_queued`。
+
+**代價**：程式碼不多（上表約 7 行加測試），大的是驗證：更新、同版重裝、q8_0 與 app-only 互換、解除安裝殘留、免安裝版 zip、CI 的更新測試都要重跑，還要一台能重新開機的 Windows。版本化資料夾也只保護它自己：`WhisperNib.exe`、`whisper.cpp\`、`ffmpeg\` 的位置不變。
+
+**還值得嗎**：它唯一多救到的是「只排了刪除」與「使用者沒理會警告」。#130 之後程式不再佔著檔案，程式內更新也會等別人放開；剩下的來源是手動安裝時剛好有別的程式以不允許刪除的方式開著檔案。已經排隊的，第 1 點能在重新開機前修好；都沒做到，重新開機後再安裝一次仍然修得好。0.3.2 之後若還有人回報，再重新考慮；那時它的好處是不需要使用者做任何事。
 
 ## 設定視窗
 

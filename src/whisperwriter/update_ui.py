@@ -15,6 +15,7 @@ opens. The updater itself always fetches the app-only MSI, and copies the model 
 models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
 """
+import functools
 import os
 import sys
 import threading
@@ -27,7 +28,7 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, Progress
+from whisperwriter.semantic_qt import Modal, Progress, is_loading, set_loading
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
@@ -126,23 +127,66 @@ RESTART_CHECK_DELAY_S = 20
 DOWNLOAD_PAGE = 'https://github.com/iblislin/whisper-nib/releases'
 
 
-def restart_warning_modal(installed, parent=None):
-    """The warning that the next restart of Windows stops this installation from starting (#130),
-    with the repair; it does not block the program."""
-    modal = Modal(
-        translate('update_ui', 'WhisperNib will not start after the next restart'),
-        translate(
+class RestartWarning(Modal):
+    """
+    The warning that the next restart of Windows stops this installation from starting (#130); it
+    does not block the program. With `repairable` it offers 「立即修復」 (#133), which keeps the
+    dialog open, emits repairRequested and waits for show_result(); without it, and after a repair
+    that failed, the advice is to install again after the restart.
+    """
+    repairRequested = Signal()
+
+    def __init__(self, installed, repairable=False, parent=None):
+        advice = translate(
             'update_ui',
             'An earlier update could not replace a file that was in use, so Windows will put an '
             'old file back the next time it restarts. Until then WhisperNib keeps working.'
             '<br><br>After the restart, install version <b>{version}</b> again: that repairs it, '
             'and your settings are kept. Installing it before the restart does not help.<br><br>'
             'Download page: <a href="{url}">{url}</a>').format(
-                version=installed or '', url=DOWNLOAD_PAGE),
-        parent)
-    modal.setModal(False)
-    modal.add_action(translate('update_ui', 'Close'), REJECT)
-    return modal
+                version=installed or '', url=DOWNLOAD_PAGE)
+        offer = translate(
+            'update_ui',
+            'An earlier update could not replace a file that was in use, so Windows will put an '
+            'old file back the next time it restarts. Until then WhisperNib keeps working.'
+            '<br><br>「Repair now」 replaces that waiting old file with a copy of the one in use, '
+            'so the restart changes nothing. It takes a moment, needs no administrator rights, '
+            'and your settings are kept.')
+        super().__init__(translate('update_ui', 'WhisperNib will not start after the next restart'),
+                         offer if repairable else advice, parent)
+        self.advice = advice
+        self.setModal(False)
+        self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
+        self.repair_button = self.add_action(
+            translate('update_ui', 'Repair now'), ACCEPT, primary=True) if repairable else None
+
+    def _finish(self, role):
+        if role != ACCEPT:
+            super()._finish(role)
+        elif not is_loading(self.repair_button):
+            set_loading(self.repair_button, True)
+            self.repairRequested.emit()
+
+    def show_result(self, repaired):
+        """Say how the repair ended, also when the dialog was closed meanwhile."""
+        set_loading(self.repair_button, False)
+        self.repair_button.setDefault(False)
+        self.repair_button.hide()
+        if repaired:
+            title = translate('update_ui', 'Repaired: restarting Windows is safe now')
+            self.setWindowTitle(title)
+            self.header.setText(title)
+            self.text_label.setText(translate(
+                'update_ui',
+                'WhisperNib will start as usual after the restart. The next update can be '
+                'installed once Windows has restarted.'))
+        else:
+            text = translate('update_ui', 'The repair did not succeed.') + '<br><br>' + self.advice
+            self.text_label.setText(text)
+        self.close_button.setDefault(True)
+        self.show()
+        self.close_button.setFocus()
+        self.adjustSize()
 
 
 class UpdateController(QObject):
@@ -167,6 +211,8 @@ class UpdateController(QObject):
         self.restart_modal = None
         self._restart_relay = WorkerRelay()
         self._restart_relay.ready.connect(self.on_restart_checked)
+        self._repair_relay = WorkerRelay()
+        self._repair_relay.ready.connect(self.on_restart_repaired)
         # #77: called on the GUI thread right before msiexec starts, to release everything that
         # holds a file of the install dir (main.py: cleanup() and the tray icon); then
         # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
@@ -253,18 +299,39 @@ class UpdateController(QObject):
 
     def check_restart(self):
         """Once per run: ask on a worker thread whether the next restart breaks the program."""
-        folder, relay = self.install_dir, self._restart_relay
-        updater.Worker(
-            lambda: install_files.broken_by_restart(install_files.read_operations(), folder),
-            lambda files, error: relay.ready.emit(files or [])).start()
+        updater.Worker(functools.partial(self._look_at_restart, self.install_dir),
+                       functools.partial(self._deliver, self._restart_relay)).start()
 
-    def on_restart_checked(self, files):
+    @staticmethod
+    def _look_at_restart(folder):
+        """Worker thread: (files the restart breaks, whether repair() can prevent it)."""
+        operations = install_files.read_operations()
+        files = install_files.broken_by_restart(operations, folder)
+        return files, bool(files and install_files.repair_plan(operations, folder))
+
+    @staticmethod
+    def _deliver(relay, result, error):
+        """Worker thread: hand `result` (None after an error) over; it holds only the relay."""
+        relay.ready.emit(result)
+
+    def on_restart_checked(self, found):
+        files, repairable = found or ([], False)
         if not files or self.restart_modal is not None:
             return
         print(f'updater: the next restart of Windows replaces or deletes {files}')
-        self.restart_modal = restart_warning_modal(
-            getattr(self.updater, 'installed', None) or self.installed)
+        self.restart_modal = RestartWarning(
+            getattr(self.updater, 'installed', None) or self.installed, repairable)
+        self.restart_modal.repairRequested.connect(self.repair_restart)
         self.restart_modal.show()
+
+    def repair_restart(self):
+        """#133, 「立即修復」: make the queued operations harmless on a worker thread."""
+        updater.Worker(functools.partial(install_files.repair, self.install_dir),
+                       functools.partial(self._deliver, self._repair_relay)).start()
+
+    def on_restart_repaired(self, repaired):
+        print(f'updater: repair before the restart {"succeeded" if repaired else "failed"}')
+        self.restart_modal.show_result(bool(repaired))
 
     # -- check -------------------------------------------------------------------------------
 

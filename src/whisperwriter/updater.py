@@ -884,7 +884,14 @@ def msiexec_log_status_text(text):
 
 def check_nothing_queued(folder):
     """Raise UpdateError while Windows still has to replace or delete a file of the install
-    `folder` at its next restart (#130). Reads the registry: never on the GUI thread."""
+    `folder` at its next restart (#130). Reads the registry: never on the GUI thread.
+
+    This holds after install_files.repair() too (#133), although the queue is harmless then. The
+    repaired waiting file is a copy of the version installed NOW: an update would make it the old
+    version again, and the restart would put that over the new one. Repairing again at the new
+    version's first start would leave a gap (a shutdown before it, or a start that never comes)
+    in which a restart breaks the program. Waiting for the restart has no gap: it empties the
+    queue, and it is safe because of the repair."""
     queued = install_files.queued_here(install_files.read_operations(), folder)
     if queued:
         print(f'updater: {len(queued)} operations on the install folder wait for a restart')

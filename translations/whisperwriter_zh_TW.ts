@@ -4841,12 +4841,32 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperNib 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
     </message>
     <message>
+        <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;「Repair now」 replaces that waiting old file with a copy of the one in use, so the restart changes nothing. It takes a moment, needs no administrator rights, and your settings are kept.</source>
+        <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;「立即修復」會把那個等著放回的舊檔案，換成目前使用中檔案的複本，重新開機後就什麼都不會變。只要一下子，不需要系統管理員權限，設定會保留。</translation>
+    </message>
+    <message>
         <source>WhisperNib will not start after the next restart</source>
         <translation>下次重新開機後，WhisperNib 會打不開</translation>
     </message>
     <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
         <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;重新開機之後，請再安裝一次 &lt;b&gt;{version}&lt;/b&gt; 版，就會修好，設定會保留。重新開機之前安裝沒有用。&lt;br&gt;&lt;br&gt;下載頁面：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <source>Repair now</source>
+        <translation>立即修復</translation>
+    </message>
+    <message>
+        <source>Repaired: restarting Windows is safe now</source>
+        <translation>已修復，現在可以放心重新開機</translation>
+    </message>
+    <message>
+        <source>WhisperNib will start as usual after the restart. The next update can be installed once Windows has restarted.</source>
+        <translation>重新開機之後，WhisperNib 會照常啟動。下一次更新要等 Windows 重新開機之後才能安裝。</translation>
+    </message>
+    <message>
+        <source>The repair did not succeed.</source>
+        <translation>修復沒有成功。</translation>
     </message>
     <message>
         <source>This version cannot update itself ({reason})</source>
