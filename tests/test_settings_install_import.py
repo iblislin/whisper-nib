@@ -312,9 +312,13 @@ class Importing(ImportHelpers, Case):
         self.assertNotIn('plain http', hint)
         self.assertIn('imported', out)
 
-    def test_a_server_without_sign_in_says_to_enter_a_key(self):
+    def test_a_server_without_sign_in_says_to_enter_a_key_if_it_asks_for_one(self):
         self.click_import(self.write(connection(sign_in=False)))
-        self.assertIn('no sign-in: enter an API key', self.field.hint())
+        hint = self.field.hint()
+        self.assertIn('no sign-in: enter an API key', hint)
+        # #129: and that a server of one's own without authentication needs none
+        self.assertIn('if it asks for one', hint)
+        self.assertIn('without authentication needs none, so leave it empty', hint)
 
     def test_it_only_edits_the_form_and_the_edit_counts_as_unapplied(self):
         key = (self.setting.category, self.setting.sub_category, self.setting.key)

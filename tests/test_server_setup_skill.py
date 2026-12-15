@@ -287,8 +287,16 @@ class SidecarTests(unittest.TestCase):
         self.assertIn('ask first', self.text)
 
     def test_the_key_the_app_needs_is_explained(self):
-        self.assertIn('any non-empty text', self.text)
+        # #129: from the app version that has it the key stays empty; the older app's behaviour
+        # (any text, and the library's own error) is kept as one short line each
+        self.assertIn('**leave it empty**', self.text)
+        self.assertIn('enter any text', self.text)
         self.assertIn('Missing credentials', self.text)
+
+    def test_it_no_longer_calls_the_server_old_but_keeps_one_line_for_an_older_app(self):
+        self.assertIn('shows no notice for this server', self.text)
+        self.assertIn('An older app', self.text)
+        self.assertNotIn('What the app will say that is not true', self.text)
 
     def test_it_says_what_was_tested_and_what_was_not(self):
         self.assertIn('## What was tested, and what was not', self.text)
@@ -297,7 +305,9 @@ class SidecarTests(unittest.TestCase):
     def test_it_holds_no_secret_like_value(self):
         self.assertIsNotNone(re.search(r'[A-Za-z0-9]{8,}', self.text))        # control: the scan has input
         for number, line in enumerate(self.text.splitlines(), 1):
-            self.assertIsNone(re.search(r'[A-Za-z0-9+_=-]{32,}', line.replace('---', '')),
+            # a PowerShell cmdlet name (Get-NetFirewallApplicationFilter, 32 characters) is not a token
+            scanned = re.sub(r'\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b', '', line.replace('---', ''))
+            self.assertIsNone(re.search(r'[A-Za-z0-9+_=-]{32,}', scanned),
                               f'line {number}: a long token-like run')
             self.assertIsNone(re.search(r'(?i)(bearer\s+\S{8,}|sk-[A-Za-z0-9]{10,}|ghp_|glpat-)', line),
                               f'line {number}')

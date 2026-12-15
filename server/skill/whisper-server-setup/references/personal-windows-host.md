@@ -199,10 +199,10 @@ reachable; the transcription that comes back proves the route, the flags and the
 Settings, with the recognition set to **API** (「辨識方式」, the "Use API" switch):
 
 - **Base URL** (「API 網址」): `http://<address>:18080/v1`
-- **API key** (「API 金鑰」): **any non-empty text** (for example `local`). The server ignores it, but
-  the app's client refuses to send a request with no key at all (measured through the app's own
-  `transcribe_api`: `OpenAIError: Missing credentials`). The text is stored in the system credential
-  store like a real key: do not reuse a real one.
+- **API key** (「API 金鑰」): **leave it empty** (from the app version that has #129, 0.3.1 on). The
+  server has no authentication and the app sends a placeholder when no key is stored; it is never
+  stored or shown. An app from before that fails with `OpenAIError: Missing credentials` on an
+  empty key: enter any text (for example `local`; it is stored like a real key, so never a real one).
 - **Model**: leave as it is; the server decodes with the model it was started with and ignores the name.
 
 Or import a connection file instead of typing the address, made on the machine the app runs on:
@@ -214,12 +214,12 @@ scripts/write-connection.sh http://<address>:18080/v1 no-sign-in
 then Settings, API, 「匯入連線設定…」, press Apply. The importer accepts this address (a private
 `http` address; the form shows its usual plain-http warning, which is true: nothing here is encrypted,
 and the only protection is the adapter and the firewall rule). The page says "This server has no
-sign-in: enter an API key below": that means the any-text key above.
+sign-in: enter an API key below if it asks for one": this server does not, so leave the key empty.
 
-**What the app will say that is not true.** Because `/health` has no `version`, the app takes this
-server for a WhisperNib server older than itself and shows once, in the tray, "The server is older
-than this app; please update the server." (measured through the app's `server_version`). Ignore it:
-dictation works. There is no server to update.
+From the app version that has #129 (0.3.1 on) the app shows no notice for this server: its `/health`
+has no `version` and is not a WhisperNib server's, so it is not taken for an older one. An older app
+shows once, in the tray, "The server is older than this app; please update the server."; ignore it,
+dictation works and there is no server to update.
 
 If the host cannot decode within about 15 seconds (the app's request timeout, three retries), the
 dictation fails with a timeout (measured on a CPU with a large model). A GPU host with the model the
@@ -262,7 +262,8 @@ server stops with the bind error below.
 | client: connection refused | nothing listens on that address and port: the server is not running, or it was started for another address |
 | HTTP 404 on `/v1/audio/transcriptions` | started without `--inference-path` (the default route is `/inference`) |
 | HTTP 400 `Invalid request` / `no 'file' field` | the request had no `file` part: a test with the wrong `curl` flags |
-| the app: `Missing credentials` | the API key field is empty; any text will do |
+| the app: `Missing credentials` | an app from before #129 with an empty API key field: update the app, or enter any text |
+| the app: "This server needs an API key" | the address is not this sidecar, but a server that asks for a key; check the Base URL |
 | the app: timeout on a long dictation | the host is too slow for that model (step 6) |
 | the text is in the wrong language | the app's language setting is empty and `-l auto` guessed; set the language in the app |
 | transcript is accurate but a custom term is wrong | hotwords are not read by this server (above): use the initial prompt |
@@ -300,7 +301,10 @@ Tested, 2026-12-15:
   answer; the bind error; the log has no transcript text.
 - **Linux, through the app's own code** (`transcription.transcribe_api`, `server_version`): the same
   flags with `whisper-server` v1.9.6 on a loopback address, CPU, tiny model: the transcription is
-  returned; no key raises `Missing credentials`; the "older server" notice appears.
+  returned. With the app before #129, no key raised `Missing credentials` and the "older server"
+  notice appeared. With #129 (measured 2026-12-15, a sandboxed home, no key stored, no
+  `OPENAI_API_KEY`): the transcription is returned with no key, `server_version` classifies
+  `{"status":"ok"}` as not a WhisperNib server, no notice, nothing stored.
 
 **Not tested:** a VMware (or any) guest reaching the host's VMnet8 address; the GPU (the test machine
 has none: Vulkan or CUDA decoding, `-nfa` on Intel, `-dev`); an MSI install (the paths in step 2 come

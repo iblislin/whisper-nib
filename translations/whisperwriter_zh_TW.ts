@@ -723,8 +723,8 @@ Takes effect after the program restarts.</source>
         <translation>API 金鑰</translation>
     </message>
     <message>
-        <source>The key the API asks for. It is kept in the system&apos;s credential store (Windows Credential Manager or the Secret Service), never in the configuration file, and is not shown again once saved. A server of your own may not need one.</source>
-        <translation>API 要求的金鑰。金鑰存放在系統的認證儲存區（Windows 認證管理員或 Secret Service），不會寫進設定檔，儲存後也不會再顯示。你自己的伺服器可能不需要。</translation>
+        <source>The key the API asks for. It is kept in the system&apos;s credential store (Windows Credential Manager or the Secret Service), never in the configuration file and never shown again once saved. A server of your own without authentication needs none: leave it empty.</source>
+        <translation>API 要求的金鑰。金鑰存放在系統的認證儲存區（Windows 認證管理員或 Secret Service），不會寫進設定檔，儲存後也不會再顯示。你自己架的、沒有驗證的伺服器不需要金鑰，這一欄留空即可。</translation>
     </message>
 </context>
 <context>
@@ -2214,6 +2214,14 @@ Takes effect after the program restarts.</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
     <message>
+        <source>No API key</source>
+        <translation>沒有 API 金鑰</translation>
+    </message>
+    <message>
+        <source>This server needs an API key</source>
+        <translation>這個伺服器需要 API 金鑰</translation>
+    </message>
+    <message>
         <source>The GPU ran out of memory</source>
         <translation>GPU 記憶體不足</translation>
     </message>
@@ -2272,6 +2280,14 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The server setup skill inside this installation could not be read or prepared</source>
         <translation>這份安裝內附的伺服器架設 skill 無法讀取或準備</translation>
+    </message>
+    <message>
+        <source>The OpenAI API needs an API key, and none is set</source>
+        <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
+    </message>
+    <message>
+        <source>The server refused the request: it needs an API key, and none is set</source>
+        <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有設定</translation>
     </message>
     <message>
         <source>Close other programs that use the GPU, or reload the model</source>
@@ -2334,6 +2350,14 @@ Takes effect after the program restarts.</source>
         <translation>問題出在程式本身，不是你存放的位置。請回報這個問題，並附上這筆紀錄的詳細資料</translation>
     </message>
     <message>
+        <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
+        <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
+    </message>
+    <message>
+        <source>Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
+        <translation>請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2388,6 +2412,14 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Please report this</source>
         <translation>請回報這個問題</translation>
+    </message>
+    <message>
+        <source>Enter an API key in the settings</source>
+        <translation>請在設定輸入 API 金鑰</translation>
+    </message>
+    <message>
+        <source>Enter its key in the settings</source>
+        <translation>請在設定輸入它的金鑰</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -3249,8 +3281,8 @@ Takes effect after the program restarts.</source>
         <translation>這個伺服器支援登入：套用之後，用「帳號」底下的「登入…」。</translation>
     </message>
     <message>
-        <source>This server has no sign-in: enter an API key below.</source>
-        <translation>這個伺服器沒有登入功能：請在下面輸入 API 金鑰。</translation>
+        <source>This server has no sign-in: enter an API key below if it asks for one; a server of your own without authentication needs none, so leave it empty.</source>
+        <translation>這個伺服器沒有登入功能：如果它要求金鑰，請在下面輸入 API 金鑰；你自己架的、沒有驗證的伺服器不需要金鑰，留空即可。</translation>
     </message>
     <message>
         <source>Warning: this address uses plain http, so the recordings and the key are not encrypted on the way. Use it only on your own network.</source>

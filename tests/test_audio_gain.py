@@ -170,7 +170,8 @@ class Backends(unittest.TestCase):
             return SimpleNamespace(text='ok')
 
         client = SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create)))
-        with mock.patch.object(tr, 'OpenAI', lambda **kwargs: client):
+        with mock.patch.object(tr, 'OpenAI', lambda **kwargs: client), \
+                mock.patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-test'}):     # OpenAI needs one (#129)
             tr.transcribe_api(self.quiet)
         samples, _rate = sf.read(io.BytesIO(sent['wav']), dtype='int16')
         self.assertAlmostEqual(peak_of(samples), TARGET_PEAK, delta=1)

@@ -53,9 +53,11 @@ paths:
         Stays responsive while a decode is running. `ready` is false while the model loads;
         transcription requests sent before then may be answered with `503`.
 
-        A server that predates version reporting answers only `{"status": "ok", ...}`: no
-        `version` and no `capabilities`. Clients treat that as an older server and use the
-        local fall-backs.
+        A server that predates version reporting answers `{"status": "ok", "model": ...,
+        "compute_type": ...}`: no `version` and no `capabilities`. Clients treat that, and only
+        that, as an older server and use the local fall-backs. An answer without `version` that
+        is not that one (whisper.cpp's `whisper-server` answers `{"status": "ok"}`) is not a
+        WhisperNib server: clients read nothing from it and show no notice.
       security: []
       responses:
         "200":

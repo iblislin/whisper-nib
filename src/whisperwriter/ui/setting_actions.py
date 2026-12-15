@@ -423,7 +423,8 @@ IMPORTED_SIGN_IN = QT_TRANSLATE_NOOP(
     'This server has sign-in: use "Sign in…" under Account after you apply.')
 IMPORTED_NO_SIGN_IN = QT_TRANSLATE_NOOP(
     'setting_actions:import_connection',
-    'This server has no sign-in: enter an API key below.')
+    'This server has no sign-in: enter an API key below if it asks for one; a server of your '
+    'own without authentication needs none, so leave it empty.')
 IMPORTED_HTTP = QT_TRANSLATE_NOOP(
     'setting_actions:import_connection',
     'Warning: this address uses plain http, so the recordings and the key are not encrypted on '
