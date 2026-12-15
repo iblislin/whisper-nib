@@ -1,0 +1,148 @@
+#!/bin/bash
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Run a built AppImage on clean systems (#33, docs/linux-appimage.md):
+#
+#   packaging/linux/smoke/run.sh --image FILE --version X.Y.Z --native DIR --out DIR
+#                                [--cache DIR] [--mirror UBUNTU_MIRROR] [DISTRIBUTION...]
+#
+# DISTRIBUTION: ubuntu-22.04 ubuntu-24.04 debian-12 fedora (default: all four). --native is
+# build-native.sh's output (jfk.wav, and a whisper-server for API mode). For each one: the start in
+# the BARE image, the FUSE mount, the headless selftest with a CPU transcription, and one dictation
+# with the paste in local and in API mode, with screenshots. Results in OUT/<distribution>/.
+#
+# A container has no real keyboard, microphone, tray, compositor or GPU; what stays to be checked
+# on a real desktop is listed in docs/linux-appimage.md. Needs docker and python3. Everything it
+# starts carries its own random name prefix and is removed at the end; the images
+# whispernib-smoke:* stay (they are the cache of the next run).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/../pins.env"
+image='' version='' native='' out='' mirror='' cache="$HOME/.cache/whispernib-appimage" distros=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --image) image="$(realpath "$2")"; shift 2 ;;
+        --version) version="$2"; shift 2 ;;
+        --native) native="$(realpath "$2")"; shift 2 ;;
+        --out) mkdir -p "$2"; out="$(realpath "$2")"; shift 2 ;;
+        --cache) cache="$2"; shift 2 ;;
+        --mirror) mirror="$2"; shift 2 ;;
+        -*) sed -n '6,20p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+        *) distros+=("$1"); shift ;;
+    esac
+done
+[ -n "$image" ] && [ -n "$version" ] && [ -n "$native" ] && [ -n "$out" ] \
+    || { sed -n '6,20p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+[ ${#distros[@]} -gt 0 ] || distros=(ubuntu-22.04 ubuntu-24.04 debian-12 fedora)
+
+declare -A base=([ubuntu-22.04]=ubuntu:22.04 [ubuntu-24.04]=ubuntu:24.04
+                 [debian-12]=debian:12 [fedora]=fedora:latest)
+limits=(--cpus "${SMOKE_CPUS:-4}" --memory "${SMOKE_MEMORY:-6g}")
+
+# the recording and the model (OpenAI's `base`, MIT), verified on every run
+data="$out/data"
+mkdir -p "$data" "$cache/downloads"
+model="$cache/downloads/$(basename "$SMOKE_MODEL_URL")"
+[ -f "$model" ] || curl -sSfL --retry 5 -o "$model" "$SMOKE_MODEL_URL"
+echo "$SMOKE_MODEL_SHA256  $model" | sha256sum -c --quiet -
+cp "$native/whisper.cpp/samples/jfk.wav" "$data/jfk.wav"
+# 16 kHz mono s16le samples and 3 s of silence, for ALSA's file plugin
+python3 - "$data" <<'EOF'
+import sys, wave
+with wave.open(sys.argv[1] + '/jfk.wav') as f:
+    assert (f.getframerate(), f.getnchannels(), f.getsampwidth()) == (16000, 1, 2), f.getparams()
+    samples = f.readframes(f.getnframes())
+with open(sys.argv[1] + '/jfk.raw', 'wb') as f:
+    f.write(samples + bytes(16000 * 2 * 3))
+EOF
+
+build() { docker build --quiet --target "$1" --tag "$2" --build-arg UBUNTU_MIRROR="$mirror" "${@:3}" "$HERE" > /dev/null; }
+build display whispernib-smoke:display
+
+name="wnib-smoke-$$"
+x11="$(mktemp -d)"; chmod 1777 "$x11"
+cleanup() {
+    docker rm -f "$name-app" "$name-display" "$name-server" > /dev/null 2>&1 || true
+    docker network rm "$name" > /dev/null 2>&1 || true
+    rm -rf "$x11"
+}
+trap cleanup EXIT
+docker network create "$name" > /dev/null
+docker run -d --rm --name "$name-display" --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -e LANG=C.UTF-8 -v "$x11:/tmp/.X11-unix" -v "$out:/out" whispernib-smoke:display \
+    sh -c 'Xvfb :99 -screen 0 1600x1000x24 -ac -nolisten tcp & sleep 1; DISPLAY=:99 openbox & wait' > /dev/null
+on_display() { docker exec -e DISPLAY=:99 "$name-display" "$@"; }
+
+failures=0
+failed() { echo "FAILED: $*"; failures=$((failures + 1)); }
+
+dictate() {     # dictate DISTRIBUTION MODE
+    local distro="$1" mode="$2" dir="$out/$1/$2" pid shot
+    mkdir -p "$dir"; chmod 777 "$dir"; rm -f "${dir:?}"/*
+    docker exec -d -e DISPLAY=:99 "$name-display" xterm -u8 -T PASTE-TARGET -geometry 80x8+1000+860 \
+        -xrm 'XTerm*VT100.translations: #override Ctrl <Key>V: insert-selection(CLIPBOARD)' \
+        -e sh -c "cat > /out/$distro/$mode/pasted.txt"
+    docker run --rm --name "$name-app" --network "$name" "${limits[@]}" --user tester \
+        -e HOME=/home/tester -e DISPLAY=:99 -e SMOKE_SERVER="http://$name-server:8080/v1" \
+        -v "$image:/app.AppImage:ro" -v "$HERE:/smoke:ro" -v "$data:/data:ro" \
+        -v "$model:/model.bin:ro" -v "$dir:/out" -v "$x11:/tmp/.X11-unix" \
+        "whispernib-smoke:$distro" /smoke/in-container.sh "$mode" > "$dir/run.log" 2>&1 &
+    pid=$!
+    while kill -0 "$pid" 2> /dev/null; do
+        for shot in window recording; do
+            if [ -e "$dir/shoot-$shot" ]; then
+                on_display import -window root "/out/$distro/$mode/$shot.png"
+                rm -f "$dir/shoot-$shot"
+            fi
+        done
+        sleep 0.3
+    done
+    wait "$pid" || { failed "$distro $mode"; tail -20 "$dir/run.log"; }
+    on_display sh -c 'kill $(cat /proc/[0-9]*/stat | awk "\$2 == \"(xterm)\" {print \$1}")' 2> /dev/null || true
+    python3 "$HERE/check_report.py" pasted "$dir/pasted.txt" || failed "$distro $mode: pasted text"
+}
+
+for distro in "${distros[@]}"; do
+    echo "== $distro"
+    mkdir -p "$out/$distro/selftest"; chmod 777 "$out/$distro/selftest"
+    case "$distro" in
+        fedora) build rpm "whispernib-smoke:$distro" --build-arg BASE="${base[$distro]}" ;;
+        ubuntu-24.04) build deb "whispernib-smoke:$distro" --build-arg BASE="${base[$distro]}" \
+            --build-arg GLIB=libglib2.0-0t64 --build-arg ALSA=libasound2t64 ;;
+        *) build deb "whispernib-smoke:$distro" --build-arg BASE="${base[$distro]}" ;;
+    esac
+    mounts=(-v "$image:/app.AppImage:ro" -v "$HERE:/smoke:ro" -v "$data:/data:ro"
+            -v "$model:/model.bin:ro" -v "$out/$distro/selftest:/out")
+
+    docker run --rm --network none "${mounts[@]}" "${base[$distro]}" \
+        /app.AppImage --appimage-extract-and-run --version | grep -F "WhisperNib $version " \
+        || failed "$distro: bare image"
+    # mounting inside a container needs these privileges; a desktop user needs none of them
+    docker run --rm --network none --user root --device /dev/fuse --cap-add SYS_ADMIN \
+        --security-opt apparmor=unconfined --security-opt seccomp=unconfined "${mounts[@]}" \
+        "whispernib-smoke:$distro" /smoke/in-container.sh mount | grep -F "WhisperNib $version " \
+        || failed "$distro: FUSE mount"
+    # (headless, but not without a display: importing pynput opens one)
+    docker run --rm --name "$name-app" --network none "${limits[@]}" --user tester \
+        -e HOME=/home/tester -e DISPLAY=:99 -v "$x11:/tmp/.X11-unix" "${mounts[@]}" \
+        "whispernib-smoke:$distro" \
+        /smoke/in-container.sh selftest > "$out/$distro/selftest/run.log" 2>&1 \
+        || { failed "$distro: selftest"; tail -20 "$out/$distro/selftest/run.log"; }
+    python3 "$HERE/check_report.py" selftest "$out/$distro/selftest/selftest.json" \
+        --version "$version" || failed "$distro: selftest report"
+
+    if ! docker inspect --format '{{.State.Status}}' "$name-server" > /dev/null 2>&1; then
+        docker run -d --rm --name "$name-server" --network "$name" "${limits[@]}" \
+            -v "$native/whisper.cpp:/server:ro" -v "$model:/model.bin:ro" "whispernib-smoke:$distro" \
+            /server/whisper-server -m /model.bin --host 0.0.0.0 --port 8080 -ng -t 4 \
+            --inference-path /v1/audio/transcriptions > /dev/null
+    fi
+    dictate "$distro" local
+    dictate "$distro" api
+done
+
+rm -rf "$data"
+[ "$failures" = 0 ] || { echo "$failures check(s) failed"; exit 1; }
+echo 'all checks passed'

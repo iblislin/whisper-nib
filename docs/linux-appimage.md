@@ -145,6 +145,8 @@ X11 的貼上靠 `xdotool` 與剪貼簿工具，標準桌面兩個都沒有，�
 | 快捷鍵 | **不必設定**（pynput，X RECORD） | 只有焦點在 XWayland 視窗時收得到。要全域：把自己加進 `input` 群組、重新登入、`input_backend` 改 `evdev` |
 | 貼上 | **不必設定**（內附 xdotool、xsel） | 只貼得進 XWayland 視窗。其他要自己裝 `ydotool`／`dotool` 並改 `input_method` |
 | 浮動標籤 | 正常 | 位置與置頂不受控（#49） |
+| 視窗 | 正常 | 正常：Qt 用自己的 Wayland plugin（在無畫面的 weston 上實測視窗建得起來） |
+| 完全沒有 XWayland（沒有 `DISPLAY`） | | **程式起不來**：`pynput` 在 import 時就要連 X。原始碼安裝也一樣，屬於 #49 |
 
 Ubuntu 22.04／24.04 的登入畫面可以選「Ubuntu on Xorg」；較新的 GNOME（Fedora、Ubuntu 25.10 起）已經拿掉 X11 工作階段，那裡只有 Wayland（這一句是既有知識，沒有在這次測試中驗證）。
 
@@ -196,9 +198,10 @@ Qt 與 FFmpeg 是 LGPL、動態連結、每個都是單獨的檔案。使用者�
 
 - 手動觸發：建置、檢查、在四個發行版的容器裡跑，留下 artifact，不發佈。
 - `v*` tag：同上，再把檔案附到該 tag 的 release。`win-v*` 不觸發（那個鏡像只給舊的 Windows 更新程式）。
-- **不會擋到也不會搶 Windows 的 release**：兩個 workflow 沒有相依；這個失敗，MSI 照發。release 不存在時建立它、已存在就只加檔案，和 `server.yml` 的 `release-assets` 同一個寫法；發佈只碰自己的兩個資產，從不改 release 的標題與說明。
+- **不會擋到也不會搶 Windows 的 release**：兩個 workflow 沒有相依；這個失敗，MSI 照發。`windows-msi.yml` 是先列出 release、再建立缺少的那個，如果這裡剛好在兩步之間建立，Windows 那一步就會失敗。所以這裡**從不建立 release**，只等別的 workflow 建好（最多 4.5 小時，逾時就單獨重跑這個 job），也從不改 release 的標題與說明，只碰自己的兩個資產。
 - **檢查碼**：`SHA256SUMS.txt` 是 Windows 那個 job 的，每次由它自己的清單重寫並覆蓋，往裡面加一行會被蓋掉，而 Windows 的更新程式又把它當成「release 已經完整」的訊號。所以另外發 **`SHA256SUMS-linux.txt`**，與伺服器的 `SHA256SUMS-server.txt` 同一個做法，**最後上傳**，將來的 AppImage 更新功能也用它當完整的訊號。
-- 原生部分（whisper.cpp、FFmpeg …，8 核約 10 分鐘）以 `packaging/linux/` 相關檔案的雜湊快取。
+- 原生部分（whisper.cpp、FFmpeg …，8 核約 10 分鐘）與建置用的容器映像檔以 `packaging/linux/` 相關檔案的雜湊快取，所以 snapshot 服務停擺時，快取還在就照樣能發佈。tag 的執行只讀得到 `main` 的快取：改過 `packaging/linux/` 之後在 `main` 手動跑一次。
+- 這個 workflow 還沒有在 GitHub 上跑過（開發時不推送）；本機跑過的是它呼叫的 `build.sh` 與 `smoke/run.sh`，以及 `actionlint`。
 
 ## 實測：乾淨的系統
 
@@ -211,6 +214,8 @@ Qt 與 FFmpeg 是 LGPL、動態連結、每個都是單獨的檔案。使用者�
 | 視窗、設定頁 | 過 | 過 | 過 | 過 |
 | 本機模式（CPU）：快捷鍵 → 錄音 → 轉寫 → 貼上 | 過 | 過 | 過 | 過 |
 | API 模式：同上，對本機的 whisper-server | 過 | 過 | 過 | 過 |
+
+這張表由 `packaging/linux/smoke/run.sh` 產生，CI 跑的是同一支。另外手動測過：有 Secret Service（gnome-keyring）時金鑰存取成功；設定視窗的「立即重新啟動」換到新的掛載點、舊的消失。
 
 「快捷鍵」是 `xdotool` 送出的 X11 按鍵，「錄音」是 ALSA 的 file plugin 播放音檔（經過內附的 PortAudio），貼上的目標是 xterm。它們證明整條路徑在 X11 上是通的，**不等於**真的鍵盤與麥克風。
 

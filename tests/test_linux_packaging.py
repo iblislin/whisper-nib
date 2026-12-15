@@ -1,0 +1,328 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#33: the AppImage's packaging (packaging/linux/, docs/linux-appimage.md), as far as it can be checked
+without building one: the pins agree with the Windows build, the exported requirements with
+poetry.lock, the default configuration with the schema, and the rules that decide what the bundle
+leaves out do what they say.
+
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_linux_packaging
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LINUX = os.path.join(REPO, 'packaging', 'linux')
+for folder in (os.path.join(REPO, 'src'), os.path.join(REPO, 'tools'), LINUX,
+               os.path.join(LINUX, 'smoke'), os.path.join(REPO, 'tests')):
+    sys.path.insert(0, folder)
+sys.dont_write_bytecode = True
+
+import check_bundle  # noqa: E402
+import check_report  # noqa: E402
+import linux_bundle_prune as prune  # noqa: E402
+import linux_notices  # noqa: E402
+import make_linux_default_config as linux_config  # noqa: E402
+import make_windows_default_config as windows_config  # noqa: E402
+import test_poetry_lock as lock_tools  # noqa: E402
+from whisperwriter import config_models  # noqa: E402
+
+
+def read(*parts):
+    with open(os.path.join(REPO, *parts), encoding='utf-8') as f:
+        return f.read()
+
+
+class Pins(unittest.TestCase):
+    def test_the_engine_and_python_are_the_windows_builds(self):
+        env = yaml.safe_load(read('.github', 'workflows', 'windows-msi.yml'))['env']
+        pins = linux_notices.pins()
+        for name in ('WHISPER_CPP_TAG', 'WHISPER_CPP_SHA', 'VULKAN_SDK_VERSION', 'PYTHON_VERSION',
+                     'FFMPEG_VERSION', 'FFMPEG_SHA256'):
+            self.assertEqual(pins[name], str(env[name]), name)
+
+    def test_the_urls_name_the_pinned_versions_and_have_a_digest(self):
+        pins = linux_notices.pins()
+        self.assertIn(pins['VULKAN_SDK_VERSION'], pins['VULKAN_SDK_URL'])
+        self.assertIn('cpython-' + pins['PYTHON_VERSION'] + '+', pins['PYTHON_URL'])
+        urls = [name for name in pins if name.endswith('_URL')]
+        self.assertGreater(len(urls), 5)
+        for name in urls:
+            self.assertRegex(pins[name[:-4] + '_SHA256'], r'^[0-9a-f]{64}$', name)
+
+    def test_the_base_image_is_pinned_by_digest(self):
+        self.assertRegex(read('packaging', 'linux', 'Dockerfile'),
+                         r'(?m)^FROM ubuntu:22\.04@sha256:[0-9a-f]{64}$')
+
+    def test_ffmpeg_has_the_components_of_the_windows_build(self):
+        def components(text):
+            text = re.sub(r'(?m)^#.*$', '', text)
+            return sorted(re.findall(
+                r'--enable-(?:protocol|demuxer|decoder|parser|filter|muxer|encoder)=\S+', text))
+        windows = components(read('packaging', 'windows', 'build-ffmpeg.sh'))
+        self.assertGreater(len(windows), 5)
+        self.assertEqual(components(read('packaging', 'linux', 'build-native.sh')), windows)
+
+
+class Requirements(unittest.TestCase):
+    GROUPS = {'main', 'appimage', 'build'}
+    REGENERATE = ('poetry export --only main,appimage,build '
+                  '-o packaging/linux/requirements.txt')
+
+    def setUp(self):
+        self.lock = lock_tools.lock_entries(read('poetry.lock'), self.GROUPS)
+        self.export = lock_tools.export_entries(read('packaging', 'linux', 'requirements.txt'))
+
+    def test_the_export_is_the_lock(self):
+        self.assertIn(('pyside6-essentials', '6.12.1'), self.lock)      # control, both sides
+        self.assertIn(('pyside6-essentials', '6.12.1'), self.export)
+        self.assertEqual(sorted(self.export), sorted(self.lock), f'run: {self.REGENERATE}')
+        stale = [k for k in self.lock if self.lock[k][1] != self.export[k][1]]
+        self.assertEqual(stale, [], f'hashes differ; run: {self.REGENERATE}')
+
+    def test_what_is_installed_on_linux(self):
+        names = {name for name, _version in linux_notices.locked_packages()}
+        for name in ('evdev', 'python-xlib', 'truststore', 'secretstorage', 'pyinstaller'):
+            self.assertIn(name, names)
+        for name in ('faster-whisper', 'ctranslate2', 'nvidia-cublas-cu12', 'nvidia-cudnn-cu12',
+                     'onnxruntime', 'av', 'pywin32-ctypes'):
+            self.assertNotIn(name, names)
+
+    def test_the_same_versions_as_the_source_install(self):
+        linux = lock_tools.lock_entries(read('poetry.lock'), {'linux'})
+        appimage = lock_tools.lock_entries(read('poetry.lock'), {'appimage'})
+        shared = {n for n, _ in linux} & {n for n, _ in appimage}
+        self.assertIn('evdev', shared)
+        self.assertEqual({k for k in linux if k[0] in shared}, {k for k in appimage if k[0] in shared})
+
+
+def flat(tree, trail=()):
+    out = {}
+    for key, value in tree.items():
+        if isinstance(value, dict):
+            out.update(flat(value, trail + (key,)))
+        else:
+            out[trail + (key,)] = value
+    return out
+
+
+class DefaultConfig(unittest.TestCase):
+    def test_the_differences_from_the_windows_default(self):
+        linux, windows = flat(linux_config.build_config()), flat(windows_config.build_config())
+        self.assertEqual({k: linux[k] for k in linux if linux[k] != windows.get(k)},
+                         {('model_options', 'whispercpp', 'server_path'): 'whisper.cpp/whisper-server'})
+        self.assertEqual(set(windows) - set(linux), {('correction_popup', 'hotkey')})
+
+    def test_what_a_new_user_gets(self):
+        config = flat(linux_config.build_config())
+        self.assertEqual(config['recording_options', 'recording_mode'], 'continuous')
+        self.assertEqual(config['recording_options', 'input_backend'], 'pynput')
+        self.assertEqual(config['model_options', 'local', 'backend'], 'whispercpp')
+        self.assertIs(config['model_options', 'use_api'], False)
+
+    def test_the_rendered_file_is_a_current_valid_configuration(self):
+        data = yaml.safe_load(linux_config.render(linux_config.build_config(), 'abc', '2026-12-15'))
+        self.assertEqual(data.pop('schema_version'), config_models.SCHEMA_VERSION)
+        config_models.Config.model_validate(data)
+
+
+class Prune(unittest.TestCase):
+    KEPT = ('PySide6/Qt/plugins/platforms/libqxcb.so', 'PySide6/Qt/plugins/platforms/libqwayland.so',
+            'PySide6/Qt/plugins/platforms/libqoffscreen.so',
+            'PySide6/Qt/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so',
+            'PySide6/Qt/plugins/platformthemes/libqxdgdesktopportal.so',
+            'PySide6/Qt/plugins/wayland-shell-integration/libxdg-shell.so',
+            'PySide6/Qt/lib/libQt6Svg.so.6', 'libxcb-cursor.so.0', 'libxkbcommon.so.0',
+            'libportaudio.so.2', 'libpython3.14.so.1.0', 'opencc/clib/share/opencc/s2tw.json',
+            'assets/whispernib-logo.ico')
+    DROPPED = ('libstdc++.so.6', 'libX11.so.6', 'libxcb.so.1', 'libglib-2.0.so.0', 'libasound.so.2',
+               'libfontconfig.so.1', 'PySide6/Qt/plugins/platformthemes/libqgtk3.so',
+               'PySide6/Qt/plugins/tls/libqopensslbackend.so',
+               'PySide6/Qt/plugins/xcbglintegrations/libqxcb-glx-integration.so',
+               'PySide6/Qt/lib/libQt6OpenGL.so.6', 'opencc/clib/bin/opencc')
+
+    def test_keep(self):
+        self.assertEqual([p for p in self.KEPT if not prune.keep(p)], [])
+        self.assertEqual([p for p in self.DROPPED if prune.keep(p)], [])
+
+    def test_orphans_go_and_what_is_still_needed_stays(self):
+        needs = {'/w/a.so': ['libk.so.1'], '/usr/lib/libk.so.1': ['libl.so.1'],
+                 '/usr/lib/libl.so.1': [], '/usr/lib/libmount.so.1': ['libblkid.so.1'],
+                 '/usr/lib/libblkid.so.1': []}
+        entries = [(path.rsplit('/', 1)[-1], path, 'BINARY') for path in needs]
+        kept = prune.drop_orphans(entries, needed=needs.__getitem__)
+        self.assertEqual([e[0] for e in kept], ['a.so', 'libk.so.1', 'libl.so.1'])
+
+
+OBJDUMP = '''
+Dynamic Section:
+  NEEDED               libc.so.6
+  NEEDED               libfoo.so.1
+  SONAME               libbar.so.2
+
+Version definitions:
+1 0x01 0x0c1d2e3f GLIBC_2.99
+
+Version References:
+  required from libc.so.6:
+    0x09691a75 0x00 03 GLIBC_2.2.5
+    0x069691b5 0x00 02 GLIBC_2.35
+'''
+
+
+class CheckBundle(unittest.TestCase):
+    def test_objdump_output(self):
+        needed, soname, glibc = check_bundle.parse_objdump(OBJDUMP)
+        self.assertEqual((needed, soname), (['libc.so.6', 'libfoo.so.1'], 'libbar.so.2'))
+        self.assertEqual(glibc, ['2.2.5', '2.35'])      # references, never its own definitions
+
+    def test_an_incomplete_bundle_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            problems, _host, _newest, count = check_bundle.check(tmp, '2.35')
+        self.assertEqual(count, 0)
+        self.assertIn('no ELF file under ' + tmp, problems)
+        self.assertIn('tools/xdotool is missing', problems)
+
+
+class SpecFollowsTheWindowsSpec(unittest.TestCase):
+    """whispernib.spec runs the top of the Windows spec; these are its assumptions about it."""
+
+    def setUp(self):
+        self.windows = read('packaging', 'windows', 'whisperwriter.spec')
+        self.linux = read('packaging', 'linux', 'whispernib.spec')
+
+    def test_the_cut_is_where_the_lists_are_complete(self):
+        marker = '\na = Analysis('
+        self.assertEqual(self.windows.count(marker), 1)
+        top = self.windows.split(marker)[0]
+        for name in ('ROOT =', 'SRC =', 'ASSETS =', 'datas = [', 'binaries =', 'hiddenimports = [',
+                     'excludes = ['):
+            self.assertIn('\n' + name, top)
+        compile(top, 'whisperwriter.spec', 'exec')
+
+    def test_the_windows_only_imports_are_still_in_it(self):
+        names = re.findall(r"'([^']+)'", self.linux.split('WINDOWS_ONLY = (')[1].split(')')[0])
+        self.assertGreater(len(names), 3)
+        for name in names:
+            self.assertIn(f"'{name}'", self.windows)
+
+
+class Workflow(unittest.TestCase):
+    """The rules of the workflow's header: it can neither block nor race the Windows release."""
+
+    def setUp(self):
+        self.text = read('.github', 'workflows', 'linux-appimage.yml')
+        self.doc = yaml.safe_load(self.text)
+        self.runs = '\n'.join(step.get('run', '') for job in self.doc['jobs'].values()
+                              for step in job['steps'])
+
+    def test_it_never_makes_or_edits_a_release_nor_the_windows_checksums(self):
+        self.assertIn('gh release upload', self.runs)       # control
+        for forbidden in ('gh release create', 'gh release edit', 'SHA256SUMS.txt'):
+            self.assertNotIn(forbidden, self.runs)
+        windows = read('.github', 'workflows', 'windows-msi.yml')
+        self.assertNotIn('linux-appimage', windows)
+
+    def test_the_checksums_go_up_last(self):
+        uploads = [line for line in self.runs.splitlines() if 'gh release upload' in line]
+        self.assertEqual(len(uploads), 2)
+        self.assertIn('SHA256SUMS-linux.txt', uploads[-1])
+
+    def test_only_a_v_tag_publishes(self):
+        triggers = self.doc[True]       # YAML 1.1 reads the key `on` as a boolean
+        self.assertEqual(triggers['push'], {'tags': ['v*']})
+        self.assertIn("github.event_name == 'push'", self.doc['jobs']['release']['if'])
+        self.assertEqual(self.doc['permissions'], {'contents': 'read'})
+
+    def test_every_action_is_pinned_as_in_the_other_workflows(self):
+        uses = re.findall(r'uses: (\S+@[0-9a-f]{40} # v\S+)', self.text)
+        self.assertEqual(len(uses), self.text.count('uses:'))
+        others = read('.github', 'workflows', 'windows-msi.yml')
+        self.assertEqual([u for u in set(uses) if u not in others], [])
+
+
+class SmokeReport(unittest.TestCase):
+    def report(self, **changes):
+        with open(check_report.EXPECT, encoding='utf-8') as f:
+            expected = json.load(f)
+        good = {'frozen': True, 'variant': 'appimage', 'version': '0.3.2', 'backend': 'whispercpp',
+                'use_api': False, 'update_token': 'absent', 'chime_found': True, 'status': 0,
+                'model_source': 'models_dir', 'skill_files': check_report.skill_files(),
+                'opencc_probe': expected['opencc_probe'],
+                'token_probe_count': expected['token_probe_count'],
+                'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
+                                'icons': 40, 'noto_flags': 10},
+                'raw_text': 'what your country can do for you'}
+        return check_report.selftest_problems(dict(good, **changes), expected, '0.3.2')
+
+    def test_a_good_report_passes_and_each_fault_is_named(self):
+        self.assertEqual(self.report(), [])
+        self.assertGreater(check_report.skill_files(), 3)       # control: the folder was counted
+        for change in ({'variant': None}, {'version': '0.3.1'}, {'opencc_probe': ''},
+                       {'skill_files': 0}, {'raw_text': ''}, {'status': 2}):
+            self.assertEqual(len(self.report(**change)), 1, change)
+        self.assertEqual(self.report(error='boom'), ['boom'])
+        self.assertEqual(len(self.report(fomantic_qt={'fonts': 3})), 4)
+
+    def test_pasted_text(self):
+        self.assertEqual(check_report.pasted_problems('for your Country.\n'), [])
+        self.assertEqual(len(check_report.pasted_problems('')), 1)
+
+
+class ScriptsAndDesktopFile(unittest.TestCase):
+    def test_the_shell_scripts_parse(self):
+        for name, shell in (('build.sh', 'bash'), ('build-native.sh', 'bash'), ('common.sh', 'bash'),
+                            ('build-app.sh', 'bash'), ('AppRun', 'sh'), ('smoke/run.sh', 'bash'),
+                            ('smoke/in-container.sh', 'sh')):
+            done = subprocess.run([shell, '-n', os.path.join(LINUX, name)], capture_output=True,
+                                  text=True)
+            self.assertEqual(done.returncode, 0, name + done.stderr)
+
+    def test_apprun_routes_fcitx_and_finds_the_tools(self):
+        """Run AppRun itself over a stand-in program that prints what it was given."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = os.path.join(tmp, 'usr', 'lib', 'whispernib')
+            os.makedirs(os.path.join(app, '_internal'))
+            with open(os.path.join(app, '_internal', 'build-info.json'), 'w') as f:
+                f.write('{"version": "0.3.2", "commit": "abc", "build_date": "2026-12-15"}\n')
+            program = os.path.join(app, 'WhisperNib')
+            with open(program, 'w') as f:
+                f.write('#!/bin/sh\nprintf "%s\\n" "$QT_IM_MODULE" "$QT_QPA_PLATFORMTHEME" "$PATH" "$*"\n')
+            os.chmod(program, 0o755)
+            apprun = os.path.join(tmp, 'AppRun')
+            with open(apprun, 'w') as f:
+                f.write(read('packaging', 'linux', 'AppRun'))
+            os.chmod(apprun, 0o755)
+
+            def run(*args, **environ):
+                done = subprocess.run([apprun, *args], capture_output=True, text=True, check=True,
+                                      env={'PATH': '/usr/bin:/bin', **environ})
+                return done.stdout.splitlines()
+
+            real = os.path.realpath(app)
+            self.assertEqual(run('--version'), ['WhisperNib 0.3.2 (abc)'])
+            self.assertEqual(run('-a', 'b c', QT_IM_MODULE='fcitx'), [
+                'ibus', 'xdgdesktopportal',
+                f'{real}/libexec/fake-ibus:{real}/tools:/usr/bin:/bin', '-a b c'])
+            self.assertEqual(run(QT_IM_MODULE='ibus', QT_QPA_PLATFORMTHEME='kde'), [
+                'ibus', 'kde', f'{real}/tools:/usr/bin:/bin', ''])
+
+    def test_the_desktop_file(self):
+        text = read('packaging', 'linux', 'whispernib.desktop')
+        for line in ('Type=Application', 'Exec=WhisperNib', 'Icon=whispernib', 'Terminal=false'):
+            self.assertIn('\n' + line + '\n', text)
+
+
+if __name__ == '__main__':
+    unittest.main()
