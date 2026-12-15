@@ -305,9 +305,9 @@ class SidecarTests(unittest.TestCase):
     def test_it_holds_no_secret_like_value(self):
         self.assertIsNotNone(re.search(r'[A-Za-z0-9]{8,}', self.text))        # control: the scan has input
         for number, line in enumerate(self.text.splitlines(), 1):
-            # a PowerShell cmdlet name (Get-NetFirewallApplicationFilter, 32 characters) is not a token
-            scanned = re.sub(r'\b[A-Z][a-z]+-[A-Z][A-Za-z]+\b', '', line.replace('---', ''))
-            self.assertIsNone(re.search(r'[A-Za-z0-9+_=-]{32,}', scanned),
+            # a PowerShell cmdlet (Verb-Noun, letters only) can be that long and is no secret
+            words = re.sub(r'\b[A-Z][a-z]+-[A-Za-z]+\b', '', line.replace('---', ''))
+            self.assertIsNone(re.search(r'[A-Za-z0-9+_=-]{32,}', words),
                               f'line {number}: a long token-like run')
             self.assertIsNone(re.search(r'(?i)(bearer\s+\S{8,}|sk-[A-Za-z0-9]{10,}|ghp_|glpat-)', line),
                               f'line {number}')

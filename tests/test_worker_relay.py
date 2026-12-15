@@ -220,6 +220,9 @@ class Crash(unittest.TestCase):
     def test_deleting_the_sampler_while_a_sample_is_delivered_never_crashes(self):
         self.run_probe('resource_sampler')
 
+    def test_deleting_the_skill_buttons_while_a_read_is_delivered_never_crashes(self):
+        self.run_probe('skill_buttons')         # #128: the installed skill is read on a thread
+
 
 if __name__ == '__main__':
     unittest.main()

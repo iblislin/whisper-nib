@@ -37,14 +37,31 @@ only asks `attach(name, field)` for the action the field declares.
                     not advise another folder). Every outcome is one line on stdout.
 
     install_server_skill
-                    「安裝到 Claude Code」 (#112): copies the same skill straight into Claude Code's
-                    skills folder (skill_install.py: `$CLAUDE_CONFIG_DIR/skills/` or
-                    `~/.claude/skills/`). A folder already there is only replaced after a themed
-                    confirmation (「覆蓋」 / 「取消」; cancelling changes nothing); a success is a
-                    themed message with the path and the hint to start a new Claude Code session;
-                    a failure leaves the old folder, goes through error_log.report (stage 'export',
-                    or 'skill' for anything but an OSError, #126) and says the reason in plain
-                    words under the setting.
+                    「安裝到 Claude Code」 (#112, #128): a button group (ui/skill_buttons.py), not
+                    one button. Left, the main action with the installed version in its text:
+                    install, 「更新 skill（0.3.0 → 0.3.1）」, a downgrade, 「還原 skill」 for an
+                    edited copy of this version, or a disabled 「已安裝 0.3.1（最新）」; right, an
+                    icon-only red trash button 「從 Claude Code 移除」 while a skill is installed.
+                    The state is read by skill_install.inspect on a worker thread when the group
+                    is shown and again after each write. Copies the same skill straight into
+                    Claude Code's skills folder (skill_install.py: `$CLAUDE_CONFIG_DIR/skills/` or
+                    `~/.claude/skills/`). A folder already there is only replaced after ONE themed
+                    question (update, downgrade, or an edited / unrecorded copy that lists the
+                    changed files and says where the backup goes; a running server is not
+                    updated); cancelling changes nothing; a success is a themed message with the
+                    path, the backup place when there is one and the hint to start a new Claude
+                    Code session; a failure leaves the old folder, goes through error_log.report
+                    (stage 'export', or 'skill' for anything but an OSError, #126) and says the
+                    reason in plain words under the setting. The click looks at the folder again
+                    at that moment.
+
+    remove_server_skill
+                    The trash button of that group (#128; not an entry of ACTIONS): one question
+                    that names the folder and says that a running server, its settings and its
+                    keys are not touched; an unedited copy is deleted, an edited one, one with
+                    extra files or one nothing records is moved to the backup place instead, a
+                    link is removed alone. A failure leaves the folder, goes through
+                    error_log.report (stage 'skill-remove') and says the reason under the setting.
 
     import_connection
                     「匯入連線設定…」 (#112): reads a `whispernib-connection.json` that the skill
@@ -75,7 +92,7 @@ from whisperwriter.semantic_qt import Modal
 from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, px
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui import theme
+from whisperwriter.ui import skill_buttons, theme
 from whisperwriter.ui.preview_wave import speech_like_stream
 from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
 
@@ -297,23 +314,62 @@ def run_download_server_skill(field):
 
 # -- install_server_skill (#112) -------------------------------------------------------------
 INSTALL_CONTEXT = 'setting_actions:install_server_skill'
-INSTALL_TEXT = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Install for Claude Code')
-INSTALL_TIP = QT_TRANSLATE_NOOP(
-    'setting_actions:install_server_skill',
-    "Copy the server setup skill into Claude Code's skills folder. Then you can ask Claude Code "
-    'to set up a WhisperNib server for you.')
-INSTALL_CONFIRM_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill',
-                                          'Skill already installed')
-INSTALL_CONFIRM_TEXT = QT_TRANSLATE_NOOP(
-    'setting_actions:install_server_skill',
-    'A skill with the same name is already installed. Overwrite it?\n{path}')
-INSTALL_OVERWRITE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Overwrite')
+INSTALL_TEXT = skill_buttons.INSTALL_TEXT       # the group's own texts live in ui/skill_buttons.py
+INSTALL_TIP = skill_buttons.INSTALL_TIP
 INSTALL_CANCEL = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Cancel')
+# the one question before a replacement (#128): update, downgrade, restore, or a copy that may be edited
+UPDATE_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Update the skill')
+UPDATE_QUESTION = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Replace the skill in Claude Code with the one in this app ({old} → {new})?\n{path}')
+UPDATE_YES = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Update')
+DOWNGRADE_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill',
+                                    'Install an older skill?')
+DOWNGRADE_WARNING = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'The skill in Claude Code ({old}) is newer than the one in this app ({new}). This is a '
+    'downgrade: the older one takes its place.')
+DOWNGRADE_YES = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Downgrade')
+RESTORE_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Restore the skill')
+RESTORE_QUESTION = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Put the skill of this app ({new}) back in place of the copy in Claude Code?\n{path}')
+RESTORE_YES = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Restore')
+EDITED_WARNING = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'This copy was changed after it was installed:\n{files}')
+UNKNOWN_WARNING = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Nothing records which version this copy is or whether it was changed (it was installed by '
+    'an earlier WhisperNib, or by hand), so it may hold your changes.')
+FILE_CHANGED = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'changed')
+FILE_REMOVED = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'deleted')
+FILE_ADDED = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'added')
+FILES_MORE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', '… and {count} more')
+KEPT_AT = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'The old folder is not deleted: it is kept in {folder} (a folder named with the date and '
+    'time), outside the skills folder, so Claude Code does not load it.')
+LINK_WARNING = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'This folder is a link to {target}. Only the link is replaced; {target} and what is in it '
+    'are not touched.')
+SERVER_NOT_UPDATED = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'A WhisperNib server that is already running is not updated by this: update the server '
+    'itself.')
 INSTALLED_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Skill installed')
 INSTALLED_TEXT = QT_TRANSLATE_NOOP(
     'setting_actions:install_server_skill',
     'Installed to {path}.\n\nStart a new Claude Code session: it loads the skill when it starts. '
     'Then ask it to "set up a WhisperNib server for me".')
+UPDATED_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Skill updated')
+UPDATED_TEXT = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Updated {path}.\n\nStart a new Claude Code session: it loads the skill when it starts. A '
+    'WhisperNib server that is already running is not updated by this.')
+BACKUP_KEPT = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill', 'The old copy is kept in {path}.')
 INSTALLED_LEFTOVER = QT_TRANSLATE_NOOP(
     'setting_actions:install_server_skill',
     'The old copy could not be removed and is still in {path}. Delete that folder, or Claude Code '
@@ -322,6 +378,47 @@ INSTALL_FAILED = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Not 
 INSTALL_NO_PERMISSION = QT_TRANSLATE_NOOP(
     'setting_actions:install_server_skill',
     'You are not allowed to write to the skills folder; check its permissions.')
+# removing it (#128)
+REMOVE_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Remove the skill')
+REMOVE_QUESTION = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Remove the server setup skill from Claude Code?\n{path}')
+REMOVE_YES = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Remove')
+REMOVE_SCOPE = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Only this folder is touched. A WhisperNib server that is running, its settings and its keys '
+    'stay as they are.')
+REMOVE_KEPT_AT = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'So that nothing of yours is lost it is not deleted: it is moved to {folder} (a folder named '
+    'with the date and time), outside the skills folder, so Claude Code does not load it.')
+REMOVE_LINK = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'This folder is a link to {target}. Only the link is removed; {target} and what is in it are '
+    'not touched.')
+REMOVED_TITLE = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Skill removed')
+REMOVED_DELETED = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Removed {path}.\n\nClaude Code stops offering the skill in a new session.')
+REMOVED_MOVED = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Removed {path}. The copy was moved to {backup}.\n\nClaude Code stops offering the skill in a '
+    'new session.')
+REMOVED_LINK = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'Removed the link {path}. {target} was not touched.\n\nClaude Code stops offering the skill in '
+    'a new session.')
+REMOVED_ABSENT = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill', 'There was nothing to remove: {path} is not there.')
+REMOVED_LEFTOVER = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'A part of it could not be deleted and is still in {path}. Delete that folder by hand.')
+REMOVE_FAILED = QT_TRANSLATE_NOOP('setting_actions:install_server_skill', 'Not removed: {reason}')
+REMOVE_NO_PERMISSION = QT_TRANSLATE_NOOP(
+    'setting_actions:install_server_skill',
+    'The folder, or a file in it, is in use or protected. Close Claude Code and any terminal or '
+    'editor that has it open, then try again.')
+FILES_SHOWN = 8                 # names listed in a question before 「… and N more」
 
 
 def _install_tr(text):
@@ -335,41 +432,191 @@ def _os_reason(error):
     return f'{reason}: {filename}' if filename else reason
 
 
+def _skill_changed(field):
+    """The folder was written (or a write failed): the group forgets what it read and reads again
+    on a worker thread, so its text is the plain one until the answer is in."""
+    group = getattr(field, 'skill_buttons', None)
+    if group is not None:
+        group.changed()
+
+
+def _files_text(inspection):
+    """One `• name (changed|deleted|added)` line per file that differs from the manifest, the
+    first FILES_SHOWN of them, then 「… and N more」."""
+    rows = ([(n, FILE_CHANGED) for n in inspection.changed]
+            + [(n, FILE_REMOVED) for n in inspection.removed]
+            + [(n, FILE_ADDED) for n in inspection.added])
+    rows.sort()
+    lines = [f'• {name} ({_install_tr(word)})' for name, word in rows[:FILES_SHOWN]]
+    if len(rows) > FILES_SHOWN:
+        lines.append(_install_tr(FILES_MORE).format(count=len(rows) - FILES_SHOWN))
+    return '\n'.join(lines)
+
+
+def _may_hold_edits(inspection):
+    """The copy is not proved unedited: it differs from its manifest, or has none to say."""
+    return inspection.edited and not inspection.link
+
+
+def _keeping_lines(inspection, dest, link_text, kept_at):
+    """The paragraphs that say what becomes of the folder that is there: a link is only replaced
+    or removed (`link_text`), a copy that may hold edits is kept in the backup place (`kept_at`
+    says so), and the files an edited copy differs in are listed."""
+    if inspection.link:
+        return [_install_tr(link_text).format(target=inspection.link_target or '?')]
+    if not _may_hold_edits(inspection):
+        return []
+    lines = []
+    if inspection.manifest == skill_install.MANIFEST_OK:
+        lines.append(_install_tr(EDITED_WARNING).format(files=_files_text(inspection)))
+    else:
+        lines.append(_install_tr(UNKNOWN_WARNING))
+    lines.append(_install_tr(kept_at).format(folder=skill_install.backups_dir(dest)))
+    return lines
+
+
+def _update_question(inspection):
+    """(title, text, the primary button) of the one question before a skill that is already there
+    is replaced: names the folder and the versions, warns of a downgrade, lists the files of an
+    edited copy and says where the old folder goes, and that a running server is not updated."""
+    new = skill_buttons.version_text(inspection.app_version)
+    old = skill_buttons.version_text(inspection.installed_version, unknown=True)
+    state = inspection.state
+    if state == skill_install.CURRENT:      # only reached for an edited copy: the button restores it
+        title, yes = RESTORE_TITLE, RESTORE_YES
+        head = _install_tr(RESTORE_QUESTION).format(new=new, path=inspection.path)
+    elif state == skill_install.NEWER:
+        title, yes = DOWNGRADE_TITLE, DOWNGRADE_YES
+        head = _install_tr(UPDATE_QUESTION).format(old=old, new=new, path=inspection.path)
+    else:
+        title, yes = UPDATE_TITLE, UPDATE_YES
+        head = _install_tr(UPDATE_QUESTION).format(old=old, new=new, path=inspection.path)
+    parts = [head]
+    if state == skill_install.NEWER:
+        parts.append(_install_tr(DOWNGRADE_WARNING).format(old=old, new=new))
+    parts += _keeping_lines(inspection, inspection.path, LINK_WARNING, KEPT_AT)
+    parts.append(_install_tr(SERVER_NOT_UPDATED))
+    return _install_tr(title), '\n\n'.join(parts), _install_tr(yes)
+
+
+def _skill_failed(field, dest, error, stage, failed_text, no_permission_text, doing):
+    """A failed install, update or removal: what the log keeps, and the reason in plain words
+    under the setting (the folder is as it was)."""
+    print(f'settings: server skill: {doing} {dest} failed: {error}')
+    if stage == error_log.SKILL:        # not the disk's doing: plain words, not the exception's
+        reason = error_log.code_summary(error_log.SKILL_UNREADABLE) + '. ' \
+            + error_log.code_advice(error_log.SKILL_UNREADABLE)
+    else:
+        reason = _os_reason(error)
+        if isinstance(error, PermissionError):
+            reason += '. ' + _install_tr(no_permission_text)
+    _skill_feedback(field, None)        # the line about an earlier download is out of date now
+    field.set_hint(_install_tr(failed_text).format(reason=reason))
+    error_log.report(error, stage=stage)
+    _skill_changed(field)
+
+
 def run_install_server_skill(field):
-    """Copy the skill into Claude Code's skills folder; ask first when it is already there."""
+    """The left button of the group. Looks at the folder NOW (not at what the page showed): put
+    the skill there when nothing is; otherwise ask once (update, downgrade, restore of an edited
+    copy; an edited copy is listed and kept in the backup place) and replace it."""
     host = field.window()
     if hasattr(host, 'bring_to_front'):
         host.bring_to_front()
     dest = skill_install.target()
-    if skill_install.exists():
-        if not Modal.confirm(host, _install_tr(INSTALL_CONFIRM_TITLE),
-                             _install_tr(INSTALL_CONFIRM_TEXT).format(path=dest),
-                             yes=_install_tr(INSTALL_OVERWRITE), no=_install_tr(INSTALL_CANCEL)):
+    version = skill_export.app_version()
+    try:
+        now = skill_install.inspect(version, dest)
+    except Exception as e:      # the folder, or this installation's own skill, could not be read
+        _skill_failed(field, dest, e, _skill_stage(e), INSTALL_FAILED, INSTALL_NO_PERMISSION,
+                      'install to')
+        return
+    if now.state == skill_install.CURRENT and not now.edited:
+        print('settings: server skill: already up to date, nothing to do')
+        _skill_changed(field)
+        return
+    if now.installed:
+        title, text, yes = _update_question(now)
+        if not Modal.confirm(host, title, text, yes=yes, no=_install_tr(INSTALL_CANCEL)):
             print('settings: server skill: install cancelled, nothing changed')
             return
     try:
-        result = skill_install.install(skill_export.app_version(), dest)
+        result = skill_install.install(version, dest)
     except Exception as e:      # whatever it was, the old folder is as it was; say why, keep a record
-        print(f'settings: server skill: install to {dest} failed: {e}')
-        stage = _skill_stage(e)
-        if stage == error_log.SKILL:        # not the disk's doing: plain words, not the exception's
-            reason = error_log.code_summary(error_log.SKILL_UNREADABLE) + '. ' \
-                + error_log.code_advice(error_log.SKILL_UNREADABLE)
-        else:
-            reason = _os_reason(e)
-            if isinstance(e, PermissionError):
-                reason += '. ' + _install_tr(INSTALL_NO_PERMISSION)
-        _skill_feedback(field, None)        # the line about an earlier download is out of date now
-        field.set_hint(_install_tr(INSTALL_FAILED).format(reason=reason))
-        error_log.report(e, stage=stage)
+        _skill_failed(field, dest, e, _skill_stage(e), INSTALL_FAILED, INSTALL_NO_PERMISSION,
+                      'install to')
         return
     print(f'settings: server skill: installed to {result.path}'
-          f'{" (replaced the old folder)" if result.replaced else ""}')
+          f'{" (replaced the old folder)" if result.replaced else ""}'
+          f'{" (the old one is kept in " + result.backup + ")" if result.backup else ""}')
     _skill_feedback(field, None)
-    text = _install_tr(INSTALLED_TEXT).format(path=result.path)
+    text = _install_tr(UPDATED_TEXT if result.replaced else INSTALLED_TEXT).format(path=result.path)
+    if result.backup:
+        text += '\n\n' + _install_tr(BACKUP_KEPT).format(path=result.backup)
     if result.leftover:
         text += '\n\n' + _install_tr(INSTALLED_LEFTOVER).format(path=result.leftover)
-    Modal.message(host, _install_tr(INSTALLED_TITLE), text)
+    _skill_changed(field)
+    Modal.message(host, _install_tr(UPDATED_TITLE if result.replaced else INSTALLED_TITLE), text)
+
+
+def run_remove_server_skill(field):
+    """The trash button of the group. Looks at the folder NOW; asks once, naming the folder and
+    saying that a running server, its settings and its keys are not touched; then removes it: an
+    unedited copy is deleted, an edited one, one with extra files and one nothing records are
+    moved to the backup place, a link goes alone."""
+    host = field.window()
+    if hasattr(host, 'bring_to_front'):
+        host.bring_to_front()
+    dest = skill_install.target()
+    try:
+        now = skill_install.inspect(skill_export.app_version(), dest, compare_content=False)
+    except Exception as e:      # the folder could not be read through
+        _skill_failed(field, dest, e, error_log.SKILL_REMOVE, REMOVE_FAILED, REMOVE_NO_PERMISSION,
+                      'remove')
+        return
+    if not now.installed:
+        print('settings: server skill: nothing to remove')
+        Modal.message(host, _install_tr(REMOVE_TITLE),
+                      _install_tr(REMOVED_ABSENT).format(path=dest))
+        _skill_changed(field)
+        return
+    parts = [_install_tr(REMOVE_QUESTION).format(path=dest)]
+    parts += _keeping_lines(now, dest, REMOVE_LINK, REMOVE_KEPT_AT)
+    parts.append(_install_tr(REMOVE_SCOPE))
+    if not Modal.confirm(host, _install_tr(REMOVE_TITLE), '\n\n'.join(parts),
+                         yes=_install_tr(REMOVE_YES), no=_install_tr(INSTALL_CANCEL)):
+        print('settings: server skill: remove cancelled, nothing changed')
+        return
+    try:
+        result = skill_install.remove(dest)
+    except Exception as e:      # the folder is as it was; say why, keep a record
+        _skill_failed(field, dest, e, error_log.SKILL_REMOVE, REMOVE_FAILED, REMOVE_NO_PERMISSION,
+                      'remove')
+        return
+    print(f'settings: server skill: removed {result.path} ({result.action})')
+    _skill_feedback(field, None)
+    if result.action == skill_install.MOVED:
+        text = _install_tr(REMOVED_MOVED).format(path=result.path, backup=result.backup)
+    elif result.action == skill_install.UNLINKED:
+        text = _install_tr(REMOVED_LINK).format(path=result.path, target=result.link_target or '?')
+    elif result.action == skill_install.ABSENT:
+        text = _install_tr(REMOVED_ABSENT).format(path=result.path)
+    else:
+        text = _install_tr(REMOVED_DELETED).format(path=result.path)
+    if result.leftover:
+        text += '\n\n' + _install_tr(REMOVED_LEFTOVER).format(path=result.leftover)
+    _skill_changed(field)
+    Modal.message(host, _install_tr(REMOVED_TITLE), text)
+
+
+def _build_install_group(name, action, field):
+    """The group of 「安裝到 Claude Code」 and the trash button (ui/skill_buttons.py), kept on the
+    field as `skill_buttons`."""
+    group = skill_buttons.SkillButtons(
+        lambda: run_install_server_skill(field), lambda: run_remove_server_skill(field),
+        lambda: skill_install.inspect(skill_export.app_version()))
+    field.skill_buttons = group
+    return group
 
 
 # -- import_connection (#112) ----------------------------------------------------------------
@@ -518,6 +765,7 @@ ACTIONS = {
         'tooltip': INSTALL_TIP,
         'icon': 'plus',
         'run': run_install_server_skill,
+        'build': _build_install_group,      # #128: a group with the trash button, not one button
     },
     IMPORT_CONNECTION: {
         'context': IMPORT_CONTEXT,
@@ -530,6 +778,8 @@ ACTIONS = {
 
 
 def _button(name, action, field):
+    if 'build' in action:
+        return action['build'](name, action, field)
     context = action.get('context', CONTEXT)
     button = QPushButton(translate(context, action['text']))
     button.setToolTip(translate(context, action['tooltip']))

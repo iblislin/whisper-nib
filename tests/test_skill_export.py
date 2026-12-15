@@ -264,6 +264,10 @@ class FromACrlfCheckout(unittest.TestCase):
                 with open(path, 'rb') as f:
                     installed[f'{skill_export.SKILL_NAME}/'
                               + os.path.relpath(path, dest).replace(os.sep, '/')] = f.read()
+        # the install's manifest (#128) is its own file; the zip does not hold one
+        manifest = f'{skill_export.SKILL_NAME}/{skill_install.MANIFEST_NAME}'
+        self.assertIn(manifest, installed)
+        del installed[manifest]
         self.assertEqual(installed, zip_entries(self.zip_lf))
 
     def test_a_file_that_is_not_text_is_never_touched(self):
