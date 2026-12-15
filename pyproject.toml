@@ -10,6 +10,7 @@
 #   linux    the Linux source install: faster-whisper / CTranslate2 and its CUDA 12 runtime,
 #            the X11 and Wayland helpers, NVML for the 「狀態」 page's GPU rows
 #   windows  the Windows MSI (whisper.cpp backend): no CUDA stack ships
+#   appimage the Linux AppImage (whisper.cpp backend, packaging/linux/): no CUDA stack ships
 #   test     what the test suite needs beyond main
 #   build    the MSI's freezer (PyInstaller)
 #
@@ -18,6 +19,9 @@
 #            poetry export --only main,windows,build -o packaging/windows/requirements.txt
 #          (poetry-plugin-export; it writes the hashes by default) and installed in CI with pip --require-hashes --no-deps (docs/windows-msi.md).
 #          tests/test_poetry_lock.py fails when that file is out of date.
+# AppImage: packaging/linux/requirements.txt is GENERATED from this lock the same way:
+#            poetry export --only main,appimage,build -o packaging/linux/requirements.txt
+#          tests/test_linux_packaging.py fails when that file is out of date.
 #
 # Versions are those of the development venv (CPython 3.14, Linux) and of the MSI's previous
 # uv lock; no index other than PyPI is named here (see docs/dev-setup.md for a local mirror).
@@ -92,6 +96,16 @@ ctranslate2 = "4.8.1"
 av = "18.0.0"
 onnxruntime = "1.28.0"
 protobuf = "7.35.1"
+
+[tool.poetry.group.appimage.dependencies]
+# What the Linux AppImage needs beyond main (#33, docs/linux-appimage.md): the `linux` group
+# without CUDA / faster-whisper (the AppImage runs whisper.cpp), and truststore so that HTTPS is
+# verified against the trust store of the distribution it runs on, not the build machine's.
+# Same versions as the groups they also appear in.
+nvidia-ml-py = "13.615.71"
+python-xlib = "0.33"
+evdev = "1.9.3"
+truststore = "0.10.5"
 
 [tool.poetry.group.windows.dependencies]
 # HTTPS verified by Windows itself (src/whisperwriter/tls.py, 0.2.0): OpenSSL never fetches a missing root.

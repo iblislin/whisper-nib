@@ -11,8 +11,9 @@
 | `main` | 兩個平台共用：PySide6-Essentials、音訊、pynput、pydantic、openai、opencc、tokenizers 等 | Linux 與 Windows |
 | `linux` | faster-whisper（CTranslate2，釘在 4.8.1）與 CUDA 12 runtime（cuBLAS、cuDNN 9）、python-xlib、evdev、nvidia-ml-py | Linux 原始碼安裝 |
 | `windows` | truststore（以及為了重現先前 uv 鎖定而釘住的 idna） | Windows MSI；**不含 CUDA** |
+| `appimage` | `linux` 群組去掉 CUDA 與 faster-whisper，加上 truststore（#33） | Linux AppImage |
 | `test` | 測試額外需要的（`packaging`：notices 用它判斷環境 marker） | 跑測試的環境 |
-| `build` | PyInstaller | Windows MSI 建置 |
+| `build` | PyInstaller | Windows MSI 與 AppImage 建置 |
 
 pydantic 依平台分成兩個版本（Linux 2.13.4、Windows 2.14.4），是 #17 刻意保留的現況，不是錯誤。
 
@@ -50,16 +51,17 @@ POETRY_VIRTUALENVS_CREATE=false ~/venv/poetry/bin/poetry install --only main,lin
 
 `linux` 群組含 CUDA 的 wheel（cuBLAS 與 cuDNN 合計超過 1 GB）。CTranslate2 執行時需要 `LD_LIBRARY_PATH` 指到它們，`bin/whispernib`（`bin/whisperwriter` 是它的 symlink）會設好，細節見 [`NOTES-zh-TW.md`](NOTES-zh-TW.md)。
 
-## Windows MSI 的依賴清單
+## Windows MSI 與 AppImage 的依賴清單
 
-`packaging/windows/requirements.txt` 是**產生出來的**，不要手改。改了 `pyproject.toml` 之後：
+`packaging/windows/requirements.txt` 與 `packaging/linux/requirements.txt` 是**產生出來的**，不要手改。改了 `pyproject.toml` 之後：
 
 ```sh
 ~/venv/poetry/bin/poetry lock
 ~/venv/poetry/bin/poetry export --only main,windows,build -o packaging/windows/requirements.txt
+~/venv/poetry/bin/poetry export --only main,appimage,build -o packaging/linux/requirements.txt
 ```
 
-雜湊預設就會寫入（要去掉才需要 `--without-hashes`）。匯出的檔案涵蓋所有平台，每一行帶環境 marker；CI 用 `pip install --require-hashes --no-deps` 安裝，pip 只裝 marker 在 Windows 成立的那些，`packaging/windows/notices.py` 也只列那些。忘了重新匯出時，`tests/test_poetry_lock.py` 會失敗。
+雜湊預設就會寫入（要去掉才需要 `--without-hashes`）。匯出的檔案涵蓋所有平台，每一行帶環境 marker；CI 用 `pip install --require-hashes --no-deps` 安裝，pip 只裝 marker 在 Windows 成立的那些，`packaging/windows/notices.py` 也只列那些。忘了重新匯出時，`tests/test_poetry_lock.py`（Windows）與 `tests/test_linux_packaging.py`（AppImage）會失敗。AppImage 的建置見 [`linux-appimage.md`](linux-appimage.md)。
 
 ## 本機使用內部鏡像
 
