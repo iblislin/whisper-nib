@@ -1,0 +1,43 @@
+#!/bin/sh
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# What the AppImage runs (#33, docs/linux-appimage.md): the environment bin/whispernib gives the
+# source install, minus what only that one needs (the venv, the CUDA libraries, the repository as
+# working directory), then the frozen program. POSIX sh: /bin/sh is dash on Debian and Ubuntu.
+set -eu
+
+HERE=$(dirname "$(readlink -f "$0")")
+APP="$HERE/usr/lib/whispernib"
+
+if [ "${1:-}" = --version ]; then
+    sed -n 's/.*"version": "\([^"]*\)".*"commit": "\([^"]*\)".*/WhisperNib \1 (\2)/p' \
+        "$APP/_internal/build-info.json"
+    exit 0
+fi
+
+# A restart from the settings window, or a start from a program that is itself a PyInstaller
+# bundle, inherits the bootloader's variables; this makes the bootloader ignore them.
+export PYINSTALLER_RESET_ENVIRONMENT=1
+
+# The desktop's own file dialog through the XDG portal, as in bin/whispernib; Qt falls back to its
+# built-in dialog when no portal answers. A theme the user chose wins.
+export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
+
+# xdotool and xsel, which put the text into the window (a stock desktop has neither). In front:
+# an old host xdotool lacks a command the program uses. A host xclip or wl-copy is still
+# preferred over xsel (pyperclip).
+case ":$PATH:" in
+    *":$APP/tools:"*) ;;
+    *) PATH="$APP/tools:$PATH" ;;
+esac
+
+# The bundled Qt has an ibus input-method plugin and none for fcitx; fcitx5 answers on the ibus
+# protocol, and the plugin only starts when an `ibus-daemon` is on PATH (the whole story is in
+# bin/whispernib). Only for this program.
+if [ "${QT_IM_MODULE:-}" = fcitx ]; then
+    export QT_IM_MODULE=ibus
+    PATH="$APP/libexec/fake-ibus:$PATH"
+fi
+export PATH
+
+exec "$APP/WhisperNib" "$@"

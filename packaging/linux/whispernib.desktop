@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=WhisperNib
+Comment=Speech-to-text dictation
+Comment[zh_TW]=語音聽寫
+Exec=WhisperNib
+Icon=whispernib
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=dictation;speech;whisper;
+Keywords[zh_TW]=聽寫;語音;輸入;
+StartupNotify=false
