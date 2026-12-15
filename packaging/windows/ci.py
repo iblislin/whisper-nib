@@ -30,6 +30,9 @@ Subcommands:
     decode-fixtures EXE              every file of tests/fixtures/transcripts/ (and one copied into a
                                      folder named with Chinese characters and spaces) decodes with
                                      EXE through media.decode_to_pcm; the one without audio is no_audio
+    queue-repair-test LIBRARY        a stale base_library.zip queued for the next restart (MoveFileEx,
+                                     the real registry value, put back afterwards) is repaired by
+                                     install_files.repair(); no restart (#133)
     smoke-nonascii                   the staged app copied into a folder named with Chinese characters
                                      and a space still loads its model, from its full UTF-8 path (#79)
     build-info                       write build-info.json (version, commit, build date)
@@ -533,6 +536,113 @@ def cmd_decode_fixtures(args):
     if problems:
         fail(f'{args.exe}: {len(problems)} fixture(s) did not decode as expected')
     ok(f'{args.exe}: {len(results)} files decoded as expected')
+
+
+WAITING_NAME = 'TBM2A37.tmp'                          # what Windows Installer called it (#130)
+PYTHON_312_MAGIC = (3531).to_bytes(2, 'little') + b'\r\n'      # the library 0.2.4 bundled
+
+
+def queue_repair_problems(library, root, later, link):
+    """
+    #133: the repair of a queued stale library, on real files below `root` and a real queue, up to
+    the restart itself, which is played by hand here. `later(source, target or None)` queues an
+    operation for the next restart, `link(folder, link)` makes a junction. Returns [problem].
+    """
+    import zipfile
+    from whisperwriter import install_files as files
+    folder = os.path.join(root, '非 ASCII 路徑', 'WhisperNib')
+    internal = os.path.join(folder, '_internal')
+    os.makedirs(internal)
+    installed, waiting = os.path.join(internal, files.LIBRARY), os.path.join(internal, WAITING_NAME)
+    shutil.copyfile(library, installed)
+    with zipfile.ZipFile(waiting, 'w') as z:
+        z.writestr('encodings/__init__.pyc', PYTHON_312_MAGIC + b'\0' * 12)
+    good, old = sha256(installed), sha256(waiting)
+    problems = []
+
+    def expect(what, got, wanted):
+        print(f'  {what}: {got!r}', flush=True)
+        if got != wanted:
+            problems.append(f'{what}: {got!r}, expected {wanted!r}')
+
+    def broken():
+        return [os.path.basename(p) for p in files.broken_by_restart(files.read_operations(), folder)]
+
+    expect('broken before anything is queued', broken(), [])
+    later(installed, None)
+    later(waiting, installed)
+    for op in files.queued_here(files.read_operations(), folder):
+        print(f'  queued: {op.source} -> {op.target or "(delete)"}', flush=True)
+    expect('broken once the old library is queued', broken(), [files.LIBRARY])
+    with open(waiting, 'rb'):                        # no FILE_SHARE_DELETE: it cannot be replaced
+        expect('repair while the waiting file is held open', files.repair(folder), False)
+    expect('the waiting file is untouched by that', sha256(waiting) == old, True)
+    expect('nothing is left behind', sorted(os.listdir(internal)), sorted([WAITING_NAME, files.LIBRARY]))
+    with open(installed, 'rb'):                      # reading the installed one is enough
+        expect('repair', files.repair(folder), True)
+    expect('the waiting file holds the installed library', sha256(waiting) == good, True)
+    expect('broken after the repair', broken(), [])
+    os.remove(installed)                             # what the restart does with the two entries
+    os.rename(waiting, installed)
+    expect('the library after the restart, played by hand', sha256(installed) == good, True)
+
+    elsewhere, junction = os.path.join(root, 'elsewhere'), os.path.join(internal, 'linked')
+    os.mkdir(elsewhere)
+    with open(os.path.join(elsewhere, WAITING_NAME), 'wb') as f:
+        f.write(b'not ours')
+    link(elsewhere, junction)
+    try:
+        later(installed, None)
+        later(os.path.join(junction, WAITING_NAME), installed)
+        expect('broken by a file behind a junction', broken(), [files.LIBRARY])
+        expect('repair through a junction', files.repair(folder), False)
+        with open(os.path.join(elsewhere, WAITING_NAME), 'rb') as f:
+            expect('the file behind the junction', f.read(), b'not ours')
+    finally:
+        os.rmdir(junction) if sys.platform == 'win32' else os.remove(junction)
+    return problems
+
+
+def cmd_queue_repair_test(args):
+    """queue_repair_problems with the real MoveFileEx queue (HKLM: the runner is an administrator),
+    which is put back as it was; the runner is never restarted."""
+    import ctypes
+    import winreg
+    from ctypes import wintypes
+    from whisperwriter import install_files as files
+    name = files.QUEUE_VALUES[0]
+    move = ctypes.WinDLL('kernel32', use_last_error=True).MoveFileExW
+    move.argtypes, move.restype = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD], wintypes.BOOL
+
+    def later(source, target):
+        if not move(source, target, 4):              # MOVEFILE_DELAY_UNTIL_REBOOT
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def link(target, path):
+        subprocess.run(['cmd', '/c', 'mklink', '/J', path, target], check=True)
+
+    access = winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, files.SESSION_MANAGER_KEY, 0, access) as key:
+        try:
+            before = winreg.QueryValueEx(key, name)[0]
+        except FileNotFoundError:
+            before = None
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                problems = queue_repair_problems(args.library, root, later, link)
+        finally:
+            if before is None:
+                try:
+                    winreg.DeleteValue(key, name)
+                except FileNotFoundError:            # nothing was queued in the end
+                    pass
+            else:
+                winreg.SetValueEx(key, name, 0, winreg.REG_MULTI_SZ, before)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{len(problems)} problem(s) repairing a queued replace')
+    ok('a queued stale library is repaired before the restart')
 
 
 def audio_file_info(path, fmt):
@@ -2829,6 +2939,10 @@ def main(argv=None):
     p = sub.add_parser('decode-fixtures')
     p.add_argument('exe', help='the ffmpeg.exe to decode tests/fixtures/transcripts/ with')
     p.set_defaults(func=cmd_decode_fixtures)
+
+    p = sub.add_parser('queue-repair-test')
+    p.add_argument('library', help='the built base_library.zip')
+    p.set_defaults(func=cmd_queue_repair_test)
 
     p = sub.add_parser('smoke-server')
     for name in ('--server', '--model', '--wav'):

@@ -24,10 +24,13 @@ in this order:
                            file of the folder (Restart Manager, what msiexec itself asks)
   queued_here()            a queued operation on our folder stops the next in-app update
   broken_by_restart()      ... and is warned about when it would stop the program from starting
+  repair()                 ... and is made harmless when the user asks for it (#133): the waiting
+                           TBMxxxx.tmp gets the bytes of the installed file, so that the restart
+                           puts the same content back
 
 Everything here does nothing off Windows. Nothing here needs administrator rights, and nothing
-tries to change the queue, which would. Never call the registry or Restart Manager functions on
-the GUI thread or during start-up.
+tries to change the queue, which would. Never call the registry or Restart Manager functions, or
+repair(), on the GUI thread or during start-up.
 """
 import collections
 import filecmp
@@ -35,7 +38,10 @@ import importlib.util
 import ntpath
 import os
 import re
+import shutil
+import stat
 import sys
+import tempfile
 import time
 import zipfile
 
@@ -253,11 +259,12 @@ def queued_here(operations, folder):
     return [op for op in operations if _inside(op.source, forms) or _inside(op.target, forms)]
 
 
-def broken_by_restart(operations, folder):
+def broken_by_restart(operations, folder, rewritten=None):
     """
     The files of `folder` the program would lose or get back in another version at the next
     restart: the queue is played through in its order on paper. Empty when the restart only
-    finishes the installed version's own update.
+    finishes the installed version's own update. `rewritten` ({waiting file: installed file}, see
+    repair_plan) asks what would happen if each waiting file held the installed one's bytes.
 
     The bundled library counts by its Python version, not by its bytes: the running program proves
     that the one in place works, so one of the same Python starts as well, and one of another
@@ -265,10 +272,12 @@ def broken_by_restart(operations, folder):
     """
     forms = _folder_forms(folder)
     content, shown, moved = {}, {}, set()    # normalized path -> whose bytes it will hold, or None
+    rewritten = {_norm(waiting): installed for waiting, installed in (rewritten or {}).items()}
     for op in queued_here(operations, folder):
         source = _norm(op.source)
         shown.setdefault(source, op.source)
-        origin = content.get(source, op.source if os.path.exists(op.source) else None)
+        origin = content.get(source, rewritten.get(source) or (
+            op.source if os.path.exists(op.source) else None))
         content[source] = None
         if not op.target:
             continue
@@ -290,10 +299,16 @@ def _as_good(origin, path):
         return False
     if _norm(origin) == _norm(path):
         return True
-    if ntpath.basename(path).lower() == LIBRARY:
-        return library_python(origin) == importlib.util.MAGIC_NUMBER
+    if (ntpath.basename(path).lower() == LIBRARY
+            and library_python(origin) == importlib.util.MAGIC_NUMBER):
+        return True
+    return _same_bytes(origin, path)
+
+
+def _same_bytes(one, other):
+    filecmp.clear_cache()        # it remembers answers by size and time stamp; repair() needs today's
     try:
-        return filecmp.cmp(origin, path, shallow=False)
+        return filecmp.cmp(one, other, shallow=False)
     except OSError:
         return False
 
@@ -306,3 +321,146 @@ def library_python(path):
             return library.read(name)[:4]
     except (OSError, StopIteration, zipfile.BadZipFile):
         return None
+
+
+# --- making it harmless before the restart (#133) -----------------------------------------------
+#
+# The queue belongs to the administrator, but the file it moves over ours (TBMxxxx.tmp) lies in the
+# user's own folder. Once that file holds the installed file's bytes, the restart deletes the
+# installed file and puts the same content back.
+#
+# EVERY file that the queue moves onto a broken one is rewritten, not only the last: whether a
+# rename succeeds depends on details this module does not model (one without '!' fails when the
+# target exists), and with the same bytes in all of them it does not matter which one wins.
+#
+# What creating a file can do. A queued rename whose waiting file is gone (a cleaning tool took the
+# *.tmp) is skipped by Windows, so the delete before it is what breaks the program; putting the
+# waiting file back gives the rename its work again, and the repair does that. With ONLY a delete
+# queued nothing we create helps: no operation after it would move a copy into place, and adding one
+# needs administrator rights. Trying to make the installed file undeletable (read-only, an access
+# rule) is not done: whether the session manager, running as SYSTEM, respects it is not documented
+# and not tested, and it would get in the way of the next update and the uninstall.
+
+def repair_plan(operations, folder):
+    """{waiting file: installed file whose bytes it must hold} that makes the next restart
+    harmless, or {} when nothing is broken or not all of it can be repaired (all or nothing: one
+    file left broken still stops the program)."""
+    landing = _landing(operations, folder)
+    plan = {}
+    for installed in broken_by_restart(operations, folder):
+        for waiting in landing.get(_norm(installed), {}).values():
+            if _norm(waiting) == _norm(installed):
+                continue                          # moved away and back again
+            if not _may_write(waiting, folder) or plan.get(waiting, installed) != installed:
+                return {}
+            plan[waiting] = installed
+    return plan if plan and not broken_by_restart(operations, folder, plan) else {}
+
+
+def restart_outlook(folder, operations=None):
+    """(the files of `folder` the next restart breaks, whether repair() can prevent it), for the
+    warning. Files and registry: never on the GUI thread."""
+    operations = read_operations() if operations is None else operations
+    files = broken_by_restart(operations, folder)
+    return files, bool(files and repair_plan(operations, folder))
+
+
+def _landing(operations, folder):
+    """{normalized target: {normalized path: path}} of the files whose bytes reach that target at
+    any point of the queue, as if each of them existed."""
+    holds, landing = {}, {}
+    for op in queued_here(operations, folder):
+        source = _norm(op.source)
+        origin = holds.get(source, op.source)
+        holds[source] = None
+        if op.target and origin is not None:
+            holds[_norm(op.target)] = origin
+            landing.setdefault(_norm(op.target), {})[_norm(origin)] = origin
+    return landing
+
+
+def _may_write(path, folder):
+    """Whether `path` is an installer's temporary file of ours (there or missing): *.tmp, which no
+    file of the program is, inside `folder`, with no link or other reparse point on the way that
+    could lead out of it."""
+    forms = _folder_forms(folder)
+    if '..' in re.split(r'[\\/]', path) or not path.lower().endswith('.tmp'):
+        return False
+    where = path
+    while _norm(where) not in forms:
+        parent = os.path.dirname(where)
+        if _is_link(where) or parent == where:    # at the top without meeting `folder`: outside
+            return False
+        where = parent
+    return os.path.isfile(path) or not os.path.lexists(path)
+
+
+def _is_link(path):
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True                               # cannot tell: leave it alone
+    return (stat.S_ISLNK(info.st_mode)
+            or bool(getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+
+
+def repair(folder, read=None):
+    """
+    Make what Windows has queued for `folder` harmless. True only when the queue, read again
+    afterwards, breaks nothing any more.
+
+    Each copy is written beside its waiting file, flushed to the disk (a restart is about to
+    follow) and compared with the installed file; only when all copies are good are they put in
+    place, one atomic replace each. Until then no waiting file has changed, and one that was
+    replaced before a later one failed holds good bytes. Files and registry: never on the GUI
+    thread.
+    """
+    read = read or read_operations
+    operations = read()
+    if not broken_by_restart(operations, folder):
+        return bool(operations)                   # an empty answer may be a failed read
+    plan = repair_plan(operations, folder)
+    if not plan:
+        return False
+    copies = {}
+    try:
+        for waiting, installed in plan.items():
+            copies[waiting] = _copy_beside(waiting, installed)
+        for waiting, copy in copies.items():
+            os.replace(copy, waiting)
+            print(f'install files: {ntpath.basename(waiting)} now holds the installed '
+                  f'{ntpath.basename(plan[waiting])}')
+    except OSError as e:
+        print(f'install files: could not repair what is queued for the restart: {type(e).__name__}')
+        return False
+    finally:
+        for copy in copies.values():
+            _remove(copy)                         # gone already when it was put in place
+    return not broken_by_restart(operations, folder) and not broken_by_restart(read(), folder)
+
+
+def _copy_beside(waiting, installed):
+    """A verified copy of `installed` in the folder of `waiting`; OSError, and nothing left
+    behind, when it cannot be made."""
+    handle, copy = tempfile.mkstemp(prefix='whispernib-repair-', suffix='.tmp',
+                                    dir=os.path.dirname(waiting))
+    try:
+        with os.fdopen(handle, 'wb') as out, open(installed, 'rb') as source:
+            shutil.copyfileobj(source, out)
+            out.flush()
+            os.fsync(out.fileno())
+        if not _same_bytes(copy, installed):
+            raise OSError('the copy differs from the installed file')
+    except BaseException:
+        _remove(copy)
+        raise
+    return copy
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass

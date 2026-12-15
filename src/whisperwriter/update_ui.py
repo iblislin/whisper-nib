@@ -28,7 +28,7 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, Progress
+from whisperwriter.semantic_qt import Modal, Progress, is_loading, set_loading
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
@@ -127,23 +127,83 @@ RESTART_CHECK_DELAY_S = 20
 DOWNLOAD_PAGE = 'https://github.com/iblislin/whisper-nib/releases'
 
 
-def restart_warning_modal(installed, parent=None):
-    """The warning that the next restart of Windows stops this installation from starting (#130),
-    with the repair; it does not block the program."""
-    modal = Modal(
-        translate('update_ui', 'WhisperNib will not start after the next restart'),
-        translate(
+class RestartWarning(Modal):
+    """
+    The warning that the next restart of Windows stops this installation from starting (#130); it
+    does not block the program. warn(True) offers 「立即修復」 (#133), which keeps the dialog open,
+    emits repairRequested and waits for show_result(); with False, and after a repair that failed,
+    the advice is to install again after the restart. One dialog serves the whole run: an update
+    refused for the same reason calls warn() again.
+    """
+    repairRequested = Signal()
+
+    def __init__(self, installed, parent=None):
+        super().__init__(translate('update_ui', 'WhisperNib will not start after the next restart'),
+                         parent=parent)
+        self.title = self.windowTitle()
+        self.advice = translate(
             'update_ui',
             'An earlier update could not replace a file that was in use, so Windows will put an '
             'old file back the next time it restarts. Until then WhisperNib keeps working.'
             '<br><br>After the restart, install version <b>{version}</b> again: that repairs it, '
             'and your settings are kept. Installing it before the restart does not help.<br><br>'
             'Download page: <a href="{url}">{url}</a>').format(
-                version=installed or '', url=DOWNLOAD_PAGE),
-        parent)
-    modal.setModal(False)
-    modal.add_action(translate('update_ui', 'Close'), REJECT)
-    return modal
+                version=installed or '', url=DOWNLOAD_PAGE)
+        self.offer = translate(
+            'update_ui',
+            'An earlier update could not replace a file that was in use, so Windows will put an '
+            'old file back the next time it restarts. Until then WhisperNib keeps working.'
+            '<br><br>「Repair now」 replaces that waiting old file with a copy of the one in use, '
+            'so the restart changes nothing. It takes a moment, needs no administrator rights, '
+            'and your settings are kept.')
+        self.setModal(False)
+        self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
+        self.repair_button = self.add_action(
+            translate('update_ui', 'Repair now'), ACCEPT, primary=True)
+
+    def warn(self, repairable):
+        """Show the warning, in front; a repair that is running goes on and keeps its text."""
+        if not is_loading(self.repair_button):
+            self._say(self.title, self.offer if repairable else self.advice, repairable)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _finish(self, role):
+        if role != ACCEPT:
+            super()._finish(role)
+        elif not is_loading(self.repair_button):
+            set_loading(self.repair_button, True)
+            self.repairRequested.emit()
+
+    def show_result(self, repaired):
+        """Say how the repair ended, also when the dialog was closed meanwhile."""
+        set_loading(self.repair_button, False)
+        if repaired:
+            self._say(translate('update_ui', 'Repaired: restarting Windows is safe now'), translate(
+                'update_ui',
+                'WhisperNib will start as usual after the restart. The next update can be '
+                'installed once Windows has restarted.'))
+        else:
+            self._say(self.title, translate('update_ui', 'The repair did not succeed.')
+                      + '<br><br>' + self.advice)
+        self.show()
+
+    def _say(self, title, text, repairable=False):
+        self.setWindowTitle(title)
+        self.header.setText(title)
+        self.text_label.setText(text)
+        self.text_label.show()
+        self.repair_button.setVisible(repairable)
+        self._main_button().setDefault(True)        # Qt takes it from the other one
+        self._main_button().setFocus()
+        self.adjustSize()
+
+    def _main_button(self):
+        return self.close_button if self.repair_button.isHidden() else self.repair_button
+
+    def primary_button(self):
+        return self._main_button()                  # what Modal gives the keyboard when shown
 
 
 class UpdateController(QObject):
@@ -155,6 +215,8 @@ class UpdateController(QObject):
     checkFinished = Signal(object, object, bool)    # update, error, manual
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
+    _restartChecked = Signal(object, object)        # (broken files, repairable), error
+    _restartRepaired = Signal(object, object)       # whether the repair worked, error
     # something the Updates tab shows changed: a check began or ended, a download began or ended
     stateChanged = Signal()
 
@@ -166,8 +228,6 @@ class UpdateController(QObject):
         # queued for the next restart; None (tests, no installation) checks neither
         self.install_dir = install_dir
         self.restart_modal = None
-        self._restart_relay = WorkerRelay()
-        self._restart_relay.ready.connect(self.on_restart_checked)
         # #77: called on the GUI thread right before msiexec starts, to release everything that
         # holds a file of the install dir (main.py: cleanup() and the tray icon); then
         # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
@@ -204,6 +264,8 @@ class UpdateController(QObject):
         self.checkFinished.connect(self.on_check_finished)
         self.downloadProgress.connect(self.on_download_progress)
         self.downloadFinished.connect(self.on_download_finished)
+        self._restartChecked.connect(self.on_restart_checked)
+        self._restartRepaired.connect(self.on_restart_repaired)
         # every worker reports through this; the signals above are emitted on the GUI thread (#134)
         self._relay = WorkerRelay()
         self._relay.ready.connect(self._from_worker)
@@ -260,18 +322,32 @@ class UpdateController(QObject):
 
     def check_restart(self):
         """Once per run: ask on a worker thread whether the next restart breaks the program."""
-        folder, relay = self.install_dir, self._restart_relay
-        updater.Worker(
-            lambda: install_files.broken_by_restart(install_files.read_operations(), folder),
-            lambda files, error: relay.ready.emit(files or [])).start()
+        updater.Worker(functools.partial(install_files.restart_outlook, self.install_dir),
+                       functools.partial(self._relay.send, '_restartChecked')).start()
 
-    def on_restart_checked(self, files):
-        if not files or self.restart_modal is not None:
-            return
+    def on_restart_checked(self, found, error=None):
+        files, repairable = found or ([], False)
+        if files and self.restart_modal is None:        # a refused update may have been first
+            self.warn_restart(files, repairable)
+
+    def warn_restart(self, files, repairable):
+        """Open the warning, or bring it back: the check after the start asks for it once, every
+        update refused because of `files` asks again (updater.RestartBreaks)."""
         print(f'updater: the next restart of Windows replaces or deletes {files}')
-        self.restart_modal = restart_warning_modal(
-            getattr(self.updater, 'installed', None) or self.installed)
-        self.restart_modal.show()
+        if self.restart_modal is None:
+            self.restart_modal = RestartWarning(
+                getattr(self.updater, 'installed', None) or self.installed)
+            self.restart_modal.repairRequested.connect(self.repair_restart)
+        self.restart_modal.warn(repairable)
+
+    def repair_restart(self):
+        """#133, 「立即修復」: make the queued operations harmless on a worker thread."""
+        updater.Worker(functools.partial(install_files.repair, self.install_dir),
+                       functools.partial(self._relay.send, '_restartRepaired')).start()
+
+    def on_restart_repaired(self, repaired, error=None):
+        print(f'updater: repair before the restart {"succeeded" if repaired else "failed"}')
+        self.restart_modal.show_result(bool(repaired))
 
     # -- check -------------------------------------------------------------------------------
 
@@ -387,6 +463,12 @@ class UpdateController(QObject):
         self.stateChanged.emit()
         if self.update_action is not None:
             self.update_action.setEnabled(True)
+        if isinstance(error, updater.RestartBreaks):
+            # #133: "restart first" would be the very restart that breaks the program. Said even
+            # when the user cancelled meanwhile: the danger is the same.
+            self._close_progress()
+            self.warn_restart(error.files, error.repairable)
+            return
         if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):
             print(f'updater: download failed: {error}')
             # the reason stays in the dialog, red, until the user closes it
