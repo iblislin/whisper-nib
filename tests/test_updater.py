@@ -1612,6 +1612,8 @@ class CiSteps(unittest.TestCase):
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,   # (item 5)
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,   # (#48)
                 'skill_files': self.ci.repo_skill_files(),
+                'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
+                'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}                  # #16 Task A1
         with open(base['server_log'], 'w', encoding='utf-8') as f:

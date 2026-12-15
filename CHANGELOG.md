@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **Windows 版「下載伺服器架設 skill」與「安裝到 Claude Code」不再失敗**（#126）：Windows 版打包時 skill 的檔案是 CRLF 換行，匯出時因此失敗；現在 skill 一律以 LF 換行匯出（shell 腳本在 Linux 上才跑得動），建置時並會真的匯出一次來驗證。這類失敗的訊息也不再叫你換資料夾或清磁碟空間，而是說明程式內附的 skill 無法準備好、請回報。
+
 ## 0.3.1-rc.2
 
 第二個 0.3.1 候選版（測試版）：在 rc.1 之上只改系統匣圖示：平常的圖示恢復成 0.3.0 的樣子，錄音中維持紅色底，轉寫中改為較深的藍色底。

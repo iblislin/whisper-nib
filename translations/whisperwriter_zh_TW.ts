@@ -2202,6 +2202,10 @@ Takes effect after the program restarts.</source>
         <translation>檔案沒有存好</translation>
     </message>
     <message>
+        <source>The skill could not be prepared</source>
+        <translation>skill 無法準備好</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
@@ -2262,6 +2266,10 @@ Takes effect after the program restarts.</source>
         <translation>檔案無法寫入</translation>
     </message>
     <message>
+        <source>The server setup skill inside this installation could not be read or prepared</source>
+        <translation>這份安裝內附的伺服器架設 skill 無法讀取或準備</translation>
+    </message>
+    <message>
         <source>Close other programs that use the GPU, or reload the model</source>
         <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
     </message>
@@ -2318,6 +2326,10 @@ Takes effect after the program restarts.</source>
         <translation>請換一個資料夾或檔名，並確認磁碟還有空間</translation>
     </message>
     <message>
+        <source>The fault is in the program, not in where you saved it. Please report it, with the details of this entry</source>
+        <translation>問題出在程式本身，不是你存放的位置。請回報這個問題，並附上這筆紀錄的詳細資料</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2368,6 +2380,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Choose another folder</source>
         <translation>請換一個資料夾</translation>
+    </message>
+    <message>
+        <source>Please report this</source>
+        <translation>請回報這個問題</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -2893,6 +2909,10 @@ Takes effect after the program restarts.</source>
         <translation>export：檔案無法儲存</translation>
     </message>
     <message>
+        <source>skill: the server setup skill cannot be prepared</source>
+        <translation>skill：伺服器架設 skill 無法準備好</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -2927,6 +2947,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The next file you save (the server setup skill zip) fails as a full disk does.</source>
         <translation>下一次儲存檔案（伺服器架設 skill 的 zip）會像磁碟已滿一樣失敗。</translation>
+    </message>
+    <message>
+        <source>The next save or install of the server setup skill fails as a damaged skill file does.</source>
+        <translation>下一次儲存或安裝伺服器架設 skill 時，會像 skill 檔案損壞一樣失敗。</translation>
     </message>
 </context>
 <context>

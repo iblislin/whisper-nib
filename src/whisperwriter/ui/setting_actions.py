@@ -31,8 +31,10 @@ only asks `attach(name, field)` for the action the field declares.
                     〈檔名〉」, the one line about where a coding agent keeps skills, and a second
                     button 「開啟資料夾」 on a line of its own under the confirmation; a cancel writes nothing and
                     leaves an earlier confirmation as it was; a failure goes through
-                    error_log.report (stage 'export') and takes the confirmation away. Every outcome
-                    is one line on stdout.
+                    error_log.report and takes the confirmation away (stage 'export' for an
+                    OSError; any other exception is the skill inside the installation that could
+                    not be read or prepared, stage 'skill', #126, which asks for a report and does
+                    not advise another folder). Every outcome is one line on stdout.
 
     install_server_skill
                     「安裝到 Claude Code」 (#112): copies the same skill straight into Claude Code's
@@ -40,8 +42,9 @@ only asks `attach(name, field)` for the action the field declares.
                     `~/.claude/skills/`). A folder already there is only replaced after a themed
                     confirmation (「覆蓋」 / 「取消」; cancelling changes nothing); a success is a
                     themed message with the path and the hint to start a new Claude Code session;
-                    a failure leaves the old folder, goes through error_log.report (stage 'export')
-                    and says the reason in plain words under the setting.
+                    a failure leaves the old folder, goes through error_log.report (stage 'export',
+                    or 'skill' for anything but an OSError, #126) and says the reason in plain
+                    words under the setting.
 
     import_connection
                     「匯入連線設定…」 (#112): reads a `whispernib-connection.json` that the skill
@@ -227,6 +230,13 @@ def _skill_open_folder(field):
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
 
 
+def _skill_stage(error):
+    """The stage a failure of the skill's export or install is reported under (#126): a disk or
+    folder problem is an OSError; anything else is the skill inside this installation that could
+    not be read or prepared, and the words for the first one would send the user the wrong way."""
+    return error_log.EXPORT if isinstance(error, OSError) else error_log.SKILL
+
+
 def _skill_feedback(field, path):
     """Under the field: what was written and where a coding agent keeps skills, then the button
     that opens the folder on a line of its own (beside the download button it would make the
@@ -279,7 +289,7 @@ def run_download_server_skill(field):
     except Exception as e:      # whatever it was, the user is told and the log keeps it
         print(f'settings: server skill: write to {path} failed: {e}')
         _skill_feedback(field, None)
-        error_log.report(e, stage=error_log.EXPORT)
+        error_log.report(e, stage=_skill_stage(e))
         return
     print(f'settings: server skill: wrote {path}, {os.path.getsize(path)} bytes')
     _skill_feedback(field, path)
@@ -341,12 +351,17 @@ def run_install_server_skill(field):
         result = skill_install.install(skill_export.app_version(), dest)
     except Exception as e:      # whatever it was, the old folder is as it was; say why, keep a record
         print(f'settings: server skill: install to {dest} failed: {e}')
-        reason = _os_reason(e)
-        if isinstance(e, PermissionError):
-            reason += '. ' + _install_tr(INSTALL_NO_PERMISSION)
+        stage = _skill_stage(e)
+        if stage == error_log.SKILL:        # not the disk's doing: plain words, not the exception's
+            reason = error_log.code_summary(error_log.SKILL_UNREADABLE) + '. ' \
+                + error_log.code_advice(error_log.SKILL_UNREADABLE)
+        else:
+            reason = _os_reason(e)
+            if isinstance(e, PermissionError):
+                reason += '. ' + _install_tr(INSTALL_NO_PERMISSION)
         _skill_feedback(field, None)        # the line about an earlier download is out of date now
         field.set_hint(_install_tr(INSTALL_FAILED).format(reason=reason))
-        error_log.report(e, stage=error_log.EXPORT)
+        error_log.report(e, stage=stage)
         return
     print(f'settings: server skill: installed to {result.path}'
           f'{" (replaced the old folder)" if result.replaced else ""}')

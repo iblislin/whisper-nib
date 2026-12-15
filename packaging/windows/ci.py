@@ -821,6 +821,29 @@ def check_skill(rep):
              f'has {expected}: server/skill/whisper-server-setup is missing from the bundle '
              f'(whisperwriter.spec datas)')
     ok(f'server setup skill: {found} files, as in the repository')
+    check_skill_export(rep, expected)
+
+
+def check_skill_export(rep, expected):
+    """#126: the frozen app wrote the skill's zip with an explicit release version (selftest.
+    skill_export_probe) and it worked, held every file, stamped SKILL.md, and no text entry holds
+    a CR. The count above passed for a CRLF skill that every release export then refused (the
+    Windows runner's checkout makes the files CRLF; the app's own version is None on a dev build,
+    so nothing exercised the stamp). A report that says nothing about the export fails too."""
+    if rep.get('skill_export_ok') is not True:
+        fail(f"the frozen app could not export the server setup skill: "
+             f"{rep.get('skill_export_error')!r}")
+    cr = rep.get('skill_export_cr')
+    if not isinstance(cr, int) or isinstance(cr, bool) or cr != 0:
+        fail(f'the exported server setup skill has {cr!r} text entries with a CR (CRLF line ends): '
+             f'the shell scripts would not run on Linux; check .gitattributes and '
+             f'skill_export.to_lf')
+    if rep.get('skill_export_entries') != expected:
+        fail(f"the exported server setup skill has {rep.get('skill_export_entries')!r} entries, "
+             f'the repository has {expected}')
+    if rep.get('skill_export_stamped') is not True:
+        fail('the exported SKILL.md does not carry the version it was exported with')
+    ok(f'server setup skill export: {expected} entries, LF only, stamped')
 
 
 def check_tokenizer(rep):

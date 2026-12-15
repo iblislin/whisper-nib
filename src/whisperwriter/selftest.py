@@ -181,11 +181,42 @@ def add_fomantic(report):
     print(f'selftest: fomantic-qt data files: {report["fomantic_qt"]}', flush=True)
 
 
+SKILL_PROBE_VERSION = '0.0.0'       # what the probe export stamps: a release's shape, never the app's
+
+
+def skill_export_probe():
+    """#126: write the server setup skill's zip as the button does, to a temporary folder, with an
+    explicit release version. The app's own version is None on a dev build, which skips the stamp
+    (and with it the front matter check): the reason a CRLF skill went unnoticed. Returns
+    {'ok', 'error' ('Type: message' or None), 'entries', 'cr' (text entries holding a CR byte),
+    'stamped' (SKILL.md carries SKILL_PROBE_VERSION)}; never raises."""
+    import tempfile
+    import zipfile
+    from whisperwriter import skill_export
+    result = {'ok': False, 'error': None, 'entries': 0, 'cr': 0, 'stamped': False}
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = os.path.join(tmp, 'skill.zip')
+            skill_export.write_zip(dest, SKILL_PROBE_VERSION)
+            with zipfile.ZipFile(dest) as z:
+                entries = {info.filename: z.read(info) for info in z.infolist()}
+        prefix = skill_export.SKILL_NAME + '/'
+        result['entries'] = len(entries)
+        result['cr'] = sum(1 for name, data in entries.items()
+                           if skill_export.is_text(name) and b'\r' in data)
+        skill_md = entries.get(prefix + 'SKILL.md', b'').decode('utf-8', 'replace')
+        result['stamped'] = f'whispernib-version: "{SKILL_PROBE_VERSION}"' in skill_md
+        result['ok'] = True
+    except Exception as e:
+        result['error'] = f'{type(e).__name__}: {e}'
+    return result
+
+
 def add_skill(report):
     """#67: how many files of the server setup skill the app finds where it reads them
     (`<bundle>/server/skill/whisper-server-setup`). A build whose spec forgot the skill finds 0
     and the button saves an empty zip; CI compares the count with the repository's
-    (ci.check_skill)."""
+    (ci.check_skill). #126: and whether a real export of it works (`skill_export_probe`)."""
     from whisperwriter import skill_export
     try:
         report['skill_files'] = len(skill_export.skill_files()) if os.path.isdir(
@@ -193,6 +224,14 @@ def add_skill(report):
     except OSError:
         report['skill_files'] = 0
     print(f'selftest: server setup skill files: {report["skill_files"]}', flush=True)
+    probe = skill_export_probe()
+    report['skill_export_ok'] = probe['ok']
+    report['skill_export_error'] = probe['error']
+    report['skill_export_entries'] = probe['entries']
+    report['skill_export_cr'] = probe['cr']
+    report['skill_export_stamped'] = probe['stamped']
+    print(f'selftest: server setup skill export: ok={probe["ok"]} entries={probe["entries"]} '
+          f'cr_entries={probe["cr"]} stamped={probe["stamped"]} error={probe["error"]}', flush=True)
 
 
 KEYRING_PROBE_SERVICE = 'WhisperNib-selftest'     # not the service of the user's own keys

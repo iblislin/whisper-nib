@@ -192,6 +192,117 @@ class TheZip(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmp.name), [])
 
 
+def crlf_copy(dest, extra=None):
+    """A copy of the repository's skill folder as a Windows checkout makes it (#126): every text
+    file with CRLF line ends. `extra` is {relative name: bytes} put in as it is."""
+    for name in repo_files():
+        path = os.path.join(dest, *name.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(os.path.join(REPO_SKILL, *name.split('/')), 'rb') as f:
+            data = f.read()
+        with open(path, 'wb') as f:
+            f.write(data.replace(b'\n', b'\r\n'))
+    for name, data in (extra or {}).items():
+        path = os.path.join(dest, *name.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(data)
+    return dest
+
+
+def zip_entries(path):
+    with zipfile.ZipFile(path) as z:
+        return {info.filename: z.read(info) for info in z.infolist()}
+
+
+class FromACrlfCheckout(unittest.TestCase):
+    """#126: the Windows runner's checkout turns the skill's text files into CRLF and the MSI
+    packages them that way; `stamp` needs `---\\n` and a CRLF `.sh` does not run on Linux. A
+    release build (a version to stamp) failed with "SKILL.md has no front matter", a dev build
+    (no version, no stamp) quietly wrote CRLF scripts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.crlf = crlf_copy(os.path.join(self.tmp.name, 'crlf'))
+        self.zip_lf = os.path.join(self.tmp.name, 'lf.zip')
+        self.zip_crlf = os.path.join(self.tmp.name, 'crlf.zip')
+
+    def test_control_the_copy_really_has_crlf_and_the_repository_does_not(self):
+        for name in repo_files():
+            with open(os.path.join(self.crlf, *name.split('/')), 'rb') as f:
+                self.assertIn(b'\r\n', f.read(), name)
+            with open(os.path.join(REPO_SKILL, *name.split('/')), 'rb') as f:
+                self.assertNotIn(b'\r', f.read(), name)
+
+    def test_the_zip_from_a_crlf_copy_is_the_zip_from_the_lf_folder_and_has_no_cr(self):
+        skill_export.write_zip(self.zip_lf, '0.3.1')
+        skill_export.write_zip(self.zip_crlf, '0.3.1', root=self.crlf)
+        lf, crlf = zip_entries(self.zip_lf), zip_entries(self.zip_crlf)
+        self.assertGreater(len(lf), 3)                      # control: entries were compared
+        self.assertEqual(sorted(crlf), sorted(lf))
+        for name, data in crlf.items():
+            self.assertNotIn(b'\r', data, name)
+            self.assertEqual(data, lf[name], name)
+
+    def test_a_dev_build_gets_lf_scripts_too(self):
+        skill_export.write_zip(self.zip_crlf, None, root=self.crlf)
+        entries = zip_entries(self.zip_crlf)
+        self.assertTrue(any(name.endswith('.sh') for name in entries))
+        for name, data in entries.items():
+            self.assertNotIn(b'\r', data, name)
+
+    def test_the_rule_is_one_for_the_zip_and_the_install(self):
+        from whisperwriter import skill_install
+        skill_export.write_zip(self.zip_lf, '0.3.1')
+        dest = os.path.join(self.tmp.name, 'installed')
+        skill_install.install('0.3.1', dest, root=self.crlf)
+        installed = {}
+        for folder, _dirs, names in os.walk(dest):
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, 'rb') as f:
+                    installed[f'{skill_export.SKILL_NAME}/'
+                              + os.path.relpath(path, dest).replace(os.sep, '/')] = f.read()
+        self.assertEqual(installed, zip_entries(self.zip_lf))
+
+    def test_a_file_that_is_not_text_is_never_touched(self):
+        # the rule is by name, so that a binary file added to the skill later is not corrupted:
+        # its CR LF bytes are data. A binary file stays byte for byte, a text one is normalised.
+        png = b'\x89PNG\r\n\x1a\n\x00\x00\r\n'
+        crlf_copy(self.crlf, {'assets/logo.png': png, 'assets/note.txt': b'a\r\nb\r\n'})
+        skill_export.write_zip(self.zip_crlf, '0.3.1', root=self.crlf)
+        entries = zip_entries(self.zip_crlf)
+        self.assertEqual(entries[f'{TOP}/assets/logo.png'], png)
+        self.assertEqual(entries[f'{TOP}/assets/note.txt'], b'a\nb\n')
+
+    def test_which_files_are_text_is_decided_by_the_name(self):
+        for name in ('SKILL.md', 'scripts/a.sh', 'assets/compose.cpu.yaml', 'assets/x.conf',
+                     'a.json', 'A.MD'):
+            self.assertTrue(skill_export.is_text(name), name)
+        for name in ('assets/logo.png', 'a.bin', 'noextension', 'a.zip'):
+            self.assertFalse(skill_export.is_text(name), name)
+        for name in repo_files():           # control: every file of the skill today is text
+            self.assertTrue(skill_export.is_text(name), name)
+
+    def test_a_lone_cr_is_not_a_line_end_of_a_crlf_file_and_stays(self):
+        self.assertEqual(skill_export.to_lf('a.sh', b'a\r\nb\rc\n'), b'a\nb\rc\n')
+        self.assertEqual(skill_export.to_lf('a.png', b'a\r\nb'), b'a\r\nb')
+
+    def test_stamp_still_refuses_a_file_without_front_matter(self):
+        for text in ('# no front matter\n', '\r\n---\nname: x\n---\n', ''):
+            with self.assertRaises(ValueError, msg=repr(text)):
+                skill_export.stamp(text, '0.3.1')
+
+    def test_stamp_itself_does_not_accept_crlf_the_caller_normalises_first(self):
+        # the contract the fix relies on: `stamp` is strict, `skill_contents` hands it LF only
+        with open(os.path.join(self.crlf, 'SKILL.md'), encoding='utf-8', newline='') as f:
+            crlf_text = f.read()
+        self.assertIn('\r\n', crlf_text)
+        with self.assertRaises(ValueError):
+            skill_export.stamp(crlf_text, '0.3.1')
+
+
 class TheVersion(unittest.TestCase):
     def test_a_release_version_is_taken_as_it_is_spelled(self):
         for raw, want in (('0.3.0', '0.3.0'), ('0.3.0-rc.11', '0.3.0-rc.11'),
@@ -231,6 +342,89 @@ class TheSelftestCountsTheSkill(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 selftest.add_skill(report)
         self.assertEqual(report['skill_files'], 0)
+
+
+class TheSelftestExportsTheSkill(unittest.TestCase):
+    """#126: the selftest does a real export with an explicit release version (the frozen app's
+    own version is None on a dev build, which skips the stamp: the reason a CRLF skill went
+    unnoticed) and reports whether it worked and whether any text entry holds a CR."""
+
+    def probe(self):
+        report = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            selftest.add_skill(report)
+        return report
+
+    def test_a_good_bundle_exports_with_no_cr_and_every_file(self):
+        report = self.probe()
+        self.assertIs(report['skill_export_ok'], True)
+        self.assertIsNone(report['skill_export_error'])
+        self.assertEqual(report['skill_export_entries'], len(repo_files()))
+        self.assertEqual(report['skill_export_cr'], 0)
+        self.assertIs(report['skill_export_stamped'], True)
+
+    def test_the_export_is_made_with_a_version_even_when_the_build_has_none(self):
+        seen = []
+        real = skill_export.write_zip
+
+        def spy(dest, version, root=None):
+            seen.append(version)
+            return real(dest, version, root)
+
+        with mock.patch.object(skill_export, 'app_version', return_value=None), \
+                mock.patch.object(skill_export, 'write_zip', spy):
+            self.probe()
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0])                       # a version, not None
+
+    def test_a_bundle_with_crlf_files_still_exports_because_the_export_normalises(self):
+        with tempfile.TemporaryDirectory() as bundle:
+            crlf_copy(os.path.join(bundle, 'server', 'skill', TOP))
+            with mock.patch.object(app_paths, 'bundle_dir', return_value=bundle):
+                report = self.probe()
+        self.assertIs(report['skill_export_ok'], True)
+        self.assertEqual(report['skill_export_cr'], 0)
+
+    def test_a_cr_in_an_entry_is_counted(self):
+        # control for the zero above: the counter sees a CR when one is there
+        real = skill_export.skill_contents
+
+        def leaky(version, root=None):
+            for name, data, mode in real(version, root):
+                yield name, (data + b'\r' if name.endswith('.sh') else data), mode
+
+        with mock.patch.object(skill_export, 'skill_contents', leaky):
+            report = self.probe()
+        self.assertIs(report['skill_export_ok'], True)
+        self.assertGreaterEqual(report['skill_export_cr'], 3)       # the scripts
+
+    def test_a_failed_export_is_reported_with_its_type_and_message_not_raised(self):
+        with mock.patch.object(skill_export, 'write_zip', side_effect=ValueError('no front matter')):
+            report = self.probe()
+        self.assertIs(report['skill_export_ok'], False)
+        self.assertIn('ValueError', report['skill_export_error'])
+        self.assertIn('no front matter', report['skill_export_error'])
+        self.assertEqual(report['skill_export_entries'], 0)
+
+
+class TheGitAttributes(unittest.TestCase):
+    """#126: the checkout keeps the skill's files LF, so a Windows runner packages what Linux runs."""
+
+    def attr(self, path):
+        import subprocess
+        out = subprocess.run(['git', '-C', REPO, 'check-attr', 'text', 'eol', '--', path],
+                             capture_output=True, text=True, check=True).stdout
+        return dict(line.split(': ')[1:] for line in out.strip().splitlines())
+
+    def test_skill_md_and_the_scripts_are_text_with_lf(self):
+        names = [f'server/skill/{TOP}/{name}' for name in repo_files()]
+        self.assertGreater(len(names), 3)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(self.attr(name), {'text': 'set', 'eol': 'lf'})
+
+    def test_control_a_file_outside_the_skill_has_no_such_rule(self):
+        self.assertEqual(self.attr('README.md')['eol'], 'unspecified')
 
 
 if __name__ == '__main__':
