@@ -43,7 +43,7 @@ import time
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
@@ -55,6 +55,7 @@ from whisperwriter.semantic_qt import Modal, Table
 from whisperwriter.ui.tokens import (
     BODY_BACKGROUND, ERROR_TEXT, LABEL_TEXT, PAGE_BACKGROUND, TEXT, px,
 )
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 # Same size as the correction popup (src/whisperwriter/ui/correction_popup.py).
 FONT_POINT_SIZE = 13
@@ -174,12 +175,6 @@ class Recorder:
         if not self._chunks:
             return np.zeros(0, dtype=np.int16)
         return np.concatenate(self._chunks).astype(np.int16)
-
-
-class _Bridge(QObject):
-    """Carries a result from a worker thread to the GUI thread (queued connection)."""
-    loaded = Signal(list)
-    failed = Signal(str)
 
 
 class _RefEdit(QPlainTextEdit):
@@ -623,24 +618,25 @@ class ListenWindow(_EvalWindow):
         # listen_queue reads every candidate's wav header (~20 s on a cold cache with the
         # real ~10k files), so it runs once, off the GUI thread; Save/Skip then pop from
         # the in-memory list. A daemon thread, so closing the window mid-load never waits.
-        self._bridge = _Bridge(self)
-        self._bridge.loaded.connect(self._on_loaded)
-        self._bridge.failed.connect(self._on_load_failed)
-        threading.Thread(target=self._load_queue, args=(rec_dir, self._bridge),
+        self._relay = WorkerRelay()         # no parent: the worker keeps it alive (#134)
+        self._relay.ready.connect(self._on_queue_read)
+        threading.Thread(target=self._load_queue, args=(rec_dir, self._relay),
                          daemon=True).start()
 
     @staticmethod
-    def _load_queue(rec_dir, bridge):
+    def _load_queue(rec_dir, relay):
         try:
-            queue = store.listen_queue(rec_dir)
+            result = (store.listen_queue(rec_dir), None)
         except Exception as exc:  # reported in the window; the thread must not die silently
-            message, signal = str(exc) or type(exc).__name__, bridge.failed
+            result = (None, str(exc) or type(exc).__name__)
+        relay.ready.emit(result)  # dropped by Qt when the window was closed while loading
+
+    def _on_queue_read(self, result):
+        queue, problem = result
+        if problem is None:
+            self._on_loaded(queue)
         else:
-            message, signal = queue, bridge.loaded
-        try:
-            signal.emit(message)
-        except RuntimeError:
-            pass  # the window was closed while loading
+            self._on_load_failed(problem)
 
     def _on_loaded(self, queue):
         self._queue = list(queue)

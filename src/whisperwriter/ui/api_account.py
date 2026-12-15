@@ -50,6 +50,7 @@ from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'api_account'
 EDIT_DEBOUNCE_MS = 400   # after the last keystroke in the Base URL field
@@ -136,7 +137,6 @@ class ApiAccountPanel(QWidget):
     API key's Setting when the window made this panel (its field is told when the key changes)."""
 
     changed = Signal()
-    _done = Signal(str, object, object)      # kind, result, error: from a worker thread, queued
 
     def __init__(self, base_url=None, setting=None, clock=None, parent=None):
         super().__init__(parent)
@@ -182,7 +182,8 @@ class ApiAccountPanel(QWidget):
         self._edit_timer = QTimer(self)
         self._edit_timer.setSingleShot(True)
         self._edit_timer.timeout.connect(self.refresh)
-        self._done.connect(self._on_done)
+        self._relay = WorkerRelay()       # no parent; the worker holds it, never the panel (#134)
+        self._relay.ready.connect(self._answered)
         self.refresh()
 
     # building --------------------------------------------------------------------------------
@@ -410,19 +411,21 @@ class ApiAccountPanel(QWidget):
 
     # the worker ------------------------------------------------------------------------------
     def _start(self, kind, work):
+        """Run `work()` on a worker thread. `work` runs there too, so it must not hold the panel."""
         self._busy = kind == 'sign_out'
+        threading.Thread(target=self._work, args=(kind, work, self._relay),
+                         name=f'api-account-{kind}', daemon=True).start()
 
-        def run():
-            try:
-                result, error = work(), None
-            except Exception as caught:       # reported as a fixed sentence by _on_done
-                result, error = None, caught
-            try:
-                self._done.emit(kind, result, error)
-            except RuntimeError:              # the panel was deleted meanwhile
-                pass
+    @staticmethod
+    def _work(kind, work, relay):             # the worker thread: it holds no widget (#131)
+        try:
+            result, error = work(), None
+        except Exception as caught:           # reported as a fixed sentence by _on_done
+            result, error = None, caught
+        relay.ready.emit((kind, result, error))
 
-        threading.Thread(target=run, name=f'api-account-{kind}', daemon=True).start()
+    def _answered(self, answer):
+        self._on_done(*answer)
 
     def _on_done(self, kind, result, error):
         self._busy = False

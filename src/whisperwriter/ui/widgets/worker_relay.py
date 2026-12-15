@@ -28,6 +28,20 @@ already queued for a receiver that is gone.
 worker's is the last one; shiboken then queues the widget's destruction for the main thread
 (Py_AddPendingCall), which runs it at whatever Python code comes next, be it an event filter
 called from inside a Qt function that is walking a list of widgets.
+
+An owner that reports several things (progress, then the end) has signals of its own for them; the
+worker names the signal and the GUI thread emits it (#134), in the order they were sent:
+
+    self._relay.ready.connect(self._from_worker)        # GUI thread
+    updater.Worker(work, functools.partial(relay.send, 'downloadFinished')).start()
+
+    def _from_worker(self, message):
+        reemit(self, message)
+
+Hand a worker the relay or `relay.send`, never `relay.ready.emit`: PySide's bound `emit` does not
+hold the object the signal belongs to (measured with 6.12.1), so the relay could die under it.
+
+tests/test_worker_scan.py reads src/ for workers that hold a widget or emit its signals.
 """
 from PySide6.QtCore import QObject, Signal
 
@@ -36,3 +50,13 @@ class WorkerRelay(QObject):
     """Carries one worker-thread result to the GUI thread as a queued signal. Create it on the
     GUI thread, without a parent."""
     ready = Signal(object)
+
+    def send(self, name, *args):
+        """On the worker thread: ask the owner to emit its signal `name` with `args` (`reemit`)."""
+        self.ready.emit((name, args))
+
+
+def reemit(owner, message):
+    """On the GUI thread: emit the signal of `owner` that `WorkerRelay.send` named."""
+    name, args = message
+    getattr(owner, name).emit(*args)

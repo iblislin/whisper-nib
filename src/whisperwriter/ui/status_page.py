@@ -280,6 +280,17 @@ class ModelCell(QWidget):
         self.label.setText(text)
 
 
+class _Sampling:
+    """What a `ResourceSampler` and its worker thread share; plain Python, so the worker holds it
+    instead of the sampler (#134)."""
+
+    def __init__(self, factory):
+        self.factory = factory
+        self.meter = None               # built, used and closed on the worker thread
+        self.busy = False               # under `lock`
+        self.lock = threading.Lock()
+
+
 class ResourceSampler(QObject):
     """Runs `ResourceMeter.sample()` on ONE worker thread and emits the Snapshot as `sampled`
     on the GUI thread. The meter is built on that thread too (a PDH query is opened by the
@@ -289,10 +300,7 @@ class ResourceSampler(QObject):
 
     def __init__(self, meter_factory=resources.ResourceMeter, parent=None):
         super().__init__(parent)
-        self._factory = meter_factory
-        self._meter = None
-        self._busy = False
-        self._lock = threading.Lock()
+        self._sampling = _Sampling(meter_factory)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='resources')
         # #117: the worker emits on this relay, never on `sampled` itself, which the GUI thread
         # may be deleting right now; the relay's queued delivery re-emits it on the GUI thread
@@ -300,38 +308,41 @@ class ResourceSampler(QObject):
         self._relay.ready.connect(self.sampled)
 
     def request(self):
-        with self._lock:
-            if self._busy:
+        sampling = self._sampling
+        with sampling.lock:
+            if sampling.busy:
                 return
-            self._busy = True
+            sampling.busy = True
         try:
-            self._executor.submit(self._work, self._relay)
+            self._executor.submit(self._work, sampling, self._relay)
         except RuntimeError:        # closed
-            with self._lock:
-                self._busy = False
+            with sampling.lock:
+                sampling.busy = False
 
-    def _work(self, relay):
-        # Runs on the worker thread: it touches only Python state of the sampler (the lock, the
-        # meter), never its Qt side; the Snapshot goes out through `relay`, which this call
-        # keeps alive (#117).
+    @staticmethod
+    def _work(sampling, relay):
+        # Runs on the worker thread. Static on purpose: the worker does not hold the sampler
+        # (#134); the Snapshot goes out through `relay`, which this call keeps alive (#117).
         try:
-            if self._meter is None:
-                self._meter = self._factory()
-            snapshot = self._meter.sample()
+            if sampling.meter is None:
+                sampling.meter = sampling.factory()
+            snapshot = sampling.meter.sample()
         except Exception as error:
             snapshot = resources.Snapshot(
                 None, 'sample_failed',
                 resources.GpuUsage(resources.GPU_UNAVAILABLE, reason='gpu_failed',
                                    detail=f'{type(error).__name__}: {error}'))
-        with self._lock:
-            self._busy = False
+        with sampling.lock:
+            sampling.busy = False
         relay.ready.emit(snapshot)
 
     def close(self):
         """Close the meter on its own thread (the PDH query was opened there) and stop it."""
+        sampling = self._sampling
+
         def finish():
-            if self._meter is not None:
-                self._meter.close()
+            if sampling.meter is not None:
+                sampling.meter.close()
         try:
             self._executor.submit(finish)
         except RuntimeError:

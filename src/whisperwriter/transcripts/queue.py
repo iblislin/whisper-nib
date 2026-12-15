@@ -191,7 +191,9 @@ class TranscriptQueue(QObject):
     def _start(self, entry):
         transcript = self._store.load(entry.tid)
         self._store.set_status(entry.tid, store.RUNNING)
-        events = job_module.JobEvents(self)
+        # No parent, and nobody deletes it: the thread emits on it, so it lives until the thread
+        # lets go, whatever happens to this queue (pyside-pitfalls rule 3, #134).
+        events = job_module.JobEvents()
         events.phase.connect(self._on_phase)
         events.progress.connect(self._on_progress)
         events.waiting.connect(self._on_waiting)
@@ -207,15 +209,16 @@ class TranscriptQueue(QObject):
                       cancelled=running.cancel.is_set, resume_after_s=entry.resume_after_s,
                       low_priority=low_priority)
         threading.Thread(target=self._thread_main,
-                         args=(transcript.source_path, kwargs, events, low_priority),
+                         args=(self._runner, transcript.source_path, kwargs, events, low_priority),
                          name='transcript-job', daemon=True).start()
         self.queueChanged.emit()
 
-    def _thread_main(self, source_path, kwargs, events, low_priority):
+    @staticmethod
+    def _thread_main(runner, source_path, kwargs, events, low_priority):
         try:
             if low_priority:
                 priority.lower_current_thread()     # from inside the thread: it is per-thread
-            self._runner(source_path, **kwargs)
+            runner(source_path, **kwargs)
         except BaseException as e:      # run_job reports its own failures; this is a bug net
             events.finished.emit(store.FAILED, f'{type(e).__name__}: {e}')
 
@@ -273,7 +276,9 @@ class TranscriptQueue(QObject):
         if status == store.CANCELLED and running.stop_kind is not None:
             final = running.stop_kind
         self._store.set_status(tid, final, error)
-        running.events.deleteLater()
+        # This job has nothing more to say: a late emit must not reach the next one. Not
+        # deleteLater(): the thread may still be inside the emit that brought us here (#134).
+        running.events.blockSignals(True)
         self._current = None
         self.engineNotice.emit('')
         self.jobFinished.emit(tid, final)

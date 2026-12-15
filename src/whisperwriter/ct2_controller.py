@@ -18,6 +18,7 @@ check, progress, error, remote, download, cancel, ...), for the catalogue of ct2
 After a verified download `on_installed(path)` gets the folder.
 """
 import collections
+import functools
 import os
 import threading
 
@@ -27,6 +28,7 @@ from whisperwriter import ct2_models
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import translate
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 VERIFYING = 'verifying'
 Ct2Listing = collections.namedtuple('Ct2Listing', 'assets sums_asset expected')
@@ -66,6 +68,12 @@ class Ct2ModelController(QObject):
         self._downloadProgress.connect(self.on_download_progress)
         self._downloadFinished.connect(self.on_download_finished)
         self._modelChecked.connect(self.on_model_checked)
+        # every worker reports through this; the signals above are emitted on the GUI thread (#134)
+        self._relay = WorkerRelay()
+        self._relay.ready.connect(self._from_worker)
+
+    def _from_worker(self, message):
+        reemit(self, message)
 
     # -- what the list reads ------------------------------------------------------------------
     @property
@@ -158,7 +166,7 @@ class Ct2ModelController(QObject):
             expected = models.fetch_expected(client, models.Listing([], sums))
             return Ct2Listing(assets, sums, expected)
 
-        updater.Worker(read, self._listFinished.emit).start()
+        updater.Worker(read, functools.partial(self._relay.send, '_listFinished')).start()
 
     def on_list_finished(self, listing, error):
         self.listing_busy = False
@@ -190,7 +198,7 @@ class Ct2ModelController(QObject):
             return
         self._stop_checks()
         cancel = self.check_cancel = threading.Event()
-        cache = self.digests or models.DIGESTS
+        cache, relay = self.digests or models.DIGESTS, self._relay
         expected = {s.key: self._expected(s) for s in pending}
         for spec in pending:
             self._set_check(spec.key, VERIFYING)
@@ -205,7 +213,7 @@ class Ct2ModelController(QObject):
                     print(f'ct2 models: could not check {spec.key}: {type(e).__name__}')
                     check = models.LocalCheck('unverified', None)
                 if not cancel.is_set():
-                    self._modelChecked.emit(cancel, spec.key, check)
+                    relay.send('_modelChecked', cancel, spec.key, check)
 
         threading.Thread(target=work, daemon=True, name='ct2-model-verify').start()
 
@@ -240,21 +248,22 @@ class Ct2ModelController(QObject):
         self.stateChanged.emit()
         self.rowChanged.emit(key)
 
-        def progress(done, total):
-            self._downloadProgress.emit(key, done, total)
+        relay, folder = self._relay, self.dest_root()
+        progress = functools.partial(relay.send, '_downloadProgress', key)
 
         if spec.source == 'hf':
+            opener, base = self.opener, self.hf_base
+
             def run():
-                return ct2_models.download_stock(spec, self.dest_root(), progress, event,
-                                                 opener=self.opener, base=self.hf_base)
+                return ct2_models.download_stock(spec, folder, progress, event,
+                                                 opener=opener, base=base)
         else:
             client, listing = self.client, self.listing
 
             def run():
                 return ct2_models.download_own(client, listing.assets, listing.sums_asset,
-                                               self.dest_root(), progress, event, spec=spec)
-        updater.Worker(run, lambda path, error: self._downloadFinished.emit(key, path, error)
-                       ).start()
+                                               folder, progress, event, spec=spec)
+        updater.Worker(run, functools.partial(relay.send, '_downloadFinished', key)).start()
         return True
 
     def cancel(self):
