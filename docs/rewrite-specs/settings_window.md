@@ -628,7 +628,9 @@ creation and at every `set_value` its text is `''`, whatever the configuration o
 holds, so a stored key is never put back on the screen and a window with a key only in the
 environment or in the store is clean. A placeholder (`key_placeholder()`, which reads
 `credentials.peek` — the cache, never the store itself) says what is in use: the environment
-variable `OPENAI_API_KEY` when that is non-empty (「a key saved here does not take effect」), else
+variable `OPENAI_API_KEY` when that is non-empty AND the server of the field is the OpenAI API
+(`credentials.env_key_applies(base_url)`, #132: the variable is never sent to another server, so for
+any other address the field does not mention it; 「a key saved here does not take effect」), else
 「Saved. Type a new key to replace it.」 when a key of this server is cached, else nothing.
 `reset_settings()` and "discard" therefore empty the field.
 

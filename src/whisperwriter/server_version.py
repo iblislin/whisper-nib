@@ -113,10 +113,32 @@ def classify(app_version, health):
 # Reading /health
 # ---------------------------------------------------------------------------------------------
 
+OPENAI_HOST = 'api.openai.com'
+
+
 def is_openai(base_url):
-    """True for the OpenAI API itself (or no URL, which means it). A case-sensitive substring
-    test, as transcription has always recognised it."""
-    return not base_url or 'api.openai.com' in base_url
+    """True for the OpenAI API itself: no URL (which means it), or an https URL whose host, as
+    parsed, is api.openai.com (any case, the default port).
+
+    This decides where `OPENAI_API_KEY` of the environment may be sent (#132), so it is strict
+    instead of a substring test: `https://api.openai.com.evil.example/`,
+    `https://api.openai.com@evil.example/`, `https://evil.example/api.openai.com/v1` and plain
+    `http://api.openai.com/v1` (the key would cross the network in the clear) are not OpenAI.
+    A user-info part, a backslash, a space or any control character in the URL is refused too:
+    the parsers of urllib and httpx read those differently, and the key must go where this
+    function says. Anything it refuses is simply "a server of one's own": its own stored key,
+    or none."""
+    if not base_url:
+        return True
+    if not isinstance(base_url, str) or any(c.isspace() or c == '\\' or ord(c) < 32
+                                            for c in base_url):
+        return False
+    try:
+        parts = urlsplit(base_url)
+        return (parts.scheme == 'https' and parts.hostname == OPENAI_HOST
+                and parts.port in (None, 443) and '@' not in parts.netloc)
+    except ValueError:                  # an unbalanced bracket, a port that is not a number
+        return False
 
 
 def health_url(base_url):

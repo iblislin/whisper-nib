@@ -133,6 +133,26 @@ class Precedence(unittest.TestCase):
                          ('已設定（長度 3）', '設定檔 model_options.api.api_key'))
         self.assertEqual(dg.precedence(sections(env={}), 'API key'), ('未設定', '—'))
 
+    def test_the_environment_variable_is_not_the_source_for_a_server_it_is_not_sent_to(self):
+        # #132: OPENAI_API_KEY goes to api.openai.com only, so for a server of one's own the
+        # page says that, instead of naming the variable as the key's source
+        cfg = config()
+        cfg['model_options']['api']['base_url'] = 'https://whisper.example.com/v1'
+        secs = sections(cfg=cfg)                        # the variable is set (SENTINEL)
+        value, source = dg.precedence(secs, 'API key')
+        self.assertEqual(value, '未設定')
+        self.assertIn('只會送給 api.openai.com', source)
+        self.assertNotEqual(source, '環境變數 OPENAI_API_KEY')
+        self.assertNotIn(SENTINEL, dg.as_text(secs))
+        with mock.patch.object(dg.credentials, 'peek',
+                               return_value=(OUTSIDER, Backend('windows', None))):
+            value, source = dg.precedence(sections(cfg=cfg), 'API key')
+        self.assertEqual(source, 'Windows 認證管理員')     # its own stored key, not the variable's
+        # and for OpenAI itself (an empty base URL, or its address) the variable is the source
+        for base_url in ('', 'https://api.openai.com/v1'):
+            cfg['model_options']['api']['base_url'] = base_url
+            self.assertEqual(dg.precedence(sections(cfg=cfg), 'API key')[1], '環境變數 OPENAI_API_KEY')
+
     def test_api_key_in_the_credential_store_names_where_it_is_and_never_the_value(self):
         # #48: environment > the credential store > a leftover config value
         cfg = config()

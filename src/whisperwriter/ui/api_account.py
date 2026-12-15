@@ -21,7 +21,7 @@ What it says, by state (`.state`):
                  the reason, and that a key can be typed by hand
 
 and, as one warning block under any of them: that the environment variable OPENAI_API_KEY overrides
-the key of this page, that there is no system keyring so the key sits in a file (and where), that an
+the key of this page (only when the server is the OpenAI API, #132), that there is no system keyring so the key sits in a file (and where), that an
 earlier plaintext key could not be moved yet (and why), and what the last action failed with.
 
 The sign-in and the sign-out wait on a worker thread (`app_sign_in.finish` blocks until the browser
@@ -30,7 +30,6 @@ server could influence is a fixed sentence (app_sign_in.SignInFailed); a key is 
 credential store.
 """
 import collections
-import os
 import threading
 from urllib.parse import urlsplit
 
@@ -245,7 +244,7 @@ class ApiAccountPanel(QWidget):
             self.state = 'unavailable'
         self._problem = self._key_problem(base_url) if key else None
         self._show(base_url, reason, backend, account)
-        self._refresh_key_placeholder()
+        self._refresh_key_placeholder(base_url)
         if pending and self._retries < MAX_RETRIES:
             self._retries += 1
             self._retry_timer.start(RETRY_MS)
@@ -254,12 +253,12 @@ class ApiAccountPanel(QWidget):
         """refresh() after the Base URL stopped changing (a keystroke is not a new server)."""
         self._edit_timer.start(EDIT_DEBOUNCE_MS)
 
-    def _refresh_key_placeholder(self):
+    def _refresh_key_placeholder(self, base_url=None):
         """The key field's placeholder (「已儲存…」 / the environment override) follows the key."""
         widget = getattr(self.setting, 'widget', None)
         if widget is not None and hasattr(widget, 'setPlaceholderText'):
             from whisperwriter.ui import settings_window
-            widget.setPlaceholderText(settings_window.key_placeholder())
+            widget.setPlaceholderText(settings_window.key_placeholder(base_url))
 
     def _show(self, base_url, reason, backend, account):
         state = self.state
@@ -287,7 +286,7 @@ class ApiAccountPanel(QWidget):
         self.buttons_holder.setVisible(any(not b.isHidden() for b in (
             self.sign_in_button, self.cancel_button, self.copy_link_button, self.sign_out_button,
             self.web_button, self.remove_button)))
-        self._show_notice(reason)
+        self._show_notice(reason, base_url)
         self.title.setVisible(any(not w.isHidden() for w in (
             self.status, self.storage, self.hint, self.notice, self.buttons_holder)))
 
@@ -319,7 +318,7 @@ class ApiAccountPanel(QWidget):
             return KeyProblem('expiring', found.days, found.date)
         return None
 
-    def _show_notice(self, reason):
+    def _show_notice(self, reason, base_url):
         lines = []
         if self._transient:
             lines.append(self._transient)
@@ -331,7 +330,7 @@ class ApiAccountPanel(QWidget):
                                                      date=self._problem.date))
         if reason in app_sign_in.UNAVAILABLE_TEXTS and reason != 'no_accounts':
             lines.append(translate('sign_in', app_sign_in.UNAVAILABLE_TEXTS[reason]))
-        if os.environ.get('OPENAI_API_KEY'):
+        if credentials.env_key_applies(base_url):      # #132: only the OpenAI API uses it
             lines.append(tr(ENV_NOTICE))
         problem = credentials.migration_problem()
         if problem:

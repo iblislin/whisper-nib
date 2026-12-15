@@ -70,12 +70,17 @@ KEY_ENV_HINT = QT_TRANSLATE_NOOP(
 KEY_STORE_FAILED_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Cannot save the API key')
 
 
-def key_placeholder():
+def key_placeholder(base_url=None):
     """What the API key field says instead of the key (#48): that the environment overrides it,
-    or that a key is saved. Reads the credential cache only, never the store itself."""
-    if os.environ.get('OPENAI_API_KEY'):
+    or that a key is saved. Reads the credential cache only, never the store itself.
+
+    `base_url` is the server the field is for (the account panel passes the one being edited);
+    None reads the configured one. The environment's key overrides only for the OpenAI API
+    (#132), so for any other server the field speaks of the saved key alone."""
+    if base_url is None:
+        base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
+    if credentials.env_key_applies(base_url):
         return translate('settings_window', KEY_ENV_HINT)
-    base_url = ConfigManager.get_config_value('model_options', 'api', 'base_url')
     cached = credentials.peek(base_url)
     if cached and cached[0]:
         return translate('settings_window', KEY_SAVED_HINT)

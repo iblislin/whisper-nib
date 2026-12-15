@@ -11,8 +11,8 @@ own, one person, no authentication.
   before any client exists, not with the library's own text;
 * a 401 from a server that was sent no key is "this server needs a key and none is set"
   (error_log code `server-needs-key`), never "your key was refused": key_health is not asked;
-* an OPENAI_API_KEY in the environment keeps its precedence (and is sent to whatever server the
-  Base URL names, as it always was);
+* an OPENAI_API_KEY in the environment keeps its precedence for api.openai.com, and is sent to no
+  other server (#132; before that it was sent to whatever server the Base URL named);
 * the key field's tooltip and the import message tell the truth about all of this.
 
 The classification of /health (whisper.cpp's {"status": "ok"} is not an older WhisperNib server)
@@ -158,20 +158,34 @@ class PlaceholderForAServerOfOnesOwn(Case):
 class TheEnvironmentKey(Case):
     """What was found while doing #129, pinned so that it is not widened by accident."""
 
-    def test_it_keeps_its_precedence_over_the_store(self):
-        credentials.store(OWN, 'sk-stored')
+    def test_it_keeps_its_precedence_over_the_store_for_openai(self):
+        credentials.store(OPENAI, 'sk-stored')
         os.environ[credentials.ENV_VAR] = 'sk-env'
-        self.dictate(OWN)
+        self.dictate(OPENAI)
         self.assertEqual(self.clients[0]['api_key'], 'sk-env')
 
-    def test_it_is_sent_to_openai_and_to_any_other_server_alike(self):
-        # not new: effective_key never looked at the server for the environment's key. It is
-        # reported, not widened and not narrowed, by #129.
+    def test_it_is_sent_to_openai_and_to_no_other_server(self):
+        # #132 (found while doing #129): it used to go to whatever server the Base URL named
         os.environ[credentials.ENV_VAR] = 'sk-env'
-        for base_url in (OPENAI, OWN):
+        for base_url in (OPENAI, 'https://api.openai.com/v1/', '', None):
             self.clients.clear()
             self.dictate(base_url)
             self.assertEqual(self.clients[0]['api_key'], 'sk-env', base_url)
+        for base_url in (OWN, 'https://api.openai.com.evil.example/v1',
+                         'https://api.openai.com@evil.example/v1', 'http://api.openai.com/v1'):
+            self.clients.clear()
+            self.dictate(base_url)
+            self.assertEqual(self.clients[0]['api_key'], tr.NO_KEY_PLACEHOLDER, base_url)
+
+    def test_another_server_gets_its_own_stored_key_not_the_environments(self):
+        credentials.store(OWN, 'sk-stored')
+        os.environ[credentials.ENV_VAR] = 'sk-env'
+        self.dictate(OWN)
+        self.assertEqual(self.clients[0]['api_key'], 'sk-stored')
+
+    def test_a_look_alike_of_openai_with_no_key_is_not_the_openai_error(self):
+        # it is "a server of one's own": the placeholder goes out, no ApiKeyMissing
+        self.assertEqual(self.dictate('https://api.openai.com.evil.example/v1'), 'hello')
 
     def test_an_empty_one_is_no_key(self):
         os.environ[credentials.ENV_VAR] = ''
@@ -251,11 +265,40 @@ class AServerThatAnswers401WithoutAKey(Case):
         report.assert_called_once()
         self.assertEqual(error_log.classify(error, 'transcribe'), ('transcribe', 'transcribe'))
 
-    def test_a_401_with_the_environment_key_is_the_old_story_too(self):
+    def test_a_401_from_openai_with_the_environment_key_is_the_old_story_too(self):
+        os.environ[credentials.ENV_VAR] = 'sk-env'
+        error, report = self.dictate_refused(OPENAI)
+        self.assertFalse(hasattr(error, 'server_needs_key'))
+        report.assert_called_once_with(OPENAI, 'env')
+
+    def test_a_401_with_the_variable_set_says_why_it_was_not_sent(self):
+        # #132: someone who relied on OPENAI_API_KEY for a server of their own
         os.environ[credentials.ENV_VAR] = 'sk-env'
         error, report = self.dictate_refused(OWN)
-        self.assertFalse(hasattr(error, 'server_needs_key'))
-        report.assert_called_once_with(OWN, 'env')
+        self.assertTrue(error.server_needs_key)
+        self.assertTrue(error.env_key_withheld)
+        report.assert_not_called()          # no key was sent, so none was refused
+        self.assertEqual(error_log.classify(error, 'transcribe'),
+                         ('transcribe', 'server-needs-key-env'))
+        for words in (error_log.code_summary('server-needs-key-env'),
+                      error_log.code_advice('server-needs-key-env'),
+                      error_log.code_hint('server-needs-key-env')):
+            self.assertIn('OPENAI_API_KEY', words)
+            self.assertIn('金鑰', words)
+        self.assertIn('Settings > API', error_log._ADVICE['server-needs-key-env'])
+        self.assertIn('只會送給', error_log.code_advice('server-needs-key-env'))
+        for text in (error_log.code_summary('server-needs-key-env'),
+                     error_log.code_advice('server-needs-key-env'),
+                     error_log.code_hint('server-needs-key-env')):
+            self.assertNotIn('sk-env', text)
+
+    def test_without_the_variable_the_words_do_not_mention_it(self):
+        error, _ = self.dictate_refused(OWN)
+        self.assertFalse(hasattr(error, 'env_key_withheld'))
+        for words in (error_log.code_summary('server-needs-key'),
+                      error_log.code_advice('server-needs-key'),
+                      error_log.code_hint('server-needs-key')):
+            self.assertNotIn('OPENAI_API_KEY', words)
 
     def test_the_sign_in_state_is_untouched(self):
         # the real key_health: nothing is checked, nothing is marked invalid, nobody is told
@@ -295,7 +338,7 @@ class TheTexts(Case):
         self.assertNotIn('leave it empty', shown)
 
     def test_the_new_error_words_exist_in_both_languages(self):
-        for code in ('no-key', 'server-needs-key'):
+        for code in ('no-key', 'server-needs-key', 'server-needs-key-env'):
             for table in (error_log._TITLES, error_log._SUMMARIES, error_log._ADVICE,
                           error_log._HINTS):
                 self.assertTrue(table[code])
