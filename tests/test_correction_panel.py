@@ -36,6 +36,7 @@ from whisperwriter.ui import correction_popup as cp  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.app_window import CorrectionPage  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
+from wait_support import assert_within, wait_out_timers  # noqa: E402
 from test_correction_popup import (  # noqa: E402
     WAV_NAMES, FakeStream, make_recordings, read_jsonl, write_wav,
 )
@@ -151,7 +152,10 @@ class SharedLabels(Case):
         self.open_both()
         self.panel.edit.setPlainText('typed in the main window')
         self.panel.submit()
-        QTest.qWait(cp.PASTE_DELAY_MS + 100)
+        # an absence: wait out a timer of the paste delay, so a paste the submit scheduled has run
+        # (test_enter_in_the_popup_still_pastes is the positive control: the popup's own Enter
+        # does arrive through the same timer)
+        wait_out_timers(self, cp.PASTE_DELAY_MS, 'a scheduled paste')
         self.assertEqual(self.pasted, [])
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
         self.assertEqual(read_jsonl(os.path.join(self.tmp, 'corrections.jsonl'))[0]['corrected'],
@@ -161,7 +165,7 @@ class SharedLabels(Case):
         self.open_both()
         self.popup.edit.setPlainText('typed in the popup')
         self.popup.submit()
-        QTest.qWait(cp.PASTE_DELAY_MS + 150)
+        assert_within(self, lambda: self.pasted, 'the delayed paste of the popup')
         self.assertEqual(self.pasted, [('typed in the popup', '0xACTIVE')])
         self.assertEqual(self.panel.list.item(0).data(Qt.UserRole), 'edit')
 
@@ -169,6 +173,8 @@ class SharedLabels(Case):
         self.open_both()
         self.panel.edit.setPlainText('strong')
         self.panel.verify_button.click()
+        # The time itself: a submit within SUBMIT_DEBOUNCE_S of the last one is dropped, and the
+        # weak Enter below must not be dropped. A stall only makes this longer, never too short.
         QTest.qWait(cpn.SUBMIT_DEBOUNCE_S * 1000 + 50)
         self.popup.edit.setPlainText(self.state.entries[0][1].rstrip())    # back to the transcript
         self.popup.submit()

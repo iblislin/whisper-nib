@@ -39,6 +39,14 @@ stable channel, so users are never offered an app newer than the server they use
 - App and server share one version number (`server/DESIGN-deploy.md`). Server version ≥ app
   version (same major while 0.x: same minor) = supported. Server older than the app = not
   promised; the app warns 「伺服器版本較舊，請更新伺服器」 and keeps trying.
+- Which answer of `/health` is "a server older than the app" (`server_version.classify`, #129):
+  one that reports a `version` lower than the app's, and the snapshot server that predates
+  version reporting, which has no `version` but reports `model` and `compute_type`. **Any other
+  answer without a `version` is not a WhisperNib server** (whisper.cpp's `whisper-server`
+  answers `{"status": "ok"}`): the app shows no notice, reads no capabilities or account advert
+  from it and treats it as nothing it knows: a plain server of one's own, with no authentication,
+  works as it is. An unreadable `version`, an unreachable server and a development build of the
+  app are "unknown": never a notice.
 
 ## Enforcement
 

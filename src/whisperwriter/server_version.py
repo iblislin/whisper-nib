@@ -32,6 +32,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 SUPPORTED = 'supported'
 SERVER_OLDER = 'server_older'
 UNKNOWN = 'unknown'
+NOT_OURS = 'not_ours'        # answers /health, but is not a WhisperNib server (#129)
 
 PROBE_TIMEOUT_S = 2.0
 RETRY_AFTER_S = 60.0
@@ -71,11 +72,29 @@ def _series(version):
     return (0, version[1]) if version[0] == 0 else (version[0],)
 
 
-def classify(app_version, health):
-    """'supported', 'server_older' or 'unknown' for the server whose /health is `health`.
+def is_snapshot(health):
+    """True for the answer of the snapshot server that predates version reporting
+    (`{"status": "ok", "model": ..., "compute_type": ...}`, server/server.py): the only server
+    without a `version` that is recognisably a WhisperNib one."""
+    return isinstance(health, dict) and 'version' not in health \
+        and 'model' in health and 'compute_type' in health
 
-    No `version` key is the snapshot server, older than any version-reporting app. `health` None
-    (unreachable, not JSON) and a dev build of the app are 'unknown': never a warning.
+
+def _is_ours(health):
+    """True when `health` is the answer of a WhisperNib server, old or new: it reports a
+    `version`, or it is the snapshot. Whatever else answers /health says nothing we may read."""
+    return isinstance(health, dict) and ('version' in health or is_snapshot(health))
+
+
+def classify(app_version, health):
+    """'supported', 'server_older', 'not_ours' or 'unknown' for the server whose /health is `health`.
+
+    A `health` without a `version` is the snapshot server, older than any version-reporting app,
+    only when it is recognisably that server (it reports `model` and `compute_type`: is_snapshot).
+    Any other answer without a version, such as whisper.cpp's own `{"status": "ok"}` (#129), is
+    not a WhisperNib server: 'not_ours', never a warning, and nothing about it is read as "older"
+    (`capabilities` of it stay empty). `health` None (unreachable, not JSON) and a dev build of
+    the app are 'unknown': never a warning.
     """
     if not isinstance(health, dict):
         return UNKNOWN
@@ -83,7 +102,7 @@ def classify(app_version, health):
     if app is None:
         return UNKNOWN
     if 'version' not in health:
-        return SERVER_OLDER
+        return SERVER_OLDER if is_snapshot(health) else NOT_OURS
     server = _parse(health['version'])
     if server is None:
         return UNKNOWN
@@ -94,10 +113,32 @@ def classify(app_version, health):
 # Reading /health
 # ---------------------------------------------------------------------------------------------
 
+OPENAI_HOST = 'api.openai.com'
+
+
 def is_openai(base_url):
-    """True for the OpenAI API itself (or no URL, which means it). A case-sensitive substring
-    test, as transcription has always recognised it."""
-    return not base_url or 'api.openai.com' in base_url
+    """True for the OpenAI API itself: no URL (which means it), or an https URL whose host, as
+    parsed, is api.openai.com (any case, the default port).
+
+    This decides where `OPENAI_API_KEY` of the environment may be sent (#132), so it is strict
+    instead of a substring test: `https://api.openai.com.evil.example/`,
+    `https://api.openai.com@evil.example/`, `https://evil.example/api.openai.com/v1` and plain
+    `http://api.openai.com/v1` (the key would cross the network in the clear) are not OpenAI.
+    A user-info part, a backslash, a space or any control character in the URL is refused too:
+    the parsers of urllib and httpx read those differently, and the key must go where this
+    function says. Anything it refuses is simply "a server of one's own": its own stored key,
+    or none."""
+    if not base_url:
+        return True
+    if not isinstance(base_url, str) or any(c.isspace() or c == '\\' or ord(c) < 32
+                                            for c in base_url):
+        return False
+    try:
+        parts = urlsplit(base_url)
+        return (parts.scheme == 'https' and parts.hostname == OPENAI_HOST
+                and parts.port in (None, 443) and '@' not in parts.netloc)
+    except ValueError:                  # an unbalanced bracket, a port that is not a number
+        return False
 
 
 def health_url(base_url):
@@ -223,7 +264,7 @@ def capabilities(base_url):
         return frozenset()
     with _lock:
         known, health = _fresh(base_url)
-    listed = health.get('capabilities') if known and health else None
+    listed = health.get('capabilities') if known and _is_ours(health) else None
     if not isinstance(listed, list):
         return frozenset()
     return frozenset(item for item in listed if isinstance(item, str))
@@ -238,7 +279,7 @@ def accounts(base_url):
         return None
     with _lock:
         known, health = _fresh(base_url)
-    advert = health.get('accounts') if known and health else None
+    advert = health.get('accounts') if known and _is_ours(health) else None
     if not isinstance(advert, dict):
         return None
     url, enabled = advert.get('url'), advert.get('app_sign_in')

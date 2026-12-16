@@ -216,7 +216,7 @@ class ResultThread(QThread):
             self.statusSignal.emit('transcribing')
             ConfigManager.console_print('Transcribing...')
             started = time.time()
-            with Progress(self.audio_seconds, self.progressSignal.emit):
+            with Progress(self.audio_seconds, lambda value: self.progressSignal.emit(value)):
                 text = transcribe(audio, self.local_model)
             api = api_timing.take()     # what transcribe_api noted on this thread (#47)
             elapsed = time.time() - started
@@ -229,9 +229,11 @@ class ResultThread(QThread):
             self.statusSignal.emit('idle')
             self.resultSignal.emit(text)
             # #26: the time, this take's own length and (counted on a worker, after the text
-            # is out) the output tokens, for the status page
+            # is out) the output tokens, for the status page. A lambda, so that the counting
+            # worker holds this recorder: `timingSignal.emit` alone does not, and the app drops
+            # a recorder when the next take starts (#134).
             transcription_timing.report_async(
-                self.timingSignal.emit, elapsed, self.audio_seconds, text,
+                lambda timing: self.timingSignal.emit(timing), elapsed, self.audio_seconds, text,
                 ConfigManager.get_config_section('model_options'), api=api)
         except Exception as error:
             traceback.print_exc()
@@ -281,8 +283,10 @@ class ResultThread(QThread):
 
         frames = []
         # #66 option B (M0): None unless misc.streaming_partials is on and a model is in place;
-        # it gets each kept frame as well, the take itself is unchanged
-        partials = streaming_partials.start_for_take(self.partialSignal.emit)
+        # it gets each kept frame as well, the take itself is unchanged. (A lambda: the worker,
+        # which close() does not wait for, holds this recorder while it emits, #134.)
+        partials = streaming_partials.start_for_take(
+            lambda take, text: self.partialSignal.emit(take, text))
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
@@ -548,8 +552,10 @@ class ContinuousRecorder(QThread):
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
 
         leftover = np.zeros(0, dtype=np.int16)
-        # #66 option B (M0): partial text of the segment being recorded; starts over at each cut
-        partials = streaming_partials.start_for_take(self.partialSignal.emit)
+        # #66 option B (M0): partial text of the segment being recorded; starts over at each cut.
+        # A lambda as in ResultThread: the worker holds this recorder while it emits (#134).
+        partials = streaming_partials.start_for_take(
+            lambda take, text: self.partialSignal.emit(take, text))
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
@@ -624,9 +630,11 @@ class ContinuousRecorder(QThread):
                 if text:
                     previous = text
                 # #26: this segment's own time and length for the status page, in the order
-                # the segments finish (the most recent one is the last transcription)
+                # the segments finish (the most recent one is the last transcription). A lambda
+                # as in ResultThread: the counting worker holds this recorder (#134).
                 transcription_timing.report_async(
-                    self.timingSignal.emit, elapsed, audio.size / self.sample_rate, text,
+                    lambda timing: self.timingSignal.emit(timing), elapsed,
+                    audio.size / self.sample_rate, text,
                     ConfigManager.get_config_section('model_options'), api=api)
             except Exception as error:
                 traceback.print_exc()

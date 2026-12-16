@@ -1053,8 +1053,9 @@ class Api(Section):
         json_schema_extra=ui(apply='live', portability=SECRET, secret=True, panel='api_account'),
         description=(
             "The key the API asks for. It is kept in the system's credential store (Windows "
-            'Credential Manager or the Secret Service), never in the configuration file, and is '
-            'not shown again once saved. A server of your own may not need one.'))
+            'Credential Manager or the Secret Service), never in the configuration file and never '
+            'shown again once saved. A server of your own without authentication needs none: leave '
+            'it empty.'))
 
 
 class Local(Section):

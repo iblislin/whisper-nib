@@ -7,12 +7,19 @@ sites are the label statistics (ui/label_stats.py) and the resource sampler (ui/
 the heatmap's own tests are in test_activity_heatmap.py (`Refresh`). The crash itself is
 reproduced by tests/fixtures/worker_emit_probe.py in a child process.
 
+#131: nor may the worker hold a widget at all (`TheWorkerHoldsNoWidget`, for both widgets that
+read on a worker; tests/fixtures/worker_last_ref_probe.py).
+
+#134: the same for every other worker of the program. tests/test_worker_scan.py reads src/ for
+workers that do neither; here are their probes and what their owners' signals must keep doing.
+
 Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_worker_relay.py
 """
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gc
 import subprocess
 import threading
 import unittest
@@ -23,13 +30,16 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter import prompt_budget, result_thread, transcription_timing  # noqa: E402
+from whisperwriter.ui import audio_export_job  # noqa: E402
 from whisperwriter.ui import label_stats as ls  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
-from whisperwriter.ui.widgets.worker_relay import WorkerRelay  # noqa: E402
+from whisperwriter.ui import token_budget  # noqa: E402
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit  # noqa: E402
 
 # Rounds of build / read / delete in the probe: a few seconds; at 1000 rounds every run crashed
 # before the fix (10 of 10 for both sites, 2026-12-14, PySide6 6.12, Python 3.14).
@@ -90,21 +100,108 @@ class Relay(unittest.TestCase):
             APP.processEvents()
 
 
+class Owner(QObject):
+    """An object with signals of its own that only the GUI thread emits (#134)."""
+    progress = Signal(int, int)
+    finished = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.got = []
+        self.relay = WorkerRelay()
+        self.relay.ready.connect(self.from_worker)
+        here = Qt.DirectConnection          # runs on the thread that emits
+        self.progress.connect(lambda *a: self.got.append((a, threading.current_thread())), here)
+        self.finished.connect(lambda *a: self.got.append((a, threading.current_thread())), here)
+
+    def from_worker(self, message):
+        reemit(self, message)
+
+
+class NamedSignals(unittest.TestCase):
+    def test_the_owners_signals_come_in_order_and_from_the_gui_thread(self):
+        owner = Owner()
+
+        def work(relay):
+            for done in range(50):
+                relay.send('progress', done, 50)
+            relay.send('finished', 'a path')
+        worker = threading.Thread(target=work, args=(owner.relay,))
+        worker.start()
+        worker.join()
+        self.assertEqual(owner.got, [], 'nothing is emitted on the worker')
+        self.assertTrue(pump(lambda: len(owner.got) == 51))
+        self.assertEqual([args for args, _ in owner.got],
+                         [(done, 50) for done in range(50)] + [('a path',)])
+        self.assertEqual({thread for _, thread in owner.got}, {threading.main_thread()})
+
+    def test_a_worker_given_send_keeps_the_relay_alive(self):
+        relay = WorkerRelay()
+        gone = []
+        relay.destroyed.connect(lambda *_: gone.append(1))
+        send, emit = relay.send, relay.ready.emit
+        del relay
+        send('progress', 1, 2)
+        self.assertEqual(gone, [])
+        del send
+        self.assertEqual(gone, [1], 'the control: the bound emit alone does not hold it')
+        with self.assertRaises(RuntimeError):
+            emit(None)
+
+
+class AudioExportOrder(unittest.TestCase):
+    """The job's signals as the 逐字稿 page gets them: every progress, then `finished`, all emitted
+    on the GUI thread (#134)."""
+
+    def run_job(self, work):
+        job = audio_export_job.AudioExportJob(work, low_priority=False)
+        got = []
+        for name in ('progress', 'finished'):
+            getattr(job, name).connect(
+                lambda *a, name=name: got.append((name, a, threading.current_thread())),
+                Qt.DirectConnection)
+        job.start()
+        self.assertTrue(pump(lambda: any(name == 'finished' for name, _a, _t in got)))
+        self.assertEqual({thread for _n, _a, thread in got}, {threading.main_thread()})
+        dispose(job)
+        return [(name, args) for name, args, _thread in got]
+
+    def test_progress_then_the_end(self):
+        def work(on_progress, _cancelled):
+            on_progress(0, 2)
+            on_progress(2, 2)
+            return ['a.wav']
+        self.assertEqual(self.run_job(work), [
+            ('progress', (0, 2)), ('progress', (2, 2)),
+            ('finished', (audio_export_job.Outcome(audio_export_job.DONE, ['a.wav']),))])
+
+    def test_a_failure_still_ends_it(self):
+        error = OSError('no space left')
+
+        def work(on_progress, _cancelled):
+            on_progress(0, 2)
+            raise error
+        self.assertEqual(self.run_job(work), [
+            ('progress', (0, 2)),
+            ('finished', (audio_export_job.Outcome(audio_export_job.FAILED, [], error),))])
+
+
 class SiteCase(unittest.TestCase):
     """A site's `_work` is wrapped so that an exception the pool would swallow shows."""
 
     def watch_work(self, cls):
         self.errors, self.finished = [], threading.Event()
         original = cls._work
+        static = isinstance(vars(cls)['_work'], staticmethod)      # a widget's (#131)
 
-        def wrapped(owner, relay):
+        def wrapped(*args):
             try:
-                original(owner, relay)
+                original(*args)
             except BaseException as error:
                 self.errors.append(error)
             finally:
                 self.finished.set()
-        patcher = mock.patch.object(cls, '_work', wrapped)
+        patcher = mock.patch.object(cls, '_work', staticmethod(wrapped) if static else wrapped)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -199,26 +296,157 @@ class ResourceSamplerSite(SiteCase):
         self.assertEqual(self.errors, [])
 
 
+class TheWorkerHoldsNoWidget(unittest.TestCase):
+    """#131, cores 1523562 and 417635: SIGSEGV under QApplication::setStyle in test_ratio_bar's
+    clean-up. The worker held the widget through the bound method it was given, so a widget the
+    GUI thread had dropped lived until the read ended, and shiboken destroyed it from a pending
+    call, in the middle of setStyle's walk over a copied widget list. A worker that holds no
+    widget cannot decide when one dies: it is destroyed where the GUI thread drops it."""
+
+    def run_probe(self, site):
+        # Measured 2026-12-15 (PySide6 6.12.1, Python 3.14): before the fix (arm `bound`) every
+        # run died, 30 of 30 per site; arm `app` and the control `bound_kept` 0 of 90 each. The
+        # real test, 50 times in one process: 4 of 12 processes died before, 0 of 60 after.
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'worker_last_ref_probe.py')
+        done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler', probe, REPO, site, 'app'],
+                              env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                              capture_output=True, text=True, timeout=240)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertIn('survived, 10 of 10 destroyed before the style change', done.stdout)
+
+    def test_label_stats_dropped_during_a_read_are_destroyed_at_once(self):
+        self.run_probe('label_stats')
+
+    def test_a_heatmap_dropped_during_a_read_is_destroyed_at_once(self):
+        self.run_probe('heatmap')
+
+    def dropped_during_work(self, build):
+        """Whether what `build(work)` made is destroyed when the GUI thread drops it while
+        `work()` is still running on its worker."""
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def work(*_args):
+            started.set()
+            release.wait(10)
+            return []
+        owner = build(work)
+        self.assertTrue(started.wait(5))
+        gone = []
+        owner.destroyed.connect(lambda *_: gone.append(1))
+        del owner
+        gc.collect()                # the token budget and its window refer to each other
+        self.assertFalse(release.is_set())
+        return bool(gone)
+
+    def test_a_sampler_dropped_during_a_sample_is_destroyed_at_once(self):      # #134
+        def build(work):
+            sampler = sp.ResourceSampler(
+                meter_factory=lambda: mock.Mock(spec=['sample'], sample=work))
+            sampler.request()
+            return sampler
+        self.assertTrue(self.dropped_during_work(build))
+
+    def test_an_audio_export_dropped_while_it_runs_is_destroyed_at_once(self):  # #134
+        self.assertTrue(self.dropped_during_work(
+            lambda work: audio_export_job.AudioExportJob(work, low_priority=False).start()))
+
+    def test_a_window_dropped_while_its_tokens_are_counted_is_destroyed_at_once(self):  # #134
+        class Window(QWidget):
+            settings = {}
+
+        def build(work):
+            window = Window()
+            window.budget = token_budget.TokenBudget(window)
+            with mock.patch.object(window.budget, 'snapshot', lambda: {
+                    'texts': {}, 'unsent': set(), 'kept': {}, 'model_dir': None,
+                    'model_name': None}):
+                patcher = mock.patch.object(prompt_budget, 'tokenizer_for', work)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+                window.budget.start_count()
+            return window
+        self.assertTrue(self.dropped_during_work(build))
+
+
+class TheRecorderOutlivesItsCount(unittest.TestCase):
+    """#134: the one worker that must HOLD what it emits on. The app drops a recorder when the
+    next take starts; the thread that still counts the last take's tokens reports on it. The
+    bound `timingSignal.emit` it used to get did not keep the recorder alive: the figures were
+    lost, or the emit read freed memory (the `recorder_timing` probe)."""
+
+    def test_a_recorder_dropped_while_its_tokens_are_counted_still_reports(self):
+        counting, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def tokens(*_args):
+            counting.set()
+            release.wait(10)
+            return 7
+        for patcher in (mock.patch.object(transcription_timing, 'output_tokens', tokens),
+                        mock.patch.object(result_thread, 'ConfigManager'),
+                        mock.patch.object(result_thread, 'transcribe', lambda *_args: 'text'),
+                        mock.patch.object(result_thread.ResultThread, '_record_take',
+                                          lambda self: [])):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        receiver, gone = Receiver(), []
+        recorder = result_thread.ResultThread()
+        recorder.timingSignal.connect(receiver.take)
+        recorder.destroyed.connect(lambda *_: gone.append(1), Qt.DirectConnection)
+        recorder.start()
+        recorder.wait()
+        self.assertTrue(counting.wait(5))
+        del recorder
+        self.assertEqual(gone, [], 'the counting thread holds it')
+        release.set()
+        transcription_timing.wait()
+        self.assertTrue(pump(lambda: receiver.got))
+        self.assertEqual([timing['tokens'] for timing, _ in receiver.got], [7])
+        self.assertEqual(gone, [1], 'and lets go of it')
+
+
 class Crash(unittest.TestCase):
     """#117 (after #116, core 2602666): SIGSEGV in QMetaObject::metacall on the worker thread.
     A child process deletes the object while its result is delivered, many times on one CPU (see
     tests/fixtures/worker_emit_probe.py). Before the fix 10 of 10 such runs of 1000 rounds
-    crashed, for each site (2026-12-14, PySide6 6.12, Python 3.14); after it 0 of 10."""
+    crashed, for each site (2026-12-14, PySide6 6.12, Python 3.14); after it 0 of 10.
 
-    def run_probe(self, site):
+    The sites of #134, measured 2026-12-16 with PySide6 6.12.1: 10 of 10 runs of 1000 rounds
+    crashed before for each of QUICK_SITES, every one tried within the first 20 rounds, and 0 of
+    10 after. `recorder_timing` crashed in 4 of 10 runs of 1000 rounds and 10 of 10 of 4000;
+    after, 0 of 10 of 4000."""
+
+    QUICK_SITES = ('token_budget', 'api_account', 'update_check', 'update_download', 'model_list',
+                   'ct2_list', 'audio_export', 'evalset_listen', 'transcript_queue')
+    QUICK_ITERATIONS = 200
+
+    def run_probe(self, site, iterations=PROBE_ITERATIONS):
         probe = os.path.join(REPO, 'tests', 'fixtures', 'worker_emit_probe.py')
         done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler', probe, REPO, site,
-                               str(PROBE_ITERATIONS)],
+                               str(iterations)],
                               env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
                               capture_output=True, text=True, timeout=600)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
-        self.assertIn(f'survived {PROBE_ITERATIONS}', done.stdout)
+        self.assertIn(f'survived {iterations}', done.stdout)
+        self.assertNotIn('Traceback', done.stderr)
+
+    def test_deleting_the_owner_while_its_worker_reports_never_crashes(self):
+        for site in self.QUICK_SITES:
+            with self.subTest(site=site):
+                self.run_probe(site, self.QUICK_ITERATIONS)
+
+    def test_dropping_a_recorder_while_its_tokens_are_counted_never_crashes(self):
+        self.run_probe('recorder_timing', 4000)
 
     def test_deleting_the_label_stats_while_a_read_is_delivered_never_crashes(self):
         self.run_probe('label_stats')
 
     def test_deleting_the_sampler_while_a_sample_is_delivered_never_crashes(self):
         self.run_probe('resource_sampler')
+
+    def test_deleting_the_skill_buttons_while_a_read_is_delivered_never_crashes(self):
+        self.run_probe('skill_buttons')         # #128: the installed skill is read on a thread
 
 
 if __name__ == '__main__':

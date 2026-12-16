@@ -53,7 +53,7 @@ Standalone, `postprocess` logs nothing.
   - `opencc` (PyPI package) — only when the OpenCC command line tool is not used.
   - `app_paths` — in `recordings_dir()`.
 - External program: `opencc` on `PATH` (optional).
-- Environment variables: `OPENAI_API_KEY` (API key; wins over the credential store, `credentials.effective_key`), `WHISPER_RECORDINGS_DIR` (via `app_paths`).
+- Environment variables: `OPENAI_API_KEY` (API key of the OpenAI API ONLY, #132: for api.openai.com it wins over the credential store, for any other server it is not used; `credentials.effective_key`), `WHISPER_RECORDINGS_DIR` (via `app_paths`). `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` are read by the openai library itself and are cancelled for any server that is not the OpenAI API (§5.8).
 
 The tests replace `OpenAI`, `datetime`, `time`, `shutil.which`, `subprocess.run` and the
 `transcribe_api` / `transcribe_local` / `save_recording` functions in the module namespace, and
@@ -87,8 +87,11 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 
 `model_options.api.api_key` is **not** read here (it is never stored in the configuration, #48): the
 settings window puts the key into the credential store (`credentials.store`, one entry per server
-origin), and this module reads `credentials.effective_key(base_url)`: a real, non-empty
-`OPENAI_API_KEY` of the process environment first, else the stored key of that origin. Nothing copies
+origin), and this module reads `credentials.effective_key(base_url)`: for the OpenAI API (an empty
+`base_url`, or an https URL whose parsed host is `api.openai.com`: `server_version.is_openai`) a
+real, non-empty `OPENAI_API_KEY` of the process environment first, else the stored key of that
+origin; for any other server only the stored key of its origin (#132: a key exported for OpenAI is
+never sent to another server). Nothing copies
 a saved key into `os.environ`, and no `.env` is loaded.
 
 All configuration is read at call time, on every call (nothing is cached), so a settings change
@@ -329,18 +332,27 @@ off when missing.
 
 ### 5.8 API engine: `transcribe_api(audio_data) -> str`
 
-1. Client: `OpenAI(api_key=<`credentials.effective_key(base_url)`: a non-empty `OPENAI_API_KEY` of
-   the environment, else the key stored for that server, or None if there is neither>, base_url=<api.base_url, or
+1. Client: `OpenAI(api_key=<`credentials.effective_key(base_url)`: for the OpenAI API a non-empty
+   `OPENAI_API_KEY` of the environment, else the key stored for that server (#132: for any other
+   server the stored key only), or, if there is neither, the placeholder or an error (#129, see the
+   end of this section)>, base_url=<api.base_url, or
    'https://api.openai.com/v1' if empty or null>, timeout=15.0, max_retries=3)`. A new client per
    call. (#86: null is the default of `api.base_url`; the settings window shows OpenAI's address
-   as the empty field's placeholder.)
+   as the empty field's placeholder.) **(0.3.2, #132)** For a server that is not the OpenAI API the
+   client also gets `default_headers` that cancel what the openai library would read from the
+   environment on its own: `OpenAI-Organization` and `OpenAI-Project` (`OPENAI_ORG_ID`,
+   `OPENAI_PROJECT_ID`) and every header named in `OPENAI_CUSTOM_HEADERS` are `Omit()`; a custom
+   `Authorization` line is overwritten with the key of this call (omitting it would drop the real
+   key, measured). The OpenAI API gets the client exactly as before. `OPENAI_ADMIN_KEY` and
+   `OPENAI_WEBHOOK_SECRET` are read by the library but never become part of a transcription
+   request (`tests/test_env_key_scope.py` records the request a local server receives).
    The short timeout plus retries is deliberate: a request stuck in a stalled ssh tunnel is
    resent instead of hanging for the SDK's 600 s default.
 2. Body: the samples (after `levelled`, #83: peak-normalised to -1 dBFS unless
    `recording_options.normalise_audio` is off) written as a WAV file in memory (16000 Hz, mono, 16-bit PCM — the soundfile
    default for int16 data), uploaded as `file=('audio.wav', <bytes stream>, 'audio/wav')`.
-3. Extension fields (`extra_body`): sent only when `api.base_url` is non-empty **and** does not
-   contain the substring `api.openai.com`. Then `extra_body` is a dict of strings:
+3. Extension fields (`extra_body`): sent only when `api.base_url` is non-empty **and** is not the
+   OpenAI API (`server_version.is_openai`, see the end of this section). Then `extra_body` is a dict of strings:
    - `vad_filter`: `'true'` / `'false'` from `local.vad_filter`;
    - `condition_on_previous_text`: `'true'` / `'false'` from `local.condition_on_previous_text`;
    - `temperature_fallback`: the temperature ladder of `common.temperature`, each value `str()`-ed
@@ -369,12 +381,38 @@ off when missing.
 
 Errors from the SDK (network, HTTP status, timeout after retries) propagate to the caller.
 
-- **[QUIRK]** OpenAI detection is a case-sensitive substring test: a proxy URL that merely contains
-  `api.openai.com` gets no extension fields, and `https://API.OPENAI.COM/v1` gets them.
-- **[QUIRK]** without any key (neither the environment variable nor a stored one) the client is built with `api_key=None`; the real SDK then
-  raises a missing-credentials error at construction even for a self-hosted server that needs no
-  key (measured 2026-12-06 with the installed SDK), although the setting's description says such a
-  server "may not need one". Only the `None` argument is pinned by the tests.
+- **(0.3.2, #132; was a [QUIRK]) OpenAI detection is by the parsed host.** `server_version.is_openai`
+  is true for an empty or null `base_url` and for a URL whose scheme is `https`, whose host (urllib's
+  parse, any case) is `api.openai.com` and whose port is absent or 443. It is false for everything
+  else: a look-alike (`https://api.openai.com.evil.example/`, `https://evil.example/api.openai.com/v1`),
+  a user-info trick (`https://api.openai.com@evil.example/`; any `@` in the authority is refused), a
+  backslash, a space or a control character anywhere (urllib and httpx read those differently), and
+  **plain `http://api.openai.com`**: the key would cross the network in the clear, so it is "a server
+  of one's own": no `OPENAI_API_KEY`, the extension fields and the trace header like any other server,
+  and its own stored key if the user entered one for that exact address. A proxy URL that merely
+  contains `api.openai.com` is no longer OpenAI (it used to get no extension fields). This one
+  function also decides the extension fields, the probe of /health, the key checks and the pages that
+  say where the key comes from.
+- **(0.3.1, #129) Without any key** (neither the environment variable nor a stored one) the SDK
+  would raise a missing-credentials error at construction (measured 2026-12-06), even for a
+  self-hosted server that needs no key. So: for the OpenAI API (an empty `base_url`, or one for which
+  `is_openai` is true) `transcribe_api` raises `ApiKeyMissing` (plain words: a key is needed; error_log
+  code `no-key`) before any request; for any other server the client gets the placeholder
+  `NO_KEY_PLACEHOLDER` (`'no-key-needed'`) as its key, which is never stored, never shown and never
+  logged, and `key_source` stays `None`. A 401 from such a request is re-raised marked
+  `server_needs_key` (error_log code `server-needs-key`: this server needs a key and none is
+  set) and is **not** passed to `key_health` (nothing was refused: no key was sent). A key from
+  the store is sent as before to the server it was stored for.
+- **(0.3.2, #132) The environment's key goes to OpenAI only.** Before, an `OPENAI_API_KEY` was sent
+  to whatever server `base_url` named (over plain http too). Now another server gets its own stored
+  key, or the placeholder (the #129 path). Someone who relied on the variable for a server of their
+  own gets that server's 401 marked `server_needs_key` **and** `env_key_withheld` when the variable
+  is set, which error_log words as code `server-needs-key-env`: the server needs a key and none is
+  set for it, `OPENAI_API_KEY` is only sent to api.openai.com, and the server's key is entered in
+  Settings > API (no new environment variable). The diagnostics page's "API key" row says the same
+  (value not set, source: only sent to api.openai.com); the settings window and the account panel
+  speak of the environment variable only for an address where it applies
+  (`credentials.env_key_applies`, `credentials.env_key_withheld`).
 
 ### 5.9 Recordings: `recordings_dir()`, `save_recording(audio, keep)`, `log_recording(name, seconds, text)`
 

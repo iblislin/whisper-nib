@@ -109,6 +109,74 @@ class Classify(unittest.TestCase):
             self.assertTrue(error_log.code_hint(code))
 
 
+class TheSkillThatCannotBePrepared(unittest.TestCase):
+    """#126: the export of the server setup skill failed with a ValueError (a SKILL.md without
+    its front matter) and the user was told to choose another folder and free disk space. That
+    advice is right for an OSError only; anything else is the program's own skill that could not
+    be read or prepared, and the words say so and ask for a report."""
+
+    def test_an_oserror_of_a_save_is_the_disk_one(self):
+        self.assertEqual(error_log.classify(OSError('No space left'), 'export'), ('export', 'export'))
+
+    def test_any_other_exception_of_the_skill_has_its_own_code_in_the_same_category(self):
+        for error in (ValueError('SKILL.md has no front matter'), KeyError('x'), RuntimeError('y')):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(error_log.classify(error, error_log.SKILL),
+                                 ('export', 'skill-unreadable'))
+
+    def test_the_new_code_is_listed_and_has_every_text(self):
+        self.assertIn('skill-unreadable', error_log.CODES)
+
+    def test_the_words_do_not_send_the_user_to_another_folder_or_the_disk(self):
+        disk = error_log.code_advice('export')
+        self.assertIn('資料夾', disk)               # control: the OSError advice does say it
+        for text in (error_log.code_title('skill-unreadable'),
+                     error_log.code_summary('skill-unreadable'),
+                     error_log.code_advice('skill-unreadable'),
+                     error_log.code_hint('skill-unreadable')):
+            self.assertNotIn('資料夾', text)
+            self.assertNotIn('磁碟', text)
+        self.assertIn('回報', error_log.code_advice('skill-unreadable'))
+        self.assertIn('skill', error_log.code_summary('skill-unreadable'))
+
+    def test_a_simulated_unreadable_skill_is_a_valueerror_that_takes_the_same_path(self):
+        self.assertIn('skill', simulate.KINDS)
+        simulate.arm('skill')
+        self.addCleanup(simulate.disarm)
+        with self.assertRaises(ValueError):
+            simulate.fire('skill')
+
+
+class TheSkillThatCannotBeRemoved(unittest.TestCase):
+    """#128: removing the skill from Claude Code can fail (a program holds a file of the folder
+    open). It is a failure of its own: 「The file was not saved」 would say the wrong thing."""
+
+    def test_the_remove_stage_has_its_own_code_in_the_export_category(self):
+        for error in (PermissionError(13, 'Access is denied'), OSError('x'), RuntimeError('y')):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(error_log.classify(error, error_log.SKILL_REMOVE),
+                                 ('export', 'skill-not-removed'))
+        self.assertIn('skill-not-removed', error_log.CODES)
+
+    def test_the_words_are_about_a_folder_that_stayed_not_about_saving(self):
+        for text in (error_log.code_title('skill-not-removed'),
+                     error_log.code_summary('skill-not-removed'),
+                     error_log.code_advice('skill-not-removed'),
+                     error_log.code_hint('skill-not-removed')):
+            self.assertTrue(text)
+            self.assertNotIn('儲存', text)
+            self.assertNotIn('磁碟', text)
+        self.assertIn('移除', error_log.code_title('skill-not-removed'))
+        self.assertIn('原樣', error_log.code_advice('skill-not-removed'))
+
+    def test_the_simulated_failure_is_a_permission_error_spent_after_one_use(self):
+        self.addCleanup(simulate.disarm)
+        simulate.arm('skill-remove')
+        with self.assertRaises(PermissionError):
+            simulate.fire('skill-remove')
+        simulate.fire('skill-remove')           # control: spent, the next one passes
+
+
 class Texts(unittest.TestCase):
     def test_the_label_says_a_short_reason_in_zh_tw(self):
         self.assertEqual(error_log.category_label('gpu'), 'GPU 錯誤')
@@ -279,7 +347,7 @@ class Simulate(unittest.TestCase):
     def test_the_kinds_are_the_five_of_the_issue_the_dead_microphone_of_76_the_gone_window_of_75_and_the_font(self):
         self.assertEqual(simulate.KINDS,
                          ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network',
-                          'dead-mic', 'target-gone', 'font', 'export'))
+                          'dead-mic', 'target-gone', 'font', 'export', 'skill', 'skill-remove'))
 
     def test_dev_mode_is_off_unless_asked_for(self):
         self.assertFalse(simulate.dev_mode([], {}))

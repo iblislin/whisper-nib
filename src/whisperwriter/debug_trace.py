@@ -663,6 +663,7 @@ class Replay:
         self._timing_base = 0
         self._stop_sent = False
         self._ended_at = None
+        self._recorder_ended = False      # an earlier poll saw it, so its signals have arrived
         self._poller = None
         self._patches = []                # (owner, attribute, original)
         self._environ_before = _UNTOUCHED     # the user's WHISPER_RECORDINGS_DIR, or None if unset
@@ -752,6 +753,12 @@ class Replay:
     def _settled(self):
         thread = getattr(self.host, 'result_thread', None)
         if thread is not None and thread.isRunning():
+            return False
+        if not self._recorder_ended:
+            # Its last signals (the results, the end of the session) may still be queued for this
+            # thread, behind the poll that is running now. Ending here would put the real paste
+            # back before the session's paste is made. Qt delivers them before the next poll.
+            self._recorder_ended = True
             return False
         typist = getattr(self.host, 'typist', None)
         drain = getattr(typist, 'drain', None)

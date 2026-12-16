@@ -235,6 +235,39 @@ class WhenTheWriteFails(Case):
         self.assertEqual(self.field.hint(), '')
         self.assertFalse(self.button(OPEN_FOLDER).isVisible())
 
+    def test_a_valueerror_is_not_told_as_a_disk_or_folder_problem(self):
+        """#126: SKILL.md without its front matter said 「檔案無法寫入」 and advised another
+        folder or freeing disk space; the skill inside the installation is what failed."""
+        with mock.patch.object(skill_export, 'write_zip',
+                               side_effect=ValueError('SKILL.md has no front matter')):
+            self.click(self.dest)
+        (entry,) = self.log.entries()
+        self.assertEqual((entry['category'], entry['code'], entry['stage']),
+                         ('export', 'skill-unreadable', 'skill'))
+        self.assertEqual(entry['error_type'], 'ValueError')            # the log keeps the real one
+        self.assertIn('no front matter', entry['message'])
+        words = ' '.join((error_log.entry_title(entry), error_log.entry_summary(entry),
+                          error_log.entry_advice(entry), error_log.entry_hint(entry)))
+        self.assertIn('skill', words)
+        self.assertIn('report', words.lower())
+        for wrong in ('folder', 'disk', 'written'):
+            self.assertNotIn(wrong, words)
+        self.assertEqual(self.field.hint(), '')
+
+    def test_the_simulated_unreadable_skill_goes_through_the_button(self):
+        simulate.arm('skill')
+        self.click(self.dest)
+        (entry,) = self.log.entries()
+        self.assertEqual(entry['code'], 'skill-unreadable')
+        self.assertEqual(self.no_files(), ['errors.json'])
+
+    def test_an_oserror_still_says_folder_and_disk(self):
+        with mock.patch.object(skill_export, 'write_zip', side_effect=PermissionError(13, 'denied')):
+            self.click(self.dest)
+        (entry,) = self.log.entries()
+        self.assertEqual((entry['code'], entry['stage']), ('export', 'export'))
+        self.assertIn('folder', error_log.entry_advice(entry))
+
     def test_the_words_of_the_failure_are_the_save_ones(self):
         self.assertEqual(error_log.category_label('export'), 'Save failed')
         entry = self.log.report(OSError('x'), stage='export')

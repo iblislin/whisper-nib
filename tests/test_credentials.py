@@ -40,6 +40,7 @@ import fake_keyring  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 
 SERVER = 'https://whisper.example.com/v1'
+OPENAI = 'https://api.openai.com/v1'
 OTHER_SERVER = 'http://127.0.0.1:8000/v1'
 SENTINEL = 'sk-SENTINEL-do-not-log-0123456789'
 SENTINEL_2 = 'sk-SENTINEL-second-9876543210'
@@ -162,9 +163,14 @@ class FileFallbackTest(CredentialsCase):
         with mock.patch.object(credentials, 'KEYRING_TIMEOUT_S', 0.2):
             credentials.store(SERVER, SENTINEL)
             credentials.reset_cache()
+            reads = self.fake.reads
             started = time.monotonic()
             self.assertEqual(credentials.get(SERVER), SENTINEL)
-            self.assertLess(time.monotonic() - started, 0.15)
+            # Not waited for: the blocked store is not asked at all. (That was a bound of 0.15 s
+            # on the time, which a stall of the process breaks; a call that waited would have
+            # spent the whole 0.2 s timeout, and now shows as a read of the store.)
+            self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_a_get_that_blocks_returns_no_key_in_time_and_is_not_retried_at_once(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
@@ -173,9 +179,11 @@ class FileFallbackTest(CredentialsCase):
             started = time.monotonic()
             self.assertIsNone(credentials.get(SERVER))
             self.assertLess(time.monotonic() - started, 1.5)
+            reads = self.fake.reads
             started = time.monotonic()
             self.assertIsNone(credentials.get(SERVER))
-            self.assertLess(time.monotonic() - started, 0.15)
+            self.assertEqual(self.fake.reads, reads, 'the blocked store was asked again')
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_the_file_entry_wins_over_an_older_one_in_the_store(self):
         self.fake.data[('WhisperNib', 'api:https://whisper.example.com')] = SENTINEL
@@ -277,11 +285,112 @@ class CacheTest(CredentialsCase):
         self.assertEqual(self.fake.reads, reads)
 
 
-class EffectiveKeyTest(CredentialsCase):
-    def test_a_real_environment_variable_wins_and_is_reported_as_env(self):
+class SlowReadTest(CredentialsCase):
+    """#136: a key stored or removed while a slow store is being read. The read's answer is old
+    by then and must not end up in the cache."""
+
+    def held_prefetch(self):
+        """A prefetch whose read has its answer and is held before it returns; gives the
+        function that lets it go and waits for the thread."""
+        read = self.fake.get_password
+        has_read, go_on = threading.Event(), threading.Event()
+        self.addCleanup(go_on.set)
+
+        def held(service, username):
+            self.fake.get_password = read           # the first read only
+            value = read(service, username)
+            has_read.set()
+            go_on.wait(20)
+            return value
+        self.fake.get_password = held
+        # the read runs on the program's own helper thread, with a time limit of its own
+        patch = mock.patch.object(credentials, '_call', lambda function, *args: function(*args))
+        patch.start()
+        self.addCleanup(patch.stop)
+        thread = credentials.prefetch(SERVER)
+        self.assertTrue(has_read.wait(20))
+
+        def release():
+            go_on.set()
+            thread.join(20)
+            self.assertFalse(thread.is_alive())
+        return release
+
+    def test_a_key_stored_meanwhile_stays(self):
+        release = self.held_prefetch()              # it found no key
         credentials.store(SERVER, SENTINEL)
-        key, source = credentials.effective_key(SERVER, {'OPENAI_API_KEY': SENTINEL_2})
-        self.assertEqual((key, source), (SENTINEL_2, 'env'))
+        release()
+        self.assertEqual(credentials.get(SERVER), SENTINEL)
+
+    def test_a_key_replaced_meanwhile_is_the_new_one(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        release = self.held_prefetch()              # it found the old key
+        credentials.store(SERVER, SENTINEL_2)
+        release()
+        self.assertEqual(credentials.get(SERVER), SENTINEL_2)
+
+    def test_a_key_removed_meanwhile_does_not_come_back(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        release = self.held_prefetch()
+        credentials.delete(SERVER)
+        release()
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_read_that_began_during_the_removal_does_not_bring_it_back(self):
+        credentials.store(SERVER, SENTINEL)
+        remove, releases = self.fake.delete_password, []
+
+        def slow_remove(service, username):
+            releases.append(self.held_prefetch())   # the store still has the key
+            remove(service, username)
+        self.fake.delete_password = slow_remove
+        credentials.delete(SERVER)
+        releases[0]()
+        self.assertIsNone(credentials.get(SERVER))
+
+    def test_a_removal_of_another_servers_key_costs_one_more_read_and_nothing_else(self):
+        credentials.store(SERVER, SENTINEL)
+        credentials.reset_cache()
+        release = self.held_prefetch()
+        credentials.delete(OTHER_SERVER)
+        release()
+        self.assertEqual(credentials.peek(SERVER)[0], SENTINEL)
+
+
+class EffectiveKeyTest(CredentialsCase):
+    def test_a_real_environment_variable_wins_for_openai_and_is_reported_as_env(self):
+        credentials.store(OPENAI, SENTINEL)
+        for base_url in (OPENAI, 'https://api.openai.com/v1/', 'HTTPS://API.OPENAI.COM/v1', '', None):
+            key, source = credentials.effective_key(base_url, {'OPENAI_API_KEY': SENTINEL_2})
+            self.assertEqual((key, source), (SENTINEL_2, 'env'), base_url)
+
+    def test_the_environment_variable_is_never_the_key_of_another_server(self):
+        # #132: a key exported for OpenAI is not sent to a server of one's own
+        env = {'OPENAI_API_KEY': SENTINEL_2}
+        self.assertEqual(credentials.effective_key(SERVER, env), (None, None))
+        credentials.store(SERVER, SENTINEL)
+        self.assertEqual(credentials.effective_key(SERVER, env), (SENTINEL, 'other'))
+
+    def test_a_look_alike_of_openai_is_another_server(self):
+        env = {'OPENAI_API_KEY': SENTINEL_2}
+        for base_url in ('https://api.openai.com.evil.example/v1', 'https://api.openai.com@other/v1',
+                         'https://evil.example/api.openai.com/v1', 'http://api.openai.com/v1',
+                         'https://api.openai.com:8443/v1', 'https://api.openai.com\\@other/v1',
+                         'https://notapi.openai.com/v1', 'https://api.openai.com./v1'):
+            self.assertEqual(credentials.effective_key(base_url, env), (None, None), base_url)
+            self.assertFalse(credentials.env_key_applies(base_url, env), base_url)
+            self.assertTrue(credentials.env_key_withheld(base_url, env), base_url)
+
+    def test_what_the_pages_ask_agrees_with_what_is_sent(self):
+        for base_url in (OPENAI, '', None, SERVER):
+            for env in ({}, {'OPENAI_API_KEY': ''}, {'OPENAI_API_KEY': SENTINEL_2}):
+                with self.subTest(base_url=base_url, env=env):
+                    sent = credentials.effective_key(base_url, env)[1] == 'env'
+                    self.assertEqual(credentials.env_key_applies(base_url, env), sent)
+                    if not env.get('OPENAI_API_KEY'):
+                        self.assertFalse(credentials.env_key_withheld(base_url, env))
 
     def test_an_empty_environment_variable_does_not_win(self):
         credentials.store(SERVER, SENTINEL)
@@ -302,7 +411,8 @@ class EffectiveKeyTest(CredentialsCase):
 
     def test_environ_defaults_to_the_real_environment(self):
         with mock.patch.dict(os.environ, {'OPENAI_API_KEY': SENTINEL_2}):
-            self.assertEqual(credentials.effective_key(SERVER), (SENTINEL_2, 'env'))
+            self.assertEqual(credentials.effective_key(OPENAI), (SENTINEL_2, 'env'))
+            self.assertEqual(credentials.effective_key(SERVER), (None, None))     # #132
 
 
 class AdoptFileEntriesTest(CredentialsCase):

@@ -884,6 +884,24 @@ class ReplayThroughTheApplication(Isolated):
         self.assertIn('replay: finished; 1 result(s) not typed', output)
         self.assertIn('typing and pasting are suppressed', output)
 
+    def test_the_end_of_the_session_still_queued_when_the_recorder_ends_is_waited_for(self):
+        # The recorder's last signals are queued for the GUI thread. Here the recorder ends while
+        # that thread is inside the replay's own poll, so they cannot have been delivered yet (on
+        # a loaded machine that happened by itself). Finishing there would put the real paste
+        # back just before the session's paste is made.
+        poll = debug_trace.Replay.poll
+
+        def poll_once_the_recorder_has_ended(replay):
+            poll(replay) if not replay._stop_sent else None
+            if replay._stop_sent:
+                self.assertTrue(self.host.result_thread.wait(20000))
+                poll(replay)
+        with mock.patch.object(debug_trace.Replay, 'poll', poll_once_the_recorder_has_ended):
+            session, output = self.replay()
+        self.assertEqual(session.replay.suppressed, 1)
+        self.paste_into.assert_not_called()
+        self.assertIn('replay: finished; 1 result(s) not typed', output)
+
     def test_the_text_of_the_results_is_not_logged(self):
         _, output = self.replay()
         for fragment in (SIMPLIFIED, '軟體', '文件'):

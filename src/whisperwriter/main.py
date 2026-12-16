@@ -1440,7 +1440,8 @@ class WhisperWriterApp(QObject):
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
             upd=upd, reason=reason, parent=self, before_install=self.preserve_model,
             prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
-            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
+            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'),
+            install_dir=app_paths.install_dir())
 
     def prepare_update_exit(self):
         """#77: right before msiexec starts, release everything that holds a file of the install

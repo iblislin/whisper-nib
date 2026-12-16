@@ -435,8 +435,9 @@ class ActivityHeatmap(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._source = None
-        self._busy = False
-        self._lock = threading.Lock()
+        # held while a read runs: taken on the GUI thread, released by the worker, which gets this
+        # lock and not the widget (#131)
+        self._reading = threading.Lock()
         self._relay = WorkerRelay()      # #116: the worker emits on this, never on the widget
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='heatmap')
         executor = self._executor
@@ -499,28 +500,26 @@ class ActivityHeatmap(QWidget):
         or while a read is still running."""
         if self._source is None or not self.isVisible():
             return False
-        with self._lock:
-            if self._busy:
-                return False
-            self._busy = True
+        if not self._reading.acquire(blocking=False):
+            return False
         try:
-            self._executor.submit(self._work, self._source, self._relay)
+            self._executor.submit(self._work, self._source, self._reading, self._relay)
         except RuntimeError:        # shut down
-            with self._lock:
-                self._busy = False
+            self._reading.release()
             return False
         return True
 
-    def _work(self, source, relay):
-        # Runs on the worker thread: it touches only Python state of the widget (the lock), never
-        # the widget's Qt side, which the GUI thread may be deleting right now; the read goes
-        # out through `relay`, which this call keeps alive (#116).
+    @staticmethod
+    def _work(source, reading, relay):
+        # Runs on the worker thread. Static on purpose: a bound method would make the worker hold
+        # the widget, and when that is the last reference the widget is destroyed at a moment
+        # nobody chose (#131). The read goes out through `relay`, which this call keeps alive
+        # (#116).
         try:
             days = source()
         except Exception:
             days = None
-        with self._lock:
-            self._busy = False
+        reading.release()
         if days is None:
             return
         relay.ready.emit(days)

@@ -45,6 +45,11 @@ Why msiexec cannot replace a file that is still in use, without a helper that wa
     either: WiX's util:CloseApplication, which sends WM_CLOSE to top-level windows; a tray app's
     windows are hidden Qt windows that do not end the program on WM_CLOSE, so it would fall
     back to TerminateProcess after its timeout -- slower and harsher than exiting ourselves.
+  - #130: "replaced at the next reboot" outlives the update that queued it and can put an old file
+    over a newer version's. So the app keeps no file of the folder open at all, msiexec is started
+    only once no OTHER program uses one either (a bounded wait, then an error that names it:
+    check_files_free), and not while something is queued for the folder (check_nothing_queued);
+    the reasons and the instruments are in install_files.py.
   - The ordering is measured, not assumed: packaging/windows/ci.py update-test runs this path on
     Windows and asserts the app process had ended before the msiexec log's InstallValidate,
     that the log reports no file in use, and that the install did not end with 3010.
@@ -73,6 +78,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from whisperwriter import install_files
 from whisperwriter.i18n import translate
 
 # Where releases are looked up, in order: (repository, send the build's token to it). The first
@@ -131,6 +137,11 @@ RELAUNCH_PROPERTY = 'WWRELAUNCH'
 # A pending update whose msiexec log has no final status yet is left alone this long (msiexec may
 # still be running when the user starts the program by hand); after that it counts as failed.
 PENDING_STALE_S = 30 * 60
+# msiexec's success codes that still need a restart of Windows: a file was in use and is replaced
+# at the next start (3010), or the restart was begun already (1641). #130
+RESTART_CODES = (3010, 1641)
+# How long the update waits for other programs to let go of the install folder's files.
+FILES_FREE_WAIT_S = 15
 CLI_INSTALL_FLAG = '--update-from-file'
 
 
@@ -140,6 +151,18 @@ class UpdateError(Exception):
 
 class Cancelled(UpdateError):
     pass
+
+
+class RestartBreaks(UpdateError):
+    """No update may run before Windows restarts, and that restart would stop the program from
+    starting (#133): never tell the user to restart first. `files` are what it breaks,
+    `repairable` whether install_files.repair() can prevent it; update_ui opens its warning."""
+
+    def __init__(self, files, repairable):
+        super().__init__(translate(
+            'updater', 'WhisperNib would not start after the next restart of Windows, because an '
+                       'earlier update left an old file waiting. That has to be repaired first'))
+        self.files, self.repairable = files, repairable
 
 
 class HttpStatusError(UpdateError):
@@ -877,12 +900,61 @@ def msiexec_log_status_text(text):
     return max(found)[1] if found else None
 
 
+def check_nothing_queued(folder):
+    """Raise UpdateError while Windows still has to replace or delete a file of the install
+    `folder` at its next restart (#130). Reads the registry: never on the GUI thread.
+
+    This holds after install_files.repair() too (#133), although the queue is harmless then. The
+    repaired waiting file is a copy of the version installed NOW: an update would make it the old
+    version again, and the restart would put that over the new one. Repairing again at the new
+    version's first start would leave a gap (a shutdown before it, or a start that never comes)
+    in which a restart breaks the program. Waiting for the restart has no gap: it empties the
+    queue, and it is safe because of the repair. Where it is not safe, the error is RestartBreaks,
+    which does not ask for the restart."""
+    operations = install_files.read_operations()
+    queued = install_files.queued_here(operations, folder)
+    if queued:
+        print(f'updater: {len(queued)} operations on the install folder wait for a restart')
+        files, repairable = install_files.restart_outlook(folder, operations)
+        if files:
+            raise RestartBreaks(files, repairable)
+        raise UpdateError(translate(
+            'updater', 'Windows still has to finish an earlier installation the next time it '
+                       'restarts. Restart Windows first, then update'))
+
+
+def check_files_free(folder, children_too=True, timeout=FILES_FREE_WAIT_S):
+    """
+    Raise UpdateError, naming them, when other programs still use files of the install `folder`
+    after `timeout` seconds (#130): msiexec would leave such a file to the next restart. With
+    children_too False our own child processes (whisper-server) are not counted, for the check
+    made while the program still runs; with True they must be gone, and one that outlived its
+    release is ended first.
+    """
+    children = install_files.own_children(folder) if sys.platform == 'win32' else []
+    ignore = [child.pid for child in children]
+    if children_too:
+        ignore = []
+        for child in children:
+            try:
+                child.kill()
+            except Exception as e:     # noqa: BLE001 -- already gone, mostly; the wait decides
+                print(f'updater: could not end pid {child.pid}: {type(e).__name__}')
+    users = install_files.wait_until_free(folder, timeout, ignore=ignore)
+    if users:
+        print(f'updater: the install folder is still in use by {users}')
+        raise UpdateError(translate(
+            'updater', 'Other programs still use files of WhisperNib: {programs}. Close them, '
+                       'then update again').format(programs=', '.join(users)))
+
+
 def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status):
     """
     A result like the old helper's ({'version', 'exit_code'}) for a pending update, or None
     while it cannot be decided yet (keep the file):
 
-      the running program is the version being installed  -> success (exit_code 0)
+      the running program is the version being installed  -> success (exit_code 0, or the log's
+                                                             3010 / 1641: a restart is needed)
       msiexec's log has a final status                     -> that status
       neither, and the update started PENDING_STALE_S ago  -> failure, status unknown ('?')
       neither, and it started less long ago                -> None (msiexec may still run)
@@ -891,9 +963,9 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
     its last log lines, so a successful update is often read before its log is complete.
     """
     version = pending.get('version') or '?'
-    if installed and installed == pending.get('version'):
-        return {'version': version, 'exit_code': 0}
     code = log_status(pending.get('msi_log'))
+    if installed and installed == pending.get('version'):
+        return {'version': version, 'exit_code': code if code in RESTART_CODES else 0}
     if code is not None:
         return {'version': version, 'exit_code': code}
     now = time.time() if now is None else now
@@ -907,7 +979,8 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
 
 
 def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_exit=None,
-                     on_launch_failed=None, popen=None, exit_=hard_exit, log=print):
+                     on_launch_failed=None, popen=None, exit_=hard_exit, log=print,
+                     install_dir=None):
     """
     The in-app update's last step, shared by the tray (update_ui.UpdateController.install) and
     the CI arm (cli_install_main): record pending-update.json, release everything that holds a
@@ -917,6 +990,10 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     cannot be written: the program keeps running. When starting msiexec fails AFTER the
     release, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
+
+    With `install_dir`, msiexec is not started while another program, or a child of this one that
+    outlived the release, still uses a file there (check_files_free, #130): its UpdateError goes
+    to on_launch_failed as well.
     """
     from whisperwriter import app_paths
     log_dir = log_dir or app_paths.log_dir()
@@ -933,8 +1010,10 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     if prepare_exit is not None:
         prepare_exit()
     try:
+        if install_dir:
+            check_files_free(install_dir)
         proc = launch_installer(argv, popen=popen)
-    except OSError as e:
+    except (OSError, UpdateError) as e:
         drop_pending(dest_dir)
         log(f'updater: could not start msiexec: {e}')
         if on_launch_failed is not None:
@@ -1024,8 +1103,13 @@ def describe_result(result):
     """(succeeded, message in the interface language) for an update outcome."""
     code = result.get('exit_code')
     version = result.get('version') or '?'
-    if code in (0, 3010):
+    if code == 0:
         return True, translate('updater', 'Updated to {version}.').format(version=version)
+    if code in RESTART_CODES:
+        return True, translate(
+            'updater', 'Updated to {version}, but a file was in use and Windows replaces it only '
+                       'when it restarts. Restart Windows now, and before any further '
+                       'update.').format(version=version)
     if code == 1602:
         return False, translate(
             'updater', 'The update to {version} was cancelled; the current version stays in '
@@ -1126,10 +1210,13 @@ def cli_install_main(argv, exit_=hard_exit, popen=None):
             raise UpdateError(f'not a version: {args.version!r}')
         with open(args.sums, encoding='utf-8-sig') as f:
             verify_sha256(msi, f.read(), os.path.basename(msi))
+        install_dir = app_paths.install_dir()
+        check_nothing_queued(install_dir)
         write_report(result='starting msiexec', pending=pending_path(os.path.dirname(msi)),
                      argv=install_command(msi, os.path.join(app_paths.log_dir(), MSIEXEC_LOG_FILE)))
         install_and_exit(msi, args.version, installed, os.path.dirname(msi),
-                         on_launch_failed=failed, popen=popen, exit_=exit_)
+                         on_launch_failed=failed, popen=popen, exit_=exit_,
+                         install_dir=install_dir)
     except (UpdateError, OSError) as e:
         failed(e)
     return 2

@@ -218,7 +218,9 @@ class Worker(unittest.TestCase):
         worker = sp.PartialsWorker(lambda: rec, lambda t: None)
         started = time.monotonic()
         worker.close()
-        self.assertLess(time.monotonic() - started, 0.5)
+        # A close that waited would take as long as the blocked create_stream (up to WAIT = 5 s):
+        # the bound sits halfway, out of reach of a stall of the process (0.4 s at most).
+        self.assertLess(time.monotonic() - started, WAIT / 2)
         block.set()
         worker.close(WAIT)
 

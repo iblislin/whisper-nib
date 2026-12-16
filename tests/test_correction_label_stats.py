@@ -27,6 +27,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
+from wait_support import wait_out_timers  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -259,7 +260,12 @@ class StatsWidget(StatsCase):
         reads.clear()
         for _ in range(5):
             self.state.labelChanged.emit('x.wav')
-        settle(lambda: False, timeout=0.3)
+        # One read must follow the burst (waited for, not looked for after 0.3 s), and then no
+        # second one: a 50 ms timer started now has fired behind the debounce timer, which was
+        # (re)started by the last emit, so a second read would have been started by now.
+        self.assertTrue(settle(lambda: len(reads) >= 1), 'the debounced read never ran')
+        wait_out_timers(self, 50, 'the debounce timer')
+        settle(lambda: False, timeout=0.05)     # lets a worker's late read, if any, finish
         self.assertEqual(len(reads), 1)
 
 

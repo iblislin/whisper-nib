@@ -1216,6 +1216,8 @@ class Installer(unittest.TestCase):
             # installed now, log status, now -> outcome
             ('0.2.2', None, 1001.0, {'version': '0.2.2', 'exit_code': 0}),     # relaunched, log not final
             ('0.2.2', 1603, 1001.0, {'version': '0.2.2', 'exit_code': 0}),     # the version decides first
+            ('0.2.2', 3010, 1001.0, {'version': '0.2.2', 'exit_code': 3010}),  # ... but a restart is due (#130)
+            ('0.2.2', 1641, 1001.0, {'version': '0.2.2', 'exit_code': 1641}),
             ('0.2.1', 1603, 1001.0, {'version': '0.2.2', 'exit_code': 1603}),
             ('0.2.1', 1602, 1001.0, {'version': '0.2.2', 'exit_code': 1602}),
             ('0.2.1', None, 1001.0, None),                                      # msiexec may still run
@@ -1347,7 +1349,11 @@ class Results(unittest.TestCase):
 
     def test_results(self):
         self.assertEqual(updater.describe_result({'exit_code': 0, 'version': '0.1.3'}), (True, '已更新到 0.1.3。'))
-        self.assertTrue(updater.describe_result({'exit_code': 3010, 'version': '0.1.3'})[0])
+        for code in (3010, 1641):            # #130: installed, yet not plain success
+            ok, msg = updater.describe_result({'exit_code': code, 'version': '0.1.3'})
+            self.assertTrue(ok)
+            self.assertEqual(msg, '已更新到 0.1.3，但有檔案正在使用中，要等 Windows 重新開機才會換成新的。'
+                                  '請現在重新開機，重新開機之前不要再更新。')
         ok, msg = updater.describe_result({'exit_code': 1603, 'version': '0.1.3'})
         self.assertFalse(ok)
         self.assertIn('1603', msg)
@@ -1612,6 +1618,9 @@ class CiSteps(unittest.TestCase):
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,   # (item 5)
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,   # (#48)
                 'skill_files': self.ci.repo_skill_files(),
+                'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
+                'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,
+                'library_held': False,                             # #130
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}                  # #16 Task A1
         with open(base['server_log'], 'w', encoding='utf-8') as f:

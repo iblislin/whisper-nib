@@ -36,6 +36,10 @@ UNSET = QT_TRANSLATE_NOOP('diagnostics', 'Not set')
 UNKNOWN = QT_TRANSLATE_NOOP('diagnostics', 'Unknown')
 DEFAULT_SOURCE = QT_TRANSLATE_NOOP('diagnostics', 'Default')
 NO_SOURCE = '—'
+# #132: OPENAI_API_KEY is set, but this server is not api.openai.com and has no key of its own
+ENV_KEY_NOT_SENT = QT_TRANSLATE_NOOP(
+    'diagnostics', 'OPENAI_API_KEY is only sent to api.openai.com; enter the key of this server '
+    'in Settings > API')
 
 
 def tr(text):
@@ -129,14 +133,19 @@ def precedence_rows(config, environ, frozen=None):
     config_key = _section(config, 'model_options', 'api', 'api_key')
     # #48: the credential store's key, from the cache only (this page never waits for the store;
     # the start-up prefetch fills the cache). Never the value, only that there is one and where.
-    cached = credentials.peek(_section(config, 'model_options', 'api', 'base_url') or '')
-    if env_key:
+    base_url = _section(config, 'model_options', 'api', 'base_url') or ''
+    cached = credentials.peek(base_url)
+    # #132: the environment's key is the key of the OpenAI API only, so for any other server it
+    # is not "the source": the same rule as credentials.effective_key (asked of the same function)
+    if credentials.env_key_applies(base_url, environ):
         rows.append(('API key', redacted(env_key), _env_source('OPENAI_API_KEY')))
     elif cached and cached[0]:
         rows.append(('API key', redacted(cached[0]), credentials.backend_label(cached[1].name)))
     elif config_key:
         rows.append(('API key', redacted(config_key),
                      _config_source('model_options.api.api_key')))
+    elif env_key:
+        rows.append(('API key', tr(UNSET), tr(ENV_KEY_NOT_SENT)))
     else:
         rows.append(('API key', tr(UNSET), NO_SOURCE))
 

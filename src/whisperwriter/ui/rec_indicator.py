@@ -75,6 +75,7 @@ import logging
 import os
 import random
 import time
+import weakref
 from collections import deque, namedtuple
 
 from PySide6.QtCore import (
@@ -297,6 +298,16 @@ def x11_compositor_running():
         return True
 
 
+def _delete_later(widget):
+    """`widget.deleteLater()` through PySide, when the widget is still there. PySide then knows
+    that Qt deletes it. A signal connected to `widget.deleteLater` itself is a C++ connection
+    PySide never hears of: the wrapper still counts as the owner, and when a worker thread's
+    garbage-collector pass frees it before Qt's deletion, the widget is deleted twice (#131, core
+    642844: SIGSEGV in Shiboken::BindingManager::runDeletionInMainThread)."""
+    if widget is not None and shiboken6.isValid(widget):
+        widget.deleteLater()
+
+
 class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
@@ -387,7 +398,10 @@ class RecIndicator(QWidget):
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
         self._box = TranscriptBox(self.masked, self.background_opacity)
-        self.destroyed.connect(self._box.deleteLater)
+        # The box goes with the label. Through Python, not `connect(self._box.deleteLater)`: see
+        # _delete_later. Weakly, or the connection would keep the box, and so the label, for good.
+        box = weakref.ref(self._box)
+        self.destroyed.connect(lambda *_: _delete_later(box()))
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._shown = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)     # the bar heights drawn
         self._envelope = LevelEnvelope(DURATION_FAST_MS, WAVE_PEAK_MS)

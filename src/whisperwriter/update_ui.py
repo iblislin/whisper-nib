@@ -15,18 +15,22 @@ opens. The updater itself always fetches the app-only MSI, and copies the model 
 models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
 """
+import functools
 import os
+import sys
 import threading
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
 from whisperwriter import icons
+from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, Progress
+from whisperwriter.semantic_qt import Modal, Progress, is_loading, set_loading
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # English source texts (context 'update_ui'), translated where they are shown.
 CHECK_LABEL = QT_TRANSLATE_NOOP('update_ui', 'Check for updates')
@@ -117,6 +121,91 @@ def confirm_text(update, installed):
             size=human_size(update.size), url=update.html_url)
 
 
+# #130: when the running program asks what Windows has queued for its folder: after the start-up
+# work, and off the GUI thread.
+RESTART_CHECK_DELAY_S = 20
+DOWNLOAD_PAGE = 'https://github.com/iblislin/whisper-nib/releases'
+
+
+class RestartWarning(Modal):
+    """
+    The warning that the next restart of Windows stops this installation from starting (#130); it
+    does not block the program. warn(True) offers 「立即修復」 (#133), which keeps the dialog open,
+    emits repairRequested and waits for show_result(); with False, and after a repair that failed,
+    the advice is to install again after the restart. One dialog serves the whole run: an update
+    refused for the same reason calls warn() again.
+    """
+    repairRequested = Signal()
+
+    def __init__(self, installed, parent=None):
+        super().__init__(translate('update_ui', 'WhisperNib will not start after the next restart'),
+                         parent=parent)
+        self.title = self.windowTitle()
+        self.advice = translate(
+            'update_ui',
+            'An earlier update could not replace a file that was in use, so Windows will put an '
+            'old file back the next time it restarts. Until then WhisperNib keeps working.'
+            '<br><br>After the restart, install version <b>{version}</b> again: that repairs it, '
+            'and your settings are kept. Installing it before the restart does not help.<br><br>'
+            'Download page: <a href="{url}">{url}</a>').format(
+                version=installed or '', url=DOWNLOAD_PAGE)
+        self.offer = translate(
+            'update_ui',
+            'An earlier update could not replace a file that was in use, so Windows will put an '
+            'old file back the next time it restarts. Until then WhisperNib keeps working.'
+            '<br><br>「Repair now」 replaces that waiting old file with a copy of the one in use, '
+            'so the restart changes nothing. It takes a moment, needs no administrator rights, '
+            'and your settings are kept.')
+        self.setModal(False)
+        self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
+        self.repair_button = self.add_action(
+            translate('update_ui', 'Repair now'), ACCEPT, primary=True)
+
+    def warn(self, repairable):
+        """Show the warning, in front; a repair that is running goes on and keeps its text."""
+        if not is_loading(self.repair_button):
+            self._say(self.title, self.offer if repairable else self.advice, repairable)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _finish(self, role):
+        if role != ACCEPT:
+            super()._finish(role)
+        elif not is_loading(self.repair_button):
+            set_loading(self.repair_button, True)
+            self.repairRequested.emit()
+
+    def show_result(self, repaired):
+        """Say how the repair ended, also when the dialog was closed meanwhile."""
+        set_loading(self.repair_button, False)
+        if repaired:
+            self._say(translate('update_ui', 'Repaired: restarting Windows is safe now'), translate(
+                'update_ui',
+                'WhisperNib will start as usual after the restart. The next update can be '
+                'installed once Windows has restarted.'))
+        else:
+            self._say(self.title, translate('update_ui', 'The repair did not succeed.')
+                      + '<br><br>' + self.advice)
+        self.show()
+
+    def _say(self, title, text, repairable=False):
+        self.setWindowTitle(title)
+        self.header.setText(title)
+        self.text_label.setText(text)
+        self.text_label.show()
+        self.repair_button.setVisible(repairable)
+        self._main_button().setDefault(True)        # Qt takes it from the other one
+        self._main_button().setFocus()
+        self.adjustSize()
+
+    def _main_button(self):
+        return self.close_button if self.repair_button.isHidden() else self.repair_button
+
+    def primary_button(self):
+        return self._main_button()                  # what Modal gives the keyboard when shown
+
+
 class UpdateController(QObject):
     """
     Owns the updater for one app run. `notify(title, message)` shows a tray notification;
@@ -126,13 +215,19 @@ class UpdateController(QObject):
     checkFinished = Signal(object, object, bool)    # update, error, manual
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
+    _restartChecked = Signal(object, object)        # (broken files, repairable), error
+    _restartRepaired = Signal(object, object)       # whether the repair worked, error
     # something the Updates tab shows changed: a check began or ended, a download began or ended
     stateChanged = Signal()
 
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
-                 installed=None):
+                 installed=None, install_dir=None):
         super().__init__(parent)
+        # #130: the folder whose files an update must find free, and whose files Windows may have
+        # queued for the next restart; None (tests, no installation) checks neither
+        self.install_dir = install_dir
+        self.restart_modal = None
         # #77: called on the GUI thread right before msiexec starts, to release everything that
         # holds a file of the install dir (main.py: cleanup() and the tray icon); then
         # exit_now(code) ends the process (main.py: updater.hard_exit). Without them (tests)
@@ -169,6 +264,14 @@ class UpdateController(QObject):
         self.checkFinished.connect(self.on_check_finished)
         self.downloadProgress.connect(self.on_download_progress)
         self.downloadFinished.connect(self.on_download_finished)
+        self._restartChecked.connect(self.on_restart_checked)
+        self._restartRepaired.connect(self.on_restart_repaired)
+        # every worker reports through this; the signals above are emitted on the GUI thread (#134)
+        self._relay = WorkerRelay()
+        self._relay.ready.connect(self._from_worker)
+
+    def _from_worker(self, message):
+        reemit(self, message)
 
     # -- tray menu ---------------------------------------------------------------------------
 
@@ -191,6 +294,8 @@ class UpdateController(QObject):
     def start(self):
         """Report the previous update's outcome; schedule the automatic checks."""
         self.report_last_result()
+        if self.install_dir and sys.platform == 'win32':
+            QTimer.singleShot(RESTART_CHECK_DELAY_S * 1000, self, self.check_restart)
         if self.updater is None or not self.auto_check:
             if self.updater is not None:
                 print('updater: automatic checks off (updates.auto_check: false)')
@@ -213,6 +318,37 @@ class UpdateController(QObject):
                 updater.prune(folder, keep=None)   # the installed MSI is no longer needed
         self.notify(tr(DIALOG_TITLE), message)
 
+    # -- what Windows has queued for the next restart (#130) ------------------------------------
+
+    def check_restart(self):
+        """Once per run: ask on a worker thread whether the next restart breaks the program."""
+        updater.Worker(functools.partial(install_files.restart_outlook, self.install_dir),
+                       functools.partial(self._relay.send, '_restartChecked')).start()
+
+    def on_restart_checked(self, found, error=None):
+        files, repairable = found or ([], False)
+        if files and self.restart_modal is None:        # a refused update may have been first
+            self.warn_restart(files, repairable)
+
+    def warn_restart(self, files, repairable):
+        """Open the warning, or bring it back: the check after the start asks for it once, every
+        update refused because of `files` asks again (updater.RestartBreaks)."""
+        print(f'updater: the next restart of Windows replaces or deletes {files}')
+        if self.restart_modal is None:
+            self.restart_modal = RestartWarning(
+                getattr(self.updater, 'installed', None) or self.installed)
+            self.restart_modal.repairRequested.connect(self.repair_restart)
+        self.restart_modal.warn(repairable)
+
+    def repair_restart(self):
+        """#133, 「立即修復」: make the queued operations harmless on a worker thread."""
+        updater.Worker(functools.partial(install_files.repair, self.install_dir),
+                       functools.partial(self._relay.send, '_restartRepaired')).start()
+
+    def on_restart_repaired(self, repaired, error=None):
+        print(f'updater: repair before the restart {"succeeded" if repaired else "failed"}')
+        self.restart_modal.show_result(bool(repaired))
+
     # -- check -------------------------------------------------------------------------------
 
     def check(self, manual):
@@ -228,8 +364,10 @@ class UpdateController(QObject):
         self.stateChanged.emit()
         if manual and self.check_action is not None:
             self.check_action.setEnabled(False)
-        updater.Worker(lambda: self.updater.check()[0],
-                       lambda result, error: self.checkFinished.emit(result, error, manual)).start()
+        upd, relay = self.updater, self._relay
+        updater.Worker(lambda: upd.check()[0],
+                       lambda result, error: relay.send('checkFinished', result, error, manual)
+                       ).start()
 
     def on_check_finished(self, update, error, manual):
         self.checking = False
@@ -285,16 +423,23 @@ class UpdateController(QObject):
         self.progress_modal.show()
         if self.update_action is not None:
             self.update_action.setEnabled(False)
-        event = self.cancel_event
+        event, folder = self.cancel_event, self.install_dir
+        upd, updates_dir, before_install = self.updater, self.updates_dir, self.before_install
+        relay = self._relay
 
         def work():
-            path = self.updater.download(update, self.updates_dir,
-                                         progress=self.downloadProgress.emit, cancel=event)
-            if self.before_install is not None:
-                self.before_install()
+            if folder:
+                updater.check_nothing_queued(folder)        # #130: before anything is downloaded
+            path = upd.download(update, updates_dir, cancel=event,
+                                progress=functools.partial(relay.send, 'downloadProgress'))
+            if before_install is not None:
+                before_install()
+            if folder:
+                # while the program still runs, so that it can go on running when the answer is no
+                updater.check_files_free(folder, children_too=False)
             return path
 
-        updater.Worker(work, self.downloadFinished.emit).start()
+        updater.Worker(work, functools.partial(relay.send, 'downloadFinished')).start()
 
     def on_download_progress(self, done, total):
         modal = self.progress_modal
@@ -318,6 +463,12 @@ class UpdateController(QObject):
         self.stateChanged.emit()
         if self.update_action is not None:
             self.update_action.setEnabled(True)
+        if isinstance(error, updater.RestartBreaks):
+            # #133: "restart first" would be the very restart that breaks the program. Said even
+            # when the user cancelled meanwhile: the danger is the same.
+            self._close_progress()
+            self.warn_restart(error.files, error.repairable)
+            return
         if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):
             print(f'updater: download failed: {error}')
             # the reason stays in the dialog, red, until the user closes it
@@ -358,12 +509,18 @@ class UpdateController(QObject):
         def launch_failed(error):
             # everything was already released: say why, then quit normally
             self._installer_failed(error)
+            if isinstance(error, updater.UpdateError):
+                # #130, files still in use: the tray icon, and its notifications, are gone by now
+                Modal.message(None, tr(DIALOG_TITLE), translate(
+                    'update_ui', 'Update failed: {error}. The current version stays in '
+                                 'use.').format(error=error))
             self.quit_app()
 
         try:
             updater.install_and_exit(path, version, installed, self.updates_dir,
                                      prepare_exit=self.prepare_exit,
-                                     on_launch_failed=launch_failed, exit_=self._exit_now)
+                                     on_launch_failed=launch_failed, exit_=self._exit_now,
+                                     install_dir=self.install_dir)
         except updater.UpdateError as e:
             self._installer_failed(e)       # nothing was released: the program keeps running
 
@@ -430,6 +587,11 @@ class ModelController(QObject):
         self._downloadProgress.connect(self.on_download_progress)
         self._downloadFinished.connect(self.on_download_finished)
         self._modelChecked.connect(self.on_model_checked)
+        self._relay = WorkerRelay()         # as UpdateController's
+        self._relay.ready.connect(self._from_worker)
+
+    def _from_worker(self, message):
+        reemit(self, message)
 
     # -- what the list reads ------------------------------------------------------------------
     @property
@@ -483,7 +645,8 @@ class ModelController(QObject):
             self.listingChanged.emit()
             return
         self.listing_busy = True
-        updater.Worker(lambda: models.fetch_listing(client), self._listFinished.emit).start()
+        updater.Worker(lambda: models.fetch_listing(client),
+                       functools.partial(self._relay.send, '_listFinished')).start()
 
     def on_list_finished(self, listing, error):
         self.listing_busy = False
@@ -532,7 +695,7 @@ class ModelController(QObject):
         self._stop_checks()
         cancel = self.check_cancel = threading.Event()
         client, listing = self.client, self.listing
-        cache = self.digests or models.DIGESTS
+        cache, relay = self.digests or models.DIGESTS, self._relay
         for remote in pending:
             self._set_check(remote.key, VERIFYING)
 
@@ -552,7 +715,7 @@ class ModelController(QObject):
                     print(f'models: could not check {remote.file}: {type(e).__name__}')
                     check = models.LocalCheck('unverified', None)
                 if not cancel.is_set():
-                    self._modelChecked.emit(cancel, remote, check)
+                    relay.send('_modelChecked', cancel, remote, check)
 
         threading.Thread(target=work, daemon=True, name='model-verify').start()
 
@@ -605,6 +768,7 @@ class ModelController(QObject):
         self.stateChanged.emit()
         self.rowChanged.emit(key)
         client, listing, event = self.client, self.listing, self.cancel_event
+        relay = self._relay
         if replace:
             folder, name = os.path.split(replace)
         else:
@@ -612,8 +776,8 @@ class ModelController(QObject):
         updater.Worker(
             lambda: models.download_model(
                 client, listing, remote, folder, cancel=event, name=name,
-                progress=lambda done, total: self._downloadProgress.emit(key, done, total)),
-            lambda path, error: self._downloadFinished.emit(key, path, error)).start()
+                progress=functools.partial(relay.send, '_downloadProgress', key)),
+            functools.partial(relay.send, '_downloadFinished', key)).start()
 
     def cancel(self):
         """「取消」 on the downloading row; the worker stops and removes its partial file."""

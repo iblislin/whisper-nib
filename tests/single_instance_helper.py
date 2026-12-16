@@ -76,7 +76,8 @@ def serve(app, stay_s):
 
 def hang(stay_s):
     server = listen()                   # noqa: F841 -- kept alive, never serviced
-    time.sleep(stay_s)                  # the event loop never runs: connections are never answered
+    print('listening', flush=True)      # the test waits for this line, not for a time (#135)
+    time.sleep(stay_s)                # the event loop never runs: connections are never answered
 
 
 def main():

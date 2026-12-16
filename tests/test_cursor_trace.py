@@ -50,6 +50,7 @@ from whisperwriter.ui import app_window  # noqa: E402
 from whisperwriter.ui.cursor_trace_block import CursorTraceBlock  # noqa: E402
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 SECRET_TEXT = 'SECRET TRANSCRIPT TEXT'
 SECRET_TIP = 'SECRET TOOLTIP'
@@ -262,7 +263,8 @@ class WritesOnlyChanges(Base):
         tracer = self.tracer(sample_ms=10)
         tracer.start()
         QCursor.setPos(point + QPoint(40, 0))
-        QTest.qWait(150)
+        assert_within(self, lambda: len(self.changes(tracer)) >= 2,
+                      'the sample timer to write the pointer move without any event')
         self.assertGreaterEqual(len(self.changes(tracer)), 2, self.lines(tracer))
 
 
@@ -279,6 +281,17 @@ class WatchedEvents(Base):
             lines = self.lines(tracer)
             self.assertEqual(len(lines), before + 1, f'{name}: {lines[before:]}')
             self.assertRegex(lines[-1], rf'^\S+ E {name} QPushButton#add$')
+
+    def test_an_enter_sent_to_the_application_is_written_while_the_trace_is_on(self):
+        """The positive control of the auto-off test, whose last step is an Enter that is NOT
+        written once the trace is off: it only shows something if the same Enter, sent the same
+        way through the application, IS written while the filter is installed."""
+        self.put_pointer(self.button)
+        tracer = self.tracer()
+        tracer.start()
+        before = len(self.lines(tracer))
+        QApplication.sendEvent(self.button, QEvent(QEvent.Enter))
+        self.assertEqual(len(self.lines(tracer)), before + 1, self.lines(tracer)[before:])
 
     def test_other_events_are_not_written(self):
         self.put_pointer(self.button)
@@ -557,7 +570,7 @@ class SwitchesItselfOff(Base):
         tracer.start()
         self.assertTrue(tracer.active)
         with mock.patch.object(APP, 'removeEventFilter', wraps=APP.removeEventFilter) as removed:
-            QTest.qWait(300)
+            assert_within(self, lambda: not tracer.active, 'the 40 ms auto-off to switch the trace off')
         removed.assert_called_once_with(tracer)      # the auto-off took the filter off the application
         self.assertFalse(tracer.active)
         self.assertEqual(seen, [True, False])
@@ -566,6 +579,9 @@ class SwitchesItselfOff(Base):
         # the filter: an Enter that reaches the application now writes nothing
         before = len(lines)
         QApplication.sendEvent(self.button, QEvent(QEvent.Enter))
+        # An absence: sendEvent is synchronous, so the wait only gives a leftover timer or a
+        # still-installed filter the chance to write. The positive control is
+        # WatchedEvents.test_an_enter_sent_to_the_application_is_written_while_the_trace_is_on.
         QTest.qWait(60)
         self.assertEqual(len(self.lines(tracer)), before)
         # and nothing is left running: no timer, no open file
@@ -660,7 +676,8 @@ class PageSwitch(Base):
         self.assertTrue(block.toggle.isChecked())
         self.assertEqual(sum(line.startswith('# cursor trace') for line in self.lines(tracer)), 1,
                          'following the tracer started it a second time')
-        QTest.qWait(250)
+        assert_within(self, lambda: not tracer.active and not block.toggle.isChecked(),
+                      'the 40 ms auto-off to switch the trace off and the page switch with it')
         self.assertFalse(tracer.active)
         self.assertFalse(block.toggle.isChecked())
 

@@ -723,8 +723,8 @@ Takes effect after the program restarts.</source>
         <translation>API 金鑰</translation>
     </message>
     <message>
-        <source>The key the API asks for. It is kept in the system&apos;s credential store (Windows Credential Manager or the Secret Service), never in the configuration file, and is not shown again once saved. A server of your own may not need one.</source>
-        <translation>API 要求的金鑰。金鑰存放在系統的認證儲存區（Windows 認證管理員或 Secret Service），不會寫進設定檔，儲存後也不會再顯示。你自己的伺服器可能不需要。</translation>
+        <source>The key the API asks for. It is kept in the system&apos;s credential store (Windows Credential Manager or the Secret Service), never in the configuration file and never shown again once saved. A server of your own without authentication needs none: leave it empty.</source>
+        <translation>API 要求的金鑰。金鑰存放在系統的認證儲存區（Windows 認證管理員或 Secret Service），不會寫進設定檔，儲存後也不會再顯示。你自己架的、沒有驗證的伺服器不需要金鑰，這一欄留空即可。</translation>
     </message>
 </context>
 <context>
@@ -1751,6 +1751,10 @@ Takes effect after the program restarts.</source>
         <translation>標註</translation>
     </message>
     <message>
+        <source>Continuous {time} · 1 segment</source>
+        <translation>連續錄音 {time} · 1 段</translation>
+    </message>
+    <message>
         <source>Continuous {time} · {count} segments</source>
         <translation>連續錄音 {time} · {count} 段</translation>
     </message>
@@ -1880,6 +1884,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Default</source>
         <translation>預設</translation>
+    </message>
+    <message>
+        <source>OPENAI_API_KEY is only sent to api.openai.com; enter the key of this server in Settings &gt; API</source>
+        <translation>OPENAI_API_KEY 只會送給 api.openai.com；請到「設定 › API」輸入這個伺服器的金鑰</translation>
     </message>
     <message>
         <source>Environment variable {name}</source>
@@ -2202,8 +2210,24 @@ Takes effect after the program restarts.</source>
         <translation>檔案沒有存好</translation>
     </message>
     <message>
+        <source>The skill could not be prepared</source>
+        <translation>skill 無法準備好</translation>
+    </message>
+    <message>
+        <source>The skill was not removed</source>
+        <translation>skill 沒有被移除</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
+    </message>
+    <message>
+        <source>No API key</source>
+        <translation>沒有 API 金鑰</translation>
+    </message>
+    <message>
+        <source>This server needs an API key</source>
+        <translation>這個伺服器需要 API 金鑰</translation>
     </message>
     <message>
         <source>The GPU ran out of memory</source>
@@ -2262,6 +2286,26 @@ Takes effect after the program restarts.</source>
         <translation>檔案無法寫入</translation>
     </message>
     <message>
+        <source>The server setup skill inside this installation could not be read or prepared</source>
+        <translation>這份安裝內附的伺服器架設 skill 無法讀取或準備</translation>
+    </message>
+    <message>
+        <source>The server setup skill&apos;s folder in Claude Code could not be removed</source>
+        <translation>Claude Code 裡的伺服器架設 skill 資料夾沒能移除</translation>
+    </message>
+    <message>
+        <source>The OpenAI API needs an API key, and none is set</source>
+        <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
+    </message>
+    <message>
+        <source>The server refused the request: it needs an API key, and none is set</source>
+        <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有設定</translation>
+    </message>
+    <message>
+        <source>The server refused the request: it needs an API key, and none is set for it. OPENAI_API_KEY from the environment is only sent to api.openai.com</source>
+        <translation>伺服器拒絕了這個請求：它需要 API 金鑰，但還沒有為它設定。環境變數 OPENAI_API_KEY 只會送給 api.openai.com</translation>
+    </message>
+    <message>
         <source>Close other programs that use the GPU, or reload the model</source>
         <translation>請關閉其他使用 GPU 的程式，或重新載入模型</translation>
     </message>
@@ -2318,6 +2362,26 @@ Takes effect after the program restarts.</source>
         <translation>請換一個資料夾或檔名，並確認磁碟還有空間</translation>
     </message>
     <message>
+        <source>The fault is in the program, not in where you saved it. Please report it, with the details of this entry</source>
+        <translation>問題出在程式本身，不是你存放的位置。請回報這個問題，並附上這筆紀錄的詳細資料</translation>
+    </message>
+    <message>
+        <source>The folder is still there as it was. Close Claude Code and any terminal or editor that has a file of it open, then try again; the details say which file</source>
+        <translation>資料夾仍然原樣留在原處。請關閉開著它的檔案的 Claude Code、終端機與編輯器，再試一次；詳細資料會說是哪個檔案</translation>
+    </message>
+    <message>
+        <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
+        <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
+    </message>
+    <message>
+        <source>Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
+        <translation>請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+    </message>
+    <message>
+        <source>OPENAI_API_KEY from the environment is only sent to api.openai.com, never to another server. Enter the key this server gave you in Settings &gt; API (or sign in, if the server has sign-in), then try again</source>
+        <translation>環境變數 OPENAI_API_KEY 只會送給 api.openai.com，不會送給其他伺服器。請到「設定 › API」輸入這個伺服器給你的金鑰（伺服器有登入功能的話就登入），再試一次</translation>
+    </message>
+    <message>
         <source>Close other GPU programs</source>
         <translation>請關閉其他 GPU 程式</translation>
     </message>
@@ -2368,6 +2432,26 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Choose another folder</source>
         <translation>請換一個資料夾</translation>
+    </message>
+    <message>
+        <source>Please report this</source>
+        <translation>請回報這個問題</translation>
+    </message>
+    <message>
+        <source>Close the programs that use the folder</source>
+        <translation>請關閉使用這個資料夾的程式</translation>
+    </message>
+    <message>
+        <source>Enter an API key in the settings</source>
+        <translation>請在設定輸入 API 金鑰</translation>
+    </message>
+    <message>
+        <source>Enter its key in the settings</source>
+        <translation>請在設定輸入它的金鑰</translation>
+    </message>
+    <message>
+        <source>Enter its key in Settings &gt; API; OPENAI_API_KEY is only sent to OpenAI</source>
+        <translation>請到「設定 › API」輸入它的金鑰；OPENAI_API_KEY 只會送給 OpenAI</translation>
     </message>
     <message>
         <source>unknown device</source>
@@ -2893,6 +2977,14 @@ Takes effect after the program restarts.</source>
         <translation>export：檔案無法儲存</translation>
     </message>
     <message>
+        <source>skill: the server setup skill cannot be prepared</source>
+        <translation>skill：伺服器架設 skill 無法準備好</translation>
+    </message>
+    <message>
+        <source>skill-remove: the skill cannot be removed from Claude Code</source>
+        <translation>skill-remove：無法從 Claude Code 移除 skill</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -2927,6 +3019,14 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The next file you save (the server setup skill zip) fails as a full disk does.</source>
         <translation>下一次儲存檔案（伺服器架設 skill 的 zip）會像磁碟已滿一樣失敗。</translation>
+    </message>
+    <message>
+        <source>The next save or install of the server setup skill fails as a damaged skill file does.</source>
+        <translation>下一次儲存或安裝伺服器架設 skill 時，會像 skill 檔案損壞一樣失敗。</translation>
+    </message>
+    <message>
+        <source>The next removal of the skill from Claude Code fails as a folder that is in use does.</source>
+        <translation>下一次把 skill 從 Claude Code 移除時，會像資料夾正被使用中那樣失敗。</translation>
     </message>
 </context>
 <context>
@@ -3221,8 +3321,8 @@ Takes effect after the program restarts.</source>
         <translation>這個伺服器支援登入：套用之後，用「帳號」底下的「登入…」。</translation>
     </message>
     <message>
-        <source>This server has no sign-in: enter an API key below.</source>
-        <translation>這個伺服器沒有登入功能：請在下面輸入 API 金鑰。</translation>
+        <source>This server has no sign-in: enter an API key below if it asks for one; a server of your own without authentication needs none, so leave it empty.</source>
+        <translation>這個伺服器沒有登入功能：如果它要求金鑰，請在下面輸入 API 金鑰；你自己架的、沒有驗證的伺服器不需要金鑰，留空即可。</translation>
     </message>
     <message>
         <source>Warning: this address uses plain http, so the recordings and the key are not encrypted on the way. Use it only on your own network.</source>
@@ -3240,22 +3340,142 @@ Takes effect after the program restarts.</source>
         <translation>把伺服器架設 skill 直接複製到 Claude Code 的 skills 資料夾，之後就能請 Claude Code 幫你架設 WhisperNib 伺服器。</translation>
     </message>
     <message>
-        <source>Skill already installed</source>
-        <translation>已安裝過這個 skill</translation>
+        <source>Installed {version} (up to date)</source>
+        <translation>已安裝 {version}（最新）</translation>
     </message>
     <message>
-        <source>A skill with the same name is already installed. Overwrite it?
-{path}</source>
-        <translation>已有同名的 skill，要覆蓋嗎？
-{path}</translation>
+        <source>The skill in Claude Code is the one this app comes with, so there is nothing to update. To put it back from scratch, remove it with the trash button and install it again.</source>
+        <translation>Claude Code 裡的 skill 就是這個程式內附的版本，不需要更新。想從頭來過，請按垃圾桶按鈕移除，再安裝一次。</translation>
     </message>
     <message>
-        <source>Overwrite</source>
-        <translation>覆蓋</translation>
+        <source>Restore skill ({version})</source>
+        <translation>還原 skill（{version}）</translation>
+    </message>
+    <message>
+        <source>The skill in Claude Code is this version but its files were changed. Put the original back; your copy is kept in a backup folder.</source>
+        <translation>Claude Code 裡的 skill 是這個版本，但檔案被改過。按下去會放回原版；你改過的那份會留在備份資料夾。</translation>
+    </message>
+    <message>
+        <source>Update skill ({old} → {new})</source>
+        <translation>更新 skill（{old} → {new}）</translation>
+    </message>
+    <message>
+        <source>Update skill ({version}, other files)</source>
+        <translation>更新 skill（{version}，檔案不同）</translation>
+    </message>
+    <message>
+        <source>Replace the skill in Claude Code with the one this app comes with. A server that is already running is not updated by this.</source>
+        <translation>用這個程式內附的 skill 取代 Claude Code 裡的那份。已經在執行的伺服器不會因此更新。</translation>
+    </message>
+    <message>
+        <source>Nothing records which version the skill in Claude Code is or whether it was changed (it was installed by an earlier WhisperNib, or by hand). Replace it with the one this app comes with; your copy is kept in a backup folder.</source>
+        <translation>沒有紀錄 Claude Code 裡的 skill 是哪個版本、有沒有被改過（可能是舊版 WhisperNib 或手動安裝的）。按下去會用這個程式內附的版本取代；原本那份會留在備份資料夾。</translation>
+    </message>
+    <message>
+        <source>Downgrade skill ({old} → {new})</source>
+        <translation>降級 skill（{old} → {new}）</translation>
+    </message>
+    <message>
+        <source>The skill in Claude Code is newer than the one this app comes with. Installing this one replaces it with an older version.</source>
+        <translation>Claude Code 裡的 skill 比這個程式內附的新。安裝這一份會換成較舊的版本。</translation>
+    </message>
+    <message>
+        <source>Its files were changed after it was installed ({count}); your copy is kept in a backup folder.</source>
+        <translation>它的檔案在安裝之後被改過（{count} 個）；你改過的那份會留在備份資料夾。</translation>
+    </message>
+    <message>
+        <source>Remove from Claude Code</source>
+        <translation>從 Claude Code 移除</translation>
+    </message>
+    <message>
+        <source>dev build</source>
+        <translation>開發版</translation>
+    </message>
+    <message>
+        <source>unknown</source>
+        <translation>未知</translation>
     </message>
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>Update the skill</source>
+        <translation>更新 skill</translation>
+    </message>
+    <message>
+        <source>Replace the skill in Claude Code with the one in this app ({old} → {new})?
+{path}</source>
+        <translation>要用這個程式內附的 skill（{old} → {new}）取代 Claude Code 裡的那份嗎？
+{path}</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Install an older skill?</source>
+        <translation>要安裝較舊的 skill 嗎？</translation>
+    </message>
+    <message>
+        <source>The skill in Claude Code ({old}) is newer than the one in this app ({new}). This is a downgrade: the older one takes its place.</source>
+        <translation>Claude Code 裡的 skill（{old}）比這個程式內附的（{new}）新。這是降級：會換成較舊的版本。</translation>
+    </message>
+    <message>
+        <source>Downgrade</source>
+        <translation>降級</translation>
+    </message>
+    <message>
+        <source>Restore the skill</source>
+        <translation>還原 skill</translation>
+    </message>
+    <message>
+        <source>Put the skill of this app ({new}) back in place of the copy in Claude Code?
+{path}</source>
+        <translation>要把這個程式內附的 skill（{new}）放回去，取代 Claude Code 裡的那份嗎？
+{path}</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>還原</translation>
+    </message>
+    <message>
+        <source>This copy was changed after it was installed:
+{files}</source>
+        <translation>這份 skill 在安裝之後被改過：
+{files}</translation>
+    </message>
+    <message>
+        <source>Nothing records which version this copy is or whether it was changed (it was installed by an earlier WhisperNib, or by hand), so it may hold your changes.</source>
+        <translation>沒有紀錄這份 skill 是哪個版本、有沒有被改過（可能是舊版 WhisperNib 或手動安裝的），所以裡面可能有你改過的內容。</translation>
+    </message>
+    <message>
+        <source>changed</source>
+        <translation>已修改</translation>
+    </message>
+    <message>
+        <source>deleted</source>
+        <translation>已刪除</translation>
+    </message>
+    <message>
+        <source>added</source>
+        <translation>新增</translation>
+    </message>
+    <message>
+        <source>… and {count} more</source>
+        <translation>…還有 {count} 個</translation>
+    </message>
+    <message>
+        <source>The old folder is not deleted: it is kept in {folder} (a folder named with the date and time), outside the skills folder, so Claude Code does not load it.</source>
+        <translation>舊的資料夾不會被刪除：它會留在 {folder}（以日期與時間命名的資料夾），在 skills 資料夾之外，所以 Claude Code 不會載入它。</translation>
+    </message>
+    <message>
+        <source>This folder is a link to {target}. Only the link is replaced; {target} and what is in it are not touched.</source>
+        <translation>這個資料夾是連到 {target} 的連結。只會取代這個連結；{target} 和裡面的檔案都不會被動到。</translation>
+    </message>
+    <message>
+        <source>A WhisperNib server that is already running is not updated by this: update the server itself.</source>
+        <translation>已經在執行的 WhisperNib 伺服器不會因此更新：請另外更新伺服器本身。</translation>
     </message>
     <message>
         <source>Skill installed</source>
@@ -3270,6 +3490,22 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
 開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill；再請它「幫我架設 WhisperNib 伺服器」。</translation>
     </message>
     <message>
+        <source>Skill updated</source>
+        <translation>已更新 skill</translation>
+    </message>
+    <message>
+        <source>Updated {path}.
+
+Start a new Claude Code session: it loads the skill when it starts. A WhisperNib server that is already running is not updated by this.</source>
+        <translation>已更新 {path}。
+
+開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill。已經在執行的 WhisperNib 伺服器不會因此更新。</translation>
+    </message>
+    <message>
+        <source>The old copy is kept in {path}.</source>
+        <translation>舊的那份留在 {path}。</translation>
+    </message>
+    <message>
         <source>The old copy could not be removed and is still in {path}. Delete that folder, or Claude Code will read it as a second skill.</source>
         <translation>舊的備份沒能刪除，還留在 {path}。請把那個資料夾刪掉，否則 Claude Code 會把它當成第二個 skill。</translation>
     </message>
@@ -3280,6 +3516,76 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>You are not allowed to write to the skills folder; check its permissions.</source>
         <translation>你沒有寫入 skills 資料夾的權限，請檢查它的權限。</translation>
+    </message>
+    <message>
+        <source>Remove the skill</source>
+        <translation>移除 skill</translation>
+    </message>
+    <message>
+        <source>Remove the server setup skill from Claude Code?
+{path}</source>
+        <translation>要把伺服器架設 skill 從 Claude Code 移除嗎？
+{path}</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Only this folder is touched. A WhisperNib server that is running, its settings and its keys stay as they are.</source>
+        <translation>只會動到這個資料夾。執行中的 WhisperNib 伺服器、它的設定與金鑰都不受影響。</translation>
+    </message>
+    <message>
+        <source>So that nothing of yours is lost it is not deleted: it is moved to {folder} (a folder named with the date and time), outside the skills folder, so Claude Code does not load it.</source>
+        <translation>為了不讓你的東西遺失，它不會被刪除，而是移到 {folder}（以日期與時間命名的資料夾），在 skills 資料夾之外，所以 Claude Code 不會載入它。</translation>
+    </message>
+    <message>
+        <source>This folder is a link to {target}. Only the link is removed; {target} and what is in it are not touched.</source>
+        <translation>這個資料夾是連到 {target} 的連結。只會移除這個連結；{target} 和裡面的檔案都不會被動到。</translation>
+    </message>
+    <message>
+        <source>Skill removed</source>
+        <translation>已移除 skill</translation>
+    </message>
+    <message>
+        <source>Removed {path}.
+
+Claude Code stops offering the skill in a new session.</source>
+        <translation>已移除 {path}。
+
+新的 Claude Code 工作階段不會再提供這個 skill。</translation>
+    </message>
+    <message>
+        <source>Removed {path}. The copy was moved to {backup}.
+
+Claude Code stops offering the skill in a new session.</source>
+        <translation>已移除 {path}。那一份已移到 {backup}。
+
+新的 Claude Code 工作階段不會再提供這個 skill。</translation>
+    </message>
+    <message>
+        <source>Removed the link {path}. {target} was not touched.
+
+Claude Code stops offering the skill in a new session.</source>
+        <translation>已移除連結 {path}。{target} 沒有被動到。
+
+新的 Claude Code 工作階段不會再提供這個 skill。</translation>
+    </message>
+    <message>
+        <source>There was nothing to remove: {path} is not there.</source>
+        <translation>沒有東西可以移除：{path} 不在那裡。</translation>
+    </message>
+    <message>
+        <source>A part of it could not be deleted and is still in {path}. Delete that folder by hand.</source>
+        <translation>其中一部分沒能刪除，還留在 {path}。請手動把那個資料夾刪掉。</translation>
+    </message>
+    <message>
+        <source>Not removed: {reason}</source>
+        <translation>沒有移除：{reason}</translation>
+    </message>
+    <message>
+        <source>The folder, or a file in it, is in use or protected. Close Claude Code and any terminal or editor that has it open, then try again.</source>
+        <translation>這個資料夾或裡面的某個檔案正在使用中，或受到保護。請關閉開著它的 Claude Code、終端機與編輯器，再試一次。</translation>
     </message>
 </context>
 <context>
@@ -4535,6 +4841,34 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperNib 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
     </message>
     <message>
+        <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;「Repair now」 replaces that waiting old file with a copy of the one in use, so the restart changes nothing. It takes a moment, needs no administrator rights, and your settings are kept.</source>
+        <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;「立即修復」會把那個等著放回的舊檔案，換成目前使用中檔案的複本，重新開機後就什麼都不會變。只要一下子，不需要系統管理員權限，設定會保留。</translation>
+    </message>
+    <message>
+        <source>WhisperNib will not start after the next restart</source>
+        <translation>下次重新開機後，WhisperNib 會打不開</translation>
+    </message>
+    <message>
+        <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
+        <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;重新開機之後，請再安裝一次 &lt;b&gt;{version}&lt;/b&gt; 版，就會修好，設定會保留。重新開機之前安裝沒有用。&lt;br&gt;&lt;br&gt;下載頁面：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <source>Repair now</source>
+        <translation>立即修復</translation>
+    </message>
+    <message>
+        <source>Repaired: restarting Windows is safe now</source>
+        <translation>已修復，現在可以放心重新開機</translation>
+    </message>
+    <message>
+        <source>WhisperNib will start as usual after the restart. The next update can be installed once Windows has restarted.</source>
+        <translation>重新開機之後，WhisperNib 會照常啟動。下一次更新要等 Windows 重新開機之後才能安裝。</translation>
+    </message>
+    <message>
+        <source>The repair did not succeed.</source>
+        <translation>修復沒有成功。</translation>
+    </message>
+    <message>
         <source>This version cannot update itself ({reason})</source>
         <translation>這個版本無法自動更新（{reason}）</translation>
     </message>
@@ -4602,6 +4936,10 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
         <translation>{name} 的 SHA-256 不符（下載的檔案可能損壞）</translation>
     </message>
     <message>
+        <source>WhisperNib would not start after the next restart of Windows, because an earlier update left an old file waiting. That has to be repaired first</source>
+        <translation>先前某次更新留下一個等著放回的舊檔案，Windows 下次重新開機後 WhisperNib 會打不開，要先修復才能更新</translation>
+    </message>
+    <message>
         <source>GitHub answered {reason}</source>
         <translation>GitHub 回應 {reason}</translation>
     </message>
@@ -4620,6 +4958,14 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
+    </message>
+    <message>
+        <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>
+        <translation>Windows 還有先前安裝的檔案要等重新開機才能處理，請先重新開機再更新</translation>
+    </message>
+    <message>
+        <source>Other programs still use files of WhisperNib: {programs}. Close them, then update again</source>
+        <translation>還有其他程式正在使用 WhisperNib 的檔案：{programs}。請先關閉它們，再更新一次</translation>
     </message>
     <message>
         <source>Download cancelled</source>
@@ -4644,6 +4990,10 @@ Start a new Claude Code session: it loads the skill when it starts. Then ask it 
     <message>
         <source>Updated to {version}.</source>
         <translation>已更新到 {version}。</translation>
+    </message>
+    <message>
+        <source>Updated to {version}, but a file was in use and Windows replaces it only when it restarts. Restart Windows now, and before any further update.</source>
+        <translation>已更新到 {version}，但有檔案正在使用中，要等 Windows 重新開機才會換成新的。請現在重新開機，重新開機之前不要再更新。</translation>
     </message>
     <message>
         <source>The update to {version} was cancelled; the current version stays in use.</source>

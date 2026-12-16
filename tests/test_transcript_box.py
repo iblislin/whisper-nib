@@ -23,6 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -307,6 +308,29 @@ class D_Life(Case):
         for _ in range(2):      # the label first; its destruction then queues the box's
             APP.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertFalse(shiboken6.isValid(box))
+
+    def test_once_the_label_is_gone_qt_alone_owns_the_box(self):
+        # #131, core 642844: an owning wrapper freed by a worker thread's collector pass between
+        # the label's deletion and the box's deleted the box a second time
+        badge = RecIndicator(position_source=lambda: 'top', playful_source=lambda: True,
+                             transcript_font_source=lambda: 'label')
+        box = badge.transcript_box()
+        self.assertTrue(shiboken6.ownedByPython(box))       # control: it did own it
+        badge.deleteLater()
+        APP.sendPostedEvents(badge, QEvent.DeferredDelete)  # the label only
+        self.assertTrue(shiboken6.isValid(box), 'control: not deleted yet')
+        self.assertFalse(shiboken6.ownedByPython(box))
+
+    def test_a_collector_pass_on_a_worker_never_deletes_the_box_twice(self):
+        """Measured 2026-12-15 (PySide6 6.12.1, Python 3.14): connected straight to
+        `box.deleteLater`, as before, 30 of 30 runs died; the app's code 0 of 90, and the control
+        that keeps the box's wrapper 0 of 90."""
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'label_box_delete_probe.py')
+        done = subprocess.run([sys.executable, '-I', '-X', 'faulthandler', probe, REPO, 'app'],
+                              env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                              capture_output=True, text=True, timeout=240)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertIn('survived', done.stdout)
 
 
 class E_Font(Case):

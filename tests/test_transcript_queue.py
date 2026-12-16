@@ -350,6 +350,40 @@ class Events(QueueCase):
         self.assertFalse(queue.active())
 
 
+class ALateReport(QueueCase):
+    def test_a_job_that_reports_after_its_end_does_not_touch_the_next_one(self):
+        # the bug net of the thread (`_thread_main`) reports a runner that raises after it has
+        # already finished; by then the next file may be running (#134: the job's events are not
+        # deleted any more, so they are silenced)
+        second, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        ended = threading.Event()
+
+        def runner(source_path, *, events, **_kwargs):
+            if source_path.endswith('a.mp4'):
+                events.finished.emit('done', None)
+                second.wait(30)
+                events.cues.emit([TranscriptCue(0.0, 1.0, 'late')], 1.0)
+                events.finished.emit('failed', 'late')
+                ended.set()
+            else:
+                second.set()
+                release.wait(30)
+                events.finished.emit('done', None)
+
+        queue = self.make_queue(runner=runner)
+        a, b = queue.add([self.source('a.mp4'), self.source('b.mp4')])
+        wait_until(ended.is_set, what='the late report')
+        for _ in range(5):
+            QCoreApplication.processEvents()
+        self.assertEqual(self.finished, [(a, 'done')])
+        self.assertEqual((queue.current_id(), self.status(b)), (b, 'running'))
+        self.assertEqual(self.store.load(b).cues, [])
+        release.set()
+        self.run_to_idle(queue)
+        self.assertEqual(self.finished, [(a, 'done'), (b, 'done')])
+
+
 class LowPriority(QueueCase):
     """#79: the job's flag, and the lowering of the worker thread from inside the thread."""
 

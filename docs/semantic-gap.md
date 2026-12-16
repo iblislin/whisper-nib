@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 0 | 48 | 7 | 55 |
-| after rc.5 | 0 | 51 | 4 | 55 |
+| start of rc.5 | 0 | 49 | 7 | 56 |
+| after rc.5 | 0 | 52 | 4 | 56 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -33,7 +33,8 @@ States still **missing** where Fomantic defines them and the application can rea
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 6 scenes |  |
 | Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
-| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
+| Button (red, destructive) | elements/button: ui red button | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Toggle | modules/checkbox: ui toggle checkbox | styled |  | yes | yes | yes | yes | n/a | seen in 7 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
@@ -87,7 +88,8 @@ Notes per element:
 - **Icon button**: the harness has no icon button yet
 - **Button group (choose a state)**: the harness group has a default `.active` member; a primary one is pending
 - **Labeled button group (choose a state)**: 0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are buttons with a basic label (the unit) joined to their right; the chosen one is primary; the buttons are the Button group states, the label has none
-- **Button group (actions)**: coloured members are pending in the harness
+- **Button group (actions)**: coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, #128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only red trash button
+- **Button (red, destructive)**: harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page's 「刪除選取」, #128 the trash button that removes the skill from Claude Code; both icon-only (`semanticIconOnly`: the icon button's padding)
 - **Vertical tab item**: harness after #16 F7 (fomantic-qt row `menu`)
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
 - **Toggle**: harness after #16 F1 (fomantic-qt row `checkbox`). painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
@@ -149,7 +151,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Progress, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Progress, Scroll bar, Table, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider (with value read-out), Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Toggle
@@ -175,14 +177,14 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:674 |
-| `QLabel` | 30 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:278, ui/api_account.py:156, ui/api_account.py:191, ui/app_window.py:172 and 26 more |
-| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:353, ui/settings_window.py:859 |
-| `QListWidget` | 1 | History list | ui/correction_panel.py:888 |
-| `QMenu` | 2 | Tray menu | tray.py:107, ui/recent_errors.py:307 |
-| `QPushButton` | 45 | Button (grey, primary, basic) | evalset/ui.py:481, ui/api_account.py:201, ui/app_window.py:216, ui/app_window.py:220 and 41 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:183, ui/review_dialog.py:157, ui/settings_window.py:401 |
+| `QLabel` | 30 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:172 and 26 more |
+| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:864 |
+| `QListWidget` | 1 | History list | ui/correction_panel.py:894 |
+| `QMenu` | 2 | Tray menu | tray.py:107, ui/recent_errors.py:316 |
+| `QPushButton` | 47 | Button (grey, primary, basic) | evalset/ui.py:476, ui/api_account.py:201, ui/app_window.py:216, ui/app_window.py:220 and 43 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:298, ui/app_window.py:183, ui/review_dialog.py:157, ui/settings_window.py:406 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py:168, ui/app_window.py:390, ui/app_window.py:437, ui/correction_panel.py:529 and 20 more |
+| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:390, ui/app_window.py:437, ui/correction_panel.py:535 and 20 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

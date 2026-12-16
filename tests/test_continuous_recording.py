@@ -802,7 +802,8 @@ class I_Context_per_engine(EngineCase):
                 record.update(kwargs)
                 return mock.Mock(text='x')
 
-        with mock.patch.object(tr, 'OpenAI', FakeOpenAI):
+        with mock.patch.object(tr, 'OpenAI', FakeOpenAI), \
+                mock.patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-test'}):     # OpenAI needs one (#129)
             tr.transcribe_api(self.AUDIO, context='上一句')
             self.assertEqual(record['prompt'], '提示 上一句')
             tr.transcribe_api(self.AUDIO)

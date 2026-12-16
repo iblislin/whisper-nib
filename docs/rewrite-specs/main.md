@@ -704,7 +704,8 @@ offered to the status page as the fact `last_api_timing`.
   reason`; `update_controller = UpdateController(self.notify, self.exit_app, auto_check=<updates.
   auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
   self.preserve_model, prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
-  installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>)`. `auto_check` is
+  installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>,
+  install_dir=app_paths.install_dir())` (the last one since #130). `auto_check` is
   true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
 - `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
   `tray_icon` (missing → none). The update controller calls it right before it starts msiexec;

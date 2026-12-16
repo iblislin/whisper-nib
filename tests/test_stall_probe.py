@@ -70,7 +70,9 @@ class OrderedWorkerTests(unittest.TestCase):
         release = threading.Event()
         started = time.perf_counter()
         self.worker.submit(release.wait, 5)
-        self.assertLess(time.perf_counter() - started, 0.05)
+        # A submit that ran the job inline would take the 5 s the job blocks. The bound sits
+        # halfway: a stall of the process (0.4 s at most) cannot reach it, a blocking submit does.
+        self.assertLess(time.perf_counter() - started, 2.5)
         self.assertFalse(self.worker.drain(0.05))      # still busy
         release.set()
         self.assertTrue(self.worker.drain(5))

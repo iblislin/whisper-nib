@@ -16,7 +16,6 @@ import os
 import struct
 import sys
 import tempfile
-import time
 import unittest
 import wave
 
@@ -27,6 +26,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from wait_support import assert_within
 from whisperwriter import audio_player
 from whisperwriter.audio_player import AudioPlayer
 
@@ -98,13 +98,11 @@ class PlayerCase(unittest.TestCase):
         return struct.pack(f'<{count}h', *self.samples[start:start + count])
 
     def tick(self, done):
-        """Let the player's poll timer run until `done()` (5 s ceiling). A fixed six ticks was
-        not enough on a loaded machine (#66: a parallel full run once saw the player still
-        playing after the end of the data)."""
+        """Let the player's poll timer run until `done()`. A fixed six ticks was not enough on a
+        loaded machine (#66: a parallel full run once saw the player still playing after the end
+        of the data)."""
         QTest.qWait(TICK_MS * 6)
-        deadline = time.monotonic() + 5.0
-        while not done() and time.monotonic() < deadline:
-            QTest.qWait(TICK_MS)
+        assert_within(self, done, 'the player\'s poll timer to report', step_ms=TICK_MS)
 
     # -- loading ---------------------------------------------------------------------
 

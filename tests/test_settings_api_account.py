@@ -45,6 +45,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton  # no
 APP = QApplication.instance() or QApplication(sys.argv)
 
 import fake_keyring  # noqa: E402
+from wait_support import wait_for  # noqa: E402
 from whisperwriter import app_sign_in  # noqa: E402
 from whisperwriter import credentials  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
@@ -57,15 +58,12 @@ KEY = 'wn_SENTINEL-new-key-0123456789'
 EXPIRES = '2027-03-11T12:00:00Z'
 
 
-def wait_until(condition, seconds=5):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        APP.processEvents()
-        if condition():
-            return True
-        time.sleep(0.01)
+def wait_until(condition):
+    """True when `condition` came true within wait_support.LIMIT_S. It had a 5 s limit: the
+    sign-out and the sign-in run on a worker thread whose result comes back as a queued signal,
+    and a loaded machine took longer than that to deliver one (#135)."""
     APP.processEvents()
-    return condition()
+    return wait_for(condition)
 
 
 class PanelCase(unittest.TestCase):
@@ -203,12 +201,14 @@ class SigningInTest(PanelCase):
         panel = self.panel()
         before = time.monotonic()
         self.click_sign_in(panel, finish)
-        self.assertLess(time.monotonic() - before, 1.0)            # the click returned at once
+        # The click returned without waiting for the worker, which holds for 10 s. An upper bound
+        # a stall can only push up: it sits halfway to what a blocking click would take.
+        self.assertLess(time.monotonic() - before, 5.0)
         self.addCleanup(release.set)
         self.assertEqual(panel.state, 'waiting')
         self.assertEqual(len(self.opened), 1)
         self.assertTrue(self.opened[0].startswith('https://whisper.example.com/app/authorize?'))
-        self.assertTrue(started.wait(5))
+        self.assertTrue(started.wait(20))
         self.assertEqual(self.buttons(panel), {
             'sign_in': False, 'cancel': True, 'copy_link': True, 'sign_out': False,
             'web': False, 'remove': False})
@@ -228,7 +228,7 @@ class SigningInTest(PanelCase):
         self.addCleanup(timer.stop)
         self.click_sign_in(panel, lambda attempt, http=None: release.wait(10) and None)
         self.addCleanup(release.set)
-        wait_until(lambda: len(ticks) >= 5, 3)
+        wait_until(lambda: len(ticks) >= 5)
         self.assertGreaterEqual(len(ticks), 5)
         self.assertEqual(panel.state, 'waiting')
         release.set()
@@ -478,10 +478,18 @@ class StorageTest(PanelCase):
 
     def test_the_environment_variable_notice(self):
         os.environ['OPENAI_API_KEY'] = 'sk-from-env-not-shown'
+        self.base = 'https://api.openai.com/v1'      # #132: the variable is OpenAI's alone
         panel = self.panel()
         self.assertFalse(panel.notice.isHidden())
         self.assertIn('目前使用環境變數 OPENAI_API_KEY 的值，這頁的金鑰不會生效。', panel.notice.text())
         self.assertNotIn('sk-from-env-not-shown', panel.notice.text())
+
+    def test_no_environment_variable_notice_for_a_server_it_is_not_sent_to(self):
+        # #132: the key on this page IS what is used for this server, so the page must not say
+        # the variable overrides it
+        os.environ['OPENAI_API_KEY'] = 'sk-from-env-not-shown'
+        panel = self.panel()
+        self.assertNotIn('OPENAI_API_KEY', panel.notice.text())
 
     def test_the_file_backend_notice_names_the_file(self):
         keyring.set_keyring(keyring.backends.fail.Keyring())
@@ -513,6 +521,7 @@ class StorageTest(PanelCase):
 
     def test_the_notices_stack_in_priority_order_not_replace_each_other(self):
         os.environ['OPENAI_API_KEY'] = 'x'
+        self.base = 'https://api.openai.com/v1'
         keyring.set_keyring(keyring.backends.fail.Keyring())
         credentials.reset()
         credentials.backend()
@@ -651,9 +660,9 @@ class InTheSettingsWindowTest(PanelCase):
         self.assertIn(setting.panel, window.panels)
         self.assertEqual(setting.panel.state, 'signed_out')
         window.settings[self.BASE_URL].widget.setText('https://api.openai.com/v1')
-        self.assertTrue(wait_until(lambda: setting.panel.state == 'plain', 3))
+        self.assertTrue(wait_until(lambda: setting.panel.state == 'plain'))
         window.settings[self.BASE_URL].widget.setText(self.base)
-        self.assertTrue(wait_until(lambda: setting.panel.state == 'signed_out', 3))
+        self.assertTrue(wait_until(lambda: setting.panel.state == 'signed_out'))
 
     def test_the_panel_sits_right_under_the_key_field_and_goes_with_it(self):
         window = self.window()

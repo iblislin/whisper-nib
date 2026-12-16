@@ -1,6 +1,6 @@
 ---
 name: whisper-server-setup
-description: Set up a WhisperNib transcription server (gateway, decoding backend, optional sign-in and key page) on the user's own machine with Docker Compose, check it, and tell the user what to enter in the WhisperNib app (Settings, API). Use when the user asks to set up, install, deploy, upgrade or troubleshoot a WhisperNib / WhisperWriter zh-TW server, a "whisper server", the API address and key for the app, or sign-in with Microsoft Entra ID or GitLab for it.
+description: Set up transcription for the WhisperNib app on another machine, after asking about the user's situation first. Either a personal setup (one person, the GPU on a Windows machine, the app in a VM on it or on a machine on the same network, using the whisper-server.exe the Windows app already ships, no Docker) or a shared server (gateway, decoding backend, optional sign-in and key page) with Docker Compose. Checks it and tells the user what to enter in the WhisperNib app (Settings, API). Use when the user asks to set up, install, deploy, upgrade or troubleshoot a WhisperNib / WhisperWriter zh-TW server, a "whisper server", the API address and key for the app, sign-in with Microsoft Entra ID or GitLab for it, or to run WhisperNib in a VM or on a laptop while the GPU is on another machine.
 license: Apache-2.0
 metadata:
   whispernib-version: "0.3.0"
@@ -8,16 +8,59 @@ metadata:
 
 # Set up a WhisperNib server
 
-This skill sets up server **0.3.0** (`metadata.whispernib-version`): the skill that ships with app
-X.Y.Z installs server X.Y.Z, and a gateway, backend and account service of different releases are
-not supported. Use that version unless the user names another, and spell it exactly as the release
+This skill sets up the server release its own front matter names (`metadata.whispernib-version`, at
+the top of this file): the skill that ships with app X.Y.Z installs server X.Y.Z, and a gateway,
+backend and account service of different releases are not supported. Use that version unless the user names another, and spell it exactly as the release
 tag does (`0.3.0`, or `0.3.0-rc.10` for a candidate).
 
-Paths such as `scripts/...` and `assets/...` are relative to this skill's folder.
+Paths such as `scripts/...`, `assets/...` and `references/...` are relative to this skill's folder.
 
-The result: a gateway (API keys, limits, `/health`) in front of one decoding backend, optionally an
-account service (people sign in with Microsoft Entra ID or another OpenID Connect provider and get
-their own keys), all bound to the loopback address unless the user decides otherwise.
+Two paths lead from here, and **step 0 decides which one**: do not start on either before it.
+
+- The **Docker path** (the rest of this file): a gateway (API keys, limits, `/health`) in front of
+  one decoding backend, optionally an account service (people sign in with Microsoft Entra ID or
+  another OpenID Connect provider and get their own keys), all bound to the loopback address unless
+  the user decides otherwise.
+- The **personal sidecar** (`references/personal-windows-host.md`): the `whisper-server.exe` of the
+  Windows app, started by hand on the machine with the GPU for one person. No Docker, no keys.
+
+## 0. Ask about the situation
+
+Before any command, ask the user these questions **in one message, in their language**, and skip
+what they already told you. They decide the path; asking them one at a time, or guessing, sends
+people down a path that does not fit (a Docker stack for one person with a Windows GPU, or an
+unauthenticated server for a team).
+
+1. Who will use it: only you, or several people (a team)? Is sign-in or a key per person wanted?
+2. Where is the GPU (which machine), and whose: NVIDIA, AMD, Intel, or none? If there are several,
+   which one may be used, and do other programs use it?
+3. What does that machine run: Windows, Linux, macOS?
+4. Where does WhisperNib itself run: on that same machine; in a VM on it (which product); on another
+   machine on the same network; or elsewhere, over the internet?
+5. Is Docker installed there, or welcome?
+
+Then take the first row that fits:
+
+| Answers | Path |
+|---|---|
+| The app and the GPU are on the **same machine**, no VM | **No server is needed.** The app has its own local model (Settings, leave "Use API" off; the Windows installer ships the whisper.cpp engine and a model). Say so and stop |
+| **Only me**; the machine with the GPU runs **Windows** and has the WhisperNib app (or can have it: the MSI or the portable zip); the client is a **VM on it, or a machine on the same private network** | **Personal sidecar.** Read `references/personal-windows-host.md` and follow it; it replaces everything below from "Needs on the host" to "Hand back". The rules below still hold |
+| A **team**; or sign-in, several keys or limits; or a **Linux host** with Docker; or the client reaches the host over the **internet**; or no Windows app on the GPU machine | **Docker path.** Continue below. (Docker on Windows or macOS is not exercised by this skill: say so, and prefer a Linux host.) |
+| It fits none of these, or the answers contradict | Ask what is unclear; do not pick |
+
+Say which path you chose and why, in a sentence, and let the user object before you change anything.
+
+For the **Docker path**, what step 0 did not settle and you still need (ask it in the same breath when you
+can, never as a second round for something already answered):
+
+- How people reach the server: only this machine (loopback, plain http), this network, or the
+  internet with a DNS name (needs the Traefik overlay and HTTPS: `README.md` of the bundle, step 4)?
+- Keys: issued by an administrator with `keyctl`, or people sign in with an identity provider
+  (Microsoft Entra ID is the exercised path; see "Identity provider")? Which tenant / group may
+  sign in?
+- Which model (default: the small `Systran/faster-whisper-tiny`, which proves the setup; say that
+  the real model is a later, separate choice and check its licence)?
+- Where to install (a new directory, mode 700; default `~/whispernib-server`).
 
 ## Rules that hold for the whole task
 
@@ -30,7 +73,8 @@ their own keys), all bound to the loopback address unless the user decides other
    credential reset`) get `--query ... -o tsv` and a redirect into the file. This file's own
    examples use placeholders; keep it that way in anything you write down for the user.
 2. **Bind to 127.0.0.1** (the default, `BIND_ADDRESS`) unless the user asks for a LAN or public
-   address. Never `0.0.0.0` by accident.
+   address. Never `0.0.0.0` by accident. (The personal sidecar binds to one named adapter address,
+   which the user chose in step 0 by saying where the client is; same rule, never `0.0.0.0`.)
 3. **Ask before** installing a system package (NVIDIA Container Toolkit, Docker), touching a host
    other people use, using a GPU that other programs use, opening a port beyond loopback, or
    creating anything at the identity provider. Say what it will change.
@@ -44,19 +88,6 @@ their own keys), all bound to the loopback address unless the user decides other
    starts with `DIR=` (your directory; the default is `$HOME/whispernib-server`) and, where it needs
    the version, `. "$DIR/.skill-env"`. `WORK`, the download directory, exists only in the block that
    made it.
-
-## What to ask the user first (one batch)
-
-- Where will people reach the server: only this machine (loopback, plain http), this network, or
-  the internet with a DNS name (needs the Traefik overlay and HTTPS: `README.md` of the bundle,
-  step 4)?
-- Keys: issued by an administrator with `keyctl`, or people sign in with an identity provider
-  (Microsoft Entra ID is the exercised path; see "Identity provider")? Which tenant / group may
-  sign in?
-- Which GPU, if there are several and the host is shared? Which model (default: the small
-  `Systran/faster-whisper-tiny`, which proves the setup; say that the real model is a later,
-  separate choice and check its licence)?
-- Where to install (a new directory, mode 700; default `~/whispernib-server`).
 
 ## Needs on the host
 
@@ -79,8 +110,8 @@ stops you until the user decides; `WARN` is something to tell them. Then decide:
 | NVIDIA GPU **and** the NVIDIA Container Toolkit (`docker run --rm --gpus device=N ubuntu:24.04 nvidia-smi -L` lists the GPU) | CUDA variant: `compose.cuda.yaml`, set `GPU_ID` |
 | NVIDIA GPU, **no toolkit** (`failed to discover GPU vendor from CDI: no known GPU vendor found`) | Ask whether to install the toolkit (a system package; the vendor's repository). Without a yes: CPU variant |
 | No GPU, or a trial run | CPU variant: `assets/compose.cpu.yaml` (the published CUDA backend image with the explicit CPU switch; `compose.cpu-ci.yaml` of the bundle builds from a checkout, which you do not have) |
-| AMD / Intel (`/dev/dri` only) | The Vulkan image is a preview and not released in 0.3.0: CPU variant |
-| Kubernetes | The Helm chart is not published in 0.3.0: Compose on one host |
+| AMD / Intel (`/dev/dri` only) | The Vulkan image is a preview and not released yet: CPU variant |
+| Kubernetes | The Helm chart is not published yet: Compose on one host |
 
 A GPU that other programs already use: check `nvidia-smi --query-gpu=memory.used,memory.total` and
 say how much is free before you reserve it; a larger model needs more.
@@ -89,8 +120,11 @@ say how much is free before you reserve it; a larger model needs more.
 
 The bundle is what the server's README tells operators to use; prefer it to any repository copy.
 
+Replace `X.Y.Z` with the version from the front matter (or the exact candidate, e.g.
+`0.3.0-rc.10`) before you run this:
+
 ```bash
-VER=0.3.0                                  # or the exact candidate, e.g. 0.3.0-rc.10
+VER=X.Y.Z                                  # metadata.whispernib-version of this file
 DIR=$HOME/whispernib-server                # the user's choice
 mkdir -m 700 "$DIR"                        # fails if it exists: do not reuse a directory you did not make
 printf 'VER=%s\n' "$VER" > "$DIR/.skill-env"   # the later blocks read the version from here
@@ -358,9 +392,10 @@ scripts/wn-compose.sh "$DIR" ps --format '{{.Name}}|{{.Status}}'   # healthy aft
    The last line must be `12 passed, 0 failed, 0 errors, 0 skipped`. Then revoke the smoke key
    (`keyctl revoke <id>`, the id from `keyctl list`, which shows ids and prefixes, never keys) and
    `shred -u` its file.
-6. Only the app can finish the check: the user enters the Base URL, presses 「測試連線」, and, with
-   sign-in, 「登入…」. Say what they should see (the version on the connection test; the browser
-   opening the identity provider; "Signed in" in the settings page).
+6. Only the app can finish the check: the user enters the Base URL (and, without sign-in,
+   the key), presses 「套用」 and dictates one sentence; with sign-in, 「登入…」 first. Say what they
+   should see (their text; the browser opening the identity provider; "Signed in" in the settings
+   page). The app has no connection-test button.
 
 ## Optional: telemetry
 

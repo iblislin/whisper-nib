@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #119: changing the application's style or stylesheet never sends an event to a widget the cycle
-collector freed half-way through the change (the 0.3.1-rc.1 suite: shard 6 died of SIGSEGV in
-QCoreApplication::notifyInternal2 under QApplication::setStyle, called from the binding of
-QApplication.setStyleSheet, in test_ratio_bar's apply_real_theme).
+collector freed half-way through the change. Found while looking for the 0.3.1-rc.1 suite's
+SIGSEGV under QApplication::setStyle in test_ratio_bar; that crash itself had another cause, a
+widget whose last reference was its worker thread's (#131, tests/test_worker_relay.py).
 
 QApplication::setStyle copies Qt's widget list, then calls Python overrides while walking the
 copy; a GC pass there frees a widget the copy still holds (tests/fixtures/set_style_gc_probe.py).

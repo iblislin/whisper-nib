@@ -455,9 +455,10 @@ class TabSwitchWhileReloading(WiringBase):
         point = w.mapFromGlobal(loader.label.mapToGlobal(loader.label.rect().center()))
         self.assertIs(w.childAt(point), loader.label, where)
         # and it really turns: the arc moves between two frames
+        # (waited for, not looked at after 120 ms: a process held for longer than that on a loaded
+        # machine comes out of the wait without one animation tick, 19 times of 20 when provoked)
         before = loader.ring.phase()
-        QTest.qWait(120)
-        self.assertNotEqual(loader.ring.phase(), before, where)
+        self.assertTrue(self.pump(lambda: loader.ring.phase() != before), where)
         # the backdrop covers the whole content area, whichever page is shown
         self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().geometry(), where)
 

@@ -38,8 +38,15 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt.popup import Popup  # noqa: E402
 
 from test_theme import dispose, themed  # noqa: E402
+from wait_support import assert_within, wait_for, wait_out_timers  # noqa: E402
 from whisperwriter.ui.widgets.tooltip_popup import controller  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+
+# How long a popup may take to go once it was dismissed: the hide delay (70 ms) and the fade out
+# (200 ms) with room for a stall. The limit of a wait for "hidden" must stay far BELOW the popup's
+# own lifetime (10 s and more), or a popup that is never dismissed would still "go" by itself
+# while the test waits (measured with a deliberate break: the 20 s default let it pass).
+HIDDEN_WITHIN_S = 3
 
 LONG = 'word ' * 25
 CHINESE = '這是一段很長的中文說明，句子之間沒有任何空白，所以只能在字與字之間換行，而且標點不可以出現在行首。' * 2
@@ -179,8 +186,9 @@ class Dismissed(Base):
         self.assertEqual(len(shown(self.window)), 1, 'control: the popup is up')
 
     def gone(self):
-        QTest.qWait(150)
-        return shown(self.window) == []
+        """The popup is no longer visible: `state()` is 'hidden' from the moment the fade out
+        begins, which is HIDE_DELAY_MS after the dismissal for a Leave and at once for the rest."""
+        return wait_for(lambda: shown(self.window) == [], timeout_s=HIDDEN_WITHIN_S)
 
     def test_leave_hides_it(self):
         QApplication.sendEvent(self.target, QEvent(QEvent.Leave))
@@ -218,10 +226,10 @@ class NeverTakesFocus(Base):
         self.assertIs(APP.activeWindow(), self.window, 'control: the window is active')
         hover(button)
         self.assertEqual(len(shown(self.window)), 1, 'control: the popup is up')
-        QTest.qWait(260)        # through the whole fade in
+        popup = shown(self.window)[0]
+        assert_within(self, lambda: popup.phase() == 'shown', 'the popup to finish its fade in')
         self.assertIs(APP.focusWidget(), edit)
         self.assertIs(APP.activeWindow(), self.window)
-        popup = shown(self.window)[0]
         self.assertFalse(popup.hasFocus())
         self.assertTrue(popup.testAttribute(Qt.WA_TransparentForMouseEvents))
 
@@ -358,7 +366,8 @@ class CustomHovers(Base):
         anchor = QRectF(host.mapTo(self.window, QPoint(200, 40)), QRectF(0, 0, 12, 12).size())
         self.assertAlmostEqual(box(popup).center().x(), anchor.center().x(), delta=1.5)
         hide_tip()
-        QTest.qWait(150)
+        assert_within(self, lambda: shown(self.window) == [], 'the popup to be hidden by hide_tip',
+                      timeout_s=HIDDEN_WITHIN_S)
         self.assertEqual(shown(self.window), [])
 
     def test_show_tip_without_the_theme_falls_back_to_qtooltip(self):
@@ -404,7 +413,8 @@ class HeatmapAndChart(Base):
         self.assertLessEqual(box(popups[0]).bottom(),
                              grid.mapTo(self.window, cell.topLeft().toPoint()).y())
         hover(grid, QPoint(1, 1))       # between cells: nothing to say
-        QTest.qWait(150)
+        assert_within(self, lambda: shown(self.window) == [], 'the popup to be hidden between cells',
+                      timeout_s=HIDDEN_WITHIN_S)
         self.assertEqual(shown(self.window), [])
         del datetime
 
@@ -442,9 +452,15 @@ class NeverStuck(Base):
 
     def leave(self, widget):
         QApplication.sendEvent(widget, QEvent(QEvent.Leave))
-        QTest.qWait(70 + 260)       # the hide delay plus the whole fade out
+
+    GONE_WITHIN_S = HIDDEN_WITHIN_S
 
     def assert_none_left(self, why):
+        """No popup is left, at the latest GONE_WITHIN_S from now: the hide delay (70 ms), the
+        fade out (200 ms) and the deferred delete come one after the other, and a fixed wait for
+        their sum (330 ms for 330 ms of work) failed whenever the process stalled. A popup that
+        is stuck stays far longer (its lifetime is 10 s and more), so the limit still catches it."""
+        wait_for(lambda: not self.everything(), timeout_s=self.GONE_WITHIN_S, step_ms=20)
         self.assertEqual(shown(self.window), [], why)
         self.assertEqual(self.everything(), [], why + ' (an orphan popup is hidden or alive)')
 
@@ -508,6 +524,8 @@ class NeverStuck(Base):
             self.assertLessEqual(len(everywhere()), 1, (widget, pos))
         self.assertEqual(len(visible()), 1, 'control: a popup is up')
         self.leave(canvas)
+        assert_within(self, lambda: not everywhere(), 'the popup to be hidden and deleted after the leave',
+                      timeout_s=HIDDEN_WITHIN_S)
         self.assertEqual(visible(), [])
         self.assertEqual(everywhere(), [])
 
@@ -532,12 +550,15 @@ class NeverStuck(Base):
         self.assertEqual(len(shown(self.window)), 1, 'control: a popup is up')
         hover(canvas, QPoint(1, 1))     # outside the plot: nothing to say
         self.settle()
-        QTest.qWait(260)
+        assert_within(self, lambda: shown(self.window) == [], 'the popup to be hidden off the plot',
+                      timeout_s=HIDDEN_WITHIN_S)
         self.assertEqual(shown(self.window), [])
 
     def test_chart_a_leave_during_the_fade_in_still_hides_it(self):
         canvas, points = self.chart()
         self.rest_on(canvas, points[0], points[2])
+        # The time itself: a point in the middle of the 200 ms fade in. A stall can only move it
+        # later (the leave then meets a finished fade: the test turns vacuous, it cannot fail).
         QTest.qWait(50)                 # still fading in
         self.leave(canvas)
         self.assert_none_left('after a leave in the middle of the fade in')
@@ -545,9 +566,8 @@ class NeverStuck(Base):
     def test_chart_deactivating_the_window_in_the_middle_of_the_fade_hides_it(self):
         canvas, points = self.chart()
         self.rest_on(canvas, points[0], points[2])
-        QTest.qWait(50)
+        QTest.qWait(50)                 # the time itself, as above: still fading in
         QApplication.sendEvent(self.window, QEvent(QEvent.WindowDeactivate))
-        QTest.qWait(260)
         self.assert_none_left('after the window lost activation')
 
     def test_chart_pointer_back_on_the_chart_within_the_hide_delay_then_away(self):
@@ -556,7 +576,9 @@ class NeverStuck(Base):
         QApplication.sendEvent(canvas, QEvent(QEvent.Leave))
         QTest.qWait(30)
         self.rest_on(canvas, points[2])
-        QTest.qWait(150)
+        # The first Leave armed a 70 ms hide timer that must not hide the NEW popup: look only
+        # after a timer of that length has fired behind it (an absence, so not a fixed wait).
+        wait_out_timers(self, 70, 'the hide timer the first Leave armed')
         self.assertEqual(len(shown(self.window)), 1, 'control: the new popup is up')
         self.leave(canvas)
         self.assert_none_left('after leaving a second time')

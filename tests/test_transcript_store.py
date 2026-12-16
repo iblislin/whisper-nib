@@ -215,7 +215,7 @@ class Coalescing(StoreCase):
         self.store.append_cues(t.id, [TranscriptCue(0, 1, 'a')], 1.0)
         self.assertEqual(self.on_disk(t.id)['cues'], [])
         loop = QEventLoop()
-        QTimer.singleShot(int(store.SAVE_INTERVAL_S * 1000) + 800, loop.quit)
+        QTimer.singleShot(int(store.SAVE_INTERVAL_S * 1000) + 20_000, loop.quit)   # the limit
         poll = QTimer()
         poll.setInterval(20)
         poll.timeout.connect(lambda: loop.quit() if self.on_disk(t.id)['cues'] else None)
@@ -224,7 +224,9 @@ class Coalescing(StoreCase):
         loop.exec()
         poll.stop()
         self.assertEqual(len(self.on_disk(t.id)['cues']), 1)
-        self.assertLess(time.monotonic() - started, store.SAVE_INTERVAL_S + 0.8)
+        # On its own, about SAVE_INTERVAL_S after the append: the time itself, with room above
+        # for a stall of the process (the wait above runs to its own limit, far later).
+        self.assertLess(time.monotonic() - started, store.SAVE_INTERVAL_S + 2.0)
 
     def test_flush_writes_what_is_held_back(self):
         t = self.running()

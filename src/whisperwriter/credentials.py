@@ -69,6 +69,8 @@ class CredentialWriteError(CredentialError):
 
 _lock = threading.RLock()        # the file, the cache and the store state
 _cache = {}                      # origin -> (key or None, Backend)
+_forgotten = 0                   # how often cached keys were dropped; see _get (#136)
+READ_ATTEMPTS = 3
 _probe = None                    # (keyring object, kind) of the system store, or None
 _probed = False
 _blocked_until = 0.0
@@ -79,14 +81,25 @@ def reset():
     change that must re-probe)."""
     global _probe, _probed, _blocked_until
     with _lock:
-        _cache.clear()
+        _forget()
         _probe, _probed, _blocked_until = None, False, 0.0
 
 
 def reset_cache():
     """Forget the cached keys only."""
+    _forget()
+
+
+def _forget(origin_=None):
+    """Drop the cached key of `origin_`, or every one, and make a read of the store that is under
+    way now not count (`_get`)."""
+    global _forgotten
     with _lock:
-        _cache.clear()
+        if origin_ is None:
+            _cache.clear()
+        else:
+            _cache.pop(origin_, None)
+        _forgotten += 1
 
 
 def file_path():
@@ -356,15 +369,27 @@ def _lookup(origin_):
 
 
 def _get(base_url):
+    """(key or None, Backend or None), from the cache or else read and cached.
+
+    The read is made without the lock, because a credential store may take seconds, so a key can
+    be stored or removed while it runs. What it read is then old (#136: a sign-in during the
+    start-up prefetch left the program without its key until the next start): the key `store`
+    cached meanwhile wins, and after a removal the store is read again."""
     origin_ = origin(base_url)
-    with _lock:
-        if origin_ in _cache:
-            return _cache[origin_]
-    key, used = _lookup(origin_)
-    if used is not None:     # a read that failed or timed out is not remembered
+    for _ in range(READ_ATTEMPTS):
         with _lock:
-            _cache[origin_] = (key, used)
-    return key, used
+            if origin_ in _cache:
+                return _cache[origin_]
+            seen = _forgotten
+        key, used = _lookup(origin_)
+        with _lock:
+            if origin_ in _cache:
+                return _cache[origin_]
+            if _forgotten == seen:
+                if used is not None:    # a read that failed or timed out is not remembered
+                    _cache[origin_] = (key, used)
+                return key, used
+    return key, used                    # removed again and again: answered, not remembered
 
 
 def get(base_url):
@@ -385,7 +410,7 @@ def delete(base_url):
     origin_ = origin(base_url)
     user = _user(origin_)
     with _lock:
-        _cache.pop(origin_, None)
+        _forget(origin_)
         entries = _read_file()
         if entries and user in entries:
             del entries[user]
@@ -402,16 +427,36 @@ def delete(base_url):
         if type(exc).__name__ in ('PasswordDeleteError', 'NoKeyringError'):
             return
         raise CredentialError(f'the credential store refused the removal ({type(exc).__name__})')
+    finally:
+        _forget(origin_)        # a read that began before the removal was done has the old key
+
+
+def _env_key(environ):
+    return (os.environ if environ is None else environ).get(ENV_VAR) or None
+
+
+def env_key_applies(base_url, environ=None):
+    """True when OPENAI_API_KEY is set and `base_url` is the OpenAI API (#132): the one case in
+    which the environment's key is used. Every page that says where the key comes from asks
+    this, so they cannot disagree with `effective_key`."""
+    from whisperwriter import server_version     # lazy: it imports httpx
+    return _env_key(environ) is not None and server_version.is_openai(base_url)
+
+
+def env_key_withheld(base_url, environ=None):
+    """True when OPENAI_API_KEY is set but is NOT used for `base_url`, because that is not the
+    OpenAI API (#132). Only the fact is known here, never the key."""
+    return _env_key(environ) is not None and not env_key_applies(base_url, environ)
 
 
 def effective_key(base_url, environ=None):
-    """(key, source) the app sends: a real, non-empty OPENAI_API_KEY in the environment (source
-    'env'), else the stored key (source: the backend name), else (None, None). `environ` is the
-    REAL environment: nothing copies a saved key into it any more."""
-    environ = os.environ if environ is None else environ
-    from_env = environ.get(ENV_VAR)
-    if from_env:
-        return from_env, 'env'
+    """(key, source) the app sends to the server at `base_url`: a real, non-empty OPENAI_API_KEY
+    in the environment (source 'env') when the server is the OpenAI API and ONLY then (#132: a
+    key exported for OpenAI is never sent to another server), else the key stored for that
+    server (source: the backend name), else (None, None). An empty `base_url` means OpenAI.
+    `environ` is the REAL environment: nothing copies a saved key into it any more."""
+    if env_key_applies(base_url, environ):
+        return _env_key(environ), 'env'
     key, used = _get(base_url)
     if key and used is not None:
         return key, used.name
@@ -550,5 +595,5 @@ def adopt_file_entries():
             del entries[user]
             _write_file(entries)
             moved += 1
-        _cache.clear()
+        _forget()
         return moved

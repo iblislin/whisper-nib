@@ -7,7 +7,7 @@ paths:
 
 # PySide6 pitfalls (agreed with the maintainer 2026-12-15)
 
-Five segmentation faults in one day (#115-#119) came from two hazards of running Qt through
+Six segmentation faults in two days (#115-#119, #131) came from three hazards of running Qt through
 PySide. Each fix has a helper and a scan test; use the helper, never the raw call. A rule here
 names the incident it came from, so read the issue before arguing with it.
 
@@ -21,6 +21,17 @@ The underlying facts:
 - **PySide releases the GIL inside `emit`.** A signal emitted from a worker thread on an object
   the GUI thread deletes meanwhile reads freed memory in `QMetaObject::metacall` (same race
   described for PyQt on its mailing list, 2020-04).
+- **A widget whose last reference a worker thread drops dies on the main thread, at the next Python
+  code.** shiboken does not destroy a QWidget on another thread: it queues the destruction
+  (`Py_AddPendingCall`), and the interpreter runs pending calls wherever the main thread next
+  enters Python, including an event filter called from inside a Qt function that is walking a copied
+  widget list. `gc.disable()` has no effect on it (#131: the crash first put down to the collector
+  in #119 came back through #119's helper). A collector pass that runs ON a worker thread does the
+  same to the garbage widgets it frees. If Qt deletes the widget before the queued destructor runs,
+  it is deleted twice (core 642844: SIGSEGV in `BindingManager::runDeletionInMainThread`). Only a
+  widget its wrapper OWNS is affected (`shiboken6.ownedByPython`): one without a parent on which
+  nobody called `deleteLater()` from Python. Otherwise Qt owns it, and dropping the wrapper destroys
+  nothing.
 
 ## Rules
 
@@ -38,6 +49,19 @@ The underlying facts:
    only disconnects (#116 part B, #117). This is Qt's worker-object pattern.
    `tests/test_worker_relay.py` and `tests/test_activity_heatmap.py` carry single-CPU stress
    probes; a new worker that reports results gets one too.
+   **Nor does the worker hold a widget** (#131): never submit a widget's bound method or a closure
+   over `self`. `_work` is a `@staticmethod` that gets what it needs (the reader, a lock, the relay)
+   as arguments, so the widget dies where the GUI thread drops it.
+   `tests/test_worker_relay.py::TheWorkerHoldsNoWidget` pins it per widget; a new one is added there.
+   An owner with several signals gets them back through `relay.send('name', ...)` and `reemit`.
+   **Never hand a worker a bound `<signal>.emit`**, not even the relay's: PySide's bound emit does
+   not keep its sender alive (#134). Pass the relay or `relay.send`.
+   The one exception is a `QThread` that emits its own signals and that nobody deletes
+   (`ResultThread`): no parent, no `deleteLater()`, so every thread that emits for it must HOLD it,
+   with a lambda over `self` (#134: the token count outlived its recorder).
+   Scan: `tests/test_worker_scan.py` (also rule 6's `deleteLater`). A new helper that runs its
+   caller's function on a thread is added to its `HANDOFFS`; an exception goes into `ALLOWED` with
+   its reason. It cannot see a widget behind a plain value (a reader that closes over one).
 4. **Never detach a widget with a bare `setParent(None)`.** Use `semantic_qt/detach.py`
    `detach(widget, delete=...)`: it hides first, so a widget that is still shown never becomes a
    top-level window for a moment (on Windows a flash with a title bar per widget, #14, #114).
@@ -47,7 +71,12 @@ The underlying facts:
 6. **Manage object lifetime explicitly, never through the collector.** A widget that is done
    with is closed and `deleteLater()`-ed (or `detach(..., delete=True)`); tests tear down what
    they build. A widget kept alive only by a Python reference cycle is exactly what the
-   collector frees at the wrong moment (#115, #119 were triggered by such widgets in tests).
+   collector frees at the wrong moment (#115 was triggered by such widgets in tests).
+   **Never connect a signal straight to a parentless widget's `deleteLater`** (#131, core 642844): that
+   is a C++ connection, PySide never learns that Qt deletes the widget, and the wrapper goes on owning
+   it. Call it from Python in the slot, as `rec_indicator._delete_later` does
+   (`tests/test_transcript_box.py`, `tests/fixtures/label_box_delete_probe.py`).
+   Scan: `tests/test_worker_scan.py` (#134).
 7. **Destruction order between siblings can be load-bearing.** Qt deletes children in creation
    order: `TranscriptSource` creates its `QThreadPool` before its relay so the pool's destructor
    waits for the clip jobs before the relay dies (#118). Comment such an order where it is
@@ -59,4 +88,8 @@ It is never "flaky". Read the core before rerunning: `coredumpctl list`, then
 `coredumpctl debug <pid> --debugger=gdb -A "-batch -ex 'thread apply all bt'"`; resolve PySide
 binding offsets against the `.so` (how #115 named `allWidgets`). Write a deterministic probe
 under `tests/fixtures/` (pinned to one CPU when it is a race), measure the crash rate before and
-after the fix, and keep the probe as a regression test. Do not delete cores you did not create.
+after the fix, and keep the probe as a regression test. A probe that crashes shows that a cause is
+possible, not that it was THIS crash's (#119 fixed a real hazard and missed the cause): also
+reproduce the failing test itself in a loop, and name the dead object from the core (a PySide
+wrapper's cache of Python overrides survives in the freed block and names its class). Do not
+delete cores you did not create.

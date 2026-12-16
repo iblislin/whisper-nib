@@ -57,6 +57,9 @@ _KIND_TITLES = {
         'recent_errors', 'target-gone: the window of a continuous dictation was closed'),
     'font': QT_TRANSLATE_NOOP('recent_errors', 'font: the interface font does not load'),
     'export': QT_TRANSLATE_NOOP('recent_errors', 'export: a file cannot be saved'),
+    'skill': QT_TRANSLATE_NOOP('recent_errors', 'skill: the server setup skill cannot be prepared'),
+    'skill-remove': QT_TRANSLATE_NOOP(
+        'recent_errors', 'skill-remove: the skill cannot be removed from Claude Code'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -80,6 +83,12 @@ _KIND_NOTES = {
         'recent_errors', 'The next start of the program cannot load its font and uses the system one.'),
     'export': QT_TRANSLATE_NOOP(
         'recent_errors', 'The next file you save (the server setup skill zip) fails as a full disk does.'),
+    'skill': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next save or install of the server setup skill fails as a damaged skill file does.'),
+    'skill-remove': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next removal of the skill from Claude Code fails as a folder that is in use does.'),
 }
 
 
