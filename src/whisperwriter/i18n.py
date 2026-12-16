@@ -18,9 +18,11 @@ import os
 
 from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTranslator
 
+# The rule itself lives where the second launch's early notification can reach it without Qt (#138).
+from whisperwriter.language_tags import is_traditional_chinese  # noqa: F401 -- re-exported
+
 LANGUAGES = ('zh_TW', 'en')
 CATALOG = 'whisperwriter'
-_TRADITIONAL_REGIONS = {'tw', 'hk', 'mo'}
 
 
 def translate(context, text, disambiguation=None, n=-1):
@@ -31,14 +33,6 @@ def translate(context, text, disambiguation=None, n=-1):
 def QT_TRANSLATE_NOOP(context, text):  # noqa: N802 -- the name lupdate looks for
     """Mark `text` for lupdate without translating it now (translate it where it is shown)."""
     return text
-
-
-def is_traditional_chinese(tag):
-    """True for a BCP-47 / POSIX tag naming Traditional Chinese (zh-Hant-*, zh-TW, zh-HK)."""
-    parts = [p.lower() for p in str(tag).replace('_', '-').split('-') if p]
-    if not parts or parts[0] != 'zh' or 'hans' in parts:
-        return False
-    return 'hant' in parts or any(p in _TRADITIONAL_REGIONS for p in parts[1:])
 
 
 def choose_language(setting, ui_languages=None):

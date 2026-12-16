@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from whisperwriter import correction_ipc  # noqa: E402
+from whisperwriter import early_notice  # noqa: E402
 from whisperwriter import single_instance  # noqa: E402
 from whisperwriter.single_instance import (  # noqa: E402
     NOT_RESPONDING, PRIMARY, STILL_STARTING, WAITING, WOKE)
@@ -875,6 +876,8 @@ class ClaimSpec(unittest.TestCase):
             self.now += s
         # a waiter lock of our own, so a test never touches the real files
         more.setdefault('waiter_lock', FakeLock(free_after=0))
+        # and no real notification from a unit test: the fake clock runs far past its delay
+        more.setdefault('notice_factory', lambda now: None)
         return single_instance.claim(timeout_s=timeout_s, lock=lock, waker=waker,
                                      clock=lambda: self.now, sleep=sleep,
                                      log=self.lines.append, **more)
@@ -1123,8 +1126,149 @@ class StartingClaimSpec(ClaimSpec):
         self.assertIn('cannot mark', printed.call_args[0][0])
 
 
+class NoticeBackend:
+    """Records what the notice does, with the fake clock's time at each call."""
+
+    def __init__(self, clock, show_error=None):
+        self.clock = clock
+        self.show_error = show_error
+        self.shown_at, self.closed_at = [], []
+
+    def show(self, title, text):
+        self.shown_at.append(self.clock())
+        if self.show_error:
+            raise self.show_error
+
+    def poll(self, now):
+        pass
+
+    def close(self):
+        self.closed_at.append(self.clock())
+
+
+class NoticeClaimSpec(ClaimSpec):
+    """#138: the one waiting launch shows one notification after a short delay, and takes it
+    away whichever way the wait ends. (ClaimSpec's own tests are not run again here.)"""
+
+    def setUp(self):
+        super().setUp()
+        self.backend = NoticeBackend(lambda: self.now)
+        self.factory_calls = []
+
+    def factory(self, now):
+        self.factory_calls.append(now)
+        return single_instance_notice(self.backend, now)
+
+    def run_claim(self, lock, waker, **more):
+        return self.claim(lock, waker, notice_factory=self.factory, **more)
+
+    def test_it_appears_once_after_the_delay_and_not_before(self):
+        outcome = self.run_claim(StartingLock([True]), FakeWaker(ack_after=20))     # 10 s
+        self.assertEqual(outcome, WOKE)
+        self.assertEqual(len(self.backend.shown_at), 1)
+        shown = self.backend.shown_at[0]
+        self.assertGreaterEqual(shown, early_notice.NOTICE_DELAY_S)
+        # the loop ticks every STARTING_RETRY_INTERVAL_S: at most one tick late
+        self.assertLessEqual(shown, early_notice.NOTICE_DELAY_S
+                             + single_instance.STARTING_RETRY_INTERVAL_S)
+
+    def test_a_copy_that_is_ready_at_once_shows_nothing(self):
+        lock = StartingLock([], clock=lambda: self.now, by_time=[(0.0, True), (1.0, False)])
+        self.assertEqual(self.run_claim(lock, FakeWaker(ack_after=3)), WOKE)
+        self.assertEqual((self.backend.shown_at, self.backend.closed_at), ([], []))
+        self.assertEqual(len(self.factory_calls), 1)      # it was made, and quietly dropped
+
+    def test_it_is_taken_away_when_the_holder_says_ready_and_never_shown_again(self):
+        lock = StartingLock([], clock=lambda: self.now,
+                            by_time=[(0.0, True), (3.0, False), (6.0, True)])
+        outcome = self.run_claim(lock, FakeWaker(), timeout_s=5.0, starting_timeout_s=9.0)
+        self.assertEqual(outcome, STILL_STARTING)
+        self.assertEqual(len(self.backend.shown_at), 1)   # once, not again when it flaps back
+        self.assertEqual(len(self.backend.closed_at), 1)
+        self.assertGreaterEqual(self.backend.closed_at[0], 3.0)
+        self.assertLess(self.backend.closed_at[0], 4.0)
+
+    def test_it_is_taken_away_at_every_way_out(self):
+        class Raising(FakeWaker):
+            def step(self):
+                self.steps += 1
+                if self.steps > 6:              # after the notice is up (1.5 s = 3 ticks)
+                    raise RuntimeError('QLocalSocket exploded')
+                return False
+        cases = (('woke', StartingLock([True]), FakeWaker(ack_after=10), WOKE),
+                 ('still starting', StartingLock([True]), FakeWaker(), STILL_STARTING),
+                 ('primary', StartingLock([True], free_after=14), FakeWaker(), PRIMARY),
+                 ('fail-open on an exception', StartingLock([True]), Raising(), PRIMARY))
+        for name, lock, waker, expected in cases:
+            self.now = 0.0
+            self.backend = NoticeBackend(lambda: self.now)
+            self.assertEqual(self.run_claim(lock, waker, starting_timeout_s=10.0), expected, name)
+            self.assertEqual((len(self.backend.shown_at), len(self.backend.closed_at)),
+                             (1, 1), name)
+
+    def test_it_is_gone_before_the_still_starting_dialog_can_be_shown(self):
+        events = []
+        self.backend.close = lambda: events.append('closed')
+        outcome = self.run_claim(StartingLock([True]), FakeWaker(), starting_timeout_s=5.0)
+        events.append(outcome)
+        self.assertEqual(events, ['closed', STILL_STARTING])
+
+    def test_a_third_launch_shows_nothing_it_does_not_even_make_one(self):
+        outcome = self.run_claim(StartingLock([True]), FakeWaker(),
+                                 waiter_lock=FakeLock())          # the waiter lock is taken
+        self.assertEqual(outcome, WAITING)
+        self.assertEqual(self.factory_calls, [])
+        self.assertEqual(self.backend.shown_at, [])
+
+    def test_a_launch_that_could_not_take_the_waiter_lock_for_another_reason_shows_nothing(self):
+        outcome = self.run_claim(StartingLock([True]), FakeWaker(ack_after=10),
+                                 waiter_lock=FakeLock(error=PermissionError(13, 'denied')))
+        self.assertEqual(outcome, WOKE)                  # it still waits
+        self.assertEqual(self.factory_calls, [])
+
+    def test_a_holder_that_is_not_starting_makes_no_notice(self):
+        self.assertEqual(self.run_claim(FakeLock(), FakeWaker(), timeout_s=3.0), NOT_RESPONDING)
+        self.assertEqual(self.factory_calls, [])
+
+    def test_a_notice_that_cannot_be_made_or_shown_changes_nothing(self):
+        def broken(now):
+            raise RuntimeError('no notification service')
+        lines_before = list(self.lines)
+        self.assertEqual(self.claim(StartingLock([True]), FakeWaker(ack_after=6),
+                                    notice_factory=broken), WOKE)
+        none = self.claim(StartingLock([True]), FakeWaker(ack_after=6),
+                          notice_factory=lambda now: None)
+        self.assertEqual(none, WOKE)
+        self.backend = NoticeBackend(lambda: self.now, show_error=OSError('daemon gone'))
+        self.now = 0.0
+        self.assertEqual(self.run_claim(StartingLock([True]), FakeWaker(ack_after=10)), WOKE)
+        self.assertEqual(len(self.backend.shown_at), 1)          # tried once, silently
+        self.assertEqual(self.lines[:len(lines_before)], lines_before)
+
+    def test_the_default_factory_is_the_real_one_and_a_launch_that_never_waits_never_loads_it(self):
+        with mock.patch.dict(sys.modules):
+            sys.modules.pop('whisperwriter.early_notice', None)
+            single_instance.claim(timeout_s=1.0, lock=FakeLock(free_after=0), waker=FakeWaker(),
+                                  clock=lambda: self.now, sleep=lambda s: None,
+                                  log=self.lines.append)         # primary at once
+            self.assertNotIn('whisperwriter.early_notice', sys.modules)
+        made = []
+        with mock.patch.object(early_notice, 'make_notice',
+                               lambda now: made.append(now)):    # the default path
+            self.assertEqual(single_instance.claim(
+                timeout_s=20.0, lock=StartingLock([True]), waker=FakeWaker(ack_after=2),
+                clock=lambda: self.now, sleep=lambda s: None, log=self.lines.append,
+                waiter_lock=FakeLock(free_after=0)), WOKE)
+        self.assertEqual(made, [0.0])
+
+
+def single_instance_notice(backend, now):
+    return early_notice.StartingNotice(backend, now, language=lambda: 'en')
+
+
 for _name in [n for n in vars(ClaimSpec) if n.startswith('test_')]:
     setattr(StartingClaimSpec, _name, None)     # not inherited: ClaimSpec runs them once
+    setattr(NoticeClaimSpec, _name, None)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1163,21 +1307,25 @@ class ProcessSpec(unittest.TestCase):
 
     def spawn(self, tag, mode='serve', timeout=5.0, stay=3.0, start_at=0.0, env=None,
               delay=0.0, starting=0.0, starting_timeout=None, old_version=False,
-              log_file=None, stdin=False):
+              log_file=None, stdin=False, notice_delay=None):
         """`stdin=True` gives the helper a pipe: with `starting=-1` it stays in its starting
-        phase until the test calls end_starting(p)."""
+        phase until the test calls end_starting(p). `notice_delay` (seconds) lets the launch show
+        the real early notification (#138); without it a launch never shows one."""
         command = [sys.executable, HELPER, '--mode', mode, '--timeout', str(timeout),
                    '--stay', str(stay), '--start-at', repr(start_at), '--delay', str(delay),
                    '--starting', str(starting)]
         if starting_timeout is not None:
             command += ['--starting-timeout', str(starting_timeout)]
+        if notice_delay is not None:
+            command += ['--notice', '--notice-delay', str(notice_delay)]
         if old_version:
             command.append('--old-version')
         if log_file:
             command += ['--log-file', log_file]
         p = subprocess.Popen(
             command, env=env or self.env(tag), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            stdin=subprocess.PIPE if stdin else None, text=True)
+            stdin=subprocess.PIPE if stdin else None, text=True,
+            cwd=self.dir.name)          # never the checkout's src/config.yaml (the notice's language)
         self.procs.append(p)
         return p
 
@@ -1365,6 +1513,84 @@ class ProcessSpec(unittest.TestCase):
         os.kill(holder.pid, signal.SIGKILL)
         holder.wait(5)
         self.assertEqual(self.outcome(second)[0], PRIMARY)
+
+    # ---- #138: the early notification, with a stand-in `gdbus` that records its calls --------
+
+    def fake_gdbus(self, name):
+        """A directory with an executable `gdbus` that appends its arguments to <dir>/calls and
+        answers Notify with a notification id, as the real one prints it."""
+        directory = os.path.join(self.dir.name, f'bin-{name}')
+        os.makedirs(directory)
+        path = os.path.join(directory, 'gdbus')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('#!/bin/sh\necho "$@" >> "$(dirname "$0")/calls"\n'
+                    'case "$*" in *Notifications.Notify*) echo "(uint32 7,)";; esac\n')
+        os.chmod(path, 0o755)
+        return directory
+
+    def notice_env(self, tag, directory):
+        env = self.env(tag)
+        env['PATH'] = directory + os.pathsep + env['PATH']
+        env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/nonexistent'     # only has to be set
+        for name in ('LANGUAGE', 'LC_ALL', 'LC_MESSAGES'):
+            env.pop(name, None)
+        env['LANG'] = 'C'
+        return env
+
+    def gdbus_calls(self, directory, method=''):
+        try:
+            with open(os.path.join(directory, 'calls'), encoding='utf-8') as f:
+                return [line for line in f.read().splitlines() if method in line]
+        except FileNotFoundError:
+            return []
+
+    def test_a_waiting_launch_shows_one_notification_and_closes_it_when_it_wakes_the_window(self):
+        directory = self.fake_gdbus('wake')
+        env = self.notice_env('notice', directory)
+        holder = self.spawn('notice', mode='serve', starting=-1, stdin=True, stay=60, env=env)
+        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
+        waiter = self.waiting_launch('notice', 'second', timeout=5.0, starting_timeout=60.0,
+                                     notice_delay=0.2, env=env)
+        assert_within(self, lambda: self.gdbus_calls(directory, 'Notify'),
+                      'the waiting launch to ask for its notification', pump=sleep_pump)
+        call = self.gdbus_calls(directory, 'Notify')[0]
+        self.assertIn('WhisperNib', call)
+        self.assertIn('WhisperNib is starting', call)          # LANG=C: the English source
+        # a third and a fourth launch while it is up: nothing more is shown
+        for n in range(2):
+            self.assertEqual(self.outcome(self.spawn('notice', timeout=5.0, starting_timeout=60.0,
+                                                     notice_delay=0.0, env=env))[0], WAITING, n)
+        self.assertEqual(len(self.gdbus_calls(directory, 'Notify')), 1)
+        self.assertEqual(self.gdbus_calls(directory, 'CloseNotification'), [])
+        self.end_starting(holder)
+        self.assertEqual(self.outcome(waiter)[0], WOKE)
+        assert_within(self, lambda: self.gdbus_calls(directory, 'CloseNotification'),
+                      'the notification to be closed', pump=sleep_pump)
+        close = self.gdbus_calls(directory, 'CloseNotification')
+        self.assertEqual(len(close), 1)
+        self.assertTrue(close[0].endswith(' 7'), close[0])      # the id gdbus answered with
+
+    def test_a_copy_that_is_ready_before_the_delay_shows_no_notification(self):
+        directory = self.fake_gdbus('quick')
+        env = self.notice_env('quick', directory)
+        holder = self.spawn('quick', mode='serve', starting=-1, stdin=True, stay=60, env=env)
+        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
+        # a delay no test comes near: the wait ends first
+        waiter = self.waiting_launch('quick', 'second', timeout=5.0, starting_timeout=60.0,
+                                     notice_delay=300.0, env=env)
+        self.end_starting(holder)
+        self.assertEqual(self.outcome(waiter)[0], WOKE)
+        self.assertEqual(self.gdbus_calls(directory), [])       # not asked at all
+
+    def test_a_launch_without_a_notification_tool_waits_exactly_the_same(self):
+        env = self.notice_env('plain', self.fake_gdbus('unused'))
+        env['PATH'] = os.path.dirname(sys.executable)           # no gdbus, no notify-send
+        holder = self.spawn('plain', mode='serve', starting=-1, stdin=True, stay=60, env=env)
+        self.assertEqual(holder.stdout.readline().split()[0], PRIMARY)
+        waiter = self.waiting_launch('plain', 'second', timeout=5.0, starting_timeout=60.0,
+                                     notice_delay=0.0, env=env)
+        self.end_starting(holder)
+        self.assertEqual(self.outcome(waiter)[0], WOKE)
 
     def test_a_holder_from_before_the_phase_line_is_waited_for_as_before(self):
         holder = self.spawn('old', mode='hold', old_version=True, stay=60)
