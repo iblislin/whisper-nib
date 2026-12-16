@@ -163,7 +163,9 @@ def cli_install_main(argv, environ=None, sleep=time.sleep):
         WhisperNib.AppImage --update-from-file NEW.AppImage --sums SHA256SUMS-linux.txt
                             --version X.Y.Z --report R.json
 
-    Returns 0 when the new version came up, 1 when it was taken back, 2 when nothing was replaced.
+    Returns 0 when the new version is in place, 1 when it was taken back, 2 when nothing was
+    replaced. "state" in the report says whether it was seen to come up: not when a click of the
+    user was faster, then that start is the one that runs and reports.
     The program it starts (the new one, or the old one again) keeps running.
     """
     import argparse
@@ -189,7 +191,7 @@ def cli_install_main(argv, environ=None, sleep=time.sleep):
         watch = Watch(process, dest_dir)
         while (state := watch.state()) == WAITING:
             sleep(0.2)
-        code = 0 if state == STARTED else 1
+        code = 1 if state == FAILED else 0
         report.update(state=state, status=process.returncode)
         if state == FAILED:
             report['put_back'] = put_back(image, dest_dir, process.returncode)

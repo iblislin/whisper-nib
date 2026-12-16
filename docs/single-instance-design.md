@@ -413,6 +413,12 @@ primary's event loop runs. A single bounded wait cannot tell "slow startup" from
 message says both ("may still be starting … try again") rather than claiming a hang it cannot
 prove.
 
+**Since #137 the wait is no longer one bounded wait.** A primary now says whether it is still
+starting (§6.4), and a launch that sees that waits up to `STARTING_TIMEOUT_S` (120 s) instead of 20 s.
+The 20 s figure stays for a holder that does not say so: one that was ready and hangs, and one of
+an older version. A start that runs out the longer limit ends in `STILL_STARTING`, which shows
+its own text, not the not-responding one.
+
 ### 6.2 Headless modes: no guard at all
 
 - `--selftest` and `--update-check` return before the guard, exactly as today (CI runs them
@@ -425,19 +431,265 @@ Any argument list containing `--replay` (and so `--replay-exit`, which needs it)
 next to the real app neither blocks nor is blocked, and does not steal its socket.
 `--debug-trace` alone is an ordinary run and is guarded.
 
-### 6.4 The Linux AppImage next to a source install (#33, 2026-12-16)
+### 6.4 A primary that is still starting (#137)
+
+**The failure.** Windows test machine, right after a restart, disk busy: the first copy claimed
+the lock, logged `app start` at +55.9 s, `Qt ready` at +65.3 s and the settings window at
++72.3 s. The IPC server that answers a wake request exists only late in that time (it listens
+near the end of `initialize_components()` and answers once `app.exec()` runs). A second launch
+at, say, +30 s waited 20 s and showed 「已在執行但沒有回應」, although nothing was hung.
+
+**What the second launch needs to know.** Whether the lock holder is *starting* (no answer
+yet, one is coming) or has been *ready* (its event loop runs, so an answer is due in
+milliseconds; no answer means a hang). Everything the lock stored before was the pid, for a
+person, and on Windows nothing (a mutex has no payload).
+
+**Options looked at.**
+
+| Source of the fact | Verdict |
+|---|---|
+| The holder's pid and its **process creation time** (Windows `GetProcessTimes`, Linux `/proc/<pid>/stat`), compared with a start time written beside the lock | Rejected as the primary mechanism: it needs a file on Windows (there is none), a pid-reuse check on both, a clock that may be changed, and an extra ctypes call that nobody has run on Windows. It also answers "how old is the process", which is not the question: a process that is old and hung must not be called starting, and a young one can be ready. |
+| An **age rule** ("the lock file is younger than two minutes, so it is starting") | Rejected: the file's time is a clock fact, a hung holder younger than the limit would be waited for, and an old holder that restarts its own start (a restart hand-over) is judged by a stale mtime. |
+| **A phase the holder keeps in a kernel-tied place** | **Chosen.** The kernel ties it to the holder's life, so there is no pid to reuse, no clock, no stale value to expire. |
+
+**The mechanism.**
+
+- *Linux.* The lock file already holds the pid under the `flock`. It now holds
+  `<pid>\nstarting\n` from the moment the holder takes the lock, rewritten to `<pid>\nready\n`
+  by `single_instance.mark_ready()`. A second launch reads the file (no lock needed to read)
+  and believes `starting` only while the pid in it is alive (`os.kill(pid, 0)`).
+  - Written in place with `pwrite`, then cut to length: a reader never sees an empty file.
+  - **A holder of an older version** overwrites the file with its pid alone (that is what it
+    always did), so there is no phase line: not starting, the behaviour before #137. This is
+    why the phase lives in the file the holder rewrites on every acquisition, and not in a
+    file of its own that an old holder would leave behind.
+  - **A dead holder:** the lock is free, and the next holder rewrites the file. A reader only
+    looks while the lock is *held*. The one way the file outlives its writer under a held lock
+    is a later holder that could not write (a full disk, a read-only file): a dead pid then
+    reads as not starting. **Residual risk:** that same failure plus the dead pid reused by
+    another process reads as starting, and the second launch waits the longer limit and
+    then says "still starting" about a holder that is ready. It never kills anything, it
+    costs a longer wait and a wrong word, and it needs two unrelated failures.
+  - **A lock folder that cannot be written:** the lock cannot be made either, so the guard is
+    off (§5.3) and there is no holder to ask. A phase that fails to *write* on a lock that was
+    taken (`ENOSPC`) is swallowed: the holder has the lock, says nothing, and a second launch
+    behaves as before.
+- *Windows.* A second named mutex, `Local\<name>-starting`, created right after the main
+  one and closed by `mark_ready()` (or by the kernel when the holder dies). A second launch
+  probes with `OpenMutexW(SYNCHRONIZE)`, which only looks and never creates. Not found, access
+  denied (an object that is not ours) and any failure mean not starting. If the name is
+  already taken when the holder wants it (a squatter), the holder has no marker. A squatter can
+  only make a second launch wait longer, which §3.2's squatting argument already accepts.
+- **When "ready" is set.** `WhisperWriterApp.run()` schedules `mark_ready` with a zero timer
+  before `app.exec()`: it runs on the loop's first turn, so it cannot run while the loop is not
+  turning, and the ack of a wake request (which also needs the loop) cannot come before it.
+  The tray, the model and the first-run window are all built before it; a wake request that
+  arrives meanwhile sits in the socket backlog and is answered once the loop runs.
+  (A nested loop in `__init__` that answers earlier is still fine: an ack is an ack, whatever
+  the marker says.) On Windows `release()` also closes the marker, so a primary that gives up
+  its lock (§5.1, "cannot listen") leaves none behind; on Linux a released lock's file is
+  not read (nobody reads it while the lock is free) and the next holder rewrites it.
+
+**The claim loop.** It looks at the phase each time the lock is still held:
+
+- *starting:* the limit is `STARTING_TIMEOUT_S`, the retry interval `STARTING_RETRY_INTERVAL_S`
+  (0.5 s, because nothing can answer yet), and the launch waits quietly. At the limit the outcome
+  is `STILL_STARTING`.
+- *not starting:* the limit is `WAKE_TIMEOUT_S`, the retry 0.2 s, the outcome
+  `NOT_RESPONDING`, exactly as before.
+- *starting, then ready:* the 20 s counts **from the moment the phase changed**. A holder that
+  was ready and does not answer is therefore reported 20 s after it said ready, as fast as it
+  ever was. (20 s from the launch's own start would be shorter, but then a launch that waited
+  50 s for the start would report a hang the instant the holder became ready.)
+- *the holder dies while starting:* the lock is free at the next try, the launch is the primary.
+  The wait costs nothing it could not recover.
+
+**Why 120 s.** The measured start was 72 s from claim to window, on a disk that was busy right after a
+restart; the event loop ran a little before the window. 120 s is 1.7 times that and the figure
+the issue suggested. It is a limit on a *quiet wait that costs a few KB of process*, not a
+promise that a start takes that long. It is not 5 or 10 minutes because a first copy that
+has not come up in two minutes deserves a word to the user, and `STILL_STARTING`'s text says
+what to do next, including that the copy can be ended in the task manager if it is stuck.
+
+**One waiter, not a queue.** Several second launches during a long start would each wait, each
+hold a process and each, in the end, wake the window. A launch that sees `starting` takes a
+second lock, the waiter lock (`<lock>.wait` on Linux, `Local\<name>-waiter` on Windows, no
+phase of its own). One that finds it taken returns `WAITING` and exits 0 at once, before any
+heavy import, with nothing shown: the launch that waits will bring the window to the front, which
+is what the later launch wanted too. No dialog and no window pile up, whatever the number of
+launches. The waiter lock is held only while waiting, it is tried and never waited on (§8: no
+circular wait), and the kernel frees it if the waiter dies, after which the next launch is the
+waiter. Failing to take it (a lock directory that cannot be written) does not stop the wait.
+A launch that cannot wake at all (`CANNOT_WAKE`, no socket) is decided before the phase is read, so
+it never takes the waiter lock.
+
+**What the user sees.** No window and no dialog while the wait lasts, but (since #138) one
+system notification, after a short delay. Why no window or dialog:
+
+- A window needs QtWidgets, which is the several-second import that #57 removed from this path.
+  On exactly the slow machine that has this problem, that import would be the longest part of
+  the second launch, and the wake would come later because of it. A second launch must stay cheap.
+- A dialog is the thing that piles up (one per launch) and that has to be dismissed before the
+  window appears.
+- The waiter prints one line (`still starting; waiting up to 120 s`). The claim runs before the log
+  file is opened (§6.1), so in the windowed build that line goes nowhere; it is for a console run
+  and for the tests.
+- At the limit the one waiter shows one dialog 「WhisperNib 還在啟動中」, loaded the same way as the
+  not-responding one (after the full imports, by the `__main__` block). Exit status 3, so that the
+  systemd unit's `RestartPreventExitStatus=3` applies to it too. The notification is gone by then,
+  so the dialog stands alone.
+
+**The notification (#138, `src/whisperwriter/early_notice.py`).** The click must not look ignored,
+and the first copy shows nothing until its tray appears (65 s into the measured start). So the one
+waiting launch asks the operating system for a notification, "WhisperNib 正在啟動 / 電腦剛開機時可能
+要一分多鐘，好了會自動打開視窗。", and nothing more:
+
+- **Who and when.** Only the launch that took the waiter lock (a third and a fourth never make one),
+  after `NOTICE_DELAY_S` = 1.5 s of waiting. The wait loop ticks every 0.5 s while the holder is
+  starting, so it appears between 1.5 and 2.0 s; a Windows balloon needs another half to one second
+  of its own, so the user sees it about 3 s after the click, which is about where a click starts to
+  look ignored. A copy that is ready within 1.5 s is woken and nothing was ever shown (a short flash
+  that disappears at once is worse than no sign). **Once:** a notice that was closed is never shown
+  again in the same launch.
+- **Taken away** when the holder says it is ready (the wake that follows is the sign of life), and in
+  `claim()`'s `finally`, whichever way the wait ends: WOKE, STILL_STARTING (the dialog then stands
+  alone), PRIMARY, a fail-open exception. Where the system lets a program do it: Windows
+  `NIM_DELETE`, Linux `CloseNotification` with the id the daemon returned.
+- **No Qt and no new dependency** (the #57 rule, `.claude/rules/startup-fast-paths.md`). Importing the
+  module costs about 0.5 ms (7 ms cold) and loads nothing but `os` and `sys`; `ctypes` (Windows) and
+  `subprocess` (Linux) are imported when the notice is shown, which costs about 27 ms on Linux
+  (measured, 2026-12-16: a child process start, the import of `subprocess` and `shutil`). A
+  test starts a fresh interpreter, imports the module, shows a notice through a fake process and
+  fails if `PySide6`, `yaml`, `ctypes`, `i18n`, `main` or `numpy` was loaded, or if `subprocess`
+  was loaded without showing one. `re` is not used (its import alone cost 10 ms).
+- **Best effort, silent.** Every method swallows every failure; a failed show is not retried; the
+  claim loop continues exactly as without the notice. macOS and a Linux without a notification tool
+  or a session bus make none.
+- **Windows.** `Shell_NotifyIconW` through ctypes: a message-only window of this process (the
+  system class `STATIC` as a child of `HWND_MESSAGE`: nothing to register, no taskbar button, and
+  it is how a program owns a tray icon with no visible window; that a `STATIC` window of this kind
+  is accepted by `Shell_NotifyIconW` is unproved here, §6.5 item 8), `NIM_ADD` of a tray icon (the program's own icon:
+  `ExtractIconExW` on `WhisperNib.exe` when frozen, the logo `.ico` from a checkout) and then
+  `NIM_MODIFY` with `NIF_INFO`. Flags: `NIIF_USER | NIIF_LARGE_ICON` (the logo is the balloon's
+  picture), `NIIF_NOSOUND`, and `NIIF_RESPECT_QUIET_TIME`: under Focus Assist or Do Not Disturb
+  the system shows nothing, which is fine, and the wait goes on. The window and the icons are
+  destroyed in `close()` with each step in its own `try`, so a failure half way still cleans up
+  what exists. No message loop runs in this process; the shell shows the balloon without one.
+  **AppUserModelID:** the program sets none today (`SetCurrentProcessExplicitAppUserModelID` is not
+  called anywhere), and this change does not add one: Windows 10 and 11 turn a balloon into a toast
+  whose header it takes from the process's AppUserModelID, and without one from the executable
+  (`FileDescription` = "WhisperNib" in the version resource, `exe_version.py`, plus the start menu
+  shortcut's name). Setting one would need the shortcut to carry the same ID to show a name, and
+  would change the taskbar grouping of the running program, which is a separate decision. The
+  title says "WhisperNib" and the icon is the logo either way. What Windows then writes as the app
+  name is on the checklist (§6.5, item 8).
+- **Linux.** `gdbus call --session ... org.freedesktop.Notifications.Notify` when `gdbus` is
+  installed (app name `WhisperNib`, the logo as the icon, 15 s expiry as a safety net): it prints the
+  notification's id, which `close()` hands to `CloseNotification`. Else `notify-send -a WhisperNib
+  -i <logo> -t 15000` (no id, so no close: it expires by itself). Both are started detached
+  (`start_new_session`, no stdin, no inherited terminal) and never waited on; later ticks look at the
+  child, and one that runs longer than 5 s (a hung daemon) is killed, so the wait loop pays
+  nothing for a daemon that does not answer. No session bus (`DBUS_SESSION_BUS_ADDRESS` unset and no
+  `/run/user/<uid>/bus`) means no notification at all.
+- **The user's language, without Qt's translator.** The process has no `QTranslator`, and importing
+  `i18n` would import PySide6. The language is chosen by the rule `i18n.choose_language` applies later:
+  (1) the saved `misc.ui_language` when it is `zh_TW` or `en`, read by a read-only scan of the lines of
+  `config.yaml` (a top-level `misc:` and an indented `ui_language:` under it; no YAML import, no
+  `ConfigManager`, which may upgrade and rewrite the file the running copy owns); else (2) the
+  system's first display language: Windows `GetUserPreferredUILanguages`, Linux the first of
+  `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`; any Traditional Chinese tag gives zh-TW, anything else
+  English (the same `language_tags.is_traditional_chinese`, now a Qt-free module that `i18n` re-exports).
+  Only the two texts are needed, so the zh-TW copy sits in the module
+  (`tests/test_i18n_coverage.py` lists the two literals as allowed) and `tests/test_early_notice.py`
+  compares them with the compiled catalogue, so `translations/whisperwriter_zh_TW.ts` stays the one
+  source. The language is looked up when the notice is shown, not before.
+
+**Not proved on Windows.** `OpenMutexW` and the `-starting` / `-waiter` mutexes are tested
+against a fake `kernel32` only (as the main mutex was in 0.2.1), the `ctypes` signature of
+`OpenMutexW` has not been run, and the real start-then-wake sequence on a slow machine has not been
+run. The same holds for the whole notification (#138): `Shell_NotifyIconW`, the 976-byte
+`NOTIFYICONDATAW`, `ExtractIconExW`, the `STATIC` message-only window, `GetUserPreferredUILanguages`
+and what Windows shows are tested against fakes only. The checklist for the test machine is §6.5.
+
+### 6.5 Checklist for the Windows test machine (#137)
+
+1. Restart the machine, start WhisperNib, and within the first seconds start it again, two
+   or three times in a row (the icon, then the Start menu entry). Expected: no dialog; the settings
+   window (or the tray) comes to the front by itself once the first copy is up; the log of
+   the first copy shows one wake request.
+2. Process Explorer, Handles tab of the first copy while it starts: `Local\whisperwriter-<user>`
+   and `Local\whisperwriter-<user>-starting` are both open; after the `settings window ready`
+   line only the first one. A waiting second launch also holds `...-waiter`.
+3. Hold the first copy in a start that never ends (suspend its process in Process Explorer
+   before its tray shows) and start it again: after 120 s one dialog 「WhisperNib 還在啟動中」, exit
+   status 3; the first copy is untouched. Resume it, then start again: the window comes up at
+   once.
+4. Resume-then-hang: a copy that is up (tray visible) and suspended: the second launch reports
+   「已在執行但沒有回應」 after about 20 s, as in 0.3.2.
+5. End the first copy in the task manager while a second launch waits: the second launch becomes
+   the primary (its tray appears), with no dialog.
+6. An update from 0.3.2 (an old holder has no `-starting` mutex): a second launch during the
+   old copy's start behaves as in 0.3.2 (20 s).
+7. The ctypes signature: `OpenMutexW(SYNCHRONIZE, FALSE, name)` returns a handle for a name that
+   exists and NULL (`ERROR_FILE_NOT_FOUND`) for one that does not (a console run of the exe shows
+   the claim's own lines, `still starting; waiting up to 120 s` and `finished starting`).
+
+The notification (#138):
+
+8. **See it for real.** Slow the first copy's start and watch the second. Suspend the first copy's
+   process in Process Explorer (right-click, Suspend) right after it takes the lock (its
+   `Local\whisperwriter-<user>-starting` mutex is open), then start WhisperNib again from the
+   Start menu. About 3 s later a notification appears: title 「WhisperNib 正在啟動」 (English on an
+   English system), the text 「電腦剛開機時可能要一分多鐘，好了會自動打開視窗。」, the WhisperNib
+   logo, no sound. Note what Windows shows as the app name above it. Resume the first copy: when its
+   window comes to the front the notification is gone (or, if Windows keeps toasts in the
+   notification center, say so). A second WhisperNib tray icon flashes in the notification area
+   for the length of the balloon, then disappears.
+9. Start WhisperNib a third and a fourth time while it is up: nothing more appears, and no
+   second tray icon or window.
+10. A first copy that is ready within 1 s of the second launch: no notification at all.
+11. Turn Focus Assist (Do Not Disturb) on and repeat 8: nothing is shown (fine), the window still
+    comes up by itself, and there is no leftover tray icon.
+12. Set the display language to English and then to Traditional Chinese in Windows and repeat 8;
+    also `ui_language: zh_TW` / `en` in `config.yaml` against a differing system language (the
+    saved setting wins).
+13. End the second launch in the task manager while the notification is up: the stray tray icon goes
+    away when the mouse is moved over the notification area (the shell removes icons of dead
+    processes lazily; this is the one leftover the program cannot prevent).
+14. Task Manager, Details: the waiting second launch's memory stays small (no Qt widgets), and
+    `WhisperNib.exe` loads no `Qt6Widgets.dll` while it waits.
+
+### 6.6 The Linux AppImage next to a source install (#33, 2026-12-16)
 
 - **The lock and the socket are shared.** The AppImage keeps its settings, recordings and keys
   apart from a source install, but two programs on one hotkey record and paste everything twice,
   so there is one primary per user whatever its kind. Both derive the same paths (§5.1), and
-  nothing but the lock and the socket file is written there.
-- **The AppImage does not wake a source install.** Its window would pass for the AppImage's own,
-  and the user would change the settings of the installation that is used every day. Before each
-  connection the waiting AppImage asks the kernel who listens on the socket (`SO_PEERCRED`, then
-  `/proc/<pid>/exe`); a program of another name means `OTHER_INSTALL`: a dialog names the reason,
-  exit 3. The PID in the lock file is still read by nobody, and older versions need no new request.
-- When the listener cannot be told (no socket yet, another user's `/proc`), it is woken as before.
-- A source install's launch is unchanged: it wakes whatever runs, the AppImage included.
+  nothing but the lock, the waiter's lock and the socket file is written there.
+- **The AppImage neither wakes a source install nor waits for one.** Its window would pass for the
+  AppImage's own, and the user would change the settings of the installation that is used every
+  day. "The window opens by itself" (§6.4) would be just as untrue. So the AppImage asks first,
+  before the phase, the waiter's lock and the notification, and returns `OTHER_INSTALL` at once: a
+  dialog names the reason, exit 3.
+- **Who holds the lock** (`PosixLock.holder_executable`): the pid in the lock file, accepted only
+  when `/proc/locks` says that this pid has a lock on this inode, then `/proc/<pid>/exe`. Every
+  version writes its pid there the moment it has the lock, so this works while the holder is still
+  starting and has no socket, and for versions older than #137. A pid an earlier holder left
+  behind, or one that was reused, is not confirmed by the kernel and names nobody. (The device
+  number is not compared: btrfs gives another one in `/proc/locks` than `stat()`.)
+- **Where that cannot tell** (a write that failed on a full disk, a system that hides `/proc/locks`),
+  the listener of the socket is asked (`SO_PEERCRED`, then `/proc/<pid>/exe`). When neither can, the
+  order of §6.4 stays: wait, and wake whatever answers.
+- A program of another NAME is another kind: every AppImage runs `WhisperNib`, on its own mount.
+- A source install's launch is unchanged: it waits for and wakes whatever runs, the AppImage included.
+- **The notification in the AppImage** (§6.4, #138): `gdbus` / `notify-send` are the host's (the
+  AppImage carries neither) and are started with a cleaned copy of the environment
+  (`early_notice.host_environment`), because the claim runs before `prepare_frozen_environment()`
+  cleans it. The icon is the file on the waiting launch's own mount.
+- **An update** (`docs/linux-appimage.md`): the old program releases the lock, starts the new version
+  and lives on until that one reports. The new version takes the lock, says `starting`, then
+  `ready`, like any start. A click in between waits for it and brings its window up; a click that
+  gets the lock first, in the second or two before the new version asks for it, IS the new version
+  (the file has been replaced already) and reports in its place.
 
 ## 7. Update and restart hand-over
 
@@ -501,6 +753,32 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   - Round 2's version of this test set the override, so it never exercised the real rule (I3).
   - Measured against two local mutations, this test fails: round 1's `XDG_RUNTIME_DIR` lock
     path, and `_passwd_home` → `expanduser('~')`.
+- **#137, a holder that says it is starting** (the helper holds the phase until the test sends
+  a line, so no time is guessed):
+  - a launch waits past the usual limit and then wakes the primary (`test_a_launch_during_a_slow_start_...`);
+  - a start longer than the starting limit ends in `STILL_STARTING`, the holder untouched;
+  - a holder that was ready and hangs, and one that starts and then hangs, end in `NOT_RESPONDING`
+    by the usual limit (counted from the moment it said ready);
+  - a holder killed while starting makes the waiting launch the primary;
+  - a holder of an older version (pid only, never ready) is waited for as before;
+  - a third and a fourth launch return `WAITING` at once while one waits.
+  Unit tests cover the phase line (live and dead pid, no phase, garbage, a write that fails), the
+  Windows markers against a fake `kernel32` (probe never creates, squatter, failures), and the
+  claim loop with a fake clock. Each behaviour was broken once on purpose and a test failed
+  (2026-12-16: the starting limit, reporting at the limit, the reset at ready, the waiter lock,
+  a dead pid, a missing phase, the Windows close, `mark_ready` in `run()`).
+- **#138, the early notification** (`tests/test_early_notice.py`, `NoticeClaimSpec`, and a process
+  test with a stand-in `gdbus` that records its calls): on a fake clock, one notification after
+  1.5 s and not before; none when the holder is ready sooner; none for a third launch (it does not
+  even make one); closed when the holder says ready and at WOKE, STILL_STARTING, PRIMARY and a
+  fail-open exception, and before the STILL_STARTING dialog; every failure silent. The Windows
+  calls run against fake user32 / shell32 / kernel32 objects (struct size, the call order, the
+  flags, the clean-up after a failure half way), the Linux command lines against a fake `Popen`
+  (a hung daemon, the id, `notify-send`), the language by the saved setting and by both
+  platforms' system lists, and a fresh interpreter checks the imports. Broken once each on purpose
+  (2026-12-16): the delay, the once, the close in `finally`, the third launch, the close at ready,
+  the swallowing of a failed show, the Windows `NIM_DELETE`, the Linux close, a top-level `ctypes`
+  import, the saved language.
 - the host: the same home seen from two host identities (two machine-ids) gives two
   primaries; with the same identity, a second launch is not primary.
 

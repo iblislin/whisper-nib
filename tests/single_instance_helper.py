@@ -22,6 +22,21 @@ When it is the primary:
   with `ok`, as main.on_ipc_ready does, for --stay seconds, with a running event loop;
 - hang:  listen, but never run the event loop (a hung primary), for --stay seconds;
 - hold:  keep the lock, open no socket, for --stay seconds.
+
+The phase a second launch can read (#137): the primary is "starting" from its claim until it calls
+single_instance.mark_ready(), as main.py does when its event loop runs.
+
+    --starting <s>   stay in the starting phase for this many seconds first; a negative value
+                     stays until a line arrives on stdin (so a test decides when "startup" ends
+                     instead of guessing a time)
+    --old-version    behave like a holder from before #137: its lock file carries the pid alone
+                     and it never says it is ready
+    --starting-timeout <s>   the claim's limit while the holder says it is starting
+    --notice [--notice-delay <s>]   let a waiting launch show the real early notification (#138;
+                     off by default, so no test pops a notification on a developer's desktop)
+
+After the phase the helper calls mark_ready() and prints `ready` (mode hang prints `listening`
+instead, once it listens), so a test can wait for the line.
 """
 import argparse
 import os
@@ -50,7 +65,7 @@ def listen():
     return server
 
 
-def serve(app, stay_s):
+def serve(app, stay_s, ready):
     server = listen()
 
     def on_connection():
@@ -71,13 +86,30 @@ def serve(app, stay_s):
 
     server.newConnection.connect(on_connection)
     QTimer.singleShot(int(stay_s * 1000), app.quit)
+    QTimer.singleShot(0, ready)         # from the loop's first turn, as main.run() does
     app.exec()
 
 
-def hang(stay_s):
+def hang(stay_s, ready):
     server = listen()                   # noqa: F841 -- kept alive, never serviced
+    ready()
     print('listening', flush=True)      # the test waits for this line, not for a time (#135)
     time.sleep(stay_s)                # the event loop never runs: connections are never answered
+
+
+def wait_starting(starting_s):
+    """The starting phase: a time, or (negative) until the test sends a line on stdin."""
+    if starting_s < 0:
+        sys.stdin.readline()
+    elif starting_s > 0:
+        time.sleep(starting_s)
+
+
+def old_version_marker():
+    """What a holder from before #137 left in its lock file: the pid alone, no phase line."""
+    lock = single_instance.held()
+    os.ftruncate(lock.fd, 0)
+    os.pwrite(lock.fd, f'{os.getpid()}\n'.encode('ascii'), 0)
 
 
 def main():
@@ -87,8 +119,30 @@ def main():
     ap.add_argument('--mode', choices=('serve', 'hang', 'hold'), default='serve')
     ap.add_argument('--stay', type=float, default=3.0)
     ap.add_argument('--delay', type=float, default=0.0)
+    ap.add_argument('--starting', type=float, default=0.0)
+    ap.add_argument('--starting-timeout', type=float,
+                    default=single_instance.STARTING_TIMEOUT_S)
+    ap.add_argument('--old-version', action='store_true')
+    ap.add_argument('--notice', action='store_true')
+    ap.add_argument('--notice-delay', type=float, default=0.0)
+    ap.add_argument('--log-file', default='',
+                    help='append claim()\'s log lines here, so a test can wait for one')
     args = ap.parse_args()
+
+    def log(line):
+        print(line, file=sys.stderr)
+        if args.log_file:
+            with open(args.log_file, 'a', encoding='utf-8') as f:
+                f.write(line + '\n')
     app = QCoreApplication(sys.argv)
+    if args.notice:
+        from whisperwriter import early_notice
+
+        def notice_factory(now):
+            return early_notice.make_notice(now, delay_s=args.notice_delay)
+    else:
+        def notice_factory(now):
+            return None             # never a real notification from a test by accident
     spin_entered = time.time()
     while time.time() < args.start_at - 0.002:
         time.sleep(0.0005)
@@ -96,16 +150,28 @@ def main():
         pass
     started = time.time()
     outcome = single_instance.claim(timeout_s=args.timeout, ensure_app=lambda: app,
-                                    log=lambda line: print(line, file=sys.stderr))
+                                    starting_timeout_s=args.starting_timeout,
+                                    notice_factory=notice_factory, log=log)
+    if outcome == single_instance.PRIMARY and args.old_version:
+        old_version_marker()            # before the line below: the test reads it as "marker set"
     print(f'{outcome} {started:.6f} {spin_entered:.6f}', flush=True)
     if outcome != single_instance.PRIMARY:
         return 0
+
+    def ready():
+        if not args.old_version:
+            single_instance.mark_ready()
+        if args.mode != 'hang':
+            print('ready', flush=True)
+
+    wait_starting(args.starting)
     if args.mode == 'serve':
         time.sleep(args.delay)
-        serve(app, args.stay)
+        serve(app, args.stay, ready)
     elif args.mode == 'hang':
-        hang(args.stay)
+        hang(args.stay, ready)
     else:
+        ready()
         time.sleep(args.stay)
     return 0
 

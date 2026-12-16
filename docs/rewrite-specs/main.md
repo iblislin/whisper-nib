@@ -936,7 +936,7 @@ nothing (pinned by `tests/test_tls.py`).
   block: it is the module's prologue, before the heavy imports,
   `_CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None`
   (None for a headless or guest launch, `single_instance.guarded`), followed by
-  `if _CLAIM == single_instance.WOKE: sys.exit(0)`. This block acts on `_CLAIM`. Seeding `config.yaml` and opening
+  `if _CLAIM in (single_instance.WOKE, single_instance.WAITING): sys.exit(0)`. This block acts on `_CLAIM`. Seeding `config.yaml` and opening
   the log file are first-run writes, and a losing launch must make none. It needs nothing
   from step (1), because the theme resolves assets through `app_paths.bundle_dir()`, not the
   working directory.
@@ -952,6 +952,15 @@ nothing (pinned by `tests/test_tls.py`).
     `ConfigManager.initialize()`, which may rewrite the configuration the other process
     owns. Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is
     never killed.
+  - `WAITING` (#137): the holder says it is still starting and another second launch already
+    waits for it, so `sys.exit(0)` at the top of the module like `WOKE`, nothing shown.
+    The prologue is `if _CLAIM in (WOKE, WAITING): sys.exit(0)`.
+  - `STILL_STARTING` (#137): the holder said it was still starting and
+    `single_instance.STARTING_TIMEOUT_S` (120 s) ran out. `report_still_starting()` shows
+    `STILL_STARTING_TITLE` = "WhisperNib is still starting" (zh-TW 「WhisperNib 還在啟動中」) and
+    `STILL_STARTING_MESSAGE` through `report_not_responding(title, message)`, then exit 3.
+    `WhisperWriterApp.run()` schedules `single_instance.mark_ready` with `QTimer.singleShot(0, ...)`
+    before `app.exec()`.
   - `CANNOT_WAKE` (round 5): a process holds the lock, and this user has no local socket to
     wake it with (`ipc_name()` is None). `report_cannot_wake()` shows `CANNOT_WAKE_TITLE` =
     "WhisperWriter is already running (its window cannot be brought up)", zh-TW
@@ -960,7 +969,8 @@ nothing (pinned by `tests/test_tls.py`).
     starts a second instance.
   - `OTHER_INSTALL` (#33): this is the AppImage and the lock's holder is a source install
     (`single_instance.is_other_install`). `OTHER_INSTALL_TITLE` / `OTHER_INSTALL_MESSAGE` through
-    `report_not_responding`, then exit 3; the other program's window is left alone.
+    `report_not_responding`, then exit 3; the other program's window is left alone. Decided
+    before any waiting, also while the source install is still starting.
   - `PRIMARY`: go on.
 
 **(1)** `frozen_paths = app_paths.prepare_frozen_environment()`. On the frozen Windows build

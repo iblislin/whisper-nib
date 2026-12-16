@@ -133,7 +133,7 @@ class Wiring(unittest.TestCase):
     def test_the_order_in_main_py(self):
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'main.py'), encoding='utf-8') as f:
             source = f.read()
-        claim = source.index('if _CLAIM == single_instance.WOKE:')
+        claim = source.index('if _CLAIM in (single_instance.WOKE, single_instance.WAITING):')
         guard = source.index('raise_startup_priority()')
         heavy = source.index('import ctranslate2')
         opened = source.index('frozen_paths = app_paths.prepare_frozen_environment()')

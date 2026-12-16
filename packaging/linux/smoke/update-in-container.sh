@@ -63,11 +63,20 @@ cp "/next/$(name "$next")" "/tmp/$(name "$next")"; echo x >> "/tmp/$(name "$next
 [ "$(update "/tmp/$(name "$next")" "$next" bad-sum.json)" = 2 ] || die 'a wrong checksum was accepted'
 [ "$(version)" = "$first" ] && alone && none_runs || die 'a refused update changed something'
 
-# 2. the new version starts, reports, and the old file goes
+# 2. the new version starts, reports, and the old file goes. Meanwhile an impatient user clicks: as
+# soon as the file is the new one, while nothing is up yet
+click() {
+    until [ "$(version)" = "$next" ]; do sleep 0.1; done
+    "$HOME/whispernib" > /out/click.log 2>&1; echo $? > /out/click-status
+}
+rm -f /out/click-status; click &
 [ "$(update "/next/$(name "$next")" "$next" good.json)" = 0 ] || die 'the update'
 [ "$(version)" = "$next" ] || die "the file is $(version), not $next"
-one_runs || die 'the new version is not running'
-wait_until 5 'files were left beside the AppImage' alone
+wait_until 60 'the new version and the click did not end up as one program' one_runs
+wait_until 30 'files were left beside the AppImage' alone
+cat /out/click.log >> /out/app.log
+# the click woke the new version (it has ended, with 0), or it was first and is the new version
+[ "$(cat /out/click-status 2> /dev/null || echo runs)" = 0 ] || ! [ -e /out/click-status ] || die 'the click failed'
 grep -q "previous update succeeded.*$next" /out/app.log || die 'the new version did not say so'
 [ -L "$HOME/whispernib" ] || die 'the link was replaced'
 [ -n "${APPIMAGE_EXTRACT_AND_RUN:-}" ] || [ "$(mounts)" = 1 ] || die "$(mounts) mounts instead of 1"
@@ -83,7 +92,19 @@ wait_until 5 'files were left beside the AppImage' alone
 one_runs || die 'the old version is not running'
 kill $(running); wait_until 20 'the old version did not end' none_runs
 
-# 4. a folder that cannot be written (root can write anywhere)
+# 4. a source install holds the lock and is still starting: said at once, nothing is waited for.
+# (flock stands for it: a program of another name with the real lock and no socket)
+lock="$(ls "$HOME"/.config/WhisperWriter/whisperwriter-*.lock)"
+flock "$lock" sleep 60 & holder=$!
+sleep 1; printf '%s\nstarting\n' "$holder" > "$lock"
+"$HOME/whispernib" > /out/other.log 2>&1 & other=$!
+wait_until 15 'the AppImage did not name the source install' grep -q 'source install is running' /out/other.log
+! grep -q 'still starting' /out/other.log || die 'the AppImage waited for a source install'
+[ ! -e "$lock.wait" ] || [ -z "$(cat "$lock.wait")" ] || [ ! -e "/proc/$(head -1 "$lock.wait")" ] || die 'it is the waiter'
+kill $(running) "$holder" 2> /dev/null || true; wait "$other" "$holder" 2> /dev/null || true
+wait_until 20 'the AppImage did not end' none_runs
+
+# 5. a folder that cannot be written (root can write anywhere)
 if [ "$(id -u)" != 0 ]; then
     chmod 555 "$folder"
     [ "$(update "/next/$(name "$broken")" "$broken" read-only.json)" = 2 ] || die 'a read-only folder'
@@ -93,4 +114,4 @@ fi
 
 [ "$(planted)" = "$before" ] || die 'the data of the source install changed'
 [ -f "$HOME/.config/WhisperNib-AppImage/config.yaml" ] || die 'no data folder of its own'
-echo "ok: update $first -> $next, $broken taken back, source install untouched"
+echo "ok: update $first -> $next, $broken taken back, a click in between, a starting source install named, its data untouched"

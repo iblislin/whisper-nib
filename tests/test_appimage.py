@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -241,41 +242,148 @@ class ApartFromASourceInstall(unittest.TestCase):
             self.assertEqual((single_instance.lock_path({}), correction_ipc.ipc_name({})), source)
 
 
+HOLDER = """
+import fcntl, os, socket, sys
+f = open(sys.argv[1], 'w+')
+fcntl.flock(f, fcntl.LOCK_EX)
+f.write(sys.argv[2].replace('PID', str(os.getpid())))
+f.flush()
+if sys.argv[3] != '-':
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(sys.argv[3])
+    listener.listen()
+print('held', flush=True)
+sys.stdin.read()
+"""
+
+
 @unittest.skipUnless(sys.platform == 'linux', 'the AppImage is Linux only')
 class ASourceInstallIsRunning(unittest.TestCase):
-    """The AppImage does not pass the other program's window off as its own."""
+    """The AppImage neither passes the other program's window off as its own nor waits for it. The
+    holder is a real process with the real lock; its program is this Python, a source install's."""
 
-    def claim(self, frozen, listener_exe):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.lock = os.path.join(tmp.name, 'w.lock')
+        self.socket = os.path.join(tmp.name, 'w.sock')
+        self.log, self.slept, self.notices = [], [], []
+
+    def hold(self, content='PID\nstarting\n', listen=False):
+        process = subprocess.Popen(
+            [sys.executable, '-I', '-c', HOLDER, self.lock, content, self.socket if listen else '-'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.stdin.close)
+        self.assertEqual(process.stdout.readline(), 'held\n')
+        return process
+
+    def claim(self, frozen=True, own=False, woken=False):
+        """claim() as the AppImage makes it; `own`: the holder is an AppImage too. The waker, the
+        waiting and the notification are stand-ins, the clock runs 10 s per look."""
         from whisperwriter import single_instance
-        lock, waker = mock.Mock(), mock.Mock()
-        lock.try_acquire.return_value = False
-        waker.step.return_value = True
+        now = [0.0]
+
+        def sleep(seconds):
+            self.slept.append(seconds)
+            now[0] += 10
+        waker = mock.Mock(sock=None)
+        waker.step.return_value = woken
+        program = os.path.realpath(sys.executable) if own else '/tmp/.mount_B/WhisperNib'
         with mock.patch.object(sys, 'frozen', frozen, create=True), \
-                mock.patch.object(sys, 'executable', '/tmp/.mount_B/usr/lib/whispernib/WhisperNib'), \
-                mock.patch.object(single_instance, 'instance_name', return_value='/x.sock'), \
-                mock.patch.object(single_instance, 'Waker', return_value=waker), \
-                mock.patch.object(single_instance.is_other_install, '__defaults__',
-                                  (lambda _name: listener_exe,)):
-            return single_instance.claim(lock=lock, log=lambda _m: None, sleep=lambda _s: None)
+                mock.patch.object(sys, 'executable', program), \
+                mock.patch.object(single_instance, 'instance_name', return_value=self.socket), \
+                mock.patch.object(single_instance, 'Waker', return_value=waker):
+            return single_instance.claim(
+                lock=single_instance.PosixLock(self.lock), log=self.log.append, sleep=sleep,
+                clock=lambda: now[0], notice_factory=lambda _now: self.notices.append(1),
+                waiter_lock=single_instance.PosixLock(self.lock + '.wait', phases=False))
 
-    def test_who_is_woken_and_who_is_not(self):
+    def assert_told_at_once(self):
         from whisperwriter import single_instance
-        own = '/tmp/.mount_A/usr/lib/whispernib/WhisperNib'
-        self.assertEqual(self.claim(True, '/usr/bin/python3.14'), single_instance.OTHER_INSTALL)
-        self.assertEqual(self.claim(True, own), single_instance.WOKE)
-        self.assertEqual(self.claim(True, None), single_instance.WOKE)      # cannot be told
-        # a source install wakes whatever runs, as before
-        self.assertEqual(self.claim(False, own), single_instance.WOKE)
+        self.assertEqual(self.claim(), single_instance.OTHER_INSTALL)
+        self.assertEqual((self.slept, self.notices), ([], []))          # no wait, no "it opens by itself"
+        self.assertFalse(os.path.exists(self.lock + '.wait'))
 
-    def test_the_kernel_names_the_listening_program(self):
-        import socket
+    def test_one_that_is_still_starting_and_has_no_socket(self):
+        self.hold()
+        self.assert_told_at_once()
+
+    def test_one_of_a_version_that_writes_its_pid_alone(self):
+        self.hold('PID\n')
+        self.assert_told_at_once()
+
+    def test_one_whose_pid_is_not_in_the_file_is_known_from_its_socket(self):
+        self.hold('', listen=True)
+        self.assert_told_at_once()
+
+    def test_an_appimage_that_is_still_starting_is_waited_for_and_woken(self):
         from whisperwriter import single_instance
-        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server:
-            path = os.path.join(tmp, 's')
-            self.assertIsNone(single_instance.primary_executable(path))
-            server.bind(path)
-            server.listen()
-            self.assertEqual(single_instance.primary_executable(path), os.path.realpath(sys.executable))
+        self.hold()
+        self.assertEqual(self.claim(own=True, woken=True), single_instance.WOKE)
+        self.assertEqual(self.notices, [1])
+
+    def test_a_source_install_waits_for_whatever_starts(self):
+        from whisperwriter import single_instance
+        self.hold()
+        self.assertEqual(self.claim(frozen=False, woken=True), single_instance.WOKE)
+        self.assertEqual(self.notices, [1])
+
+    def test_a_kind_that_cannot_be_told_keeps_the_usual_order(self):
+        from whisperwriter import single_instance
+        self.hold('')
+        self.assertEqual(self.claim(), single_instance.NOT_RESPONDING)
+        self.assertTrue(self.slept)
+
+    def test_a_pid_that_does_not_hold_the_lock_names_nobody(self):
+        from whisperwriter import single_instance
+        lock = single_instance.PosixLock(self.lock)
+        self.hold(f'{os.getpid()}\nstarting\n')         # alive, but left by an earlier holder
+        self.assertIsNone(lock.holder_executable())
+        for content in ('', 'x\n', '-1\n'):
+            with open(self.lock, 'w') as f:
+                f.write(content)
+            self.assertIsNone(lock.holder_executable())
+
+    def test_the_kernel_names_the_holder_and_the_listener(self):
+        from whisperwriter import single_instance
+        self.assertIsNone(single_instance.primary_executable(self.socket))
+        self.assertIsNone(single_instance.PosixLock(self.lock).holder_executable())
+        self.hold(listen=True)
+        program = os.path.realpath(sys.executable)
+        self.assertEqual(single_instance.primary_executable(self.socket), program)
+        self.assertEqual(single_instance.PosixLock(self.lock).holder_executable(), program)
+
+
+class StartingNotification(unittest.TestCase):
+    """#138 inside the AppImage: the claim runs before main.py cleans the environment."""
+
+    def spawned(self, frozen):
+        from whisperwriter import early_notice
+        popen = mock.Mock()
+        patches = [mock.patch.dict(os.environ, {
+            'LD_LIBRARY_PATH': BUNDLE + ':/opt/lib', 'LD_LIBRARY_PATH_ORIG': '/opt/lib',
+            'QT_PLUGIN_PATH': BUNDLE + '/PySide6/Qt/plugins'}), mock.patch.object(sys, 'platform', 'linux')]
+        if frozen:
+            patches += [mock.patch.object(sys, 'frozen', True, create=True),
+                        mock.patch.object(sys, '_MEIPASS', BUNDLE, create=True)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        early_notice.LinuxBackend('/usr/bin/gdbus', icon='x', popen=popen).show('t', 'x')
+        return popen.call_args[1]['env'], os.environ['LD_LIBRARY_PATH']
+
+    def test_the_hosts_tool_gets_none_of_the_bundles_libraries(self):
+        environ, own = self.spawned(frozen=True)
+        self.assertEqual(environ['LD_LIBRARY_PATH'], '/opt/lib')
+        self.assertNotIn('QT_PLUGIN_PATH', environ)
+        self.assertNotIn('LD_LIBRARY_PATH_ORIG', environ)
+        self.assertEqual(environ['PATH'], os.environ['PATH'])
+        self.assertTrue(own.startswith(BUNDLE))         # this process's own is cleaned later, as before
+
+    def test_the_source_install_hands_its_own_environment_on(self):
+        self.assertIsNone(self.spawned(frozen=False)[0])
 
 
 class WaylandNotice(unittest.TestCase):
