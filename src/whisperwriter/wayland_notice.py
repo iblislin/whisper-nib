@@ -31,7 +31,7 @@ TEXT = QT_TRANSLATE_NOOP(
     '• <b>GNOME</b>: the recording hotkey is noticed only while a program that uses X11 is in '
     'front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow '
     'Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a '
-    'paste, and after you sign in again.<br>'
+    'paste, and after the screen was locked or you signed in again.<br>'
     '• <b>Sway and others</b>: the hotkey and the paste work only with programs that use X11.'
     '<br><br>'
     'An X11 session has none of these limits. Where the desktop offers one, choose it on the '
