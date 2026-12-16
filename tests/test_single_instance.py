@@ -671,15 +671,66 @@ class MakeLockSpec(unittest.TestCase):
         self.assertEqual(lock.path, '/tmp/somewhere/ww-n.lock')
 
     def test_the_waiters_lock_sits_beside_the_primarys_with_no_phase(self):
-        k = FakeKernel32()
         env = {'WHISPERWRITER_IPC_NAME': 'ww-n'}
-        lock = single_instance.make_waiter_lock(platform='win32', environ=env, kernel32=k)
-        self.assertEqual(lock.name, 'Local\\ww-n-waiter')
-        self.assertFalse(lock.phases)
-        env = {'WHISPERWRITER_IPC_NAME': '/tmp/somewhere/ww-n'}
+        lock = single_instance.make_waiter_lock(platform='win32', environ=env)
+        self.assertIsInstance(lock, single_instance.NewestWaiter)
+        self.assertEqual(lock.name, 'Local\\ww-n-newest-waiter')
+        env ={'WHISPERWRITER_IPC_NAME': '/tmp/somewhere/ww-n'}
         lock = single_instance.make_waiter_lock(platform='linux', environ=env)
         self.assertEqual(lock.path, '/tmp/somewhere/ww-n.lock.wait')
         self.assertFalse(lock.phases)
+
+
+class SharedPages:
+    """Named shared memory: every page opened under one name shows the same bytes, and the name is
+    gone with the last page closed."""
+
+    def __init__(self):
+        self.memory, self.open_count = {}, {}
+
+    def open(self, name):
+        pages = self
+        memory = self.memory.setdefault(name, bytearray(single_instance.NewestWaiter.SIZE))
+        self.open_count[name] = self.open_count.get(name, 0) + 1
+
+        class Page:
+            def __getitem__(self, key):
+                return bytes(memory[key])
+
+            def __setitem__(self, key, value):
+                memory[key] = value
+
+            def close(self):
+                pages.open_count[name] -= 1
+                if not pages.open_count[name]:
+                    del pages.memory[name]
+        return Page()
+
+
+class NewestWaiterSpec(unittest.TestCase):
+    def setUp(self):
+        self.pages = SharedPages()
+
+    def waiter(self, pid):
+        return single_instance.NewestWaiter('Local\\ww-test', pid=pid, open_page=self.pages.open)
+
+    def test_a_newer_one_replaces_every_earlier_one_and_is_not_replaced_itself(self):
+        waiters = [self.waiter(pid) for pid in (11, 22, 33)]
+        for waiter in waiters:
+            self.assertFalse(waiter.replaced())         # before it waits
+            self.assertTrue(waiter.try_acquire())
+            self.assertFalse(waiter.replaced())
+        self.assertEqual([w.replaced() for w in waiters], [True, True, False])
+
+    def test_nothing_is_left_when_the_last_one_has_gone(self):
+        first, second = self.waiter(11), self.waiter(22)
+        first.try_acquire()
+        second.try_acquire()
+        first.release()
+        self.assertFalse(second.replaced())
+        second.release()
+        second.release()                                # harmless twice
+        self.assertEqual(self.pages.memory, {})
 
 
 # --------------------------------------------------------------------------------------------
@@ -740,18 +791,133 @@ class FakeWaker:
         self.closed = True
 
 
+class ScriptedSocket:
+    """QLocalSocket as Waker.step() uses it. `script` holds one answer per reading: bytes, or
+    'gone' for a server that went away. `show_takes` is the number of waits for the disconnection
+    that pass before the primary, having answered, closes the connection; None: never."""
+
+    class LocalSocketState:
+        ConnectedState = 'connected'
+
+    UnconnectedState = 'unconnected'
+
+    def __init__(self, order, script, show_takes=0, listening=True, passed=lambda ms: None):
+        self.order, self.script, self.show_takes = order, script, show_takes
+        self.listening, self.passed = listening, passed
+        self.now = 'connected'
+
+    def connectToServer(self, name):
+        pass
+
+    def waitForConnected(self, ms):
+        if self.listening:
+            self.order.append('connected')
+        return self.listening
+
+    def write(self, data):
+        self.order.append(bytes(data))
+
+    def waitForBytesWritten(self, ms):
+        return True
+
+    def waitForReadyRead(self, ms):
+        return True
+
+    def readAll(self):
+        answer = self.script.pop(0)
+        if answer == 'gone':
+            self.now = self.UnconnectedState
+            return b''
+        return answer
+
+    def waitForDisconnected(self, ms):
+        self.passed(ms)
+        if self.show_takes is None:
+            return False
+        self.show_takes -= 1
+        if self.show_takes <= 0:
+            self.now = self.UnconnectedState
+        return self.now != 'connected'
+
+    def state(self):
+        return self.now
+
+    def abort(self):
+        pass
+
+
 class WakerForegroundSpec(unittest.TestCase):
-    def test_the_launch_passes_its_foreground_right_on_before_asking(self):
-        # Windows lets only the process the user just started take the foreground; like
-        # bin/whisper-correct, the waking launch hands that right to the primary.
-        order = []
-        waker = single_instance.Waker('wwtest-nobody-listens-here',
-                                      ensure_app=lambda: order.append('app'),
-                                      allow_foreground=lambda: order.append('allow'))
+    """Windows lets only the process the user just started take the foreground, and it may pass
+    that right on. The right is gone after the next click and after any other process passes one
+    on, so it is passed on when it is used (design note §6.4, #137)."""
+
+    def setUp(self):
+        self.order = []
+        self.now = 0.0
+
+    def waker(self, *sockets, platform='win32'):
+        sockets = list(sockets)
+
+        class Socket:
+            UnconnectedState = ScriptedSocket.UnconnectedState
+
+            def __new__(cls):
+                return sockets.pop(0)
+
+        for patch in (mock.patch('PySide6.QtNetwork.QLocalSocket', Socket),
+                      mock.patch.object(sys, 'platform', platform)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        waker = single_instance.Waker('ww', ensure_app=lambda: None, clock=lambda: self.now,
+                                      allow_foreground=lambda: self.order.append('allow'))
+        waker.before_show = lambda: self.order.append('notification closed')
+        return waker
+
+    def socket(self, script, **more):
+        return ScriptedSocket(self.order, script, **more)
+
+    def test_connected_then_notification_closed_then_the_right_then_show(self):
+        waker = self.waker(self.socket([b''], listening=False), self.socket([b'ok\n']))
         self.assertFalse(waker.step())
+        self.assertEqual(self.order, [])           # nobody to pass it to: kept
+        self.assertTrue(waker.step())
+        self.assertEqual(self.order[:4], ['connected', 'notification closed', 'allow', b'show\n'])
+
+    def test_a_connection_made_anew_gets_the_right_anew(self):
+        waker = self.waker(self.socket(['gone']), self.socket([b'ok\n']))
         self.assertFalse(waker.step())
-        waker.close()
-        self.assertEqual(order, ['allow', 'app', 'app'])
+        self.order.clear()
+        self.assertTrue(waker.step())
+        self.assertEqual(self.order[:4], ['connected', 'notification closed', 'allow', b'show\n'])
+
+    def test_it_is_passed_on_again_while_the_primary_has_not_answered(self):
+        waker = self.waker(self.socket([b'', b'', b'ok\n']))
+        self.assertFalse(waker.step())
+        self.order.clear()
+        self.assertFalse(waker.step())
+        self.assertEqual(self.order, ['allow'])    # asked once, the right renewed
+
+    def test_it_is_kept_alive_after_the_answer_until_the_window_is_up(self):
+        # the primary answers, builds its window for seconds, and then closes the connection
+        waker = self.waker(self.socket([b'ok\n'], show_takes=5))
+        self.assertTrue(waker.step())
+        after_show = self.order[self.order.index(b'show\n') + 1:]
+        self.assertEqual(after_show, ['allow'] * 5)
+
+    def test_a_primary_that_never_closes_the_connection_does_not_hold_the_launch_for_ever(self):
+        def passed(ms):
+            self.now += ms / 1000
+        waker = self.waker(self.socket([b'ok\n'], show_takes=None, passed=passed))
+        self.assertTrue(waker.step())              # answered: woken, whatever the window does
+        self.assertGreaterEqual(self.now, single_instance.SHOWN_LIMIT_S)
+        self.assertLess(self.now, single_instance.SHOWN_LIMIT_S + 1)
+
+    def test_elsewhere_nothing_waits_after_the_answer(self):
+        waited = []
+        waker = self.waker(self.socket([b'ok\n'], show_takes=5, passed=waited.append),
+                           platform='linux')
+        self.assertTrue(waker.step())
+        self.assertEqual(waited, [])
 
     def test_allow_foreground_does_nothing_off_windows(self):
         with mock.patch.object(sys, 'platform', 'linux'):
@@ -1212,6 +1378,49 @@ class NoticeClaimSpec(ClaimSpec):
         outcome = self.run_claim(StartingLock([True]), FakeWaker(), starting_timeout_s=5.0)
         events.append(outcome)
         self.assertEqual(events, ['closed', STILL_STARTING])
+
+    def test_windows_a_newer_launch_takes_the_waiting_over_with_its_notification(self):
+        # The right to the foreground is with the launch of the last click (§6.4): the earlier
+        # one leaves, quietly and before it asks anything more, and takes its notification along.
+        pages = SharedPages()
+        earlier, newer = (single_instance.NewestWaiter('n', pid=pid, open_page=pages.open)
+                          for pid in (11, 22))
+
+        class Waker(FakeWaker):
+            def step(waker):
+                if waker.steps == 9:                    # 4.5 s: the user clicks again
+                    newer.try_acquire()
+                return super().step()
+        waker = Waker()
+        self.assertEqual(self.run_claim(StartingLock([True]), waker, waiter_lock=earlier), WAITING)
+        self.assertEqual((self.now, waker.steps), (5.0, 10))
+        self.assertEqual((len(self.backend.shown_at), self.backend.closed_at), (1, [5.0]))
+        self.assertFalse(newer.replaced())
+
+    def claim_connected_at_the_tenth_try(self, platform):
+        """The outcome with a starting holder that accepts the connection at 4.5 s and answers at
+        14.5 s; the waker tells at the connection, as Waker.step() does."""
+        class Connecting(FakeWaker):
+            before_show = staticmethod(lambda: None)
+
+            def step(self):
+                if self.steps == 9:
+                    self.before_show()
+                return super().step()
+        with mock.patch.object(sys, 'platform', platform):
+            return self.run_claim(StartingLock([True]), Connecting(ack_after=29))
+
+    def test_windows_it_is_gone_once_connected_and_does_not_come_back(self):
+        # The shell takes the right to the foreground away when it handles a notification, so
+        # none may be shown or closed after the right was passed on (§6.4).
+        self.assertEqual(self.claim_connected_at_the_tenth_try('win32'), WOKE)
+        self.assertEqual(len(self.backend.shown_at), 1)
+        self.assertEqual(self.backend.closed_at, [4.5])
+        self.assertEqual(self.now, 14.5)
+
+    def test_elsewhere_it_stays_until_the_wait_is_over(self):
+        self.assertEqual(self.claim_connected_at_the_tenth_try('linux'), WOKE)
+        self.assertEqual(self.backend.closed_at, [14.5])
 
     def test_a_third_launch_shows_nothing_it_does_not_even_make_one(self):
         outcome = self.run_claim(StartingLock([True]), FakeWaker(),

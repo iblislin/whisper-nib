@@ -44,8 +44,9 @@ CANNOT_WAKE = 'cannot_wake'
 OTHER_INSTALL = 'other_install'
 # The holder is alive but was still starting when the (longer) starting limit ran out (#137).
 STILL_STARTING = 'still_starting'
-# The holder is still starting and another second launch is already waiting for it and will bring
-# its window to the front: this launch has nothing left to do (#137, no pile-up).
+# The holder is still starting and another second launch waits for it and will bring its window to
+# the front (an earlier one; on Windows a newer one): this launch has nothing left to do (#137, no
+# pile-up).
 WAITING = 'waiting'
 
 # How long a launch that lost the lock keeps trying while the holder does NOT say it is starting.
@@ -63,6 +64,10 @@ STARTING_TIMEOUT_S = 120.0
 STARTING_RETRY_INTERVAL_S = 0.5
 CONNECT_WAIT_MS = 200
 ACK_WAIT_MS = 200
+# Windows, after the primary's answer: how long the right to take the foreground is kept alive
+# while the primary builds its window (2 to 3 s measured, more on a busy disk), and how often.
+SHOWN_LIMIT_S = 15.0
+SHOWN_POLL_MS = 100
 
 # The request on the correction socket (main.on_ipc_ready) and the primary's answer.
 SHOW_REQUEST = 'show'
@@ -78,9 +83,10 @@ ERROR_ALREADY_EXISTS = 183
 LOCK_SUFFIX = '.lock'
 # The lock of the one second launch that waits for a starting primary (#137), beside the primary's.
 WAITER_SUFFIX = '.wait'
-# Windows: the extra named mutexes, appended to the primary mutex's name.
+# Windows, appended to the primary mutex's name: the extra mutex of a primary that is starting,
+# and the shared memory that names the newest launch that waits (NewestWaiter).
 STARTING_MUTEX_SUFFIX = '-starting'
-WAITER_MUTEX_SUFFIX = '-waiter'
+WAITER_SUFFIX_WINDOWS = '-newest-waiter'
 SYNCHRONIZE = 0x00100000
 
 # The phase lines in the POSIX lock file (the line after the pid).
@@ -241,7 +247,7 @@ class WindowsMutex:
         self.name = name
         self.handle = None
         self._k = kernel32
-        self.phases = phases        # the waiter's mutex (#137) has no phase to tell
+        self.phases = phases        # False: a mutex with no phase to tell
         self.starting_handle = None
 
     def _kernel32(self):
@@ -328,6 +334,42 @@ class WindowsMutex:
             self._kernel32().CloseHandle(handle)
 
 
+class NewestWaiter:
+    """Windows: of the launches that wait for a starting primary, only the newest goes on.
+
+    Windows gives the right to take the foreground to the process the user started last and
+    takes it from the others at the next click (design note §6.4), so a launch that gave up for
+    an earlier one, as on Linux, would leave the waiting to a process that may no longer bring
+    the window up. Each launch writes its process id into a few bytes of named shared memory,
+    and one that reads another id leaves. The kernel drops the memory with the last launch that
+    has it open: no file, nothing stale."""
+
+    SIZE = 8
+
+    def __init__(self, name, pid=None, open_page=None):
+        self.name = name
+        self.mark = (os.getpid() if pid is None else pid).to_bytes(self.SIZE, 'little')
+        self._open_page = open_page or self._shared_memory
+        self.page = None
+
+    def _shared_memory(self, name):
+        import mmap
+        return mmap.mmap(-1, self.SIZE, tagname=name)
+
+    def try_acquire(self):
+        self.page = self._open_page(self.name)
+        self.page[:self.SIZE] = self.mark
+        return True
+
+    def replaced(self):
+        return self.page is not None and bytes(self.page[:self.SIZE]) != self.mark
+
+    def release(self):
+        page, self.page = self.page, None
+        if page is not None:
+            page.close()
+
+
 def make_lock(platform=None, environ=None, kernel32=None):
     platform = sys.platform if platform is None else platform
     if platform == 'win32':
@@ -335,13 +377,13 @@ def make_lock(platform=None, environ=None, kernel32=None):
     return PosixLock(lock_path(environ))
 
 
-def make_waiter_lock(platform=None, environ=None, kernel32=None):
-    """The lock of the one second launch that waits for a starting primary (#137): the primary's
-    lock name plus a suffix, with no phase of its own."""
+def make_waiter_lock(platform=None, environ=None):
+    """What keeps it to one second launch that waits for a starting primary (#137), named after
+    the primary's lock: a lock the first one takes, with no phase of its own; on Windows the
+    newest one wins instead (NewestWaiter)."""
     platform = sys.platform if platform is None else platform
     if platform == 'win32':
-        return WindowsMutex(mutex_name(instance_name(environ, platform)) + WAITER_MUTEX_SUFFIX,
-                            kernel32=kernel32, phases=False)
+        return NewestWaiter(mutex_name(instance_name(environ, platform)) + WAITER_SUFFIX_WINDOWS)
     return PosixLock(lock_path(environ) + WAITER_SUFFIX, phases=False)
 
 
@@ -396,19 +438,25 @@ def allow_foreground():
 class Waker:
     """Ask the primary to come to the front; one connection, kept while it is open."""
 
-    def __init__(self, name=None, ensure_app=_ensure_qt_app, allow_foreground=allow_foreground):
+    def __init__(self, name=None, ensure_app=_ensure_qt_app, allow_foreground=allow_foreground,
+                 clock=time.monotonic):
         self.name = name or instance_name()
         self.ensure_app = ensure_app
         self.allow_foreground = allow_foreground
-        self.allowed = False
+        # Called on every connection before the right is passed on: claim() closes its
+        # notification here, because the shell takes the right away when it handles one.
+        self.before_show = lambda: None
+        self.clock = clock
         self.sock = None
         self.buffer = b''
 
     def step(self):
-        """One short attempt; True once the primary has answered."""
-        if not self.allowed:
-            self.allowed = True
-            self.allow_foreground()
+        """One short attempt; True once the primary has answered.
+
+        The right to take the foreground is passed on at the moment it is used, directly before
+        `show` is written and again while the primary has not brought its window up yet (design
+        note §6.4): it lasts only until the next click or key press, or until any process passes
+        a right on."""
         if self.sock is None:
             # Before Qt is imported here: on Windows it loads the MSVC runtime first.
             self.ensure_app()
@@ -420,18 +468,35 @@ class Waker:
                 sock.abort()
                 return False
             self.sock, self.buffer = sock, b''
+            self.before_show()
+            self.allow_foreground()
             sock.write(SHOW_REQUEST.encode('ascii') + b'\n')
             sock.waitForBytesWritten(CONNECT_WAIT_MS)
+        else:
+            self.allow_foreground()     # asked already, the window has not come up yet
         sock = self.sock
         sock.waitForReadyRead(ACK_WAIT_MS)
         self.buffer += bytes(sock.readAll())
         if SHOW_ACK in self.buffer:
+            self.keep_right_until_shown()
             return True
         if sock.state() == QLocalSocket.UnconnectedState:
             # The server went away (an old primary shutting down): start over, closing this
             # one rather than merely forgetting it.
             self.close()
         return False
+
+    def keep_right_until_shown(self):
+        """Windows: the primary answers first and then brings its window up, which takes seconds
+        when the window is not built yet; it closes the connection after that (main.on_ipc_ready).
+        Until then the right is passed on again and again, so that a tray notification of the
+        primary cannot take it away in between. At once over when the window exists."""
+        if sys.platform != 'win32':
+            return
+        limit = self.clock() + SHOWN_LIMIT_S
+        while self.sock.state() == self.sock.LocalSocketState.ConnectedState and self.clock() < limit:
+            self.allow_foreground()
+            self.sock.waitForDisconnected(SHOWN_POLL_MS)
 
     def close(self):
         sock, self.sock = self.sock, None
@@ -546,7 +611,8 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
 
     While the holder says it is starting (#137) the limit is `starting_timeout_s` and the retry
     slower, and only one second launch waits (`waiter_lock`): a further one returns WAITING at
-    once. When the holder says it is ready, the limit is `timeout_s` counted from that moment."""
+    once, or, on Windows, takes the waiting over and the earlier one returns WAITING. When the
+    holder says it is ready, the limit is `timeout_s` counted from that moment."""
     global _held
     started = clock()
     deadline = started + timeout_s
@@ -591,6 +657,10 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                     log(f'Single instance: cannot reach the running WhisperNib ({e!r}); the '
                         'guard is off for this run.')
                     return PRIMARY
+            replaced = getattr(waiter, 'replaced', None)        # Windows only: NewestWaiter
+            if replaced is not None and replaced():
+                log('Single instance: a newer launch waits for WhisperNib instead.')
+                return WAITING
             now = clock()
             seen = _holder_starting(lock, log)
             if seen and not starting:
@@ -612,6 +682,10 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                     # The one waiting launch is also the one that may show the notice (#138).
                     if waiter is not None:
                         notice = _new_notice(notice_factory, now)
+                        if sys.platform == 'win32':
+                            # Connected: closed for good, before the right to the foreground is
+                            # passed on (Waker.step), and not shown after it.
+                            waker_made.before_show = lambda: _close_notice(notice)
                 log(f'Single instance: WhisperNib is still starting; waiting up to '
                     f'{starting_timeout_s:g} s for it.')
             elif starting and not seen:

@@ -513,8 +513,8 @@ what to do next, including that the copy can be ended in the task manager if it 
 
 **One waiter, not a queue.** Several second launches during a long start would each wait, each
 hold a process and each, in the end, wake the window. A launch that sees `starting` takes a
-second lock, the waiter lock (`<lock>.wait` on Linux, `Local\<name>-waiter` on Windows, no
-phase of its own). One that finds it taken returns `WAITING` and exits 0 at once, before any
+second lock, the waiter lock (`<lock>.wait` on Linux, no phase of its own; on Windows the newest
+launch takes the waiting over instead, next paragraph). One that finds it taken returns `WAITING` and exits 0 at once, before any
 heavy import, with nothing shown: the launch that waits will bring the window to the front, which
 is what the later launch wanted too. No dialog and no window pile up, whatever the number of
 launches. The waiter lock is held only while waiting, it is tried and never waited on (§8: no
@@ -522,6 +522,47 @@ circular wait), and the kernel frees it if the waiter dies, after which the next
 waiter. Failing to take it (a lock directory that cannot be written) does not stop the wait.
 A launch that cannot wake at all (`CANNOT_WAKE`, no socket) is decided before the phase is read, so
 it never takes the waiter lock.
+
+**Windows: the window must come to the FRONT (2026-12-16, after 0.3.3-rc.1).** On a real machine
+the window of rc.1 opened behind the window in use 18 times out of 19 after a wait (0.3.2: 3 of 5).
+The rules are Microsoft's ("SetForegroundWindow" and "AllowSetForegroundWindow", Remarks): a
+process may take the foreground when, among others, it is the foreground process, was started by it
+or received the last input event, and it may pass that right on with `AllowSetForegroundWindow`.
+The process it was passed to **loses it at the next input by the user that is not for it, and the
+next time any process passes a right on to another one**. The primary was started a minute ago, so
+it depends on what the second launch passes on. Four consequences, each measured:
+
+- **The right is passed on when it is used**, not at the start of the wait: in `Waker.step()` after
+  the connection stands and directly before `show` is written, for every new connection, and again
+  at each later look while the answer is missing. Passed on once at the start, it was gone in 2 of 4
+  runs without our notification and in 4 of 4 with it: the shell passes a right on itself when it
+  handles a notification, the primary's own tray hints included.
+- **Our notification is closed first** (`before_show`) and, being closed, not shown again. On Linux
+  it stays until the holder says it is ready, as before.
+- **It is kept alive until the window is up** (`keep_right_until_shown`). The primary answers
+  `ok` first and then builds its window (2 to 3 s when it does not exist yet), while the shell is
+  still working off the primary's tray hints. The primary closes the connection after that; until
+  then, for at most `SHOWN_LIMIT_S`, the launch passes the right on every 100 ms. With the window
+  already built this is over at once.
+- **The newest launch waits, not the first** (`NewestWaiter`). Every further double click is input
+  that takes the right from the launches before it: with three clicks, all calls of the first waiter
+  were refused (18 of 18) and the window stayed behind (4 of 4). Only the launch of the last click has
+  it. So each launch writes its process id into a few bytes of named shared memory
+  (`Local\<name>-newest-waiter`), and a waiting launch that reads another id leaves with `WAITING`,
+  at its next look. There is still one waiter, one notification and one dialog; the notification of
+  the earlier launch goes and the newer one shows its own after the same delay.
+
+**The dialogs** of a second launch had the same fault for another reason. Windows activates the
+first window of a program by itself only for a while after its start: a plain dialog came to the
+front 6 s after the start and stayed behind after 125 s, with and without a notification. The
+documented call still succeeds then, so `report_not_responding` asks for it once the dialog is
+shown (`raise_()`, `activateWindow()`, which is `SetForegroundWindow` in Qt's Windows plugin).
+
+**What stays behind on purpose:** when the user goes on to work in another window while the launch
+waits, the right is gone by the rules above, and the window opens behind with its taskbar button
+flashing. That is what Windows wants ("An application cannot force a window to the foreground while
+the user is working with another window"), and no trick is used against it: no simulated key
+press, no `AttachThreadInput`, no topmost window.
 
 **What the user sees.** No window and no dialog while the wait lasts, but (since #138) one
 system notification, after a short delay. Why no window or dialog:
@@ -544,14 +585,16 @@ and the first copy shows nothing until its tray appears (65 s into the measured 
 waiting launch asks the operating system for a notification, "WhisperNib 正在啟動 / 電腦剛開機時可能
 要一分多鐘，好了會自動打開視窗。", and nothing more:
 
-- **Who and when.** Only the launch that took the waiter lock (a third and a fourth never make one),
+- **Who and when.** Only the launch that waits (on Linux a third and a fourth never make one; on
+  Windows a newer launch takes the waiting over, and the earlier one's notification goes with it),
   after `NOTICE_DELAY_S` = 1.5 s of waiting. The wait loop ticks every 0.5 s while the holder is
   starting, so it appears between 1.5 and 2.0 s; a Windows balloon needs another half to one second
   of its own, so the user sees it about 3 s after the click, which is about where a click starts to
   look ignored. A copy that is ready within 1.5 s is woken and nothing was ever shown (a short flash
   that disappears at once is worse than no sign). **Once:** a notice that was closed is never shown
   again in the same launch.
-- **Taken away** when the holder says it is ready (the wake that follows is the sign of life), and in
+- **Taken away** when the holder says it is ready (the wake that follows is the sign of life), on
+  Windows already when it accepts the connection, shortly before that (see above), and in
   `claim()`'s `finally`, whichever way the wait ends: WOKE, STILL_STARTING (the dialog then stands
   alone), PRIMARY, a fail-open exception. Where the system lets a program do it: Windows
   `NIM_DELETE`, Linux `CloseNotification` with the id the daemon returned.
@@ -604,28 +647,36 @@ waiting launch asks the operating system for a notification, "WhisperNib 正在�
   compares them with the compiled catalogue, so `translations/whisperwriter_zh_TW.ts` stays the one
   source. The language is looked up when the notice is shown, not before.
 
-**Not proved on Windows.** `OpenMutexW` and the `-starting` / `-waiter` mutexes are tested
-against a fake `kernel32` only (as the main mutex was in 0.2.1), the `ctypes` signature of
-`OpenMutexW` has not been run, and the real start-then-wake sequence on a slow machine has not been
-run. The same holds for the whole notification (#138): `Shell_NotifyIconW`, the 976-byte
-`NOTIFYICONDATAW`, `ExtractIconExW`, the `STATIC` message-only window, `GetUserPreferredUILanguages`
-and what Windows shows are tested against fakes only. The checklist for the test machine is §6.5.
+**Proved on a real Windows (zh-TW Windows Server 2022, 2026-12-16, 0.3.3-rc.1):** the `-starting`
+mutex, the wait and its limits, the notification with its texts, logo and "WhisperNib" as the app
+name, and that it goes again. Not proved: a slow start right after a restart (the first copy was
+suspended instead), Focus Assist, and the notification in English. The unit tests use fakes for
+every Windows call. The checklist for the test machine is §6.5.
 
 ### 6.5 Checklist for the Windows test machine (#137)
 
+**"In front" is measured, never judged by whether the window came up** (in 0.3.3-rc.1 it came up
+every time, behind the window in use): another window is open and covers the place (Explorer is enough);
+the second launch is a real double click or Enter in Explorer, so that Windows gives it the right
+a user's click gives; then, about 2 s after the window appeared and with no input in between,
+`GetForegroundWindow()` is the window, and `WindowFromPoint` at a grid of points over its rectangle
+(9 x 9) finds it at every one. A window that stayed behind has 0 of 81. Repeat each case at least
+five times: the fault is a matter of order in time, and 0.3.2 had it in some runs only. While a
+*ready* copy is suspended its keyboard hook slows all input of the session down: resume or end it
+soon.
+
 1. Restart the machine, start WhisperNib, and within the first seconds start it again, two
    or three times in a row (the icon, then the Start menu entry). Expected: no dialog; the settings
-   window (or the tray) comes to the front by itself once the first copy is up; the log of
-   the first copy shows one wake request.
+   window comes to the front (as defined above) by itself once the first copy is up.
 2. Process Explorer, Handles tab of the first copy while it starts: `Local\whisperwriter-<user>`
    and `Local\whisperwriter-<user>-starting` are both open; after the `settings window ready`
-   line only the first one. A waiting second launch also holds `...-waiter`.
+   line only the first one. A waiting second launch holds the section `...-newest-waiter`.
 3. Hold the first copy in a start that never ends (suspend its process in Process Explorer
-   before its tray shows) and start it again: after 120 s one dialog 「WhisperNib 還在啟動中」, exit
-   status 3; the first copy is untouched. Resume it, then start again: the window comes up at
+   before its tray shows) and start it again: after 120 s one dialog 「WhisperNib 還在啟動中」, in
+   front, exit status 3; the first copy is untouched. Resume it, then start again: the window comes up at
    once.
 4. Resume-then-hang: a copy that is up (tray visible) and suspended: the second launch reports
-   「已在執行但沒有回應」 after about 20 s, as in 0.3.2.
+   「已在執行但沒有回應」 after about 20 s, as in 0.3.2, in front.
 5. End the first copy in the task manager while a second launch waits: the second launch becomes
    the primary (its tray appears), with no dialog.
 6. An update from 0.3.2 (an old holder has no `-starting` mutex): a second launch during the
@@ -645,8 +696,9 @@ The notification (#138):
    window comes to the front the notification is gone (or, if Windows keeps toasts in the
    notification center, say so). A second WhisperNib tray icon flashes in the notification area
    for the length of the balloon, then disappears.
-9. Start WhisperNib a third and a fourth time while it is up: nothing more appears, and no
-   second tray icon or window.
+9. Start WhisperNib a third and a fourth time while it is up: the earlier waiting launch leaves
+   within about 2 s and takes its notification along, the newest one shows its own; never two at
+   once, no window, one waiting process. Resume the first copy: one window, in front.
 10. A first copy that is ready within 1 s of the second launch: no notification at all.
 11. Turn Focus Assist (Do Not Disturb) on and repeat 8: nothing is shown (fine), the window still
     comes up by itself, and there is no leftover tray icon.

@@ -635,7 +635,27 @@ def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MES
     app = QApplication.instance() or QApplication(sys.argv)
     apply_theme(app)
     i18n.apply(None, app)
-    Modal.message(None, tr(title), tr(message))
+    # Windows brings the first window of a program to the front by itself only for a while after
+    # the program was started, and this one was started up to two minutes ago (measured, #137):
+    # ask for it, once the dialog is shown. 0 ms: the first turn of the dialog's own loop.
+    asking = QTimer()
+    asking.setSingleShot(True)
+    asking.timeout.connect(_bring_dialog_to_front)
+    if sys.platform == 'win32':
+        asking.start(0)
+    try:
+        Modal.message(None, tr(title), tr(message))
+    finally:
+        asking.stop()
+
+
+def _bring_dialog_to_front():
+    """SetForegroundWindow, through Qt. Windows refuses when the user has gone on to work in
+    another window meanwhile, and that is right."""
+    dialog = QApplication.activeModalWidget()
+    if dialog is not None:
+        dialog.raise_()
+        dialog.activateWindow()
 
 
 def report_still_starting():
