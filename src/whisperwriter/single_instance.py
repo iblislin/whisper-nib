@@ -38,6 +38,10 @@ NOT_RESPONDING = 'not_responding'
 # (its path is too long for Qt and /run/user/<uid> is not usable): told so, never PRIMARY,
 # which would make a second instance (round 5, code review).
 CANNOT_WAKE = 'cannot_wake'
+# #33: this is the AppImage and the WhisperNib that runs is a source install's. The lock is shared
+# on purpose (two programs on one hotkey type everything twice), but their settings and recordings
+# are not, so bringing the other one's window up would pass it off as this one's.
+OTHER_INSTALL = 'other_install'
 # The holder is alive but was still starting when the (longer) starting limit ran out (#137).
 STILL_STARTING = 'still_starting'
 # The holder is still starting and another second launch is already waiting for it and will bring
@@ -202,6 +206,27 @@ class PosixLock:
         except ValueError:
             return False
         return _pid_alive(pid)
+
+    def holder_executable(self):
+        """The program of the process that holds this lock, or None when that cannot be told. Call
+        it on a lock this process does NOT hold.
+
+        The pid in the file only counts when the kernel agrees (/proc/locks: this pid has a lock
+        on this file), so neither what an earlier holder left nor a reused pid can name the wrong
+        program. Every version writes its pid there, and from its first moment on: this knows a
+        holder that is still starting, long before there is a socket (#33)."""
+        try:
+            with open(self.path, 'rb') as f:
+                pid = f.read(64).split()[0].decode('ascii')
+                inode = str(os.fstat(f.fileno()).st_ino)
+            with open('/proc/locks', encoding='ascii', errors='replace') as f:
+                # "1: FLOCK  ADVISORY  WRITE 4711 08:02:131 0 EOF"; the device is left out, it is
+                # not the one stat() gives on btrfs
+                held = any(words[4:5] == [pid] and words[5].rpartition(':')[2] == inode
+                           for words in map(str.split, f) if len(words) > 5)
+            return os.readlink(f'/proc/{int(pid)}/exe') if held else None
+        except (OSError, ValueError, IndexError):
+            return None
 
     def release(self):
         fd, self.fd = self.fd, None
@@ -414,6 +439,41 @@ class Waker:
             sock.abort()
 
 
+def primary_executable(name):
+    """
+    The program listening on the socket `name` (Linux), or None when that cannot be told: no
+    listener yet, another system. The kernel names the process (SO_PEERCRED), not the lock file or
+    the other program, so it is right for every older version too. The connection says nothing;
+    the primary drops it (main.IPC_CLIENT_DEADLINE_MS).
+    """
+    import socket
+    import struct
+    try:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(CONNECT_WAIT_MS / 1000)
+            sock.connect(name)
+            pid = struct.unpack('3i', sock.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))[0]
+        return os.readlink(f'/proc/{pid}/exe')
+    except (OSError, AttributeError, TypeError):
+        return None
+
+
+def is_other_install(lock, waker=None):
+    """For the AppImage: whether the running primary is some other kind of WhisperNib. Its own kind
+    has the same program name, on another mount. The lock says who holds it; where it cannot, the
+    socket is asked, unless `waker` has a connection already. False when neither can tell."""
+    if not (getattr(sys, 'frozen', False) and sys.platform == 'linux'):
+        return False
+    try:
+        other = lock.holder_executable()
+        if other is None and getattr(waker, 'sock', None) is None:
+            other = primary_executable(instance_name())
+    except Exception:  # noqa: BLE001 -- an extra question, never a reason to stop
+        return False
+    return other is not None and os.path.basename(other) != os.path.basename(sys.executable)
+
+
 _held = None    # the lock this process holds as the primary
 
 
@@ -480,9 +540,9 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
           starting_timeout_s=STARTING_TIMEOUT_S, waiter_lock=None, notice_factory=None):
     """Become the primary, or wake the one that is.
 
-    Returns PRIMARY, WOKE, WAITING, STILL_STARTING, NOT_RESPONDING or CANNOT_WAKE. Fails open
-    (PRIMARY, one log line) on any unexpected exception, in the lock or in the waking (design
-    note §5.3).
+    Returns PRIMARY, WOKE, WAITING, STILL_STARTING, NOT_RESPONDING, CANNOT_WAKE or OTHER_INSTALL.
+    Fails open (PRIMARY, one log line) on any unexpected exception, in the lock or in the waking
+    (design note §5.3).
 
     While the holder says it is starting (#137) the limit is `starting_timeout_s` and the retry
     slower, and only one second launch waits (`waiter_lock`): a further one returns WAITING at
@@ -512,6 +572,11 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
             except Exception as e:  # noqa: BLE001
                 log(f'Single instance: cannot take the lock ({e!r}); the guard is off for this run.')
                 return PRIMARY
+            # Asked every time, and before anything waits: another holder may have come, and the
+            # AppImage has nothing to wait for while a source install starts (#33).
+            if waker is None and is_other_install(lock, waker_made):
+                log('Single instance: the WhisperNib of a source install is running.')
+                return OTHER_INSTALL
             if waker_made is None:
                 # Before the phase is read: a launch with no socket to wake with must not take
                 # the waiter lock, and reports at once whatever the holder is doing.

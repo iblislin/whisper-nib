@@ -5,7 +5,7 @@ Where the API key is kept (#48).
 
 A key lives in the OS credential store -- Windows Credential Manager, or the Linux Secret
 Service (GNOME Keyring, KWallet, KeePassXC) -- through `keyring`, one entry per server origin:
-service `WhisperNib`, user name `api:<origin>` (origin(): lower-case scheme and host, the default
+service `WhisperNib` (`WhisperNib-AppImage` in the Linux AppImage, #33), user name `api:<origin>` (origin(): lower-case scheme and host, the default
 port and the path dropped), so switching the profile's `base_url` picks another key by itself.
 Where no store is available the key goes to `<user data dir>/credentials.json`, created 0600 from
 the first byte; Settings keeps saying so (backend() names the file).
@@ -49,6 +49,9 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 _log = logging.getLogger(__name__)
 
 SERVICE = 'WhisperNib'
+# #33: the AppImage's own entries. With one name for both, removing a key in the AppImage being
+# tried out would remove the source install's.
+APPIMAGE_SERVICE = 'WhisperNib-AppImage'
 FILE_NAME = 'credentials.json'
 ENV_VAR = 'OPENAI_API_KEY'
 KEYRING_TIMEOUT_S = 5.0
@@ -100,6 +103,11 @@ def _forget(origin_=None):
         else:
             _cache.pop(origin_, None)
         _forgotten += 1
+
+
+def service():
+    """The store's service name of this kind of installation."""
+    return APPIMAGE_SERVICE if app_paths.is_appimage_build() else SERVICE
 
 
 def file_path():
@@ -216,8 +224,8 @@ def _block(reason):
 
 
 def _write_and_read(store, user, key):
-    store.set_password(SERVICE, user, key)
-    return store.get_password(SERVICE, user)
+    store.set_password(service(), user, key)
+    return store.get_password(service(), user)
 
 
 # --- the file fallback -------------------------------------------------------------------------
@@ -358,7 +366,7 @@ def _lookup(origin_):
         return None, backend()
     store_, kind = found
     try:
-        value = _call(store_.get_password, SERVICE, user)
+        value = _call(store_.get_password, service(), user)
     except _Timeout:
         _block('timeout')
         return None, None
@@ -419,7 +427,7 @@ def delete(base_url):
     if found is None:
         return
     try:
-        _call(found[0].delete_password, SERVICE, user)
+        _call(found[0].delete_password, service(), user)
     except _Timeout:
         _block('timeout')
         raise CredentialError('the credential store did not answer')

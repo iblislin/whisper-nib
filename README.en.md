@@ -54,6 +54,21 @@ This project used to be called WhisperWriter zh-TW; upgrading from an older vers
 
 **Uninstall**: Windows Settings, Apps, Installed apps, "WhisperNib", Uninstall. The desktop shortcut the installer made goes with it. Your settings, recordings and logs stay in `%APPDATA%\WhisperNib` (`%APPDATA%\WhisperWriter` on a computer upgraded from an older version, see "Folder names" below); delete that folder yourself for a full clean-up. **The model files stay too**: the model the full installer carries and any model you downloaded in the app both live in `%LOCALAPPDATA%\WhisperNib\models` (`%LOCALAPPDATA%\WhisperWriter\models` on an upgraded computer; 0.8-1.5 GB); uninstalling does not delete them, so delete that folder by hand like the settings and recordings.
 
+### Linux (AppImage)
+
+From 0.3.3 there is a Linux version in one file: nothing to install, no root rights.
+
+1. Download `WhisperNib-<version>-x86_64.AppImage` from the [Releases page](https://github.com/iblislin/whisper-nib/releases) into a folder you can write to (for example `~/Applications`), so that the program can update itself. `SHA256SUMS-linux.txt` can be checked with `sha256sum -c`.
+2. Make it executable (in the file manager's Properties, or `chmod +x WhisperNib-*.AppImage`), then double-click it.
+3. It carries no speech model: on the first start the Status page takes you to the download (about 0.9 GB). API mode needs no model.
+
+- **Needs** an x86_64 desktop with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora, or later. It uses the graphics card through a Vulkan driver, else the processor. On a system without FUSE start it with `./WhisperNib-….AppImage --appimage-extract-and-run`.
+- **Limits on Wayland**: an X11 session needs no set-up. In a Wayland session **the recording hotkey and the paste work only with programs that still use X11** (on KDE Plasma the hotkey works everywhere); the rest works as usual. Where the desktop offers an X11 session, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: "Ubuntu on Xorg"). Details per desktop: [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用) (in Chinese).
+- **Its data** is all in `~/.config/WhisperNib-AppImage`, apart from an installation from source: trying the AppImage does not touch that one's settings or recordings. Only one of the two can run at a time, because both would answer the same hotkey.
+- **To remove it** delete the AppImage file and that folder.
+
+For CUDA on NVIDIA cards (faster-whisper) [install from source](docs/dev-setup.md).
+
 ## First run
 
 Start "WhisperNib" from the Start menu (or the desktop shortcut). The first launch creates `%APPDATA%\WhisperNib\config.yaml` from the defaults, loads the model (seconds to tens of seconds) and opens the main window. Later launches stay in the tray (bottom right of the taskbar, maybe behind the ^ arrow) and show one notification saying so.
@@ -155,22 +170,23 @@ From 0.3.0 the 「逐字稿」 (Transcripts) entry in the tray menu and the main
 - **Review and edit**: click a subtitle to fix the text, see the waveform and play that stretch (decoded from the original file on demand; the program stores no audio); Shift+click selects a range. When the original file has moved only the text can be seen, and "Choose the file again…" points to the new place. Text edited in a transcript never goes into the correction records (`corrections.jsonl`).
 - **Export**: with a transcript open, the export toolbox sits under its lines: choose the format and the range, then press "Export…"; a file is written only then, where the save dialog says. Its "Advanced" switch (off by default, remembered) shows the subtitle style: text colour, background colour, background opacity and font size (remembered for next time), with a live preview below. Formats differ in what they can carry, and an option a format cannot express is greyed with the reason: ASS and WebVTT take all four, SRT only the text colour (some players ignore it), TXT no style. Nothing pops up once a file is written: a folder icon button joins "Export…", opens the export folder when pressed and lists the folder and the file names in its tooltip; it appears only for a transcript that was exported. Formats are SRT, WebVTT, ASS and TXT, for everything or the selected range; times are absolute times in the source file, so the subtitles fit the original video, and TXT has none. A subtitle lasts at most 7 seconds and has at most two lines.
 - **Resume**: when the program exits or crashes in the middle, the transcript is listed as 「已中斷」 (interrupted) at the next start, its finished part can be read, and "Resume" carries on after the last finished sentence.
-- **FFmpeg**: the Windows build ships a decode-only FFmpeg (LGPL; licence and source location in the About page); Linux uses the system `ffmpeg`, or the file named by the `WHISPERNIB_FFMPEG` environment variable.
+- **FFmpeg**: the Windows build ships a decode-only FFmpeg (LGPL; licence and source location in the About page); so does the Linux AppImage; an installation from source uses the system `ffmpeg`, or the file named by the `WHISPERNIB_FFMPEG` environment variable.
 
 The timing measurements and the checks still to be made are in [`docs/transcriber-report.md`](docs/transcriber-report.md).
 
 ## Updates
 
-Only the Windows installer can update itself. The Updates page shows the installed version and channel; "Check for updates" tells you the result right there, and "Download and update" installs a newer version.
+The Windows installer and the Linux AppImage can update themselves (the Windows portable zip and a run from source cannot). The Updates page shows the installed version and channel; "Check for updates" tells you the result right there, and "Download and update" installs a newer version.
 
 - The program checks soon after start and every 24 hours (switch "Auto check" off on the Updates page). A new version only produces a notification and a tray item "Update to X.Y.Z…"; **nothing is downloaded until you confirm**.
 - After you confirm, it downloads the MSI of the model build you already have (q8_0 or f16), checks the disk space and the SHA-256, quits, installs, reopens, and tells you whether it worked. If it fails the current version stays. No administrator rights are needed.
+- **The AppImage** downloads the new AppImage and replaces its own file. The file keeps its name, even with an old version number in it, so menu and autostart entries stay valid. A new version that does not start on this computer is replaced by the old one again. In a folder you cannot write to, the program says so and links to the download page.
 - **Channel**: `stable` offers released versions only; `beta` also offers `-rc.N` betas and the release that follows them. A channel change takes effect after a restart.
 - Checking and downloading contact GitHub (`api.github.com`); apart from API mode that is the only time the program uses the network on its own.
 
 ## Where recordings and logs live
 
-**Folder names**: all user data is in `%APPDATA%\WhisperNib` and is **never uploaded**. A computer that used WhisperWriter zh-TW before keeps using its existing `%APPDATA%\WhisperWriter` (and `%LOCALAPPDATA%\WhisperWriter` for models and update files); nothing is moved or copied, so the folder name does not change on upgrade. Wherever this text says `%APPDATA%\WhisperNib`, read `%APPDATA%\WhisperWriter` on such a computer. The Diagnostics page and the tray's "Open log folder" show and open the one actually in use.
+**Folder names**: all user data is in `%APPDATA%\WhisperNib` and is **never uploaded**. A computer that used WhisperWriter zh-TW before keeps using its existing `%APPDATA%\WhisperWriter` (and `%LOCALAPPDATA%\WhisperWriter` for models and update files); nothing is moved or copied, so the folder name does not change on upgrade. Wherever this text says `%APPDATA%\WhisperNib`, read `%APPDATA%\WhisperWriter` on such a computer. The Diagnostics page and the tray's "Open log folder" show and open the one actually in use. The Linux AppImage keeps everything in this table (and its models) in `~/.config/WhisperNib-AppImage`.
 
 | Location | What it holds |
 |---|---|
@@ -193,7 +209,7 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 5. **"The GPU failed; switched to the CPU (slower)", or the program fails while loading the model at start**: when the recogniser fails on the graphics card, the program re-transcribes the dictation on the processor and stays on it until restarted (slower); if the processor fails too you get "Transcription failed". To use the processor on purpose, set "Device" to CPU on the Model page. If the card fails while the model loads at start, the program does not fall back and cannot start; open `%APPDATA%\WhisperNib\config.yaml` (`%APPDATA%\WhisperWriter\config.yaml` on an upgraded computer) in Notepad, set `device` under `model_options`, `whispercpp:` to `cpu`, and send back the `logs` folder.
 6. **Garbled text on some graphics card**: note whether you run q8_0 or f16, try the environment variable `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`, and send back `logs`. On Intel integrated graphics Flash attention is switched off automatically (the main suspect for crashes there, and slower), so no manual change is needed.
 7. **Simplified characters, or the same wrong word every time**: make sure Language is "中文 (zh)"; set "OpenCC config" on the Post processing page to `s2tw` (characters only) or `s2twp` (wording too); put words that are always mis-heard into Replacements and proper nouns into Custom vocabulary (hotwords).
-8. **The update fails, or "Check for updates" is greyed out**: on failure the current version stays, the reason is in the notification, and the steps are in `logs\updater.log` and `logs\msiexec-update.log`. A greyed button with the message that this version has no updater means you are running from source, or not the Windows installer.
+8. **The update fails, or "Check for updates" is greyed out**: on failure the current version stays, the reason is in the notification, and the steps are in `logs\updater.log` and `logs\msiexec-update.log`. A greyed button with the message that this version has no updater means you are running from source, or the Windows portable zip.
 9. **After a restart of Windows the program does not open and says "Failed to start embedded python interpreter"**: an old file left waiting by an earlier update replaced the new one during the restart. Install the current version again; that repairs it and keeps your settings (the cause is in [`docs/windows-msi.md`](docs/windows-msi.md), in Chinese). If Windows has not restarted yet and the program warns that "WhisperNib will not start after the next restart", "Repair now" fixes it beforehand, without installing again; when that button is missing, install again after the restart.
 
 ## Development

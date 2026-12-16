@@ -20,6 +20,12 @@ launchers arrange. In the frozen Windows build (docs/windows-msi.md):
 Relative paths in model_options.whispercpp are resolved against the install dir, so the
 shipped default config does not depend on where the MSI put the app.
 
+The frozen Linux build (the AppImage, #33, docs/linux-appimage.md) has the same layout inside
+the mounted image, <mount>/usr/lib/whispernib/, a new place on every start, and ALL its user data
+in one folder of its own, ~/.config/WhisperNib-AppImage (APPIMAGE_DIR_NAME): nothing a source
+install on the same machine has (src/config.yaml, recordings/, the statistics and models in
+~/.config/WhisperNib) is read, written or migrated by it. Decided 2026-12-16.
+
 Everything here is a pure function of its arguments or of sys/os.environ, so the
 resolution rules are testable on Linux by passing `frozen`, `executable`, `meipass` and
 `environ` explicitly.
@@ -36,6 +42,8 @@ APP_DIR_NAME = 'WhisperWriter'
 # did keeps its WhisperWriter folders (nothing is moved or copied).
 LEGACY_APP_DIR_NAME = APP_DIR_NAME
 NEW_APP_DIR_NAME = 'WhisperNib'
+# #33: the AppImage's one data folder. No legacy name and no candidates: it never looks elsewhere.
+APPIMAGE_DIR_NAME = 'WhisperNib-AppImage'
 CONFIG_FILE = 'config.yaml'
 DEFAULT_CONFIG_FILE = 'default-config.yaml'
 LOG_FILE = 'whisperwriter.log'
@@ -51,6 +59,18 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 def is_frozen(frozen=None):
     """True inside a PyInstaller bundle."""
     return bool(getattr(sys, 'frozen', False)) if frozen is None else bool(frozen)
+
+
+def is_appimage_build(environ=None, frozen=None, platform=None):
+    """True in the frozen Linux build (#33), which keeps its data apart from a source install.
+
+    The tests of the frozen Windows build run on Linux with only `frozen` set, or with %APPDATA%:
+    neither is this build, which has PyInstaller's sys._MEIPASS and whose AppRun removes the
+    variable (so that a Linux user's environment cannot say otherwise)."""
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    return (is_frozen(frozen) and platform == 'linux' and hasattr(sys, '_MEIPASS')
+            and not environ.get('APPDATA'))
 
 
 def bundle_dir(frozen=None, meipass=None):
@@ -109,6 +129,11 @@ def _user_data_base(environ):
 def user_data_dir_candidates(environ=None):
     """The per-user data folders, the one in use first (see app_dir_candidates())."""
     environ = os.environ if environ is None else environ
+    if is_appimage_build(environ):
+        base = environ.get('XDG_CONFIG_HOME') or ''
+        if not os.path.isabs(base):     # unset, or relative, which the XDG specification ignores
+            base = os.path.join(os.path.expanduser('~'), '.config')
+        return [os.path.join(base, APPIMAGE_DIR_NAME)]
     return app_dir_candidates(_user_data_base(environ), USER_DATA_MARKERS)
 
 
@@ -145,6 +170,8 @@ def user_profiles_dir(environ=None, platform=None):
     if platform.startswith('win'):
         base = environ.get('APPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Roaming')
         return os.path.join(app_dir(base, USER_DATA_MARKERS), PROFILES_DIR_NAME)
+    if is_appimage_build(environ, platform=platform):
+        return os.path.join(user_data_dir(environ), PROFILES_DIR_NAME)
     base = environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
     return os.path.join(base, 'whisperwriter', PROFILES_DIR_NAME)
 
@@ -382,6 +409,14 @@ def prepare_frozen_environment():
         if sys.stderr is None:
             sys.stderr = log
     os.chdir(bundle_dir())
+    if sys.platform == 'linux':
+        # #33, the AppImage: xdg-open and the like must not load the bundle's libraries, nor keep
+        # the image mounted after this program ended
+        from whisperwriter import appimage
+        appimage.clean_child_environment(bundle_dir(), os.environ)
+        appimage.close_files_in_children()
+        # which file this is, while it still surely is: the updater replaces that one and no other
+        appimage.remember_running_file(sys.executable, os.environ)
     # Recordings: no WHISPER_RECORDINGS_DIR is pre-set any more (rc.4), since it would hide
     # misc.recordings_dir; recordings_dir() resolves the same %APPDATA% default itself.
     config = user_config_path()

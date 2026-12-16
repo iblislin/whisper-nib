@@ -707,6 +707,12 @@ offered to the status page as the fact `last_api_timing`.
   installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>,
   install_dir=app_paths.install_dir())` (the last one since #130). `auto_check` is
   true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
+  In the Linux AppImage (#33, `app_paths.is_appimage_build()`) the controller is
+  `appimage_update_ui.controller(...)` with the same arguments except `before_install` and
+  `install_dir` (no installer, no bundled model), `start_args=sys.argv[1:]` and
+  `prepare_exit=self.prepare_appimage_exit`.
+- `prepare_appimage_exit()` (#33): `stop_result_thread()`, `prepare_update_exit()`, then every
+  top-level window is hidden: the process lives on until the new version has reported.
 - `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
   `tray_icon` (missing → none). The update controller calls it right before it starts msiexec;
   `updater.hard_exit` then ends the process without Qt teardown, so the icon is taken away here.
@@ -782,6 +788,9 @@ offered to the status page as the fact `last_api_timing`.
   `sys.argv[1:]` (changed in #18: from source `sys.argv[0]` is the path of
   `src/whisperwriter/main.py`, which cannot run as a script because it imports the
   `whisperwriter` package; the child finds the package through the inherited `PYTHONPATH`).
+  On Linux a frozen program that runs from an AppImage (#33, `appimage.current_file()`, which follows a file renamed meanwhile) starts the
+  `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
+  process.
 - `run()`: `sys.exit(app.exec())`.
 
 ## 17. Activation key handling
@@ -958,6 +967,10 @@ nothing (pinned by `tests/test_tls.py`).
     「WhisperWriter 已在執行（無法喚醒視窗）」, and `CANNOT_WAKE_MESSAGE` (open it from its tray
     icon), through the same `report_not_responding(title, message)`. Then exit 3. It never
     starts a second instance.
+  - `OTHER_INSTALL` (#33): this is the AppImage and the lock's holder is a source install
+    (`single_instance.is_other_install`). `OTHER_INSTALL_TITLE` / `OTHER_INSTALL_MESSAGE` through
+    `report_not_responding`, then exit 3; the other program's window is left alone. Decided
+    before any waiting, also while the source install is still starting.
   - `PRIMARY`: go on.
 
 **(1)** `frozen_paths = app_paths.prepare_frozen_environment()`. On the frozen Windows build

@@ -1,0 +1,62 @@
+#!/bin/sh
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# What the AppImage runs (#33, docs/linux-appimage.md): the environment bin/whispernib gives the
+# source install, minus what only that one needs (the venv, the CUDA libraries, the repository as
+# working directory), then the frozen program. POSIX sh: /bin/sh is dash on Debian and Ubuntu.
+set -eu
+
+HERE=$(dirname "$(readlink -f "$0")")
+APP="$HERE/usr/lib/whispernib"
+
+if [ "${1:-}" = --version ]; then
+    sed -n 's/.*"version": "\([^"]*\)".*"commit": "\([^"]*\)".*/WhisperNib \1 (\2)/p' \
+        "$APP/_internal/build-info.json"
+    exit 0
+fi
+
+# A restart from the settings window, or a start from a program that is itself a PyInstaller
+# bundle, inherits the bootloader's variables; this makes the bootloader ignore them.
+export PYINSTALLER_RESET_ENVIRONMENT=1
+
+# The AppImage keeps its data apart from a source install (app_paths.is_appimage_build). These name
+# a source install's folders and profile, set in a shell's start-up file or by bin/whispernib, or
+# are Windows' folder variables (Wine): inherited here, they would lead into that data.
+unset APPDATA LOCALAPPDATA WHISPER_RECORDINGS_DIR WHISPER_STATS_TSV \
+    WHISPERWRITER_PROFILE WHISPERWRITER_PROFILES_DIR
+
+# The hotkey and the paste go through an X server; a Wayland desktop provides one (XWayland), and
+# without any the program would end in a traceback that nobody who clicked an icon gets to see.
+if [ -z "${DISPLAY:-}" ]; then
+    say='WhisperNib needs an X11 session, or XWayland in a Wayland session. / WhisperNib 需要 X11 工作階段，或在 Wayland 工作階段啟用 XWayland。'
+    echo "$say" >&2
+    if command -v notify-send > /dev/null; then notify-send WhisperNib "$say" || true; fi
+    exit 1
+fi
+# In a Wayland session the windows go through XWayland as well (#49). With Qt's own Wayland plugin
+# the status label opens in the middle of the screen and takes the focus, and the hotkey that should
+# end the recording is never seen (measured, docs/linux-appimage.md). A platform the user chose wins.
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"; fi
+
+# The desktop's own file dialog through the XDG portal, as in bin/whispernib; Qt falls back to its
+# built-in dialog when no portal answers. A theme the user chose wins.
+export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
+
+# xdotool and xsel, which put the text into the window (a stock desktop has neither). In front:
+# an old host xdotool lacks a command the program uses. A host xclip or wl-copy is still
+# preferred over xsel (pyperclip).
+case ":$PATH:" in
+    *":$APP/tools:"*) ;;
+    *) PATH="$APP/tools:$PATH" ;;
+esac
+
+# The bundled Qt has an ibus input-method plugin and none for fcitx; fcitx5 answers on the ibus
+# protocol, and the plugin only starts when an `ibus-daemon` is on PATH (the whole story is in
+# bin/whispernib). Only for this program.
+if [ "${QT_IM_MODULE:-}" = fcitx ]; then
+    export QT_IM_MODULE=ibus
+    PATH="$APP/libexec/fake-ibus:$PATH"
+fi
+export PATH
+
+exec "$APP/WhisperNib" "$@"

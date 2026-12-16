@@ -55,8 +55,9 @@ def legacy_tsv_path(environ=None, platform=None):
     on any other platform."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
-    if not platform.startswith('linux'):
-        return None
+    from whisperwriter import app_paths
+    if not platform.startswith('linux') or app_paths.is_appimage_build(environ):
+        return None         # (the AppImage, #33, takes nothing over from a source install)
     return environ.get(LEGACY_TSV_ENV) or os.path.expanduser(
         '~/.local/share/whisperwriter/dictation-stats.tsv')
 

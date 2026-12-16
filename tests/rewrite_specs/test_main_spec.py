@@ -2551,7 +2551,7 @@ class ExitAndRestartSpec(Base):
         host.cleanup = lambda: order.append('cleanup')
         with mock.patch.object(main.QApplication, 'quit', lambda: order.append('quit')), \
                 mock.patch.object(main.QProcess, 'startDetached',
-                                  lambda exe, args: order.append(('start', exe, args))), \
+                                  lambda exe, args, *folder: order.append(('start', exe, args, *folder))), \
                 mock.patch.object(sys, 'argv', ['/app/src/whisperwriter/main.py', '--flag']), \
                 mock.patch.object(sys, 'executable', '/usr/bin/python-x'), \
                 mock.patch.object(sys, 'frozen', frozen, create=True):
@@ -2568,6 +2568,17 @@ class ExitAndRestartSpec(Base):
     def test_a_frozen_executable_is_started_without_its_own_path_as_a_script(self):
         order = self.restart(frozen=True)
         self.assertEqual(order[-1], ('start', '/usr/bin/python-x', ['--flag']))
+
+    @unittest.skipUnless(sys.platform == 'linux', 'AppImages exist on Linux only')
+    def test_an_appimage_is_restarted_through_its_file(self):
+        # #33: sys.executable is on the image's own mount, which ends with this process
+        with mock.patch.dict(os.environ, {'APPIMAGE': __file__, 'APPDIR': '/usr/bin',
+                                          'HOME': '/home/u'}):
+            order = self.restart(frozen=True)
+            source = self.restart(frozen=False)
+        self.assertEqual(order[-1], ('start', __file__, ['--flag'], '/home/u'))
+        # a source install started from a terminal that is an AppImage is not one itself
+        self.assertEqual(source[-1][1], '/usr/bin/python-x')
 
     def test_run_enters_the_event_loop_and_exits_with_its_code(self):
         app = mock.Mock()

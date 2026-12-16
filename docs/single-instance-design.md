@@ -659,6 +659,38 @@ The notification (#138):
 14. Task Manager, Details: the waiting second launch's memory stays small (no Qt widgets), and
     `WhisperNib.exe` loads no `Qt6Widgets.dll` while it waits.
 
+### 6.6 The Linux AppImage next to a source install (#33, 2026-12-16)
+
+- **The lock and the socket are shared.** The AppImage keeps its settings, recordings and keys
+  apart from a source install, but two programs on one hotkey record and paste everything twice,
+  so there is one primary per user whatever its kind. Both derive the same paths (§5.1), and
+  nothing but the lock, the waiter's lock and the socket file is written there.
+- **The AppImage neither wakes a source install nor waits for one.** Its window would pass for the
+  AppImage's own, and the user would change the settings of the installation that is used every
+  day. "The window opens by itself" (§6.4) would be just as untrue. So the AppImage asks first,
+  before the phase, the waiter's lock and the notification, and returns `OTHER_INSTALL` at once: a
+  dialog names the reason, exit 3.
+- **Who holds the lock** (`PosixLock.holder_executable`): the pid in the lock file, accepted only
+  when `/proc/locks` says that this pid has a lock on this inode, then `/proc/<pid>/exe`. Every
+  version writes its pid there the moment it has the lock, so this works while the holder is still
+  starting and has no socket, and for versions older than #137. A pid an earlier holder left
+  behind, or one that was reused, is not confirmed by the kernel and names nobody. (The device
+  number is not compared: btrfs gives another one in `/proc/locks` than `stat()`.)
+- **Where that cannot tell** (a write that failed on a full disk, a system that hides `/proc/locks`),
+  the listener of the socket is asked (`SO_PEERCRED`, then `/proc/<pid>/exe`). When neither can, the
+  order of §6.4 stays: wait, and wake whatever answers.
+- A program of another NAME is another kind: every AppImage runs `WhisperNib`, on its own mount.
+- A source install's launch is unchanged: it waits for and wakes whatever runs, the AppImage included.
+- **The notification in the AppImage** (§6.4, #138): `gdbus` / `notify-send` are the host's (the
+  AppImage carries neither) and are started with a cleaned copy of the environment
+  (`early_notice.host_environment`), because the claim runs before `prepare_frozen_environment()`
+  cleans it. The icon is the file on the waiting launch's own mount.
+- **An update** (`docs/linux-appimage.md`): the old program releases the lock, starts the new version
+  and lives on until that one reports. The new version takes the lock, says `starting`, then
+  `ready`, like any start. A click in between waits for it and brings its window up; a click that
+  gets the lock first, in the second or two before the new version asks for it, IS the new version
+  (the file has been replaced already) and reports in its place.
+
 ## 7. Update and restart hand-over
 
 - **Restart** (`restart_app`): `cleanup()` now ends by releasing the lock (after the socket,

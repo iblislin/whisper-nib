@@ -323,7 +323,10 @@ def _gvariant_string(value):
 
 
 def linux_icon():
-    """The logo file of the checkout when it is there, else a theme icon name."""
+    """The logo file of the checkout or the bundle when it is there, else a theme icon name. In
+    the AppImage (#33) that is a file on this launch's own mount: it exists for as long as this
+    launch waits, which is as long as the notification is up, and the daemon, a program of the
+    same user, can read it."""
     try:
         from whisperwriter import app_paths
         path = os.path.join(app_paths.bundle_dir(), 'assets', 'whispernib-logo.png')
@@ -332,6 +335,19 @@ def linux_icon():
     except Exception:  # noqa: BLE001
         pass
     return 'whispernib'
+
+
+def host_environment():
+    """What gdbus or notify-send, programs of the host, are started with: None (this process's own
+    environment) except in the AppImage (#33), whose loader variables would make them load the
+    bundle's libraries. main.py cleans the environment only after the claim, so this takes a
+    cleaned copy. `appimage` needs nothing but `os`."""
+    if not (getattr(sys, 'frozen', False) and sys.platform == 'linux'):
+        return None
+    from whisperwriter import app_paths, appimage
+    environ = dict(os.environ)
+    appimage.clean_child_environment(app_paths.bundle_dir(), environ)
+    return environ
 
 
 class LinuxBackend:
@@ -367,7 +383,8 @@ class LinuxBackend:
         popen = self._popen or subprocess.Popen
         return popen(command, stdin=subprocess.DEVNULL,
                      stdout=subprocess.PIPE if wants_output else subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True, text=True)
+                     stderr=subprocess.DEVNULL, start_new_session=True, text=True,
+                     env=host_environment())
 
     def show(self, title, text):
         icon = self.icon or linux_icon()

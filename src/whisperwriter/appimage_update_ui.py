@@ -1,0 +1,126 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The updater's window side in the Linux AppImage (#33): update_ui.UpdateController with another
+installation step. The check, the tray items, the confirmation, the download's dialog and its
+cancel are the Windows ones; the steps are in appimage_update.py.
+"""
+import functools
+import html
+import os
+
+from PySide6.QtCore import QTimer
+
+from whisperwriter import appimage
+from whisperwriter import appimage_update
+from whisperwriter import updater
+from whisperwriter import update_ui
+from whisperwriter.i18n import translate
+from whisperwriter.semantic_qt import Modal
+
+WATCH_INTERVAL_MS = 200
+
+
+def cannot_update_text(reason, url):
+    return translate(
+        'appimage_update', 'WhisperNib cannot replace its own file: {reason}.<br><br>Download the new '
+                           'version here and put it in the place of the old one; your settings and '
+                           'recordings are kept: <a href="{url}">{url}</a>').format(
+            reason=html.escape(reason), url=html.escape(url, quote=True))
+
+
+class AppImageUpdateController(update_ui.UpdateController):
+    """`running`: the appimage.RunningFile, or None for an unpacked copy."""
+
+    def __init__(self, *args, running=None, start_args=(), environ=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.running = running
+        self.start_args = list(start_args)
+        self.environ = os.environ if environ is None else environ
+        self._watch = self._watch_timer = None
+        self._popen = None          # the tests' stand-in for subprocess.Popen
+
+    def report_last_result(self):
+        image = self.running.path() if self.running is not None else None
+        result = appimage_update.take_outcome(self.updates_dir, self.installed, image)
+        if result is not None:
+            ok, message = result
+            print(f'updater: previous update {"succeeded" if ok else "failed"}: {message}')
+            self.notify(update_ui.tr(update_ui.DIALOG_TITLE), message)
+
+    def start_update(self):
+        if self.pending is None or self.cancel_event is not None:
+            return
+        reason = appimage_update.problem(self.running)
+        if reason is not None:
+            print(f'updater: cannot replace the AppImage: {reason}')
+            Modal.message(None, update_ui.tr(update_ui.DIALOG_TITLE), cannot_update_text(
+                reason, self.pending.html_url or update_ui.DOWNLOAD_PAGE))
+            return
+        super().start_update()
+
+    def _download_job(self, update, event):
+        return functools.partial(
+            appimage_update.download, self.updater, update, self.running, self.environ,
+            progress=functools.partial(self._relay.send, 'downloadProgress'), cancel=event)
+
+    def install(self, path):
+        """Replace the file, let go of everything, start the new version and wait for its report
+        before this process ends (appimage_update, steps 4 to 7)."""
+        try:
+            image = appimage_update.replace(self.running, path, self.pending.version,
+                                            self.installed, self.updates_dir)
+        except updater.UpdateError as error:        # nothing was released: the program goes on
+            print(f'updater: could not replace the AppImage: {error}')
+            self.notify(update_ui.tr(update_ui.DIALOG_TITLE), translate(
+                'update_ui', 'Update failed: {error}. The current version stays in use.').format(
+                    error=error))
+            return
+        print(f'updater: {image} is now {self.pending.version}; starting it')
+        if self.prepare_exit is not None:
+            self.prepare_exit()
+        process = self._start(image)
+        if process is None:
+            self._take_back(image, 'not started')
+            return
+        self._image = image
+        self._watch = appimage_update.Watch(process, self.updates_dir)
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setInterval(WATCH_INTERVAL_MS)
+        self._watch_timer.timeout.connect(self._look)
+        self._watch_timer.start()
+
+    def _start(self, image):
+        kwargs = {} if self._popen is None else {'popen': self._popen}
+        try:
+            return appimage_update.start(image, self.start_args, self.environ, **kwargs)
+        except OSError as error:
+            print(f'updater: could not start {image}: {error}')
+            return None
+
+    def _look(self):
+        state = self._watch.state()
+        if state == appimage_update.WAITING:
+            return
+        self._watch_timer.stop()
+        print(f'updater: the new version: {state}')
+        if state == appimage_update.FAILED:
+            self._take_back(self._image, self._watch.process.returncode)
+        else:
+            self._exit_now(0)
+
+    def _take_back(self, image, status):
+        """The old file returns and is started; it tells the user (take_outcome)."""
+        if appimage_update.put_back(image, self.updates_dir, status):
+            self._start(image)
+        self._exit_now(0)
+
+    def _exit_now(self, code=0):
+        print('updater: quitting')
+        (self.exit_now or (lambda _code: self.quit_app()))(code)
+
+
+def controller(notify, quit_app, start_args=(), **kwargs):
+    """What main.setup_updater makes in the AppImage."""
+    return AppImageUpdateController(notify, quit_app, running=appimage.running_file(),
+                                    start_args=start_args, **kwargs)
