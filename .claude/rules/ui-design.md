@@ -260,7 +260,12 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   focus** (`Qt.StrongFocus` + ignore wheel events while unfocused); otherwise the wheel scrolls the
   page — so scrolling through a long form never edits a value by accident.
 - **Scrolling keeps Qt's default wheel behaviour**: no smooth-scroll animation (Fomantic 2.9.4
-  defines none; decided 2026-12-06).
+  defines none; decided 2026-12-06). **Where the PROGRAM scrolls a page the user is looking at,
+  after their own click, it glides** (#146, maintainer 2026-12-17: the 逐字稿 page going to the
+  transcript just opened): `motion.glide_to(area, widget, SCROLL_GLIDE_MS, EASE_IN_OUT)`, which
+  ends where `ensureWidgetVisible` would, gives way to a wheel turn, a key or the scroll bar, and
+  jumps with less motion asked for. A page that is only just being switched to, a key held down,
+  and a list that follows its newest line are still placed at once.
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them. The one mechanism for it is the schema key
   `row` (0.2.1 #35, user 2026-12-07): **`row` is only for short numeric fields that belong
@@ -444,6 +449,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   「設定」 over the settings tabs, and nothing after them. A new page takes an
   icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
   minimum width is the form's plus the column's.
+  **The selected item's white box glides to the chosen item** (#147, maintainer 2026-12-17, who
+  chose today's tab over a glass-like capsule): one highlight owned by the column, over the
+  headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
+  way turns it round from where it is, and at rest it is pixel for pixel the stylesheet's
+  `:checked` item. Guarded by `tests/test_vertical_tabs.py` (`LooksAsBefore`, `Glide`).
 - A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the

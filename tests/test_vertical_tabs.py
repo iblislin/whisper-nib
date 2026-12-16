@@ -11,16 +11,18 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
+import subprocess
 import sys
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtGui import QIcon, QPixmap  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QIcon, QKeyEvent, QPainter, QPixmap  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
@@ -28,7 +30,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.semantic_qt import VerticalTabs, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui import motion  # noqa: E402
+from easing_support import reference_bezier  # noqa: E402
 from test_theme import themed  # noqa: E402
+from wait_support import assert_within, wait_out_timers  # noqa: E402
 
 
 def an_icon():
@@ -270,6 +275,240 @@ class TabMarks(unittest.TestCase):
         self.tabs.set_tab_mark(1, tokens.ORANGE)
         self.assertGreater(orange_pixels(self.tabs.tab_button(1)), 0)
         self.assertEqual(orange_pixels(self.tabs.tab_button(0)), 0)
+
+
+class LooksAsBefore(unittest.TestCase):
+    """#147: at rest the column is, pixel for pixel, what the items painted by themselves."""
+
+    def test_the_rest_is_identical_at_every_scale(self):
+        script = os.path.join(REPO, 'tests', 'fixtures', 'vtab_rest_probe.py')
+        for scale in ('1.0', '1.25', '1.5', '2.0'):
+            with self.subTest(scale=scale):
+                env = dict(os.environ, QT_SCALE_FACTOR=scale, QT_QPA_PLATFORM='offscreen')
+                done = subprocess.run([sys.executable, script], env=env, capture_output=True,
+                                      text=True, timeout=240)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(done.stdout.strip().splitlines()[-1],
+                                 'compared 10 pictures, 0 differ, 10 distinct')
+
+
+class Glide(unittest.TestCase):
+    """#147: the highlight glides to the chosen item; the page changes at once. The clock is the
+    test's: the glide is paused and put at a time."""
+    MS = tokens.VTAB_GLIDE_MS
+
+    def setUp(self):
+        themed(self)
+        patcher = mock.patch.object(motion, 'motion_reduced', return_value=False)
+        self.reduced = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.tabs = VerticalTabs()
+        self.addCleanup(dispose, self.tabs)
+        for name in ('One', 'Two', 'Three'):
+            self.tabs.addTab(QLabel(name), name, an_icon())
+        self.tabs.add_header('Settings')
+        for name in ('Four', 'Five'):
+            self.tabs.addTab(QLabel(name), name, an_icon())
+        self.tabs.resize(400, 400)
+        self.tabs.show()
+        APP.processEvents()
+        self.highlight = self.tabs._highlight
+
+    def top(self):
+        return self.highlight.span()[0]
+
+    def y(self, index):
+        return self.tabs.tab_button(index).y()
+
+    def at(self, ms):
+        self.highlight.glide.animation.pause()
+        self.highlight.glide.animation.setCurrentTime(ms)
+        return self.top()
+
+    def column(self):
+        """The column as it is on the screen, without the pane."""
+        return self.tabs.grab(self.tabs.column_scroll().geometry()).toImage()
+
+    def test_the_page_changes_at_once_and_the_highlight_follows_the_curve(self):
+        seen = []
+        self.tabs.currentChanged.connect(seen.append)
+        start = self.y(0)
+        self.tabs.tab_button(4).click()
+        self.assertEqual((seen, self.tabs.currentIndex()), ([4], 4))
+        self.assertTrue(self.tabs.currentWidget().isVisible())
+        self.assertTrue(self.tabs.tab_button(4).isChecked())
+        self.assertEqual(self.top(), start)
+        for ms in (40, 100, 150, 220, 290):
+            want = start + (self.y(4) - start) * reference_bezier(*tokens.EASE_IN_OUT, ms / self.MS)
+            self.assertAlmostEqual(self.at(ms), want, delta=1.5, msg=ms)
+        self.assertEqual(self.at(self.MS), self.y(4))
+        self.assertFalse(self.highlight.glide.is_running())
+
+    def test_it_really_runs_by_itself(self):
+        self.tabs.tab_button(4).click()
+        self.assertTrue(self.highlight.glide.is_running())
+        assert_within(self, lambda: not self.highlight.glide.is_running(), 'the glide to end')
+        self.assertEqual(self.top(), self.y(4))
+
+    def test_a_click_on_the_way_turns_it_round_from_where_it_is(self):
+        self.tabs.tab_button(4).click()
+        here = self.at(150)
+        self.assertGreater(here, self.y(1))
+        self.tabs.tab_button(0).click()
+        self.assertEqual(self.tabs.currentIndex(), 0)
+        self.assertAlmostEqual(self.at(0), here, delta=1)
+        self.assertGreater(self.at(10), here, 'it has speed: it bends, it does not stop dead')
+        self.assertLess(self.at(150), here)
+        self.assertEqual(self.at(self.MS), self.y(0))
+
+    def test_with_less_motion_it_is_there_at_once(self):
+        self.reduced.return_value = True
+        self.tabs.tab_button(4).click()
+        self.assertFalse(self.highlight.glide.is_running())
+        self.assertEqual(self.top(), self.y(4))
+
+    def test_a_key_press_glides_and_a_key_held_down_jumps(self):
+        button = self.tabs.tab_button(0)
+        button.setFocus()
+        QTest.keyClick(button, Qt.Key_Down)
+        self.assertTrue(self.highlight.glide.is_running())
+        held = QKeyEvent(QEvent.Type.KeyPress, Qt.Key_Down, Qt.NoModifier, '', True)
+        APP.sendEvent(self.tabs.tab_button(1), held)
+        self.assertEqual(self.tabs.currentIndex(), 2)
+        self.assertFalse(self.highlight.glide.is_running())
+        self.assertEqual(self.top(), self.y(2))
+
+    def test_the_page_before_the_window_shows_is_not_glided_to(self):
+        self.tabs.hide()
+        self.tabs.setCurrentIndex(3)
+        self.assertFalse(self.highlight.glide.is_running())
+
+    def test_a_header_passes_behind_it(self):
+        header = self.tabs.headers()[0]
+        dark = lambda image: sum(    # noqa: E731
+            image.pixelColor(x, y).lightness() < 100
+            for x in range(header.label.x(), image.width() - 2)
+            for y in range(header.y() + 2, header.y() + header.height() - 2))
+        self.assertGreater(dark(self.column()), 20, 'control: its text shows at rest')
+        self.tabs.setCurrentIndex(4)
+        for ms in range(0, self.MS, 5):
+            top, bottom = self.at(ms), self.highlight.span()[1]
+            if top <= header.y() + 3 and bottom >= header.y() + header.height() - 6:
+                break
+        else:
+            self.fail('the highlight never covered the header')
+        self.assertEqual(dark(self.column()), 0)
+
+    def test_an_item_gets_bold_as_far_as_it_is_covered_and_its_text_stays_put(self):
+        button = self.tabs.tab_button(1)
+
+        def ink():
+            """(left edge, amount) of the dark pixels of item 1's text, right of its icon."""
+            image = self.column()
+            x0 = tokens.px(tokens.VTAB_PADDING_EM[1], 17) + button.iconSize().width()
+            columns = {x: sum(255 - image.pixelColor(x, y).lightness()
+                              for y in range(button.y() + 8, button.y() + button.height() - 8)
+                              if image.pixelColor(x, y).lightness() < 160)
+                       for x in range(x0, image.width() - 4)}
+            return min(x for x, amount in columns.items() if amount), sum(columns.values())
+        plain = ink()
+        self.tabs.setCurrentIndex(1)
+        self.at(110)
+        share = self.highlight.span()[1] - button.y()
+        self.assertTrue(0.1 * button.height() < share < 0.9 * button.height(), share)
+        middle = ink()
+        self.at(self.MS)
+        bold = ink()
+        self.assertGreater(bold[1], plain[1] * 1.1)
+        self.assertTrue(plain[1] < middle[1] < bold[1], (plain, middle, bold))
+        self.assertLessEqual(max(abs(middle[0] - plain[0]), abs(bold[0] - plain[0])), 1)
+
+    def test_every_frame_on_the_screen_is_whole(self):
+        """Only what moved is repainted; what is left on the screen equals a fresh painting."""
+        self.tabs.set_tab_mark(1, tokens.ORANGE, 'x')
+        self.tabs.setCurrentIndex(4)
+        screen = QPixmap(self.tabs.size())
+        regions = []
+
+        class Seen(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Type.Paint:
+                    regions.append(event.region().boundingRect())
+                return False
+        seen = Seen()
+        self.highlight.installEventFilter(seen)
+        APP.processEvents()
+        before = self.column()
+        screen = before.copy()
+        for ms in (60, 130, 200, 260, self.MS):
+            regions.clear()
+            self.at(ms)
+            assert_within(self, lambda: regions, 'the frame to be painted')
+            painted = [QRect(r) for r in regions]
+            now = self.column()
+            painter = QPainter(screen)
+            for rect in painted:
+                painter.drawImage(rect, now, rect)
+            painter.end()
+            self.assertEqual(screen, now, f'at {ms} ms something outside {painted} had changed')
+
+    def test_a_resize_an_inserted_and_a_hidden_item_keep_it_on_its_item(self):
+        self.tabs.setCurrentIndex(3)
+        self.at(self.MS)
+        for change in (lambda: self.tabs.resize(500, 250),
+                       lambda: self.tabs.insertTab(1, QLabel('new'), 'New', an_icon()),
+                       lambda: self.tabs.setTabVisible(0, False),
+                       lambda: self.tabs.setTabText(self.tabs.currentIndex(), 'A much longer text')):
+            change()
+            APP.processEvents()
+            current = self.tabs.tab_button(self.tabs.currentIndex())
+            self.assertEqual(self.highlight.span(),
+                             (current.y(), current.y() + current.height()))
+            self.assertEqual(self.highlight.size(), self.tabs.column_scroll().widget().size())
+        self.assertEqual(current.text(), 'A much longer text')
+
+    def test_an_item_hidden_on_the_way_moves_the_end_with_its_item(self):
+        self.tabs.setCurrentIndex(4)
+        self.at(150)
+        end = self.y(4)
+        self.tabs.setTabVisible(1, False)
+        APP.processEvents()
+        self.assertLess(self.y(4), end)
+        self.assertEqual(self.at(self.MS), self.y(4))
+
+    def test_hiding_the_current_item_glides_to_the_one_shown_next(self):
+        self.tabs.setCurrentIndex(4)
+        self.at(self.MS)
+        self.tabs.setTabVisible(4, False)
+        self.assertEqual(self.tabs.currentIndex(), 3)
+        self.assertEqual(self.at(self.MS), self.y(3))
+
+    def test_the_column_deleted_on_the_way(self):
+        tabs = VerticalTabs()
+        for name in ('One', 'Two'):
+            tabs.addTab(QLabel(name), name, an_icon())
+        tabs.show()
+        tabs.setCurrentIndex(1)
+        self.assertTrue(tabs._highlight.glide.is_running())
+        gone = []
+        tabs._highlight.destroyed.connect(lambda: gone.append(True))
+        dispose(tabs)
+        self.assertEqual(gone, [True])
+        wait_out_timers(self, self.MS, 'the frames that will not come')
+
+    def test_a_click_takes_the_scrolled_column_along(self):
+        self.tabs.resize(400, 130)
+        APP.processEvents()
+        bar = self.tabs.column_scroll().verticalScrollBar()
+        self.assertEqual(bar.value(), 0)
+        self.assertGreater(self.y(3) + self.tabs.tab_button(3).height(), 130)
+        self.tabs.tab_button(3).click()
+        scroll = self.tabs.column_scroll().findChild(motion.ScrollGlide)
+        self.assertTrue(scroll.is_running())
+        self.assertEqual(bar.value(), 0, 'no jump')
+        assert_within(self, lambda: not scroll.is_running(), 'the column to arrive')
+        self.assertEqual(bar.value(), self.y(3) + self.tabs.tab_button(3).height()
+                         - self.tabs.column_scroll().viewport().height())
 
 
 class Tokens(unittest.TestCase):

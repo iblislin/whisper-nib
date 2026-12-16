@@ -25,6 +25,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
 
@@ -240,17 +241,25 @@ class TranscriptsPage(unittest.TestCase):
                 APP.processEvents()
                 self.assertEqual(view.two_columns(), two)
 
-    def test_in_one_column_opening_an_item_scrolls_the_page_to_its_detail(self):
-        from PySide6.QtCore import Qt
-        from PySide6.QtTest import QTest
+    def narrow_page(self, reduced):
+        """The page in one column with two files in the queue, the detail under the fold:
+        (view, the page's scroll area, the two ids)."""
+        from unittest import mock
+        from whisperwriter.ui import motion
+        patcher = mock.patch.object(motion, 'motion_reduced', return_value=reduced)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         view = self.view()
-        path = os.path.join(os.path.dirname(view.store.root), 'a.mp4')
-        with open(path, 'wb') as f:
-            f.write(b'x' * 100)
-        record = view.store.create(path, 60.0, 'm.bin', 'whisper.cpp')
-        view.store.append_cues(record.id, [tv.transcript_store.TranscriptCue(0.0, 2.0, f'line {i}')
-                                           for i in range(20)], 0.0)
-        view.queue.current = record.id
+        ids = []
+        for name in ('a', 'b'):
+            path = os.path.join(os.path.dirname(view.store.root), f'{name}.mp4')
+            with open(path, 'wb') as f:
+                f.write(b'x' * 100)
+            record = view.store.create(path, 60.0, 'm.bin', 'whisper.cpp')
+            view.store.append_cues(record.id, [
+                tv.transcript_store.TranscriptCue(0.0, 2.0, f'line {name} {i}') for i in range(20)], 0.0)
+            ids.append(record.id)
+        view.queue.current, view.queue.queued = ids[0], ids[1:]
         view.refresh_lists()
         self.w.set_transcripts_view(view)
         self.w.tabs.setCurrentIndex(self.w.transcripts_index)
@@ -259,12 +268,75 @@ class TranscriptsPage(unittest.TestCase):
         self.w.resize(self.w.minimumWidth(), 500)
         APP.processEvents()
         self.assertFalse(view.two_columns())
-        bar = self.w.tabs.widget(self.w.transcripts_index).verticalScrollBar()
+        area = self.w.tabs.widget(self.w.transcripts_index)
+        self.assertEqual(area.verticalScrollBar().value(), 0)
+        return view, area, ids
+
+    def jump(self, area, widget):
+        """Where `ensureWidgetVisible` puts the page from the top: the place of old."""
+        bar = area.verticalScrollBar()
+        bar.setValue(0)
+        area.ensureWidgetVisible(widget, 0, 0)
+        return bar.value()
+
+    def click(self, view, tid):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        QTest.mouseClick(view.queue_item(tid).name_label, Qt.LeftButton)
+
+    def test_in_one_column_opening_an_item_glides_the_page_to_its_detail(self):
+        from whisperwriter.ui import motion
+        from wait_support import assert_within
+        view, area, ids = self.narrow_page(reduced=False)
+        bar, seen = area.verticalScrollBar(), []
+        bar.valueChanged.connect(seen.append)
+        self.click(view, ids[0])
+        # the keyboard and a screen reader have the detail now, not after the animation
         self.assertEqual(bar.value(), 0)
-        QTest.mouseClick(view.queue_item(record.id).name_label, Qt.LeftButton)
+        self.assertTrue(view.panel.isVisible() and view.panel.isEnabled())
+        self.assertEqual(view.panel.list.count(), 20)
+        self.assertIn('a.mp4', view.review_box.accessibleDescription())
+        assert_within(self, lambda: area.findChild(motion.ScrollGlide) is not None,
+                      'the glide to start')
+        scroll = area.findChild(motion.ScrollGlide)
+        assert_within(self, lambda: not scroll.is_running(), 'the page to arrive')
+        arrived = bar.value()
+        self.assertGreater(arrived, 0, 'the detail is under the fold until the page scrolls')
+        self.assertTrue(any(0 < value < arrived for value in seen), f'not in one jump: {seen}')
+        self.assertEqual(arrived, self.jump(area, view.detail_column))
+
+    def test_opening_another_transcript_on_the_way_goes_to_its_lines(self):
+        from whisperwriter.ui import motion
+        from wait_support import assert_within
+        view, area, ids = self.narrow_page(reduced=False)
+        self.click(view, ids[0])
+        assert_within(self, lambda: area.verticalScrollBar().value() > 0, 'the page to be on its way')
+        self.click(view, ids[1])
+        self.assertEqual(view.source.tid, ids[1])
+        APP.processEvents()
+        scroll = area.findChild(motion.ScrollGlide)
+        assert_within(self, lambda: not scroll.is_running(), 'the page to arrive')
+        arrived = area.verticalScrollBar().value()
+        self.assertEqual(arrived, self.jump(area, view.detail_column))
+
+    def test_with_less_motion_the_page_jumps_to_the_detail(self):
+        from whisperwriter.ui import motion
+        view, area, ids = self.narrow_page(reduced=True)
+        self.click(view, ids[0])
         for _ in range(5):
             APP.processEvents()
-        self.assertGreater(bar.value(), 0, 'the detail is under the fold until the page scrolls')
+        self.assertGreater(area.verticalScrollBar().value(), 0)
+        self.assertIsNone(area.findChild(motion.ScrollGlide))
+
+    def test_the_view_deleted_on_the_way(self):
+        from whisperwriter.ui import motion
+        from wait_support import assert_within
+        view, area, ids = self.narrow_page(reduced=False)
+        self.click(view, ids[0])
+        assert_within(self, lambda: area.verticalScrollBar().value() > 0, 'the page to be on its way')
+        scroll = area.findChild(motion.ScrollGlide)
+        dispose(view)
+        assert_within(self, lambda: not scroll.is_running(), 'the glide to end')
 
     def view(self):
         from test_correction_popup import FakeStream
@@ -280,7 +352,7 @@ class TranscriptsPage(unittest.TestCase):
                                   player_factory=lambda: AudioPlayer(
                                       stream_factory=lambda rate, channels, callback: FakeStream(
                                           rate, channels, callback)))
-        self.addCleanup(dispose, view)
+        self.addCleanup(lambda: shiboken6.isValid(view) and dispose(view))
         return view
 
 

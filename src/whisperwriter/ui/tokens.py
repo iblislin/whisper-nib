@@ -394,6 +394,13 @@ DIFF_DEBOUNCE_MS = DURATION_FAST_MS
 EASE_IN_OUT = (0.42, 0.0, 0.58, 1.0)
 EASE = (0.25, 0.1, 0.25, 1.0)
 EASE_OUT = (0.0, 0.0, 0.58, 1.0)
+# The menu's highlight gliding to the chosen page (#147) and a page scrolled by the program after a
+# click, to the transcript it opened (#146). WhisperNib's own, Fomantic has neither: steps of the
+# duration scale with EASE_IN_OUT. The highlight crosses a few entries beside the pointer, so it
+# takes the fast step; the page travels most of its height, which the fast step would turn back
+# into a jump.
+VTAB_GLIDE_MS = DURATION_FAST_MS
+SCROLL_GLIDE_MS = DURATION_BASE_MS
 # How long a failure's toast stays up (#69, 0.3.0): WhisperNib's own. Fomantic's default
 # `displayTime` is 3000 ms, enough for a word and not for a reason and a link to read; hovering
 # the toast still pauses it (the module's `pauseOnHover`). 8 s, the time a sentence takes.
