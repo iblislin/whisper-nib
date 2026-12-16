@@ -1,13 +1,14 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-What does not work yet in a Wayland session, said once to a user of the AppImage (#33, #49).
+What works in a Wayland session, said once to a user of the AppImage (#33, #49, #140).
 
-A Wayland compositor does not let a program see keys typed into another window or put text into it;
-the AppImage does both through X11, so there they work only with programs that run on XWayland.
-Its own windows, the status label included, are XWayland windows (AppRun) and work. What was
-measured on which desktop is the table in docs/linux-appimage.md; the download page says the same
-as this notice.
+A Wayland compositor does not let a program see keys typed into another window or put text into it
+unasked. The AppImage does both through X11 (XWayland), so the answer depends on what the desktop
+hands through: KDE the modifier keys and, once allowed, the paste; GNOME the paste, once allowed;
+sway neither. Its own windows, the status label included, are XWayland windows (AppRun) and work.
+What was measured on which desktop is the table in docs/linux-appimage.md; the download page says
+the same as this notice. The quoted buttons are the desktops' own texts in that language.
 
 pending() is True until dismiss() was called, which is when the notice is SHOWN: it never comes
 back, however it was closed. Kept like the new-model notice (model_notice.py), in ui-state.json.
@@ -23,16 +24,18 @@ WHAT = 'limits'         # another notice about Wayland would get another word
 TITLE = QT_TRANSLATE_NOOP('wayland_notice', 'WhisperNib in a Wayland session')
 TEXT = QT_TRANSLATE_NOOP(
     'wayland_notice',
-    'This desktop session uses Wayland, where dictation works only with programs that still use '
-    'X11:<br><br>'
-    '• <b>The recording hotkey</b> is noticed only while such a program has the focus (on KDE '
-    'Plasma, everywhere).<br>'
-    '• <b>The text</b> is pasted only into such a program. GNOME may ask first whether to allow '
-    'it.<br><br>'
-    'Many current programs use Wayland themselves. The Transcripts page, the settings and the '
-    'status label work as usual.<br><br>'
-    'In an X11 session everything works. Where the desktop offers one, choose it on the sign-in '
-    'screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).<br><br>'
+    'This desktop session uses Wayland. What works there depends on the desktop:<br><br>'
+    '• <b>KDE Plasma</b>: with the default hotkey (right Ctrl) dictation works in every program. '
+    'KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then '
+    'choose 「Allow」, and it does not ask again.<br>'
+    '• <b>GNOME</b>: the recording hotkey is noticed only while a program that uses X11 is in '
+    'front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow '
+    'Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a '
+    'paste, and after the screen was locked or you signed in again.<br>'
+    '• <b>Sway and others</b>: the hotkey and the paste work only with programs that use X11.'
+    '<br><br>'
+    'An X11 session has none of these limits. Where the desktop offers one, choose it on the '
+    'sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).<br><br>'
     '<a href="{url}">More about WhisperNib on Wayland</a>')
 MORE_URL = 'https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland'
 

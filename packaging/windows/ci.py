@@ -1665,8 +1665,8 @@ def check_shortcuts(environ=None):
     ok(f'Start-menu shortcut {SHORTCUT_NAME}; the old one and its key are gone')
 
 
-def msiexec(*args, log):
-    cmd = ['msiexec', *args, '/qn', '/norestart', '/l*v', os.path.abspath(log)]
+def msiexec(*args, log, ui='/qn'):
+    cmd = ['msiexec', *args, ui, '/norestart', '/l*v', os.path.abspath(log)]
     print('$', ' '.join(cmd), flush=True)
     t0 = time.monotonic()
     r = subprocess.run(cmd)
@@ -2374,8 +2374,13 @@ def run_previous_upgrade(args, previous, old):
     that still has the first one's model and data):
       1. previous FULL -> this APP (what the in-app updater leaves a full install with) -> this
          FULL (a manual install) -> uninstall;
-      2. previous APP -> this APP (the in-app update itself) -> uninstall."""
-    new = {APP_VARIANT: os.path.abspath(args.app_msi), FULL_VARIANT: os.path.abspath(args.full_msi)}
+      2. previous APP -> this APP (the in-app update itself) -> uninstall.
+    #139, the desktop: path 1 has no shortcut there and gets none; path 2 has the user's own
+    WhisperNib.lnk, which nothing touches; 3. previous APP -> this APP opened by hand shows no
+    page; 4. the same while the previous program runs: one question, as before #139."""
+    import first_install_ci as desktop
+    desktop.check_desktop('before the previous release', None, False)
+    new ={APP_VARIANT: os.path.abspath(args.app_msi), FULL_VARIANT: os.path.abspath(args.full_msi)}
 
     def log(name):
         return os.path.join(args.log_dir, f'previous-{name}.log')
@@ -2386,15 +2391,22 @@ def run_previous_upgrade(args, previous, old):
     check_upgraded('full-to-app', APP_VARIANT, prior, args)
     msiexec('/i', new[FULL_VARIANT], log=log('1-this-full'))
     check_upgraded('app-to-full', FULL_VARIANT, prior, args)
+    desktop.check_desktop('upgraded from the previous release', None, False)
     msiexec('/x', new[FULL_VARIANT], log=log('1-uninstall'))
     check_uninstalled(prior)
 
     msiexec('/i', old[APP_VARIANT], log=log('2-prev-app'))
     prior = snapshot_prior(APP_VARIANT, previous.version)
+    own = desktop.write_own_link()
     msiexec('/i', new[APP_VARIANT], log=log('2-this-app'))
     check_upgraded('app-to-app', APP_VARIANT, prior, args)
+    desktop.check_desktop("upgraded beside the user's own shortcut", own, False)
     msiexec('/x', new[APP_VARIANT], log=log('2-uninstall'))
     check_uninstalled(prior)
+    desktop.check_desktop("uninstalled beside the user's own shortcut", own, False)
+    os.remove(desktop.desktop_link())
+    for running in (False, True):
+        desktop.check_previous_by_hand(args, old[APP_VARIANT], new[APP_VARIANT], running)
     for marker in prior.markers[1:]:
         remove_models_marker(marker)
 

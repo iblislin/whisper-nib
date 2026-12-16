@@ -2,6 +2,12 @@
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案傳回來（資料夾是 `%APPDATA%\WhisperNib\logs`；從舊版升級的電腦是 `%APPDATA%\WhisperWriter\logs`，系統匣選單開的是實際使用的那一個）。
 
+## 0.3.3 更新內容
+
+- **第一次安裝時可以選擇要不要在桌面建立捷徑**：安裝前會出現一頁，寫著版本與安裝位置，「在桌面建立捷徑」預設勾選；裝好後的最後一頁告訴你從哪裡開啟。更新（程式內更新或手動安裝新版）不會出現這一頁，也不會新增或移除桌面上的捷徑。
+- **電腦剛開機時再點一次圖示，不會再誤說「已在執行但沒有回應」**：第一份還在啟動時，第二次點擊會等它完成，再把視窗帶到前面；等待時系統會跳出「WhisperNib 正在啟動」的通知。
+- **Linux 有 AppImage 了**：一個檔案，下載後就能執行，會自己更新。在 Wayland 桌面上能用的範圍不同，見下方的 [Linux（AppImage）](#linuxappimage)。
+
 ## 0.3.2 更新內容
 
 - **「下次重新開機後會打不開」可以立即修復**：如果先前某次更新留下了等重新開機要放回的舊檔案（曾在 WhisperNib 開著時手動安裝新版的電腦才會有），警告視窗會多一個「立即修復」按鈕，不需要系統管理員權限。0.3.1 在這種情況下會請你先重新開機再更新，那次重新開機反而會讓程式打不開；現在改為直接顯示這個視窗。
@@ -172,7 +178,11 @@
 2. 第一次開啟時，「狀態」頁會帶你下載語音模型（約 0.9 GB）。之後程式會自己更新。
 
 - **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。沒有 FUSE 時加上 `--appimage-extract-and-run`。
-- **Wayland 的限制**：X11 工作階段不必設定就能用。在 Wayland 工作階段，**錄音快捷鍵與貼上只對仍然使用 X11 的程式有效**（KDE Plasma 的快捷鍵不受此限；GNOME 貼上前可能會先詢問是否允許）。桌面有提供的話，請在登入畫面選 X11 工作階段（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。[各桌面的實測結果](https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
+- **X11 工作階段沒有限制，不必設定**。桌面有提供的話，請在登入畫面選它（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。**Wayland 工作階段要看桌面**：
+  - **KDE Plasma**：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。貼進使用 Wayland 的程式之後，剪貼簿留下的是口述的文字，原本複製的內容不會放回去。
+  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。
+  - **Sway 與其他桌面**：快捷鍵與貼上都只對使用 X11 的程式有效。
+  - KDE 與 GNOME 在真的桌面上測過（Fedora 45，虛擬機），sway 在容器裡測過，其他的沒有測。[各桌面的實測結果](https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
 - 設定、錄音與模型都在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開；兩種版本同一時間只能執行一個。
 - 還沒有在 AMD、Intel、NVIDIA 各種顯示卡的 Linux 桌面上逐一測試過。
 
@@ -188,8 +198,9 @@
 ## 安裝
 
 1. 按兩下 MSI。如果出現「Windows 已保護您的電腦」（SmartScreen，因為安裝檔沒有數位簽章），請按「**其他資訊**」，再按「**仍要執行**」。
-2. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會出現「**WhisperNib**」。
-3. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。）
+2. 第一次安裝會出現一頁，「**在桌面建立捷徑**」預設勾選，按「**安裝**」即可；更新時不會出現。
+3. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會出現「**WhisperNib**」。
+4. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。）
 
 ## 免安裝版（zip）
 

@@ -434,12 +434,15 @@ class WaylandNotice(unittest.TestCase):
         from whisperwriter.ui.theme import apply_theme
         apply_theme(app)
         self.addCleanup(i18n.apply, 'en', app)
-        for language in ('en', 'zh-TW'):
-            i18n.apply(language, app)
+        # (the dialogs' buttons are quoted as the desktop shows them in that language)
+        for language, button in (('en', '「Allow Remote Interaction」'), ('zh_TW', '「允許遠端互動」')):
+            self.assertEqual(i18n.apply(language, app), language)
             modal = wayland_notice.modal()
             modal.show()
             app.processEvents()
             label = modal.text_label
+            for part in ('KDE Plasma', 'GNOME', 'Sway', 'X11', button):
+                self.assertIn(part, label.text(), language)
             self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), language)
             self.assertFalse(modal.isModal())
             modal.close()
