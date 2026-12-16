@@ -14,7 +14,7 @@ import queue
 import select
 import threading
 
-from whisperwriter.wayland import data_control, wire
+from whisperwriter.wayland import data_control, virtual_keys, wire
 
 # The longest any request keeps its caller waiting (s); each wait inside has a shorter limit.
 CALL_TIMEOUT_S = 4.0
@@ -29,15 +29,28 @@ class _Desk:
 
     def __init__(self, client):
         self.client = client
-        self._clipboard = None
-        if 'wl_seat' in client.globals and data_control.offered(client.globals):
-            self._clipboard = data_control.DataControl(client)
+        self._clipboard = self._keys = None
+        if 'wl_seat' in client.globals:
+            if data_control.offered(client.globals):
+                self._clipboard = data_control.DataControl(client)
+            if virtual_keys.INTERFACE in client.globals:
+                self._keys = virtual_keys.VirtualKeys(client)
+                try:
+                    self._keys.prepare()        # early: see "it stays" in virtual_keys.py
+                except wire.Refused:
+                    pass                        # no keyboard yet; asked again before each paste
 
     @property
     def clipboard(self):
         if self._clipboard is None:
             raise Unsupported('data-control')
         return self._clipboard
+
+    @property
+    def keys(self):
+        if self._keys is None:
+            raise Unsupported('virtual-keyboard')
+        return self._keys
 
 
 class _Request:
@@ -175,3 +188,14 @@ class Compositor:
     def restore(self, contents):
         # not a second time: over a new connection nothing is ours, so nothing would be put back
         self.once(lambda desk: desk.clipboard.restore(contents))
+
+    # -- the keys ------------------------------------------------------------------------------
+
+    def prepare_keys(self):
+        """Before the text is put in place: a connection that has to be replaced here would take
+        the selections with it."""
+        self.twice(lambda desk: desk.keys.prepare())
+
+    def press(self, chord):
+        # once: nobody knows how much of a failed chord arrived
+        self.once(lambda desk: desk.keys.press(chord))

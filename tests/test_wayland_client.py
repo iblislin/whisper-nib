@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Our own Wayland client (#49, whisperwriter/wayland: wire, data_control, compositor)
+Our own Wayland client (#49, whisperwriter/wayland: wire, data_control, virtual_keys, compositor)
 against conversations recorded on real compositors and against tests/fake_compositor.py.
 
 tests/fixtures/wayland_talks.json holds what went over the wire while the program opened its
@@ -20,11 +20,12 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from fake_compositor import FakeCompositor, Replay  # noqa: E402
+from fake_compositor import DATA_CONTROL, KEYMAP, FakeCompositor, Replay  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter.wayland import compositor, data_control, wire  # noqa: E402
 from whisperwriter.wayland.compositor import Compositor, Unsupported  # noqa: E402
 from whisperwriter.wayland.data_control import text_content  # noqa: E402
+from whisperwriter.wayland.virtual_keys import KeyboardFailed  # noqa: E402
 
 
 class WaylandCase(unittest.TestCase):
@@ -159,14 +160,69 @@ class TheClipboard(WaylandCase):
         ours = self.fake()
         self.server.user_copies('clipboard', text_content('old'))
 
-        def use(times):
-            for _ in range(times):
-                old = ours.read_selections()
-                ours.set_text('dictated')
-                ours.restore(old)
-            return ours.once(lambda desk: (desk.client.last_id, len(desk.clipboard.contents),
-                                           len(desk.clipboard.offers)))
-        self.assertEqual(use(5), use(60))
+        for _ in range(60):             # each round makes more than five objects
+            old = ours.read_selections()
+            ours.set_text('dictated')
+            ours.restore(old)
+        ids, contents, offers = ours.once(lambda desk: (
+            desk.client.last_id, len(desk.clipboard.contents), len(desk.clipboard.offers)))
+        self.assertLess(ids, 30)
+        self.assertEqual((contents, offers), (2, 2))
+
+
+SHIFT, INSERT = 42, 110
+CHORD = [('key', SHIFT, 1), ('modifiers', 1, 0, 0, 0), ('key', INSERT, 1),
+         ('key', INSERT, 0), ('key', SHIFT, 0), ('modifiers', 0, 0, 0, 0)]
+
+
+class TheVirtualKeyboard(WaylandCase):
+    def test_the_chord_on_the_keymap_of_the_seat(self):
+        ours = self.fake()
+        for times in (1, 2):
+            ours.prepare_keys()
+            ours.press('shift+Insert')
+            self.assertEqual((self.server.keys, self.server.keymaps), (CHORD * times, [KEYMAP]))
+
+    def test_it_exists_from_the_start_and_stays(self):
+        ours = self.fake()
+        ours.open()
+        assert_within(self, lambda: self.server.keymaps, 'the keyboard, before any paste')
+        ours.prepare_keys()
+        self.assertEqual((self.server.connections, self.server.faults), (1, []))
+
+    def test_a_new_layout_reaches_it_before_the_next_chord(self):
+        ours = self.fake()
+        ours.prepare_keys()
+        with self.server.lock:
+            (keyboard,) = [n for n, kind in self.server.client.kinds.items() if kind == 'keyboard']
+            self.server.client.give_keymap(keyboard, b'another')
+        ours.prepare_keys()
+        self.assertEqual(self.server.keymaps, [KEYMAP, b'another'])
+
+    def test_a_seat_without_a_keyboard_costs_no_connection(self):
+        ours = self.fake(has_keyboard=False)
+        ours.set_text('dictated')
+        for ask in (ours.prepare_keys, lambda: ours.press('shift+Insert')):
+            with self.assertRaises(KeyboardFailed):
+                ask()
+        self.assertEqual((self.server.paste(), self.server.connections), (b'dictated', 1))
+        self.assertEqual(self.server.keys, [])
+
+    def test_without_the_protocol_it_is_unsupported(self):
+        ours = self.fake(interfaces=(DATA_CONTROL,))
+        with self.assertRaises(Unsupported):
+            ours.prepare_keys()
+
+    def test_a_chord_is_never_sent_twice(self):
+        ours = self.fake()
+        ours.prepare_keys()
+        self.server.hang_up()
+        with self.assertRaises(Exception):
+            ours.press('shift+Insert')
+        self.assertEqual(self.server.keys, [])
+        ours.prepare_keys()             # over a new connection, it works again
+        ours.press('shift+Insert')
+        self.assertEqual((self.server.keys, self.server.connections), (CHORD, 2))
 
 
 class TheConnection(WaylandCase):

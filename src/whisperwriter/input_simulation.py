@@ -39,6 +39,7 @@ from whisperwriter.utils import ConfigManager
 from whisperwriter.wayland import data_control, session as wayland_session
 from whisperwriter.wayland.compositor import Compositor
 from whisperwriter.wayland.data_control import CLIPBOARD, PRIMARY
+from whisperwriter.wayland.virtual_keys import KeyboardFailed
 
 # Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
 _user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
@@ -435,6 +436,9 @@ class X11Route:
     and the keys. InputSimulator decides the order of the steps and asks one route for each
     (docs/wayland-design.md section 3). This one is an X server's; the others say what differs."""
 
+    def prepare(self):
+        """Before anything else of a paste."""
+
     def target(self):
         """The window in front, or None when the desktop does not say."""
         return active_window_id()
@@ -551,14 +555,36 @@ class WaylandRoute(X11Route):
     key has to fit every program. Shift+Insert does, with the text on the clipboard AND on the
     primary selection (terminals paste either).
 
-    Clipboard: the compositor's data-control protocol, else the X tools through XWayland. Keys:
-    xdotool. No BackSpace is ever sent here: nobody can check where it would go.
+    Clipboard: the compositor's data-control protocol, else the X tools through XWayland. Keys: the
+    compositor's virtual keyboard, else xdotool. No BackSpace is ever sent here: nobody can check
+    where it would go.
     """
 
     def __init__(self):
         self.compositor = Compositor()
         self.compositor.open()          # on a thread of its own; nobody waits for it here
         self._by_compositor = False     # who holds the text set last
+        self._press = None              # prepare()'s choice: presses a chord, returns whether it did
+
+    def prepare(self):
+        try:
+            self.compositor.prepare_keys()
+            self._press = self._press_virtually
+        except KeyboardFailed as error:
+            # This compositor takes keys from the virtual keyboard only: xdotool reaches X11 windows,
+            # and reports success when a Wayland window is in front and gets nothing.
+            ConfigManager.console_print(f'Wayland: no virtual keyboard ({error}).')
+            self._press = _press_with_xdotool if self.target() else None
+        except Exception:               # not offered here, or no connection at all
+            self._press = _press_with_xdotool
+
+    def _press_virtually(self, chord):
+        try:
+            self.compositor.press(chord)
+            return True
+        except Exception as error:      # perhaps half of it arrived, so no other way is tried
+            ConfigManager.console_print(f'Wayland: the paste key failed ({error!r}).')
+            return False
 
     def target(self):
         """As on X11, but None for the window that stands for "some Wayland window" (KDE): it has
@@ -625,7 +651,9 @@ class WaylandRoute(X11Route):
         be sent the text stays on the clipboard and PasteNotSent says so."""
         _stop_if_blocked(text, self)
         with typist.last_paste.synthetic():
-            if not _press_with_xdotool(paste_key):
+            if self._press is None or not self._press(paste_key):
+                # again: the selections end with a connection that was lost
+                self.set_selections(text)
                 raise PasteNotSent(NO_PASTE_KEY)
             typist.last_paste.arm(text, target)
         return True, 0, note
@@ -761,6 +789,7 @@ class InputSimulator:
             ConfigManager.console_print(
                 'A modifier key is still held after 1.5 s; pasting anyway.')
         route = self.route
+        route.prepare()
         saved = route.read_selections()
 
         target = self.target_window_id or route.target()

@@ -38,6 +38,7 @@ from whisperwriter import error_log, main, session_lock, simulate, update_blocke
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest  # noqa: E402
 from whisperwriter.wayland import data_control  # noqa: E402
+from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
 from whisperwriter.key_listener import PynputBackend  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
@@ -325,6 +326,7 @@ class PasteCase(unittest.TestCase):
         class Desk:
             """The compositor of a Wayland session: its clipboard writes are `copy` events too."""
             open = staticmethod(lambda: None)
+            prepare_keys = staticmethod(mock.Mock(side_effect=Unsupported))     # as on KDE
             read_selections = staticmethod(
                 lambda which: dict.fromkeys(which, data_control.text_content('OLD')))
             set_text = staticmethod(lambda text: self.events.append(('copy', text)))

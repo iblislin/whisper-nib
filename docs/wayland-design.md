@@ -239,7 +239,9 @@ keeps its path right.
    connection and its thread. Different from section 4: a selection of our own is not asked for over
    the wire but remembered, because after the first paste the user's text IS one of ours; a selection
    somebody changed since our paste is left alone.
-4. **virtual keyboard.** sway and Hyprland paste everywhere. No permission, so no page yet.
+4. **virtual keyboard. Built.** sway and Hyprland paste everywhere. No permission, so no page yet.
+   Where a virtual keyboard is offered and none can be had, `xdotool` is used only with an X11 window
+   in front: it would report success while a Wayland window got nothing.
 5. **The command.** `--record toggle` in `AppRun`, `bin/whispernib` and the socket. sway is complete;
    every other desktop has a way out.
 6. **portal.py, the mock, the permission states**, and the RemoteDesktop route. Off until step 7.

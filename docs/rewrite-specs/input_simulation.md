@@ -339,6 +339,9 @@ The steps of §6, with these answers:
   pause only then. What our own Qt holds is taken from Qt on the GUI thread.
 - A selection somebody else has set since our paste is not overwritten by the old one.
 - No BackSpace is ever sent. Directly before the key `blocked_reason()` is asked again.
+- The key goes out through the compositor's virtual keyboard, made ready before the clipboard is read;
+  where that protocol is missing, through `xdotool`; where it is offered but failed twice, through
+  `xdotool` only when an X11 window is in front. A chord that failed half-way is not sent again.
 - A key that cannot be sent raises `PasteNotSent('no-paste-key')`; the text stays on both selections.
 
 ## 7. The clipboard method on Windows

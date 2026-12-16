@@ -23,6 +23,7 @@ from whisperwriter.input_simulation import InputSimulator, PasteNotSent  # noqa:
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
 from whisperwriter.wayland.data_control import text_content  # noqa: E402
+from whisperwriter.wayland.virtual_keys import KeyboardFailed  # noqa: E402
 
 
 class RouteCase(unittest.TestCase):
@@ -71,7 +72,7 @@ class FakeRoute:
     def paste_key(self, target):
         return 'some+key'
 
-    def __getattr__(self, name):        # activate, set_selections, settle, restore
+    def __getattr__(self, name):        # prepare, activate, set_selections, settle, restore
         return lambda *args: self.events.append((name, *args))
 
 
@@ -80,14 +81,14 @@ class TheStepsOfAPaste(RouteCase):
         typist = self.simulator(FakeRoute(self.events))
         self.assertTrue(typist.typewrite('你好').pasted)
         self.assertEqual(self.events, [
-            'blocked?', 'read', 'target', ('activate', '7'), ('set_selections', '你好'), ('settle',),
+            'blocked?', ('prepare',), 'read', 'target', ('activate', '7'), ('set_selections', '你好'), ('settle',),
             ('press', '你好', '7', 'some+key', 0), ('sleep', sim_mod.CLIPBOARD_RESTORE_DELAY),
             ('restore', 'OLD')])
 
     def test_nothing_read_is_nothing_put_back_and_no_window_is_not_activated(self):
         typist = self.simulator(FakeRoute(self.events, window=None, saved=None))
         self.assertTrue(typist.typewrite('你好').pasted)
-        self.assertEqual(self.events, ['blocked?', 'read', 'target', ('set_selections', '你好'),
+        self.assertEqual(self.events, ['blocked?', ('prepare',), 'read', 'target', ('set_selections', '你好'),
                                        ('settle',), ('press', '你好', None, 'some+key', 0)])
 
     def test_a_refused_paste_leaves_the_text_through_the_route(self):
@@ -117,15 +118,28 @@ XDOTOOL = ['xdotool', 'key', '--clearmodifiers', 'shift+Insert']
 
 
 class FakeDesk:
-    """A Compositor whose parts fail when their name is in `broken`."""
+    """A Compositor without the parts named in `broken`; like KWin it has no virtual keyboard unless
+    `keys` is set: 'ready', 'broken' (offered, and none can be had) or 'half' (breaks while pressing)."""
 
-    def __init__(self, events, broken=()):
-        self.events, self.broken = events, set(broken)
+    def __init__(self, events, broken=(), keys=None):
+        self.events, self.broken, self.keys = events, set(broken), keys
 
     def _do(self, part, *event):
         if part in self.broken:
             raise Unsupported(part)
         self.events.append(event)
+
+    def prepare_keys(self):
+        if self.keys is None:
+            raise Unsupported('virtual-keyboard')
+        if self.keys == 'broken':
+            raise KeyboardFailed('no keymap')
+        self.events.append(('prepare keys',))
+
+    def press(self, chord):
+        self.events.append(('virtual', chord))
+        if self.keys == 'half':
+            raise ConnectionError('gone')
 
     def open(self):
         self.events.append(('open',))
@@ -145,8 +159,8 @@ class FakeDesk:
 class WaylandCase(RouteCase):
     """The program in a Wayland session; `broken` are the parts this compositor does not have."""
 
-    def start(self, *broken, window=None, xdotool=0, tools=('xsel',)):
-        self.desk = FakeDesk(self.events, broken)
+    def start(self, *broken, window=None, xdotool=0, tools=('xsel',), keys=None):
+        self.desk = FakeDesk(self.events, broken, keys)
         self.returncode = xdotool
 
         def run(argv, **kwargs):
@@ -234,6 +248,38 @@ class AWaylandPaste(WaylandCase):
         result = typist.typewrite('新', replace=sim_mod.ReplaceRequest(3, lambda: None))
         self.assertEqual((result.pasted, result.replaced), (True, 0))
         self.assertEqual([e for e in self.events if e[0] == 'xdotool'], [XDOTOOL])
+
+
+class TheVirtualKeyboard(WaylandCase):
+    def test_it_is_made_ready_first_and_pressed_instead_of_xdotool(self):
+        self.assertTrue(self.start(keys='ready').typewrite('你好').pasted)
+        self.assertEqual(self.events, [
+            'blocked?', ('prepare keys',), ('read', ('clipboard', 'primary')), ('set', '你好'),
+            'blocked?', ('virtual', 'shift+Insert'), ('sleep', 0.4),
+            ('restore', {'clipboard': 'OLD', 'primary': 'OLD'})])
+
+    def test_no_key_on_it_while_locked_or_into_our_own_window(self):
+        for reason in ('screen-locked', 'own-window'):
+            for reasons in ([reason], [None, reason]):
+                with self.subTest(reasons=reasons):
+                    self.reasons = list(reasons)
+                    self.not_sent(self.start(keys='ready'), reason)
+                    self.assertFalse([e for e in self.events if e[0] == 'virtual'])
+                    self.assertEqual(self.events[-1], ('set', '你好'))
+                    self.events.clear()
+
+    def test_a_chord_that_broke_is_not_sent_another_way(self):
+        self.not_sent(self.start(keys='half', window='7'), 'no-paste-key')
+        self.assertNotIn(XDOTOOL, self.events)
+        self.assertEqual(self.events[-1], ('set', '你好'))
+
+    def test_one_that_cannot_be_had_leaves_xdotool_for_x11_windows_only(self):
+        self.assertTrue(self.start(keys='broken', window='7').typewrite('你好').pasted)
+        self.assertIn(XDOTOOL, self.events)
+        self.events.clear()
+        self.not_sent(self.start(keys='broken', window=None), 'no-paste-key')
+        self.assertNotIn(XDOTOOL, self.events)
+        self.assertEqual(self.events[-1], ('set', '你好'))
 
 
 class TheWindowInFrontOnWayland(WaylandCase):
