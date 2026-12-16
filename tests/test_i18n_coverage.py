@@ -92,6 +92,11 @@ ALLOWED_HAN = {
     ('label_rules.py', '一二兩三四五六七八九十百千萬幾這那每某哪另0123456789'):
         'the characters after which 隻 is a measure word (label repair guard), data not UI text',
     ('label_rules.py', '隻'): 'the measure-word spelling the keep-list repair looks for, data not UI text',
+    ('early_notice.py', 'WhisperNib 正在啟動'):
+        'the second launch\'s notification (#138) runs before Qt exists and cannot load a '
+        'translator; tests/test_early_notice.py checks this copy against the .ts',
+    ('early_notice.py', '電腦剛開機時可能要一分多鐘，好了會自動打開視窗。'):
+        'same: the zh-TW copy of the notification text, checked against the .ts',
     ('evalset/metrics.py', '嗯呃欸誒喔哦噢唉啊'): 'filler interjections the eval scorer strips (data)',
     ('evalset/metrics.py', '那個'): 'filler hedge word the eval scorer strips in a filler position (data)',
     ('evalset/metrics.py', '這個'): 'filler hedge word the eval scorer strips in a filler position (data)',

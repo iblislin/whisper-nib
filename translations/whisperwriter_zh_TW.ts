@@ -2096,6 +2096,17 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>early_notice</name>
+    <message>
+        <source>WhisperNib is starting</source>
+        <translation>WhisperNib 正在啟動</translation>
+    </message>
+    <message>
+        <source>This can take a minute or more right after the computer has started. The window opens by itself when it is ready.</source>
+        <translation>電腦剛開機時可能要一分多鐘，好了會自動打開視窗。</translation>
+    </message>
+</context>
+<context>
     <name>error_log</name>
     <message>
         <source>GPU error</source>

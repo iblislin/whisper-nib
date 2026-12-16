@@ -32,6 +32,8 @@ single_instance.mark_ready(), as main.py does when its event loop runs.
     --old-version    behave like a holder from before #137: its lock file carries the pid alone
                      and it never says it is ready
     --starting-timeout <s>   the claim's limit while the holder says it is starting
+    --notice [--notice-delay <s>]   let a waiting launch show the real early notification (#138;
+                     off by default, so no test pops a notification on a developer's desktop)
 
 After the phase the helper calls mark_ready() and prints `ready` (mode hang prints `listening`
 instead, once it listens), so a test can wait for the line.
@@ -121,6 +123,8 @@ def main():
     ap.add_argument('--starting-timeout', type=float,
                     default=single_instance.STARTING_TIMEOUT_S)
     ap.add_argument('--old-version', action='store_true')
+    ap.add_argument('--notice', action='store_true')
+    ap.add_argument('--notice-delay', type=float, default=0.0)
     ap.add_argument('--log-file', default='',
                     help='append claim()\'s log lines here, so a test can wait for one')
     args = ap.parse_args()
@@ -131,6 +135,14 @@ def main():
             with open(args.log_file, 'a', encoding='utf-8') as f:
                 f.write(line + '\n')
     app = QCoreApplication(sys.argv)
+    if args.notice:
+        from whisperwriter import early_notice
+
+        def notice_factory(now):
+            return early_notice.make_notice(now, delay_s=args.notice_delay)
+    else:
+        def notice_factory(now):
+            return None             # never a real notification from a test by accident
     spin_entered = time.time()
     while time.time() < args.start_at - 0.002:
         time.sleep(0.0005)
@@ -139,7 +151,7 @@ def main():
     started = time.time()
     outcome = single_instance.claim(timeout_s=args.timeout, ensure_app=lambda: app,
                                     starting_timeout_s=args.starting_timeout,
-                                    log=log)
+                                    notice_factory=notice_factory, log=log)
     if outcome == single_instance.PRIMARY and args.old_version:
         old_version_marker()            # before the line below: the test reads it as "marker set"
     print(f'{outcome} {started:.6f} {spin_entered:.6f}', flush=True)

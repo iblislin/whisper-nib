@@ -454,9 +454,30 @@ def _holder_starting(lock, log):
         return False
 
 
+def _new_notice(factory, now):
+    """The notification of the one waiting launch (#138): `factory(now)` or the real one
+    (early_notice.make_notice, imported only here, so a launch that never waits does not load
+    it). None when there is none; never raises, whatever goes wrong is silent."""
+    try:
+        if factory is None:
+            from whisperwriter import early_notice
+            factory = early_notice.make_notice
+        return factory(now)
+    except Exception:  # noqa: BLE001 -- best effort
+        return None
+
+
+def _close_notice(notice):
+    if notice is not None:
+        try:
+            notice.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
           sleep=time.sleep, log=print, ensure_app=_ensure_qt_app,
-          starting_timeout_s=STARTING_TIMEOUT_S, waiter_lock=None):
+          starting_timeout_s=STARTING_TIMEOUT_S, waiter_lock=None, notice_factory=None):
     """Become the primary, or wake the one that is.
 
     Returns PRIMARY, WOKE, WAITING, STILL_STARTING, NOT_RESPONDING or CANNOT_WAKE. Fails open
@@ -472,6 +493,7 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
     starting_deadline = started + starting_timeout_s
     starting = False                # the holder's phase at the last look
     waiter = None                   # this launch's waiter lock, once it has taken it
+    notice = None                   # the "still starting" notification, only the waiter has one
     waker_made = waker
     try:
         # Fail open (design note §5.3): a guard that stops WhisperWriter from starting at all
@@ -522,6 +544,9 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                             'is already waiting for it; that one brings it to the front.')
                         return WAITING
                     waiter = candidate
+                    # The one waiting launch is also the one that may show the notice (#138).
+                    if waiter is not None:
+                        notice = _new_notice(notice_factory, now)
                 log(f'Single instance: WhisperNib is still starting; waiting up to '
                     f'{starting_timeout_s:g} s for it.')
             elif starting and not seen:
@@ -529,6 +554,7 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                 # and does not answer is reported as fast as it always was.
                 deadline = now + timeout_s
                 log('Single instance: WhisperNib finished starting.')
+                _close_notice(notice)           # the wake that follows is the sign of life
             starting = seen
             if now >= (starting_deadline if starting else deadline):
                 if starting:
@@ -538,6 +564,8 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                 log(f'Single instance: another WhisperNib holds the lock but is not responding '
                     f'(no answer within {timeout_s:g} s).')
                 return NOT_RESPONDING
+            if starting and notice is not None:
+                notice.tick(now)
             try:
                 woke = waker_made.step()
             except Exception as e:  # noqa: BLE001 -- the same fail-open rule as the lock
@@ -549,6 +577,7 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                 return WOKE
             sleep(STARTING_RETRY_INTERVAL_S if starting else RETRY_INTERVAL_S)
     finally:
+        _close_notice(notice)           # before anything else can raise, whichever way we end
         if waiter is not None:
             waiter.release()
         if waker_made is not None:

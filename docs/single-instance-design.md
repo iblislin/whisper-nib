@@ -523,29 +523,93 @@ waiter. Failing to take it (a lock directory that cannot be written) does not st
 A launch that cannot wake at all (`CANNOT_WAKE`, no socket) is decided before the phase is read, so
 it never takes the waiter lock.
 
-**What the user sees.** Nothing, while the wait lasts, and that is a decision, not an oversight:
+**What the user sees.** No window and no dialog while the wait lasts, but (since #138) one
+system notification, after a short delay. Why no window or dialog:
 
 - A window needs QtWidgets, which is the several-second import that #57 removed from this path.
   On exactly the slow machine that has this problem, that import would be the longest part of
   the second launch, and the wake would come later because of it. A second launch must stay cheap.
 - A dialog is the thing that piles up (one per launch) and that has to be dismissed before the
-  window appears. The first copy already gives the feedback it can (its tray icon the moment Qt is
-  ready, its window at the end); what the second launch adds is that the window then comes to the
-  front without another click.
+  window appears.
 - The waiter prints one line (`still starting; waiting up to 120 s`). The claim runs before the log
   file is opened (§6.1), so in the windowed build that line goes nowhere; it is for a console run
   and for the tests.
 - At the limit the one waiter shows one dialog 「WhisperNib 還在啟動中」, loaded the same way as the
   not-responding one (after the full imports, by the `__main__` block). Exit status 3, so that the
-  systemd unit's `RestartPreventExitStatus=3` applies to it too.
+  systemd unit's `RestartPreventExitStatus=3` applies to it too. The notification is gone by then,
+  so the dialog stands alone.
 
-If the user later wants a sign of life during the wait, a native Windows balloon from the tray
-of the waiter is the cheap option (no QtWidgets); it was not built here.
+**The notification (#138, `src/whisperwriter/early_notice.py`).** The click must not look ignored,
+and the first copy shows nothing until its tray appears (65 s into the measured start). So the one
+waiting launch asks the operating system for a notification, "WhisperNib 正在啟動 / 電腦剛開機時可能
+要一分多鐘，好了會自動打開視窗。", and nothing more:
+
+- **Who and when.** Only the launch that took the waiter lock (a third and a fourth never make one),
+  after `NOTICE_DELAY_S` = 1.5 s of waiting. The wait loop ticks every 0.5 s while the holder is
+  starting, so it appears between 1.5 and 2.0 s; a Windows balloon needs another half to one second
+  of its own, so the user sees it about 3 s after the click, which is about where a click starts to
+  look ignored. A copy that is ready within 1.5 s is woken and nothing was ever shown (a short flash
+  that disappears at once is worse than no sign). **Once:** a notice that was closed is never shown
+  again in the same launch.
+- **Taken away** when the holder says it is ready (the wake that follows is the sign of life), and in
+  `claim()`'s `finally`, whichever way the wait ends: WOKE, STILL_STARTING (the dialog then stands
+  alone), PRIMARY, a fail-open exception. Where the system lets a program do it: Windows
+  `NIM_DELETE`, Linux `CloseNotification` with the id the daemon returned.
+- **No Qt and no new dependency** (the #57 rule, `.claude/rules/startup-fast-paths.md`). Importing the
+  module costs about 0.5 ms (7 ms cold) and loads nothing but `os` and `sys`; `ctypes` (Windows) and
+  `subprocess` (Linux) are imported when the notice is shown, which costs about 27 ms on Linux
+  (measured, 2026-12-16: a child process start, the import of `subprocess` and `shutil`). A
+  test starts a fresh interpreter, imports the module, shows a notice through a fake process and
+  fails if `PySide6`, `yaml`, `ctypes`, `i18n`, `main` or `numpy` was loaded, or if `subprocess`
+  was loaded without showing one. `re` is not used (its import alone cost 10 ms).
+- **Best effort, silent.** Every method swallows every failure; a failed show is not retried; the
+  claim loop continues exactly as without the notice. macOS and a Linux without a notification tool
+  or a session bus make none.
+- **Windows.** `Shell_NotifyIconW` through ctypes: a message-only window of this process (the
+  system class `STATIC` as a child of `HWND_MESSAGE`: nothing to register, no taskbar button, and
+  it is how a program owns a tray icon with no visible window; that a `STATIC` window of this kind
+  is accepted by `Shell_NotifyIconW` is unproved here, §6.5 item 8), `NIM_ADD` of a tray icon (the program's own icon:
+  `ExtractIconExW` on `WhisperNib.exe` when frozen, the logo `.ico` from a checkout) and then
+  `NIM_MODIFY` with `NIF_INFO`. Flags: `NIIF_USER | NIIF_LARGE_ICON` (the logo is the balloon's
+  picture), `NIIF_NOSOUND`, and `NIIF_RESPECT_QUIET_TIME`: under Focus Assist or Do Not Disturb
+  the system shows nothing, which is fine, and the wait goes on. The window and the icons are
+  destroyed in `close()` with each step in its own `try`, so a failure half way still cleans up
+  what exists. No message loop runs in this process; the shell shows the balloon without one.
+  **AppUserModelID:** the program sets none today (`SetCurrentProcessExplicitAppUserModelID` is not
+  called anywhere), and this change does not add one: Windows 10 and 11 turn a balloon into a toast
+  whose header it takes from the process's AppUserModelID, and without one from the executable
+  (`FileDescription` = "WhisperNib" in the version resource, `exe_version.py`, plus the start menu
+  shortcut's name). Setting one would need the shortcut to carry the same ID to show a name, and
+  would change the taskbar grouping of the running program, which is a separate decision. The
+  title says "WhisperNib" and the icon is the logo either way. What Windows then writes as the app
+  name is on the checklist (§6.5, item 8).
+- **Linux.** `gdbus call --session ... org.freedesktop.Notifications.Notify` when `gdbus` is
+  installed (app name `WhisperNib`, the logo as the icon, 15 s expiry as a safety net): it prints the
+  notification's id, which `close()` hands to `CloseNotification`. Else `notify-send -a WhisperNib
+  -i <logo> -t 15000` (no id, so no close: it expires by itself). Both are started detached
+  (`start_new_session`, no stdin, no inherited terminal) and never waited on; later ticks look at the
+  child, and one that runs longer than 5 s (a hung daemon) is killed, so the wait loop pays
+  nothing for a daemon that does not answer. No session bus (`DBUS_SESSION_BUS_ADDRESS` unset and no
+  `/run/user/<uid>/bus`) means no notification at all.
+- **The user's language, without Qt's translator.** The process has no `QTranslator`, and importing
+  `i18n` would import PySide6. The language is chosen by the rule `i18n.choose_language` applies later:
+  (1) the saved `misc.ui_language` when it is `zh_TW` or `en`, read by a read-only scan of the lines of
+  `config.yaml` (a top-level `misc:` and an indented `ui_language:` under it; no YAML import, no
+  `ConfigManager`, which may upgrade and rewrite the file the running copy owns); else (2) the
+  system's first display language: Windows `GetUserPreferredUILanguages`, Linux the first of
+  `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`; any Traditional Chinese tag gives zh-TW, anything else
+  English (the same `language_tags.is_traditional_chinese`, now a Qt-free module that `i18n` re-exports).
+  Only the two texts are needed, so the zh-TW copy sits in the module
+  (`tests/test_i18n_coverage.py` lists the two literals as allowed) and `tests/test_early_notice.py`
+  compares them with the compiled catalogue, so `translations/whisperwriter_zh_TW.ts` stays the one
+  source. The language is looked up when the notice is shown, not before.
 
 **Not proved on Windows.** `OpenMutexW` and the `-starting` / `-waiter` mutexes are tested
 against a fake `kernel32` only (as the main mutex was in 0.2.1), the `ctypes` signature of
 `OpenMutexW` has not been run, and the real start-then-wake sequence on a slow machine has not been
-run. The checklist for the test machine is §6.5.
+run. The same holds for the whole notification (#138): `Shell_NotifyIconW`, the 976-byte
+`NOTIFYICONDATAW`, `ExtractIconExW`, the `STATIC` message-only window, `GetUserPreferredUILanguages`
+and what Windows shows are tested against fakes only. The checklist for the test machine is §6.5.
 
 ### 6.5 Checklist for the Windows test machine (#137)
 
@@ -569,6 +633,31 @@ run. The checklist for the test machine is §6.5.
 7. The ctypes signature: `OpenMutexW(SYNCHRONIZE, FALSE, name)` returns a handle for a name that
    exists and NULL (`ERROR_FILE_NOT_FOUND`) for one that does not (a console run of the exe shows
    the claim's own lines, `still starting; waiting up to 120 s` and `finished starting`).
+
+The notification (#138):
+
+8. **See it for real.** Slow the first copy's start and watch the second. Suspend the first copy's
+   process in Process Explorer (right-click, Suspend) right after it takes the lock (its
+   `Local\whisperwriter-<user>-starting` mutex is open), then start WhisperNib again from the
+   Start menu. About 3 s later a notification appears: title 「WhisperNib 正在啟動」 (English on an
+   English system), the text 「電腦剛開機時可能要一分多鐘，好了會自動打開視窗。」, the WhisperNib
+   logo, no sound. Note what Windows shows as the app name above it. Resume the first copy: when its
+   window comes to the front the notification is gone (or, if Windows keeps toasts in the
+   notification center, say so). A second WhisperNib tray icon flashes in the notification area
+   for the length of the balloon, then disappears.
+9. Start WhisperNib a third and a fourth time while it is up: nothing more appears, and no
+   second tray icon or window.
+10. A first copy that is ready within 1 s of the second launch: no notification at all.
+11. Turn Focus Assist (Do Not Disturb) on and repeat 8: nothing is shown (fine), the window still
+    comes up by itself, and there is no leftover tray icon.
+12. Set the display language to English and then to Traditional Chinese in Windows and repeat 8;
+    also `ui_language: zh_TW` / `en` in `config.yaml` against a differing system language (the
+    saved setting wins).
+13. End the second launch in the task manager while the notification is up: the stray tray icon goes
+    away when the mouse is moved over the notification area (the shell removes icons of dead
+    processes lazily; this is the one leftover the program cannot prevent).
+14. Task Manager, Details: the waiting second launch's memory stays small (no Qt widgets), and
+    `WhisperNib.exe` loads no `Qt6Widgets.dll` while it waits.
 
 ## 7. Update and restart hand-over
 
@@ -646,6 +735,18 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   claim loop with a fake clock. Each behaviour was broken once on purpose and a test failed
   (2026-12-16: the starting limit, reporting at the limit, the reset at ready, the waiter lock,
   a dead pid, a missing phase, the Windows close, `mark_ready` in `run()`).
+- **#138, the early notification** (`tests/test_early_notice.py`, `NoticeClaimSpec`, and a process
+  test with a stand-in `gdbus` that records its calls): on a fake clock, one notification after
+  1.5 s and not before; none when the holder is ready sooner; none for a third launch (it does not
+  even make one); closed when the holder says ready and at WOKE, STILL_STARTING, PRIMARY and a
+  fail-open exception, and before the STILL_STARTING dialog; every failure silent. The Windows
+  calls run against fake user32 / shell32 / kernel32 objects (struct size, the call order, the
+  flags, the clean-up after a failure half way), the Linux command lines against a fake `Popen`
+  (a hung daemon, the id, `notify-send`), the language by the saved setting and by both
+  platforms' system lists, and a fresh interpreter checks the imports. Broken once each on purpose
+  (2026-12-16): the delay, the once, the close in `finally`, the third launch, the close at ready,
+  the swallowing of a failed show, the Windows `NIM_DELETE`, the Linux close, a top-level `ctypes`
+  import, the saved language.
 - the host: the same home seen from two host identities (two machine-ids) gives two
   primaries; with the same identity, a second launch is not primary.
 
