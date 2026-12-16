@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import first_install_ci  # noqa: E402
 
 from whisperwriter import models  # noqa: E402
 
@@ -256,10 +257,14 @@ class FakeWindows:
         self.calls = []              # ('/i' | '/x', msi file name)
         self.products = []           # [(code, name)]
         self.versions = {}
-        self.reg = {}
+        self.desktop = os.path.join(root, 'Desktop')
+        os.makedirs(self.desktop)
+        self.reg = {(first_install_ci.USER_SHELL_FOLDERS, 'Desktop'): self.desktop}
         self.serial = 0
         self.selftests = []          # (report name, load_only)
         self.shim_runs = 0
+        self.by_hand = []            # MSIs opened with the full interface (#139)
+        self.program = None          # the previous release's program while it runs
 
     # -- what msiexec does ----------------------------------------------------------------------
     def msiexec(self, *args, log):
@@ -315,6 +320,32 @@ class FakeWindows:
             self.remove_file(ci.data_marker(self.env))
         if not is_previous and self.knobs.get('upgrade_moves_data'):
             self.write(os.path.join(self.env['APPDATA'], ci.app_paths.LEGACY_APP_DIR_NAME, 'config.yaml'))
+        link = os.path.join(self.desktop, ci.SHORTCUT_NAME)
+        if not is_previous and self.knobs.get('upgrade_makes_link') and not os.path.exists(link):
+            self.write(link)
+        if not is_previous and self.knobs.get('upgrade_removes_own_link'):
+            self.remove_file(link)
+
+    def run_by_hand(self, msi, label, shots, driver):
+        self.msiexec('/i', msi, log=None)
+        self.by_hand.append(os.path.basename(msi))
+        text = first_install_ci.PROGRESS_UPDATING.format(version=ci.numeric_version(ci.VERSION_RE.search(msi).group(0)))
+        seen = [('WhisperNib', first_install_ci.MSI_DIALOG, (('Static', text), (first_install_ci.PROGRESS_BAR, '')))]
+        if self.knobs.get('update_shows_a_page'):
+            seen.append((first_install_ci.PAGE_TITLE, first_install_ci.MSI_DIALOG, (('Button', first_install_ci.PAGE_INSTALL),)))
+        if self.program is not None and not self.knobs.get('no_question_while_running'):
+            driver.said.append(first_install_ci.IN_USE_TEXT)
+            if not self.knobs.get('program_left_running'):
+                self.program.poll.return_value = self.program.returncode = 0
+        return 0, [] if self.knobs.get('update_shows_nothing') else seen
+
+    def start_program(self):
+        self.program = mock.Mock(returncode=None)
+        self.program.poll.return_value = None
+        return self.program
+
+    def queued(self, operations, folder):
+        return ['base_library.zip'] if self.knobs.get('running_queues_a_file') and self.by_hand[1:] else []
 
     @staticmethod
     def write(path, data=b'x'):
@@ -365,6 +396,9 @@ class FakeWindows:
             mock.patch.object(ci, 'run_through_shim', self.run_through_shim),
             mock.patch.object(ci, 'check_selftest_report', lambda rep, **kw: self.checked.append(kw)),
             mock.patch.object(ci, 'expected_probe', lambda: 'probe'),
+            mock.patch.object(first_install_ci, 'run_by_hand', self.run_by_hand),
+            mock.patch.object(first_install_ci, 'start_program', self.start_program),
+            mock.patch.object(first_install_ci.install_files, 'queued_here', self.queued),
         ]
 
     checked = None
@@ -407,7 +441,11 @@ class TheWholeArm(unittest.TestCase):
             ('/i', 'WhisperNib-0.2.2-q8_0.msi'), ('/i', 'WhisperNib-0.2.3-app.msi'),
             ('/i', 'WhisperNib-0.2.3-q8_0.msi'), ('/x', 'WhisperNib-0.2.3-q8_0.msi'),
             ('/i', 'WhisperNib-0.2.2-app.msi'), ('/i', 'WhisperNib-0.2.3-app.msi'),
-            ('/x', 'WhisperNib-0.2.3-app.msi')])
+            ('/x', 'WhisperNib-0.2.3-app.msi'),
+            # by hand, then by hand with the program running (#139)
+            *[('/i', 'WhisperNib-0.2.2-app.msi'), ('/i', 'WhisperNib-0.2.3-app.msi'),
+              ('/x', 'WhisperNib-0.2.3-app.msi')] * 2])
+        self.assertEqual(win.by_hand, ['WhisperNib-0.2.3-app.msi'] * 2)
         self.assertEqual(win.products, [], 'the arm ends with nothing installed')
         self.assertEqual([name for name, _ in win.selftests],
                          ['selftest-previous-full-to-app.json', 'selftest-previous-app-to-full.json',
@@ -481,6 +519,14 @@ class TheWholeArm(unittest.TestCase):
             'the selftest ran the old exe': dict(selftest_runs_old_exe=True),
             'a shim appears with no older install': dict(upgrade_adds_shim=True),
             'the shim is lost on upgrade': dict(previous_installs_shim=True, upgrade_drops_shim=True),
+            # #139
+            'the upgrade puts a shortcut on the desktop': dict(upgrade_makes_link=True),
+            "the upgrade removes the user's own shortcut": dict(upgrade_removes_own_link=True),
+            'an update by hand shows a page': dict(update_shows_a_page=True),
+            'an update by hand shows no progress': dict(update_shows_nothing=True),
+            'the running program is not mentioned': dict(no_question_while_running=True),
+            'the program runs on over its replaced files': dict(program_left_running=True),
+            'a file waits for the next restart': dict(running_queues_a_file=True),
         }
         self.run_arm()          # the control: the same arm with no knob passes
         for label, knobs in cases.items():

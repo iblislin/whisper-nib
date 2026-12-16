@@ -465,6 +465,23 @@ jobs:
             -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-app -o $msi
           python packaging/windows/ci.py check-size $msi
 
+      # Windows Installer's own consistency checks (ICE) on both packages; any finding fails. Five
+      # are suppressed, all older than this step (#139) and all meant: ICE38 (a harvested file is
+      # its component's key path, not an HKCU value: that is for roaming profiles, and
+      # %LOCALAPPDATA% does not roam), ICE60 (bundled files with a version and no language), ICE61
+      # (a same-version upgrade is allowed: rc.1 -> rc.2 -> final, app <-> full), ICE64 (the
+      # folders in the user's profile have no RemoveFolder row: the model and the user's own files
+      # stay there) and ICE91 (per-user files in a package that is per-user only).
+      - name: Validate the MSIs (ICE)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($variant in 'q8_0', 'app') {
+            wix msi validate -wx -sice ICE38 -sice ICE60 -sice ICE61 -sice ICE64 -sice ICE91 "out/WhisperNib-$env:VERSION-$variant.msi"
+            Write-Host "$variant MSI: no ICE finding besides the suppressed ICE38, ICE60, ICE61, ICE64, ICE91"
+          }
+
       # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
       # manual app-only install keeps it and the app still selects it (the selftest runs on it).
       - name: Install the app-only MSI over the full one (must replace it, keeps the model in the models folder)
@@ -609,6 +626,25 @@ jobs:
           NEXT_MSI: ${{ steps.next.outputs.msi }}
         run: python packaging/windows/ci.py update-test --old-msi out/WhisperNib-$env:VERSION-app.msi --new-msi $env:NEXT_MSI --new-version $env:NEXT_VERSION --log-dir logs
 
+      # #139: the desktop shortcut. First without pages (/qn and /passive: the property, updates, a
+      # shortcut the user deleted, renamed or made himself, a redirected / unreachable / read-only
+      # desktop), then the dialogs of an install by hand on the runner's real desktop with real
+      # keys: the first install's pages, only the progress window for an update, and Windows
+      # Installer's own window for /passive. Every window is screenshotted into
+      # logs/first-install, part of the log artifact. Both leave nothing installed.
+      - name: Desktop shortcut (silent installs, updates, uninstall, redirected desktop)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          NEXT_MSI: ${{ steps.next.outputs.msi }}
+        run: python packaging/windows/first_install_ci.py desktop-shortcut-test --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --next-msi $env:NEXT_MSI --log-dir logs
+
+      - name: The first install's pages (and none for an update)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          NEXT_VERSION: ${{ steps.next.outputs.version }}
+          NEXT_MSI: ${{ steps.next.outputs.msi }}
+        run: python packaging/windows/first_install_ci.py first-install-test --app-msi out/WhisperNib-$env:VERSION-app.msi --full-msi out/WhisperNib-$env:VERSION-q8_0.msi --next-msi $env:NEXT_MSI --version $env:VERSION --next-version $env:NEXT_VERSION --shots logs/first-install
+
       # #6, what only Windows Installer can show: the PREVIOUS PUBLIC release of this repository
       # (the newest final vX.Y.Z or win-vX.Y.Z release older than this build, the v one when a
       # version has both (#32); its app-only and full MSIs,
@@ -674,13 +710,16 @@ jobs:
           gh release view $env:TAG -R $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | [.name, .size] | @tsv'
 
       # A manual (non-release) run keeps its app MSI for a few days, so a branch can be tried on
-      # a real Windows machine without publishing a release (#69).
+      # a real Windows machine without publishing a release (#69), and the newer one of the update
+      # test beside it, so an update can be tried too (#139).
       - name: Upload the app MSI of a manual run
         if: steps.v.outputs.release != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-app-msi-${{ github.run_number }}
-          path: out/WhisperNib-${{ steps.v.outputs.version }}-app.msi
+          path: |
+            out/WhisperNib-${{ steps.v.outputs.version }}-app.msi
+            build/update-test/*.msi
           retention-days: 3
           if-no-files-found: error
 

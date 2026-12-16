@@ -854,11 +854,13 @@ class Wix(unittest.TestCase):
         self.assertEqual([(d.get('Id'), d.get('Name')) for d in data.findall('{*}Directory')],
                          [('MODELSFOLDER', 'models')])
         self.assertEqual([d.get('Name') for d in self.root.findall('.//{*}Directory')],
-                         ['Programs', 'WhisperNib', 'WhisperWriter-zhTW', 'WhisperNib', 'models'])
+                         # None: DesktopLinkFolder, no folder of its own (#139, test_first_install.py)
+                         ['Programs', 'WhisperNib', None, 'WhisperWriter-zhTW', 'WhisperNib', 'models'])
 
     def test_the_model_is_a_permanent_component_of_the_models_folder(self):
         components = {c.get('Id'): c for c in self.root.findall('.//{*}Component')}
-        self.assertEqual(sorted(components), ['BundledModel', 'LegacyPathShim', 'StartMenuShortcut'])
+        self.assertEqual(sorted(components), ['BundledModel', 'DesktopShortcut', 'DesktopShortcutOwner',
+                                              'LegacyPathShim', 'StartMenuShortcut'])
         model = components['BundledModel']
         self.assertEqual(model.get('Directory'), 'MODELSFOLDER')
         self.assertEqual(model.get('Permanent'), 'yes',
@@ -870,8 +872,9 @@ class Wix(unittest.TestCase):
         self.assertEqual(files[0].get('KeyPath'), 'yes')
         self.assertIsNone(components['StartMenuShortcut'].get('Permanent'))
         # nothing removes the models folder or the file on uninstall; the one RemoveFolder is the
-        # rename shim's, for the old install folder it alone occupies (#44)
-        self.assertFalse(re.search(r'RemoveFile', self.text))
+        # rename shim's, for the old install folder it alone occupies (#44), and the one RemoveFile
+        # the desktop shortcut's (#139)
+        self.assertEqual([f.get('Name') for f in self.root.findall('.//{*}RemoveFile')], ['WhisperNib.lnk'])
         removers = self.root.findall('.//{*}RemoveFolder')
         self.assertEqual(len(removers), 1)
         self.assertIs(removers[0], components['LegacyPathShim'].find('{*}RemoveFolder'))

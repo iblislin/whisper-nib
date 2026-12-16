@@ -1096,7 +1096,9 @@ class RenameWix(unittest.TestCase):
             searched.append(s.get('Path')[len(prefix):])
         self.assertEqual(sorted(searched), sorted(app_paths.LOCAL_DATA_MARKERS),
                          'the same "has content" markers as app_paths.local_data_dir_candidates')
-        (setdir,) = [e for e in self.root.iter() if e.tag.endswith('}SetDirectory')]
+        # the other SetDirectory is the desktop shortcut's (#139, test_first_install.py)
+        (setdir,) = [e for e in self.root.iter() if e.tag.endswith('}SetDirectory')
+                     and e.get('Id') != 'DesktopLinkFolder']
         self.assertEqual(setdir.get('Id'), 'MODELSFOLDER')
         self.assertEqual(setdir.get('Value'), '[LocalAppDataFolder]WhisperWriter\\models\\')
         cond = setdir.get('Condition')
