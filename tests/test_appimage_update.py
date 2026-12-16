@@ -367,6 +367,24 @@ class Outcome(Files):
             self.assertEqual(os.listdir(self.data), [])
 
 
+class WaitingForTheReport(Files):
+    def test_each_answer(self):
+        record, now, process = updater.pending_path(self.data), [100.0], mock.Mock()
+        self.write(record, b'{}')
+        process.poll.return_value = None
+        watch = au.Watch(process, self.data, clock=lambda: now[0])
+        self.assertEqual(watch.state(), au.WAITING)
+        now[0] += au.REPORT_TIMEOUT_S - 1
+        self.assertEqual(watch.state(), au.WAITING)
+        now[0] += 1
+        self.assertEqual(watch.state(), au.UNKNOWN)
+        for status, expected in ((1, au.FAILED), (-11, au.FAILED), (0, au.UNKNOWN), (3, au.UNKNOWN)):
+            process.poll.return_value = status
+            self.assertEqual(watch.state(), expected, status)
+        os.remove(record)           # it reported, whatever became of it since
+        self.assertEqual(watch.state(), au.STARTED)
+
+
 class Controller(Files):
     """The tray's side, with real processes as the new version."""
 
