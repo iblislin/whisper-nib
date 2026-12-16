@@ -229,6 +229,26 @@ def collect_garbage_widgets():
         gc.collect()
 
 
+def left_without_widgets(name):
+    """The report entry's error when module `name` left an application that can hold no widget
+    behind (a QCoreApplication or QGuiApplication), else None.
+
+    Qt has one application per process. The next module finds it with `QApplication.instance() or
+    ...`, makes a widget and the whole shard aborts ("Cannot create a QWidget without
+    QApplication"), or not, depending on which modules share the shard. The module that made it is
+    the one to blame, so it is shut down here and the modules behind it still run."""
+    core = sys.modules.get('PySide6.QtCore')
+    app = None if core is None else core.QCoreApplication.instance()
+    if app is None or app.inherits('QApplication'):
+        return None
+    kind = app.metaObject().className()
+    app.shutdown()
+    return {'id': f'{name} (after its last test)',
+            'traceback': f'{name} left a {kind} behind. A module that needs an application makes a '
+                         f'QApplication: every widget of a later module in this process would '
+                         f'abort it.'}
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -261,7 +281,10 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
                      'skipped': len(result.skipped),
                      'expected_failures': len(result.expectedFailures),
                      'unexpected_successes': [t.id() for t in result.unexpectedSuccesses]}
-            bad = (len(entry['failures']) + len(entry['errors'])
+            left = left_without_widgets(name)
+            if left is not None:
+                entry['errors'].append(left)
+            bad =(len(entry['failures']) + len(entry['errors'])
                    + len(entry['unexpected_successes']))
             status, run = ('FAIL' if bad else 'ok'), result.testsRun
         report['modules'][name] = entry

@@ -146,8 +146,7 @@ class ChooseLanguageSpec(unittest.TestCase):
     def test_the_zh_tw_texts_here_are_the_ones_in_the_catalogue(self):
         # the Qt translator cannot be used by the waiting launch, so the texts are copied; this
         # keeps the copy and translations/whisperwriter_zh_TW.ts from drifting apart
-        from PySide6.QtCore import QCoreApplication
-        self.app = QCoreApplication.instance() or QCoreApplication(['test'])
+        # (translate_in reads the catalogue without a Q(Core)Application)
         from whisperwriter import i18n
         for source, copy in early_notice.ZH_TW.items():
             self.assertEqual(i18n.translate_in('zh_TW', 'early_notice', source), copy)
