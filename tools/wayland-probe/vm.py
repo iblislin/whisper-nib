@@ -45,6 +45,7 @@ MACHINES = {
     'gnome': ('Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2', 22491, 'fedora-gnome.yaml'),
     'ubuntu': ('ubuntu-26.04-server-cloudimg-amd64.img', 22492, 'ubuntu-gnome.yaml'),
     'kde': ('Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2', 22493, 'fedora-kde.yaml'),
+    'wlr': ('Arch-Linux-x86_64-cloudimg.qcow2', 22494, 'arch-wlr.yaml'),
 }
 DISK_SIZE = '24G'
 

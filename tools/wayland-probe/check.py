@@ -4,12 +4,14 @@
 """
 Start a test machine and repeat the main checks of issue #49 (docs/research/wayland-input.md).
 
-    check.py gnome|kde|ubuntu [--shots DIR] [--keep]
+    check.py gnome|kde|ubuntu|wlr [--shots DIR] [--keep]
 
 For a native Wayland window and for one on XWayland: typed keys arrive (the control: nothing else
 may be in the window), the RemoteDesktop portal pastes two lines of Chinese, ibus commits them;
-then the right Ctrl through the GlobalShortcuts portal with the Wayland window in front. The text
-is read back from the window itself. The machine must have been given its permissions once (the
+then the right Ctrl through the GlobalShortcuts portal with the Wayland window in front. `wlr` is
+sway and then Hyprland: the paste goes through data-control and the virtual keyboard, the hotkey
+is a command bound in sway's configuration and the portal on Hyprland. The text is read back from
+the window itself. The machine must have been given its permissions once (the
 kept disk images have them): a dialog shows as a FAIL and in the screenshot, so look there first.
 --keep leaves the machine running. Exit status 1 when anything failed.
 """
@@ -21,7 +23,8 @@ from pathlib import Path
 from vm import HERE, Machine
 
 TEXT = '第一行，中文。\\n第二行 ABC'
-PROBES = ('portal', 'remote_desktop', 'global_shortcut', 'ibus_commit', 'target')
+PROBES = ('portal', 'remote_desktop', 'global_shortcut', 'ibus_commit', 'target',
+          'wayland_client', 'send_word')
 
 
 class Check:
@@ -73,6 +76,10 @@ class Check:
         self.out('mkdir -p ~/probe')
         for probe in PROBES:
             vm.put(str(HERE / f'{probe}.py'), 'probe/')
+        if vm.name == 'wlr':
+            for compositor in ('sway', 'Hyprland'):
+                self.wlroots(compositor)
+            return
         session = self.wait('systemctl --user is-active --quiet graphical-session.target '
                             '&& echo up', 'up', 90)
         if not session:
@@ -97,13 +104,39 @@ class Check:
             # the probe's exit leaves ibus without an engine (see the document)
             self.out('ibus engine xkb:us::eng')
         self.window('wayland')
+        self.portal_hotkey('right ctrl portal')
+
+    def portal_hotkey(self, name):
         self.spawn('check-hotkey', 'python3 -u $HOME/probe/global_shortcut.py '
                                    '--trigger Control_R --seconds 30')
         self.wait('cat ~/check-hotkey.out', 'bound:')
         before = self.out('cat ~/check-hotkey.out')
-        vm.chord('ctrl_r')
+        self.vm.chord('ctrl_r')
         after = self.wait('cat ~/check-hotkey.out', 'Activated')
-        self.report('right ctrl portal', 'Activated' in after and 'Activated' not in before)
+        self.report(name, 'Activated' in after and 'Activated' not in before)
+
+    def wlroots(self, compositor):
+        """No portal for the paste here: data-control and the virtual keyboard."""
+        self.out(f'echo {compositor} > ~/compositor; rm -f ~/session-up; '
+                 f'sudo systemctl restart getty@tty1')
+        if not self.wait('ls ~/session-up', 'session-up', 60):
+            self.report(f'{compositor} session', False)
+            return
+        time.sleep(4)
+        expected = 'k' + TEXT.replace('\\n', '\n')
+        for backend in ('wayland', 'x11'):
+            self.report(f'{compositor} control {backend}', self.window(backend))
+            self.spawn('check-paste',
+                       f'python3 $HOME/probe/wayland_client.py --keep 1 paste "{TEXT}"')
+            text = self.wait('cat ~/check.txt', expected)
+            self.report(f'{compositor} paste {backend}', text == expected, repr(text))
+        self.window('wayland')
+        if compositor == 'Hyprland':
+            self.portal_hotkey('Hyprland right ctrl portal')
+            return
+        self.out('rm -f ~/send_word.log')
+        self.vm.chord('ctrl+alt+j')
+        self.report('sway bound command', bool(self.wait('cat ~/send_word.log', 'show')))
 
 
 def main():

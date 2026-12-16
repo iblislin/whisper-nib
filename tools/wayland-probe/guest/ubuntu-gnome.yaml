@@ -38,7 +38,7 @@ runcmd:
   - mkdir -p /home/@USER@/.config
   - touch /home/@USER@/.config/gnome-initial-setup-done
   - chown -R @USER@:@USER@ /home/@USER@
-  - printf 'network:\n  version: 2\n  renderer: NetworkManager\n' > /etc/netplan/90-nm.yaml
+  - "printf 'network:\\n  version: 2\\n  renderer: NetworkManager\\n' > /etc/netplan/90-nm.yaml"
   - chmod 600 /etc/netplan/90-nm.yaml
   - systemctl set-default graphical.target
   - touch /etc/cloud/cloud-init.disabled

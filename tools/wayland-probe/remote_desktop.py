@@ -11,6 +11,7 @@ MODE:
   start    ask for the permission only
   paste    the portal's clipboard takes the text, then the paste chord (--chord)
   xpaste   the text goes on the X11 clipboard (xsel or xclip, through XWayland), then the chord
+  chord    the paste chord only, --times times over one session, --keep seconds apart
   keys     type the text as key symbols (Unicode keysyms); no clipboard
   restore  like paste, but read the old clipboard first and offer it again afterwards
   loop     hold one session open; read lines from stdin, `paste` each (\\n is a line break)
@@ -157,6 +158,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--delay', type=float, default=0)
     parser.add_argument('--keep', type=float, default=1)
+    parser.add_argument('--times', type=int, default=1)
     parser.add_argument('--chord', default='ctrl+v')
     parser.add_argument('--symbols', action='store_true',
                         help='send the chord as key symbols, not evdev key codes')
@@ -201,6 +203,10 @@ def main():
             x11_copy(text, 'primary')
         time.sleep(0.15)
         typist.chord(args.chord, not args.symbols)
+    elif args.mode == 'chord':
+        for _ in range(args.times):
+            typist.chord(args.chord, not args.symbols)
+            typist.serve(args.keep)
     elif args.mode == 'keys':
         typist.type(text, args.pause)
     elif args.mode == 'loop':

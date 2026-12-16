@@ -1,0 +1,236 @@
+# Dictation on Wayland: design for 0.3.4 (#49)
+
+Design only, 2026-12-16; nothing of it is built. The facts behind it are measured in
+[`research/wayland-input.md`](research/wayland-input.md), the working sketches are in
+[`tools/wayland-probe/`](../tools/wayland-probe/). What was **not** measured is marked (assumed).
+
+## 1. Goal and borders
+
+In a Wayland session on GNOME, KDE Plasma, Hyprland and sway, the recording hotkey works whatever is
+in front, and the text arrives there, after a set-up the user does once. X11 sessions and Windows
+keep their behaviour, with one exception: the lock check (section 4) applies to every paste on Linux.
+
+Not in 0.3.4: native Wayland windows for our own interface (the status label stays on XWayland), the
+`input` group, ydotool, ibus, and replacing the last paste in a Wayland window (section 4).
+
+## 2. Four rules that come before any feature
+
+1. **No key is sent while the screen is locked.** On KDE the keys reach the password field.
+2. **No key is sent while one of our own windows has the focus**, unless the user clicked "paste" for
+   that very window (nobody does). The correction window pasted into itself on KDE.
+3. **The last paste is replaced only when the target was checked** just before. In a Wayland window it
+   cannot be, so there is no BackSpace burst there, ever. A wrong BackSpace destroys text.
+4. **A paste that cannot be sent leaves the text on the clipboard and says so.** It never vanishes and
+   never goes to a place we could not name.
+
+## 3. Modules
+
+All new code is in one package that imports neither Qt nor pynput at module level, so it can be
+tested without a display.
+
+| Module | What it does | Must not |
+|---|---|---|
+| `wayland/session.py` | `describe()`: is this a Wayland session, which desktop, which portals with which version, which Wayland protocols. One probe at start-up on a worker thread, cached | decide anything |
+| `wayland/portal.py` | the D-Bus side: connection (jeepney), `Registry.Register`, requests and their `Response`, `Closed`. Owns one thread that reads signals | know about dictation |
+| `wayland/remote_keys.py` | the RemoteDesktop session: permission state, restore token, `press(chord)` | touch the clipboard |
+| `wayland/virtual_keys.py` | the same `press(chord)` over the virtual-keyboard protocol | |
+| `wayland/wire.py`, `wayland/data_control.py` | a small Wayland client of the standard library; read and set both selections | open windows |
+| `wayland/shortcut.py` | the GlobalShortcuts session: bind, `Activated` / `Deactivated`, debounce | start recordings itself |
+| `session_lock.py` (not only Wayland) | `is_locked()`: logind's `LockedHint` | block longer than 300 ms |
+| `desktop_entry.py` | writes, updates and removes `~/.local/share/applications/whispernib.desktop` | act without the user's yes |
+
+Where they plug in:
+
+- **`input_simulation.py`** gets a small seam instead of more branches. Today `_typewrite_clipboard`
+  mixes four questions. They become one object chosen at start-up, `PasteRoute`:
+  `target()` (what we know about the window in front, or "unknown"), `read_selections()`,
+  `set_selections(text)`, `press_paste()`, `restore(...)`. `X11Route` is today's code moved, not
+  changed; `WindowsRoute` likewise; `WaylandRoute` combines a clipboard (data-control, else XWayland)
+  with keys (portal, else virtual keyboard, else `xdotool`). The spec
+  `docs/rewrite-specs/input_simulation.md` and its tests stay valid for the first two.
+- **`key_listener.py`** gets a third backend, `PortalBackend`, with the interface the two others have.
+  It reports the chord as a whole, not keys: `on_input_event` cannot be fed, so `KeyListener` gains a
+  way to fire activate / deactivate directly. `reports_activity` is **False**, which already makes
+  `LastPaste` refuse every replace: the existing guard then says the truth.
+  KDE needs the same truth for the X11 listener: it sees modifiers but no letters typed into Wayland
+  windows, so in a Wayland session `PynputBackend.reports_activity` must be False as well.
+- **`main.py`**: `remember_target_window()` stores the route's answer. On KDE the X11 window that
+  stands for "some Wayland window" has no class and no title; the route returns "unknown" for it, so
+  nobody tries to activate it or compare with it.
+- **The correction window** hides itself before it pastes in a Wayland session, waits until it has
+  lost the focus (Qt's `applicationState`, at most 500 ms), then pastes to whatever is in front. If
+  it still has the focus: rule 2, text on the clipboard. (assumed: hiding gives the focus back to the
+  window before on all four desktops; the VM script has to show it.)
+
+Thread rules as in `.claude/rules/pyside-pitfalls.md`: the portal thread and the Wayland connection
+hold no QObject; results go to the GUI through a `WorkerRelay`. Pastes run on the existing typing
+worker.
+
+Dependencies: none new. jeepney 0.9.0 (MIT) is in the lock file through keyring; it becomes a direct
+dependency for Linux, so that keyring cannot take it away. No `wtype` or `wl-clipboard` (GPL) is
+bundled.
+
+## 4. One paste, step by step
+
+1. Take the typing lock; wait for held modifiers (X11 only: a Wayland client cannot ask).
+2. **Locked?** Yes: text to the clipboard, state "the screen was locked", stop. Unknown (no logind, or
+   sway and Hyprland, where `LockedHint` stays `no`): go on. The check is also made in X11 sessions.
+3. **Our own window in front?** Yes: as in rule 2.
+4. Read both selections. A selection that is our own (it carries the type `application/x-whispernib`)
+   is never read back and never "restored".
+5. Put the text on both selections; 150 ms settle time through XWayland, none with data-control (the
+   offer is in place when the compositor has answered a `sync`).
+6. Press Shift+Insert. In an X11 session: today's key per window class.
+7. After 400 ms put both selections back.
+
+The lock is asked twice, in step 2 and directly before step 6: the settle time is long enough for a
+screen to lock. The remaining gap is a few milliseconds and stays.
+
+**Shift+Insert everywhere on Wayland**, because the program in front is unknown. A setting "paste key
+on Wayland" (Shift+Insert, Ctrl+V) covers programs that use it for something else.
+
+**Session length of the portal.** GNOME shows an orange indicator while a session is open, KDE shows a
+notice at each start. So: GNOME opens it when a recording starts and closes it after the paste; KDE
+keeps one for the life of the program. Opening takes 35–210 ms and happens while the user speaks.
+GNOME closes the session when the screen locks; a `Closed` signal or `Invalid session` means "open
+again with the token", once, then fall back.
+
+## 5. The hotkey
+
+| Desktop | Route | Right Ctrl alone | Hold to record |
+|---|---|---|---|
+| X11, any | today's listener | yes | yes |
+| KDE | today's listener for a chord of modifiers only; the portal for a chord with another key | yes | yes |
+| GNOME 48 and later | portal | yes | **no** (no release is reported); yes with a key that is not a modifier |
+| Hyprland | portal; the user binds the key in the configuration | yes | yes |
+| sway, older GNOME, no portal | the command (below) | yes on sway | no |
+
+- The KDE split exists because the portal there turns the right Ctrl into "any Ctrl" and fires on
+  release. Never run both for one chord: every dictation would start twice.
+- **Debounce**: an `Activated` less than 700 ms after the previous one is the key repeating (GNOME
+  repeats every 30 ms after 500 ms). `Deactivated` ends a hold; if it never comes, the next
+  `Activated` after a pause counts as a new press and ends it.
+- **An interface that is announced may still refuse** (Hyprland's portal on sway). The route counts as
+  present only after `CreateSession` has succeeded.
+- The chord the user set in the program is sent as `preferred_trigger`. The desktop may let the user
+  change it; the text that comes back (`trigger_description`) is what the settings page shows.
+- **The command**: `WhisperNib.AppImage --record toggle` (and `start`, `stop`). `AppRun` answers it
+  itself without starting Python, like `--version` (0.01–0.03 s instead of 0.6–1.0 s): a static
+  helper of a few lines of C, built with the other native parts, writes `record-toggle` to the
+  existing socket. `toggle` there belongs to the correction window. `bin/whispernib --record toggle`
+  does the same through the venv's Python with no Qt import (send_word.py took 11–100 ms).
+  While locked the program ignores it.
+
+## 6. The states of a permission
+
+The same five for "paste" and for "hotkey", kept apart:
+
+| State | Meaning | What the program does | What the user reads |
+|---|---|---|---|
+| `unsupported` | this desktop has no such route | next in the fall-back order | "This desktop does not offer it." and the command to bind |
+| `not_asked` | nothing was ever asked | never asks on its own during a dictation; shows the button | "Set up" |
+| `asking` | the desktop's dialog is open | waits without a limit, no second request; a dictation meanwhile leaves its text on the clipboard | "Answer the window the desktop has opened." |
+| `allowed` | works; a restore token is kept (paste) or the desktop knows the key (hotkey) | uses it | "Ready", the key as the desktop names it, "Test" |
+| `refused` | the user said no, or the desktop took it back | does not ask again by itself; text goes to the clipboard | "Not allowed." and "Ask again" |
+
+Moves: `allowed` → `asking` when a kept token no longer restores: the desktop opens its dialog by
+itself then, so the program tells the user why in the status label. `allowed` → `refused` on response
+1. Any → `unsupported` is decided at start-up only.
+
+The restore token is for one use: each `Start` returns a new one, also after a refusal the old one is
+gone. It is written to disk (0600, the data folder, beside `credentials.json`) before the first key is
+sent. It is no secret that opens anything elsewhere, but whoever has it and our application id can
+press keys; it never goes into an export or a log. Two token files, if the set of rights ever changes:
+asking with other rights than before uses the old token up and asks again.
+
+## 7. What the settings page shows
+
+A block "Wayland" at the top of *Recording options*, only in a Wayland session on Linux:
+
+- one line: the desktop and what works now, e.g. "GNOME 51 on Wayland: hotkey ready, paste not set up";
+- **Paste into other programs**: state, the button "Set up" / "Ask again" / "Test". Before the desktop's
+  dialog opens, our page says what it will look like and which switch to turn on, in the desktop's own
+  words: GNOME's dialog names no program;
+- **Recording hotkey**: state and the key as the desktop calls it; "Change in the system settings"
+  (`ConfigureShortcuts`, version 2 of the interface; on version 1 the name of the page to open). On
+  Hyprland the one line for `hyprland.lua`, with "Copy". On sway the `bindsym` line;
+- beside *Recording mode*, when "Hold" is chosen and the route cannot report a release: "This desktop
+  does not report when this key is let go. Choose a key that is not Ctrl, Alt, Shift or Win alone.";
+- *Input backend* gains "portal"; `auto` chooses as in section 5. The Linux default of the AppImage
+  changes from `pynput` to `auto`, and `auto` stops choosing evdev unless the devices can really be
+  read. An explicit choice of the user wins.
+
+"Test" opens a small text field of our own, says "in three seconds", and pastes into it on purpose:
+the one place where rule 2 is lifted.
+
+The notice at the first start (`wayland_notice.py`) becomes: "Two things need your permission here",
+with one button to this block. The diagnostics page lists session type, desktop, portal versions, the
+two states and the chosen routes, and never the token.
+
+## 8. Order of fall-back
+
+Paste keys: portal → virtual keyboard → `xdotool` through XWayland → none (clipboard and a message).
+Clipboard: data-control → XWayland tools → none (then nothing is put back).
+Hotkey: section 5's route → the command.
+
+A route falls through only when it is `unsupported`, or failed twice in a row, not when the user
+refused it: going around a "no" would be wrong. On GNOME `xdotool` is the same question asked less
+well, so it is used only while the user has not set up the portal.
+
+## 9. The source install
+
+The same code, with three differences:
+
+- it has no AppImage to point a `.desktop` file at: `Exec` is `bin/whispernib`, and the file's name is
+  `whispernib.desktop` in both cases because that name is the application id. If both are installed the
+  last one to write it wins; the permission belongs to the id, so both programs share the desktop's
+  answer but not the token (each data folder has its own). Only one of them runs at a time anyway;
+- `systemd/whispernib.service` sets `DISPLAY` and `XAUTHORITY` by hand. On Wayland the unit must take
+  both and `WAYLAND_DISPLAY` from the user manager's environment, which the desktops fill. (assumed
+  for the unit; the probes ran that way.) The unit is called `whispernib.service`, which the portal
+  does not read as an application, so `Register` is needed there too;
+- `xdotool`, `xsel` or `xclip` are the system's.
+
+The `.desktop` file reverses a decision of #33 ("the program writes no files there"). It is written
+only when the user presses "Set up" for the hotkey, with a sentence that says so, and the updater
+keeps its path right.
+
+## 10. What can be tested without a desktop
+
+| Where | What |
+|---|---|
+| Unit tests, no bus | the debounce; the permission states as a table of events; the choice of routes from a `describe()` result, one row for each desktop measured; step order of a paste with fake routes (locked, own window, refused, session closed in between); the Wayland wire format against recorded bytes |
+| A mock portal on a private bus | a Python service under `dbus-daemon --session`, written for the tests with jeepney: answers `CreateSession`, `SelectDevices`, `Start`, `BindShortcuts`, with response 0, 1, 2, never, or a closed session. Pins tokens, "ask once", re-opening, the trap of section 5. xdg-desktop-portal tests itself against mock backends in the same way |
+| A headless sway in a container | the virtual keyboard, data-control, the clipboard put back, the bound command: real protocol, no portal. (The containers of #33 ran sway like that; the new client has not been tried there.) |
+| The virtual machines only (`check.py`) | the dialogs, keys arriving in windows, hold to talk, the lock screen, the correction window giving the focus back. Before each release that touches this code: gnome, ubuntu, kde, wlr. Each takes one to two minutes |
+| Real hardware | microphone and GPU, as today |
+
+`check.py` then drives the program itself instead of the probes, through `--selftest`-like switches.
+
+## 11. Steps, each can land alone
+
+1. **Safety, all Linux sessions.** `session_lock.py` and rules 1–3: no paste when locked, none into our
+   own window, no replace when the target is unknown, `reports_activity` False under Wayland. Fixes
+   both faults found on KDE without any new route. *Small; worth a place first.*
+2. **The seam.** `PasteRoute` with `X11Route` and `WindowsRoute`: moved code, the spec tests unchanged.
+3. **data-control.** `wire.py`, `data_control.py`; KDE keeps the user's clipboard again, still with
+   `xdotool`. Shift+Insert and both selections in Wayland sessions.
+4. **virtual keyboard.** sway and Hyprland paste everywhere. No permission, so no page yet.
+5. **The command.** `--record toggle` in `AppRun`, `bin/whispernib` and the socket. sway is complete;
+   every other desktop has a way out.
+6. **portal.py, the mock, the permission states**, and the RemoteDesktop route. Off until step 7.
+7. **The settings block** with the paste permission; GNOME and KDE paste without `xdotool`.
+8. **The hotkey portal**, the `.desktop` file, `auto`; GNOME and Hyprland are complete.
+9. **Texts**: notice, README, release notes, `linux-appimage.md`; `check.py` drives the program.
+
+Steps 1 to 5 help without asking the user anything. If time runs out, 0.3.4 can stop after any of
+them.
+
+## 12. Questions for the maintainer
+
+1. May the program write `whispernib.desktop` when the user sets up the hotkey? Without it GNOME has
+   no portal hotkey, only the command.
+2. GNOME: an indicator for the few seconds of each dictation (proposed), or always, with one session?
+3. KDE: move existing users from `xdotool` to the portal (one more dialog, but the permission then
+   names WhisperNib instead of every program called xdotool), or only new ones?
+4. Is GNOME without hold-to-record on the right Ctrl acceptable, with the sentence in section 7?
