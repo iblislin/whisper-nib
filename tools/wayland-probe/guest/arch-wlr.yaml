@@ -1,0 +1,76 @@
+#cloud-config
+# Arch Linux from the project's cloud image, with sway and Hyprland (neither has an installer of its
+# own). No display manager: the user is logged in on tty1 and ~/.bash_profile starts the compositor
+# named in ~/compositor (`sway` or `Hyprland`; restart getty@tty1 to change it). Their
+# configurations are the shipped defaults plus the keys the checks need. The programs at the end of
+# the list are paste targets. vm.py fills in the @...@ marks.
+users:
+  - name: "@USER@"
+    gecos: Nib
+    plain_text_passwd: "@PASSWORD@"
+    lock_passwd: false
+    groups: [wheel]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    ssh_authorized_keys: ["@KEY@"]
+timezone: Asia/Taipei
+write_files:
+  - path: /etc/systemd/system/getty@tty1.service.d/autologin.conf
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=-/usr/bin/agetty --autologin @USER@ --noclear %I $TERM
+  - path: /opt/wn49/bash_profile
+    content: |
+      if [ "$(tty)" = /dev/tty1 ]; then
+          export LANG=en_US.UTF-8 WLR_RENDERER_ALLOW_SOFTWARE=1 XDG_SESSION_TYPE=wayland
+          case "$(cat ~/compositor)" in
+              Hyprland) export XDG_CURRENT_DESKTOP=Hyprland; exec start-hyprland > ~/compositor.log 2>&1 ;;
+              *) export XDG_CURRENT_DESKTOP=sway; exec sway > ~/compositor.log 2>&1 ;;
+          esac
+      fi
+  - path: /opt/wn49/session-env
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # the desktop session's variables for systemd and D-Bus, then the target other tools wait for
+      dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP \
+          XDG_SESSION_TYPE SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE LANG
+      systemctl --user restart xdg-desktop-portal
+      touch ~/session-up
+  - path: /opt/wn49/sway.conf
+    content: |
+      include /etc/sway/config
+      exec /opt/wn49/session-env
+      bindsym Ctrl+Alt+j exec python3 ~/probe/send_word.py show
+      bindsym Control_R exec python3 ~/probe/send_word.py show
+      bindsym --release F8 exec python3 ~/probe/send_word.py show
+  - path: /opt/wn49/hyprland-extra.lua
+    content: |
+      hl.config({ animations = { enabled = false }, misc = { disable_hyprland_logo = true } })
+      hl.on("hyprland.start", function () hl.exec_cmd("/opt/wn49/session-env") end)
+      hl.bind("CTRL + ALT + J", hl.dsp.exec_cmd("python3 ~/probe/send_word.py show"))
+      hl.bind("Control_R", hl.dsp.global("whispernib:dictate"))
+      hl.bind("F9", hl.dsp.global("whispernib:dictate"))
+runcmd:
+  - echo 'Server = https://mirror.twds.com.tw/archlinux/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+  - pacman -Syu --noconfirm
+  - >-
+    pacman -S --noconfirm --needed mesa vulkan-swrast sway swaybg swaylock hyprland hyprlock
+    xorg-xwayland xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-hyprland
+    xdg-desktop-portal-gtk pipewire wireplumber pipewire-alsa wl-clipboard xsel xclip xdotool
+    wtype wayland-utils python-gobject gtk4 python-jeepney python-pywayland fuse3 openbsd-netcat
+    fcitx5 fcitx5-chewing fcitx5-gtk fcitx5-qt noto-fonts noto-fonts-cjk ttf-liberation dunst grim
+    xterm foot kitty alacritty chromium code libreoffice-fresh
+  - sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+  - locale-gen
+  - mkdir -p /home/@USER@/.config/sway /home/@USER@/.config/hypr
+  - cp /opt/wn49/bash_profile /home/@USER@/.bash_profile
+  - cp /opt/wn49/sway.conf /home/@USER@/.config/sway/config
+  - cat /usr/share/hypr/hyprland.lua /opt/wn49/hyprland-extra.lua > /home/@USER@/.config/hypr/hyprland.lua
+  - echo sway > /home/@USER@/compositor
+  - chown -R @USER@:@USER@ /home/@USER@
+  - systemctl enable getty@tty1
+  - touch /etc/cloud/cloud-init.disabled
+  - pacman -Q > /var/log/wn49-packages.txt
+  - reboot

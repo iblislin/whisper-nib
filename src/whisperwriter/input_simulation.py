@@ -11,9 +11,12 @@ Four delivery methods are supported, chosen by `post_processing.input_method`:
 - ``pynput``: synthesise one key press/release per character.
 - ``ydotool`` / ``dotool``: hand the text to the respective uinput tool.
 
+No method sends a key while the screen is locked, nor, in a Wayland session, while a window of this
+program has the focus (#141, #142): the text goes to the clipboard and PasteNotSent is raised.
+
 Every OS-facing name (``subprocess``, ``pyperclip``, ``time``, ``sys``, ``os``, ``_xdotool``,
-``_user32``, ``PynputController`` ...) is looked up as a module global at call time, so tests
-can replace any of them with ``mock.patch.object``.
+``_user32``, ``PynputController``, ``blocked_reason`` ...) is looked up as a module global at call
+time, so tests can replace any of them with ``mock.patch.object``.
 
 Behavioural contract: docs/rewrite-specs/input_simulation.md.
 """
@@ -30,9 +33,10 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import simulate
+from whisperwriter import session_lock, simulate
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
+from whisperwriter.wayland import session as wayland_session
 
 # Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
 _user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
@@ -70,6 +74,12 @@ _ACTIVATE_SETTLE_S = 0.05
 _WIN_FOCUS_POLLS = 20
 _WIN_FOCUS_POLL_S = 0.01
 _SW_RESTORE = 9
+# While a text is typed key by key, how often (s) blocked_reason() is asked again.
+_TYPING_CHECK_S = 0.25
+
+# Why no key may be sent now (PasteNotSent.paste_blocked; error_log.py has the sentences).
+SCREEN_LOCKED = 'screen-locked'
+OWN_WINDOW = 'own-window'
 
 
 class PasteResult(NamedTuple):
@@ -95,6 +105,16 @@ class TargetWindowGone(Exception):
         self.target = target
         super().__init__(f'the window {target} the dictation started in is gone; '
                          f'the text is on the clipboard')
+
+
+class PasteNotSent(Exception):
+    """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
+    SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142). The text is on the clipboard;
+    error_log reports this as a paste failure with its own code."""
+
+    def __init__(self, reason):
+        self.paste_blocked = reason
+        super().__init__(f'no key was sent ({reason}); the text is on the clipboard')
 
 
 class ReplaceRequest(NamedTuple):
@@ -286,6 +306,69 @@ def activate_window(window_id):
     _xdotool('windowactivate', '--sync', window_id)
 
 
+def own_window_has_focus():
+    """Whether a window of this program has the keyboard now; never raises.
+
+    Qt knows, but only as of the last event the GUI thread handled, and a correction is pasted ON
+    the GUI thread. So the X server is asked as well: our windows are X11 windows in a Wayland
+    session too (AppRun). Either "yes" counts.
+    """
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        # a plain value, safe to read from the typing worker (focusWindow() would be an object)
+        if QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive:
+            return True
+    except Exception:
+        pass
+    return _x11_focus_is_ours()
+
+
+def _x11_focus_is_ours():
+    try:
+        from Xlib import X
+        from Xlib.display import Display
+        disp = Display()
+    except Exception:
+        return False
+    try:
+        window = disp.get_input_focus().focus
+        pid = disp.intern_atom('_NET_WM_PID')
+        while hasattr(window, 'query_tree'):        # not None / PointerRoot, which are numbers
+            owner = window.get_full_property(pid, X.AnyPropertyType)
+            if owner is not None:
+                return owner.value[0] == os.getpid()
+            window = window.query_tree().parent
+        return False
+    except Exception:
+        return False
+    finally:
+        try:
+            disp.close()
+        except Exception:
+            pass
+
+
+def blocked_reason():
+    """None when keys may be sent now, else why not: SCREEN_LOCKED, or OWN_WINDOW (Wayland
+    sessions only: elsewhere the target window is activated first). An unknown lock state does not
+    block."""
+    if simulate.take(SCREEN_LOCKED) or session_lock.is_locked():
+        return SCREEN_LOCKED
+    if simulate.take(OWN_WINDOW) or (wayland_session.is_wayland() and own_window_has_focus()):
+        return OWN_WINDOW
+    return None
+
+
+def _stop_if_blocked(text):
+    """Directly before a key: raise PasteNotSent, with the whole `text` on the clipboard, when no
+    key may be sent."""
+    reason = blocked_reason()
+    if reason is not None:
+        pyperclip.copy(text)
+        raise PasteNotSent(reason)
+
+
 def paste_key_for_window(window_id):
     """The xdotool key chord that pastes the clipboard in `window_id`."""
     return PASTE_KEY_BY_WINDOW_CLASS.get(window_class(window_id), DEFAULT_PASTE_KEY)
@@ -312,6 +395,8 @@ class InputSimulator:
         self.target_window_id = None
         # Tracks the most recent paste so it can be replaced; main.py wires it up further.
         self.last_paste = LastPaste()
+        if wayland_session.is_wayland():
+            self.last_paste.mark_unsupported('a Wayland session does not tell which window is in front')
         self.dotool_process = None
         needs_keyboard = (self.input_method == 'pynput'
                           or (self.input_method == 'clipboard' and sys.platform == 'win32'))
@@ -336,6 +421,8 @@ class InputSimulator:
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
         correction paste comes from the GUI thread). One insertion at a time, so the
         keystrokes of two never interleave.
+
+        Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys.
         """
         with _TYPING_LOCK:
             return self._typewrite(text, replace)
@@ -362,6 +449,7 @@ class InputSimulator:
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
         simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
+        _stop_if_blocked(text)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
@@ -381,7 +469,11 @@ class InputSimulator:
         return PasteResult(True, 0, note)
 
     def _type_with_pynput(self, text, delay):
+        checked = time.monotonic()
         for char in text:
+            if time.monotonic() - checked >= _TYPING_CHECK_S:
+                _stop_if_blocked(text)      # a long text takes seconds
+                checked = time.monotonic()
             self.keyboard.press(char)
             self.keyboard.release(char)
             time.sleep(delay)
@@ -437,6 +529,9 @@ class InputSimulator:
             return 0, None
         if not target:
             return 0, 'no target window is known'
+        if wayland_session.is_wayland():
+            # every Wayland window looks the same from here (or like no window at all)
+            return 0, 'a Wayland session does not tell which window is in front'
         # Focus is read back after activation: erasing in the wrong window destroys text.
         if active_window_id() != target:
             return 0, 'the target window did not take focus'
@@ -486,10 +581,14 @@ class InputSimulator:
         Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
         our own keys for user activity. Arming also happens inside the bracket, so only a
         later real keystroke can disarm it.
+
+        The screen may have locked since typewrite() asked (the settle pause alone is long
+        enough), so each run asks again right before it.
         """
         replaced = 0
         burst_failed = False
         if erase:
+            _stop_if_blocked(text)
             with self.last_paste.synthetic(replace.guard) as refusal:
                 if refusal:
                     note = f'the guard changed before the first BackSpace: {refusal}'
@@ -503,6 +602,12 @@ class InputSimulator:
                         note = 'the BackSpace burst failed part-way'
                         burst_failed = True
 
+        try:
+            _stop_if_blocked(text)
+        except PasteNotSent:
+            if replaced or burst_failed:
+                self.last_paste.disarm('the paste did not go out cleanly')
+            raise
         with self.last_paste.synthetic():
             chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
             pasted = chord.returncode == 0

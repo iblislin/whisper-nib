@@ -13,10 +13,9 @@ the same as this notice. The quoted buttons are the desktops' own texts in that 
 pending() is True until dismiss() was called, which is when the notice is SHOWN: it never comes
 back, however it was closed. Kept like the new-model notice (model_notice.py), in ui-state.json.
 """
-import os
-
 from whisperwriter import model_notice
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.wayland.session import is_wayland
 
 STATE_KEY = 'wayland_notice_shown'
 WHAT = 'limits'         # another notice about Wayland would get another word
@@ -38,13 +37,6 @@ TEXT = QT_TRANSLATE_NOOP(
     'sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).<br><br>'
     '<a href="{url}">More about WhisperNib on Wayland</a>')
 MORE_URL = 'https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland'
-
-
-def is_wayland(environ=None):
-    """Whether this is a Wayland session, also when Qt itself runs on XWayland."""
-    environ = os.environ if environ is None else environ
-    session = (environ.get('XDG_SESSION_TYPE') or '').lower()
-    return session == 'wayland' or (session != 'x11' and bool(environ.get('WAYLAND_DISPLAY')))
 
 
 def pending(environ=None):

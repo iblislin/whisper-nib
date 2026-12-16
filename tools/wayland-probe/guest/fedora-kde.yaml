@@ -1,0 +1,42 @@
+#cloud-config
+# Fedora KDE Plasma Desktop from the cloud image: the package environment of the KDE ISO, with
+# automatic login (SDDM and Plasma Login Manager read the same section) and no screen lock.
+# vm.py fills in the @...@ marks.
+users:
+  - name: "@USER@"
+    gecos: Nib
+    plain_text_passwd: "@PASSWORD@"
+    lock_passwd: false
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    ssh_authorized_keys: ["@KEY@"]
+timezone: Asia/Taipei
+locale: en_US.UTF-8
+growpart: {mode: auto, devices: ["/"]}
+write_files:
+  - path: /etc/sddm.conf.d/wn49.conf
+    content: |
+      [Autologin]
+      User=@USER@
+      Session=plasma
+  - path: /etc/plasmalogin.conf.d/wn49.conf
+    content: |
+      [Autologin]
+      User=@USER@
+      Session=plasma
+  - path: /etc/xdg/kscreenlockerrc
+    content: |
+      [Daemon]
+      Autolock=false
+      LockOnResume=false
+      Timeout=0
+runcmd:
+  - dnf -y --setopt=max_parallel_downloads=8 install @kde-desktop-environment
+  - >-
+    dnf -y install kernel-modules xterm wl-clipboard xclip xsel xdotool ydotool gtk4
+    python3-gobject python3-jeepney python3-evdev ibus ibus-chewing fcitx5 fcitx5-chewing
+    fcitx5-configtool google-noto-sans-cjk-fonts firefox konsole kate --skip-unavailable
+  - systemctl set-default graphical.target
+  - touch /etc/cloud/cloud-init.disabled
+  - rpm -qa | sort > /var/log/wn49-packages.txt
+  - reboot

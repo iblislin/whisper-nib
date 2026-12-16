@@ -93,7 +93,7 @@ from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
-from whisperwriter.input_simulation import InputSimulator, TargetWindowGone  # noqa: E402
+from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.semantic_qt import Modal  # noqa: E402
@@ -1596,10 +1596,13 @@ class WhisperWriterApp(QObject):
         self.open_correction_popup(self.input_simulator.target_window_id)
 
     def paste_correction(self, text, target):
-        paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
-                         ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
-                         self.announce_paste,
-                         lambda error: error_log.report(error, stage='replace'))
+        try:
+            paste_correction(self.input_simulator, text, target, self.correction_popup.submission,
+                             ConfigManager.get_config_value('post_processing', 'add_trailing_space'),
+                             self.announce_paste,
+                             lambda error: error_log.report(error, stage='replace'))
+        except PasteNotSent as error:       # #141, #142: told like a dictation that was not pasted
+            error_log.report(error, stage='paste')
 
     def announce_paste(self, kind, message):
         gui_thread.assert_gui_thread('WhisperWriterApp.announce_paste')

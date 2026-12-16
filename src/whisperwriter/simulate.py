@@ -5,7 +5,7 @@ Dev-only switch that makes the next failure of one kind happen on purpose (0.3.0
 path of the error handling can be shown and tested without touching the real GPU, the network or
 the clipboard.
 
-    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone|font|export|skill
+    WhisperNib --simulate-error cuda-oom|cuda-device|model-load|paste|network|dead-mic|target-gone|font|export|skill|skill-remove|screen-locked|own-window
     WHISPERNIB_SIMULATE_ERROR=paste,network        (the environment form; comma-separated)
 
 An armed kind fires ONCE, at the one place of the program that kind belongs to (the sites call
@@ -35,6 +35,9 @@ An armed kind fires ONCE, at the one place of the program that kind belongs to (
 - `skill-remove` (#128): the next removal of the skill from Claude Code (skill_install.remove,
   from the trash button in Settings > API) fails as a folder that a program holds open does, and
   the folder stays as it was.
+- `screen-locked` (#142), `own-window` (#141): the next typing or paste finds the screen locked, or
+  a window of the program itself in front (`input_simulation.blocked_reason`): no key is sent, the
+  text goes to the clipboard and the failure is reported. `take()` sites.
 
 What is raised carries the real messages of the incident of 2026-12-11 (`CUDA failed with error
 out of memory`, `parallel_for failed: cudaErrorInvalidDevice: invalid device ordinal`) but its
@@ -58,7 +61,7 @@ import sys
 import threading
 
 KINDS = ('cuda-oom', 'cuda-device', 'model-load', 'paste', 'network', 'dead-mic', 'target-gone',
-         'font', 'export', 'skill', 'skill-remove')
+         'font', 'export', 'skill', 'skill-remove', 'screen-locked', 'own-window')
 FLAG = '--simulate-error'
 DEV_FLAG = '--dev'
 ENV_VAR = 'WHISPERNIB_SIMULATE_ERROR'

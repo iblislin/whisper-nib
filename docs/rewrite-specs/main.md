@@ -754,7 +754,8 @@ offered to the status page as the fact `last_api_timing`.
   report)` using the module-level function of that name; `report(error)` is
   `error_log.report(error, stage='replace')` (#84: a Shift+Enter that fell back to a plain paste is
   recorded as a paste-category event, code `replace-refused`; `show_error` lists it on the 診斷
-  page without a second toast or label, `error_log.QUIET_CODES`).
+  page without a second toast or label, `error_log.QUIET_CODES`). A `PasteNotSent` that comes out
+  of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142).
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:

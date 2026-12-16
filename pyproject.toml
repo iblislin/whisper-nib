@@ -62,6 +62,9 @@ dependencies = [
     # or the Linux Secret Service. Only get/set/delete_password are used; `keyrings.alt` (plain-text
     # backends keyring would pick up silently) is deliberately not a dependency.
     "keyring==25.7.0",
+    # D-Bus, in pure Python: whether the screen is locked (src/whisperwriter/session_lock.py, #142).
+    # keyring brings it as well.
+    "jeepney==0.9.0 ; sys_platform == 'linux'",
     "openai==2.52.0",
     # Traditional-Chinese conversion (module: opencc). Windows has no opencc command-line tool
     # and transcription.convert_with_opencc falls back to this package; on Linux the CLI is
