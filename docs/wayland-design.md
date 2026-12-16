@@ -224,6 +224,11 @@ keeps its path right.
 | The virtual machines only (`check.py`; `safe_paste.py` for the lock and the correction window, with the AppImage itself) | the dialogs, keys arriving in windows, hold to talk, the lock screen, the correction window giving the focus back. Before each release that touches this code: gnome, ubuntu, kde, wlr. Each takes one to two minutes |
 | Real hardware | microphone and GPU, as today |
 
+`program_paste.py sway|Hyprland|kde|gnome APPIMAGE SHOTS` runs steps 3 to 5 with the program itself: a
+dictation into a Wayland and an X11 window, the user's two selections back, the bound command. On
+Hyprland 0.57.2 the primary selection is empty after a paste into an X11 window: the compositor loses
+whatever is set while an X11 window has the focus, also by a second `wl-copy --primary`.
+
 `check.py` then drives the program itself instead of the probes, through `--selftest`-like switches.
 
 ## 11. Steps, each can land alone
