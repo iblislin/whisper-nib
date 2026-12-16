@@ -61,8 +61,8 @@ Where they plug in:
   lost the focus (Qt's `applicationState`, at most 500 ms), then pastes to whatever is in front. If
   it still has the focus: rule 2, text on the clipboard. **Hiding does give the focus back** to the
   window that had it before: measured on GNOME 51.2 and KDE Plasma 6.8.4, into a Wayland and an X11
-  window each, with Enter and with Shift+Enter (`tools/wayland-probe/safe_paste.py`). (assumed for
-  sway and Hyprland.) It waits for Shift to be let go before it hides: afterwards nobody can ask.
+  window each, with Enter and with Shift+Enter (`tools/wayland-probe/safe_paste.py`), and
+  on sway 1.12 and Hyprland 0.57.2 into a Wayland window with Shift+Enter. It waits for Shift to be let go before it hides: afterwards nobody can ask.
 
 Thread rules as in `.claude/rules/pyside-pitfalls.md`: the portal thread and the Wayland connection
 hold no QObject; results go to the GUI through a `WorkerRelay`. Pastes run on the existing typing

@@ -501,6 +501,9 @@ class PopupCase(unittest.TestCase):
         with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
             self.press_strip(Qt.RightButton)
             QTest.mousePress(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        # the right button left down here spoils the next press of the process (test_glide's, say)
+        QTest.mouseRelease(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        QTest.mouseRelease(self.popup.title_strip, Qt.RightButton)
         handle.startSystemMove.assert_not_called()
 
     def test_manual_move_only_when_the_system_move_is_declined(self):
