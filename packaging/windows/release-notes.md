@@ -2,6 +2,10 @@
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案傳回來（資料夾是 `%APPDATA%\WhisperNib\logs`；從舊版升級的電腦是 `%APPDATA%\WhisperWriter\logs`，系統匣選單開的是實際使用的那一個）。
 
+## 0.3.3 更新內容
+
+- **第一次安裝時可以選擇要不要在桌面建立捷徑**：安裝前會出現一頁，寫著版本與安裝位置，「在桌面建立捷徑」預設勾選；裝好後的最後一頁告訴你從哪裡開啟。更新（程式內更新或手動安裝新版）和以前一樣不會問，也不會新增或移除桌面上的捷徑。
+
 ## 0.3.2 更新內容
 
 - **「下次重新開機後會打不開」可以立即修復**：如果先前某次更新留下了等重新開機要放回的舊檔案（曾在 WhisperNib 開著時手動安裝新版的電腦才會有），警告視窗會多一個「立即修復」按鈕，不需要系統管理員權限。0.3.1 在這種情況下會請你先重新開機再更新，那次重新開機反而會讓程式打不開；現在改為直接顯示這個視窗。
@@ -174,8 +178,9 @@
 ## 安裝
 
 1. 按兩下 MSI。如果出現「Windows 已保護您的電腦」（SmartScreen，因為安裝檔沒有數位簽章），請按「**其他資訊**」，再按「**仍要執行**」。
-2. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會出現「**WhisperNib**」。
-3. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。）
+2. 第一次安裝會出現一頁，「**在桌面建立捷徑**」預設勾選，按「**安裝**」即可；更新時不會出現。
+3. 不需要系統管理員權限：程式裝在 `%LOCALAPPDATA%\Programs\WhisperNib`，開始功能表會出現「**WhisperNib**」。
+4. 安裝程式不會修改其他程式的設定。（從舊版升級時，舊的 `Programs\WhisperWriter-zhTW` 裡會留一個轉接程式，見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。）
 
 ## 免安裝版（zip）
 

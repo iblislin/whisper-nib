@@ -22,7 +22,7 @@ import zlib
 Window = collections.namedtuple('Window', 'hwnd pid cls title')
 Control = collections.namedtuple('Control', 'hwnd cls text enabled')
 
-KEYS = {'tab': 0x09, 'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'alt': 0x12, 'shift': 0x10}
+KEYS = {'tab': 0x09, 'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'alt': 0x12, 'f4': 0x73}
 WM_GETTEXT = 0x000D
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 

@@ -101,7 +101,8 @@ static HRESULT show(MSIHANDLE install, const wchar_t *heading, const wchar_t *te
                     const wchar_t *check_text, int *pressed, BOOL *checked)
 {
     TASKDIALOGCONFIG config = { sizeof(config) };
-    DPI_AWARENESS_CONTEXT before;
+    /* First, so that the icon is loaded in the size the scaled page needs. */
+    DPI_AWARENESS_CONTEXT before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HICON icon = (HICON)LoadImageW(g_instance, MAKEINTRESOURCEW(APP_ICON), IMAGE_ICON,
                                    GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
     ULONG_PTR cookie = 0;
@@ -139,7 +140,6 @@ static HRESULT show(MSIHANDLE install, const wchar_t *heading, const wchar_t *te
     context = CreateActCtxW(&manifest);
     if (context != INVALID_HANDLE_VALUE && !ActivateActCtx(context, &cookie))
         cookie = 0;
-    before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     controls = LoadLibraryW(L"comctl32.dll");
     if (controls)
         task_dialog = (HRESULT (WINAPI *)(const TASKDIALOGCONFIG *, int *, int *, BOOL *))

@@ -9,8 +9,10 @@ What Windows Installer does with them is proved on the Windows runner
 structural rules whose breaking would only show on an update months later.
 """
 import os
-import re
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import re
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -330,11 +332,11 @@ class Workflow(unittest.TestCase):
             self.assertIn('-d "PagesPath=$env:PAGES_DLL"', run)
         self.assertLess(self.names.index('Build the first-install pages'), self.names.index('Build the q8_0 MSI'))
 
-    def test_ice_runs_on_both_variants_with_three_suppressions(self):
+    def test_ice_runs_on_both_variants_with_five_suppressions(self):
         run = self.run_of('Validate the MSIs (ICE)')
         self.assertIn("'q8_0', 'app'", run)
         self.assertIn('-wx', run)
-        self.assertEqual(re.findall(r'-sice (\w+)', run), ['ICE61', 'ICE64', 'ICE91'])
+        self.assertEqual(re.findall(r'-sice (\w+)', run), ['ICE38', 'ICE60', 'ICE61', 'ICE64', 'ICE91'])
 
     def test_the_tests_run_after_the_in_app_update_and_before_the_release(self):
         order = [self.names.index(n) for n in (

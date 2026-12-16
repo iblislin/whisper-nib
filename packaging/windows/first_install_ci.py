@@ -365,7 +365,7 @@ def cmd_first_install_test(args):
     require_nothing_installed('before the test')
     check_desktop('before any install', None, False)
 
-    for label, keys in (('1-esc', ('esc',)), ('2-cancel', ('tab', 'enter'))):
+    for label, keys in (('1-esc', ('esc',)), ('2-close', ('alt+f4',)), ('2-cancel', ('tab', 'enter'))):
         page = PageDriver(keys)
         code, _ = run_by_hand(app, label, args.shots, page)
         if page.first is None or page.last is not None or code != USER_EXIT or os.path.exists(ci.installed_exe()):

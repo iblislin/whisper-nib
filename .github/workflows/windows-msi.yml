@@ -472,19 +472,21 @@ jobs:
             -d "IconPath=$icon" -d "ShimPath=$shim" -d "PagesPath=$env:PAGES_DLL" -bindpath "App=$app" -intermediatefolder build/wixobj-app -o $msi
           python packaging/windows/ci.py check-size $msi
 
-      # Windows Installer's own consistency checks (ICE) on both packages; any finding fails. Three
-      # are suppressed, all older than this step (#139) and all meant: ICE61 (a same-version
-      # upgrade is allowed: rc.1 -> rc.2 -> final, app <-> full), ICE64 (the folders in the user's
-      # profile have no RemoveFolder row: the model and the user's own files stay there) and ICE91
-      # (per-user files in a package that is per-user only).
+      # Windows Installer's own consistency checks (ICE) on both packages; any finding fails. Five
+      # are suppressed, all older than this step (#139) and all meant: ICE38 (a harvested file is
+      # its component's key path, not an HKCU value: that is for roaming profiles, and
+      # %LOCALAPPDATA% does not roam), ICE60 (bundled files with a version and no language), ICE61
+      # (a same-version upgrade is allowed: rc.1 -> rc.2 -> final, app <-> full), ICE64 (the
+      # folders in the user's profile have no RemoveFolder row: the model and the user's own files
+      # stay there) and ICE91 (per-user files in a package that is per-user only).
       - name: Validate the MSIs (ICE)
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           foreach ($variant in 'q8_0', 'app') {
-            wix msi validate -wx -sice ICE61 -sice ICE64 -sice ICE91 "out/WhisperNib-$env:VERSION-$variant.msi"
-            Write-Host "$variant MSI: no ICE finding besides the suppressed ICE61, ICE64, ICE91"
+            wix msi validate -wx -sice ICE38 -sice ICE60 -sice ICE61 -sice ICE64 -sice ICE91 "out/WhisperNib-$env:VERSION-$variant.msi"
+            Write-Host "$variant MSI: no ICE finding besides the suppressed ICE38, ICE60, ICE61, ICE64, ICE91"
           }
 
       # rc.6 item 1: the full MSI's model is a permanent component of the models folder, so this
