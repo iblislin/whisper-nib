@@ -53,6 +53,21 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 
 **解除安裝**：Windows「設定」→「應用程式」→「已安裝的應用程式」→「WhisperNib」→「解除安裝」。你的設定、錄音與記錄檔留在 `%APPDATA%\WhisperNib`（從舊版升級的電腦是 `%APPDATA%\WhisperWriter`，見下方〈資料夾的名稱〉），要完全清除請自己刪掉這個資料夾。**模型檔也會留下**：完整版內附的模型與你在程式裡下載的模型都在 `%LOCALAPPDATA%\WhisperNib\models`（升級的電腦是 `%LOCALAPPDATA%\WhisperWriter\models`；0.8–1.5 GB），解除安裝不會刪，和設定、錄音一樣要手動刪除。
 
+### Linux（AppImage）
+
+0.3.3 起提供一個檔案的 Linux 版，不必安裝，也不需要 root 權限：
+
+1. 到 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)下載 `WhisperNib-<版本>-x86_64.AppImage`，放在你自己可以寫入的資料夾（例如 `~/Applications`），程式才能自己更新。`SHA256SUMS-linux.txt` 可以用 `sha256sum -c` 核對。
+2. 在檔案管理員的「內容」勾選可執行，或 `chmod +x WhisperNib-*.AppImage`，然後按兩下開啟。
+3. 裡面沒有語音模型：第一次開啟時，「狀態」頁會帶你去下載（約 0.9 GB）。只用 API 模式的話不需要模型。
+
+- **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。有 Vulkan 驅動就用顯示卡，沒有就用處理器。系統沒有 FUSE 時，用 `./WhisperNib-….AppImage --appimage-extract-and-run` 開啟。
+- **Wayland 的限制**：X11 工作階段不必設定就能用。在 Wayland 工作階段，**錄音快捷鍵與貼上只對仍然使用 X11 的程式有效**（KDE Plasma 的快捷鍵不受此限），其他功能照常。桌面有提供的話，請在登入畫面選 X11 工作階段（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。各桌面的細節見 [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
+- **資料**全部在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開，試用不會動到它的設定與錄音。兩種版本同一時間只能執行一個，因為會搶同一個快捷鍵。
+- **移除**：刪掉 AppImage 檔案與上面那個資料夾。
+
+要用 NVIDIA 的 CUDA（faster-whisper），請[從原始碼安裝](docs/dev-setup.md)。
+
 ## 第一次執行
 
 從開始功能表開啟「WhisperNib」。第一次啟動會從預設值建立 `%APPDATA%\WhisperNib\config.yaml`，載入模型（幾秒到幾十秒）後，主視窗會自動開啟。之後再啟動時視窗不會跳出來，程式直接留在系統匣（工作列右下角，可能要先點「顯示隱藏的圖示」的 ^ 箭頭），並跳一則通知說明這件事。
@@ -156,22 +171,23 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 - **檢視與修改**：點一條字幕可以改字、看波形、播放那一段（從原檔即時解碼，程式不存音訊）；Shift+點選取一個範圍。原始檔被搬走時只看得到文字，可以「重新指定位置…」。在逐字稿裡改的字不會進入修正功能的記錄（`corrections.jsonl`）。
 - **匯出**：打開一份逐字稿後，匯出工具區在字幕清單的下方：選格式與範圍，再按「匯出…」才會寫檔，位置由存檔對話框決定。寫完後不會跳出通知，「匯出…」旁會接上一個資料夾圖示按鈕，按下去就打開匯出的資料夾，把滑鼠停在上面會列出資料夾與匯出的檔名；只有這份逐字稿匯出過才會出現。格式有 SRT、WebVTT、ASS 與 TXT，可以匯出全部或選取的範圍；字幕的時間是原檔的絕對時間，可以直接配原影片，TXT 沒有時間。每條字幕最長 7 秒、最多兩行。打開工具區的「進階」開關（預設關閉，會記住）就能設定字幕樣式：文字顏色、底色、底色透明度與字級（會記住上次的設定），下方有即時預覽。各格式能寫入的程度不同，寫不進去的選項會停用並說明原因：ASS 與 WebVTT 四項都能寫，SRT 只有文字顏色（部分播放器會忽略），TXT 沒有樣式。
 - **中斷後繼續**：程式結束或當掉時，做到一半的逐字稿下次啟動會列為「已中斷」，已完成的部分仍可看，按「繼續」從最後完成的句子接著做。
-- **FFmpeg**：Windows 版隨附只能解碼的 FFmpeg（LGPL，授權與原始碼位置見「關於」頁）；Linux 用系統的 `ffmpeg`，或用環境變數 `WHISPERNIB_FFMPEG` 指定檔案。
+- **FFmpeg**：Windows 版隨附只能解碼的 FFmpeg（LGPL，授權與原始碼位置見「關於」頁）；Linux 的 AppImage 也隨附同樣的版本，從原始碼安裝的用系統的 `ffmpeg`，或用環境變數 `WHISPERNIB_FFMPEG` 指定檔案。
 
 時間準確度的實測與還沒量的項目見 [`docs/transcriber-report.md`](docs/transcriber-report.md)。
 
 ## 更新
 
-只有 Windows 安裝版有程式內更新。「更新」頁顯示目前的版本與更新管道，按「檢查更新」會直接告訴你結果（已是最新，或有新版本）；有新版本時按「下載並更新」。
+Windows 安裝版與 Linux 的 AppImage 有程式內更新（Windows 的免安裝 zip 版與從原始碼執行的沒有）。「更新」頁顯示目前的版本與更新管道，按「檢查更新」會直接告訴你結果（已是最新，或有新版本）；有新版本時按「下載並更新」。
 
 - 程式啟動後不久與之後每 24 小時，會自動檢查一次（可以在「更新」頁關掉「自動檢查更新」）。有新版本只會跳通知、系統匣多一個「更新到 X.Y.Z…」，**你確認之前不會下載任何東西**。
 - 確認後會下載和你現在相同模型版本（q8_0 或 f16）的 MSI，先檢查磁碟空間、核對 SHA-256，然後程式自動結束、安裝、再自動重新開啟並告訴你成不成功。失敗時維持目前的版本。安裝不需要系統管理員權限。
+- **AppImage** 下載新的 AppImage，直接替換原來的檔案；檔名維持不變（即使裡面有舊的版本號），選單與自動啟動的項目才會繼續有效。新版在這台電腦無法啟動時，會自動換回舊版。檔案放在你不能寫入的資料夾時，程式會說明並給你下載頁的連結。
 - **更新管道**：`stable` 只提供正式版；`beta` 也提供 `-rc.N` 測試版，以及它們之後的正式版。改了管道要重新啟動程式才生效。
 - 檢查與下載會連到 GitHub（`api.github.com`），這是程式唯一會主動連網的時機（API 模式除外）。
 
 ## 錄音與記錄檔放在哪裡
 
-**資料夾的名稱**：所有使用者資料都在 `%APPDATA%\WhisperNib`，**不會上傳**。如果這台電腦以前用過 WhisperWriter zh-TW，程式會繼續使用原本的 `%APPDATA%\WhisperWriter`（以及模型、更新檔的 `%LOCALAPPDATA%\WhisperWriter`），不搬移也不複製，所以升級後資料夾名稱不變；本文其他地方寫 `%APPDATA%\WhisperNib` 的，在這種電腦上請讀成 `%APPDATA%\WhisperWriter`。「診斷」頁與系統匣的「開啟記錄資料夾」顯示、開啟的是實際使用的那一個。
+**資料夾的名稱**：所有使用者資料都在 `%APPDATA%\WhisperNib`，**不會上傳**。如果這台電腦以前用過 WhisperWriter zh-TW，程式會繼續使用原本的 `%APPDATA%\WhisperWriter`（以及模型、更新檔的 `%LOCALAPPDATA%\WhisperWriter`），不搬移也不複製，所以升級後資料夾名稱不變；本文其他地方寫 `%APPDATA%\WhisperNib` 的，在這種電腦上請讀成 `%APPDATA%\WhisperWriter`。「診斷」頁與系統匣的「開啟記錄資料夾」顯示、開啟的是實際使用的那一個。Linux 的 AppImage 把下表的內容（和模型）都放在 `~/.config/WhisperNib-AppImage`。
 
 | 位置 | 內容 |
 |---|---|
@@ -194,7 +210,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 5. **跳出「GPU 發生錯誤，已改用 CPU（較慢）」，或啟動時載入模型就失敗**：語音辨識程式在顯示卡上出錯時，程式會改用處理器重轉剛才那段，之後到程式重新開啟前都用處理器（比較慢）；處理器也失敗就會顯示「轉寫失敗」。想直接用處理器：「模型」頁把「運算裝置」選成 CPU。如果在剛開啟、載入模型時顯示卡就出錯，程式不會自動退回處理器，會開不起來，這時請用記事本打開 `%APPDATA%\WhisperNib\config.yaml`（升級的電腦是 `%APPDATA%\WhisperWriter\config.yaml`），把 `model_options` 底下 `whispercpp:` 的 `device` 改成 `cpu`，並把 `logs` 資料夾傳回來。
 6. **某張顯示卡上轉寫出亂碼**：先確認是用 q8_0 還是 f16；可以試著設定環境變數 `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`，並把 `logs` 傳回來。Intel 內建顯示晶片上，Flash attention 預設自動關閉（它是這類晶片上當機的主要嫌疑，而且比較慢），不必手動調整。
 7. **輸出有簡體字，或固定出現同一個錯字**：確認「語言」是「中文（zh）」；到「後處理」頁把「OpenCC 轉換」設成 `s2tw`（只轉字）或 `s2twp`（連用語一起換）；固定聽錯的詞放進「固定替換」，專有名詞放進「自訂詞彙（hotwords）」。
-8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或不是 Windows 安裝版。
+8. **更新失敗，或「檢查更新」是灰的**：失敗時程式會維持目前的版本，原因寫在通知裡，詳細步驟在 `logs\updater.log` 與 `logs\msiexec-update.log`。「檢查更新」變灰、並寫著這個版本沒有更新程式，表示你是從原始碼執行，或用的是 Windows 的免安裝 zip 版。
 9. **Windows 重新開機後打不開，跳出「Failed to start embedded python interpreter」**：先前某次更新留下的舊檔案在重新開機時蓋掉了新的。再安裝一次目前的版本就會修好，設定會保留（原因見 [`docs/windows-msi.md`](docs/windows-msi.md)）。如果還沒重新開機，而程式已經跳出「下次重新開機後，WhisperNib 會打不開」，按「立即修復」就能先修好，不必重新安裝；沒有這個按鈕時，在重新開機後再安裝一次。
 
 ## 開發

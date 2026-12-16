@@ -122,20 +122,69 @@ def sndfile_entry():
         'https://github.com/bastibe/libsndfile-binaries')
 
 
+# Which libraries of the bundle each hand-written entry below (or a locked wheel) speaks for: a
+# pattern of the path in the program's folder. Any other library must be named by its file name
+# (the ones from Ubuntu packages are), or the build fails.
+SPOKEN_FOR = tuple(re.compile(p) for p in (
+    r'\.cpython-\d+-.*\.so$|\.abi3\.so(\.|$)',  # extension modules: the wheel's own entry
+    r'\.libs/',                                 # what a wheel bundles: its licence lists it (numpy)
+    r'^ffmpeg/lib(av|sw)\w+\.so\.\d+$',
+    r'^whisper\.cpp/lib(ggml|whisper)[\w.-]*$',
+    r'/PySide6/Qt/(lib/libQt6\w+\.so\.6|plugins/.*\.so)$',
+    r'/libpython3[\w.]*$',
+))
+
+
+def unnamed_libraries(stage, text):
+    """The shared libraries under `stage` that nothing in the notices `text` speaks for."""
+    out = []
+    for folder, _dirs, names in os.walk(stage):
+        for name in names:
+            path = os.path.relpath(os.path.join(folder, name), stage)
+            if os.path.islink(os.path.join(stage, path)):       # PyInstaller's second names
+                continue
+            if re.search(r'\.so(\.|$)', name) and name not in text \
+                    and not any(p.search(path) for p in SPOKEN_FOR):
+                out.append(path)
+    return sorted(out)
+
+
+def qt_entries():
+    """The Qt and ICU libraries inside the PySide6 wheel, whose own entry names only its source."""
+    from importlib.metadata import version
+    qt = version('pyside6-essentials')
+    return [
+        notices.Entry(
+            'Qt (the libQt6*.so.6 libraries and the plugins under PySide6/Qt; modules qtbase, qtsvg '
+            'and qtwayland), unmodified, from the PySide6 wheel', qt,
+            'LGPL-3.0-only (chosen of LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only)',
+            [('note', 'The text of the LGPL-3.0 is under pyside6-essentials above. The libraries are '
+                      'separate files: to use your own build of them, unpack the AppImage '
+                      '(--appimage-extract), replace the files and run squashfs-root/AppRun. '
+                      'Third-party code inside Qt (HarfBuzz, FreeType, libjpeg-turbo, libpng, PCRE2 '
+                      'and others) and its licences: https://doc.qt.io/qt-6/licenses-used-in-qt.html')],
+            f'https://download.qt.io/official_releases/qt/{".".join(qt.split(".")[:2])}/{qt}/submodules/'),
+        notices.Entry(
+            'ICU (libicudata.so.73, libicui18n.so.73, libicuuc.so.73), from the PySide6 wheel', '73',
+            'ICU / Unicode licence', [('LICENSE', read(os.path.join(HERE, 'licenses', 'ICU-LICENSE.txt')))],
+            'https://github.com/unicode-org/icu/tree/release-73-2'),
+    ]
+
+
 def linux_entries(native, runtime_version):
     pin = pins()
     lic = os.path.join(native, 'licenses')
-    return [
+    return qt_entries() + [
         notices.Entry('Libraries linked into Python (python-build-standalone)',
                       pin['PYTHON_URL'].split('/')[-2], 'one text each, below',
                       [(name, read(os.path.join(PBS_LICENCES, name)))
                        for name in sorted(os.listdir(PBS_LICENCES))],
                       'https://github.com/astral-sh/python-build-standalone'),
         sndfile_entry(),
-        notices.Entry('PortAudio', '19.7.0', 'MIT',
+        notices.Entry('PortAudio (libportaudio.so.2)', '19.7.0', 'MIT',
                       [('LICENSE', read(os.path.join(lic, 'portaudio-LICENSE.txt')))],
                       f'{pin["PORTAUDIO_URL"]} (SHA-256 {pin["PORTAUDIO_SHA256"]})'),
-        notices.Entry('xdotool', '3.20211022.1', 'BSD-3-Clause',
+        notices.Entry('xdotool (with libxdo.so.3)', '3.20211022.1', 'BSD-3-Clause',
                       [('COPYRIGHT', read(os.path.join(lic, 'xdotool-COPYRIGHT.txt')))],
                       f'{pin["XDOTOOL_URL"]} (SHA-256 {pin["XDOTOOL_SHA256"]})'),
         notices.Entry('xsel', '', 'X11 (HPND-sell-variant)',
@@ -172,6 +221,7 @@ def build(native, stage, runtime_version):
     text = notices.render(entries, hand).replace('packaging/windows/requirements.txt',
                                                  'packaging/linux/requirements.txt')
     problems += [f'{m}: not in the notices file' for m in notices.missing_from(text, packages)]
+    problems += [f'{path}: no notice names this library' for path in unnamed_libraries(stage, text)]
     return text, problems, (len(entries), len(hand))
 
 

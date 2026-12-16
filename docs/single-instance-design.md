@@ -425,6 +425,20 @@ Any argument list containing `--replay` (and so `--replay-exit`, which needs it)
 next to the real app neither blocks nor is blocked, and does not steal its socket.
 `--debug-trace` alone is an ordinary run and is guarded.
 
+### 6.4 The Linux AppImage next to a source install (#33, 2026-12-16)
+
+- **The lock and the socket are shared.** The AppImage keeps its settings, recordings and keys
+  apart from a source install, but two programs on one hotkey record and paste everything twice,
+  so there is one primary per user whatever its kind. Both derive the same paths (§5.1), and
+  nothing but the lock and the socket file is written there.
+- **The AppImage does not wake a source install.** Its window would pass for the AppImage's own,
+  and the user would change the settings of the installation that is used every day. Before each
+  connection the waiting AppImage asks the kernel who listens on the socket (`SO_PEERCRED`, then
+  `/proc/<pid>/exe`); a program of another name means `OTHER_INSTALL`: a dialog names the reason,
+  exit 3. The PID in the lock file is still read by nobody, and older versions need no new request.
+- When the listener cannot be told (no socket yet, another user's `/proc`), it is woken as before.
+- A source install's launch is unchanged: it wakes whatever runs, the AppImage included.
+
 ## 7. Update and restart hand-over
 
 - **Restart** (`restart_app`): `cleanup()` now ends by releasing the lock (after the socket,

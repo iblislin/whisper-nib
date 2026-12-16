@@ -196,6 +196,29 @@ class CheckBundle(unittest.TestCase):
         self.assertIn('tools/xdotool is missing', problems)
 
 
+class Notices(unittest.TestCase):
+    def test_every_library_is_spoken_for(self):
+        covered = ('_internal/numpy/_core/_multiarray_umath.cpython-314-x86_64-linux-gnu.so',
+                   '_internal/numpy.libs/libgfortran-83c28eba.so.5.0.0', 'ffmpeg/libavcodec.so.63',
+                   'whisper.cpp/libggml-cpu-zen4.so', 'whisper.cpp/libwhisper.so.1',
+                   '_internal/PySide6/Qt/lib/libQt6Core.so.6', '_internal/libpython3.14.so.1.0',
+                   '_internal/PySide6/Qt/plugins/platforms/libqxcb.so')
+        by_name = ('_internal/PySide6/Qt/lib/libicuuc.so.73', 'tools/libbsd.so.0')
+        with tempfile.TemporaryDirectory() as stage:
+            for path in (*covered, *by_name, 'tools/readme.txt'):
+                os.makedirs(os.path.join(stage, os.path.dirname(path)), exist_ok=True)
+                open(os.path.join(stage, path), 'w').close()
+            self.assertEqual(linux_notices.unnamed_libraries(stage, 'nothing'), sorted(by_name))
+            self.assertEqual(linux_notices.unnamed_libraries(
+                stage, 'ICU (libicuuc.so.73) and libbsd0 (libbsd.so.0)'), [])
+
+    def test_qt_and_icu_have_a_source_and_a_text(self):
+        qt, icu = linux_notices.qt_entries()
+        self.assertRegex(qt.source, r'^https://download\.qt\.io/.*/6\.\d+/6\.\d+\.\d+/submodules/$')
+        self.assertIn('LGPL-3.0', qt.licence)
+        self.assertIn('UNICODE', icu.texts[0][1])
+
+
 class SpecFollowsTheWindowsSpec(unittest.TestCase):
     """whispernib.spec runs the top of the Windows spec; these are its assumptions about it."""
 

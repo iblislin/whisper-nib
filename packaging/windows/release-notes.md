@@ -1,4 +1,4 @@
-**WhisperNib @VERSION@（測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。這裡的下載檔是 Windows 版（Linux 目前從原始碼安裝）；自架轉寫伺服器的映像與 Compose 檔見 [docs/server-release.md](https://github.com/iblislin/whisper-nib/blob/main/docs/server-release.md)。WhisperNib 就是原本的 WhisperWriter zh-TW，改名的說明見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。
+**WhisperNib @VERSION@（測試版）**：繁體中文（台灣）口述輸入，按一下快捷鍵說話，轉寫好的文字（中英夾雜）會直接貼進目前的視窗。模型與語音辨識都在本機執行（whisper.cpp + Vulkan），不需要網路。這裡的下載檔有 Windows 版與 [Linux 的 AppImage](#linuxappimage)；自架轉寫伺服器的映像與 Compose 檔見 [docs/server-release.md](https://github.com/iblislin/whisper-nib/blob/main/docs/server-release.md)。WhisperNib 就是原本的 WhisperWriter zh-TW，改名的說明見 [CHANGELOG 的 0.2.2 條目](https://github.com/iblislin/whisper-nib/blob/main/CHANGELOG.md#022)。
 
 > 這是**未簽章的測試版**，也**還沒有在實際的 AMD 或 Intel 顯示晶片上測試過**（CI 只驗證了 CPU 路徑）。遇到問題請從系統匣選單選「**開啟記錄資料夾**」，把裡面的檔案傳回來（資料夾是 `%APPDATA%\WhisperNib\logs`；從舊版升級的電腦是 `%APPDATA%\WhisperWriter\logs`，系統匣選單開的是實際使用的那一個）。
 
@@ -163,6 +163,20 @@
 <!-- f16:end -->
 
 `SHA256SUMS.txt` 是各檔案的 SHA-256，可在 PowerShell 用 `Get-FileHash .\檔名.msi` 核對。`whisper-nib-@VERSION@-src.zip` 是這個版本（commit `@COMMIT@`）的完整原始碼（Apache-2.0）。
+
+## Linux（AppImage）
+
+`WhisperNib-@VERSION@-x86_64.AppImage`（約 110 MB，不含模型；檢查碼在 `SHA256SUMS-linux.txt`，用 `sha256sum -c` 核對）。它由另一個流程建置，可能比 Windows 的檔案晚一點出現在這一頁。
+
+1. 放在自己可以寫入的資料夾（例如 `~/Applications`），`chmod +x WhisperNib-@VERSION@-x86_64.AppImage`，按兩下開啟。不必安裝，不需要 root 權限。
+2. 第一次開啟時，「狀態」頁會帶你下載語音模型（約 0.9 GB）。之後程式會自己更新。
+
+- **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。沒有 FUSE 時加上 `--appimage-extract-and-run`。
+- **Wayland 的限制**：X11 工作階段不必設定就能用。在 Wayland 工作階段，**錄音快捷鍵與貼上只對仍然使用 X11 的程式有效**（KDE Plasma 的快捷鍵不受此限；GNOME 貼上前可能會先詢問是否允許）。桌面有提供的話，請在登入畫面選 X11 工作階段（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。[各桌面的實測結果](https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
+- 設定、錄音與模型都在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開；兩種版本同一時間只能執行一個。
+- 還沒有在 AMD、Intel、NVIDIA 各種顯示卡的 Linux 桌面上逐一測試過。
+
+以下各節說的是 Windows 版。
 
 ## 系統需求
 

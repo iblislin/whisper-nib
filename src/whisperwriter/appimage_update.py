@@ -324,7 +324,7 @@ def take_outcome(dest_dir, installed, image):
         name = os.path.basename(image)
         old = record.get('from_version')
         if old and old in name:
-            message += ' ' + translate(
+            message += (' ' if message.isascii() else '') + translate(      # (no space after 「。」)
                 'appimage_update', 'The file is still called {name}, so that links to it keep '
                                    'working.').format(name=name)
         return True, message
