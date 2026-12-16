@@ -85,6 +85,7 @@ class Distance(unittest.TestCase):
 
 class Page(unittest.TestCase):
     """A page 400 px high in view: a list, then the detail the glide goes to."""
+    ABOVE = 17
 
     def setUp(self):
         patcher = mock.patch.object(motion, 'motion_reduced', return_value=False)
@@ -115,7 +116,7 @@ class Page(unittest.TestCase):
             delete_now(self.area)
 
     def go(self, widget=None):
-        motion.glide_to(self.area, widget or self.detail, MS, tokens.EASE_IN_OUT)
+        motion.glide_to(self.area, widget or self.detail, MS, tokens.EASE_IN_OUT, above=self.ABOVE)
         return self.area.findChild(motion.ScrollGlide)
 
     def at(self, scroll, ms):
@@ -124,7 +125,10 @@ class Page(unittest.TestCase):
         return self.bar.value()
 
     def jump(self, widget):
-        """Where Qt's own `ensureWidgetVisible` puts the bar from where it is."""
+        """Where the bar belongs from where it is: Qt's own `ensureWidgetVisible` for a widget
+        that fits the view, ABOVE px over its top for a higher one."""
+        if widget.height() > self.area.viewport().height():
+            return min(widget.y() - self.ABOVE, self.bar.maximum())
         before = self.bar.value()
         self.area.ensureWidgetVisible(widget, 0, 0)
         value = self.bar.value()
@@ -143,18 +147,27 @@ class Scrolling(Page):
         self.assertEqual(self.at(scroll, MS), target)
         self.assertFalse(scroll.is_running())
 
-    def test_the_place_is_that_of_ensure_widget_visible_from_everywhere(self):
-        for height in (120, 399, 400, 401, 700):        # shorter than the view, as high, higher
+    def test_the_place_is_the_same_gliding_and_jumping_from_everywhere(self):
+        view = self.area.viewport().height()
+        for height in (120, view - 1, view, view + 1, 700):     # shorter, as high, higher
             self.detail.setFixedHeight(height)
-            APP.processEvents()
+            for _ in range(3):
+                APP.processEvents()
             for origin in (0, 330, 650, 720, self.bar.maximum()):
-                with self.subTest(height=height, origin=origin):
-                    self.bar.setValue(origin)
-                    target = self.jump(self.detail)
-                    scroll = self.go()
-                    if scroll.is_running():
-                        self.at(scroll, MS)
-                    self.assertEqual(self.bar.value(), target)
+                for reduced in (False, True):
+                    with self.subTest(height=height, origin=origin, reduced=reduced):
+                        self.reduced.return_value = reduced
+                        self.bar.setValue(origin)
+                        target = self.jump(self.detail)
+                        scroll = self.go()
+                        if scroll is not None and scroll.is_running():
+                            self.at(scroll, MS)
+                        self.assertEqual(self.bar.value(), target)
+                        top = self.detail.y() - self.bar.value()
+                        if height > view:
+                            self.assertEqual(top, self.ABOVE, 'its first line whole, under a gap')
+                        else:
+                            self.assertTrue(0 <= top <= view - height, 'all of it')
 
     def test_it_really_runs_by_itself(self):
         target = self.jump(self.detail)

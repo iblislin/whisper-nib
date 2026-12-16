@@ -178,11 +178,35 @@ class Glide(QObject):
         self.moved.emit()
 
 
+def _place(area, widget, origin, above):
+    """The value of `area`'s vertical bar that shows `widget`, coming from `origin`; None when the
+    widget is gone. One that fits the view is shown whole, as `ensureWidgetVisible` does. A higher
+    one is shown from its top with `above` px of the page over it: Qt would centre it and cut its
+    first line off."""
+    if not shiboken6.isValid(widget) or area.widget() is None:
+        return None
+    content = area.widget()
+    if not content.isAncestorOf(widget):
+        return None
+    view = area.viewport().height()
+    top = widget.mapTo(content, QPoint(0, 0)).y()
+    height = widget.height()
+    if height > view:
+        value = top - above
+    elif top < origin:
+        value = top
+    elif top + height > origin + view:
+        value = top + height - view
+    else:
+        value = origin
+    bar = area.verticalScrollBar()
+    return max(bar.minimum(), min(bar.maximum(), value))
+
+
 class ScrollGlide(QObject):
     """Scrolls a QScrollArea to one of its widgets with a glide: `glide_to(area, widget)`.
 
-    It goes where `QScrollArea.ensureWidgetVisible(widget, 0, 0)` would jump. That place is
-    worked out again at every step, so a page that still grows or shrinks while it loads sends
+    It goes to `_place`. That is worked out again at every step, so a page that still grows or shrinks while it loads sends
     the glide to the final place. A wheel turn, a key, a press on the scroll bar, or anything
     else that scrolls the area ends the glide where it is. It is a child of the area and dies
     with it; a widget deleted on the way ends the glide."""
@@ -192,7 +216,8 @@ class ScrollGlide(QObject):
         self._area = area
         self._bar = area.verticalScrollBar()
         self._widget = None
-        self._origin = 0            # the bar's value when the glide was asked for
+        self._above = 0             # the space kept over a widget higher than the view
+        self._origin = 0           # the bar's value when the glide was asked for
         self._to = 0
         self._at = 0.0              # where the glide is, before rounding
         self._own = False           # a change of the bar that is ours
@@ -205,26 +230,11 @@ class ScrollGlide(QObject):
 
     def target(self):
         """The bar's value that shows the widget, or None when the widget is gone."""
-        if not shiboken6.isValid(self._widget) or self._area.widget() is None:
-            return None
-        content = self._area.widget()
-        if not content.isAncestorOf(self._widget):
-            return None
-        view = self._area.viewport().height()
-        top = self._widget.mapTo(content, QPoint(0, 0)).y()
-        height = self._widget.height()
-        if height > view:
-            value = top + (height - 1) // 2 - view // 2
-        elif top < self._origin:
-            value = top
-        elif top + height > self._origin + view:
-            value = top + height - view
-        else:
-            value = self._origin
-        return max(self._bar.minimum(), min(self._bar.maximum(), value))
+        return _place(self._area, self._widget, self._origin, self._above)
 
-    def start(self, widget):
+    def start(self, widget, above=0):
         self._widget = widget
+        self._above = above
         self._origin = self._bar.value()
         if not self.glide.is_running():
             self._at = float(self._origin)
@@ -292,16 +302,19 @@ _MODIFIERS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_A
               Qt.Key.Key_Meta)
 
 
-def glide_to(area, widget, duration_ms, easing):
-    """Scroll `area` (a QScrollArea) so that `widget` shows, with a glide; at once, as
-    `ensureWidgetVisible` does, when the user asked for less motion or nobody sees the area. A
-    second call on the way turns the glide to the new widget."""
+def glide_to(area, widget, duration_ms, easing, above=0):
+    """Scroll `area` (a QScrollArea) so that `widget` shows (`_place`), with a glide; at once when
+    the user asked for less motion or nobody sees the area. A second call on the way turns the
+    glide to the new widget. `above`: the space kept over a widget higher than the view."""
     glide = area.findChild(ScrollGlide, options=Qt.FindChildOption.FindDirectChildrenOnly)
     if motion_reduced() or not area.isVisible():
         if glide is not None:
             glide.stop()
-        area.ensureWidgetVisible(widget, 0, 0)
+        bar = area.verticalScrollBar()
+        value = _place(area, widget, bar.value(), above)
+        if value is not None:
+            bar.setValue(value)
         return
     if glide is None:
         glide = ScrollGlide(area, duration_ms, easing)
-    glide.start(widget)
+    glide.start(widget, above)

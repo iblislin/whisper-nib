@@ -858,7 +858,9 @@ class TranscriptsView(QWidget):
         while area is not None and not isinstance(area, QScrollArea):
             area = area.parentWidget()
         if area is not None:
-            motion.glide_to(area, self.detail_column, theme.SCROLL_GLIDE_MS, theme.EASE_IN_OUT)
+            # higher than the view: from its first line, with the page's usual gap over it
+            motion.glide_to(area, self.detail_column, theme.SCROLL_GLIDE_MS, theme.EASE_IN_OUT,
+                            above=self.main_layout.spacing())
 
     def _close_review(self):
         self.toolbox.flush()

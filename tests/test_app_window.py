@@ -272,12 +272,16 @@ class TranscriptsPage(unittest.TestCase):
         self.assertEqual(area.verticalScrollBar().value(), 0)
         return view, area, ids
 
-    def jump(self, area, widget):
-        """Where `ensureWidgetVisible` puts the page from the top: the place of old."""
-        bar = area.verticalScrollBar()
-        bar.setValue(0)
-        area.ensureWidgetVisible(widget, 0, 0)
-        return bar.value()
+    def assert_at_the_first_line(self, view, area):
+        """The detail is higher than this low window: it is shown from its top, the first line
+        whole, with the page's usual gap over it."""
+        from PySide6.QtCore import QPoint
+        self.assertGreater(view.detail_column.height(), area.viewport().height(), 'control')
+        gap = view.main_layout.spacing()
+        self.assertGreater(gap, 0)
+        self.assertEqual(view.detail_column.mapTo(area.viewport(), QPoint(0, 0)).y(), gap)
+        # the list whole at its top (inside it, a transcript still being made is at its newest line)
+        self.assertGreaterEqual(view.panel.list.mapTo(area.viewport(), QPoint(0, 0)).y(), gap)
 
     def click(self, view, tid):
         from PySide6.QtCore import Qt
@@ -303,7 +307,7 @@ class TranscriptsPage(unittest.TestCase):
         arrived = bar.value()
         self.assertGreater(arrived, 0, 'the detail is under the fold until the page scrolls')
         self.assertTrue(any(0 < value < arrived for value in seen), f'not in one jump: {seen}')
-        self.assertEqual(arrived, self.jump(area, view.detail_column))
+        self.assert_at_the_first_line(view, area)
 
     def test_opening_another_transcript_on_the_way_goes_to_its_lines(self):
         from whisperwriter.ui import motion
@@ -316,8 +320,7 @@ class TranscriptsPage(unittest.TestCase):
         APP.processEvents()
         scroll = area.findChild(motion.ScrollGlide)
         assert_within(self, lambda: not scroll.is_running(), 'the page to arrive')
-        arrived = area.verticalScrollBar().value()
-        self.assertEqual(arrived, self.jump(area, view.detail_column))
+        self.assert_at_the_first_line(view, area)
 
     def test_with_less_motion_the_page_jumps_to_the_detail(self):
         from whisperwriter.ui import motion
@@ -327,6 +330,7 @@ class TranscriptsPage(unittest.TestCase):
             APP.processEvents()
         self.assertGreater(area.verticalScrollBar().value(), 0)
         self.assertIsNone(area.findChild(motion.ScrollGlide))
+        self.assert_at_the_first_line(view, area)
 
     def test_the_view_deleted_on_the_way(self):
         from whisperwriter.ui import motion

@@ -263,8 +263,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   defines none; decided 2026-12-06). **Where the PROGRAM scrolls a page the user is looking at,
   after their own click, it glides** (#146, maintainer 2026-12-17: the 逐字稿 page going to the
   transcript just opened): `motion.glide_to(area, widget, SCROLL_GLIDE_MS, EASE_IN_OUT)`, which
-  ends where `ensureWidgetVisible` would, gives way to a wheel turn, a key or the scroll bar, and
-  jumps with less motion asked for. A page that is only just being switched to, a key held down,
+  shows all of a widget that fits the view and a higher one from its top (`above`: the page's
+  usual gap over it, so its first line is whole), gives way to a wheel turn, a key or the scroll
+  bar, and jumps to the same place with less motion asked for. A page that is only just being switched to, a key held down,
   and a list that follows its newest line are still placed at once.
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them. The one mechanism for it is the schema key
