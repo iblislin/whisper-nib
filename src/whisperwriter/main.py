@@ -632,10 +632,33 @@ def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MES
     ConfigManager.initialize(), which may upgrade and rewrite the configuration file that the
     other, running process owns."""
     print(f'{title}. {message}')
+    # Windows brings the first window of a program to the front by itself only for a while after
+    # the program was started, and this one was started up to two minutes ago (measured, #137,
+    # design note §6.4). So this process passes its right to take the foreground on to itself
+    # while it still has it, which is until its first window is shown, and asks for the
+    # foreground once the dialog is there. 0 ms: the first turn of the dialog's own loop.
+    single_instance.allow_foreground(os.getpid())
     app = QApplication.instance() or QApplication(sys.argv)
     apply_theme(app)
     i18n.apply(None, app)
-    Modal.message(None, tr(title), tr(message))
+    asking = QTimer()
+    asking.setSingleShot(True)
+    asking.timeout.connect(_bring_dialog_to_front)
+    if sys.platform == 'win32':
+        asking.start(0)
+    try:
+        Modal.message(None, tr(title), tr(message))
+    finally:
+        asking.stop()
+
+
+def _bring_dialog_to_front():
+    """SetForegroundWindow, through Qt. Windows refuses when the user has gone on to work in
+    another window meanwhile, and that is right."""
+    dialog = QApplication.activeModalWidget()
+    if dialog is not None:
+        dialog.raise_()
+        dialog.activateWindow()
 
 
 def report_still_starting():

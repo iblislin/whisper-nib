@@ -42,7 +42,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtCore import QObject, QTimer  # noqa: E402
 from PySide6.QtNetwork import QLocalServer, QLocalSocket  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -3295,6 +3295,46 @@ class NotRespondingReportSpec(Base):
         language.assert_called_once_with(None, APP)   # the system language (see §18)
         self.assertEqual(shown, [(None, main.NOT_RESPONDING_TITLE, main.NOT_RESPONDING_MESSAGE)])
         self.assertIn(main.NOT_RESPONDING_TITLE, self.out.getvalue())
+
+    def activations(self, platform):
+        """What the real dialog of a report asks the window system for, once shown."""
+        asked, shown = [], []
+
+        class Dialog(main.Modal):
+            def __init__(self, *args):
+                super().__init__(*args)
+                shown.append(self)
+
+            def raise_(self):
+                asked.append(('raise', self.isVisible()))
+                super().raise_()
+
+            def activateWindow(self):
+                asked.append(('activate', self.isVisible()))
+                super().activateWindow()
+                self.accept()
+
+            def showEvent(self, event):
+                super().showEvent(event)
+                # nobody asked: the dialog ends by itself, well after the request was due (0 ms)
+                QTimer.singleShot(300, self, self.accept)
+        with mock.patch.object(main, 'Modal', Dialog), mock.patch.object(main, 'apply_theme'), \
+                mock.patch.object(main.i18n, 'apply', return_value='en'), \
+                mock.patch.object(single_instance, 'allow_foreground',
+                                  lambda pid: asked.append(('right', pid, bool(shown)))), \
+                mock.patch.object(main.sys, 'platform', platform):
+            main.report_still_starting()
+        return asked
+
+    def test_windows_the_dialog_asks_for_the_foreground_once_it_is_shown(self):
+        # Two minutes after the launch Windows no longer brings it to the front by itself, and
+        # refuses the request unless the process passed the right on to itself before its first
+        # window (#137). Elsewhere allow_foreground() does nothing.
+        self.assertEqual(self.activations('win32'),
+                         [('right', os.getpid(), False), ('raise', True), ('activate', True)])
+
+    def test_elsewhere_it_does_not(self):
+        self.assertEqual(self.activations('linux'), [('right', os.getpid(), False)])
 
     def test_the_cannot_wake_report_uses_its_own_texts(self):
         shown = []
