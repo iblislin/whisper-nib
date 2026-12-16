@@ -179,10 +179,10 @@
 
 - **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。沒有 FUSE 時加上 `--appimage-extract-and-run`。
 - **X11 工作階段沒有限制，不必設定**。桌面有提供的話，請在登入畫面選它（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。**Wayland 工作階段要看桌面**：
-  - **KDE Plasma**：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。貼進使用 Wayland 的程式之後，剪貼簿留下的是口述的文字，原本複製的內容不會放回去；修正視窗也還不能把改好的文字貼回這類程式，請自己複製貼上。
-  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。
-  - **Sway 與其他桌面**：快捷鍵與貼上都只對使用 X11 的程式有效。
-  - KDE 與 GNOME 在真的桌面上測過（Fedora 45，虛擬機），sway 在容器裡測過，其他的沒有測。[各桌面的實測結果](https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
+  - **KDE Plasma**：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。貼上之後，你原本複製的文字會放回剪貼簿。
+  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。被詢問的那一次，貼上的可能是你先前複製的內容：打開修正視窗按 Enter，就會把口述的文字再貼一次。
+  - **Sway 與 Hyprland**：每個程式都貼得進去，也不會詢問。快捷鍵要在桌面的設定檔寫一行，把 `WhisperNib.AppImage --record toggle` 綁到一個鍵上（[要寫哪一行](https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#把錄音綁在桌面自己的快捷鍵上)）。GNOME 與其他桌面也可以這樣設定，在使用 Wayland 的程式前面就能開始錄音。
+  - KDE、GNOME（Fedora 45）、Sway 與 Hyprland（Arch Linux）都在真的桌面上測過（虛擬機），其他的沒有測。[各桌面的實測結果](https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
 - 設定、錄音與模型都在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開；兩種版本同一時間只能執行一個。
 - 還沒有在 AMD、Intel、NVIDIA 各種顯示卡的 Linux 桌面上逐一測試過。
 
