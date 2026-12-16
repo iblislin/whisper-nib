@@ -935,6 +935,10 @@ class PopupCase(unittest.TestCase):
 
     def test_a_short_screen_shows_fewer_history_rows_instead_of_clipping(self):
         short = QRect(0, 0, 1280, 520)
+        # The popup opens at the pointer, held inside the REAL screen; a module earlier in the same
+        # shard may have left the pointer too low for the pretended one.
+        from PySide6.QtGui import QCursor
+        QCursor.setPos(10, 10)
         with mock.patch.object(cp, 'available_geometry', return_value=short):
             self.popup.open_popup()
         self.assertLessEqual(self.popup.height(), short.height())
