@@ -202,7 +202,7 @@ Terminal=false
 
 ## 更新
 
-**選擇：程式自己的更新功能，不用 zsync**（維護者決定，2026-12-16）。和 Windows 版同一套檢查、頻道（穩定版／測試版）、確認視窗、下載進度與取消；不同的只有安裝那一步，因為程式就是一個檔案。整個檔案 105 MiB，省下的流量不值得多一個工具與另一套頻道規則；`gh-releases-zsync` 的 `latest` 也只看正式 release，本專案的 release 都是 prerelease。
+**選擇：程式自己的更新功能，不用 zsync**（維護者決定，2026-12-16）。和 Windows 版同一套檢查、頻道（穩定版／測試版）、「更新」頁上的詢問、下載進度與取消（0.3.4 起不再開別的視窗，#144），也一樣先等使用者手上的事做完；不同的只有安裝那一步，因為程式就是一個檔案。整個檔案 105 MiB，省下的流量不值得多一個工具與另一套頻道規則；`gh-releases-zsync` 的 `latest` 也只看正式 release，本專案的 release 都是 prerelease。
 
 `updater.py` 找 release、下載、檢查；`appimage_update.py` 換檔案，它的說明文字寫了每一步的理由：
 

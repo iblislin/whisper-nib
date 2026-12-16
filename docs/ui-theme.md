@@ -44,9 +44,8 @@ listed below.
   never fatal: `theme.latin_family` tries once, then the platform's UI font takes its place for
   the run (log lines + one `error_log` entry, stage `font`, no toast). The font has no CJK glyphs, so
   Qt draws each Han glyph in the first installed family of the stack. The names are written only
-  in `ui/theme.py`. `fomantic_qt.configure` gets the first family; fomantic-qt takes a single
-  family name, so its own widgets (buttons, button groups) leave Chinese to Qt's system
-  fallback. The floating label's playful font (WhisperNib Label, the whole Iansui Light since #89)
+  in `ui/theme.py`. `fomantic_qt.configure` gets the same list (`families=`, fomantic-qt 0.4.0), so
+  its own widgets (tooltips, toasts, the download row) draw Chinese in the same face. The floating label's playful font (WhisperNib Label, the whole Iansui Light since #89)
   is unchanged; the continuous-mode transcript box uses it or the application font by choice.
 - Semantic sizes everything against `html { font-size: 14px }`. Its `em` and `rem`
   lengths (paddings, the 17 px checkbox) are converted against our base font's pixel size

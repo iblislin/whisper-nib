@@ -1,10 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-rc.5 item 11: the Updates tab -- version + channel, 「檢查更新」 with a result Message, 「下載並更新」
-into the existing Progress-in-Modal flow; 關於's button jumps here; the tray item stays.
+The Updates page (rc.5 item 11) and, since #144, the whole update on it: the question, the
+download, what it waits for, and its failures, over the real UpdateController with the real
+worker threads; only the network and the installation are stand-ins.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_updates_tab
+Run:  ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py --modules test_updates_tab
 """
 import os
 import sys
@@ -15,6 +16,7 @@ import io
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -26,17 +28,27 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QEvent, QObject, Signal  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from wait_support import assert_within, wait_out_timers  # noqa: E402
+from whisperwriter import main  # noqa: E402
+from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
-from whisperwriter.semantic_qt import Message, Table  # noqa: E402
-from test_settings_widgets import patched_config  # noqa: E402
-from test_updater import full_release  # noqa: E402
+from whisperwriter.semantic_qt import Table  # noqa: E402
+from whisperwriter.tray import Tray  # noqa: E402
+from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
+from whisperwriter.ui.updates_block import UpdatesBlock  # noqa: E402
+from test_settings_widgets import patched_config  # noqa: E402
+
+NOTES = 'https://example.invalid/releases/v0.3.4'
+SIZE = 109_800_000
 
 
 def dispose(widget):
@@ -48,196 +60,649 @@ def dispose(widget):
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-def build(testcase):
-    patched_config(testcase)
-    w = aw.AppWindow()
-    testcase.addCleanup(dispose, w)
-    return w
+def offer(version='0.3.4'):
+    return updater.Update(version, f'v{version}', NOTES, {'name': 'x.msi', 'size': SIZE}, {})
 
 
-class FakeController(QObject):
-    """What the tab reads from update_ui.UpdateController."""
-    stateChanged = Signal()
+class FakeUpdater:
+    """Downloads what `steps` says, on the worker's thread: a tuple is a progress report, an
+    Event is waited for (a cancel ends the wait, unless `deaf`), an exception is raised."""
+    installed = '0.3.3'
 
-    def __init__(self):
-        super().__init__()
-        self.checking = False
-        self.last_check = None
-        self.pending = None
-        self.downloading = False
-        self.updater = SimpleNamespace(installed='0.2.0-rc.5')
-        self.calls = []
+    def __init__(self, folder):
+        self.folder, self.steps, self.deaf, self.downloads = folder, [], False, 0
+        self.path = os.path.join(folder, 'x.msi')
+        self.ended = threading.Event()
 
-    def check(self, manual):
-        self.calls.append(('check', manual))
+    def download(self, _update, _folder, progress, cancel):
+        self.downloads += 1
+        self.ended.clear()
+        try:
+            for step in list(self.steps):
+                if isinstance(step, tuple):
+                    progress(*step)
+                elif isinstance(step, Exception):
+                    raise step
+                else:
+                    while not step.wait(0.002):
+                        if cancel.is_set() and not self.deaf:
+                            raise updater.Cancelled('cancelled')
+            with open(self.path, 'wb') as f:
+                f.write(b'msi')
+            return self.path
+        finally:
+            self.ended.set()
 
-    def start_update(self):
-        self.calls.append(('update',))
 
-
-def title_index(w, title):
-    return [w.tabs.tabText(i) for i in range(w.tabs.count())].index(title)
-
-
-class TheTab(unittest.TestCase):
+class Case(unittest.TestCase):
     def setUp(self):
-        self.w = build(self)
-        self.block = self.w.updates_block
+        out = contextlib.redirect_stdout(io.StringIO())
+        out.__enter__()
+        self.addCleanup(out.__exit__, None, None, None)
+        patched_config(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.upd = FakeUpdater(tmp.name)
+        self.gate = threading.Event()
+        self.notes, self.clicks, self.installed, self.blockers = [], [], [], []
+        self.ctl = update_ui.UpdateController(
+            lambda _t, m: self.notes.append(m), lambda: self.fail('it quit'), auto_check=False,
+            upd=self.upd, updates_dir=tmp.name, show_page=self.show_page,
+            find_blockers=lambda: list(self.blockers),
+            notify_click=lambda _t, m, on_click: (self.notes.append(m), self.clicks.append(on_click)))
+        self.ctl.install = self.installed.append
+        self.window = None
+        # whatever a failed test left running ends here, not in the next test (#136)
+        self.addCleanup(self.ctl.deleteLater)
+        self.addCleanup(self.end_worker)
+
+    def end_worker(self):
+        self.upd.deaf = True
+        self.gate.set()
+        if self.upd.downloads:
+            self.assertTrue(self.upd.ended.wait(20))
+        self.ctl._look_timer.stop()
+
+    def build(self):
+        window = aw.AppWindow()
+        self.addCleanup(dispose, window)
+        window.set_update_controller(self.ctl, '')
+        return window
+
+    def show_page(self):
+        """What main.WhisperWriterApp.open_updates_page does, the window built on demand."""
+        if self.window is None:
+            self.window = self.build()
+        self.window.open_updates()
+
+    @property
+    def block(self):
+        return self.window.updates_block
+
+    def on_screen(self, *names):
+        """The named parts of the block that are visible."""
+        return [name for name in names if getattr(self.block, name).isVisible()]
+
+    BUTTONS = ('install_button', 'decline_button', 'confirm_button', 'stop_button')
+
+    def available(self):
+        self.ctl.on_check_finished(offer(), None, False)
+
+    def ask(self):
+        self.available()
+        self.ctl.start_update()
+
+    def download(self, *steps):
+        self.upd.steps = list(steps)
+        self.ask()
+        self.ctl.confirm()
+
+    def reach(self, state):
+        assert_within(self, lambda: self.ctl.state == state,
+                      f'the state {state!r} (it is {self.ctl.state!r})')
+
+
+class TheTab(Case):
+    def setUp(self):
+        super().setUp()
+        self.window = aw.AppWindow()
+        self.addCleanup(dispose, self.window)
 
     def test_the_tab_is_always_there_with_the_facts_on_top(self):
-        self.assertTrue(self.w.tabs.isTabVisible(title_index(self.w, '更新')))
-        layout = self.w.tab_pages['updates'].widget().layout()
-        self.assertIs(layout.itemAt(0).widget(), self.block)
+        w = self.window
+        index = [w.tabs.tabText(i) for i in range(w.tabs.count())].index('更新')
+        self.assertTrue(w.tabs.isTabVisible(index))
+        self.assertIs(w.tab_pages['updates'].widget().layout().itemAt(0).widget(), self.block)
 
     def test_it_shows_the_version_and_the_channel(self):
         table = self.block.findChild(Table)
-        names = [table.cell(r, 0).text() for r in range(table.row_count())]
-        self.assertEqual(names, ['版本', '更新管道'])
+        self.assertEqual([table.cell(r, 0).text() for r in range(table.row_count())],
+                         ['版本', '更新管道'])
 
     def test_without_an_updater_it_says_why_and_offers_nothing(self):
-        self.w.set_update_controller(None, 'not a frozen build')
+        self.window.set_update_controller(None, 'not a frozen <build>')
+        self.window.open_updates()
         self.assertFalse(self.block.check_button.isEnabled())
-        self.assertFalse(self.block.install_button.isVisibleTo(self.block))
-        message = self.block.message
-        self.assertTrue(message.isVisibleTo(self.block))
-        self.assertIn('not a frozen build', message.content.text())
-        self.assertEqual(message.property('semanticMessage'), 'warning')
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), [])
+        self.assertIn('not a frozen &lt;build&gt;', self.block.message.text())
+        self.assertEqual(self.block.message.variant(), 'warning')
 
+    def test_a_controller_taken_away_is_not_listened_to_any_more(self):
+        self.window.set_update_controller(self.ctl, '')
+        self.window.set_update_controller(None, 'x')
+        self.available()
+        self.assertNotIn('0.3.4', self.block.message.text())
 
-class WithAController(unittest.TestCase):
-    def setUp(self):
-        self.w = build(self)
-        self.block = self.w.updates_block
-        self.ctl = FakeController()
-        self.w.set_update_controller(self.ctl, '')
-
-    def settle(self):
-        self.ctl.stateChanged.emit()
-
-    def test_check_asks_the_controller_for_a_manual_check(self):
-        self.assertTrue(self.block.check_button.isEnabled())
-        self.block.check_button.click()
-        self.assertEqual(self.ctl.calls, [('check', True)])
-
-    def test_nothing_is_said_before_a_check(self):
-        self.assertFalse(self.block.message.isVisibleTo(self.block))
-        self.assertFalse(self.block.install_button.isVisibleTo(self.block))
-
-    def test_while_checking_the_button_waits_and_the_message_says_so(self):
-        self.ctl.checking = True
-        self.settle()
-        self.assertFalse(self.block.check_button.isEnabled())
-        self.assertIn('正在檢查', self.block.message.content.text())
-
-    def test_the_latest_version_is_a_positive_message(self):
-        self.ctl.last_check = ('latest', '0.2.0-rc.5')
-        self.settle()
-        self.assertEqual(self.block.message.property('semanticMessage'), 'positive')
-        self.assertIn('已是最新版本', self.block.message.content.text())
-        self.assertIn('0.2.0-rc.5', self.block.message.content.text())
-        self.assertFalse(self.block.install_button.isVisibleTo(self.block))
-
-    def test_a_new_version_enables_download_and_update(self):
-        update = updater.pick_update([full_release('0.2.0')], '0.1.2', 'q8_0')
-        self.ctl.pending = update
-        self.ctl.last_check = ('available', update)
-        self.settle()
-        self.assertEqual(self.block.message.property('semanticMessage'), 'info')
-        self.assertIn('0.2.0', self.block.message.content.text())
-        self.assertTrue(self.block.install_button.isVisibleTo(self.block))
-        self.assertTrue(self.block.install_button.isEnabled())
-        self.assertEqual(self.block.install_button.text(), '下載並更新')
-        self.block.install_button.click()
-        self.assertEqual(self.ctl.calls, [('update',)])
-
-    def test_while_downloading_the_update_button_waits(self):
-        update = updater.pick_update([full_release('0.2.0')], '0.1.2', 'q8_0')
-        self.ctl.pending, self.ctl.last_check = update, ('available', update)
-        self.ctl.downloading = True
-        self.settle()
-        self.assertFalse(self.block.install_button.isEnabled())
-
-    def test_a_failed_check_is_a_warning_with_the_reason(self):
-        self.ctl.last_check = ('error', '無法連線到 GitHub')
-        self.settle()
-        self.assertEqual(self.block.message.property('semanticMessage'), 'warning')
-        self.assertIn('無法連線到 GitHub', self.block.message.content.text())
-        self.assertIn('檢查更新失敗', self.block.message.content.text())
-
-    def test_going_back_to_no_controller_disconnects_it(self):
-        self.w.set_update_controller(None, 'x')
-        self.ctl.last_check = ('latest', '9')
-        self.settle()
-        self.assertNotIn('9', self.block.message.content.text())
-
-
-class TheAboutButton(unittest.TestCase):
-    def test_it_jumps_to_the_updates_tab_and_checks_nothing_by_itself(self):
-        w = build(self)
-        ctl = FakeController()
-        w.set_update_controller(ctl, '')
+    def test_the_about_button_comes_here_and_checks_nothing_by_itself(self):
+        w = self.window
+        w.set_update_controller(self.ctl, '')
         w.tabs.setCurrentIndex(0)
         w.about_page.check_button.click()
-        self.assertEqual(w.tabs.currentIndex(), title_index(w, '更新'))
-        self.assertEqual(ctl.calls, [])
-
-    def test_the_button_stays_usable_without_an_updater(self):
-        w = build(self)
+        self.assertIs(w.tabs.currentWidget(), w.tab_pages['updates'])
+        self.assertEqual(self.ctl.state, 'idle')
         w.set_update_controller(None, 'not a frozen build')
         self.assertTrue(w.about_page.check_button.isEnabled())
 
 
-class TheController(unittest.TestCase):
-    """UpdateController keeps what the tab shows: last_check, and a signal when it changes."""
+class TheCheck(Case):
+    def setUp(self):
+        super().setUp()
+        self.show_page()
 
-    def make(self, upd=True):
-        self.notes = []
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        u = SimpleNamespace(installed='0.1.2', check=lambda: (None, [])) if upd else None
-        ctl = update_ui.UpdateController(lambda t, m: self.notes.append(m), lambda: None,
-                                         auto_check=False, upd=u,
-                                         reason='' if upd else 'update token absent',
-                                         updates_dir=self.tmp.name)
-        self.changes = []
-        ctl.stateChanged.connect(lambda: self.changes.append(1))
-        return ctl
+    def said(self):
+        return self.block.message.variant(), self.block.message.text()
 
-    def test_a_check_result_is_kept_and_announced_to_the_tab(self):
-        ctl = self.make()
-        update = updater.pick_update([full_release('0.1.3')], '0.1.2', 'q8_0')
-        ctl.on_check_finished(update, None, False)
-        self.assertEqual(ctl.last_check, ('available', update))
-        ctl.on_check_finished(None, None, True)
-        self.assertEqual(ctl.last_check, ('latest', '0.1.2'))
-        with contextlib.redirect_stdout(io.StringIO()):
-            ctl.on_check_finished(None, updater.UpdateError('boom'), True)
-        self.assertEqual(ctl.last_check[0], 'error')
-        self.assertIn('boom', ctl.last_check[1])
-        self.assertEqual(len(self.changes), 3)
+    def test_the_button_asks_for_a_manual_check_and_waits_for_it(self):
+        self.assertFalse(self.block.message.isVisible(), 'nothing is said before a check')
+        with mock.patch('whisperwriter.updater.Worker') as worker:
+            self.block.check_button.click()
+        worker.assert_called_once()
+        self.assertEqual(self.ctl.state, 'checking')
+        self.assertFalse(self.block.check_button.isEnabled())
+        self.assertIn('正在檢查', self.said()[1])
+        self.ctl.on_check_finished(None, None, True)
+        self.assertEqual(self.said()[0], 'positive')
+        self.assertIn('0.3.3 已是最新版本', self.said()[1])
+        self.assertTrue(self.block.check_button.isEnabled())
 
-    def test_a_check_in_flight_is_a_state_too(self):
-        ctl = self.make()
+    def test_a_failed_check_is_a_warning_with_the_reason_as_it_is(self):
+        self.ctl.on_check_finished(None, updater.UpdateError('<img src=x>'), False)
+        self.assertEqual(self.said()[0], 'warning')
+        self.assertIn('檢查更新失敗', self.said()[1])
+        self.assertIn('&lt;img src=x&gt;', self.said()[1])
+
+    def test_a_new_version_with_a_link_to_its_notes(self):
+        self.available()
+        self.assertEqual(self.ctl.state, 'available')
+        self.assertIn('有新版本 0.3.4', self.said()[1])
+        self.assertIn('0.3.3', self.said()[1])
+        self.assertIn(f'<a href="{NOTES}">', self.said()[1])
+        self.assertTrue(self.block.message.content.openExternalLinks())
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['install_button'])
+        self.assertEqual(self.block.install_button.text(), '下載並更新')
+
+    def test_a_manual_check_clears_the_failure_shown(self):
+        self.available()
+        self.ctl._fail('x')
         with mock.patch('whisperwriter.updater.Worker'):
-            ctl.check(manual=True)
-        self.assertTrue(ctl.checking)
-        self.assertEqual(len(self.changes), 1)
+            self.ctl.check(manual=False)
+            self.assertEqual(self.ctl.state, 'failed', 'a check nobody asked for leaves it alone')
+            self.ctl.on_check_finished(offer(), None, False)
+            self.assertEqual(self.ctl.state, 'failed')
+            self.block.check_button.click()
+        self.assertEqual(self.ctl.state, 'checking')
 
-    def test_a_download_in_flight_is_a_state(self):
-        from whisperwriter.semantic_qt import Modal
-        ctl = self.make()
-        update = updater.pick_update([full_release('0.1.3')], '0.1.2', 'q8_0')
-        ctl.on_check_finished(update, None, False)
-        self.changes.clear()
-        with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
-                mock.patch.object(update_ui, 'DownloadModal'), \
-                mock.patch('whisperwriter.updater.Worker'), contextlib.redirect_stdout(io.StringIO()):
-            ctl.start_update()
-        self.assertTrue(ctl.downloading)
-        self.assertTrue(self.changes)
-        ctl.on_download_finished(None, updater.Cancelled())
-        self.assertFalse(ctl.downloading)
-        self.assertIsNotNone(Modal)
+
+class TheQuestion(Case):
+    def test_from_the_tray_the_window_is_built_and_opens_on_it(self):
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        self.ctl.add_actions(menu, menu)
+        self.available()
+        self.assertIsNone(self.window, 'control: there is no window yet')
+        self.ctl.update_action.trigger()
+        self.assertTrue(self.window.isVisible())
+        self.assertIs(self.window.tabs.currentWidget(), self.window.tab_pages['updates'])
+        message = self.block.message
+        self.assertEqual(message.header_text(), '要更新到 0.3.4 嗎？')
+        self.assertIn('109.8 MB', message.text())
+        self.assertIn(f'<a href="{NOTES}">', message.text())
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['decline_button', 'confirm_button'])
+        self.assertEqual(self.upd.downloads, 0)
+
+    def test_from_the_notification_as_well(self):
+        self.available()
+        self.assertIn('有新版本 0.3.4', self.notes[-1])
+        self.clicks[-1]()
+        self.assertEqual(self.ctl.state, 'asking')
+        self.assertTrue(self.block.confirm_button.isVisible())
+
+    def test_enter_confirms_right_after_it_was_asked(self):
+        self.upd.steps = [self.gate]
+        self.ask()
+        assert_within(self, lambda: self.block.confirm_button.hasFocus(), 'the focus on 「更新」')
+        self.assertIn('109.8 MB', self.block.confirm_button.accessibleDescription())
+        QTest.keyClick(self.block.confirm_button, Qt.Key_Return)
+        self.assertEqual(self.ctl.state, 'downloading')
+        # the second half of a double Enter neither cancels it nor closes the window
+        assert_within(self, lambda: self.block.hasFocus(), 'the focus on the block')
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key_Return)
+        self.assertEqual(self.ctl.state, 'downloading')
+        self.assertTrue(self.window.isVisible())
+
+    def test_a_key_still_held_down_does_not_answer_it(self):
+        self.ask()
+        for key in (Qt.Key_Return, Qt.Key_Space):
+            APP.sendEvent(self.block.confirm_button, QKeyEvent(
+                QEvent.KeyPress, key, Qt.NoModifier, '', True))
+        self.assertEqual(self.ctl.state, 'asking')
+
+    def test_esc_leaves_the_question_and_the_next_one_closes_the_window(self):
+        self.ask()
+        assert_within(self, lambda: self.block.confirm_button.hasFocus(), 'the focus on 「更新」')
+        QTest.keyClick(self.block.confirm_button, Qt.Key_Escape)
+        self.assertEqual(self.ctl.state, 'available')
+        self.assertTrue(self.window.isVisible())
+        assert_within(self, lambda: self.block.install_button.hasFocus(), 'the focus on 「下載並更新」')
+        QTest.keyClick(self.block.install_button, Qt.Key_Escape)
+        self.assertFalse(self.window.isVisible())
+
+    def test_esc_on_another_page_closes_the_window(self):
+        self.ask()
+        self.window.tabs.setCurrentIndex(0)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.assertFalse(self.window.isVisible())
+        self.assertEqual(self.ctl.state, 'asking')
+
+    def test_cancel_downloads_nothing(self):
+        self.ask()
+        self.block.decline_button.click()
+        self.assertEqual(self.ctl.state, 'available')
+        self.assertEqual(self.upd.downloads, 0)
+
+    def test_the_question_is_not_lost_while_another_page_is_shown(self):
+        self.ask()
+        self.window.tabs.setCurrentIndex(0)
+        self.window.close()
+        self.ctl.show_page()
+        self.assertTrue(self.block.confirm_button.isVisible())
+
+
+class TheDownload(Case):
+    def test_it_counts_in_megabytes_with_a_decimal_that_moves(self):
+        self.download((0, SIZE), (49_500_000, SIZE), self.gate)
+        assert_within(self, lambda: self.block.row.text() == '已下載 49.5 / 109.8 MB', 'the bytes')
+        self.assertEqual(self.ctl.state, 'downloading')
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['row'])
+        self.assertTrue(self.block.row.cancel_button.isVisible())
+        self.assertFalse(self.block.check_button.isEnabled())
+
+    def test_it_goes_on_with_the_window_closed_and_the_page_is_right_again(self):
+        more = threading.Event()
+        self.download((10_000_000, SIZE), more, (90_000_000, SIZE), self.gate)
+        assert_within(self, lambda: self.ctl.progress[0] == 10_000_000, 'the first report')
+        self.window.tabs.setCurrentIndex(0)
+        self.window.close()
+        more.set()
+        assert_within(self, lambda: self.ctl.progress[0] == 90_000_000, 'the second report')
+        self.ctl.start_update()                     # 「更新到 0.3.4…」 in the tray
+        self.assertEqual(self.ctl.state, 'downloading', 'it asks nothing a second time')
+        assert_within(self, lambda: self.block.row.text() == '已下載 90.0 / 109.8 MB', 'the page')
+        self.assertEqual(self.upd.downloads, 1)
+
+    def test_a_page_built_in_the_middle_shows_the_truth(self):
+        self.show_page = lambda: None
+        self.ctl.show_page = lambda: None
+        self.download((49_500_000, SIZE), self.gate)
+        assert_within(self, lambda: self.ctl.progress[0], 'the first report')
+        self.window = self.build()
+        self.window.open_updates()
+        self.assertEqual(self.block.row.text(), '已下載 49.5 / 109.8 MB')
+        self.gate.set()
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_a_page_built_after_a_failure_shows_the_place_it_stopped_at(self):
+        self.ctl.show_page = lambda: None
+        self.download((49_500_000, SIZE), updater.UpdateError('x'))
+        self.reach('failed')
+        self.window = self.build()
+        self.window.open_updates()
+        self.assertEqual(self.block.row.state, 'failed')
+        self.assertAlmostEqual(self.block.row.percent, 45.08, places=1)
+
+    def test_the_file_is_checked_then_installed(self):
+        self.download((SIZE, SIZE), self.gate)
+        self.reach('verifying')
+        self.assertEqual(self.block.row.state, 'checking')
+        self.assertFalse(self.block.row.cancel_button.isVisible())
+        self.gate.set()
+        self.reach('installing')
+        self.assertIn('正在安裝', self.block.message.text())
+        assert_within(self, lambda: self.installed, 'the installation')
+        self.assertEqual(self.installed, [self.upd.path])
+        self.assertEqual([n for n in self.notes if '準備好' in n], [], 'nothing was waited for')
+
+    def test_a_failure_stays_on_the_page_with_its_reason_and_retry(self):
+        self.download((49_500_000, SIZE), updater.UpdateError('連線 <中斷>'))
+        self.reach('failed')
+        self.assertIn('連線 &lt;中斷&gt;', self.block.message.text())
+        self.assertIn('連線 <中斷>', self.notes[-1])
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['row'])
+        self.assertTrue(self.block.row.retry_button.isVisible())
+        self.window.close()
+        self.clicks[-1]()                           # the notification shows the failure, it does
+        self.assertEqual(self.ctl.state, 'failed')  # not ask again
+        self.assertTrue(self.block.row.retry_button.isVisible())
+        self.upd.steps = [(1_000_000, SIZE), self.gate]
+        self.block.row.retry_button.click()         # it was confirmed: no second question
+        self.assertEqual(self.ctl.state, 'downloading')
+        assert_within(self, lambda: self.block.row.text() == '已下載 1.0 / 109.8 MB', 'a new count')
+        self.gate.set()
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_a_restart_that_breaks_the_program_keeps_its_window(self):
+        self.ctl.warn_restart = mock.Mock()
+        self.download(updater.RestartBreaks(['a.dll'], True))
+        self.reach('failed')
+        self.ctl.warn_restart.assert_called_once_with(['a.dll'], True)
+        self.assertEqual([n for n in self.notes if '更新失敗' in n], [], 'the window says it')
+
+    def test_a_check_that_ends_during_it_changes_nothing(self):
+        self.download((1, SIZE), self.gate)
+        self.ctl.checking = True                    # begun before the question was answered
+        self.ctl.on_check_finished(offer('0.3.5'), None, False)
+        self.assertEqual(self.ctl.pending.version, '0.3.4')
+        self.assertEqual(self.ctl.state, 'downloading')
+        self.ctl.check(manual=True)
+        self.assertFalse(self.ctl.checking)
+
+
+class Cancelling(Case):
+    def assert_cancelled(self):
+        self.assertEqual(self.ctl.state, 'cancelled')
+        self.assertIn('已取消更新', self.block.message.text())
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['install_button'])
+
+    def test_the_row_answers_at_once_and_waits_for_the_worker_before_another_begins(self):
+        self.upd.deaf = True                        # a read that hangs on a dead line
+        self.download((10_000_000, SIZE), self.gate, (20_000_000, SIZE))
+        assert_within(self, lambda: self.ctl.progress[0], 'the first report')
+        self.block.row.cancel_button.click()
+        self.assert_cancelled()
+        self.assertFalse(self.block.install_button.isEnabled())
+        self.assertFalse(self.block.check_button.isEnabled())
+        self.ctl.start_update()
+        self.ctl.confirm()
+        self.assertEqual(self.upd.downloads, 1)
+        states = []
+        self.ctl.stateChanged.connect(lambda: states.append(self.ctl.state))
+        self.gate.set()                             # a late report, then the end of the download
+        assert_within(self, lambda: not self.ctl.stopping, 'the worker to end')
+        self.assertEqual(set(states), {'cancelled'}, 'the late report brings nothing back')
+        self.assert_cancelled()
+        self.assertTrue(self.block.install_button.isEnabled())
+        self.assertFalse(os.path.exists(self.upd.path), 'the file that was complete after all')
+        wait_out_timers(self, update_ui.INSTALL_DELAY_MS, 'an installation')
+        self.assertEqual(self.installed, [])
+
+    def test_in_the_instant_the_download_ends(self):
+        # the worker has ended and its report is on its way to the GUI thread
+        self.download()
+        self.assertTrue(self.upd.ended.wait(20))
+        self.ctl.cancel()
+        assert_within(self, lambda: not self.ctl.stopping, 'the report')
+        self.assert_cancelled()
+        self.assertFalse(os.path.exists(self.upd.path))
+        wait_out_timers(self, update_ui.INSTALL_DELAY_MS, 'an installation')
+        self.assertEqual(self.installed, [])        # (positive control: TheDownload)
+
+    def test_while_the_file_is_checked(self):
+        self.download((SIZE, SIZE), self.gate)
+        self.reach('verifying')
+        self.ctl.cancel()
+        assert_within(self, lambda: not self.ctl.stopping, 'the worker to end')
+        self.assert_cancelled()
+
+    def test_while_it_waits_for_the_user(self):
+        self.blockers = ['dictation']
+        self.download()
+        self.reach('waiting')
+        self.assertTrue(os.path.exists(self.upd.path), 'control')
+        self.block.stop_button.click()
+        self.assert_cancelled()
+        self.assertFalse(os.path.exists(self.upd.path))
+        self.blockers = []
+        wait_out_timers(self, update_ui.LOOK_MS + update_ui.INSTALL_DELAY_MS, 'a look')
+        self.assertEqual(self.installed, [])
+
+    def test_the_program_is_ended_while_it_waits(self):
+        # the AppImage's new file would stay hidden beside the old one, 110 MB, until the next update
+        self.blockers = ['dictation']
+        self.download()
+        self.reach('waiting')
+        QTimer.singleShot(0, APP.quit)
+        APP.exec()
+        self.assertFalse(os.path.exists(self.upd.path))
+
+    def test_cancelling_when_there_is_nothing_to_cancel(self):
+        self.ask()
+        self.ctl.cancel()
+        self.assertEqual(self.ctl.state, 'asking')
+
+    def test_after_it_the_update_can_be_asked_for_again(self):
+        self.download((1_000_000, SIZE), self.gate)
+        assert_within(self, lambda: self.ctl.progress[0] == 1_000_000, 'the first report')
+        self.ctl.cancel()
+        assert_within(self, lambda: not self.ctl.stopping, 'the worker to end')
+        self.block.install_button.click()
+        self.assertEqual(self.ctl.state, 'asking')
+        self.block.confirm_button.click()
+        self.assertEqual(self.block.row.state, 'waiting', 'the bar begins at nothing')
+        self.assertEqual(self.block.row.percent, 0)
+
+
+class WaitingForTheUser(Case):
+    def test_it_says_what_for_once_and_goes_on_by_itself(self):
+        self.blockers = ['dictation', 'settings']
+        self.download()
+        self.reach('waiting')
+        self.assertEqual(self.block.message.header_text(), '0.3.4 已準備好')
+        self.assertIn('錄音', self.block.message.text())
+        self.assertIn('設定', self.block.message.text())
+        self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['stop_button'])
+        self.assertEqual(len([n for n in self.notes if '準備好' in n]), 1)
+        self.blockers = ['settings']
+        assert_within(self, lambda: '錄音' not in self.block.message.text(), 'the shorter list')
+        self.assertEqual(self.installed, [])
+        self.assertEqual(len([n for n in self.notes if '準備好' in n]), 1, 'said once')
+        self.window.close()
+        self.clicks[-1]()
+        self.assertTrue(self.block.stop_button.isVisible())
+        self.blockers = []
+        assert_within(self, lambda: self.installed, 'the installation')
+        self.assertFalse(self.ctl._look_timer.isActive())
+
+    def test_something_that_begins_in_the_last_moment_stops_it(self):
+        self.download()
+        self.reach('installing')
+        self.blockers = ['dictation']               # the key was pressed right now
+        self.reach('waiting')
+        self.assertEqual(self.installed, [])
+        self.blockers = []
+        assert_within(self, lambda: self.installed, 'the installation')
+
+    def test_a_check_after_the_wait_that_fails_is_a_failure_like_any_other(self):
+        self.blockers = ['settings']
+        checks = []
+
+        def before_install():
+            checks.append(1)
+            if len(checks) == 2:
+                raise updater.UpdateError('磁碟空間不足')
+        self.ctl.before_install = before_install
+        self.download()
+        self.reach('waiting')
+        self.blockers = []
+        self.reach('failed')
+        self.assertIn('磁碟空間不足', self.block.message.text())
+        self.assertEqual(self.installed, [])
+
+
+class WhatCountsAsBusy(Case):
+    """update_blockers.find over a stand-in for the application with a real window."""
+
+    def setUp(self):
+        super().setUp()
+        self.window = aw.AppWindow()
+        self.addCleanup(dispose, self.window)
+        self.app = SimpleNamespace(settings_window=self.window)
+
+    def found(self):
+        return update_blockers.find(self.app)
+
+    def test_nothing(self):
+        self.assertEqual(self.found(), [])
+        self.assertEqual(update_blockers.find(SimpleNamespace()), [])
+
+    def test_a_recording_and_its_text_until_it_is_typed(self):
+        running = [True]
+        self.app.result_thread = SimpleNamespace(isRunning=lambda: running[0])
+        self.assertEqual(self.found(), ['dictation'])
+        running[0] = False
+        self.assertEqual(self.found(), [])
+        self.app.typist, typed = OrderedWorker('typing'), threading.Event()
+        self.addCleanup(self.app.typist.close)
+        self.addCleanup(typed.set)
+        self.app.typist.submit(typed.wait, 20)
+        self.assertEqual(self.found(), ['dictation'])
+        typed.set()
+        assert_within(self, lambda: self.found() == [], 'the text to be typed')
+
+    def test_settings_changed_and_not_applied(self):
+        setting = self.window.settings['updates.auto_check']
+        setting.set_value(not setting.value())
+        self.assertTrue(self.window.unapplied_settings(), 'control')
+        self.assertEqual(self.found(), ['settings'])
+        self.window.reset_settings()
+        self.assertEqual(self.found(), [])
+
+    def test_a_correction_being_typed_only_while_it_is_on_screen(self):
+        panel = self.window.correction_page.panel
+        panel._shown_wav = 'a.wav'
+        panel.state.drafts['a.wav'] = 'x'
+        self.assertEqual(self.found(), [])
+        self.window.show()
+        self.window.tabs.setCurrentIndex(self.window.correction_index)
+        panel._shown_wav, panel.state.drafts['a.wav'] = 'a.wav', 'x'
+        self.assertEqual(self.found(), ['correction'])
+        panel.state.drafts.clear()
+        self.assertEqual(self.found(), [])
+
+    def test_an_open_dialog(self):
+        dialog = QDialog()
+        dialog.setModal(True)
+        self.addCleanup(dispose, dialog)
+        dialog.show()
+        self.assertEqual(self.found(), ['dialog'])
+        dialog.close()
+        self.assertEqual(self.found(), [])
+
+    def test_work_in_the_background(self):
+        for name, part in (
+                ('transcripts', {'transcripts_queue': SimpleNamespace(active=lambda: True)}),
+                ('export', {'transcripts_view': SimpleNamespace(audio_exporting=lambda: True)}),
+                ('model', {'model_controller': SimpleNamespace(downloading=True)}),
+                ('model', {'ct2_model_controller': SimpleNamespace(downloading=True)}),
+                ('engine', {'_backend_reloading': True}),
+                ('engine', {'_engine_loading': True})):
+            with self.subTest(part=part):
+                self.assertEqual(update_blockers.find(SimpleNamespace(**part)), [name])
+
+    def test_every_name_has_a_text(self):
+        names = {'dictation', 'settings', 'correction', 'dialog', 'transcripts', 'export', 'model',
+                 'engine'}
+        self.assertEqual(set(update_ui.BLOCKERS), names)
+        for name in names:
+            self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')
+
+
+class InTheApplication(unittest.TestCase):
+    """main.py's side, on a host without a running program."""
+
+    def host(self):
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        main.QObject.__init__(host)
+        return host
+
+    def test_the_window_is_built_when_it_does_not_exist_yet(self):
+        host, window = self.host(), mock.Mock()
+        host._ensure_settings_window = lambda: window
+        host.open_updates_page()
+        window.open_updates.assert_called_once_with()
+
+    def test_a_click_on_a_notification(self):
+        tray = Tray(APP, on_open_window=mock.Mock(), on_correct=mock.Mock(), on_open_logs=mock.Mock(),
+                    on_exit=mock.Mock())
+        self.addCleanup(tray.deleteLater)
+        host, clicked = self.host(), mock.Mock()
+        host.tray = tray
+        with contextlib.redirect_stdout(io.StringIO()):
+            host.notify('t', 'an update', clicked)
+            tray.icon.messageClicked.emit()
+            clicked.assert_called_once_with()
+            host.notify('t', 'something else')      # the newest message is the one clicked
+            tray.icon.messageClicked.emit()
+        clicked.assert_called_once_with()
+
+
+class HowOftenItIsReported(unittest.TestCase):
+    """#143: the worker reads 64 KiB at a time and reports at most ten times a second."""
+
+    def run_it(self, values, step_s):
+        now, seen = [100.0], []
+        report = updater.LimitedProgress(lambda *v: seen.append(v), clock=lambda: now[0])
+        for value in values:
+            report(value, 1000)
+            now[0] += step_s
+        before = len(seen)
+        report.finish()
+        report.finish()
+        return seen, before
+
+    def test_a_fast_line(self):
+        seen, _before = self.run_it(range(1000), 0.001)     # a second of 1000 blocks
+        self.assertEqual(seen[0], (0, 1000))
+        self.assertLessEqual(len(seen), 12)
+        self.assertEqual(seen[-1], (999, 1000))
+
+    def test_a_slow_line_reports_every_block_and_the_last_one_once(self):
+        seen, before = self.run_it(range(5), 1.0)
+        self.assertEqual([v[0] for v in seen], [0, 1, 2, 3, 4])
+        self.assertEqual(before, 5)
+
+    def test_nobody_listens(self):
+        report = updater.LimitedProgress(None)
+        report(1, 2)
+        report.finish()
+
+    def test_one_read_moves_the_decimal(self):
+        self.assertLess(updater.CHUNK, 100_000)
+
+
+class TheBlockAlone(unittest.TestCase):
+    def test_a_progress_report_does_not_style_the_message_again(self):
+        block = UpdatesBlock([('a', 'b')])
+        self.addCleanup(dispose, block)
+        ctl = update_ui.UpdateController(lambda *_a: None, lambda: None, upd=mock.Mock(installed='1'),
+                                         updates_dir='/nonexistent')
+        self.addCleanup(ctl.deleteLater)
+        ctl.pending = offer()
+        block.set_controller(ctl, '')
+        ctl._enter(update_ui.DOWNLOADING)
+        with mock.patch.object(block.message, 'set_variant') as styled:
+            for done in range(1, 50):
+                ctl.on_download_progress(done, SIZE)
+        styled.assert_not_called()
 
 
 if __name__ == '__main__':

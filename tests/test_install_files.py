@@ -736,27 +736,27 @@ class TheTray(unittest.TestCase):
 
     def refuse(self, rig, ctl=None):
         """Confirm an update in `ctl` (made here: no check has run yet) with `rig` queued, through
-        the real worker. Returns (controller, the notices, what the progress dialog said or None)."""
+        the real worker. Returns (controller, the notices, the reason the Updates page shows)."""
         patch = mock.patch.object(files, 'read_operations', rig.read)
         patch.start()
         self.addCleanup(patch.stop)
         ctl = ctl or self.controller(rig.folder)
         notices = []
         ctl.notify = lambda title, text: notices.append(text)
+        ctl.notify_click = lambda title, text, on_click: notices.append(text)
         ctl.updater = SimpleNamespace(installed='0.3.0', download=mock.Mock(side_effect=AssertionError('downloaded')))
         ctl.pending = SimpleNamespace(version='0.3.1', size=1, msi={'name': 'a.msi'})
-        self.addCleanup(ctl._close_progress)
-        with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
-                contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
-            self.assertTrue(ctl.downloading, 'control: the update did start')
-            assert_within(self, lambda: not ctl.downloading, 'the refusal')
-        progress = ctl.progress_modal
-        return ctl, notices, progress and progress.progress.label_text()
+            ctl.confirm()
+            self.assertEqual(ctl.state, 'downloading', 'control: the update did start')
+            assert_within(self, lambda: ctl.state == 'failed', 'the refusal')
+        return ctl, notices, ctl.failure
 
     def assertWarnedInstead(self, refused, button):
-        ctl, notices, progress = refused
-        self.assertEqual((notices, progress), ([], None), 'no failure is shown beside the warning')
+        ctl, notices, reason = refused
+        self.assertEqual(notices, [], 'no notification beside the warning')
+        self.assertNotIn(self.RESTART_FIRST, reason, 'the very restart that breaks the program')
         self.assertTrue(ctl.restart_modal.isVisible())
         self.assertEqual(ctl.restart_modal.windowTitle(), '下次重新開機後，WhisperNib 會打不開')
         self.assertEqual(ctl.restart_modal.repair_button.isVisible(), button)
@@ -767,10 +767,10 @@ class TheTray(unittest.TestCase):
     def test_a_harmless_queue_still_asks_for_the_restart(self):
         rig = Rig(self)
         rig.library(TEMP_NAME, importlib.util.MAGIC_NUMBER, 'the same Python')
-        ctl, notices, progress = self.refuse(rig)
+        ctl, notices, reason = self.refuse(rig)
         self.assertEqual(len(notices), 1)
         self.assertIn(self.RESTART_FIRST, notices[0])
-        self.assertIn(self.RESTART_FIRST, progress)
+        self.assertIn(self.RESTART_FIRST, reason)
         self.assertIsNone(ctl.restart_modal)
 
     def test_before_the_first_check_a_refusal_opens_the_warning_and_the_check_adds_nothing(self):
@@ -819,7 +819,7 @@ class TheTray(unittest.TestCase):
         self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
         self.assertIn('下一次更新要等 Windows 重新開機之後才能安裝', modal.text_label.text())
         modal.close_button.click()
-        _ctl, notices, _progress = self.refuse(rig, ctl)
+        _ctl, notices, _reason = self.refuse(rig, ctl)
         self.assertIn(self.RESTART_FIRST, notices[0])
         self.assertFalse(modal.isVisible())
 
@@ -878,16 +878,15 @@ class TheTray(unittest.TestCase):
                                       download=lambda *a, **k: order.append('download') or '/x/a.msi')
         ctl.pending = SimpleNamespace(version='0.3.1', size=1, msi={'name': 'a.msi'})
         ctl.before_install = lambda: order.append('model')
-        with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
-                mock.patch.object(updater, 'Worker') as worker:
+        with mock.patch.object(updater, 'Worker') as worker:
             silent(ctl.start_update)
-        self.addCleanup(ctl._close_progress)
+            silent(ctl.confirm)
         work = worker.call_args.args[0]
         with mock.patch.object(updater, 'check_nothing_queued', lambda f: order.append('queue')), \
                 mock.patch.object(updater, 'check_files_free',
                                   lambda f, children_too: order.append(('free', children_too))):
             self.assertEqual(work(), '/x/a.msi')
-        self.assertEqual(order, ['queue', 'download', 'model', ('free', False)])
+        self.assertEqual(order, ['queue', 'download', 'queue', 'model', ('free', False)])
         order.clear()
         with mock.patch.object(files, 'read_operations', return_value=files.parse_operations(STALE)):
             with self.assertRaises(updater.UpdateError):

@@ -101,8 +101,8 @@ class Stems(unittest.TestCase):
 
     def test_distinct_scenes_never_share_a_stem(self):
         import window_screenshots as shots
-        self.assertNotEqual(shots.stem('modal / update download'),
-                            shots.stem('modal / update download failed'))
+        self.assertNotEqual(shots.stem('updates page / download'),
+                            shots.stem('updates page / download failed'))
 
 
 class Render(unittest.TestCase):
@@ -169,7 +169,7 @@ class Render(unittest.TestCase):
             # two scenes whose texts come from the catalogue (the modal / confirm and tray-menu
             # scenes have Chinese texts hard-coded in tools/semantic_gap.py, so they are the
             # same picture in both languages)
-            for name in ('correction-popup@1.0.png', 'modal-update-download@1.0.png'):
+            for name in ('correction-popup@1.0.png', 'updates-page-download@1.0.png'):
                 with open(os.path.join(out, name), 'rb') as a, \
                         open(os.path.join(self.dirs['1.0'], name), 'rb') as b:
                     self.assertFalse(a.read() == b.read(), f'{name}: same bytes in en and zh_TW')

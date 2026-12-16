@@ -75,7 +75,7 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
 ```
 模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽…]
 可用的模型
- r3.2 q8_0  874 MB  使用中
+ r3.2 q8_0  874.2 MB  使用中
  r3.2 f16  1.6 GB  已下載    [使用]
 下載位置：%LOCALAPPDATA%\WhisperNib\models  [開啟資料夾]
 ```
@@ -87,7 +87,9 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    shown or put in an exception message) is fetched on a worker thread the first time the list is
    shown, not before; a failed fetch says why under the table and is tried again the next time.
    A release without `SHA256SUMS.txt` offers nothing.
-2. **States**, strongest first: 下載中 N% (a tiny Progress, 「取消」), 下載失敗 (reason in the tooltip,
+2. **States**, strongest first: downloading (fomantic-qt's compact download row, #143: a bar and
+   「N%」, 「已下載 X / Y MB」 in its tooltip, 「檢查中…」 while the checksum is verified; 「取消」),
+   下載失敗 (reason in the tooltip,
    「下載」), 檢查碼不符 (the file is not the release's: 「下載」 replaces it in place), 使用中 (the
    model the field's path resolves to through `models.resolve_model`, so with no path set the newest
    model of the models folder; no button), 檢查中… (「使用」 disabled), 已下載 (「使用」), 未下載

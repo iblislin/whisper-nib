@@ -1,12 +1,32 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The tray side of the in-app updater (updater.py): menu items, notifications, the
-confirmation dialog and the download progress. Nothing downloads until the user clicks
-「更新到 X.Y.Z…」 and confirms.
+The in-app updater's controller (updater.py does the work): the tray's menu items, the
+notifications, and the STATE of an update, which the settings window's Updates page draws
+(ui/app_window.py UpdatesBlock). Nothing downloads until the user has answered the question on
+that page.
 
-Both dialogs are themed semantic_qt components (rc.4 wave E): the confirmation is a Modal, the
-download a Modal holding a Progress (「已下載 X / Y MB」, red with the reason on failure).
+Since 0.3.4 (#144) an update opens no window: `UpdateController.state` says where it is and
+`stateChanged` that it, or something the page shows with it, has changed. The states:
+
+    idle         nothing is known, or the installed version is the latest (`last_check`)
+    checking     a check is running
+    available    a newer version was found (`pending`)
+    asking       the page asks whether to update (`start_update`, from the page, the tray or a
+                 notification); confirm() goes on, decline() goes back
+    downloading  `progress` is (done, total) bytes; cancel() stops it
+    verifying    the last byte is in: its checksum, and what else is done before the installation
+    waiting      ready to install, but the user is in the middle of something: `blockers` names
+                 it, and the installation begins by itself once it is empty; cancel() gives it up
+    installing   the program ends now
+    failed       `failure` is the reason; confirm() (「重試」) tries again
+    cancelled    by the user; start_update() asks again
+
+The page may not exist, or be hidden, in any of them: it reads the state when it is shown. The
+warning about the next restart of Windows (RestartWarning, #133) stays a window of its own.
+
+All download sizes are written by `format_size` / `format_progress` of fomantic-qt's download row
+(#143): 1 MB is 1,000,000 bytes, with one decimal.
 
 rc.5 item 22 added the model download; since 0.2.1 #65 it is the settings' model list
 (ui/model_list.py) over ModelController, below: the list fetches the models release
@@ -16,11 +36,12 @@ models folder first when it is the one the full MSI bundles (UpdateController's
 `before_install`).
 """
 import functools
+import html
 import os
 import sys
 import threading
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal
 from PySide6.QtGui import QAction
 
 from whisperwriter import icons
@@ -28,7 +49,7 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, Progress, is_loading, set_loading
+from whisperwriter.semantic_qt import Modal, is_loading, set_loading
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
@@ -43,17 +64,6 @@ def tr(text):
     return translate('update_ui', text)
 
 
-def confirm_update(update, installed, parent=None):
-    """The themed 「要更新嗎？」 question; True when 「更新」 was chosen."""
-    modal = Modal(tr(DIALOG_TITLE), confirm_text(update, installed), parent)
-    modal.add_action(translate('update_ui', 'Cancel'), REJECT)
-    modal.add_action(translate('update_ui', 'Update'), ACCEPT, primary=True)
-    try:
-        return modal.exec() == Modal.Accepted
-    finally:
-        modal.deleteLater()
-
-
 NEW_MODEL_TITLE = QT_TRANSLATE_NOOP('update_ui', 'New model')
 NEW_MODEL_TEXT = QT_TRANSLATE_NOOP(
     'update_ui', 'There is a new model: <b>{name}</b>.<br><br>'
@@ -64,7 +74,6 @@ NEW_MODEL_CARD = QT_TRANSLATE_NOOP('update_ui', 'Model card')
 def new_model_modal(rnd, parent=None):
     """The one-time notice that round `rnd` (a models.ModelRound) of the model is out (#78,
     model_notice.py): its name, a link to its model card, 「稍後」 and the primary 「下載」."""
-    import html
     text = translate('update_ui', NEW_MODEL_TEXT).format(name=html.escape(rnd.name))
     text += '<br><br><a href="{url}">{label}</a>'.format(
         url=html.escape(rnd.card, quote=True), label=translate('update_ui', NEW_MODEL_CARD))
@@ -84,41 +93,43 @@ def ask_new_model(rnd, parent=None):
         modal.deleteLater()
 
 
-class DownloadModal(Modal):
-    """The download in progress: a Progress and 「取消」 (Esc too); on failure the bar turns
-    red with the reason and the only action is 「關閉」."""
-
-    def __init__(self, file_name, parent=None, title=None):
-        super().__init__(title or tr(DIALOG_TITLE),
-                         translate('update_ui', 'Downloading {file}…').format(file=file_name),
-                         parent)
-        self.setModal(False)          # the app keeps running while it downloads
-        self.progress = Progress()
-        self.content_layout.addWidget(self.progress)
-        self.cancel_button = self.add_action(translate('update_ui', 'Cancel'), REJECT)
-
-    def show_error(self, reason):
-        self.progress.set_error(reason)
-        self.cancel_button.setText(translate('update_ui', 'Close'))
-
-
 def update_label(version):
     return translate('update_ui', 'Update to {version}…').format(version=version)
 
 
-def human_size(n):
-    return f'{n / 1e9:.2f} GB' if n >= 1e9 else f'{n / 1e6:.0f} MB'
+IDLE, CHECKING, AVAILABLE, ASKING = 'idle', 'checking', 'available', 'asking'
+DOWNLOADING, VERIFYING_FILE, WAITING = 'downloading', 'verifying', 'waiting'
+INSTALLING, FAILED, CANCELLED = 'installing', 'failed', 'cancelled'
+# an update is under way: no check, no second one
+UNDER_WAY = (DOWNLOADING, VERIFYING_FILE, WAITING, INSTALLING)
+
+# What an update waits for before it ends the program, as main.py's `update_blockers` names it.
+# Each text completes "As soon as the following is done, WhisperNib updates itself:".
+BLOCKERS = {
+    'dictation': QT_TRANSLATE_NOOP(
+        'update_ui', 'the recording has ended and its text has been typed'),
+    'transcripts': QT_TRANSLATE_NOOP(
+        'update_ui', 'the files on the Transcripts page have been transcribed'),
+    'export': QT_TRANSLATE_NOOP('update_ui', 'the audio export has finished'),
+    'model': QT_TRANSLATE_NOOP('update_ui', 'the model download has finished'),
+    'engine': QT_TRANSLATE_NOOP('update_ui', 'the model has been loaded'),
+    'settings': QT_TRANSLATE_NOOP(
+        'update_ui', 'the settings you changed have been applied or reverted, with the buttons at '
+                     'the bottom of the settings window'),
+    'correction': QT_TRANSLATE_NOOP(
+        'update_ui', 'the correction you are typing has been submitted or closed'),
+    'dialog': QT_TRANSLATE_NOOP('update_ui', 'the open question window has been answered'),
+}
+# How often a waiting update looks whether it may go on.
+LOOK_MS = 500
+# The page says 「正在安裝」 this long before the program starts to end; what was queued for the GUI
+# thread when the last look found nothing (a recorder's text) is delivered meanwhile, and the
+# look is repeated after it.
+INSTALL_DELAY_MS = 100
 
 
-def confirm_text(update, installed):
-    return translate(
-        'update_ui',
-        'Update from {installed} to <b>{version}</b>?<br><br>'
-        'WhisperNib downloads {file} ({size}), checks its SHA-256, then quits and opens '
-        'again once the installation has finished. Your settings are kept.<br><br>'
-        'What is new: <a href="{url}">{url}</a>').format(
-            installed=installed, version=update.version, file=update.msi.get('name'),
-            size=human_size(update.size), url=update.html_url)
+def blocker_text(name):
+    return translate('update_ui', BLOCKERS[name])
 
 
 # #130: when the running program asks what Windows has queued for its folder: after the start-up
@@ -208,22 +219,30 @@ class RestartWarning(Modal):
 
 class UpdateController(QObject):
     """
-    Owns the updater for one app run. `notify(title, message)` shows a tray notification;
-    `quit_app()` ends the app cleanly (stopping whisper-server); an update ends it through
-    `prepare_exit()` and `exit_now(code)` once msiexec is running (#77).
+    Owns the updater for one app run: the state of the update (the module docstring), which the
+    Updates page draws. `notify(title, message)` shows a tray notification, `notify_click(title,
+    message, on_click)` one that does something when it is clicked (default: `notify`);
+    `show_page()` brings the window up on the Updates page. `find_blockers()` names what the user
+    is in the middle of (BLOCKERS), for which a downloaded update waits. `quit_app()` ends the app
+    cleanly (stopping whisper-server); an update ends it through `prepare_exit()` and
+    `exit_now(code)` once msiexec is running (#77).
     """
     checkFinished = Signal(object, object, bool)    # update, error, manual
     downloadProgress = Signal(object, object)       # done bytes, total bytes
     downloadFinished = Signal(object, object)       # path, error
     _restartChecked = Signal(object, object)        # (broken files, repairable), error
     _restartRepaired = Signal(object, object)       # whether the repair worked, error
-    # something the Updates tab shows changed: a check began or ended, a download began or ended
+    # something the Updates page shows changed: the state, the progress, what is waited for
     stateChanged = Signal()
 
     def __init__(self, notify, quit_app, auto_check=True, upd=None, reason='', parent=None,
                  updates_dir=None, before_install=None, prepare_exit=None, exit_now=None,
-                 installed=None, install_dir=None):
+                 installed=None, install_dir=None, show_page=None, find_blockers=None,
+                 notify_click=None):
         super().__init__(parent)
+        self.show_page = show_page or (lambda: None)
+        self.find_blockers = find_blockers or (lambda: ())
+        self.notify_click = notify_click or (lambda title, message, _on_click: notify(title, message))
         # #130: the folder whose files an update must find free, and whose files Windows may have
         # queued for the next restart; None (tests, no installation) checks neither
         self.install_dir = install_dir
@@ -255,9 +274,21 @@ class UpdateController(QObject):
         # What the last check found, for the Updates tab: ('available', Update),
         # ('latest', installed version) or ('error', message); None before the first check.
         self.last_check = None
-        self.downloading = False
-        self.cancel_event = None
-        self.progress_modal = None
+        self._phase = None           # the states from ASKING on; None: `state` is the check's
+        self._confirmed = False      # the question was answered: 「重試」 does not ask it again
+        self.progress = (0, 0)       # bytes of the download, as reported last
+        self.failure = ''            # why it failed, as rich text
+        self.blockers = []           # what a waiting update waits for (BLOCKERS)
+        self.cancel_event = None     # of the running worker; kept until it has really ended
+        self._ready = None           # the verified file, until it is installed
+        self._waited = False         # since the last checks before the installation
+        self._announced_wait = False
+        self._look_timer = QTimer(self)
+        self._look_timer.setInterval(LOOK_MS)
+        self._look_timer.timeout.connect(self._install_when_free)
+        app = QCoreApplication.instance()
+        if app is not None:         # 「結束」 while an update waits: its file is of no use any more
+            app.aboutToQuit.connect(self.cancel)
         self.timer = None
         self.check_action = None
         self.update_action = None
@@ -272,6 +303,30 @@ class UpdateController(QObject):
 
     def _from_worker(self, message):
         reemit(self, message)
+
+    # -- the state ----------------------------------------------------------------------------
+
+    @property
+    def state(self):
+        if self._phase is not None:
+            return self._phase
+        if self.checking:
+            return CHECKING
+        return AVAILABLE if self.last_check and self.last_check[0] == 'available' else IDLE
+
+    @property
+    def stopping(self):
+        """A cancelled download whose worker has not ended yet: no new one may begin."""
+        return self._phase == CANCELLED and self.cancel_event is not None
+
+    def _enter(self, phase):
+        self._phase = phase
+        self.stateChanged.emit()
+
+    def _fail(self, reason):
+        """`reason` is rich text."""
+        self.failure = reason
+        self._enter(FAILED)
 
     # -- tray menu ---------------------------------------------------------------------------
 
@@ -358,9 +413,11 @@ class UpdateController(QObject):
                     'update_ui', 'This version cannot update itself ({reason}).').format(
                         reason=self.reason))
             return
-        if self.checking or self.cancel_event is not None:
+        if self.checking or self.cancel_event is not None or self.state in UNDER_WAY:
             return
         self.checking = True
+        if manual:
+            self._phase = None      # what the page said about the last attempt is over
         self.stateChanged.emit()
         if manual and self.check_action is not None:
             self.check_action.setEnabled(False)
@@ -371,15 +428,19 @@ class UpdateController(QObject):
 
     def on_check_finished(self, update, error, manual):
         self.checking = False
+        if self.check_action is not None:
+            self.check_action.setEnabled(True)
+        if self.state in UNDER_WAY:
+            # confirmed while this check ran: `pending` is what is being installed
+            return
         if error is not None:
             self.last_check = ('error', str(error))
         elif update is None:
             self.last_check = ('latest', self.updater.installed)
         else:
             self.last_check = ('available', update)
+            self.pending = update
         self.stateChanged.emit()
-        if self.check_action is not None:
-            self.check_action.setEnabled(True)
         if error is not None:
             print(f'updater: check failed: {error}')
             if manual:
@@ -392,112 +453,201 @@ class UpdateController(QObject):
                     'update_ui', '{version} is the latest version.').format(
                         version=self.updater.installed))
             return
-        self.pending = update
         if self.update_action is not None:
             self.update_action.setText(update_label(update.version))
             self.update_action.setVisible(True)
         if manual or update.version not in self.announced:
             self.announced.add(update.version)
-            self.notify(tr(DIALOG_TITLE), translate(
+            self.notify_click(tr(DIALOG_TITLE), translate(
                 'update_ui', 'Version {version} is available; choose "{item}" in the tray '
                              'menu.').format(version=update.version,
-                                             item=update_label(update.version)))
+                                             item=update_label(update.version)), self.start_update)
 
     # -- download and install ----------------------------------------------------------------
 
+    def refusal(self):
+        """Why this installation cannot be updated at all, as rich text, or None: asked before the
+        question and before a download."""
+        return None
+
     def start_update(self):
+        """「更新到 X.Y.Z…」 in the tray, a click on the notification, 「下載並更新」 on the page: the
+        page asks. With an update under way, or one that is just being cancelled, it only comes
+        to the front."""
+        if self.pending is not None and self.state not in UNDER_WAY and not self.stopping:
+            self._confirmed = False
+            self._ask()
+        self.show_page()
+
+    def _ask(self):
+        reason = self.refusal()
+        if reason is not None:
+            self._fail(reason)
+        else:
+            self._enter(ASKING)
+
+    def decline(self):
+        """「取消」 under the question, or Esc."""
+        if self._phase == ASKING:
+            print(f'updater: update to {self.pending.version} declined')
+            self._enter(None)
+
+    def confirm(self):
+        """「更新」 under the question."""
+        if self._phase == ASKING:
+            print(f'updater: update to {self.pending.version} confirmed')
+            self._confirmed = True
+            self._download()
+
+    def retry(self):
+        """「重試」 after a failure: download again, or ask when nothing was confirmed yet."""
+        if self._phase != FAILED or self.pending is None:
+            return
+        if self._confirmed and self.refusal() is None:
+            self._download()
+        else:
+            self._ask()
+
+    def cancel(self):
+        """「取消」 of an update under way; the program that runs now stays in use. The worker may
+        need a moment to end (`stopping`); whatever it reports after this is dropped."""
+        if self._phase in (DOWNLOADING, VERIFYING_FILE):
+            self.cancel_event.set()
+        elif self._phase == WAITING:
+            self._look_timer.stop()
+            self._drop_file(self._ready)
+        else:
+            return
+        print('updater: update cancelled')
+        self._enter(CANCELLED)
+
+    @staticmethod
+    def _drop_file(path):
+        if path:
+            updater._remove(path)
+
+    def _download(self):
         update = self.pending
-        if update is None or self.cancel_event is not None:
-            return
-        if not confirm_update(update, self.updater.installed):
-            print(f'updater: update to {update.version} declined')
-            return
-        print(f'updater: update to {update.version} confirmed')
         self.cancel_event = threading.Event()
-        self.downloading = True
-        self.stateChanged.emit()
-        self._close_progress()      # a failed attempt's modal may still be open
-        self.progress_modal = DownloadModal(update.msi.get('name'))
-        self.progress_modal.progress.set_bytes(0, update.size)
-        self.progress_modal.rejected.connect(self.cancel_event.set)
-        self.progress_modal.show()
-        if self.update_action is not None:
-            self.update_action.setEnabled(False)
-        work, relay = self._download_job(update, self.cancel_event), self._relay
-        updater.Worker(work, functools.partial(relay.send, 'downloadFinished')).start()
+        self.progress = (0, update.size)
+        self._ready, self._waited, self._announced_wait = None, False, False
+        self._enter(DOWNLOADING)
+        self._run(self._download_job(update, self.cancel_event))
+
+    def _run(self, work):
+        updater.Worker(work, functools.partial(self._relay.send, 'downloadFinished')).start()
 
     def _download_job(self, update, event):
         """The function the worker runs: it returns the path install() gets, and holds the relay,
         never this object."""
         folder, relay = self.install_dir, self._relay
-        upd, updates_dir, before_install = self.updater, self.updates_dir, self.before_install
+        upd, updates_dir, checks = self.updater, self.updates_dir, self._last_checks()
 
         def work():
             if folder:
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = upd.download(update, updates_dir, cancel=event,
                                 progress=functools.partial(relay.send, 'downloadProgress'))
-            if before_install is not None:
-                before_install()
-            if folder:
-                # while the program still runs, so that it can go on running when the answer is no
-                updater.check_files_free(folder, children_too=False)
+            checks()
             return path
 
         return work
 
-    def on_download_progress(self, done, total):
-        modal = self.progress_modal
-        if modal is not None:
-            modal.progress.set_bytes(done, total)
+    def _last_checks(self):
+        """What a worker does right before the installation, while the program still runs, so that
+        it can go on running when the answer is no: after the download, and once more when the
+        update has waited for the user (hours, maybe, and another model may be in use by now)."""
+        folder, before_install = self.install_dir, self.before_install
 
-    def _close_progress(self):
-        modal, self.progress_modal = self.progress_modal, None
-        if modal is not None:
-            try:
-                modal.rejected.disconnect()
-            except (RuntimeError, TypeError):
-                pass     # nothing connected (the failure state already disconnected it)
-            modal.close()
-            modal.deleteLater()
+        def checks():
+            if folder:
+                updater.check_nothing_queued(folder)
+            if before_install is not None:
+                before_install()
+            if folder:
+                updater.check_files_free(folder, children_too=False)
+
+        return checks
+
+    def on_download_progress(self, done, total):
+        if self._phase != DOWNLOADING:
+            return                      # cancelled; the worker had this one on its way
+        self.progress = (done, total)
+        self._enter(VERIFYING_FILE if total and done >= total else DOWNLOADING)
 
     def on_download_finished(self, path, error):
         cancelled = self.cancel_event is not None and self.cancel_event.is_set()
         self.cancel_event = None
-        self.downloading = False
-        self.stateChanged.emit()
-        if self.update_action is not None:
-            self.update_action.setEnabled(True)
+        if cancelled:
+            # also when the download had just ended: what the user was told last is "cancelled"
+            self._drop_file(path)
+            self._enter(CANCELLED)
+        elif isinstance(error, updater.Cancelled):
+            self._enter(CANCELLED)
+        elif error is not None:
+            print(f'updater: download failed: {error}')
+            self._fail(html.escape(str(error)))
         if isinstance(error, updater.RestartBreaks):
             # #133: "restart first" would be the very restart that breaks the program. Said even
             # when the user cancelled meanwhile: the danger is the same.
-            self._close_progress()
             self.warn_restart(error.files, error.repairable)
+        elif self._phase == FAILED:
+            self._notify_failure(error)
+        elif error is None and not cancelled:
+            self._ready = path
+            self._install_when_free()
+
+    def _notify_failure(self, error):
+        self.notify_click(tr(DIALOG_TITLE), translate(
+            'update_ui', 'Update failed: {error}. The current version stays in use.').format(
+                error=error), self.show_page)
+
+    # -- waiting for the user -------------------------------------------------------------------
+
+    def _install_when_free(self):
+        """Install, unless the user is in the middle of something (#144): the installation ends
+        the program, so it waits and the page says for what."""
+        blockers = list(self.find_blockers())
+        if blockers:
+            self._wait_for(blockers)
             return
-        if error is not None and not (isinstance(error, updater.Cancelled) or cancelled):
-            print(f'updater: download failed: {error}')
-            # the reason stays in the dialog, red, until the user closes it
-            modal = self.progress_modal
-            if modal is not None:
-                try:
-                    modal.rejected.disconnect()
-                except (RuntimeError, TypeError):
-                    pass
-                modal.show_error(translate('update_ui', 'Update failed: {error}').format(
-                    error=error))
-            self.notify(tr(DIALOG_TITLE), translate(
-                'update_ui', 'Update failed: {error}. The current version stays in use.').format(
-                    error=error))
+        self._look_timer.stop()
+        checks = self._last_checks() if self._waited else None
+        if checks is not None:
+            self._waited = False
+            self.cancel_event, path = threading.Event(), self._ready
+            self._enter(VERIFYING_FILE)
+            self._run(lambda: (checks(), path)[1])
             return
-        self._close_progress()
-        if error is not None:
-            self.notify(tr(DIALOG_TITLE), translate(
-                'update_ui', 'Update cancelled; the current version stays in use.'))
+        self.blockers = []
+        self._enter(INSTALLING)
+        QTimer.singleShot(INSTALL_DELAY_MS, self, self._install_ready)
+
+    def _wait_for(self, blockers):
+        self._waited = True
+        self._look_timer.start()
+        if self._phase == WAITING and blockers == self.blockers:
             return
-        self.install(path)
+        self.blockers = blockers
+        self._enter(WAITING)
+        if not self._announced_wait:        # the page may be closed
+            self._announced_wait = True
+            print(f'updater: the installation waits for: {", ".join(blockers)}')
+            self.notify_click(tr(DIALOG_TITLE), translate(
+                'update_ui', 'Version {version} is ready. WhisperNib updates itself as soon as {first}.'
+            ).format(version=self.pending.version, first=blocker_text(blockers[0])), self.show_page)
+
+    def _install_ready(self):
+        blockers = list(self.find_blockers())
+        if blockers:            # begun, or delivered, since the last look
+            self._wait_for(blockers)
+        else:
+            self.install(self._ready)
 
     def _installer_failed(self, error):
         print(f'updater: could not start the installer: {error}')
+        self._fail(html.escape(translate('update_ui', 'Could not start the installer ({error})').format(
+            error=error)))
         self.notify(tr(DIALOG_TITLE), translate(
             'update_ui', 'Could not start the installer ({error}); the current version '
                          'stays in use.').format(error=error))

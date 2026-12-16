@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The progress component (Fomantic `ui progress`): rounded track, PRIMARY bar, the percentage and
-「已下載 X / Y MB」 as the `.ui.progress > .label` below the track (centred on the whole track,
+the caller's text as the `.ui.progress > .label` below the track (centred on the whole track,
 issue #10), the `active` sheen while running, green on success, red with the reason on error.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_progress
@@ -29,8 +29,6 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.semantic_qt import Progress, tokens  # noqa: E402
 
-MB = 1024 * 1024
-
 
 def close(a, b, tolerance=3):
     return all(abs(x - y) <= tolerance for x, y in zip(a.getRgb()[:3], b.getRgb()[:3]))
@@ -51,19 +49,17 @@ class Base(unittest.TestCase):
 
 
 class Values(Base):
-    def test_bytes_give_percent_and_label(self):
+    def test_percent_and_label(self):
         p = self.progress()
-        p.set_bytes(5 * MB, 20 * MB)
+        p.set_percent(25, '正在匯出')
         self.assertEqual(p.percent(), 25)
         self.assertEqual(p.percent_text(), '25%')
-        self.assertEqual(p.label_text(), '已下載 5.0 / 20.0 MB')
+        self.assertEqual(p.label_text(), '正在匯出')
         self.assertEqual(p.state(), 'active')
 
-    def test_unknown_total(self):
-        p = self.progress()
-        p.set_bytes(3 * MB, 0)
-        self.assertEqual(p.percent(), 0)
-        self.assertEqual(p.label_text(), '已下載 3.0 MB')
+    def test_it_does_not_count_bytes(self):
+        # #143: one way to write a download's size, fomantic-qt's download row
+        self.assertFalse(hasattr(Progress, 'set_bytes'))
 
     def test_percent_is_clamped(self):
         p = self.progress()
@@ -137,8 +133,8 @@ class Label(Base):
         p = self.progress()
         p.set_percent(7)
         self.assertEqual(p.display_text(), '7%')
-        p.set_bytes(5 * MB, 20 * MB)
-        self.assertEqual(p.display_text(), '25% · 已下載 5.0 / 20.0 MB')
+        p.set_percent(25, '正在匯出')
+        self.assertEqual(p.display_text(), '25% · 正在匯出')
         p.set_error('連線中斷')
         self.assertEqual(p.display_text(), '25% · 連線中斷')
 

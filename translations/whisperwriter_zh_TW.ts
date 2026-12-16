@@ -404,6 +404,38 @@ The third-party components shipped with the program and the full texts of their 
         <translation>下載並更新</translation>
     </message>
     <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Cancel the update</source>
+        <translation>取消更新</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>連線中…</translation>
+    </message>
+    <message>
+        <source>Downloaded</source>
+        <translation>已下載</translation>
+    </message>
+    <message>
+        <source>Checking the file…</source>
+        <translation>正在檢查檔案…</translation>
+    </message>
+    <message>
+        <source>Not updated</source>
+        <translation>沒有更新</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重試</translation>
+    </message>
+    <message>
         <source>{text} ({reason})</source>
         <translation>{text}（{reason}）</translation>
     </message>
@@ -412,12 +444,56 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在檢查更新…</translation>
     </message>
     <message>
+        <source>The download is {size}. WhisperNib checks it, then closes and opens again by itself. Your settings are kept.</source>
+        <translation>下載大小 {size}。檢查無誤後，WhisperNib 會自己關閉，裝好再自己打開；設定會保留。</translation>
+    </message>
+    <message>
+        <source>Update to {version}?</source>
+        <translation>要更新到 {version} 嗎？</translation>
+    </message>
+    <message>
+        <source>Version {version} is being downloaded. You can go on working, also on another page or with this window closed.</source>
+        <translation>正在下載 {version}。你可以繼續使用，切到別頁或關掉這個視窗都沒關係。</translation>
+    </message>
+    <message>
+        <source>Version {version} has been downloaded and is being checked.</source>
+        <translation>{version} 已下載完成，正在檢查。</translation>
+    </message>
+    <message>
+        <source>WhisperNib updates itself as soon as:</source>
+        <translation>等下面的事情完成，WhisperNib 就會自動更新：</translation>
+    </message>
+    <message>
+        <source>Version {version} is ready</source>
+        <translation>{version} 已準備好</translation>
+    </message>
+    <message>
+        <source>Installing… WhisperNib closes now and opens again by itself.</source>
+        <translation>正在安裝… WhisperNib 現在會關閉，裝好再自己打開。</translation>
+    </message>
+    <message>
+        <source>The installed version stays in use.</source>
+        <translation>仍使用目前安裝的版本。</translation>
+    </message>
+    <message>
+        <source>The update did not succeed</source>
+        <translation>更新沒有成功</translation>
+    </message>
+    <message>
+        <source>Update cancelled; the installed version stays in use.</source>
+        <translation>已取消更新，仍使用目前安裝的版本。</translation>
+    </message>
+    <message>
         <source>The installed version {version} is the latest.</source>
         <translation>目前安裝的 {version} 已是最新版本。</translation>
     </message>
     <message>
         <source>Checking for updates failed: {error}</source>
         <translation>檢查更新失敗：{error}</translation>
+    </message>
+    <message>
+        <source>What is new in {version}</source>
+        <translation>{version} 的更新內容</translation>
     </message>
     <message>
         <source>Version {version} is available (installed: {installed}).</source>
@@ -2831,10 +2907,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>下載失敗</translation>
     </message>
     <message>
-        <source>Downloading {percent}%</source>
-        <translation>下載中 {percent}%</translation>
-    </message>
-    <message>
         <source>Downloading…</source>
         <translation>下載中…</translation>
     </message>
@@ -3257,14 +3329,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Choose a file</source>
         <translation>選擇檔案</translation>
-    </message>
-    <message>
-        <source>Downloaded {done} / {total} MB</source>
-        <translation>已下載 {done} / {total} MB</translation>
-    </message>
-    <message>
-        <source>Downloaded {done} MB</source>
-        <translation>已下載 {done} MB</translation>
     </message>
 </context>
 <context>
@@ -4863,14 +4927,6 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>下載模型</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>更新</translation>
-    </message>
-    <message>
         <source>New model</source>
         <translation>有新的模型</translation>
     </message>
@@ -4891,10 +4947,6 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>下載</translation>
     </message>
     <message>
-        <source>Downloading {file}…</source>
-        <translation>下載 {file}…</translation>
-    </message>
-    <message>
         <source>Close</source>
         <translation>關閉</translation>
     </message>
@@ -4903,16 +4955,44 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>更新到 {version}…</translation>
     </message>
     <message>
-        <source>Update from {installed} to &lt;b&gt;{version}&lt;/b&gt;?&lt;br&gt;&lt;br&gt;WhisperNib downloads {file} ({size}), checks its SHA-256, then quits and opens again once the installation has finished. Your settings are kept.&lt;br&gt;&lt;br&gt;What is new: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
-        <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperNib 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
-    </message>
-    <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;「Repair now」 replaces that waiting old file with a copy of the one in use, so the restart changes nothing. It takes a moment, needs no administrator rights, and your settings are kept.</source>
         <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;「立即修復」會把那個等著放回的舊檔案，換成目前使用中檔案的複本，重新開機後就什麼都不會變。只要一下子，不需要系統管理員權限，設定會保留。</translation>
     </message>
     <message>
         <source>WhisperNib will not start after the next restart</source>
         <translation>下次重新開機後，WhisperNib 會打不開</translation>
+    </message>
+    <message>
+        <source>the recording has ended and its text has been typed</source>
+        <translation>錄音結束、文字輸入完成</translation>
+    </message>
+    <message>
+        <source>the files on the Transcripts page have been transcribed</source>
+        <translation>「逐字稿」頁的檔案轉寫完成</translation>
+    </message>
+    <message>
+        <source>the audio export has finished</source>
+        <translation>音訊匯出完成</translation>
+    </message>
+    <message>
+        <source>the model download has finished</source>
+        <translation>模型下載完成</translation>
+    </message>
+    <message>
+        <source>the model has been loaded</source>
+        <translation>模型載入完成</translation>
+    </message>
+    <message>
+        <source>the settings you changed have been applied or reverted, with the buttons at the bottom of the settings window</source>
+        <translation>改過的設定套用或還原（按設定視窗最下面的按鈕）</translation>
+    </message>
+    <message>
+        <source>the correction you are typing has been submitted or closed</source>
+        <translation>正在輸入的修正送出或關閉</translation>
+    </message>
+    <message>
+        <source>the open question window has been answered</source>
+        <translation>開著的詢問視窗回答完</translation>
     </message>
     <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
@@ -4955,16 +5035,16 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>有新版本 {version} 可以更新，請從系統匣選單選「{item}」。</translation>
     </message>
     <message>
-        <source>Update failed: {error}</source>
-        <translation>更新失敗：{error}</translation>
+        <source>Version {version} is ready. WhisperNib updates itself as soon as {first}.</source>
+        <translation>{version} 已準備好。等{first}，WhisperNib 就會自動更新。</translation>
+    </message>
+    <message>
+        <source>Could not start the installer ({error})</source>
+        <translation>無法啟動安裝程式（{error}）</translation>
     </message>
     <message>
         <source>Update failed: {error}. The current version stays in use.</source>
         <translation>更新失敗：{error}。仍使用目前的版本。</translation>
-    </message>
-    <message>
-        <source>Update cancelled; the current version stays in use.</source>
-        <translation>已取消更新，仍使用目前的版本。</translation>
     </message>
     <message>
         <source>Could not start the installer ({error}); the current version stays in use.</source>
@@ -5026,6 +5106,10 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>GitHub 回傳的 release 清單格式不對</translation>
     </message>
     <message>
+        <source>Incomplete download: {progress}</source>
+        <translation>下載不完整：{progress}</translation>
+    </message>
+    <message>
         <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
     </message>
@@ -5048,10 +5132,6 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>GitHub returned a release of the wrong shape</source>
         <translation>GitHub 傳回的 release 格式不正確</translation>
-    </message>
-    <message>
-        <source>Incomplete download: {done} / {size} bytes</source>
-        <translation>下載不完整：{done} / {size} bytes</translation>
     </message>
     <message>
         <source>Download failed ({reason})</source>

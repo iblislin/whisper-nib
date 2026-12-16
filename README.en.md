@@ -180,10 +180,10 @@ The timing measurements and the checks still to be made are in [`docs/transcribe
 
 ## Updates
 
-The Windows installer and the Linux AppImage can update themselves (the Windows portable zip and a run from source cannot). The Updates page shows the installed version and channel; "Check for updates" tells you the result right there, and "Download and update" installs a newer version.
+The Windows installer and the Linux AppImage can update themselves (the Windows portable zip and a run from source cannot). The Updates page shows the installed version and channel; "Check for updates" tells you the result right there, and "Download and update" asks on the same page, with the size of the download, and shows its progress there (it goes on when you change the page or close the window).
 
 - The program checks soon after start and every 24 hours (switch "Auto check" off on the Updates page). A new version only produces a notification and a tray item "Update to X.Y.Z…"; **nothing is downloaded until you confirm**.
-- After you confirm, it downloads the MSI of the model build you already have (q8_0 or f16), checks the disk space and the SHA-256, quits, installs, reopens, and tells you whether it worked. If it fails the current version stays. No administrator rights are needed.
+- After you confirm, it downloads the MSI of the model build you already have (q8_0 or f16), checks the disk space and the SHA-256, quits, installs, reopens, and tells you whether it worked. If a recording or a transcription is still going on when the download is complete, or settings are changed but not applied, it waits for you first. If it fails the current version stays, and the Updates page shows the reason and "Retry". No administrator rights are needed.
 - **The AppImage** downloads the new AppImage and replaces its own file. The file keeps its name, even with an old version number in it, so menu and autostart entries stay valid. A new version that does not start on this computer is replaced by the old one again. In a folder you cannot write to, the program says so and links to the download page.
 - **Channel**: `stable` offers released versions only; `beta` also offers `-rc.N` betas and the release that follows them. A channel change takes effect after a restart.
 - Checking and downloading contact GitHub (`api.github.com`); apart from API mode that is the only time the program uses the network on its own.

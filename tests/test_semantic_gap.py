@@ -59,7 +59,8 @@ class Walk(unittest.TestCase):
     def test_the_walk_saw_every_window_and_state(self):
         self.assertGreater(len(self.rows), 500)
         for scene in ('main window / 狀態', 'main window / 診斷', 'main window / frame',
-                      'correction popup', 'modal / confirm', 'modal / update download failed',
+                      'correction popup', 'modal / confirm', 'updates page / question',
+                      'updates page / download', 'updates page / download failed',
                       'modal over a window (dimmer)', 'eval tool / listen', 'eval tool / read',
                       'recording badge', 'tray menu', 'drop-down list (open)'):
             self.assertIn(scene, self.scenes)

@@ -818,14 +818,19 @@ class WhisperWriterApp(QObject):
         self._tray_hint_shown = True
         self.notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))
 
-    def notify(self, title, message):
-        """Log a notice and, when a tray exists, show it as a balloon (which can be missed).
+    def open_updates_page(self):
+        """#144: the tray's update item and a click on an update notification end here."""
+        self._ensure_settings_window().open_updates()
+
+    def notify(self, title, message, on_click=None):
+        """Log a notice and, when a tray exists, show it as a balloon (which can be missed), with
+        `on_click()` called when it is clicked.
         GUI thread only (#52): another thread goes through _on_gui(lambda: self.notify(...))."""
         gui_thread.assert_gui_thread('WhisperWriterApp.notify')
         print(f'{title}: {message}')
         tray = getattr(self, 'tray', None)
         if tray is not None:
-            tray.show_message(title, message)
+            tray.show_message(title, message, *(() if on_click is None else (on_click,)))
 
     # ----------------------------------------------------------------------------------
     # failures (0.3.0 #69): the toast, the label's reason, the 診斷 page
@@ -1471,6 +1476,7 @@ class WhisperWriterApp(QObject):
         self.update_controller = None
         if not app_paths.is_frozen():
             return
+        from whisperwriter import update_blockers
         from whisperwriter import update_ui
         from whisperwriter import updater
         upd, reason = updater.from_environment(
@@ -1479,6 +1485,8 @@ class WhisperWriterApp(QObject):
         common = dict(
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
             upd=upd, reason=reason, parent=self, exit_now=updater.hard_exit,
+            show_page=self.open_updates_page, notify_click=self.notify,
+            find_blockers=lambda: update_blockers.find(self),
             installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
         if app_paths.is_appimage_build():
             # #33: one file that replaces itself; the models are never inside it

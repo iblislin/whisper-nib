@@ -281,7 +281,7 @@ class Downloading(Case):
         self.assertTrue(pump(lambda: self.ctl.progress('base') and self.ctl.progress('base')[0] > 0),
                         f'{self.ctl._errors} {self.ctl.download_key} {self.out.getvalue()}')
         self.assertIn('%', panel.status_text('base'))
-        self.assertFalse(panel.bar('base').isHidden())
+        self.assertFalse(panel.download_row('base').isHidden())
         self.assertEqual(panel.button('base').text(), '取消')
         panel.button('base').click()                 # 「取消」
         self.assertTrue(pump(lambda: not self.ctl.downloading))

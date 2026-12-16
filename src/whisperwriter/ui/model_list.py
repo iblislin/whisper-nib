@@ -6,15 +6,16 @@ tab, where the download used to be the 狀態 page's button and dialog.
 
     模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽…]
     可用的模型
-     r3.2 q8_0   874 MB  使用中
+     r3.2 q8_0   874.2 MB  使用中
      r3.2 f16   1.6 GB  已下載        [使用]
-     r3.2 q5_0     ...  下載中 42% ██░  [取消]
+     r3.2 q5_0     ...  ██░ 42%       [取消]
     下載位置：%LOCALAPPDATA%\\WhisperWriter\\models  [開啟資料夾]
 
 One row per models.MODEL_ASSETS entry (a semantic_qt Table): its name, size and state, and one
 action. The states, strongest first:
 
-    downloading  「下載中 N%」 and a tiny Progress            「取消」
+    downloading  fomantic-qt's compact DownloadRow: a bar and 「N%」, the megabytes in its
+                 tooltip; 「檢查中…」 while its checksum is verified   「取消」
     failed       「下載失敗」, the reason in its tooltip       「下載」
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
     in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
@@ -36,6 +37,7 @@ window never names the setting.
 import os
 import re
 
+from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
@@ -45,7 +47,7 @@ from whisperwriter import ct2_models
 from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Progress, Span, Table
+from whisperwriter.semantic_qt import Message, Span, Table
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui import theme
@@ -64,8 +66,9 @@ STATE_TEXT = {
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
 }
-DOWNLOADING = QT_TRANSLATE_NOOP('model_list', 'Downloading {percent}%')
-DOWNLOADING_START = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
+# the download row's: before the first byte, and the word in front of 「49.5 / 109.8 MB」
+WAITING = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
+DOWNLOADED = QT_TRANSLATE_NOOP('model_list', 'Downloaded')
 MISMATCH_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'The file does not match the release; downloading it again is recommended')
 DOWNLOAD = QT_TRANSLATE_NOOP('model_list', 'Download')
@@ -130,20 +133,51 @@ class MiddleElidedLabel(QLabel):
 
 
 class StateCell(QWidget):
-    """The state column: the text and, while downloading, a tiny Progress beside it."""
+    """The state column: the state's text or, in its place while downloading, the compact download
+    row (fomantic-qt's, #143: the same counting as the Updates page), with the megabytes in its
+    tooltip and its accessible name."""
 
     def __init__(self, parent=None, wrap=False):
         super().__init__(parent)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, _base(self)))
         self.label = QLabel()
         self.label.setTextFormat(Qt.PlainText)
         self.label.setWordWrap(wrap)        # a long state breaks at a space when the row is narrow
-        self.bar = Progress(animated=False, tiny=True)
-        self.bar.hide()
+        self.download = DownloadRow(
+            {'waiting': tr(WAITING), 'downloaded': tr(DOWNLOADED),
+             'checking': tr(STATE_TEXT['verifying'])}, compact=True, color='primary')
         row.addWidget(self.label, 0, Qt.AlignVCenter)
-        row.addWidget(self.bar, 1, Qt.AlignVCenter)
+        row.addWidget(self.download, 1, Qt.AlignVCenter)
+        self.download.hide()
+
+    def sizeHint(self):
+        """The table gives a cell the width it asks for, and the download row asks for the shortest
+        bar there is: ask for a readable one, which still gives way in a narrow window."""
+        hint = super().sizeHint()
+        if not self.download.isHidden():
+            hint.setWidth(hint.width() + theme.px(theme.PROGRESS_TINY_WIDTH_EM, _base(self)))
+        return hint
+
+    def show_text(self, text, tip=''):
+        self.download.hide()
+        self.label.setText(text)
+        self.label.setToolTip(tip)
+        self.label.show()
+
+    def show_download(self, done, total):
+        """`done` of `total` bytes (total 0: the size is not known yet)."""
+        row = self.download
+        if row.isHidden():
+            self.label.hide()
+            row.set_waiting()               # a new download
+            row.show()
+        if total and done >= total:
+            if row.state != 'checking':
+                row.set_bytes(done, total)
+                row.set_checking()
+        elif total:
+            row.set_bytes(done, total)
 
 
 class ModelList(QWidget):
@@ -320,10 +354,13 @@ class ModelList(QWidget):
         return self._cells[key].label
 
     def status_text(self, key):
-        return self._cells[key].label.text()
+        """What the state column shows: the state's word, or the download's percentage."""
+        cell = self._cells[key]
+        return cell.label.text() if cell.download.isHidden() else cell.download.text()
 
-    def bar(self, key):
-        return self._cells[key].bar
+    def download_row(self, key):
+        """The row's fomantic-qt DownloadRow: hidden unless it downloads."""
+        return self._cells[key].download
 
     def button(self, key):
         return self._buttons[key]
@@ -435,14 +472,13 @@ class ModelList(QWidget):
             grid.setColumnMinimumWidth(column, width)
 
     def size_text(self, spec):
-        from whisperwriter.update_ui import human_size
         remote = self.controller.remote(spec.key) if self.controller is not None else None
         if remote is not None and remote.size:
-            return human_size(remote.size)
+            return format_size(remote.size)
         found = self.local_files(spec)
         if found:
             try:
-                return human_size(self.row_size(found[0]))
+                return format_size(self.row_size(found[0]))
             except OSError:
                 pass
         return DASH
@@ -451,24 +487,13 @@ class ModelList(QWidget):
         cell = self._cells[spec.key]
         tip = ''
         if state == 'downloading':
-            done, total = self.controller.progress(spec.key) or (0, 0)
-            if total:
-                percent = 100.0 * done / total
-                text = tr(DOWNLOADING).format(percent=int(percent))
-                cell.bar.set_percent(percent)
-            else:
-                text = tr(DOWNLOADING_START)
-                cell.bar.set_percent(0)
-            cell.bar.show()
-        else:
-            text = tr(STATE_TEXT[state])
-            cell.bar.hide()
-            if state == 'failed':
-                tip = self.controller.error(spec.key)
-            elif state == 'mismatch':
-                tip = tr(MISMATCH_TIP)
-        cell.label.setText(text)
-        cell.label.setToolTip(tip)
+            cell.show_download(*(self.controller.progress(spec.key) or (0, 0)))
+            return
+        if state == 'failed':
+            tip = self.controller.error(spec.key)
+        elif state == 'mismatch':
+            tip = tr(MISMATCH_TIP)
+        cell.show_text(tr(STATE_TEXT[state]), tip)
 
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]

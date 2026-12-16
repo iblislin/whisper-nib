@@ -33,6 +33,7 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
+from wait_support import assert_within  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 
 
@@ -774,6 +775,26 @@ class AgainstFakeGitHub(unittest.TestCase):
                                      headers={'Authorization': f'Bearer {SENTINEL}'})
         urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10).read()
         self.assertEqual(self.gh.seen[-1][2], f'Bearer {SENTINEL}')
+
+    def test_a_fast_download_is_reported_at_its_start_and_its_end_only(self):
+        self.gh.msi = b'M' * (9 * updater.CHUNK + 5)
+        self.gh.releases[1]['assets'][0]['size'] = size = len(self.gh.msi)
+        self.gh.sums = f'{hashlib.sha256(self.gh.msi).hexdigest()}  WhisperWriter-zhTW-0.1.3-q8_0.msi\n'.encode()
+        update, _ = self.upd.check()
+        seen = []
+        with mock.patch.object(updater, 'REPORT_INTERVAL_S', 3600):
+            self.upd.download(update, self.dest, disk_usage=self.plenty_of_disk,
+                              progress=lambda d, t: seen.append((d, t)))
+        self.assertEqual(seen, [(updater.CHUNK, size), (size, size)])
+
+    def test_a_download_that_stops_early_says_how_far_it_came(self):
+        # in the page's megabytes (#143); the exact bytes are in the log
+        update, _ = self.upd.check()
+        update.msi = dict(update.msi, size=109_800_000)
+        with self.assertRaisesRegex(updater.UpdateError, '下載不完整：0.0 / 109.8 MB'):
+            self.upd.download(update, self.dest, disk_usage=self.plenty_of_disk)
+        self.assertTrue([m for m in self.logged if f'{len(self.gh.msi)} of 109800000 bytes' in m], self.logged)
+        self.assertEqual(os.listdir(self.dest), [])
 
     def test_checksum_mismatch_leaves_nothing(self):
         self.gh.sums = f'{"0" * 64}  WhisperWriter-zhTW-0.1.3-q8_0.msi\n'.encode()
@@ -1717,83 +1738,17 @@ class Controller(unittest.TestCase):
         ctl.timer.stop()
 
     def test_declining_downloads_nothing(self):
-        from whisperwriter.semantic_qt import Modal
         ctl = self.make()
         ctl.on_check_finished(self.update(), None, False)
-        with mock.patch.object(Modal, 'exec', return_value=0), \
-                mock.patch('whisperwriter.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch('whisperwriter.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
+            self.assertEqual(ctl.state, 'asking')
+            ctl.decline()
         worker.assert_not_called()
         self.assertIsNone(ctl.cancel_event)
+        self.assertEqual(ctl.state, 'available')
 
-    # rc.4 wave E: themed confirmation and download progress (semantic_qt Modal + Progress)
-
-    def test_confirmation_is_a_themed_modal(self):
-        from whisperwriter.semantic_qt import Modal
-        ctl = self.make()
-        ctl.on_check_finished(self.update(), None, False)
-        shown = []
-
-        def fake_exec(modal):
-            shown.append((modal.windowTitle(), modal.text_label.text(),
-                          modal.primary_button().text(), [b.text() for b in modal.buttons()]))
-            return 0
-        with mock.patch.object(Modal, 'exec', fake_exec), contextlib.redirect_stdout(io.StringIO()):
-            ctl.start_update()
-        title, text, primary, buttons = shown[0]
-        self.assertEqual(title, 'WhisperNib 更新')
-        self.assertIn('0.1.3', text)
-        self.assertEqual(primary, '更新')
-        self.assertEqual(buttons, ['取消', '更新'])
-
-    def start_download(self):
-        from whisperwriter.semantic_qt import Modal
-        ctl = self.make()
-        ctl.on_check_finished(self.update(), None, False)
-        self.addCleanup(lambda: ctl.progress_modal is not None and ctl.progress_modal.close())
-        with mock.patch.object(Modal, 'exec', return_value=Modal.Accepted), \
-                mock.patch('whisperwriter.updater.Worker') as worker, contextlib.redirect_stdout(io.StringIO()):
-            ctl.start_update()
-        worker.assert_called_once()
-        return ctl
-
-    def test_download_progress_in_a_modal(self):
-        from whisperwriter.semantic_qt import Modal, Progress
-        ctl = self.start_download()
-        modal = ctl.progress_modal
-        self.assertIsInstance(modal, Modal)
-        self.assertTrue(modal.isVisible())
-        progress = modal.findChild(Progress)
-        self.assertIsNotNone(progress)
-        ctl.on_download_progress(50 * 1024 * 1024, 100 * 1024 * 1024)
-        self.assertEqual(progress.percent(), 50)
-        self.assertEqual(progress.label_text(), '已下載 50.0 / 100.0 MB')
-
-    def test_cancel_in_the_modal_cancels_the_download(self):
-        ctl = self.start_download()
-        event = ctl.cancel_event
-        cancel = next(b for b in ctl.progress_modal.buttons() if b.text() == '取消')
-        cancel.click()
-        self.assertTrue(event.is_set())
-        with contextlib.redirect_stdout(io.StringIO()):
-            ctl.on_download_finished(None, updater.Cancelled('cancelled'))
-        self.assertIsNone(ctl.progress_modal)
-        self.assertIn('已取消更新', self.notes[-1])
-
-    def test_failed_download_shows_the_reason_in_red(self):
-        from whisperwriter.semantic_qt import Progress
-        from whisperwriter.semantic_qt.progress import ERROR
-        ctl = self.start_download()
-        modal = ctl.progress_modal
-        with contextlib.redirect_stdout(io.StringIO()):
-            ctl.on_download_finished(None, updater.UpdateError('SHA-256 不符'))
-        progress = modal.findChild(Progress)
-        self.assertEqual(progress.state(), ERROR)
-        self.assertIn('SHA-256 不符', progress.label_text())
-        self.assertEqual([b.text() for b in modal.buttons()], ['關閉'])
-        self.assertIsNone(ctl.cancel_event)
-        self.assertIn('更新失敗', self.notes[-1])
-        self.assertEqual(self.quits, [])
+    # (the question, the download and its end, as the Updates page shows them: test_update_page.py)
 
     def test_download_failure_keeps_the_app(self):
         ctl = self.make()
@@ -1815,6 +1770,7 @@ class Controller(unittest.TestCase):
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', None)
+            assert_within(self, lambda: self.quits, 'the installation to begin')
         self.assertEqual(order[0], 'release')
         self.assertEqual(order[1][1:3], ['/i', '/x/WhisperWriter-zhTW-0.1.3-q8_0.msi'])
         self.assertEqual(order[1][-1], 'WWRELAUNCH=1')
@@ -1834,6 +1790,7 @@ class Controller(unittest.TestCase):
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
+            assert_within(self, lambda: ended, 'the installation to begin')
         self.assertEqual(ended, [0])
         self.assertEqual(self.quits, [])
 
@@ -1847,8 +1804,10 @@ class Controller(unittest.TestCase):
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
+            assert_within(self, lambda: ctl.state == 'failed', 'the installation to fail')
         self.assertEqual((self.quits, released), ([], []))
         self.assertIn('無法啟動安裝程式', self.notes[-1])
+        self.assertIn('無法啟動安裝程式', ctl.failure)
 
     def test_a_failed_launch_after_the_release_says_why_and_quits(self):
         ctl = self.make()
@@ -1859,6 +1818,7 @@ class Controller(unittest.TestCase):
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/a.msi', None)
+            assert_within(self, lambda: self.quits, 'the program to quit')
         self.assertIn('無法啟動安裝程式', self.notes[-1])
         self.assertEqual(self.quits, [1])
         self.assertFalse(os.path.exists(updater.pending_path(self.tmp.name)))

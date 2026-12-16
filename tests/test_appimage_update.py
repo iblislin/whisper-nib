@@ -420,8 +420,9 @@ class Controller(Files):
         upd, update = self.offer(program(NEW, body))
         ctl = self.make(upd=upd, **kw)
         ctl.pending = update
-        with mock.patch.object(ui.update_ui, 'confirm_update', return_value=True):
-            ctl.start_update()
+        ctl.start_update()
+        self.assertEqual(ctl.state, 'asking')
+        ctl.confirm()
         self.spin(lambda: any(str(e).startswith('exit') for e in self.events) or self.notes)
         return ctl
 
@@ -468,14 +469,46 @@ class Controller(Files):
         upd, update = self.offer(program(NEW))
         update.html_url = 'https://example.invalid/v0.3.4'
         ctl = self.make(upd=upd)
-        ctl.running = None
+        running, ctl.running = ctl.running, None
         ctl.pending = update
-        with mock.patch.object(ui.Modal, 'message') as shown, \
-                mock.patch.object(ui.update_ui, 'confirm_update') as asked:
-            ctl.start_update()
-        asked.assert_not_called()
-        self.assertIn('<a href="https://example.invalid/v0.3.4">', shown.call_args[0][2])
-        self.assertFalse(ctl.downloading)
+        shown = []
+        ctl.show_page = lambda: shown.append(ctl.state)
+        ctl.start_update()
+        self.assertEqual(shown, ['failed'])                 # on the page (#144), with no question
+        self.assertIn('<a href="https://example.invalid/v0.3.4">', ctl.failure)
+        ctl.retry()
+        self.assertEqual(ctl.state, 'failed')
+        ctl.running = running                               # put right: now it asks, it was never
+        ctl.retry()                                         # confirmed
+        self.assertEqual(ctl.state, 'asking')
+
+    def test_an_update_waits_for_the_user_and_then_replaces_the_file_once(self):
+        upd, update = self.offer(program(NEW, REPORTS))
+        ctl = self.make(upd=upd)
+        ctl.pending = update
+        blockers = ['dictation']
+        ctl.find_blockers = lambda: list(blockers)
+        ctl.start_update()
+        ctl.confirm()
+        self.spin(lambda: ctl.state == 'waiting')
+        self.assertEqual(self.read(self.image), program(OLD))
+        self.assertEqual(self.events, [])
+        blockers.clear()
+        self.spin(lambda: 'exit 0' in self.events)
+        self.assertEqual(self.read(self.image), program(NEW, REPORTS))
+
+    def test_giving_up_a_waiting_update_removes_the_new_file(self):
+        upd, update = self.offer(program(NEW))
+        ctl = self.make(upd=upd)
+        ctl.pending = update
+        ctl.find_blockers = lambda: ['dictation']
+        ctl.start_update()
+        ctl.confirm()
+        self.spin(lambda: ctl.state == 'waiting')
+        self.assertEqual(len(self.names()), 2, 'control: the new file is there')
+        ctl.cancel()
+        self.assert_untouched()
+        self.assertEqual(ctl.state, 'cancelled')
 
     def test_the_outcome_is_told_at_the_next_start(self):
         shutil.copy2(self.image, self.image + '.previous')

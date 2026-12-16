@@ -264,22 +264,18 @@ class Live(unittest.TestCase):
         from whisperwriter import semantic_qt as sq
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter.evalset import ui as eval_ui
-        from whisperwriter import update_ui
         from whisperwriter.ui.app_window import AppWindow
         from whisperwriter.ui.settings_window import SettingsWindow
         rec_dir = tempfile.mkdtemp(prefix='ww-coverage-')
         script = os.path.join(rec_dir, 'script.txt')
         with open(script, 'w', encoding='utf-8') as f:
             f.write('一句測試用的句子\n')
-        # rc.4 wave E: the one window (settings + header + 關於 + 診斷) and the updater's
-        # download dialog
+        # rc.4 wave E: the one window (settings + header + 關於 + 診斷), with the Updates page's
+        # question and download in it (#144)
         app_window = AppWindow()
         app_window.diagnostics_page.refresh()
-        download = update_ui.DownloadModal('WhisperWriter-zhTW-0.2.0-q8_0.msi')
-        download.progress.set_bytes(10, 100)
         windows = {
             'settings': SettingsWindow(), 'app window': app_window,
-            'update download': download,
             'correction popup': cp.CorrectionPopup(),
             'eval listen': eval_ui.ListenWindow(rec_dir),
             'eval read': eval_ui.ReadWindow(rec_dir, script),
