@@ -62,7 +62,11 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 3. 裡面沒有語音模型：第一次開啟時，「狀態」頁會帶你去下載（約 0.9 GB）。只用 API 模式的話不需要模型。
 
 - **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。有 Vulkan 驅動就用顯示卡，沒有就用處理器。系統沒有 FUSE 時，用 `./WhisperNib-….AppImage --appimage-extract-and-run` 開啟。
-- **Wayland 的限制**：X11 工作階段不必設定就能用。在 Wayland 工作階段，**錄音快捷鍵與貼上只對仍然使用 X11 的程式有效**（KDE Plasma 的快捷鍵不受此限），其他功能照常。桌面有提供的話，請在登入畫面選 X11 工作階段（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。各桌面的細節見 [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
+- **X11 工作階段沒有限制，不必設定**。桌面有提供的話，請在登入畫面選它（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。**Wayland 工作階段要看桌面**：
+  - **KDE Plasma**：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。
+  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或重新登入之後，會再問一次。
+  - **Sway 與其他桌面**：快捷鍵與貼上都只對使用 X11 的程式有效。
+  - KDE 與 GNOME 在真的桌面上測過（Fedora 45，虛擬機），sway 在容器裡測過，其他的沒有測。細節見 [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
 - **資料**全部在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開，試用不會動到它的設定與錄音。兩種版本同一時間只能執行一個，因為會搶同一個快捷鍵。
 - **移除**：刪掉 AppImage 檔案與上面那個資料夾。
 

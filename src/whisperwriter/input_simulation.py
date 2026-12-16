@@ -243,7 +243,32 @@ def window_class(window_id):
         buf = ctypes.create_unicode_buffer(256)
         _user32.GetClassNameW(int(window_id), buf, 256)
         return buf.value.lower()
-    return (_xdotool('getwindowclassname', window_id) or '').lower()
+    return _x11_window_class(window_id).strip().lower()
+
+
+def _x11_window_class(window_id):
+    """The class part of WM_CLASS, or '' when the window has none or cannot be asked; never raises.
+
+    Not `xdotool getwindowclassname` (#140): 3.20211022.1, the AppImage's, frees an uninitialised
+    pointer when the window has no class and crashes (4.20251130.1 does not), and on KDE such a
+    window has the X11 focus while any native Wayland program is in front. Debian's and Ubuntu's
+    3.20160805 does not know the command at all.
+    """
+    try:
+        from Xlib.display import Display
+        disp = Display()
+    except Exception:
+        return ''
+    try:
+        found = disp.create_resource_object('window', int(window_id, 0)).get_wm_class()
+        return found[1] if found else ''
+    except Exception:
+        return ''   # the window is gone, or the id is not a number
+    finally:
+        try:
+            disp.close()
+        except Exception:
+            pass
 
 
 def activate_window(window_id):

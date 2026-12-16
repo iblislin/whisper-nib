@@ -50,9 +50,9 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 # Fakes
 # --------------------------------------------------------------------------------------------
 
-def fake_xlib(pressed, modifier_groups, fail=False, log=None):
+def fake_xlib(pressed, modifier_groups, fail=False, log=None, desktop=None):
     """A stand-in for the `Xlib` package: `pressed` keycodes are down, `modifier_groups` is
-    what get_modifier_mapping() returns."""
+    what get_modifier_mapping() returns. `desktop` answers the question for a window's class."""
     log = log if log is not None else []
 
     class Display:
@@ -71,6 +71,10 @@ def fake_xlib(pressed, modifier_groups, fail=False, log=None):
 
         def get_modifier_mapping(self):
             return modifier_groups
+
+        def create_resource_object(self, kind, window):
+            assert kind == 'window' and isinstance(window, int), (kind, window)
+            return SimpleNamespace(get_wm_class=lambda: desktop.wm_class(window))
 
         def close(self):
             log.append('close')
@@ -120,15 +124,21 @@ class RecordingLastPaste:
 
 
 class Desktop:
-    """A fake X11 desktop behind subprocess.run: xdotool, xclip, ydotool."""
+    """A fake X11 desktop behind subprocess.run (xdotool, xclip, ydotool) and Xlib (WM_CLASS)."""
 
     def __init__(self, events):
         self.events = events
         self.active = '111'           # what `xdotool getactivewindow` prints
-        self.classes = {}             # window id -> class name
+        self.classes = {}             # window id -> class name; a window without one has no class
         self.clipboard_out = (0, b'OLD')   # xclip -o (returncode, stdout)
         self.key_rc = {}              # tuple(argv) -> returncode for `xdotool key ...`
         self.activate_moves_focus = True
+
+    def wm_class(self, window):
+        """What python-xlib's get_wm_class() gives: (instance, class), or None without a class."""
+        self.events.append(('wm-class', str(window)))
+        name = self.classes.get(str(window))
+        return None if name is None else (name.lower(), name)
 
     def run(self, argv, **kwargs):
         argv = list(argv)
@@ -139,7 +149,7 @@ class Desktop:
         elif argv[:2] == ['xdotool', 'getactivewindow']:
             out = (self.active or '') + '\n'
         elif argv[:2] == ['xdotool', 'getwindowclassname']:
-            out = self.classes.get(argv[2], '') + '\n'
+            raise AssertionError('crashes on a window without a class (#140)')
         elif argv[:2] == ['xdotool', 'windowactivate']:
             if self.activate_moves_focus:
                 self.active = argv[-1]
@@ -173,7 +183,8 @@ class Base(unittest.TestCase):
             mock.patch.object(sim_mod.subprocess, 'run', self.desktop.run),
             mock.patch.object(sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
             mock.patch.object(QApplication, 'clipboard', lambda *a: FakeQtClipboard(False)),
-            mock.patch.dict(sys.modules, fake_xlib(pressed=(), modifier_groups=[])),
+            mock.patch.dict(sys.modules, fake_xlib(pressed=(), modifier_groups=[],
+                                                   desktop=self.desktop)),
         ]
         for p in patches:
             p.start()
@@ -379,17 +390,36 @@ class WindowHelpersX11Spec(Base):
     def test_window_class_is_lower_cased(self):
         self.desktop.classes['9'] = 'URxvt'
         self.assertEqual(sim_mod.window_class('9'), 'urxvt')
-        self.assertEqual(self.runs(), [['xdotool', 'getwindowclassname', '9']])
+        self.assertEqual(self.events, [('wm-class', '9')])
 
     def test_window_class_of_nothing_is_empty_without_asking(self):
         self.assertEqual(sim_mod.window_class(None), '')
         self.assertEqual(sim_mod.window_class(''), '')
-        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.events, [])
+
+    def test_a_window_without_a_class_is_an_unknown_program(self):
+        # #140: KDE focuses such a window while a native Wayland program is in front
+        self.assertEqual(sim_mod.window_class('2097152'), '')
+        self.assertEqual(sim_mod.paste_key_for_window('2097152'), 'ctrl+v')
+        self.assertEqual(self.events, [('wm-class', '2097152')] * 2)
 
     def test_window_class_failure_is_empty(self):
-        with mock.patch.object(sim_mod.subprocess, 'run',
-                               mock.Mock(side_effect=FileNotFoundError('xdotool'))):
+        self.assertEqual(sim_mod.window_class('not a number'), '')
+        with mock.patch.object(self.desktop, 'wm_class', side_effect=RuntimeError('BadWindow')):
             self.assertEqual(sim_mod.window_class('9'), '')
+        for broken in ({'Xlib': None, 'Xlib.display': None},
+                       fake_xlib(pressed=(), modifier_groups=[], fail='open')):
+            with mock.patch.dict(sys.modules, broken):
+                self.assertEqual(sim_mod.window_class('9'), '')
+
+    def test_window_class_closes_its_display(self):
+        self.desktop.classes['9'] = 'URxvt'
+        for window in ('9', '404', 'not a number'):
+            log = []
+            with mock.patch.dict(sys.modules, fake_xlib(pressed=(), modifier_groups=[], log=log,
+                                                        desktop=self.desktop)):
+                sim_mod.window_class(window)
+            self.assertEqual(log, ['open', 'close'], window)
 
     def test_activate_window_runs_windowactivate_sync(self):
         self.assertIsNone(sim_mod.activate_window('77'))
@@ -723,14 +753,14 @@ class ClipboardX11Spec(Base):
         self.desktop.active = '999'   # focus moved away since the hotkey
         result = sim.typewrite('你好 ')
         self.assertEqual(result, PasteResult(True, 0, None))
-        seq = [e for e in self.events if e[0] in ('run', 'copy', 'sleep', 'arm', 'disarm',
+        seq = [e for e in self.events if e[0] in ('run', 'wm-class', 'copy', 'sleep', 'arm', 'disarm',
                                                   'synthetic-enter', 'synthetic-exit')]
         self.assertEqual(seq, [
             ('run', ['xclip', '-selection', 'clipboard', '-o']),
             ('run', ['xdotool', 'windowactivate', '--sync', '111']),
             ('sleep', 0.05),
-            ('run', ['xdotool', 'getwindowclassname', '111']),   # paste_key_for_window
-            ('run', ['xdotool', 'getwindowclassname', '111']),   # the log line
+            ('wm-class', '111'),   # paste_key_for_window
+            ('wm-class', '111'),   # the log line
             ('copy', '你好 '),
             ('sleep', 0.15),
             ('synthetic-enter', False, None),
@@ -830,8 +860,6 @@ class ClipboardX11Spec(Base):
             ('run', ['xclip', '-selection', 'clipboard', '-o']),
             ('run', ['xdotool', 'windowactivate', '--sync', '111']),
             ('run', ['xdotool', 'getactivewindow']),     # focus read back after activation
-            ('run', ['xdotool', 'getwindowclassname', '111']),
-            ('run', ['xdotool', 'getwindowclassname', '111']),
             ('copy', 'new'),
             ('synthetic-enter', True, None),
             ('run', backspaces(4)),

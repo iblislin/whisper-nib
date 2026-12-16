@@ -7,7 +7,7 @@
 - `packaging/linux/build.sh --version X.Y.Z --out DIR` 在一個釘住版本的 Ubuntu 22.04 容器裡建出 `WhisperNib-X.Y.Z-x86_64.AppImage`，約 **105 MiB**（解開 313 MiB）。每個下載都釘版本與 SHA-256（`packaging/linux/pins.env`）。
 - 需要 **glibc 2.35 以上**的 x86_64 發行版：Ubuntu 22.04、Debian 12、目前的 Fedora，以及更新的版本。RHEL 9 系（glibc 2.34）與更舊的不行。
 - 在乾淨的 Ubuntu 22.04／24.04、Debian 12、Fedora 45 容器裡，裝上一般桌面本來就有的函式庫後，視窗、設定、本機 CPU 轉寫、API 模式轉寫都能用；X11 下從快捷鍵、錄音到貼上也走得完（[實測](#實測乾淨的系統)）。
-- **X11 不必另外設定。Wayland 只能搭配 X11 程式**：哪個桌面什麼能用見[那一節](#wayland-什麼能用什麼不能用)；程式第一次在 Wayland 啟動時會說一次。
+- **X11 不必另外設定。Wayland 要看桌面**：KDE Plasma 允許一次之後每個程式都能口述；GNOME 與 sway 只能搭配 X11 程式，見[那一節](#wayland-什麼能用什麼不能用)；程式第一次在 Wayland 啟動時會說一次。
 - **程式自己更新**：檢查、確認、下載、檢查 SHA-256、替換檔案、重新啟動、回報結果，頻道與 Windows 版相同（[更新](#更新)）。
 - **資料與原始碼安裝分開**，全部在 `~/.config/WhisperNib-AppImage`（[資料放哪裡](#設定模型錄音與記錄放哪裡)）。
 - 真正的麥克風、顯示卡、系統匣要在真的桌面上驗證，步驟在[最後](#還沒證明的真的桌面要做的檢查)。
