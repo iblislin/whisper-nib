@@ -95,10 +95,11 @@ ELEMENTS = [
             notes='harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page\'s '
                   '「刪除選取」, #128 the trash button that removes the skill from Claude Code; '
                   'both icon-only (`semanticIconOnly`: the icon button\'s padding)'),
-    element('Vertical tab item', ['semantic_qt._TabButton[vtab]'],
+    element('Vertical tab item', ['semantic_qt._TabButton[vtab]', 'semantic_qt._Highlight'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F7 (fomantic-qt row `menu`)'),
+            notes='harness after #16 F7 (fomantic-qt row `menu`); the active item\'s box is one '
+                  'widget that glides from item to item (#147), drawn by the same qss'),
     element('Chip delete icon', ['semantic_qt._DeleteButton[chip-delete]'],
             'elements/label: .delete.icon', STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '

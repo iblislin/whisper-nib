@@ -323,6 +323,8 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
   `ui vertical tabular menu` column (icon + text items drawn by the stylesheet's
   `QPushButton[semanticRole="vtab"]` rules) beside a `ui attached segment` pane without its
   left border. The column scrolls with the Qt default scroll bar when the items do not fit.
+  The selected item's box is the column's one highlight, drawn with the same `:checked` rule
+  under the items, and glides to the chosen item (#147).
   `QTabWidget` below stays in the stylesheet for any window that wants a notebook.
 - **Tabs.** `QTabWidget` is drawn as Semantic's `ui top attached tabular menu` followed by a
   `ui bottom attached segment`: of Semantic's tab looks, this is the one that *is* a

@@ -91,7 +91,7 @@ Notes per element:
 - **Labeled button group (choose a state)**: 0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are buttons with a basic label (the unit) joined to their right; the chosen one is primary; the buttons are the Button group states, the label has none
 - **Button group (actions)**: coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, #128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only red trash button
 - **Button (red, destructive)**: harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page's 「刪除選取」, #128 the trash button that removes the skill from Claude Code; both icon-only (`semanticIconOnly`: the icon button's padding)
-- **Vertical tab item**: harness after #16 F7 (fomantic-qt row `menu`)
+- **Vertical tab item**: harness after #16 F7 (fomantic-qt row `menu`); the active item's box is one widget that glides from item to item (#147), drawn by the same qss
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
 - **Toggle**: harness after #16 F1 (fomantic-qt row `checkbox`). painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
 - **Text input**: harness after #16 F3 (fomantic-qt row `input`). `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
