@@ -2252,8 +2252,8 @@ Takes effect after the program restarts.</source>
         <translation>螢幕已鎖定</translation>
     </message>
     <message>
-        <source>A window of WhisperNib was in front</source>
-        <translation>前面是 WhisperNib 自己的視窗</translation>
+        <source>WhisperNib was in front</source>
+        <translation>WhisperNib 在最前面</translation>
     </message>
     <message>
         <source>The font did not load</source>

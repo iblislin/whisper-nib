@@ -305,7 +305,9 @@ activates under evdev.
 
 ## 7. `PynputBackend`
 
-- `reports_activity` is `True`.
+- `reports_activity` is `True`; in a Wayland session (`wayland.session.is_wayland()`, read when the
+  backend is built) `False`, because the X11 listener sees nothing that happens in a Wayland window
+  (#141).
 - `listening` (property, #84): `True` only while both the keyboard and the mouse listener exist,
   have `running` true and their thread is alive; `False` before `start()`, after `stop()`, and
   once a listener has ended (a raising callback ends the pynput thread, §7.2 quirk). `main.py`

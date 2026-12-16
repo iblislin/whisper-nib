@@ -137,7 +137,7 @@ _TITLES = {
     NO_AUDIO: QT_TRANSLATE_NOOP('error_log', 'No sound from the microphone'),
     TARGET_GONE: QT_TRANSLATE_NOOP('error_log', 'The window was closed'),
     SCREEN_LOCKED: QT_TRANSLATE_NOOP('error_log', 'The screen was locked'),
-    OWN_WINDOW: QT_TRANSLATE_NOOP('error_log', 'A window of WhisperNib was in front'),
+    OWN_WINDOW: QT_TRANSLATE_NOOP('error_log', 'WhisperNib was in front'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),

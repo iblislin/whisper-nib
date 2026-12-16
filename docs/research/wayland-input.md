@@ -177,7 +177,7 @@ right Ctrl, with the Wayland window in front: the text was in it. The steps:
   crash on any X11 window without a class. (Fixed in #140.)
 - **The correction window pastes into itself.** The program remembers that stand-in window, cannot
   give the focus back to the Wayland window behind it, and sends the paste while its own correction
-  window has the focus.
+  window has the focus. (Fixed in #141.)
 
 | Candidate | Works | What the user does once | Asks again | Notes |
 |---|---|---|---|---|
@@ -234,7 +234,13 @@ Who knows that the screen is locked:
 | `org.freedesktop.ScreenSaver.GetActive` | an error | right | no such service |
 | `org.gnome.ScreenSaver.GetActive` | right | not tried | no such service |
 
-So `LockedHint` is the one question to ask, and it has no answer on the last two.
+So `LockedHint` is the one question to ask, and it has no answer on the last two. On KDE it was set
+within 60 ms of the request to lock (three times).
+
+A dictation that ended after the lock, with the program itself: 0.3.3-rc.0 filled KDE's password field
+with the text, and the password typed after it did not unlock. With the check (#142) the field stayed
+empty on KDE and GNOME, the password alone unlocked, and the text was on the clipboard
+(`safe_paste.py kde|gnome APPIMAGE SHOTS`).
 
 ## Recommendation
 

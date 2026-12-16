@@ -1,6 +1,6 @@
 # Dictation on Wayland: design for 0.3.4 (#49)
 
-Design only, 2026-12-16; nothing of it is built. The facts behind it are measured in
+2026-12-16. Step 1 of section 11 is built, the rest is design. The facts behind it are measured in
 [`research/wayland-input.md`](research/wayland-input.md), the working sketches are in
 [`tools/wayland-probe/`](../tools/wayland-probe/). What was **not** measured is marked (assumed).
 
@@ -59,8 +59,10 @@ Where they plug in:
   nobody tries to activate it or compare with it.
 - **The correction window** hides itself before it pastes in a Wayland session, waits until it has
   lost the focus (Qt's `applicationState`, at most 500 ms), then pastes to whatever is in front. If
-  it still has the focus: rule 2, text on the clipboard. (assumed: hiding gives the focus back to the
-  window before on all four desktops; the VM script has to show it.)
+  it still has the focus: rule 2, text on the clipboard. **Hiding does give the focus back** to the
+  window that had it before: measured on GNOME 51.2 and KDE Plasma 6.8.4, into a Wayland and an X11
+  window each, with Enter and with Shift+Enter (`tools/wayland-probe/safe_paste.py`). (assumed for
+  sway and Hyprland.) It waits for Shift to be let go before it hides: afterwards nobody can ask.
 
 Thread rules as in `.claude/rules/pyside-pitfalls.md`: the portal thread and the Wayland connection
 hold no QObject; results go to the GUI through a `WorkerRelay`. Pastes run on the existing typing
@@ -84,7 +86,17 @@ bundled.
 7. After 400 ms put both selections back.
 
 The lock is asked twice, in step 2 and directly before step 6: the settle time is long enough for a
-screen to lock. The remaining gap is a few milliseconds and stays.
+screen to lock. The remaining gap is a few milliseconds and stays. Our own window is looked for at
+the same two moments, in Qt's state and in the X server's focus: a correction is pasted on the GUI
+thread, whose own knowledge of the focus stands still meanwhile.
+
+**Windows needs no lock check.** Only one desktop receives input, the Winlogon desktop while the
+workstation is locked, and applications cannot access it
+([Desktops](https://learn.microsoft.com/en-us/windows/win32/winstation/desktops)), so the keys of
+[`SendInput`](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)
+cannot get into the password field. Read, not tried. Not safety, but worth knowing: the program does
+not see that the keys went nowhere, so it puts the old clipboard back and says nothing; the text is
+then only in the correction list.
 
 **Shift+Insert everywhere on Wayland**, because the program in front is unknown. A setting "paste key
 on Wayland" (Shift+Insert, Ctrl+V) covers programs that use it for something else.
@@ -202,16 +214,17 @@ keeps its path right.
 | Unit tests, no bus | the debounce; the permission states as a table of events; the choice of routes from a `describe()` result, one row for each desktop measured; step order of a paste with fake routes (locked, own window, refused, session closed in between); the Wayland wire format against recorded bytes |
 | A mock portal on a private bus | a Python service under `dbus-daemon --session`, written for the tests with jeepney: answers `CreateSession`, `SelectDevices`, `Start`, `BindShortcuts`, with response 0, 1, 2, never, or a closed session. Pins tokens, "ask once", re-opening, the trap of section 5. xdg-desktop-portal tests itself against mock backends in the same way |
 | A headless sway in a container | the virtual keyboard, data-control, the clipboard put back, the bound command: real protocol, no portal. (The containers of #33 ran sway like that; the new client has not been tried there.) |
-| The virtual machines only (`check.py`) | the dialogs, keys arriving in windows, hold to talk, the lock screen, the correction window giving the focus back. Before each release that touches this code: gnome, ubuntu, kde, wlr. Each takes one to two minutes |
+| The virtual machines only (`check.py`; `safe_paste.py` for the lock and the correction window, with the AppImage itself) | the dialogs, keys arriving in windows, hold to talk, the lock screen, the correction window giving the focus back. Before each release that touches this code: gnome, ubuntu, kde, wlr. Each takes one to two minutes |
 | Real hardware | microphone and GPU, as today |
 
 `check.py` then drives the program itself instead of the probes, through `--selftest`-like switches.
 
 ## 11. Steps, each can land alone
 
-1. **Safety, all Linux sessions.** `session_lock.py` and rules 1–3: no paste when locked, none into our
-   own window, no replace when the target is unknown, `reports_activity` False under Wayland. Fixes
-   both faults found on KDE without any new route. *Small; worth a place first.*
+1. **Safety, all Linux sessions. Built (#141, #142).** `session_lock.py` and rules 1–3: no paste when
+   locked, none into our own window, no replace when the target is unknown, `reports_activity` False
+   under Wayland. Fixes both faults found on KDE without any new route. `wayland/session.py` holds
+   only `is_wayland()` so far.
 2. **The seam.** `PasteRoute` with `X11Route` and `WindowsRoute`: moved code, the spec tests unchanged.
 3. **data-control.** `wire.py`, `data_control.py`; KDE keeps the user's clipboard again, still with
    `xdotool`. Shift+Insert and both selections in Wayland sessions.
