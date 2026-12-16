@@ -574,7 +574,11 @@ right ... even if it meets these conditions"); all of this is measured on one Wi
 waits, the right is gone by the rules above, and the window opens behind with its taskbar button
 flashing. That is what Windows wants ("An application cannot force a window to the foreground while
 the user is working with another window"), and no trick is used against it: no simulated key
-press, no `AttachThreadInput`, no topmost window.
+press, no `AttachThreadInput`, no topmost window. **The same happens when another program brings
+itself to the front in the seconds in which the primary builds its window**, which is what programs
+that start with the session do right after a log-on. In one of four real restarts with three double
+clicks within 10 s it was Firefox: the launch had passed the right on 0.5 s after its claim and was
+refused 1.5 s later. The other three were in front.
 
 **What the user sees.** No window and no dialog while the wait lasts, but (since #138) one
 system notification, after a short delay. Why no window or dialog:
@@ -673,13 +677,17 @@ the second launch is a real double click or Enter in Explorer, so that Windows g
 a user's click gives; then, about 2 s after the window appeared and with no input in between,
 `GetForegroundWindow()` is the window, and `WindowFromPoint` at a grid of points over its rectangle
 (9 x 9) finds it at every one. A window that stayed behind has 0 of 81. Repeat each case at least
-five times: the fault is a matter of order in time, and 0.3.2 had it in some runs only. While a
+five times: the fault is a matter of order in time, and 0.3.2 had it in some runs only. Include
+waits of 100 s: the right a process is started with wears off after 30 to 45 s, so a version that
+passes every row with a wait of 8 s can fail every one with 100 s (one did). While a
 *ready* copy is suspended its keyboard hook slows all input of the session down: resume or end it
 soon.
 
 1. Restart the machine, start WhisperNib, and within the first seconds start it again, two
    or three times in a row (the icon, then the Start menu entry). Expected: no dialog; the settings
-   window comes to the front (as defined above) by itself once the first copy is up.
+   window comes to the front (as defined above) by itself once the first copy is up. When it stays
+   behind, note what is in front: a program that started with the session and came up in the same
+   seconds is the known limit (§6.4).
 2. Process Explorer, Handles tab of the first copy while it starts: `Local\whisperwriter-<user>`
    and `Local\whisperwriter-<user>-starting` are both open; after the `settings window ready`
    line only the first one. A waiting second launch holds the section `...-newest-waiter`.
