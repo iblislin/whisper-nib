@@ -30,7 +30,8 @@ small window/clipboard helpers that other modules use directly.
   Windows API is touched.
 - External programs used on Linux/X11: `xdotool`, `xclip` (read side; the write side is
   pyperclip's), `ydotool`, `dotool`. None is required to import the module.
-- Optional: `Xlib` (python-xlib) for reading held modifiers; absent → treated as "nothing held".
+- Optional: `Xlib` (python-xlib) for reading held modifiers and a window's class; absent → treated as
+  "nothing held" and "class unknown".
 - Optional: PySide6 `QApplication` for reading a clipboard the app itself owns.
 
 ## 3. Public constants
@@ -114,8 +115,11 @@ Callers: `InputSimulator.remember_target_window`, the clipboard paste path, and
 The window's class name in lower case, or `''`.
 
 - A falsy `window_id` returns `''` without consulting the system.
-- X11: `xdotool getwindowclassname <id>` (same invocation rules as §4.4), lower-cased; failure →
-  `''`.
+- X11: the class part of the window's `WM_CLASS`, read through `Xlib`, stripped and lower-cased; no
+  class, no such window, or any exception (no Xlib, no X server) → `''`. It never raises, and the
+  display is closed in every case. Until #140 (0.3.3) this ran `xdotool getwindowclassname`, which
+  crashes on a window without a class in xdotool 3.20211022.1 (the AppImage's) and does not exist in
+  3.20160805 (Debian's and Ubuntu's, where the class was therefore never known).
 - Windows: `GetClassNameW` into a 256-character buffer, lower-cased.
 
 ### 4.5a `window_exists(window_id) -> bool` (0.3.0, #75)
@@ -327,7 +331,7 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
 - Modifier wait: up to 1.5 s, polling every 20 ms.
 - Clipboard read: at most ~1 s (xclip timeout).
 - After activation: 50 ms. After `copy`: 150 ms. After the paste key: 400 ms before restore.
-- xdotool helper calls (§4.4–4.6): 3 s timeout each.
+- xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.
 - `typewrite` is synchronous and runs on the caller's (GUI) thread.
 

@@ -63,7 +63,11 @@ From 0.3.3 there is a Linux version in one file: nothing to install, no root rig
 3. It carries no speech model: on the first start the Status page takes you to the download (about 0.9 GB). API mode needs no model.
 
 - **Needs** an x86_64 desktop with glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora, or later. It uses the graphics card through a Vulkan driver, else the processor. On a system without FUSE start it with `./WhisperNib-….AppImage --appimage-extract-and-run`.
-- **Limits on Wayland**: an X11 session needs no set-up. In a Wayland session **the recording hotkey and the paste work only with programs that still use X11** (on KDE Plasma the hotkey works everywhere); the rest works as usual. Where the desktop offers an X11 session, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: "Ubuntu on Xorg"). Details per desktop: [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用) (in Chinese).
+- **An X11 session has no limits and needs no set-up.** Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: "Ubuntu on Xorg"). **In a Wayland session it depends on the desktop**:
+  - **KDE Plasma**: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick "Always allow apps claiming to be xdotool", then choose "Allow", and it does not ask again. After a paste into a program that uses Wayland the clipboard keeps the dictated text; what you had copied before is not put back.
+  - **GNOME**: the recording hotkey is noticed only while a program that uses X11 is in front, and many current programs use Wayland. GNOME may ask before a paste: turn on "Allow Remote Interaction", then choose "Share". It asks again after about ten minutes without a paste, and after you sign in again.
+  - **Sway and others**: the hotkey and the paste work only with programs that use X11.
+  - KDE and GNOME were tested on real desktops (Fedora 45, in virtual machines), sway in a container, others not at all. Details: [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用) (in Chinese).
 - **Its data** is all in `~/.config/WhisperNib-AppImage`, apart from an installation from source: trying the AppImage does not touch that one's settings or recordings. Only one of the two can run at a time, because both would answer the same hotkey.
 - **To remove it** delete the AppImage file and that folder.
 
