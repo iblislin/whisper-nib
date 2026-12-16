@@ -157,19 +157,176 @@ class ClipboardIsPutBack(unittest.TestCase):
         self.assertEqual(self.read(False, xclip=True, stdout=b''), ('', ['xclip']))
 
 
-class UpdaterIsOff(unittest.TestCase):
-    def test_the_appimage_is_never_offered_an_msi(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, 'models'))
-            with open(os.path.join(tmp, 'models', 'variant.txt'), 'w') as f:
-                f.write('appimage\n')
-            variant = updater.installed_variant(tmp)
-        self.assertEqual(variant, 'appimage')
-        enabled, reason = updater.availability(True, {'version': '0.3.2'}, variant)
-        self.assertFalse(enabled)
-        self.assertIn('AppImage', reason)
-        # control: the same facts with a Windows variant are enabled
-        self.assertEqual(updater.availability(True, {'version': '0.3.2'}, 'app'), (True, 'enabled'))
+class UpdaterForTheAppImage(unittest.TestCase):
+    """(The installation itself: tests/test_appimage_update.py.)"""
+
+    def test_it_fetches_the_appimage_and_the_msi_install_still_the_app_only_msi(self):
+        for variant, fetched in (('appimage', 'appimage'), ('q8_0', 'app')):
+            with tempfile.TemporaryDirectory() as tmp:
+                os.makedirs(os.path.join(tmp, 'models'))
+                with open(os.path.join(tmp, 'models', 'variant.txt'), 'w') as f:
+                    f.write(variant + '\n')
+                with open(os.path.join(tmp, updater.BUILD_INFO_FILE), 'w') as f:
+                    f.write('{"version": "0.3.3"}')
+                with mock.patch.object(app_paths, 'bundle_dir', return_value=tmp), \
+                        mock.patch.object(app_paths, 'install_dir', return_value=tmp):
+                    upd, _reason = updater.from_environment(log=lambda _m: None, frozen=True)
+            self.assertEqual((upd.variant, upd.fetch_variant), (variant, fetched))
+
+
+@unittest.skipUnless(sys.platform == 'linux', 'the AppImage is Linux only')
+class ApartFromASourceInstall(unittest.TestCase):
+    """The maintainer's decision of 2026-12-16: nothing of a source install is read or written."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        # what a source install, old or new, leaves in the home folder
+        for name in ('WhisperNib', 'WhisperWriter'):
+            os.makedirs(os.path.join(self.home, '.config', name, 'recordings'))
+            os.makedirs(os.path.join(self.home, '.config', name, 'models'))
+        self.own = os.path.join(self.home, '.config', 'WhisperNib-AppImage')
+        patch = mock.patch.dict(os.environ, {'HOME': self.home})
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in ('XDG_CONFIG_HOME', 'APPDATA', 'LOCALAPPDATA', 'WHISPER_STATS_TSV',
+                     'WHISPERWRITER_PROFILES_DIR', 'WHISPER_RECORDINGS_DIR'):
+            os.environ.pop(name, None)
+
+    def folders(self):
+        from whisperwriter import credentials, daily_stats, models
+        return {
+            'config': app_paths.user_config_path(), 'recordings': app_paths.recordings_dir(None),
+            'logs': app_paths.log_dir(configured=None), 'statistics': app_paths.daily_stats_path(),
+            'windows': app_paths.ui_state_path(), 'models': models.models_dir(),
+            'profiles': app_paths.user_profiles_dir(), 'updates': updater.updates_dir(),
+            'key file': credentials.file_path(), 'old statistics': daily_stats.legacy_tsv_path(),
+            'key store': credentials.service()}
+
+    def test_everything_is_in_one_folder_of_its_own(self):
+        with mock.patch.object(sys, 'frozen', True, create=True):
+            got = self.folders()
+            self.assertEqual(updater.updates_dirs(), [got['updates']])
+        self.assertEqual(got.pop('key store'), 'WhisperNib-AppImage')
+        self.assertIsNone(got.pop('old statistics'))
+        for what, path in got.items():
+            self.assertTrue(path.startswith(self.own + os.sep), f'{what}: {path}')
+
+    def test_the_source_install_has_none_of_it(self):
+        got = self.folders()
+        self.assertEqual(got.pop('key store'), 'WhisperNib')
+        for what, path in got.items():
+            self.assertNotIn('AppImage', path, what)
+
+    def test_xdg_config_home_moves_it_unless_it_is_relative(self):
+        with mock.patch.object(sys, 'frozen', True, create=True):
+            self.assertEqual(app_paths.user_data_dir({'XDG_CONFIG_HOME': '/x'}), '/x/WhisperNib-AppImage')
+            self.assertEqual(app_paths.user_data_dir({'XDG_CONFIG_HOME': 'x'}), self.own)
+
+    def test_the_lock_and_the_socket_are_shared(self):
+        """Two programs on one hotkey type every dictation twice: whichever kind, only one runs."""
+        from whisperwriter import correction_ipc, single_instance
+        source = single_instance.lock_path({}), correction_ipc.ipc_name({})
+        with mock.patch.object(sys, 'frozen', True, create=True):
+            self.assertEqual((single_instance.lock_path({}), correction_ipc.ipc_name({})), source)
+
+
+@unittest.skipUnless(sys.platform == 'linux', 'the AppImage is Linux only')
+class ASourceInstallIsRunning(unittest.TestCase):
+    """The AppImage does not pass the other program's window off as its own."""
+
+    def claim(self, frozen, listener_exe):
+        from whisperwriter import single_instance
+        lock, waker = mock.Mock(), mock.Mock()
+        lock.try_acquire.return_value = False
+        waker.step.return_value = True
+        with mock.patch.object(sys, 'frozen', frozen, create=True), \
+                mock.patch.object(sys, 'executable', '/tmp/.mount_B/usr/lib/whispernib/WhisperNib'), \
+                mock.patch.object(single_instance, 'instance_name', return_value='/x.sock'), \
+                mock.patch.object(single_instance, 'Waker', return_value=waker), \
+                mock.patch.object(single_instance.is_other_install, '__defaults__',
+                                  (lambda _name: listener_exe,)):
+            return single_instance.claim(lock=lock, log=lambda _m: None, sleep=lambda _s: None)
+
+    def test_who_is_woken_and_who_is_not(self):
+        from whisperwriter import single_instance
+        own = '/tmp/.mount_A/usr/lib/whispernib/WhisperNib'
+        self.assertEqual(self.claim(True, '/usr/bin/python3.14'), single_instance.OTHER_INSTALL)
+        self.assertEqual(self.claim(True, own), single_instance.WOKE)
+        self.assertEqual(self.claim(True, None), single_instance.WOKE)      # cannot be told
+        # a source install wakes whatever runs, as before
+        self.assertEqual(self.claim(False, own), single_instance.WOKE)
+
+    def test_the_kernel_names_the_listening_program(self):
+        import socket
+        from whisperwriter import single_instance
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server:
+            path = os.path.join(tmp, 's')
+            self.assertIsNone(single_instance.primary_executable(path))
+            server.bind(path)
+            server.listen()
+            self.assertEqual(single_instance.primary_executable(path), os.path.realpath(sys.executable))
+
+
+class WaylandNotice(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+
+    def environ(self, **session):
+        return {'XDG_CONFIG_HOME': self.home, 'APPDATA': self.home, **session}
+
+    def test_only_in_a_wayland_session(self):
+        from whisperwriter import wayland_notice
+        for session, expected in (
+                ({'XDG_SESSION_TYPE': 'wayland', 'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'}, True),
+                ({'WAYLAND_DISPLAY': 'wayland-1'}, True),
+                ({'XDG_SESSION_TYPE': 'x11', 'DISPLAY': ':0'}, False),
+                ({'XDG_SESSION_TYPE': 'tty', 'DISPLAY': ':0'}, False),
+                ({}, False)):
+            self.assertIs(wayland_notice.pending(self.environ(**session)), expected, session)
+
+    def test_once(self):
+        from whisperwriter import model_notice, wayland_notice
+        environ = self.environ(XDG_SESSION_TYPE='wayland')
+        model_notice.dismiss('r4', environ)
+        wayland_notice.dismiss(environ)
+        self.assertFalse(wayland_notice.pending(environ))
+        self.assertEqual(model_notice.load_state(environ), ['r4'])      # each keeps its own list
+
+    def test_shown_by_the_appimage_only_and_not_twice(self):
+        from types import SimpleNamespace
+        from whisperwriter import main, wayland_notice
+        shown = []
+        with mock.patch.dict(os.environ, self.environ(XDG_SESSION_TYPE='wayland')), \
+                mock.patch.object(wayland_notice, 'modal', lambda: SimpleNamespace(
+                    show=lambda: shown.append(1))):
+            main._show_wayland_notice(SimpleNamespace())
+            self.assertEqual(shown, [])
+            with mock.patch.object(app_paths, 'is_appimage_build', return_value=True):
+                main._show_wayland_notice(SimpleNamespace())
+                main._show_wayland_notice(SimpleNamespace())
+        self.assertEqual(shown, [1])
+
+    def test_the_whole_text_is_visible_in_both_languages(self):
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        from whisperwriter import i18n, wayland_notice
+        from whisperwriter.ui.theme import apply_theme
+        apply_theme(app)
+        self.addCleanup(i18n.apply, 'en', app)
+        for language in ('en', 'zh-TW'):
+            i18n.apply(language, app)
+            modal = wayland_notice.modal()
+            modal.show()
+            app.processEvents()
+            label = modal.text_label
+            self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), language)
+            self.assertFalse(modal.isModal())
+            modal.close()
+            modal.deleteLater()
 
 
 if __name__ == '__main__':

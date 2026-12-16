@@ -33,6 +33,10 @@ NOT_RESPONDING = 'not_responding'
 # (its path is too long for Qt and /run/user/<uid> is not usable): told so, never PRIMARY,
 # which would make a second instance (round 5, code review).
 CANNOT_WAKE = 'cannot_wake'
+# #33: this is the AppImage and the WhisperNib that runs is a source install's. The lock is shared
+# on purpose (two programs on one hotkey type everything twice), but their settings and recordings
+# are not, so bringing the other one's window up would pass it off as this one's.
+OTHER_INSTALL = 'other_install'
 
 # How long a launch that lost the lock keeps trying. Chromium's ProcessSingleton waits 20 s for
 # its ACK; it must also cover the primary's own startup (model load before its event loop runs).
@@ -273,6 +277,35 @@ class Waker:
             sock.abort()
 
 
+def primary_executable(name):
+    """
+    The program listening on the socket `name` (Linux), or None when that cannot be told: no
+    listener yet, another system. The kernel names the process (SO_PEERCRED), not the lock file or
+    the other program, so it is right for every older version too. The connection says nothing;
+    the primary drops it (main.IPC_CLIENT_DEADLINE_MS).
+    """
+    import socket
+    import struct
+    try:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(CONNECT_WAIT_MS / 1000)
+            sock.connect(name)
+            pid = struct.unpack('3i', sock.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))[0]
+        return os.readlink(f'/proc/{pid}/exe')
+    except (OSError, AttributeError, TypeError):
+        return None
+
+
+def is_other_install(name, executable_of=primary_executable):
+    """For the AppImage: whether the running primary is some other kind of WhisperNib. Its own kind
+    has the same program name, on another mount."""
+    if not (getattr(sys, 'frozen', False) and sys.platform == 'linux'):
+        return False
+    other = executable_of(name)
+    return other is not None and os.path.basename(other) != os.path.basename(sys.executable)
+
+
 _held = None    # the lock this process holds as the primary
 
 
@@ -292,7 +325,7 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
           sleep=time.sleep, log=print, ensure_app=_ensure_qt_app):
     """Become the primary, or wake the one that is.
 
-    Returns PRIMARY, WOKE, NOT_RESPONDING or CANNOT_WAKE. Fails open (PRIMARY, one log line) on
+    Returns PRIMARY, WOKE, NOT_RESPONDING, CANNOT_WAKE or OTHER_INSTALL. Fails open (PRIMARY, one log line) on
     any unexpected exception, in the lock or in the waking (design note §5.3)."""
     global _held
     deadline = clock() + timeout_s
@@ -319,13 +352,17 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
                     f'(no answer within {timeout_s:g} s).')
                 return NOT_RESPONDING
             try:
-                if waker_made is None:
+                if waker is None:
                     name = instance_name()
                     if name is None:
                         log('Single instance: another WhisperNib holds the lock, but it cannot '
                             'be woken: this user has no local socket.')
                         return CANNOT_WAKE
-                    waker_made = Waker(name, ensure_app=ensure_app)
+                    # asked before every new connection: there may be no listener yet
+                    if getattr(waker_made, 'sock', None) is None and is_other_install(name):
+                        log('Single instance: the WhisperNib of a source install is running.')
+                        return OTHER_INSTALL
+                    waker_made = waker_made or Waker(name, ensure_app=ensure_app)
                 woke = waker_made.step()
             except Exception as e:  # noqa: BLE001 -- the same fail-open rule as the lock
                 log(f'Single instance: cannot reach the running WhisperNib ({e!r}); the guard '

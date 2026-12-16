@@ -106,6 +106,7 @@ from whisperwriter.ui.error_toast import ErrorToaster  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.status_page import ResourceSampler  # noqa: E402
 from whisperwriter.ui.theme import apply_theme  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 # A second activation this soon after an accepted one is a bouncing pedal, not a new request.
@@ -185,6 +186,13 @@ CANNOT_WAKE_TITLE = QT_TRANSLATE_NOOP(
 CANNOT_WAKE_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'The running WhisperNib cannot be asked to show its window, because there is '
             'no local socket for this user. Open it from its tray icon.')
+# #33: the AppImage was started while the WhisperNib of a source install runs.
+OTHER_INSTALL_TITLE = QT_TRANSLATE_NOOP('main', 'Another WhisperNib is already running')
+OTHER_INSTALL_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'It is the one installed from source, not this AppImage. Only one can run at a time: '
+            'both would listen to the same hotkey, and every dictation would be typed twice.\n\n'
+            'To use this one, quit the other first: choose Exit in its tray menu, or stop its '
+            'systemd service. Their settings and recordings are kept apart.')
 
 
 def tr(text):
@@ -485,6 +493,20 @@ def _offer_new_model(host):
     controller = getattr(host, 'model_controller', None)
     if controller is None or not controller.download(model_notice.recommended_asset().key):
         host.notify(TRAY_HINT_TITLE, tr(NEW_MODEL_NOT_STARTED))
+
+
+def _show_wayland_notice(host):
+    """GUI thread, once the first engine is in place (#33): what does not work in a Wayland session,
+    said ONCE to someone who runs the AppImage in one (wayland_notice.py). Nothing on X11, and
+    the source install, whose user set the input up by hand, is never asked."""
+    if getattr(host, '_shutting_down', False) or not app_paths.is_appimage_build():
+        return
+    from whisperwriter import wayland_notice
+    if not wayland_notice.pending():
+        return
+    wayland_notice.dismiss()
+    host.wayland_notice = wayland_notice.modal()
+    host.wayland_notice.show()
 
 
 def _run_logged(what, function):
@@ -872,6 +894,9 @@ class WhisperWriterApp(QObject):
             self._engine_ready_callbacks.append(
                 lambda: QTimer.singleShot(0, lambda: _run_logged(
                     'the new-model notice', lambda: _offer_new_model(self))))
+            self._engine_ready_callbacks.append(
+                lambda: QTimer.singleShot(0, lambda: _run_logged(
+                    'the Wayland notice', lambda: _show_wayland_notice(self))))
         # The error of the last failed engine build (first load or rebuild), None once one
         # succeeds: while set, an activation shows it instead of recording with no engine.
         self._engine_error = None
@@ -1435,13 +1460,28 @@ class WhisperWriterApp(QObject):
         upd, reason = updater.from_environment(
             channel=ConfigManager.get_config_value('updates', 'channel'))
         self.update_reason = reason
-        self.update_controller = update_ui.UpdateController(
-            self.notify, self.exit_app,
+        common = dict(
             auto_check=ConfigManager.get_config_value('updates', 'auto_check') is not False,
-            upd=upd, reason=reason, parent=self, before_install=self.preserve_model,
-            prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
-            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'),
-            install_dir=app_paths.install_dir())
+            upd=upd, reason=reason, parent=self, exit_now=updater.hard_exit,
+            installed=updater.load_build_info(app_paths.bundle_dir()).get('version'))
+        if app_paths.is_appimage_build():
+            # #33: one file that replaces itself; the models are never inside it
+            from whisperwriter import appimage_update_ui
+            self.update_controller = appimage_update_ui.controller(
+                self.notify, self.exit_app, start_args=sys.argv[1:],
+                prepare_exit=self.prepare_appimage_exit, **common)
+            return
+        self.update_controller = update_ui.UpdateController(
+            self.notify, self.exit_app, before_install=self.preserve_model,
+            prepare_exit=self.prepare_update_exit, install_dir=app_paths.install_dir(), **common)
+
+    def prepare_appimage_exit(self):
+        """#33: as prepare_update_exit, and out of sight and quiet: this process lives on for some
+        seconds, until the new version has reported that it started."""
+        self.stop_result_thread()
+        self.prepare_update_exit()
+        for window in top_level_widgets(QApplication.instance()):
+            window.hide()
 
     def prepare_update_exit(self):
         """#77: right before msiexec starts, release everything that holds a file of the install
@@ -1873,7 +1913,7 @@ class WhisperWriterApp(QObject):
             # #33: an AppImage is restarted through its file; sys.executable is on a mount that
             # goes away with this process
             from whisperwriter import appimage
-            if appimage.appimage_file(sys.executable, os.environ):
+            if appimage.current_file(sys.executable, os.environ):
                 program, args, folder, extra = appimage.restart_command(
                     sys.executable, args, os.environ)
                 os.environ.update(extra)
@@ -2093,6 +2133,9 @@ if __name__ == '__main__':
     if _CLAIM == single_instance.CANNOT_WAKE:
         report_cannot_wake()
         sys.exit(single_instance.EXIT_NOT_RESPONDING)
+    if _CLAIM == single_instance.OTHER_INSTALL:
+        report_not_responding(OTHER_INSTALL_TITLE, OTHER_INSTALL_MESSAGE)
+        sys.exit(single_instance.EXIT_NOT_RESPONDING)
     frozen_paths = app_paths.prepare_frozen_environment()
     if _PRIORITY_NOTE:
         print(_PRIORITY_NOTE)       # #100: printed now, the log is open (a windowed build has no stdout)
@@ -2111,6 +2154,9 @@ if __name__ == '__main__':
         from whisperwriter import updater
         sys.exit(updater.cli_main(sys.argv[1:]))
     elif '--update-from-file' in sys.argv:      # CI only (#77): updater.cli_install_main
+        if app_paths.is_appimage_build():       # #33
+            from whisperwriter import appimage_update
+            sys.exit(appimage_update.cli_install_main(sys.argv[1:]))
         from whisperwriter import updater
         sys.exit(updater.cli_install_main(sys.argv[1:]))
     elif '--font-diag' in sys.argv:             # CI only: font_diag.cli_main

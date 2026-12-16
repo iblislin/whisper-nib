@@ -423,9 +423,14 @@ class UpdateController(QObject):
         self.progress_modal.show()
         if self.update_action is not None:
             self.update_action.setEnabled(False)
-        event, folder = self.cancel_event, self.install_dir
+        work, relay = self._download_job(update, self.cancel_event), self._relay
+        updater.Worker(work, functools.partial(relay.send, 'downloadFinished')).start()
+
+    def _download_job(self, update, event):
+        """The function the worker runs: it returns the path install() gets, and holds the relay,
+        never this object."""
+        folder, relay = self.install_dir, self._relay
         upd, updates_dir, before_install = self.updater, self.updates_dir, self.before_install
-        relay = self._relay
 
         def work():
             if folder:
@@ -439,7 +444,7 @@ class UpdateController(QObject):
                 updater.check_files_free(folder, children_too=False)
             return path
 
-        updater.Worker(work, functools.partial(relay.send, 'downloadFinished')).start()
+        return work
 
     def on_download_progress(self, done, total):
         modal = self.progress_modal

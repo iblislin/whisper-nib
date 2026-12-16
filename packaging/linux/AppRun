@@ -19,6 +19,25 @@ fi
 # bundle, inherits the bootloader's variables; this makes the bootloader ignore them.
 export PYINSTALLER_RESET_ENVIRONMENT=1
 
+# The AppImage keeps its data apart from a source install (app_paths.is_appimage_build). These name
+# a source install's folders and profile, set in a shell's start-up file or by bin/whispernib, or
+# are Windows' folder variables (Wine): inherited here, they would lead into that data.
+unset APPDATA LOCALAPPDATA WHISPER_RECORDINGS_DIR WHISPER_STATS_TSV \
+    WHISPERWRITER_PROFILE WHISPERWRITER_PROFILES_DIR
+
+# The hotkey and the paste go through an X server; a Wayland desktop provides one (XWayland), and
+# without any the program would end in a traceback that nobody who clicked an icon gets to see.
+if [ -z "${DISPLAY:-}" ]; then
+    say='WhisperNib needs an X11 session, or XWayland in a Wayland session. / WhisperNib 需要 X11 工作階段，或在 Wayland 工作階段啟用 XWayland。'
+    echo "$say" >&2
+    if command -v notify-send > /dev/null; then notify-send WhisperNib "$say" || true; fi
+    exit 1
+fi
+# In a Wayland session the windows go through XWayland as well (#49). With Qt's own Wayland plugin
+# the status label opens in the middle of the screen and takes the focus, and the hotkey that should
+# end the recording is never seen (measured, docs/linux-appimage.md). A platform the user chose wins.
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"; fi
+
 # The desktop's own file dialog through the XDG portal, as in bin/whispernib; Qt falls back to its
 # built-in dialog when no portal answers. A theme the user chose wins.
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"

@@ -9,8 +9,9 @@
 #
 # DISTRIBUTION: ubuntu-22.04 ubuntu-24.04 debian-12 fedora (default: all four). --native is
 # build-native.sh's output (jfk.wav, and a whisper-server for API mode). For each one: the start in
-# the BARE image, the FUSE mount, the headless selftest with a CPU transcription, and one dictation
-# with the paste in local and in API mode, with screenshots. Results in OUT/<distribution>/.
+# the BARE image, the FUSE mount, the headless selftest with a CPU transcription, one dictation
+# with the paste in local and in API mode, with screenshots, and the update of the file by itself,
+# mounted and unpacked (it needs the build image of build.sh). Results in OUT/<distribution>/.
 #
 # A container has no real keyboard, microphone, tray, compositor or GPU; what stays to be checked
 # on a real desktop is listed in docs/linux-appimage.md. Needs docker and python3. Everything it
@@ -27,7 +28,7 @@ while [ $# -gt 0 ]; do
         --version) version="$2"; shift 2 ;;
         --native) native="$(realpath "$2")"; shift 2 ;;
         --out) mkdir -p "$2"; out="$(realpath "$2")"; shift 2 ;;
-        --cache) cache="$2"; shift 2 ;;
+        --cache) mkdir -p "$2"; cache="$(realpath "$2")"; shift 2 ;;
         --mirror) mirror="$2"; shift 2 ;;
         -*) sed -n '6,20p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
         *) distros+=("$1"); shift ;;
@@ -104,6 +105,33 @@ dictate() {     # dictate DISTRIBUTION MODE
     python3 "$HERE/check_report.py" pasted "$dir/pasted.txt" || failed "$distro $mode: pasted text"
 }
 
+# mounting inside a container needs these privileges; a desktop user needs none of them
+fuse=(--user root --device /dev/fuse --cap-add SYS_ADMIN
+      --security-opt apparmor=unconfined --security-opt seccomp=unconfined)
+
+# the same program as a later version, and as one that answers --version but does not start
+next=9.9.8 broken=9.9.9 builder="$(docker images --format '{{.Repository}}:{{.Tag}}' whispernib-appimage-build | head -1)"
+[ -n "$builder" ] || { echo 'no whispernib-appimage-build image: run build.sh first' >&2; exit 2; }
+mkdir -p "$data/next"
+repack() {
+    docker run --rm --network none "${limits[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -v "$image:/app.AppImage:ro" -v "$HERE:/smoke:ro" -v "$cache/downloads:/downloads:ro" \
+        -v "$data/next:/next" "$builder" /smoke/next-version.sh /app.AppImage /downloads "$1" \
+        "/next/WhisperNib-$1-x86_64.AppImage" "${@:2}"
+}
+repack "$next"; repack "$broken" broken
+(cd "$data/next" && sha256sum ./*.AppImage | sed 's@\./@@' > SHA256SUMS-linux.txt)
+
+update() {      # update DISTRIBUTION RESULT_FOLDER DOCKER_OPTION...
+    local dir="$out/$1/$2"
+    docker run --rm --name "$name-app" --network none "${limits[@]}" "${@:3}" -e DISPLAY=:99 \
+        -v "$x11:/tmp/.X11-unix" -v "$image:/app.AppImage:ro" -v "$HERE:/smoke:ro" \
+        -v "$data/next:/next:ro" -v "$dir:/out" "whispernib-smoke:$1" \
+        /smoke/update-in-container.sh "$next" "$broken" > "$dir/run.log" 2>&1 \
+        || failed "$1: $2"
+    tail -40 "$dir/run.log" | grep -E '^(ok|FAILED)' || tail -20 "$dir/run.log"
+}
+
 for distro in "${distros[@]}"; do
     echo "== $distro"
     mkdir -p "$out/$distro/selftest"; chmod 777 "$out/$distro/selftest"
@@ -119,9 +147,7 @@ for distro in "${distros[@]}"; do
     docker run --rm --network none "${mounts[@]}" "${base[$distro]}" \
         /app.AppImage --appimage-extract-and-run --version | grep -F "WhisperNib $version " \
         || failed "$distro: bare image"
-    # mounting inside a container needs these privileges; a desktop user needs none of them
-    docker run --rm --network none --user root --device /dev/fuse --cap-add SYS_ADMIN \
-        --security-opt apparmor=unconfined --security-opt seccomp=unconfined "${mounts[@]}" \
+    docker run --rm --network none "${fuse[@]}" "${mounts[@]}" \
         "whispernib-smoke:$distro" /smoke/in-container.sh mount | grep -F "WhisperNib $version " \
         || failed "$distro: FUSE mount"
     # (headless, but not without a display: importing pynput opens one)
@@ -141,6 +167,10 @@ for distro in "${distros[@]}"; do
     fi
     dictate "$distro" local
     dictate "$distro" api
+
+    mkdir -p "$out/$distro/update" "$out/$distro/update-fuse"; chmod 777 "$out/$distro"/update*
+    update "$distro" update --user tester -e HOME=/home/tester -e APPIMAGE_EXTRACT_AND_RUN=1
+    update "$distro" update-fuse "${fuse[@]}" -e HOME=/root
 done
 
 rm -rf "$data"

@@ -36,12 +36,13 @@ from whisperwriter import models
 STATE_KEY = 'model_notice_dismissed'
 
 
-def load_state(environ=None):
+def load_state(environ=None, state_key=STATE_KEY):
     """The round keys already dismissed (a list of str); [] when there is no usable record: no
-    file, unreadable, not a JSON object, or a value that is not a list."""
+    file, unreadable, not a JSON object, or a value that is not a list. `state_key`: the list of
+    another one-time notice (wayland_notice.py)."""
     try:
         with open(app_paths.ui_state_path(environ), encoding='utf-8') as f:
-            value = json.load(f)[STATE_KEY]
+            value = json.load(f)[state_key]
     except (OSError, ValueError, KeyError, TypeError):
         return []
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
@@ -51,7 +52,7 @@ def is_dismissed(round_key, state):
     return round_key in (state or ())
 
 
-def dismiss(round_key, environ=None):
+def dismiss(round_key, environ=None, state_key=STATE_KEY):
     """Record that the notice of `round_key` was shown, keeping the other keys of the file.
     Best effort: failing to write is printed, never raised."""
     path = app_paths.ui_state_path(environ)
@@ -63,11 +64,11 @@ def dismiss(round_key, environ=None):
             state = {}
         if not isinstance(state, dict):
             state = {}
-        keys = state.get(STATE_KEY)
+        keys = state.get(state_key)
         keys = [k for k in keys if isinstance(k, str)] if isinstance(keys, list) else []
         if round_key not in keys:
             keys.append(round_key)
-        state[STATE_KEY] = keys
+        state[state_key] = keys
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8', newline='\n') as f:
             json.dump(state, f)

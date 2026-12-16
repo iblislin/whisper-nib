@@ -15,6 +15,7 @@ import sandboxed  # noqa: E402,F401
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -284,7 +285,8 @@ class ScriptsAndDesktopFile(unittest.TestCase):
     def test_the_shell_scripts_parse(self):
         for name, shell in (('build.sh', 'bash'), ('build-native.sh', 'bash'), ('common.sh', 'bash'),
                             ('build-app.sh', 'bash'), ('AppRun', 'sh'), ('smoke/run.sh', 'bash'),
-                            ('smoke/in-container.sh', 'sh')):
+                            ('smoke/in-container.sh', 'sh'), ('smoke/next-version.sh', 'bash'),
+                            ('smoke/update-in-container.sh', 'sh')):
             done = subprocess.run([shell, '-n', os.path.join(LINUX, name)], capture_output=True,
                                   text=True)
             self.assertEqual(done.returncode, 0, name + done.stderr)
@@ -298,7 +300,9 @@ class ScriptsAndDesktopFile(unittest.TestCase):
                 f.write('{"version": "0.3.2", "commit": "abc", "build_date": "2026-12-15"}\n')
             program = os.path.join(app, 'WhisperNib')
             with open(program, 'w') as f:
-                f.write('#!/bin/sh\nprintf "%s\\n" "$QT_IM_MODULE" "$QT_QPA_PLATFORMTHEME" "$PATH" "$*"\n')
+                f.write('#!/bin/sh\nprintf "%s\\n" "$QT_IM_MODULE" "$QT_QPA_PLATFORMTHEME" "$PATH" "$*" '
+                        '"$QT_QPA_PLATFORM" "${APPDATA-}${LOCALAPPDATA-}${WHISPER_RECORDINGS_DIR-}'
+                        '${WHISPER_STATS_TSV-}${WHISPERWRITER_PROFILE-}${WHISPERWRITER_PROFILES_DIR-}"\n')
             os.chmod(program, 0o755)
             apprun = os.path.join(tmp, 'AppRun')
             with open(apprun, 'w') as f:
@@ -307,16 +311,38 @@ class ScriptsAndDesktopFile(unittest.TestCase):
 
             def run(*args, **environ):
                 done = subprocess.run([apprun, *args], capture_output=True, text=True, check=True,
-                                      env={'PATH': '/usr/bin:/bin', **environ})
+                                      env={'PATH': '/usr/bin:/bin', 'DISPLAY': ':9', **environ})
                 return done.stdout.splitlines()
 
             real = os.path.realpath(app)
-            self.assertEqual(run('--version'), ['WhisperNib 0.3.2 (abc)'])
-            self.assertEqual(run('-a', 'b c', QT_IM_MODULE='fcitx'), [
+            self.assertEqual(run('--version', DISPLAY=''), ['WhisperNib 0.3.2 (abc)'])
+            self.assertEqual(run('-a', 'b c', QT_IM_MODULE='fcitx')[:4], [
                 'ibus', 'xdgdesktopportal',
                 f'{real}/libexec/fake-ibus:{real}/tools:/usr/bin:/bin', '-a b c'])
-            self.assertEqual(run(QT_IM_MODULE='ibus', QT_QPA_PLATFORMTHEME='kde'), [
+            self.assertEqual(run(QT_IM_MODULE='ibus', QT_QPA_PLATFORMTHEME='kde')[:4], [
                 'ibus', 'kde', f'{real}/tools:/usr/bin:/bin', ''])
+            # Wayland: the windows go through XWayland, unless the user says otherwise
+            self.assertEqual(run()[4], '')
+            self.assertEqual(run(WAYLAND_DISPLAY='wayland-0')[4], 'xcb')
+            self.assertEqual(run(WAYLAND_DISPLAY='wayland-0', QT_QPA_PLATFORM='wayland')[4], 'wayland')
+            # nothing that leads into a source install's data gets through
+            self.assertEqual(run(APPDATA='/a', LOCALAPPDATA='/b', WHISPER_RECORDINGS_DIR='/c',
+                                 WHISPER_STATS_TSV='/d', WHISPERWRITER_PROFILE='e',
+                                 WHISPERWRITER_PROFILES_DIR='/f')[5], '')
+            # no X server at all: said in words, not a traceback
+            # (with a notify-send of the test's own: never a real notification on this desktop)
+            tools, told = os.path.join(tmp, 'tools'), os.path.join(tmp, 'told')
+            os.makedirs(tools)
+            for name in ('dirname', 'readlink'):
+                os.symlink(shutil.which(name), os.path.join(tools, name))
+            with open(os.path.join(tools, 'notify-send'), 'w') as f:
+                f.write(f'#!/bin/sh\necho "$@" > "{told}"\n')
+            os.chmod(os.path.join(tools, 'notify-send'), 0o755)
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                run(DISPLAY='', PATH=tools)
+            self.assertIn('XWayland', caught.exception.stderr)
+            with open(told, encoding='utf-8') as f:
+                self.assertIn('XWayland', f.read())
 
     def test_the_desktop_file(self):
         text = read('packaging', 'linux', 'whispernib.desktop')

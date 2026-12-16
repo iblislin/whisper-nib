@@ -14,7 +14,7 @@
 set -eu
 mode="$1"
 export LANG=C.UTF-8
-config="$HOME/.config/WhisperNib"
+config="$HOME/.config/WhisperNib-AppImage"
 
 if [ "$mode" = mount ]; then
     /app.AppImage --version

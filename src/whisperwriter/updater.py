@@ -10,6 +10,9 @@ downloaded through src/whisperwriter/models.py by the same client) and SHA256SUM
 repository is public, so no request carries credentials: since 0.2.2 a build embeds no token
 and SOURCES lists the one repository with send_token False (#44).
 
+The Linux AppImage (#33) uses this module to find, download and verify its file; replacing the
+running file and starting the new one is appimage_update.py. Everything below is Windows'.
+
 Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> confirmation
 dialog -> download the APP-ONLY MSI (whichever MSI is installed) -> verify it against
 SHA256SUMS.txt -> copy the bundled model to the models folder if it is the one in use ->
@@ -113,9 +116,12 @@ VARIANTS = ('q8_0', 'f16', 'app')       # what models/variant.txt of an install 
 # rc.5 item 22: the in-app updater always fetches the app-only MSI, whatever is installed; a
 # model comes from the models release (src/whisperwriter/models.py), never from the MSI.
 APP_VARIANT = 'app'
-# #33: what models/variant.txt of the Linux AppImage says. Not in VARIANTS: nothing here can
-# update one (the assets and the installer are Windows'), so availability() says no.
+# #33: what models/variant.txt of the Linux AppImage says. Not in VARIANTS, which are MSIs: it has
+# one asset of its own name and checksums of their own, uploaded after it, so neither kind of
+# updater can ever take the other's file (asset_names, sums_name). How one is installed:
+# appimage_update.py.
 APPIMAGE_VARIANT = 'appimage'
+APPIMAGE_SUMS_NAME = 'SHA256SUMS-linux.txt'
 
 CHECK_INTERVAL_S = 24 * 3600
 FIRST_CHECK_DELAY_S = 15
@@ -240,6 +246,23 @@ def msi_asset_names(version, variant):
     return (renamed_msi_asset_name(version, variant), msi_asset_name(version, variant))
 
 
+def appimage_asset_name(version):
+    """The asset .github/workflows/linux-appimage.yml uploads: WhisperNib-0.3.3-x86_64.AppImage."""
+    return f'WhisperNib-{version}-x86_64.AppImage'
+
+
+def asset_names(version, variant):
+    """The asset names an update to `version` may have for an installation of `variant`."""
+    if variant == APPIMAGE_VARIANT:
+        return (appimage_asset_name(version),)
+    return msi_asset_names(version, variant)
+
+
+def sums_name(variant):
+    """The checksum file that lists that asset, and whose presence says it is all there."""
+    return APPIMAGE_SUMS_NAME if variant == APPIMAGE_VARIANT else SUMS_NAME
+
+
 class Update:
     """A release newer than the installed version that has everything the updater needs."""
 
@@ -247,8 +270,8 @@ class Update:
         self.version = version      # 'x.y.z' or 'x.y.z-rc.n'
         self.tag = tag
         self.html_url = html_url
-        self.msi = msi              # the GitHub asset dict (id, name, size, url)
-        self.sums = sums            # the SHA256SUMS.txt asset dict
+        self.msi = msi              # the GitHub asset dict (id, name, size, url); an AppImage's too
+        self.sums = sums            # the SHA256SUMS.txt asset dict (SHA256SUMS-linux.txt)
 
     @property
     def size(self):
@@ -283,9 +306,12 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
     when both exist (#48). A newer release that is complete (SHA256SUMS.txt present) but holds
     neither is a broken release, not an up-to-date installation: when nothing better was
     found, that raises UpdateError naming the missing asset instead of returning None.
+
+    For the AppImage (variant APPIMAGE_VARIANT, #33) the same rules hold with its own asset and
+    its own checksum file: a release whose Linux half is not (or never) published is skipped.
     """
     current = parse_version(installed) if isinstance(installed, str) else tuple(installed)
-    if current is None or variant not in VARIANTS:
+    if current is None or variant not in (*VARIANTS, APPIMAGE_VARIANT):
         return None
     channel = normalize_channel(channel)
     best = None
@@ -308,9 +334,9 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
             continue
         listed = list(rel.get('assets') or [])
         assets = {a.get('name'): a for a in listed if _uploaded(a)}
-        names = msi_asset_names(version_str(v), variant)
+        names = asset_names(version_str(v), variant)
         msi = next((assets[n] for n in names if n in assets), None)
-        sums = assets.get(SUMS_NAME)
+        sums = assets.get(sums_name(variant))
         if msi is None and sums is not None and not any(a.get('name') in names for a in listed):
             # complete, yet no MSI under either name (an MSI still uploading is in `listed`)
             if (broken_key is None or version_key(v) > broken_key
@@ -323,6 +349,9 @@ def pick_update(releases, installed, variant, channel=DEFAULT_CHANNEL):
         best_key, best_neutral = version_key(v), neutral
     if best is None and broken is not None:
         tag, names = broken
+        if variant == APPIMAGE_VARIANT:
+            raise UpdateError(translate('updater', 'Release {tag} has no AppImage ({names})').format(
+                tag=tag, names=' / '.join(names)))
         raise UpdateError(translate(
             'updater', 'Release {tag} has no MSI for this install ({names}); not treating it as up to date'
         ).format(tag=tag, names=' / '.join(names)))
@@ -352,8 +381,9 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def _not_in_sums(name):
-    return translate('updater', 'SHA256SUMS.txt does not list {name}').format(name=name)
+def _not_in_sums(name, sums_file=SUMS_NAME):
+    return translate('updater', 'SHA256SUMS.txt does not list {name}').format(
+        name=name).replace(SUMS_NAME, sums_file)
 
 
 def verify_sha256(path, sums_text, name):
@@ -468,9 +498,12 @@ def updates_dirs(environ=None):
     of %LOCALAPPDATA%\\WhisperWriter (~/.cache/WhisperWriter elsewhere), or of the new-name folder
     where only that exists (app_paths.app_dir_candidates). An installed program's helper
     writes last-update.json into ITS updates folder, which may be the other one.
+    The Linux AppImage (#33) has one, in its own data folder.
     """
     from whisperwriter import app_paths
     environ = os.environ if environ is None else environ
+    if app_paths.is_appimage_build(environ):
+        return [os.path.join(app_paths.user_data_dir(environ), 'updates')]
     base = environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), '.cache')
     return [os.path.join(folder, 'updates') for folder in app_paths.local_data_dir_candidates(base)]
 
@@ -487,9 +520,7 @@ def availability(frozen, build_info, variant):
         return False, 'not a frozen build'
     if parse_version(build_info.get('version')) is None:
         return False, 'build version unknown'
-    if variant == APPIMAGE_VARIANT:
-        return False, 'AppImage: download the new file from the releases page'
-    if variant not in VARIANTS:
+    if variant not in (*VARIANTS, APPIMAGE_VARIANT):
         return False, 'installed variant unknown'
     return True, 'enabled'
 
@@ -642,8 +673,9 @@ class Updater:
         size = int(asset.get('size') or 0)
         check_disk_space(folder, need, disk_usage)
         sums_text = self._sums_text(sums_asset)
+        sums_file = sums_asset.get('name') or SUMS_NAME
         if name not in parse_sums(sums_text):
-            raise UpdateError(_not_in_sums(name))
+            raise UpdateError(_not_in_sums(name, sums_file))
         self.log(f'updater: downloading {name} ({size} bytes) to {folder}')
         done = 0
         try:
@@ -678,7 +710,7 @@ class Updater:
         except BaseException:
             _remove(part)
             raise
-        self.log(f'updater: {name} downloaded and verified against {SUMS_NAME}')
+        self.log(f'updater: {name} downloaded and verified against {sums_file}')
         return final
 
     def download(self, update, dest_dir, progress=None, cancel=None, disk_usage=shutil.disk_usage):
@@ -739,9 +771,11 @@ def from_environment(log=print, frozen=None, channel=DEFAULT_CHANNEL):
         return None, reason
     channel = normalize_channel(channel)
     log(f'updater: enabled (installed {info["version"]}, variant {variant}, channel {channel})')
-    # the app-only MSI is what an update fetches, whichever MSI is installed (rc.5 item 22)
+    # the app-only MSI is what an update fetches, whichever MSI is installed (rc.5 item 22);
+    # the AppImage fetches the AppImage (#33)
+    fetch = variant if variant == APPIMAGE_VARIANT else APP_VARIANT
     return Updater(None, info['version'], variant, log=log, channel=channel,
-                   fetch_variant=APP_VARIANT), reason
+                   fetch_variant=fetch), reason
 
 
 def client_from_environment(log=print, frozen=None):

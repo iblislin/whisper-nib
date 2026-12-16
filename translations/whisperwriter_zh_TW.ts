@@ -445,6 +445,41 @@ The third-party components shipped with the program and the full texts of their 
     </message>
 </context>
 <context>
+    <name>appimage_update</name>
+    <message>
+        <source>this copy was unpacked from an AppImage, so there is no file to replace</source>
+        <translation>這一份是從 AppImage 解開來執行的，沒有可以替換的檔案</translation>
+    </message>
+    <message>
+        <source>the file {path} was deleted or replaced while WhisperNib was running; quit, then start the file you want to use</source>
+        <translation>檔案 {path} 在 WhisperNib 執行期間被刪除或換掉了，請先結束程式，再開啟你要用的那個檔案</translation>
+    </message>
+    <message>
+        <source>the folder {folder} cannot be written to</source>
+        <translation>沒有權限寫入資料夾 {folder}</translation>
+    </message>
+    <message>
+        <source>the new version does not start on this computer ({reason})</source>
+        <translation>新版在這台電腦上無法啟動（{reason}）</translation>
+    </message>
+    <message>
+        <source>The file is still called {name}, so that links to it keep working.</source>
+        <translation>檔名維持 {name}，原本指向它的捷徑才能繼續使用。</translation>
+    </message>
+    <message>
+        <source>Version {version} did not start on this computer, so {installed} was put back and is in use again.</source>
+        <translation>{version} 版在這台電腦上無法啟動，已經換回 {installed} 版，目前使用的就是它。</translation>
+    </message>
+    <message>
+        <source>The update to {version} was interrupted; {installed} stays in use.</source>
+        <translation>更新到 {version} 的過程中斷了，繼續使用 {installed}。</translation>
+    </message>
+    <message>
+        <source>WhisperNib cannot replace its own file: {reason}.&lt;br&gt;&lt;br&gt;Download the new version here and put it in the place of the old one; your settings and recordings are kept: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
+        <translation>WhisperNib 沒辦法替換自己的檔案：{reason}。&lt;br&gt;&lt;br&gt;請從這裡下載新版，放到舊檔案的位置，設定與錄音都會保留：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
+    </message>
+</context>
+<context>
     <name>config:correction_popup.history_length</name>
     <message>
         <source>Entries in the list</source>
@@ -2685,6 +2720,18 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The running WhisperNib cannot be asked to show its window, because there is no local socket for this user. Open it from its tray icon.</source>
         <translation>這個使用者沒有可用的本機通訊端，所以無法請已在執行的 WhisperNib 顯示視窗。請從它的系統匣圖示開啟。</translation>
+    </message>
+    <message>
+        <source>Another WhisperNib is already running</source>
+        <translation>另一個 WhisperNib 已經在執行</translation>
+    </message>
+    <message>
+        <source>It is the one installed from source, not this AppImage. Only one can run at a time: both would listen to the same hotkey, and every dictation would be typed twice.
+
+To use this one, quit the other first: choose Exit in its tray menu, or stop its systemd service. Their settings and recordings are kept apart.</source>
+        <translation>正在執行的是從原始碼安裝的版本，不是這個 AppImage。同一時間只能執行一個：兩個都會聽同一個快捷鍵，每次口述就會輸入兩次。
+
+想用這一個，請先結束另一個：在它的系統匣選單選「結束」，或停止它的 systemd 服務。兩邊的設定與錄音是分開存放的。</translation>
     </message>
     <message>
         <source>Loading the model: reading the file {percent}%</source>
@@ -4940,6 +4987,10 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>先前某次更新留下一個等著放回的舊檔案，Windows 下次重新開機後 WhisperNib 會打不開，要先修復才能更新</translation>
     </message>
     <message>
+        <source>Release {tag} has no AppImage ({names})</source>
+        <translation>Release {tag} 沒有 AppImage（{names}）</translation>
+    </message>
+    <message>
         <source>GitHub answered {reason}</source>
         <translation>GitHub 回應 {reason}</translation>
     </message>
@@ -5010,6 +5061,21 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>Update error ({error})</source>
         <translation>更新發生錯誤（{error}）</translation>
+    </message>
+</context>
+<context>
+    <name>wayland_notice</name>
+    <message>
+        <source>WhisperNib in a Wayland session</source>
+        <translation>在 Wayland 工作階段使用 WhisperNib</translation>
+    </message>
+    <message>
+        <source>This desktop session uses Wayland, where dictation works only with programs that still use X11:&lt;br&gt;&lt;br&gt;• &lt;b&gt;The recording hotkey&lt;/b&gt; is noticed only while such a program has the focus (on KDE Plasma, everywhere).&lt;br&gt;• &lt;b&gt;The text&lt;/b&gt; is pasted only into such a program. GNOME may ask first whether to allow it.&lt;br&gt;&lt;br&gt;Many current programs use Wayland themselves. The Transcripts page, the settings and the status label work as usual.&lt;br&gt;&lt;br&gt;In an X11 session everything works. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
+        <translation>目前的桌面工作階段是 Wayland，口述只能搭配仍然使用 X11 的程式：&lt;br&gt;&lt;br&gt;• &lt;b&gt;錄音快捷鍵&lt;/b&gt;：只有這類程式在最前面時才收得到（KDE Plasma 不受此限）。&lt;br&gt;• &lt;b&gt;貼上文字&lt;/b&gt;：只能貼進這類程式，GNOME 可能會先詢問是否允許。&lt;br&gt;&lt;br&gt;現在有許多程式本身就使用 Wayland。逐字稿頁、設定與狀態標籤都照常運作。&lt;br&gt;&lt;br&gt;在 X11 工作階段所有功能都能用。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
     </message>
 </context>
 <context>

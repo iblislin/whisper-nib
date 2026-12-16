@@ -50,6 +50,67 @@ def appimage_file(executable, environ):
     return image if os.path.isfile(image) else None
 
 
+class RunningFile:
+    """
+    The .AppImage file this process runs from, held open since the start. The kernel keeps the
+    path of an open file up to date when the file is renamed or moved on its filesystem, so
+    path() answers for a file the user tidied away while the program ran; it is None for one
+    that was deleted, replaced by another file, or moved to another disk.
+    """
+
+    def __init__(self, path):
+        self.started_as = os.path.realpath(path)        # a link stays a link to the new version
+        self._fd = os.open(self.started_as, os.O_RDONLY | os.O_CLOEXEC)
+
+    def path(self):
+        for candidate in (self._link(), self.started_as):
+            try:
+                if candidate and os.path.samestat(os.stat(candidate), os.fstat(self._fd)):
+                    return candidate
+            except OSError:
+                pass
+        return None
+
+    def _link(self):
+        try:
+            return os.readlink(f'/proc/self/fd/{self._fd}')
+        except OSError:
+            return None
+
+    def close(self):
+        os.close(self._fd)
+
+
+_running = None
+
+
+def remember_running_file(executable, environ):
+    """Called once, at the start of the frozen program."""
+    global _running
+    image = appimage_file(executable, environ)
+    try:
+        _running = RunningFile(image) if image else None
+    except OSError as error:
+        print(f'AppImage: cannot open {image}: {error}')
+        _running = None
+    return _running
+
+
+def running_file():
+    """The RunningFile, or None: not an AppImage, or an unpacked one (squashfs-root/AppRun)."""
+    return _running
+
+
+def current_file(executable, environ):
+    """Where the .AppImage file of this process is now, or None."""
+    return appimage_file(executable, environ) if _running is None else _running.path()
+
+
+def is_extracted(environ):
+    """Whether the runtime unpacked the image instead of mounting it."""
+    return os.path.basename((environ.get(APPDIR_ENV) or '').rstrip('/')).startswith(EXTRACTED_PREFIX)
+
+
 def restart_command(executable, args, environ):
     """
     (program, args, working folder, variables to set) that start this program again after it has
@@ -58,11 +119,22 @@ def restart_command(executable, args, environ):
     again. The working folder is never the bundle, or the new process would keep the old mount busy.
     """
     home = environ.get('HOME') or '/'
-    image = appimage_file(executable, environ)
+    image = current_file(executable, environ)
     if image is None:
         return executable, list(args), home, {}
-    extracted = os.path.basename(environ[APPDIR_ENV].rstrip('/')).startswith(EXTRACTED_PREFIX)
-    return image, list(args), home, ({EXTRACT_ENV: '1'} if extracted else {})
+    return image, list(args), home, ({EXTRACT_ENV: '1'} if is_extracted(environ) else {})
+
+
+def environment_for_a_new_start(environ):
+    """A copy of `environ` to start an .AppImage file with: nothing in it names this one's mount."""
+    appdir = environ.get(APPDIR_ENV)
+    env = {k: v for k, v in environ.items() if k not in (APPIMAGE_ENV, APPDIR_ENV)}
+    if appdir:
+        env['PATH'] = os.pathsep.join(p for p in env.get('PATH', os.defpath).split(os.pathsep)
+                                      if not _inside(p or '.', appdir))
+    if is_extracted(environ):
+        env[EXTRACT_ENV] = '1'
+    return env
 
 
 def close_files_in_children(folder='/proc/self/fd'):
