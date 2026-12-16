@@ -98,13 +98,17 @@ class TheProgram(unittest.TestCase):
         self.assertEqual(self.ask(*['record-toggle'] * 30, seconds=0.04), ['start'])
         self.assertEqual(self.ask('record-toggle'), ['start', 'stop'])          # the control
 
-    def test_nothing_happens_while_the_screen_is_locked(self):
-        self.locked = True
-        self.assertEqual(self.ask('record-toggle', 'record-start'), [])
-        self.locked = False
-        self.assertEqual(self.ask('record-toggle'), ['start'])
-        self.locked = True
-        self.assertEqual(self.ask('record-toggle', 'record-stop'), ['start'])
+    def test_nothing_starts_while_the_screen_is_locked_but_a_recording_can_be_ended(self):
+        for ending in ('record-stop', 'record-toggle'):
+            with self.subTest(ending=ending):
+                self.host.events.clear()
+                self.locked = True
+                self.assertEqual(self.ask('record-toggle', 'record-start'), [])
+                self.locked = False
+                self.assertEqual(self.ask('record-toggle'), ['start'])
+                self.locked = True
+                self.assertEqual(self.ask(ending), ['start', 'stop'])
+                self.assertEqual(self.ask('record-toggle'), ['start', 'stop'])
 
     def test_nobody_knows_about_the_lock_goes_on(self):
         self.locked = None
@@ -121,6 +125,51 @@ class TheProgram(unittest.TestCase):
     def test_both_sides_know_the_same_words(self):
         self.assertEqual(tuple(f'record-{word}' for word in record_command.COMMANDS),
                          main.RECORD_REQUESTS)
+
+
+# The program's own server with a real client: one that sends a line and one that says nothing.
+SERVER = '''
+import os, socket, sys, time
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtCore import QObject
+from PySide6.QtWidgets import QApplication
+from whisperwriter import main
+app, W, asked = QApplication([]), main.WhisperWriterApp, []
+main.IPC_CLIENT_DEADLINE_MS = 50
+class Host(QObject):
+    start_ipc_server, on_ipc_connection = W.start_ipc_server, W.on_ipc_connection
+    on_ipc_ready, request_recording = W.on_ipc_ready, asked.append
+host = Host()
+host.start_ipc_server()
+def connect():
+    client = socket.socket(socket.AF_UNIX)
+    client.connect(os.environ['WHISPERWRITER_IPC_NAME'])
+    client.setblocking(False)
+    return client
+def closed(client):
+    try:
+        return client.recv(1) == b''
+    except BlockingIOError:
+        return False
+speaks, silent = connect(), connect()
+speaks.sendall(b'record-stop\\n')
+end = time.monotonic() + 30
+while not (closed(speaks) and closed(silent)) and time.monotonic() < end:
+    app.processEvents()
+print(asked, closed(speaks), closed(silent))
+host.ipc_server.close()
+'''
+
+
+@unittest.skipIf(sys.platform == 'win32', 'a Unix socket')
+class TheSocket(unittest.TestCase):
+    def test_a_silent_client_is_dropped_and_nothing_is_printed(self):
+        with tempfile.TemporaryDirectory(prefix='rs-') as folder:
+            done = subprocess.run([sys.executable, '-c', SERVER, os.path.join(REPO, 'src')],
+                                  capture_output=True, text=True, timeout=120,
+                                  env=dict(os.environ, WHISPERWRITER_IPC_NAME=os.path.join(folder, 's')))
+        self.assertEqual(done.stdout.splitlines()[-1], "['record-stop'] True True", done.stderr)
+        self.assertNotIn('libpyside', done.stderr)
 
 
 class TheSourceInstall(unittest.TestCase):

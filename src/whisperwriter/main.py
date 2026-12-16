@@ -616,6 +616,12 @@ def _ipc_handler(app, sock):
     return lambda: app.on_ipc_ready(sock)
 
 
+def _ipc_deadline(sock):
+    """The slot that drops a silent client. Not `sock.abort` itself: that is no Qt slot, so PySide
+    tries to add it to the object, cannot for one that Qt made, and prints a line for every client."""
+    return lambda: sock.abort()
+
+
 def _release_unreachable_lock():
     """This primary cannot be reached on its socket, so a later launch could only ever report
     it as not responding: let go of the single-instance lock, and the guard is off for this
@@ -1710,7 +1716,7 @@ class WhisperWriterApp(QObject):
             # A client that connects and then says nothing must not hold the socket.
             deadline = QTimer(sock)
             deadline.setSingleShot(True)
-            deadline.timeout.connect(sock.abort)
+            deadline.timeout.connect(_ipc_deadline(sock))
             deadline.start(IPC_CLIENT_DEADLINE_MS)
             if sock.canReadLine():
                 self.on_ipc_ready(sock)
@@ -2057,10 +2063,8 @@ class WhisperWriterApp(QObject):
         worker.submit(self.carry_out_recording, request)
 
     def carry_out_recording(self, request):
-        """Start, stop, or whichever fits, in every recording mode."""
-        if session_lock.is_locked():
-            ConfigManager.console_print(f'{request} ignored: the screen is locked.')
-            return
+        """Start, stop, or whichever fits, in every recording mode. Only starting is refused while
+        the screen is locked: a recording may always be ended, and its text is not pasted then."""
         running = _thread_running(self.result_thread)
         if (running and request == RECORD_TOGGLE
                 and time.monotonic() - self._last_activation < ACTIVATION_GRACE_S):
@@ -2068,7 +2072,10 @@ class WhisperWriterApp(QObject):
         if running and request in (RECORD_TOGGLE, RECORD_STOP):
             self.result_thread.stop_recording()
         elif not running and request in (RECORD_TOGGLE, RECORD_START):
-            self.on_activation()
+            if session_lock.is_locked():
+                ConfigManager.console_print(f'{request} ignored: the screen is locked.')
+            else:
+                self.on_activation()
 
     def start_result_thread(self):
         """Make and start the recorder. Called on the key listener's thread (on_activation) and

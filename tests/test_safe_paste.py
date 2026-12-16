@@ -116,9 +116,10 @@ class LogindOnly(unittest.TestCase):
 
     def setUp(self):
         self.x11 = mock.Mock(return_value=False)
-        patcher = mock.patch.object(session_lock, '_ask_x11_windows', self.x11)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, value in (('_ask_x11_windows', self.x11), ('_ask_wayland_lockers', lambda: False)):
+            patcher = mock.patch.object(session_lock, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.addCleanup(setattr, session_lock, '_question', None)
         session_lock._question = None
 
@@ -183,8 +184,45 @@ class BothQuestions(LogindOnly):
         self.logind.assert_not_called()
 
     def test_a_wayland_session_does_not_ask_xwayland(self):
-        self.assertIs(self.ask(True, False, wayland=True), False)
-        self.x11.assert_not_called()
+        for locker in (False, True):
+            with mock.patch.object(session_lock, '_ask_wayland_lockers', lambda: locker):
+                self.assertIs(self.ask(True, False, wayland=True), locker)
+            self.x11.assert_not_called()
+
+
+@LINUX
+class TheLockersProcess(unittest.TestCase):
+    """_ask_wayland_lockers() over a sketch of /proc."""
+
+    def ask(self, *processes, ours='wayland-1', uid=None):
+        with tempfile.TemporaryDirectory() as proc:
+            for number, (name, variables) in enumerate(processes, 1):
+                os.makedirs(os.path.join(proc, str(number)))
+                for file, data in (('comm', name + b'\n'), ('environ', variables)):
+                    if data is not None:
+                        with open(os.path.join(proc, str(number), file), 'wb') as f:
+                            f.write(data)
+            os.makedirs(os.path.join(proc, 'sys'))
+            os.makedirs(os.path.join(proc, '99'))       # it ended before we looked
+            with mock.patch.object(session_lock, '_PROC', proc), \
+                    mock.patch.object(session_lock.os, 'getuid', lambda: os.stat(proc).st_uid if uid is None else uid), \
+                    mock.patch.dict(os.environ, {'WAYLAND_DISPLAY': ours}):
+                return session_lock._ask_wayland_lockers()
+
+    HERE, THERE = b'A=1\0WAYLAND_DISPLAY=wayland-1\0', b'WAYLAND_DISPLAY=wayland-2\0'
+
+    def test_a_known_locker_on_our_compositor(self):
+        for name in (b'swaylock', b'hyprlock'):
+            self.assertIs(self.ask((b'sway', self.HERE), (name, self.HERE)), True)
+        self.assertIs(self.ask((b'swaylock', self.HERE), ours=''), True)      # we were not told which
+
+    def test_anything_else_is_no_sign(self):
+        for process in ((b'swayidle', self.HERE),       # it waits; it does not lock
+                        (b'swaylock', self.THERE),      # another session of this user
+                        (b'swaylock', b''),             # ended and not collected yet
+                        (b'swaylock', None)):
+            self.assertIs(self.ask(process), False, process)
+        self.assertIs(self.ask((b'swaylock', self.HERE), uid=1), False)       # another user's
 
 
 @LINUX

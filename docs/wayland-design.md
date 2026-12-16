@@ -75,8 +75,8 @@ bundled.
 ## 4. One paste, step by step
 
 1. Take the typing lock; wait for held modifiers (X11 only: a Wayland client cannot ask).
-2. **Locked?** Yes: text to the clipboard, state "the screen was locked", stop. Unknown (no logind, or
-   sway and Hyprland, where `LockedHint` stays `no`): go on. The check is also made in X11 sessions.
+2. **Locked?** Yes: text to the clipboard, state "the screen was locked", stop. Unknown (no logind):
+   go on. On sway and Hyprland `LockedHint` stays `no`, so the locker's process is looked for. The check is also made in X11 sessions.
 3. **Our own window in front?** Yes: as in rule 2.
 4. Read both selections. A selection that is our own (it carries the type `application/x-whispernib`)
    is never read back and never "restored".
@@ -95,7 +95,14 @@ seen: i3lock (and i3lock-color, which betterlockscreen starts), xscreensaver, xs
 name themselves in `WM_CLASS`; slock and xtrlock do not, and for light-locker, mate-screensaver and
 cinnamon-screensaver the source does not say. Tried with the real i3lock-color on an Xvfb: before, the
 keys of a paste and of typing moved its indicator; with the check no key was sent and the text was on
-the clipboard. On Wayland the same is not possible: swaylock's window cannot be seen.
+the clipboard. On Wayland no window can be seen, and the lock protocol (ext-session-lock)
+tells other clients nothing.
+
+**sway and Hyprland**: the sign is the locker's process. swaylock and hyprlock run exactly as long as
+the screen is locked (measured: none before, one while locked, none after); one of this user on our
+compositor counts. sway's IPC shows no difference, and Hyprland's only one is `LOCK` in a monitor's
+`solitaryBlockedBy`, a list about direct scan-out that may change. Not seen: any other locker, and a
+locker that crashed, after which the compositor stays locked.
 
 **Windows needs no lock check.** Only one desktop receives input, the Winlogon desktop while the
 workstation is locked, and applications cannot access it
@@ -138,7 +145,8 @@ again with the token", once, then fall back.
   helper of a few lines of C, built with the other native parts, writes `record-toggle` to the
   existing socket. `toggle` there belongs to the correction window. `bin/whispernib --record toggle`
   does the same through the venv's Python with no Qt import (send_word.py took 11–100 ms).
-  While locked the program ignores it.
+  While locked it starts nothing; it may always end a recording, whose text then waits on the
+  clipboard.
 
 ## 6. The states of a permission
 

@@ -15,19 +15,26 @@ swaylock and i3lock). So in an X11 session the windows are looked at as well: th
 locked when a window that a locker made (override-redirect, WM_CLASS in _LOCKERS) covers every
 monitor. A full-screen window alone proves nothing (games, players), and trying to grab the keyboard
 would disturb the program in front. Not asked in a Wayland session: XWayland shows no Wayland locker.
+There the sign is the locker's process (_WAYLAND_LOCKERS) on our compositor. swaylock and hyprlock
+start to lock and end to unlock: measured on sway 1.12 and Hyprland 0.57.2, no process before, one
+while locked, none after. The protocol (ext-session-lock) tells other clients nothing, sway's IPC
+shows no difference, and Hyprland's only one is a word in a list about direct scan-out. The
+compositor stays locked when a locker crashes; then the answer is wrong. Looking takes 14 ms
+median, 18 ms worst of 50 with 894 processes.
 With 101 windows this takes 4.9 ms median, 7.0 ms worst of 50; is_locked() as a whole 5.3 and 7.3 ms,
 and about 20 ms more the first time, when jeepney is loaded.
 
 What this cannot see, each from the locker's source: slock and xtrlock, which set no WM_CLASS (and
 xtrlock covers nothing by default); light-locker, mate-screensaver and cinnamon-screensaver, whose
-sources leave the class to GTK, so it was not found; swaylock on Wayland. There the answer is False
-although the screen is locked.
+sources leave the class to GTK, so it was not found; on sway, Hyprland and the like every locker but
+the two above. There the answer is False although the screen is locked.
 
 Windows needs no question, and is_locked() is None there. Only one desktop receives input at a
 time; while the workstation is locked that is the Winlogon desktop, which applications "cannot
 access" ("Desktops", Microsoft Learn, windows/win32/winstation/desktops). So our keys cannot reach
 the password field. That is read from the documentation, not tried.
 """
+import os
 import sys
 import threading
 
@@ -44,6 +51,10 @@ _LOCKERS = frozenset({
     'xsecurelock',      # wm_properties.c, called in main.c
     'xlock',            # xlockmore: xlock.c, only when built with USE_MB
 })
+
+# Process names of the lockers on Wayland that run exactly as long as the screen is locked.
+_WAYLAND_LOCKERS = frozenset({b'swaylock', b'hyprlock'})
+_PROC = '/proc'
 
 _LOGIN1 = 'org.freedesktop.login1'
 # The caller's own session; for a process outside every session (a systemd user service, which is
@@ -65,11 +76,9 @@ class _Question:
 
     def _run(self):
         try:
-            # the windows first: a logind that hangs must not hide a locker that can be seen
-            questions = [_ask_logind]
-            if not wayland_session.is_wayland():
-                questions.insert(0, _ask_x11_windows)
-            self.answer = _any_says_yes(questions)
+            # logind last: one that hangs must not hide a locker that can be seen
+            lockers = _ask_wayland_lockers if wayland_session.is_wayland() else _ask_x11_windows
+            self.answer = _any_says_yes([lockers, _ask_logind])
         finally:
             self.done.set()
 
@@ -136,6 +145,27 @@ def _ask_logind():
             if display != '/':
                 session = properties(display, 'Session')
         return bool(session['LockedHint'])
+
+
+def _ask_wayland_lockers():
+    """Whether a known locker of this user runs on our compositor."""
+    ours = os.environ.get('WAYLAND_DISPLAY', '').encode()
+    for entry in os.scandir(_PROC):
+        if not entry.name.isdigit():
+            continue
+        try:
+            with open(os.path.join(entry.path, 'comm'), 'rb') as file:
+                if file.read().strip() not in _WAYLAND_LOCKERS or entry.stat().st_uid != os.getuid():
+                    continue
+            with open(os.path.join(entry.path, 'environ'), 'rb') as file:
+                variables = file.read().split(b'\0')
+        except OSError:
+            continue                # it has ended meanwhile
+        # (one that has ended and was not collected yet has no variables)
+        theirs = [v.partition(b'=')[2] for v in variables if v.startswith(b'WAYLAND_DISPLAY=')]
+        if theirs and (not ours or theirs[0] == ours):
+            return True
+    return False
 
 
 def _ask_x11_windows():

@@ -2112,7 +2112,10 @@ class IpcConnectionSpec(Base):
             self.assertIs(timer.parent, sock)
             self.assertIs(timer.single, True)
             self.assertEqual(timer.started, 2000)
-            timer.timeout.connect.assert_called_once_with(sock.abort)
+            timer.timeout.connect.assert_called_once()
+            self.assertNotIn('abort', sock.calls)
+            timer.timeout.connect.call_args.args[0]()       # it fires
+            self.assertEqual(sock.calls, ['abort'])
         ready.assert_not_called()
 
     def test_the_ready_slot_passes_its_own_socket(self):
