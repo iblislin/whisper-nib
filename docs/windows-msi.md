@@ -231,7 +231,7 @@ Windows 沒有 `opencc` 命令列工具，`convert_with_opencc()` 本來就會�
 | 煙霧測試 | `ci.py smoke-server --health-only`（`-ng`，模型載得起來、`/health` 回 200）、`smoke-selftest --load-only`（`WhisperNib.exe --selftest --load-only`，含版本與 `update_token`）、`update-check`（更新程式的 dry run，見「應用程式內更新」）、`smoke-kill --load-only`；整個流程只有「安裝 q8_0 MSI」那一步真的轉寫 jfk.wav 並檢查文字含 "country"（見下方「CI 時間」）；選用：`vulkan_swrast` 裝 Mesa lavapipe 後不加 `-ng` 再跑一次（實測只驗證到「有 Vulkan loader、沒有可用裝置時退回 CPU」，見「已知限制」） |
 | MSI | WiX 5.0.2（dotnet tool，MS-RL 授權，不需要 v6+ 的 EULA），`packaging/windows/WhisperWriter.wxs`；`check-size` 確認 < 2 GiB |
 | 安裝測試 | `ci.py install-test`：`msiexec /qn` 安裝、只有一個產品、`variant.txt` 正確、開始功能表捷徑存在、從安裝目錄跑 selftest（第一次安裝是唯一的完整轉寫，其餘用 `--load-only`）；純程式版裝在完整版之上驗證「取代」，並跑 `--selftest` 的無模型案例（`check_no_model_report`）；`models-dir-test` 驗證放進模型資料夾的模型找得到、轉寫得出來；再把完整版裝回純程式版之上（另一個方向）；每次安裝前後模型資料夾裡的標記檔都必須還在；低於 0.2.1 的版本再下載 f16 模型、建 f16 MSI、裝在完整版 q8_0 之上驗證「取代」並轉寫（`install-test --variant f16`）；最後 `uninstall-test`（移除當時裝著的那一個） |
-| 從上一個公開版本升級（#6） | `ci.py previous-upgrade-test`，緊接在程式內更新測試之後。上一個版本 = 本 repo 最新的**正式** `vX.Y.Z` 或 `win-vX.Y.Z` release（不是草稿、不是 pre-release、不是 `-rc` tag；同一版本兩種 tag 都有時取 `v` 的，因為鏡像沒有完整版 MSI）中比這次建置**更舊**的那一個（`pick_previous`，semver 比較，`0.2.3-rc.1` 與 `0.2.3` 都從 `0.2.2` 升級）；下載它的 `-app.msi`、`-q8_0.msi` 與 `SHA256SUMS.txt`（逐一核對）。流程三段，各以解除安裝收尾：① 上一版完整版 → 這次的純程式版（程式內更新留給完整版使用者的狀態）→ 這次的完整版 → 解除安裝；② 上一版純程式版 → 這次的純程式版（程式內更新本身）→ 解除安裝；③（#139）上一版純程式版 → 手動開啟這次的純程式版（完整介面）→ 解除安裝，確認沒有頁面、只有 Windows Installer 自己的進度視窗。①、③ 全程桌面沒有捷徑也沒有多出捷徑，② 桌面上有使用者自己的 `WhisperNib.lnk`，升級與解除安裝都不碰它。每次升級都斷言：只有**一個**產品（取代，不是並存）且 Windows Installer 報的版本是這次的；新的 `WhisperNib.exe`、開始功能表捷徑；上一版若裝了轉接程式（舊路徑的 `WhisperWriter.exe`）則它仍在、只有它、並且啟動的是新 exe（上一版沒裝就只確認這次也沒憑空多出一個，並在 log 留一行 notice）；使用者資料夾沿用（放在 `%APPDATA%` 與模型資料夾的標記檔還在、selftest 報告的設定檔仍在同一個資料夾、沒有另一個資料夾冒出來）；模型（大小不變）留著並被 selftest 選中；解除安裝後程式與轉接程式消失、模型與使用者資料留下。**找不到上一個公開版本時步驟失敗**（沒有條件式、沒有「略過」），只有兩種情況例外並在 log 留 notice：這次就是第一個公開版本 `0.2.2`（含它的 `-rc`），或版本低於 0.2.2（手動觸發的預設 `0.0.<run>`，不可能有更舊的公開版本）。因此手動測試建置要填一個**高於最新 release** 的版本，例如下一個 patch 版本加 `-rc.1`；而且上一個 release 要先從 pre-release 改成正式 release（workflow 一律以 pre-release 建立，維護者確認後再改），否則下一版的這個步驟會失敗並指出是哪個 release 被擋。規則與步驟順序由 `tests/test_ci_previous_upgrade.py` 與 `tests/test_ci_app_only.py` 釘住（含「少了上一版就失敗」的變異測試）。**只有 CI 看得到**：真正的 msiexec、登錄檔、實際的程式。 |
+| 從上一個公開版本升級（#6） | `ci.py previous-upgrade-test`，緊接在程式內更新測試之後。上一個版本 = 本 repo 最新的**正式** `vX.Y.Z` 或 `win-vX.Y.Z` release（不是草稿、不是 pre-release、不是 `-rc` tag；同一版本兩種 tag 都有時取 `v` 的，因為鏡像沒有完整版 MSI）中比這次建置**更舊**的那一個（`pick_previous`，semver 比較，`0.2.3-rc.1` 與 `0.2.3` 都從 `0.2.2` 升級）；下載它的 `-app.msi`、`-q8_0.msi` 與 `SHA256SUMS.txt`（逐一核對）。流程四段，各以解除安裝收尾：① 上一版完整版 → 這次的純程式版（程式內更新留給完整版使用者的狀態）→ 這次的完整版 → 解除安裝；② 上一版純程式版 → 這次的純程式版（程式內更新本身）→ 解除安裝；③（#139）上一版純程式版 → 手動開啟這次的純程式版（完整介面）→ 解除安裝，確認沒有頁面、只有進度視窗、不用按任何東西；④ 同 ③，但上一版的程式正在執行：只問一次要不要關閉它，按 Enter 後程式結束、結束碼 0、安裝資料夾沒有檔案排隊等重新開機（#130）。①、③、④ 全程桌面沒有捷徑也沒有多出捷徑，② 桌面上有使用者自己的 `WhisperNib.lnk`，升級與解除安裝都不碰它。每次升級都斷言：只有**一個**產品（取代，不是並存）且 Windows Installer 報的版本是這次的；新的 `WhisperNib.exe`、開始功能表捷徑；上一版若裝了轉接程式（舊路徑的 `WhisperWriter.exe`）則它仍在、只有它、並且啟動的是新 exe（上一版沒裝就只確認這次也沒憑空多出一個，並在 log 留一行 notice）；使用者資料夾沿用（放在 `%APPDATA%` 與模型資料夾的標記檔還在、selftest 報告的設定檔仍在同一個資料夾、沒有另一個資料夾冒出來）；模型（大小不變）留著並被 selftest 選中；解除安裝後程式與轉接程式消失、模型與使用者資料留下。**找不到上一個公開版本時步驟失敗**（沒有條件式、沒有「略過」），只有兩種情況例外並在 log 留 notice：這次就是第一個公開版本 `0.2.2`（含它的 `-rc`），或版本低於 0.2.2（手動觸發的預設 `0.0.<run>`，不可能有更舊的公開版本）。因此手動測試建置要填一個**高於最新 release** 的版本，例如下一個 patch 版本加 `-rc.1`；而且上一個 release 要先從 pre-release 改成正式 release（workflow 一律以 pre-release 建立，維護者確認後再改），否則下一版的這個步驟會失敗並指出是哪個 release 被擋。規則與步驟順序由 `tests/test_ci_previous_upgrade.py` 與 `tests/test_ci_app_only.py` 釘住（含「少了上一版就失敗」的變異測試）。**只有 CI 看得到**：真正的 msiexec、登錄檔、實際的程式。 |
 | 免安裝版 zip（#2） | 見下節「免安裝版 zip」：`ci.py portable-zip` 把 `build/stage-app` 與 `build/stage` 各打成一個 zip，`smoke-portable` 在含中文與空白的資料夾、空的 APPDATA／LOCALAPPDATA 下解壓縮並跑 selftest |
 | 發佈 | 只在 tag：建 prerelease、上傳所有 MSI（`-app`、`-q8_0`，低於 0.2.1 還有 `-f16`）與兩個免安裝版 zip → 原始碼 zip（`git archive`）→ `SHA256SUMS.txt`（涵蓋全部，最後上傳），release notes 來自 `packaging/windows/release-notes.md`（f16 的部分依版本決定；每個 release 頁只留本版的 `## X.Y.Z 更新內容` 段，結尾加上完整歷史的 CHANGELOG 連結，見下方第 6 點） |
 
@@ -281,31 +281,51 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 
 | 情況 | 顯示什麼 | 桌面捷徑 | 由誰證明 |
 |---|---|---|---|
-| 第一次安裝，按兩下 MSI，保持勾選 | 第一頁 → Windows Installer 自己的進度視窗 → 最後一頁 | 建立；記下「安裝程式建立的」 | `first-install-test` 4 |
+| 第一次安裝，按兩下 MSI，保持勾選 | 第一頁 → 進度視窗 → 最後一頁 | 建立；記下「安裝程式建立的」 | `first-install-test` 4 |
 | 同上，取消勾選 | 同上，最後一頁只提「開始」功能表 | 不建立 | 同，3 |
-| 同上，「取消」、Esc 或右上角的 X | 第一頁；msiexec 結束碼 1602 | 什麼都沒裝 | 同，1、2（Alt+F4 代替 X） |
+| 同上，第一頁按「取消」、Esc 或右上角的 X | 第一頁 → 「已取消，這台電腦沒有任何變更」；msiexec 結束碼 1602 | 什麼都沒裝 | 同，1、2（Alt+F4 代替 X） |
+| 安裝到一半按「取消」（Enter 或滑鼠；Esc 在進度視窗沒有作用，那是 Windows Installer 的限制） | 「要停止嗎？」（預設是「繼續」）→ 復原 → 「已取消…」；1602 | 什麼都沒裝 | 同，`2-stop` |
 | 桌面上已有使用者自己的 `WhisperNib.lnk` | 沒有核取方塊，改寫「安裝程式不會更動它」 | 不碰 | 同，8 |
 | `/qn`、`/passive`，沒有指定 | 不問（`/passive` 只有進度視窗） | 不建立 | `desktop-shortcut-test` |
 | `/qn DESKTOPSHORTCUT=1` | 不問 | 建立 | 同 |
-| 程式內更新（`/passive WWRELAUNCH=1`） | 與以前相同 | 不碰 | `update-test`（原本的斷言不變）＋ `desktop-shortcut-test` |
-| 手動裝新版、同版本另一個 variant、同一個 MSI 再裝一次、較舊的 MSI | 與以前相同，沒有頁面 | 不碰 | `first-install-test` 5–7、`previous-upgrade-test` 第 ③ 段 |
+| 程式內更新（`/passive WWRELAUNCH=1`） | 與以前相同：Windows Installer 內建的進度視窗 | 不碰 | `update-test`（原本的斷言不變）、`first-install-test` `7-passive`、`desktop-shortcut-test` |
+| 手動裝新版、同版本另一個 variant、同一個 MSI 再裝一次（WhisperNib 沒有在執行） | 只有我們的進度視窗，做完自己關閉，不用按任何東西 | 不碰 | `first-install-test` 5、6，`previous-upgrade-test` 第 ③ 段 |
+| 手動裝新版，WhisperNib 正在執行 | 進度視窗，加上**一個問題**：按「確定」會先關閉列出的程式（以前也問，見下方） | 不碰 | `previous-upgrade-test` 第 ④ 段 |
+| 手動裝較舊的 MSI | 與以前相同的一句話（已安裝較新的版本），按「確定」就結束 | 不碰 | `first-install-test` 7 |
 | 更新前使用者把捷徑刪了或改名 | – | 不放回來；改名的檔案不碰 | `desktop-shortcut-test` |
 | 更新時給了 `DESKTOPSHORTCUT=1` | – | 不建立（更新永遠不寫桌面） | 同 |
 | 解除安裝 | 與以前相同 | 刪掉安裝程式建立的那個 | 同 |
 | 桌面被重新導向（OneDrive、別的資料夾） | – | 用 Windows 回報的資料夾 | 同（另一個本機資料夾，名稱含中文與空白） |
 | 桌面在連不上的網路路徑、資料夾不存在 | 第一頁沒有核取方塊 | 不建立；安裝、更新、解除安裝都成功 | 同 |
-| 桌面拒絕寫入 | Windows Installer 的警告 1909，最後一頁寫「桌面捷徑無法建立」 | 沒有；安裝成功 | `first-install-test` 9 |
+| 桌面拒絕寫入 | Windows Installer 的警告 1909（說捷徑無法建立），按「確定」後繼續；最後一頁仍會提到桌面（它沒辦法再查一次檔案在不在） | 沒有；安裝成功 | `first-install-test` 9 |
 
 靜默安裝要桌面捷徑：`msiexec /i WhisperNib-<版本>-app.msi /qn DESKTOPSHORTCUT=1`。按兩下安裝時也可以給 `DESKTOPSHORTCUT=0`，讓核取方塊一開始不勾。
 
-**為什麼頁面是自訂動作 DLL，不是 `.wxs` 裡的 Dialog。** 試過（2026-12-16，windows-2022 上用小 MSI 量的，run `49698856931`）：MSI 只要有 `Dialog` 資料表，Windows Installer 在完整介面下就不再顯示內建的進度視窗，於是手動更新時**什麼都看不到**，使用中的檔案、錯誤等內建對話框也要自己重做。要做到「更新和以前一模一樣」，MSI 就不能有 Dialog（WixUI 也一樣）。沒有 `Dialog` 資料表時 `InstallUISequence` 照樣執行，所以兩頁由 `packaging/windows/firstinstall/FirstInstallPages.c` 的 `TaskDialogIndirect` 顯示：
+**頁面怎麼做：兩個方案與決定（維護者，2026-12-16）。** MSI 只要有 `Dialog` 資料表，Windows Installer 在完整介面（按兩下）就不再顯示**任何**內建視窗，包括進度；沒有自己做進度視窗的話，手動更新時什麼都看不到（量過，run `49698856931`）。`/passive` 不受影響。所以只有兩條路：
 
-- 只在 `UILevel = 5` 且第一次安裝時呼叫；更新、`/qn`、`/passive` 都不會載入這個 DLL。
-- 字型、縮放、鍵盤（Tab、Enter、Esc、Alt+I、Alt+D）與螢幕報讀都是 Windows 自己的（繁中 Windows 上是微軟正黑體 UI）；MSI 資料庫本身仍然只有 ASCII，Language 1033 與 codepage 都沒變。
-- 核取方塊的勾選在視窗建立後用 `TDM_CLICK_VERIFICATION` 設定，不用 `TDF_VERIFICATION_FLAG_CHECKED`：用旗標時畫面上有勾，但 UI Automation 與 MSAA 都回報「未勾選」，報讀軟體會唸錯（量過；`first-install-test` 讀的就是 UI Automation 的狀態）。
-- 頁面顯示不出來（例如 DLL 被公司政策擋下）就略過，安裝照常進行、不建立桌面捷徑（`Return="ignore"`），等於 0.3.2 的行為；所以「取消」是另一個動作 `CancelFirstInstall`。
+| | 自訂動作 DLL 顯示兩頁（做過、測過，沒有採用） | **`.wxs` 裡的 Dialog（採用）** |
+|---|---|---|
+| 手動更新時的畫面 | 與以前一模一樣（MSI 沒有 Dialog） | 進度視窗換成我們自己的；一樣不用按 |
+| 安裝檔裡的東西 | 一個未簽章的原生 DLL，由 msiexec 載入 | 只有資料表，沒有新的程式碼 |
+| 風險 | 防毒軟體誤判（#77 的教訓）、要維護 C 程式碼 | 內建視窗要自己重做幾個 |
+
+決定用 Dialog：安裝檔裡不放未簽章的原生程式碼，代價是手動更新時進度視窗長得不一樣。DLL 版在 commit `670daec`。
+
+- 自己寫的小對話框，不用 WiX 的 UI 擴充套件：需要的只有兩頁、進度、取消、錯誤與使用中的檔案，擴充套件帶來的是授權頁、點陣圖與一整組流程，還多一個要釘版本的相依套件。
+- 文字是繁體中文，所以資料庫的 code page 是 950（Language 仍是 1033，`/passive` 與 `/qn` 的行為不變）；字型是微軟正黑體 UI，沒有這個字型時由 GDI 代換。測試會確認每個字都在 cp950 裡。
+- 縮放：msiexec 是 system DPI aware，對話框與字型一起依登入時的縮放放大。在 runner 上把螢幕真的切到 125％、150％、175％ 看過每個對話框，比例不變、沒有字被切掉（run `49756195318`；runner 的 1920×1080 螢幕不提供 200％）。
+- 進度視窗不顯示動作文字：那些由 Windows Installer 以套件的語言（英文）產生。錯誤訊息的內文也由 Windows 提供，語言跟著 Windows。
 - 最後一頁沒有「立即啟動」：讓程式在安裝後啟動的只有 `WWRELAUNCH`（程式內更新），這裡不碰它。
-- 用 runner 的 MSVC 編譯（`firstinstall/build.ps1`，`/MT`），沒有新的相依套件，也就沒有新的授權聲明。
+- Windows Installer 以名稱找對話框，格式也是它定的：`ErrorDlg` 的第一個控制項必須是 `ErrorText`、要有 `ErrorIcon`、按鈕要 `TabSkip="yes"`，否則使用者看到的是錯誤 2814／2835，不是原本的訊息（量過；ICE20 只抓得到第一項）。
+
+**WhisperNib 正在執行時手動裝新版：以前與現在。** 分清楚兩種情況（在 runner 上用公開的 0.3.0、0.3.2 量的，run `49746465167` 與後續的一次）：
+
+| | 以前（0.3.2 以前的 MSI） | 現在 |
+|---|---|---|
+| 按兩下 | **會問**：內建視窗列出 WhisperNib，預設「自動關閉應用程式」，另有「不要關閉」。按「確定」後程式被關閉，結束碼 0，沒有排隊等重新開機的檔案 | 同樣問一次，用我們的對話框：「確定」關閉程式並繼續，「取消」停止。結束碼 0、沒有排隊的檔案。沒有「不要關閉」，因為那會讓舊程式在被換掉的檔案上繼續跑，0.3.0 以前還會排隊（#130） |
+| `/passive` | 不問，直接關閉程式，結束碼 0 | 相同 |
+
+這個問題不是新 MSI 問的，而是它移除**舊產品**時由舊 MSI 的 InstallValidate 發出的，舊 MSI 已經在使用者電腦上，新套件的任何屬性都管不到，只能決定用哪個對話框顯示。不問的做法試過兩種都不行：不放 `MsiRMFilesInUse`，使用者會看到錯誤 2803；放一個隱藏、自己回答的對話框，安裝會以 1603 失敗。程式沒有在執行時不會出現。
 
 **為什麼捷徑不屬於任何產品。** MajorUpgrade 先把舊產品整個移除再裝新的；捷徑若是一般 component，每次更新都會被刪掉重建（圖示跑位、使用者加在「目標」後面的參數消失），還得猜該不該重建。所以寫捷徑的 component 沒有 GUID：第一次安裝寫一次，之後 Windows Installer 不再記得它，更新完全不碰桌面。跟著版本走的只有標記 `HKCU\Software\WhisperNib` 的 `DesktopShortcut`（`DesktopShortcutOwner`）：真正解除安裝時（沒有 `UPGRADINGPRODUCTCODE`）才刪檔。更新時若桌面在、捷徑不在，標記就丟掉，之後使用者自己做的同名捷徑不會被當成安裝程式的。捷徑刻意不帶 `Icon`：安裝程式的圖示檔放在以 ProductCode 命名的資料夾，下一次更新就沒了。
 
@@ -313,18 +333,16 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 
 **已知的界線**：使用者刪掉安裝程式的捷徑、在下一次更新**之前**又自己做了一個同名的 `WhisperNib.lnk`，然後直接解除安裝，那一個會被當成安裝程式的而刪掉（它指向的程式也已經移除）。
 
-CI 在 runner 的互動式桌面上用真的鍵盤操作兩頁，截圖在 log artifact 的 `first-install/`。**CI 看不到的**：繁中 Windows 的字型與版面、高 DPI、真的 OneDrive 桌面、報讀軟體實際唸出來的樣子、防毒軟體的反應。在 Windows 測試機上照下面確認（手動觸發的 run 附有 `-app.msi` 與版本高一號的 MSI）：
+CI 在 runner 的互動式桌面上用真的鍵盤操作每個對話框，截圖在 log artifact 的 `first-install/`。核取方塊的狀態讀的是 MSAA；另外用原生的 UI Automation 對照過，勾選與取消勾選兩邊一致。**CI 看不到的**：繁中 Windows 上的實際樣子、真的 OneDrive 桌面、報讀軟體實際唸出來的樣子。在 Windows 測試機上照下面確認（手動觸發的 run 附有 `-app.msi` 與版本高一號的 MSI）：
 
 1. 先解除安裝，按兩下 MSI（SmartScreen → 仍要執行）：第一頁出現在最前面，有圖示、版本、安裝位置、「只為目前的使用者安裝…」、已勾選的「在桌面建立捷徑」；字型是微軟正黑體，沒有字被切掉。150％、200％ 縮放各看一次。
 2. 焦點一開始在「安裝」；Tab 依序到「取消」、核取方塊；空白鍵與 Alt+D 切換勾選；Esc 與右上角的 X 等於取消，什麼都沒裝。
 3. 開啟朗讀程式（Win+Ctrl+Enter）再走一次：唸得出標題、內文、核取方塊與它的狀態、按鈕。
 4. 勾選後安裝：看得到進度，最後一頁提到桌面；桌面捷徑的圖示正確、能開啟程式；「完成」之後程式沒有自己啟動。
-5. 把桌面捷徑移到別的位置，按兩下版本較高的 MSI：沒有任何新頁面，只有和以前一樣的進度視窗；捷徑還在原來的位置、圖示正常。
+5. 把桌面捷徑移到別的位置，先結束 WhisperNib，按兩下版本較高的 MSI：只有「正在更新到 WhisperNib …」的進度視窗，做完自己關閉；捷徑還在原來的位置、圖示正常。再開著 WhisperNib 做一次：問一次要不要先關閉它，按「確定」後程式結束、更新完成。
 6. 用程式內更新再更新一次：和以前一樣，更新後自動啟動，捷徑不變。
 7. 刪掉捷徑後再更新：沒有回來。解除安裝：安裝程式建立的捷徑消失，自己做的還在。
 8. 桌面由 OneDrive 備份的電腦上重複 1、4、5、7。
-9. 裝有防毒軟體（卡巴斯基）的電腦上做一次第一次安裝，確認沒有警告。
-
 ## 發佈新版本
 
 1. 確認 `main` 上的單元測試全過：`QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p 'test_*.py'`。

@@ -194,7 +194,7 @@
         <Control Id="DesktopShortcut" Type="CheckBox" X="50" Y="126" Width="265" Height="18"
                  Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="在桌面建立捷徑(&amp;D)"
                  HideCondition="DESKTOPLINKFOUND OR NOT DESKTOPFOLDERFOUND" />
-        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" IconSize="48" Text="WhisperNib" />
         <Control Id="Heading" Type="Text" X="50" Y="12" Width="270" Height="28" NoPrefix="yes"
                  Text="{\UiTitle}安裝 WhisperNib [ProductVersion]" />
         <Control Id="FolderLabel" Type="Text" X="50" Y="46" Width="270" Height="18" Text="程式會安裝到：" />
@@ -210,7 +210,7 @@
         <Control Id="Cancel" Type="PushButton" X="256" Y="92" Width="64" Height="20" Default="yes" Cancel="yes" Text="取消">
           <Publish Event="SpawnDialog" Value="CancelDlg" />
         </Control>
-        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" IconSize="48" Text="WhisperNib" />
         <Control Id="Installing" Type="Text" X="50" Y="18" Width="270" Height="34" NoPrefix="yes" Hidden="yes"
                  Text="正在安裝 WhisperNib [ProductVersion]…" ShowCondition="NOT WIX_UPGRADE_DETECTED AND NOT REMOVE" />
         <Control Id="Updating" Type="Text" X="50" Y="18" Width="270" Height="34" NoPrefix="yes" Hidden="yes"
@@ -226,7 +226,7 @@
         <Control Id="Finish" Type="PushButton" X="256" Y="110" Width="64" Height="20" Default="yes" Cancel="yes" Text="完成">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" IconSize="48" Text="WhisperNib" />
         <Control Id="Heading" Type="Text" X="50" Y="12" Width="270" Height="28" NoPrefix="yes"
                  Text="{\UiTitle}已安裝 WhisperNib [ProductVersion]" />
         <Control Id="FromStart" Type="Text" X="50" Y="48" Width="270" Height="40" Hidden="yes"
@@ -251,7 +251,7 @@
         <Control Id="Finish" Type="PushButton" X="256" Y="92" Width="64" Height="20" Default="yes" Cancel="yes" Text="關閉">
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
-        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" IconSize="48" Text="WhisperNib" />
         <Control Id="Text" Type="Text" X="50" Y="18" Width="270" Height="56" Text="已取消，這台電腦沒有任何變更。" />
       </Dialog>
 
@@ -259,7 +259,7 @@
         <Control Id="Finish" Type="PushButton" X="256" Y="92" Width="64" Height="20" Default="yes" Cancel="yes" Text="關閉">
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
-        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" IconSize="48" Text="WhisperNib" />
         <Control Id="Text" Type="Text" X="50" Y="18" Width="270" Height="56"
                  Text="沒有完成，已經做的變更都復原了。請先結束 WhisperNib，再試一次。" />
       </Dialog>
@@ -269,7 +269,7 @@
            the buttons stay out of the tab order (ICE20, errors 2814 and 2835). -->
       <Dialog Id="ErrorDlg" Width="330" Height="120" Title="WhisperNib" ErrorDialog="yes">
         <Control Id="ErrorText" Type="Text" X="50" Y="14" Width="270" Height="70" NoPrefix="yes" TabSkip="no" Text="Information text" />
-        <Control Id="ErrorIcon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="ErrorIcon" Type="Icon" X="14" Y="14" Width="24" Height="24" IconSize="48" Text="WhisperNib" />
         <Control Id="Y" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="是(&amp;Y)">
           <Publish Event="EndDialog" Value="ErrorYes" />
         </Control>

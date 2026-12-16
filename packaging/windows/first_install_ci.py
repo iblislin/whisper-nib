@@ -284,7 +284,7 @@ class PageDriver:
 
     def __init__(self, keys=(), stop=False):
         self.keys = keys                   # pressed on the first page, names of msi_ui.press ('alt+d')
-        self.stop = stop                   # press Esc on the progress window and say yes
+        self.stop = stop                   # press 取消 on the progress window and say yes
         self.first = self.last = None      # what a screen reader gets from the two pages
         self.said = []                     # the text of every other dialog that had to be answered
         self.focus = []                    # the focused control's text, at first and after each key
@@ -295,8 +295,9 @@ class PageDriver:
             return                                                 # Windows Installer's own windows
         if buttons == [PAGE_CANCEL]:                               # the progress window
             if self.stop:
+                # its one button has the focus; Esc does nothing on a dialog that waits for nobody
                 msi_ui.to_front(window.hwnd)
-                msi_ui.press('esc')
+                msi_ui.press('enter')
             return
         elements = screen_reader(window.hwnd)
         for e in elements:
@@ -416,7 +417,7 @@ def cmd_first_install_test(args):
                 or os.path.exists(ci.installed_exe()):
             fail(f'{label}: exit {code}, first page {page.first}, last page {page.last}, then {page.said}')
         require_nothing_installed(label)
-        ok(f'{" ".join(keys)}{", then Esc on the progress window" if stop else ""}: msiexec ended with '
+        ok(f'{" ".join(keys)}{", then stopped on the progress window" if stop else ""}: msiexec ended with '
            f'{USER_EXIT} and nothing was installed')
         check_desktop(label, None, False)
     text = page_text(page.first)
