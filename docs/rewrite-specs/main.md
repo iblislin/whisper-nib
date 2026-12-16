@@ -927,7 +927,7 @@ nothing (pinned by `tests/test_tls.py`).
   block: it is the module's prologue, before the heavy imports,
   `_CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None`
   (None for a headless or guest launch, `single_instance.guarded`), followed by
-  `if _CLAIM == single_instance.WOKE: sys.exit(0)`. This block acts on `_CLAIM`. Seeding `config.yaml` and opening
+  `if _CLAIM in (single_instance.WOKE, single_instance.WAITING): sys.exit(0)`. This block acts on `_CLAIM`. Seeding `config.yaml` and opening
   the log file are first-run writes, and a losing launch must make none. It needs nothing
   from step (1), because the theme resolves assets through `app_paths.bundle_dir()`, not the
   working directory.
