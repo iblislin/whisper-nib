@@ -1,0 +1,46 @@
+#cloud-config
+# Ubuntu Desktop from the cloud image: the ubuntu-desktop-minimal task (what the ISO's default
+# selection installs), GDM with automatic login, no screen lock. vm.py fills in the @...@ marks.
+users:
+  - name: "@USER@"
+    gecos: Nib
+    plain_text_passwd: "@PASSWORD@"
+    lock_passwd: false
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    ssh_authorized_keys: ["@KEY@"]
+timezone: Asia/Taipei
+locale: en_US.UTF-8
+package_update: true
+write_files:
+  - path: /etc/dconf/db/local.d/00-wn49
+    content: |
+      [org/gnome/desktop/session]
+      idle-delay=uint32 0
+      [org/gnome/desktop/screensaver]
+      lock-enabled=false
+      [org/gnome/settings-daemon/plugins/power]
+      sleep-inactive-ac-type='nothing'
+      [org/gnome/desktop/interface]
+      enable-animations=false
+  - path: /etc/dconf/profile/user
+    content: |
+      user-db:user
+      system-db:local
+runcmd:
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y ubuntu-desktop-minimal linux-generic
+  - >-
+    DEBIAN_FRONTEND=noninteractive apt-get install -y xterm wl-clipboard xclip xsel xdotool ydotool
+    python3-gi gir1.2-gtk-4.0 gir1.2-ibus-1.0 python3-jeepney python3-evdev ibus-chewing
+    fonts-noto-cjk gnome-text-editor
+  - printf '[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=@USER@\n' > /etc/gdm3/custom.conf
+  - dconf update
+  - mkdir -p /home/@USER@/.config
+  - touch /home/@USER@/.config/gnome-initial-setup-done
+  - chown -R @USER@:@USER@ /home/@USER@
+  - printf 'network:\n  version: 2\n  renderer: NetworkManager\n' > /etc/netplan/90-nm.yaml
+  - chmod 600 /etc/netplan/90-nm.yaml
+  - systemctl set-default graphical.target
+  - touch /etc/cloud/cloud-init.disabled
+  - dpkg -l > /var/log/wn49-packages.txt
+  - reboot
