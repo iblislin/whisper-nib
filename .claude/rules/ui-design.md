@@ -389,12 +389,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 ## Every window is themed (theme coverage, decided 2026-12-05)
 
-- **Every** window and dialog the app shows uses the theme — settings, updater (download
-  progress, confirm, error), message boxes, the correction popup, tray menu, eval tool. No
-  platform-native widget look may remain inside our windows.
-- Progress uses the Semantic `ui progress` look (a `semantic_qt` component): rounded track,
-  `PRIMARY` bar, percentage + "已下載 X / Y MB" label, the `active` sheen while running,
-  `success` green when done, `error` red with the reason.
+- **Every** window and dialog the app shows uses the theme — settings, the warning before a
+  restart of Windows (#133), message boxes, the correction popup, tray menu, eval tool. No
+  platform-native widget look may remain inside our windows. An update opens no window: its
+  question, download and failure are on the Updates page (`ui/updates_block.py`, #144).
+- Progress uses the Fomantic `ui progress` look: rounded track, `PRIMARY` bar, the `active` sheen
+  while running, `success` green when done, `error` red. **A download is fomantic-qt's
+  `DownloadRow`** (#143): "已下載 X / Y MB" under the bar and the percentage in the middle of it,
+  its `compact` form in the model lists; every size through its `format_size` /
+  `format_progress` (1 MB = 1,000,000 bytes). Any other progress is `semantic_qt.Progress`.
 - **The one exception to "progress uses the `ui progress` look" is the floating label's progress
   bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
