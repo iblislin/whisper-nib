@@ -15,11 +15,13 @@ What it is made of
   Unlike the label it takes mouse input (the click on the toast), so it is NOT transparent for
   input, and it is only as big as the toast with its shadow, up in the corner, for the few
   seconds it is shown.
-- One `Toast` for all failures, reused: fomantic-qt's has no stacking, so a second failure of
-  another category replaces the first (the diagnostics page lists both). The same category within
-  MERGE_WINDOW_S is one toast with a count after the title (`ToastMerger`): 「GPU 無法使用 ×3」.
-- The message is one line (Fomantic's toast has no wrapping): the hint is cut with an ellipsis
-  before the link when it is wider than the line, so the link never goes missing.
+- One toast at a time: a second failure of another category replaces the first (the diagnostics
+  page lists both). fomantic-qt's `Toast` stacks since 0.4.0, and this window has room for one, so
+  a failure that arrives while one is up gets a `Toast` of its own in its place (`_free_toast`).
+  The same category within MERGE_WINDOW_S is one toast with a count after the title
+  (`ToastMerger`): 「GPU 無法使用 ×3」.
+- The message is one line, as the window's size is: the hint is cut with an ellipsis before the
+  link when it is wider than the line, so the link never goes missing.
 - Red (`error`) for a failure, yellow (`warning`) for one that was handled (the take was retried
   on the CPU and went through). Stays TOAST_DISPLAY_MS; hovering pauses it, a click closes it.
 
@@ -35,6 +37,7 @@ from PySide6.QtGui import QCursor, QFontMetricsF, QGuiApplication, QRegion
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from whisperwriter import error_log
+from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
 from whisperwriter.ui.tokens import TOAST_DISPLAY_MS
 
@@ -80,19 +83,32 @@ class ErrorToaster(QWidget):
         # from the corner, on the two sides the corner touches.
         probe = fomantic_toast.layout(1000.0, 1000.0, 'top right', True, False, margin=0.0)
         self._distance = 1000.0 - probe.box.right()
-        host_w = probe.box.width() + 2 * self._distance
-        host_h = probe.container.height() + 2 * self._distance
-        self.toast = fomantic_toast.Toast(host_w, host_h, 'top right', self)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.toast)
-        self.toast.clicked.connect(self.detailsRequested)
-        self.toast.phaseChanged.connect(self._phase_changed)
+        self._host = (probe.box.width() + 2 * self._distance,
+                      probe.container.height() + 2 * self._distance)
+        QVBoxLayout(self).setContentsMargins(0, 0, 0, 0)
+        self.toast = self._new_toast()
+
+    def _new_toast(self):
+        toast = fomantic_toast.Toast(*self._host, 'top right', self)
+        self.layout().addWidget(toast)
+        toast.show()        # now: a layout counts a child that is not shown yet as empty (_place)
+        toast.clicked.connect(self.detailsRequested)
+        toast.phaseChanged.connect(self._phase_changed)
+        return toast
+
+    def _free_toast(self):
+        """A `Toast` with nothing on it: the one there is, or, while that one still shows a failure
+        (it would stack the next one under it, outside this window), a new one in its place."""
+        if self.toast.boxes():
+            self.toast.phaseChanged.disconnect(self._phase_changed)     # its end is not ours
+            detach(self.toast, delete=True)
+            self.toast = self._new_toast()
 
     # -- showing ---------------------------------------------------------------------------------
     def notify(self, entry):
         """Show `entry` (an error_log entry): a new toast, or the running one counted up when
         it is the same category again within a minute."""
+        self._free_toast()
         count = self._merger.count(entry['category'])
         title = error_log.entry_title(entry)
         if count > 1:
@@ -116,7 +132,9 @@ class ErrorToaster(QWidget):
         return TOAST_DISPLAY_MS
 
     def _phase_changed(self, phase):
-        if phase == 'gone':
+        # 'collapse' (since fomantic-qt 0.4.0): faded out, only its place is still closing. The
+        # window would stand there empty for half a second, black without a compositor.
+        if phase in ('collapse', 'gone'):
             self.hide()
 
     # -- geometry ----------------------------------------------------------------------------------

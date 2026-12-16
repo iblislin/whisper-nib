@@ -124,14 +124,14 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
             theme.apply_theme(app)
             print(cfg._frozen)
             print(cfg._em_px, QFontInfo(app.font()).pixelSize())
-            print(cfg._family + '|' + app.font().family())
+            print(','.join(cfg._families) + '|' + ','.join(app.font().families()))
         ''')
         self.assertEqual(out[0], 'False', 'apply_theme must not build a fomantic widget')
         em, app_px = out[1].split()
         self.assertEqual(float(em), float(app_px))
-        configured, app_family = out[2].split('|')
-        self.assertTrue(app_family)
-        self.assertEqual(configured, app_family)
+        configured, app_families = out[2].split('|')
+        self.assertIn(',', app_families, 'control: the app has a CJK fallback')
+        self.assertEqual(configured, app_families)
 
     def test_configure_fomantic_is_a_function_of_the_application(self):
         out = run_probe('''
@@ -141,7 +141,7 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
             app_font.setPixelSize(21)
             app.setFont(app_font)
             theme.configure_fomantic(app)
-            print(cfg._em_px, cfg._family == app.font().family())
+            print(cfg._em_px, list(cfg._families) == app.font().families())
         ''')
         self.assertEqual(out[0], '21.0 True')
 

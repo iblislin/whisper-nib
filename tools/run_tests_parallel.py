@@ -196,7 +196,7 @@ def reset_fomantic_config():
     config = sys.modules.get('fomantic_qt.config')
     if config is not None:
         config._em_px = config.FOMANTIC_EM_PX
-        config._family = None
+        config._families = None
         config._frozen = False
 
 

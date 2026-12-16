@@ -24,7 +24,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QFontMetricsF  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -131,12 +131,25 @@ class Merging(Base):
         self.assertNotIn('×', self.toaster.shown()['title'])
         self.assertEqual(self.toaster.shown()['title'], '文字沒有貼上')
 
-    def test_one_toast_widget_is_reused_so_nothing_piles_up(self):
-        toast = self.toaster.toast
-        for _ in range(5):
-            self.toaster.notify(entry())
-        self.assertIs(self.toaster.toast, toast)
-        self.assertEqual(len(self.toaster.findChildren(type(toast))), 1)
+    def test_a_new_failure_takes_the_place_of_the_one_on_screen(self):
+        """fomantic-qt's Toast stacks since 0.4.0; the window has room for one toast, so a second
+        one under the first was cut off at its edge."""
+        places = []
+        for code, category in (('cuda-device', 'gpu'), ('paste', 'paste'), ('cuda-oom', 'gpu')):
+            self.toaster.notify(entry(code=code, category=category))
+            self.assertEqual(self.toaster.toast.boxes(), 1)
+            self.assertEqual(len(self.toaster.findChildren(type(self.toaster.toast))), 1)
+            places.append(self.toaster.toast_box_local())
+        self.assertEqual(places, [places[0]] * 3)
+        self.assertTrue(QRectF(self.toaster.rect()).contains(places[0]))
+
+    def test_the_end_of_a_replaced_toast_does_not_hide_the_new_one(self):
+        self.toaster.notify(entry())
+        replaced = self.toaster.toast
+        self.toaster.notify(entry(code='paste', category='paste'))
+        self.assertIsNot(self.toaster.toast, replaced)
+        replaced.phaseChanged.emit('gone')
+        self.assertTrue(self.toaster.isVisible())
 
 
 class Interaction(Base):
@@ -159,6 +172,11 @@ class Interaction(Base):
     def test_the_window_goes_when_the_toast_is_gone(self):
         self.toaster.notify(entry())
         self.toaster.toast.phaseChanged.emit('gone')
+        self.assertFalse(self.toaster.isVisible())
+
+    def test_the_window_goes_as_soon_as_the_toast_has_faded_out(self):
+        self.toaster.notify(entry())
+        self.toaster.toast.phaseChanged.emit('collapse')
         self.assertFalse(self.toaster.isVisible())
 
     def test_it_is_not_hidden_while_the_toast_is_only_fading(self):
