@@ -106,7 +106,7 @@ class UpdatesBlock(QWidget):
             'checking': translate('app_window', 'Checking the file…'),
             'failed': translate('app_window', 'Not updated'),
             'cancel': translate('app_window', 'Cancel'),
-            'retry': translate('app_window', 'Retry')}, color='primary')
+            'retry': translate('app_window', 'Retry')}, color='primary', percent_position='center')
         self.row.setObjectName('updates_download_row')
         self.row.cancelRequested.connect(lambda: self._controller.cancel())
         self.row.retryRequested.connect(lambda: self._controller.retry())

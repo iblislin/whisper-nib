@@ -35,15 +35,19 @@ from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from fomantic_qt.contrib.centered_progress import CenteredProgress  # noqa: E402
 from wait_support import assert_within, wait_out_timers  # noqa: E402
+from whisperwriter import error_log  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
+from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
 from whisperwriter.semantic_qt import Table  # noqa: E402
 from whisperwriter.tray import Tray  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
+from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.updates_block import UpdatesBlock  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 
@@ -336,6 +340,8 @@ class TheDownload(Case):
         self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['row'])
         self.assertTrue(self.block.row.cancel_button.isVisible())
         self.assertFalse(self.block.check_button.isEnabled())
+        # the percentage sits in the middle of the track (the maintainer, 2026-12-16)
+        self.assertEqual(len(self.block.row.findChildren(CenteredProgress)), 1)
 
     def test_it_goes_on_with_the_window_closed_and_the_page_is_right_again(self):
         more = threading.Event()
@@ -578,6 +584,72 @@ class WhatCountsAsBusy(Case):
         typed.set()
         assert_within(self, lambda: self.found() == [], 'the text to be typed')
 
+    def test_a_correction_submitted_in_the_popup_until_its_paste_went_out(self):
+        popup = CorrectionPopup(player=mock.Mock())
+        self.addCleanup(dispose, popup)
+        self.app.correction_popup = popup
+        pasted = []
+        popup.paste_requested.connect(lambda text, _target: pasted.append((text, popup.pastes_pending)))
+        with mock.patch('whisperwriter.ui.correction_popup.is_wayland', return_value=False):
+            popup._submitted('甲', None)
+            popup._submitted('乙', None)
+        self.assertEqual(self.found(), ['dictation'])
+        assert_within(self, lambda: len(pasted) == 2, 'both pastes')
+        self.assertEqual(pasted, [('甲', 1), ('乙', 0)])
+        self.assertEqual(self.found(), [])
+
+    def refuse(self, reason, now, locked):
+        """A dictation typed by the real worker, refused by the real simulator's own exception."""
+        app = self.app
+        app.typist = OrderedWorker('typing', on_error=lambda e: update_blockers.note_failure(
+            app, {'code': error_log.classify(e, 'paste')[1]}))
+        self.addCleanup(app.typist.close)
+        for patch in (mock.patch.object(update_blockers.session_lock, 'is_locked', lambda: locked[0]),
+                      mock.patch.object(update_blockers.UnpastedText.__init__, '__defaults__',
+                                        (lambda: now[0],))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def typewrite():
+            raise PasteNotSent(reason)
+        with contextlib.redirect_stderr(io.StringIO()):
+            app.typist.submit(typewrite)
+            self.assertTrue(app.typist.drain(20), 'a refused paste leaves the worker free')
+
+    def test_a_text_refused_by_the_lock_screen_waits_for_the_unlock_and_two_minutes(self):
+        now, locked = [1000.0], [True]
+        self.refuse(SCREEN_LOCKED, now, locked)
+        self.assertEqual(self.found(), ['clipboard'])
+        now[0] += 10 * 3600                         # a night
+        self.assertEqual(self.found(), ['clipboard'])
+        locked[0] = False                           # the two minutes begin now
+        self.assertEqual(self.found(), ['clipboard'])
+        now[0] += update_blockers.TIME_TO_PASTE_S - 1
+        self.assertEqual(self.found(), ['clipboard'])
+        now[0] += 1
+        self.assertEqual(self.found(), [])
+        locked[0] = True                            # locked again: that text had its time
+        self.assertEqual(self.found(), [])
+
+    def test_an_unknown_lock_state_does_not_hold_it_for_ever(self):
+        now, locked = [1000.0], [None]
+        self.refuse(SCREEN_LOCKED, now, locked)
+        self.assertEqual(self.found(), ['clipboard'])
+        now[0] += update_blockers.TIME_TO_PASTE_S
+        self.assertEqual(self.found(), [])
+
+    def test_a_text_refused_by_our_own_window_has_two_minutes_from_then(self):
+        now, locked = [1000.0], [False]
+        self.refuse(OWN_WINDOW, now, locked)
+        now[0] += update_blockers.TIME_TO_PASTE_S - 1
+        self.assertEqual(self.found(), ['clipboard'])
+        now[0] += 1
+        self.assertEqual(self.found(), [])
+
+    def test_another_failure_waits_for_nothing(self):
+        update_blockers.note_failure(self.app, {'code': 'cuda-oom'})
+        self.assertEqual(self.found(), [])
+
     def test_settings_changed_and_not_applied(self):
         setting = self.window.settings['updates.auto_check']
         setting.set_value(not setting.value())
@@ -619,7 +691,7 @@ class WhatCountsAsBusy(Case):
                 self.assertEqual(update_blockers.find(SimpleNamespace(**part)), [name])
 
     def test_every_name_has_a_text(self):
-        names = {'dictation', 'settings', 'correction', 'dialog', 'transcripts', 'export', 'model',
+        names = {'dictation', 'clipboard', 'settings', 'correction', 'dialog', 'transcripts', 'export', 'model',
                  'engine'}
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
@@ -639,6 +711,13 @@ class InTheApplication(unittest.TestCase):
         host._ensure_settings_window = lambda: window
         host.open_updates_page()
         window.open_updates.assert_called_once_with()
+
+    def test_a_refused_paste_is_noted_when_the_failure_is_shown(self):
+        host = self.host()
+        host.error_toaster = mock.Mock()
+        host.show_error({'code': 'screen-locked', 'category': 'paste', 'stage': 'paste'})
+        with mock.patch.object(update_blockers.session_lock, 'is_locked', return_value=True):
+            self.assertEqual(update_blockers.find(host), ['clipboard'])
 
     def test_a_click_on_a_notification(self):
         tray = Tray(APP, on_open_window=mock.Mock(), on_correct=mock.Mock(), on_open_logs=mock.Mock(),

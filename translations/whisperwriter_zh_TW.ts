@@ -4999,6 +4999,10 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>錄音結束、文字輸入完成</translation>
     </message>
     <message>
+        <source>the screen is unlocked and you have had two minutes to paste the text that was left on the clipboard</source>
+        <translation>螢幕解鎖，再過兩分鐘（讓你貼上留在剪貼簿的文字）</translation>
+    </message>
+    <message>
         <source>the files on the Transcripts page have been transcribed</source>
         <translation>「逐字稿」頁的檔案轉寫完成</translation>
     </message>

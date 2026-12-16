@@ -88,6 +88,7 @@ from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
+from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -861,6 +862,7 @@ class WhisperWriterApp(QObject):
         gui_thread.assert_gui_thread('WhisperWriterApp.show_error')
         if getattr(self, '_shutting_down', False):
             return          # Exit was chosen: the windows are going, a report now has nobody to show it
+        update_blockers.note_failure(self, entry)
         quiet = entry.get('code') in error_log.QUIET_CODES
         if not quiet:
             self._ensure_error_toaster().notify(entry)
@@ -1476,7 +1478,6 @@ class WhisperWriterApp(QObject):
         self.update_controller = None
         if not app_paths.is_frozen():
             return
-        from whisperwriter import update_blockers
         from whisperwriter import update_ui
         from whisperwriter import updater
         upd, reason = updater.from_environment(

@@ -259,6 +259,8 @@ class CorrectionPopup(QWidget):
         # it to learn whether this was Shift+Enter and which row. The signal itself keeps
         # its two arguments so existing connections are unaffected.
         self.submission = None
+        # Submitted texts whose paste has not gone out yet (update_blockers.py, #144).
+        self.pastes_pending = 0
         # Plain-Python mirror of "the popup has the keyboard", readable from the key
         # listener's threads without touching Qt widgets there. See in_use().
         self._has_keyboard = False
@@ -553,8 +555,10 @@ class CorrectionPopup(QWidget):
         Not so in a Wayland session (#141): a program cannot give the focus to a Wayland window,
         so the popup hides and the desktop gives it back to the window that had it before."""
         target = self._prev
+        self.pastes_pending += 1
 
         def paste():
+            self.pastes_pending -= 1
             self._emit_paste(text, target, submission)
         QTimer.singleShot(PASTE_DELAY_MS,
                           (lambda: self._leave_then(paste)) if is_wayland() else paste)

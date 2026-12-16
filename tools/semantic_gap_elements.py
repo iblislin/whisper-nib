@@ -248,6 +248,7 @@ ELEMENTS = [
             notes='harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and '
                   'error are the set_* methods'),
     element('Download row', ['fomantic_qt.contrib.download.DownloadRow', 'fomantic_qt.contrib.download._Line',
+                             'fomantic_qt.contrib.centered_progress.CenteredProgress',
                              'fomantic_qt.progress.Progress', 'fomantic_qt.button.Button'],
             'no Fomantic element: ui primary progress, ui text and a ui button', STYLED, None,
             S(hover=Y, active=Y, focus=Y), 'painted',

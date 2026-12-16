@@ -108,6 +108,9 @@ UNDER_WAY = (DOWNLOADING, VERIFYING_FILE, WAITING, INSTALLING)
 BLOCKERS = {
     'dictation': QT_TRANSLATE_NOOP(
         'update_ui', 'the recording has ended and its text has been typed'),
+    'clipboard': QT_TRANSLATE_NOOP(
+        'update_ui', 'the screen is unlocked and you have had two minutes to paste the text that '
+                     'was left on the clipboard'),
     'transcripts': QT_TRANSLATE_NOOP(
         'update_ui', 'the files on the Transcripts page have been transcribed'),
     'export': QT_TRANSLATE_NOOP('update_ui', 'the audio export has finished'),
