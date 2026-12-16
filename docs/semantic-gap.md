@@ -180,7 +180,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QLabel` | 30 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:172 and 26 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:864 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:894 |
-| `QMenu` | 2 | Tray menu | tray.py:107, ui/recent_errors.py:316 |
+| `QMenu` | 2 | Tray menu | tray.py:107, ui/recent_errors.py:324 |
 | `QPushButton` | 47 | Button (grey, primary, basic) | evalset/ui.py:476, ui/api_account.py:201, ui/app_window.py:216, ui/app_window.py:220 and 43 more |
 | `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:298, ui/app_window.py:183, ui/review_dialog.py:157, ui/settings_window.py:406 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
