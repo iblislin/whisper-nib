@@ -19,6 +19,7 @@ runner only: they redirect the desktop folder and put it back.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -397,6 +398,18 @@ def built_in_problem(seen):
     return None
 
 
+def built_in_fonts_problem(log):
+    """Windows Installer picks the font of its own windows by the code page of the database, and
+    writes it into the verbose log: before there were dialogs it asked for character set 0 or 1
+    (its default), never for that of a language. None when that still holds."""
+    asked = re.findall(r'Font created\.\s+Charset: Req=(\d+)', log)
+    if not asked:
+        return 'the log names no font'
+    if set(asked) - {'0', '1'}:
+        return f'character sets {sorted(set(asked))}'
+    return None
+
+
 def cmd_first_install_test(args):
     """The first install by hand (cancelled, unticked, ticked), then what must show no page. Every
     window is screenshotted into --shots."""
@@ -480,10 +493,11 @@ def cmd_first_install_test(args):
     ci.msiexec('/i', app, log=os.path.join(args.shots, '7-passive-old.log'))
     page = PageDriver()
     code, seen = run_by_hand(newer, '7-passive', args.shots, page, '/passive')
-    problem = built_in_problem(seen)
+    with open(os.path.join(args.shots, '7-passive.log'), 'rb') as f:
+        problem = built_in_problem(seen) or built_in_fonts_problem(ci.decode_msi_log(f.read()))
     if code != 0 or problem or page.said:
         fail(f'/passive ended with {code}: {problem}')
-    ok("/passive: Windows Installer's own window with its progress bar, none of ours")
+    ok("/passive: Windows Installer's own window with its progress bar, in its own font, none of ours")
     uninstall(newer, '7-passive')
 
     own = write_own_link()

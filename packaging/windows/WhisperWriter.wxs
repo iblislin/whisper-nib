@@ -49,8 +49,9 @@
     other in place; the full string lives in build-info.json and the asset name.
   - The user's config (%APPDATA%\WhisperNib, or %APPDATA%\WhisperWriter on an upgraded machine)
     is not part of the package, so upgrades and uninstall leave it alone.
-  - Language stays 1033. The dialogs of #139 are zh-TW, so the database is code page 950; every
-    other MSI-visible string stays ASCII.
+  - Language stays 1033. The dialogs of #139 are zh-TW, so the database is UTF-8 (65001). Not
+    950: Windows Installer then draws its OWN window, the one of the in-app update, in PMingLiU
+    (measured). Every other MSI-visible string stays ASCII.
   - The desktop shortcut and the dialogs (#139; the cases as a table in docs/windows-msi.md). A
     FIRST install is one that finds no product of our UpgradeCode. By hand it shows two pages,
     the first with a ticked check box for a desktop shortcut; silently (/qn, /passive) it asks
@@ -76,7 +77,7 @@
            Scope="perUser"
            Compressed="yes"
            Language="1033"
-           Codepage="950">
+           Codepage="65001">
     <SummaryInformation Description="WhisperNib dictation with whisper.cpp (Vulkan), $(var.Variant) package" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"

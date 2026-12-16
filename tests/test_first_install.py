@@ -358,11 +358,15 @@ class Pages(unittest.TestCase):
                 self.assertEqual([i for i in ('FromStart', 'FromDesktop')
                                   if evaluate(controls[i].get('ShowCondition'), props)], [want])
 
-    def test_the_texts_fit_the_code_page_of_the_package(self):
-        self.assertEqual(self.package.all('Package')[0].get('Codepage'), '950')
+    def test_the_code_page_holds_the_texts_and_leaves_the_in_app_update_alone(self):
+        # 950 holds them too, but then Windows Installer draws its own window, the one /passive
+        # shows, in PMingLiU instead of the font it had (measured, #139)
+        self.assertEqual(self.package.all('Package')[0].get('Codepage'), '65001')
+        ours = {'Control', 'Dialog'}
         for element in self.package.root.iter():
-            for value in element.attrib.values():
-                value.encode('cp950')
+            if element.tag.replace(WIX, '') not in ours:
+                for value in element.attrib.values():
+                    self.assertTrue(value.isascii(), f'{element.tag} {value!r}: only the dialogs are zh-TW')
 
     def test_the_dialogs_say_what_ci_looks_for(self):
         texts = {c.get('Text') for c in self.package.all('Control')} | {d.get('Title') for d in self.package.all('Dialog')}
@@ -441,6 +445,13 @@ class Checks(unittest.TestCase):
             with self.subTest(seen=seen):
                 self.assertIsNotNone(fi.only_progress_problem(seen, text))
         self.assertIsNotNone(fi.only_progress_problem([self.OURS], fi.PROGRESS_UPDATING.format(version='0.3.5')))
+
+    def test_built_in_fonts(self):
+        line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'
+        was = '\n'.join([line.format(0, 0, 'MS Shell Dlg'), line.format(1, 0, 'Arial')])
+        self.assertIsNone(fi.built_in_fonts_problem(was))
+        self.assertIsNotNone(fi.built_in_fonts_problem(was + '\n' + line.format(136, 136, 'PMingLiU')))
+        self.assertIsNotNone(fi.built_in_fonts_problem('no such line'), 'nothing measured is not a pass')
 
     def test_built_in_problem(self):
         self.assertIsNone(fi.built_in_problem([self.PREPARING, self.BUILT_IN]))
