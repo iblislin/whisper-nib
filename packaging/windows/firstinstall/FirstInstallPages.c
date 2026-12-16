@@ -88,11 +88,16 @@ static HWND installer_window(MSIHANDLE install)
 
 static HRESULT CALLBACK on_dialog(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, LONG_PTR data)
 {
-    (void)wparam; (void)lparam; (void)data;
-    if (message == TDN_CREATED)
+    (void)wparam; (void)lparam;
+    if (message == TDN_CREATED) {
         /* The custom action runs in a process of its own, which Windows does not bring to the
          * front by itself. */
         SetForegroundWindow(hwnd);
+        /* Ticked here and not by TDF_VERIFICATION_FLAG_CHECKED: with the flag the box is drawn
+         * ticked but tells every screen reader "not checked" (measured on windows-2022). */
+        if (data)
+            SendMessageW(hwnd, TDM_CLICK_VERIFICATION, TRUE, FALSE);
+    }
     return S_OK;
 }
 
@@ -121,8 +126,6 @@ static HRESULT show(MSIHANDLE install, const wchar_t *heading, const wchar_t *te
         config.dwFlags |= TDF_USE_HICON_MAIN;
         config.hMainIcon = icon;
     }
-    if (check_text && *checked)
-        config.dwFlags |= TDF_VERIFICATION_FLAG_CHECKED;
     config.pszWindowTitle = L"安裝 WhisperNib";
     config.pszMainInstruction = heading;
     config.pszContent = text;
@@ -131,6 +134,7 @@ static HRESULT show(MSIHANDLE install, const wchar_t *heading, const wchar_t *te
     config.nDefaultButton = focus;
     config.pszVerificationText = check_text;
     config.pfCallback = on_dialog;
+    config.lpCallbackData = check_text && *checked;
 
     /* msiexec itself uses version 5 of the common controls: activate this DLL's own manifest
      * (resource 2) for the call, or TaskDialogIndirect is not there. */

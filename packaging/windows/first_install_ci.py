@@ -44,7 +44,8 @@ PAGE_OPEN_START = '從「開始」功能表開啟 WhisperNib。'
 PAGE_OPEN_DESKTOP = '從「開始」功能表或桌面上的捷徑開啟 WhisperNib。'
 PAGE_LINK_FAILED = '桌面捷徑無法建立。'
 PAGE_LINK_THERE = '桌面上已經有 WhisperNib 捷徑，安裝程式不會更動它。'
-PROGRESS_BAR = 'msctls_progress32'
+INSTALLER_TITLE = 'Windows Installer'                # its own window, before it has read the package
+PROGRESS_BAR ='msctls_progress32'
 USER_EXIT = 1602                                     # msiexec: the user cancelled
 DOWNGRADE_EXIT = 1603
 DOWNGRADE_TEXT = 'A newer version of WhisperNib is already installed.'
@@ -334,10 +335,11 @@ def run_by_hand(msi, label, shots, driver):
 
 
 def no_page_problem(seen, progress):
-    """An update by hand shows nothing but Windows Installer's own windows, named after the
-    product, with its progress bar, exactly as before there were pages. None when that holds."""
+    """An update by hand shows nothing but Windows Installer's own windows ("Preparing to
+    install..." on a slow start, then one named after the product), with its progress bar,
+    exactly as before there were pages. None when that holds."""
     titles = {title for title, _, _ in seen}
-    other = sorted(t for t in titles if not t.startswith(f'{ci.APP_DISPLAY_PREFIX} ('))
+    other = sorted(t for t in titles if t != INSTALLER_TITLE and not t.startswith(f'{ci.APP_DISPLAY_PREFIX} ('))
     if other:
         return f'unexpected windows {other}'
     if progress and not has_progress(seen):

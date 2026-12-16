@@ -367,7 +367,8 @@ class Checks(unittest.TestCase):
     def test_no_page_problem(self):
         own = ('WhisperNib (app)', '#32770', (('Static', 'Please wait'), (fi.PROGRESS_BAR, '')))
         page = (fi.PAGE_TITLE, '#32770', (('Button', fi.PAGE_INSTALL),))
-        self.assertIsNone(fi.no_page_problem([own], progress=True))
+        preparing = (fi.INSTALLER_TITLE, '#32770', (('Static', 'Preparing to install...'),))
+        self.assertIsNone(fi.no_page_problem([preparing, own], progress=True))
         self.assertIsNone(fi.no_page_problem([], progress=False))
         self.assertIn('progress', fi.no_page_problem([], progress=True))
         self.assertIn(fi.PAGE_TITLE, fi.no_page_problem([own, page], progress=True))

@@ -302,6 +302,7 @@ whisper.cpp 的 encoder 固定處理 30 秒視窗，所以一次請求的成本�
 
 - 只在 `UILevel = 5` 且第一次安裝時呼叫；更新、`/qn`、`/passive` 都不會載入這個 DLL。
 - 字型、縮放、鍵盤（Tab、Enter、Esc、Alt+I、Alt+D）與螢幕報讀都是 Windows 自己的（繁中 Windows 上是微軟正黑體 UI）；MSI 資料庫本身仍然只有 ASCII，Language 1033 與 codepage 都沒變。
+- 核取方塊的勾選在視窗建立後用 `TDM_CLICK_VERIFICATION` 設定，不用 `TDF_VERIFICATION_FLAG_CHECKED`：用旗標時畫面上有勾，但 UI Automation 與 MSAA 都回報「未勾選」，報讀軟體會唸錯（量過；`first-install-test` 讀的就是 UI Automation 的狀態）。
 - 頁面顯示不出來（例如 DLL 被公司政策擋下）就略過，安裝照常進行、不建立桌面捷徑（`Return="ignore"`），等於 0.3.2 的行為；所以「取消」是另一個動作 `CancelFirstInstall`。
 - 最後一頁沒有「立即啟動」：讓程式在安裝後啟動的只有 `WWRELAUNCH`（程式內更新），這裡不碰它。
 - 用 runner 的 MSVC 編譯（`firstinstall/build.ps1`，`/MT`），沒有新的相依套件，也就沒有新的授權聲明。
