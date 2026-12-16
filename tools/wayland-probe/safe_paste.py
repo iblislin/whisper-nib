@@ -155,8 +155,6 @@ class Safe(Check):
         time.sleep(4)
         self.report('recognised while locked',
                     self.locked() == 'yes' and self.dictations() > before)
-        told = self.told('screen-locked')
-        self.report('lock told', told == ['screen-locked'], str(told))
         self.vm.chord('shift')
         time.sleep(2)
         self.vm.shot(self.shots / f'{self.vm.name}-password-field.png')
@@ -167,7 +165,11 @@ class Safe(Check):
         if state != 'no':
             self.out('loginctl unlock-session $(loginctl show-user nib -p Display --value)')
             time.sleep(2)
-        self.report('lock target', self.text() == 'k', repr(self.text()))
+        # only now: with wl-clipboard installed the copy, and so the report, waits for the unlock on
+        # GNOME (docs/research/wayland-input.md)
+        told = self.told('screen-locked')
+        self.report('lock told', told == ['screen-locked'], str(told))
+        self.report('lock target',self.text() == 'k', repr(self.text()))
         self.vm.chord('ctrl+v')
         self.arrived('lock clipboard')
 

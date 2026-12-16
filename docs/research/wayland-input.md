@@ -240,7 +240,9 @@ within 60 ms of the request to lock (three times).
 A dictation that ended after the lock, with the program itself: 0.3.3-rc.0 filled KDE's password field
 with the text, and the password typed after it did not unlock. With the check (#142) the field stayed
 empty on KDE and GNOME, the password alone unlocked, and the text was on the clipboard
-(`safe_paste.py kde|gnome APPIMAGE SHOTS`).
+(`safe_paste.py kde|gnome APPIMAGE SHOTS`). On GNOME with wl-clipboard installed the copy waits for the
+unlock: pyperclip then prefers `wl-copy`, which needs a window with the focus there, so the text is on
+the clipboard and the failure is reported only after the unlock.
 
 ## Recommendation
 
