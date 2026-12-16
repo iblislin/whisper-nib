@@ -108,8 +108,20 @@ def session(kind, locked):
     return {'Type': ('s', kind), 'LockedHint': ('b', locked)}
 
 
+class LogindOnly(unittest.TestCase):
+    """No locker's window on the (real) X server, and no question left over from another test."""
+
+    def setUp(self):
+        self.x11 = mock.Mock(return_value=False)
+        patcher = mock.patch.object(session_lock, '_ask_x11_windows', self.x11)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(setattr, session_lock, '_question', None)
+        session_lock._question = None
+
+
 @LINUX
-class TheLockedHint(unittest.TestCase):
+class TheLockedHint(LogindOnly):
     def test_the_hint_of_the_session_we_run_in(self):
         for locked in (True, False):
             bus = FakeSystemBus(self, {OWN: session('wayland', locked)})
@@ -138,11 +150,112 @@ class TheLockedHint(unittest.TestCase):
                 self.assertTrue(session_lock._question.done.wait(10))
 
 
-class NoAnswer(unittest.TestCase):
-    def setUp(self):
-        self.addCleanup(setattr, session_lock, '_question', None)
-        session_lock._question = None
+@LINUX
+class BothQuestions(LogindOnly):
+    """logind and the windows of the X server, together."""
 
+    def ask(self, windows, logind, wayland=False):
+        def answer(value):
+            def ask():
+                if isinstance(value, Exception):
+                    raise value
+                return value
+            return mock.Mock(side_effect=ask)
+        self.x11.side_effect = answer(windows).side_effect
+        self.logind = answer(logind)
+        with mock.patch.object(session_lock, '_ask_logind', self.logind), \
+                mock.patch.object(session_lock.wayland_session, 'is_wayland', lambda: wayland):
+            return session_lock.is_locked()
+
+    def test_either_yes_is_a_yes(self):
+        for windows, logind, locked in ((True, False, True), (False, True, True),
+                                        (False, False, False), (OSError(), True, True),
+                                        (True, OSError(), True), (OSError(), False, None),
+                                        (False, OSError(), None), (OSError(), OSError(), None)):
+            with self.subTest(windows=windows, logind=logind):
+                self.assertIs(self.ask(windows, logind), locked)
+
+    def test_a_locker_is_seen_while_logind_hangs(self):
+        self.assertIs(self.ask(True, False), True)
+        self.logind.assert_not_called()
+
+    def test_a_wayland_session_does_not_ask_xwayland(self):
+        self.assertIs(self.ask(True, False, wayland=True), False)
+        self.x11.assert_not_called()
+
+
+@LINUX
+class TheLockersWindow(unittest.TestCase):
+    """_ask_x11_windows() on a faked X server with two monitors, one upright beside the other (as
+    on the maintainer's desk: the root has corners that no monitor shows)."""
+    LEFT, RIGHT, ROOT = (0, 1120, 2560, 1440), (2560, 0, 1440, 2560), (0, 0, 4000, 2560)
+
+    def window(self, at, name, override=True, shown=True, gone=False):
+        from Xlib.error import BadWindow
+        dead = BadWindow.__new__(BadWindow)
+
+        def reply():
+            if gone:
+                raise dead
+        wm_class = mock.Mock(return_value=name and (name.lower(), name))
+        return SimpleNamespace(
+            display=None, get_wm_class=wm_class, map_state=2 if shown else 0,
+            override_redirect=override, reply=reply,
+            **dict(zip(('x', 'y', 'width', 'height'), at)))
+
+    def locked(self, *windows_topmost_first, monitors=None):
+        from Xlib.protocol import request
+        root = mock.Mock()
+        root.query_tree.return_value.children = list(windows_topmost_first)[::-1]
+        root.xrandr_get_monitors.return_value.monitors = [
+            SimpleNamespace(x=x, y=y, width_in_pixels=w, height_in_pixels=h)
+            for x, y, w, h in (monitors if monitors is not None else (self.LEFT, self.RIGHT))]
+        self.display = mock.Mock()
+        self.display.screen.return_value.root = root
+        with mock.patch('Xlib.display.Display', return_value=self.display), \
+                mock.patch.object(request, 'GetWindowAttributes',
+                                  lambda display, defer, window: window), \
+                mock.patch.object(request, 'GetGeometry', lambda display, defer, drawable: drawable):
+            return session_lock._ask_x11_windows()
+
+    def test_each_known_locker_over_the_whole_screen(self):
+        for name in ('i3lock', 'XScreenSaver', 'xsecurelock', 'xlock'):
+            self.assertIs(self.locked(self.window(self.ROOT, name)), True, name)
+        self.display.close.assert_called_once_with()
+
+    def test_one_window_for_each_monitor(self):
+        left, right = (self.window(at, 'XScreenSaver') for at in (self.LEFT, self.RIGHT))
+        self.assertIs(self.locked(left, right), True)
+        self.assertIs(self.locked(left), False)
+
+    def test_under_other_windows_the_locker_is_still_found(self):
+        self.assertIs(self.locked(
+            self.window((10, 10, 300, 80), 'Dunst'), self.window((0, 0, 1, 1), None, gone=True),
+            self.window(self.ROOT, 'picom'), self.window(self.ROOT, 'i3lock'),
+            self.window(self.LEFT, 'XTerm', override=False)), True)
+
+    def test_a_full_screen_program_is_no_locker(self):
+        self.assertIs(self.locked(self.window(self.ROOT, 'mpv'),
+                                  self.window(self.ROOT, None)), False)
+
+    def test_a_lockers_window_that_locks_nothing(self):
+        for what in ({'at': (0, 0, 100, 100)}, {'shown': False}, {'override': False}, {'gone': True}):
+            with self.subTest(**what):
+                self.assertIs(self.locked(self.window(
+                    **{'at': self.ROOT, 'name': 'i3lock'} | what)), False)
+
+    def test_only_a_window_that_covers_a_monitor_is_asked_for_its_class(self):
+        small = self.window((10, 10, 300, 80), 'Dunst')
+        self.locked(small)
+        small.get_wm_class.assert_not_called()
+
+    def test_no_monitor_is_no_answer(self):
+        with self.assertRaises(RuntimeError):
+            self.locked(self.window(self.ROOT, 'i3lock'), monitors=())
+        self.display.close.assert_called_once_with()
+
+
+class NoAnswer(LogindOnly):
     @LINUX
     def test_no_bus_is_unknown(self):
         # (the sandbox's bus address leads nowhere)

@@ -108,6 +108,8 @@ class Rig:
             mock.patch.object(input_simulation.pyperclip, 'copy',
                               lambda t: self.events.append(('copy', t))),
             mock.patch.object(input_simulation.time, 'sleep', lambda s: None),
+            # (the developer's own screen may be locked)
+            mock.patch.object(input_simulation.session_lock, 'is_locked', lambda: None),
             mock.patch.object(ConfigManager, 'get_config_value', lambda *a, **k: 0.0),
             mock.patch.object(ConfigManager, 'console_print', lambda m: self.console.append(m)),
         ]
@@ -789,6 +791,8 @@ class WindowsRig:
             mock.patch.object(input_simulation.pyperclip, 'copy',
                               lambda t: self.events.append(('copy', t))),
             mock.patch.object(input_simulation.time, 'sleep', lambda s: None),
+            # (the developer's own screen may be locked)
+            mock.patch.object(input_simulation.session_lock, 'is_locked', lambda: None),
             mock.patch.object(ConfigManager, 'get_config_value', lambda *a, **k: 0.0),
             mock.patch.object(ConfigManager, 'console_print', lambda m: None),
         ]

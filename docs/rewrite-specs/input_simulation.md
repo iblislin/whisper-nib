@@ -361,8 +361,8 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
 - After activation: 50 ms. After `copy`: 150 ms. After the paste key: 400 ms before restore.
 - xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.
-- `blocked_reason()`: 1.8 to 2.7 ms median, 4.9 ms worst of 50 (X11, 2026-12-16), asked twice per paste;
-  300 ms at most when logind hangs.
+- `session_lock.is_locked()`: 5.3 ms median, 7.3 ms worst of 50 (X11 with 101 windows, 2026-12-16), asked
+  twice per paste; 300 ms at most when logind or the X server hangs.
 - `typewrite` is synchronous and runs on the caller's (GUI) thread.
 
 ## 9. Dependents (call sites, 2026-12-06)

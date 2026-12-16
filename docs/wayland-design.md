@@ -36,7 +36,7 @@ tested without a display.
 | `wayland/virtual_keys.py` | the same `press(chord)` over the virtual-keyboard protocol | |
 | `wayland/wire.py`, `wayland/data_control.py` | a small Wayland client of the standard library; read and set both selections | open windows |
 | `wayland/shortcut.py` | the GlobalShortcuts session: bind, `Activated` / `Deactivated`, debounce | start recordings itself |
-| `session_lock.py` (not only Wayland) | `is_locked()`: logind's `LockedHint` | block longer than 300 ms |
+| `session_lock.py` (not only Wayland) | `is_locked()`: logind's `LockedHint`; in an X11 session also a known locker's window over every monitor | block longer than 300 ms |
 | `desktop_entry.py` | writes, updates and removes `~/.local/share/applications/whispernib.desktop` | act without the user's yes |
 
 Where they plug in:
@@ -89,6 +89,13 @@ The lock is asked twice, in step 2 and directly before step 6: the settle time i
 screen to lock. The remaining gap is a few milliseconds and stays. Our own window is looked for at
 the same two moments, in Qt's state and in the X server's focus: a correction is pasted on the GUI
 thread, whose own knowledge of the focus stands still meanwhile.
+
+**X11 sessions without a desktop** lock with a program that tells logind nothing. Its window can be
+seen: i3lock (and i3lock-color, which betterlockscreen starts), xscreensaver, xsecurelock and xlock
+name themselves in `WM_CLASS`; slock and xtrlock do not, and for light-locker, mate-screensaver and
+cinnamon-screensaver the source does not say. Tried with the real i3lock-color on an Xvfb: before, the
+keys of a paste and of typing moved its indicator; with the check no key was sent and the text was on
+the clipboard. On Wayland the same is not possible: swaylock's window cannot be seen.
 
 **Windows needs no lock check.** Only one desktop receives input, the Winlogon desktop while the
 workstation is locked, and applications cannot access it

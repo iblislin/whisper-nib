@@ -8,11 +8,20 @@ The question goes to logind (`LockedHint` of the session), over the system bus w
 dependency that keyring needs as well. Measured on the development machine (50 questions each, a
 new connection every time): jeepney 0.9 ms median, 1.1 ms worst; `loginctl show-session` 3.2 and
 30 ms, `busctl` 4.4 and 30 ms. It also starts no program of the host, so the AppImage's loader
-variables do not matter. is_locked() as a whole, with its thread and the second question a startx
-session needs: 2.1 and 3.1 ms, and 20 ms the first time, when jeepney is loaded.
+variables do not matter.
 
-GNOME and KDE set the hint. swaylock did not (measured); i3lock, xscreensaver and the like are not
-known to. There the answer is False although the screen is locked, and nothing here can tell.
+GNOME and KDE set the hint; the separate lockers of a plain window manager do not (measured with
+swaylock and i3lock). So in an X11 session the windows are looked at as well: the screen counts as
+locked when a window that a locker made (override-redirect, WM_CLASS in _LOCKERS) covers every
+monitor. A full-screen window alone proves nothing (games, players), and trying to grab the keyboard
+would disturb the program in front. Not asked in a Wayland session: XWayland shows no Wayland locker.
+With 101 windows this takes 4.9 ms median, 7.0 ms worst of 50; is_locked() as a whole 5.3 and 7.3 ms,
+and about 20 ms more the first time, when jeepney is loaded.
+
+What this cannot see, each from the locker's source: slock and xtrlock, which set no WM_CLASS (and
+xtrlock covers nothing by default); light-locker, mate-screensaver and cinnamon-screensaver, whose
+sources leave the class to GTK, so it was not found; swaylock on Wayland. There the answer is False
+although the screen is locked.
 
 Windows needs no question, and is_locked() is None there. Only one desktop receives input at a
 time; while the workstation is locked that is the Winlogon desktop, which applications "cannot
@@ -22,8 +31,19 @@ the password field. That is read from the documentation, not tried.
 import sys
 import threading
 
+from whisperwriter.wayland import session as wayland_session
+
 # The longest is_locked() keeps its caller waiting.
 TIMEOUT_S = 0.3
+
+# The class part of WM_CLASS of the lockers' windows, in lower case, from their sources:
+_LOCKERS = frozenset({
+    'i3lock',           # i3lock and i3lock-color (betterlockscreen starts it): xcb.c
+    'xscreensaver',     # driver/atomswm.c, one window per monitor; also while it only blanks
+                        # the screen
+    'xsecurelock',      # wm_properties.c, called in main.c
+    'xlock',            # xlockmore: xlock.c, only when built with USE_MB
+})
 
 _LOGIN1 = 'org.freedesktop.login1'
 # The caller's own session; for a process outside every session (a systemd user service, which is
@@ -36,7 +56,7 @@ _question = None            # the _Question on its way, or the last one
 
 
 class _Question:
-    """One question to logind on a thread of its own, so that a hung bus cannot hold the caller."""
+    """One question on a thread of its own, so that a hung bus or X server cannot hold the caller."""
 
     def __init__(self):
         self.answer = None
@@ -45,11 +65,25 @@ class _Question:
 
     def _run(self):
         try:
-            self.answer = _ask_logind()
-        except Exception:   # no bus, no logind, no jeepney, too slow: unknown
-            pass
+            # the windows first: a logind that hangs must not hide a locker that can be seen
+            questions = [_ask_logind]
+            if not wayland_session.is_wayland():
+                questions.insert(0, _ask_x11_windows)
+            self.answer = _any_says_yes(questions)
         finally:
             self.done.set()
+
+
+def _any_says_yes(questions):
+    """True as soon as one says so, False when all say no, else None."""
+    answer = False
+    for ask in questions:
+        try:
+            if ask():
+                return True
+        except Exception:   # no bus, no logind, no X server, a library missing, too slow: unknown
+            answer = None
+    return answer
 
 
 def is_locked():
@@ -59,9 +93,8 @@ def is_locked():
         return None
     try:
         with _guard:
-            # A question still on its way is waited for rather than asked again: logind has not
-            # answered it yet, so its answer is as fresh as a new one, and a hung bus collects no
-            # threads.
+            # A question still on its way is waited for rather than asked again: its answer is
+            # hardly older than a new one, and a hung bus collects no threads.
             if _question is None or _question.done.is_set():
                 _question = _Question()
             question = _question
@@ -103,3 +136,54 @@ def _ask_logind():
             if display != '/':
                 session = properties(display, 'Session')
         return bool(session['LockedHint'])
+
+
+def _ask_x11_windows():
+    """Whether windows of a known locker cover every monitor; raises when there is no answer."""
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.error import BadDrawable, BadWindow
+    from Xlib.protocol import request
+
+    def ask_all(windows, question, argument):
+        """(window, reply) of those that still exist. All requests go out before the first reply
+        is read, so a hundred windows cost one round trip."""
+        asked = [(window, question(display=window.display, defer=True, **{argument: window}))
+                 for window in windows]
+        for window, reply in asked:
+            try:
+                reply.reply()
+            except (BadDrawable, BadWindow):
+                continue
+            yield window, reply
+
+    display = Display()
+    try:
+        root = display.screen().root
+        uncovered = [(m.x, m.y, m.x + m.width_in_pixels, m.y + m.height_in_pixels)
+                     for m in root.xrandr_get_monitors().monitors]
+        if not uncovered:
+            raise RuntimeError('the X server names no monitor')
+        topmost_first = root.query_tree().children[::-1]
+        shown = [window for window, reply in ask_all(topmost_first, request.GetWindowAttributes, 'window')
+                 if reply.map_state == X.IsViewable and reply.override_redirect]
+        for window, at in ask_all(shown, request.GetGeometry, 'drawable'):
+            rest = [(left, top, right, bottom) for left, top, right, bottom in uncovered
+                    if not (at.x <= left and at.y <= top
+                            and at.x + at.width >= right and at.y + at.height >= bottom)]
+            if rest != uncovered and _is_locker(window):
+                uncovered = rest
+                if not uncovered:
+                    return True
+        return False
+    finally:
+        display.close()
+
+
+def _is_locker(window):
+    from Xlib.error import BadWindow
+    try:
+        found = window.get_wm_class()
+    except BadWindow:
+        return False
+    return bool(found) and found[1].lower() in _LOCKERS
