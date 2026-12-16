@@ -413,6 +413,12 @@ primary's event loop runs. A single bounded wait cannot tell "slow startup" from
 message says both ("may still be starting … try again") rather than claiming a hang it cannot
 prove.
 
+**Since #137 the wait is no longer one bounded wait.** A primary now says whether it is still
+starting (§6.4), and a launch that sees that waits up to `STARTING_TIMEOUT_S` (120 s) instead of 20 s.
+The 20 s figure stays for a holder that does not say so: one that was ready and hangs, and one of
+an older version. A start that runs out the longer limit ends in `STILL_STARTING`, which shows
+its own text, not the not-responding one.
+
 ### 6.2 Headless modes: no guard at all
 
 - `--selftest` and `--update-check` return before the guard, exactly as today (CI runs them
@@ -424,6 +430,145 @@ Any argument list containing `--replay` (and so `--replay-exit`, which needs it)
 **guest**. It takes no lock and skips `start_ipc_server()` with one printed line, so a replay
 next to the real app neither blocks nor is blocked, and does not steal its socket.
 `--debug-trace` alone is an ordinary run and is guarded.
+
+### 6.4 A primary that is still starting (#137)
+
+**The failure.** Windows test machine, right after a restart, disk busy: the first copy claimed
+the lock, logged `app start` at +55.9 s, `Qt ready` at +65.3 s and the settings window at
++72.3 s. The IPC server that answers a wake request exists only late in that time (it listens
+near the end of `initialize_components()` and answers once `app.exec()` runs). A second launch
+at, say, +30 s waited 20 s and showed 「已在執行但沒有回應」, although nothing was hung.
+
+**What the second launch needs to know.** Whether the lock holder is *starting* (no answer
+yet, one is coming) or has been *ready* (its event loop runs, so an answer is due in
+milliseconds; no answer means a hang). Everything the lock stored before was the pid, for a
+person, and on Windows nothing (a mutex has no payload).
+
+**Options looked at.**
+
+| Source of the fact | Verdict |
+|---|---|
+| The holder's pid and its **process creation time** (Windows `GetProcessTimes`, Linux `/proc/<pid>/stat`), compared with a start time written beside the lock | Rejected as the primary mechanism: it needs a file on Windows (there is none), a pid-reuse check on both, a clock that may be changed, and an extra ctypes call that nobody has run on Windows. It also answers "how old is the process", which is not the question: a process that is old and hung must not be called starting, and a young one can be ready. |
+| An **age rule** ("the lock file is younger than two minutes, so it is starting") | Rejected: the file's time is a clock fact, a hung holder younger than the limit would be waited for, and an old holder that restarts its own start (a restart hand-over) is judged by a stale mtime. |
+| **A phase the holder keeps in a kernel-tied place** | **Chosen.** The kernel ties it to the holder's life, so there is no pid to reuse, no clock, no stale value to expire. |
+
+**The mechanism.**
+
+- *Linux.* The lock file already holds the pid under the `flock`. It now holds
+  `<pid>\nstarting\n` from the moment the holder takes the lock, rewritten to `<pid>\nready\n`
+  by `single_instance.mark_ready()`. A second launch reads the file (no lock needed to read)
+  and believes `starting` only while the pid in it is alive (`os.kill(pid, 0)`).
+  - Written in place with `pwrite`, then cut to length: a reader never sees an empty file.
+  - **A holder of an older version** overwrites the file with its pid alone (that is what it
+    always did), so there is no phase line: not starting, the behaviour before #137. This is
+    why the phase lives in the file the holder rewrites on every acquisition, and not in a
+    file of its own that an old holder would leave behind.
+  - **A dead holder:** the lock is free, and the next holder rewrites the file. A reader only
+    looks while the lock is *held*. The one way the file outlives its writer under a held lock
+    is a later holder that could not write (a full disk, a read-only file): a dead pid then
+    reads as not starting. **Residual risk:** that same failure plus the dead pid reused by
+    another process reads as starting, and the second launch waits the longer limit and
+    then says "still starting" about a holder that is ready. It never kills anything, it
+    costs a longer wait and a wrong word, and it needs two unrelated failures.
+  - **A lock folder that cannot be written:** the lock cannot be made either, so the guard is
+    off (§5.3) and there is no holder to ask. A phase that fails to *write* on a lock that was
+    taken (`ENOSPC`) is swallowed: the holder has the lock, says nothing, and a second launch
+    behaves as before.
+- *Windows.* A second named mutex, `Local\<name>-starting`, created right after the main
+  one and closed by `mark_ready()` (or by the kernel when the holder dies). A second launch
+  probes with `OpenMutexW(SYNCHRONIZE)`, which only looks and never creates. Not found, access
+  denied (an object that is not ours) and any failure mean not starting. If the name is
+  already taken when the holder wants it (a squatter), the holder has no marker. A squatter can
+  only make a second launch wait longer, which §3.2's squatting argument already accepts.
+- **When "ready" is set.** `WhisperWriterApp.run()` schedules `mark_ready` with a zero timer
+  before `app.exec()`: it runs on the loop's first turn, so it cannot run while the loop is not
+  turning, and the ack of a wake request (which also needs the loop) cannot come before it.
+  The tray, the model and the first-run window are all built before it; a wake request that
+  arrives meanwhile sits in the socket backlog and is answered once the loop runs.
+  (A nested loop in `__init__` that answers earlier is still fine: an ack is an ack, whatever
+  the marker says.) On Windows `release()` also closes the marker, so a primary that gives up
+  its lock (§5.1, "cannot listen") leaves none behind; on Linux a released lock's file is
+  not read (nobody reads it while the lock is free) and the next holder rewrites it.
+
+**The claim loop.** It looks at the phase each time the lock is still held:
+
+- *starting:* the limit is `STARTING_TIMEOUT_S`, the retry interval `STARTING_RETRY_INTERVAL_S`
+  (0.5 s, because nothing can answer yet), and the launch waits quietly. At the limit the outcome
+  is `STILL_STARTING`.
+- *not starting:* the limit is `WAKE_TIMEOUT_S`, the retry 0.2 s, the outcome
+  `NOT_RESPONDING`, exactly as before.
+- *starting, then ready:* the 20 s counts **from the moment the phase changed**. A holder that
+  was ready and does not answer is therefore reported 20 s after it said ready, as fast as it
+  ever was. (20 s from the launch's own start would be shorter, but then a launch that waited
+  50 s for the start would report a hang the instant the holder became ready.)
+- *the holder dies while starting:* the lock is free at the next try, the launch is the primary.
+  The wait costs nothing it could not recover.
+
+**Why 120 s.** The measured start was 72 s from claim to window, on a disk that was busy right after a
+restart; the event loop ran a little before the window. 120 s is 1.7 times that and the figure
+the issue suggested. It is a limit on a *quiet wait that costs a few KB of process*, not a
+promise that a start takes that long. It is not 5 or 10 minutes because a first copy that
+has not come up in two minutes deserves a word to the user, and `STILL_STARTING`'s text says
+what to do next, including that the copy can be ended in the task manager if it is stuck.
+
+**One waiter, not a queue.** Several second launches during a long start would each wait, each
+hold a process and each, in the end, wake the window. A launch that sees `starting` takes a
+second lock, the waiter lock (`<lock>.wait` on Linux, `Local\<name>-waiter` on Windows, no
+phase of its own). One that finds it taken returns `WAITING` and exits 0 at once, before any
+heavy import, with nothing shown: the launch that waits will bring the window to the front, which
+is what the later launch wanted too. No dialog and no window pile up, whatever the number of
+launches. The waiter lock is held only while waiting, it is tried and never waited on (§8: no
+circular wait), and the kernel frees it if the waiter dies, after which the next launch is the
+waiter. Failing to take it (a lock directory that cannot be written) does not stop the wait.
+A launch that cannot wake at all (`CANNOT_WAKE`, no socket) is decided before the phase is read, so
+it never takes the waiter lock.
+
+**What the user sees.** Nothing, while the wait lasts, and that is a decision, not an oversight:
+
+- A window needs QtWidgets, which is the several-second import that #57 removed from this path.
+  On exactly the slow machine that has this problem, that import would be the longest part of
+  the second launch, and the wake would come later because of it. A second launch must stay cheap.
+- A dialog is the thing that piles up (one per launch) and that has to be dismissed before the
+  window appears. The first copy already gives the feedback it can (its tray icon the moment Qt is
+  ready, its window at the end); what the second launch adds is that the window then comes to the
+  front without another click.
+- The waiter prints one line (`still starting; waiting up to 120 s`). The claim runs before the log
+  file is opened (§6.1), so in the windowed build that line goes nowhere; it is for a console run
+  and for the tests.
+- At the limit the one waiter shows one dialog 「WhisperNib 還在啟動中」, loaded the same way as the
+  not-responding one (after the full imports, by the `__main__` block). Exit status 3, so that the
+  systemd unit's `RestartPreventExitStatus=3` applies to it too.
+
+If the user later wants a sign of life during the wait, a native Windows balloon from the tray
+of the waiter is the cheap option (no QtWidgets); it was not built here.
+
+**Not proved on Windows.** `OpenMutexW` and the `-starting` / `-waiter` mutexes are tested
+against a fake `kernel32` only (as the main mutex was in 0.2.1), the `ctypes` signature of
+`OpenMutexW` has not been run, and the real start-then-wake sequence on a slow machine has not been
+run. The checklist for the test machine is §6.5.
+
+### 6.5 Checklist for the Windows test machine (#137)
+
+1. Restart the machine, start WhisperNib, and within the first seconds start it again, two
+   or three times in a row (the icon, then the Start menu entry). Expected: no dialog; the settings
+   window (or the tray) comes to the front by itself once the first copy is up; the log of
+   the first copy shows one wake request.
+2. Process Explorer, Handles tab of the first copy while it starts: `Local\whisperwriter-<user>`
+   and `Local\whisperwriter-<user>-starting` are both open; after the `settings window ready`
+   line only the first one. A waiting second launch also holds `...-waiter`.
+3. Hold the first copy in a start that never ends (suspend its process in Process Explorer
+   before its tray shows) and start it again: after 120 s one dialog 「WhisperNib 還在啟動中」, exit
+   status 3; the first copy is untouched. Resume it, then start again: the window comes up at
+   once.
+4. Resume-then-hang: a copy that is up (tray visible) and suspended: the second launch reports
+   「已在執行但沒有回應」 after about 20 s, as in 0.3.2.
+5. End the first copy in the task manager while a second launch waits: the second launch becomes
+   the primary (its tray appears), with no dialog.
+6. An update from 0.3.2 (an old holder has no `-starting` mutex): a second launch during the
+   old copy's start behaves as in 0.3.2 (20 s).
+7. The ctypes signature: `OpenMutexW(SYNCHRONIZE, FALSE, name)` returns a handle for a name that
+   exists and NULL (`ERROR_FILE_NOT_FOUND`) for one that does not (a console run of the exe shows
+   the claim's own lines, `still starting; waiting up to 120 s` and `finished starting`).
 
 ## 7. Update and restart hand-over
 
@@ -487,6 +632,20 @@ committed): the test fails at pair 0 or 1 on 4 of 4 runs.
   - Round 2's version of this test set the override, so it never exercised the real rule (I3).
   - Measured against two local mutations, this test fails: round 1's `XDG_RUNTIME_DIR` lock
     path, and `_passwd_home` → `expanduser('~')`.
+- **#137, a holder that says it is starting** (the helper holds the phase until the test sends
+  a line, so no time is guessed):
+  - a launch waits past the usual limit and then wakes the primary (`test_a_launch_during_a_slow_start_...`);
+  - a start longer than the starting limit ends in `STILL_STARTING`, the holder untouched;
+  - a holder that was ready and hangs, and one that starts and then hangs, end in `NOT_RESPONDING`
+    by the usual limit (counted from the moment it said ready);
+  - a holder killed while starting makes the waiting launch the primary;
+  - a holder of an older version (pid only, never ready) is waited for as before;
+  - a third and a fourth launch return `WAITING` at once while one waits.
+  Unit tests cover the phase line (live and dead pid, no phase, garbage, a write that fails), the
+  Windows markers against a fake `kernel32` (probe never creates, squatter, failures), and the
+  claim loop with a fake clock. Each behaviour was broken once on purpose and a test failed
+  (2026-12-16: the starting limit, reporting at the limit, the reset at ready, the waiter lock,
+  a dead pid, a missing phase, the Windows close, `mark_ready` in `run()`).
 - the host: the same home seen from two host identities (two machine-ids) gives two
   primaries; with the same identity, a second launch is not primary.
 

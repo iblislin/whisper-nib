@@ -2679,6 +2679,14 @@ Takes effect after the program restarts.</source>
         <translation>它可能還在啟動（正在載入模型），請稍候再試一次。如果一直如此，請在工作管理員（Linux 上用 kill）結束 WhisperNib，再重新開啟。</translation>
     </message>
     <message>
+        <source>WhisperNib is still starting</source>
+        <translation>WhisperNib 還在啟動中</translation>
+    </message>
+    <message>
+        <source>The copy that is already running has not finished starting. Right after the computer restarted it can take a few minutes. Wait a moment, then open WhisperNib again. If it is still not up after several minutes, end WhisperNib in Task Manager (on Linux with kill), then start it again.</source>
+        <translation>已經在執行的那一份還沒有啟動完成。電腦剛重新開機之後，這可能要花上幾分鐘。請稍等一下，再開啟一次 WhisperNib。如果等了好幾分鐘仍然沒有出現，請在工作管理員（Linux 上用 kill）結束 WhisperNib，再重新開啟。</translation>
+    </message>
+    <message>
         <source>WhisperNib is already running (its window cannot be brought up)</source>
         <translation>WhisperNib 已在執行（無法喚醒視窗）</translation>
     </message>

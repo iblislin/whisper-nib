@@ -13,8 +13,13 @@ Design, prior art and the platform behaviour relied on: docs/single-instance-des
   waits for `ok`. It retries both the lock and the connection until WAKE_TIMEOUT_S: the
   primary may still be starting, or (restart, update) still exiting. It holds nothing while it
   retries, and the primary never waits on it, so there is no circular wait.
-- Three outcomes, never a silent one: PRIMARY (go on starting), WOKE (exit 0) and
-  NOT_RESPONDING (tell the user; the other process is never killed).
+- Outcomes, never a silent one: PRIMARY (go on starting), WOKE (exit 0), WAITING (exit 0: another
+  second launch already waits for the same primary), NOT_RESPONDING and STILL_STARTING (tell the
+  user; the other process is never killed).
+- The holder says "I am still starting" in a way the kernel ties to the holder's life (a phase
+  line in the lock file under the flock; a second named mutex on Windows), so a second launch can
+  tell a slow start from a hang (#137): it waits up to STARTING_TIMEOUT_S for the former and
+  keeps today's WAKE_TIMEOUT_S for the latter. Design note section 6.4.
 
 No Qt import at module level: the lock needs none, and a Qt application object is created
 only once a socket is actually needed (`ensure_app`). main.py claims before its own heavy imports
@@ -33,11 +38,25 @@ NOT_RESPONDING = 'not_responding'
 # (its path is too long for Qt and /run/user/<uid> is not usable): told so, never PRIMARY,
 # which would make a second instance (round 5, code review).
 CANNOT_WAKE = 'cannot_wake'
+# The holder is alive but was still starting when the (longer) starting limit ran out (#137).
+STILL_STARTING = 'still_starting'
+# The holder is still starting and another second launch is already waiting for it and will bring
+# its window to the front: this launch has nothing left to do (#137, no pile-up).
+WAITING = 'waiting'
 
-# How long a launch that lost the lock keeps trying. Chromium's ProcessSingleton waits 20 s for
-# its ACK; it must also cover the primary's own startup (model load before its event loop runs).
+# How long a launch that lost the lock keeps trying while the holder does NOT say it is starting.
+# Chromium's ProcessSingleton waits 20 s for its ACK. The same figure counts again from the moment
+# a holder that was starting says it is ready, so "ready and then hung" is reported as fast as it
+# always was.
 WAKE_TIMEOUT_S = 20.0
 RETRY_INTERVAL_S = 0.2
+# How long a launch waits while the holder says it is starting (#137). Measured on a Windows
+# machine whose disk was busy right after a restart: the first copy needed 72 s from its claim
+# until its settings window was ready (event loop running a little earlier). 120 s is 1.7 times
+# that, and the figure the issue itself suggested; a start that takes longer is reported as
+# "still starting", never as a hang. The wait is cheap (a poll every STARTING_RETRY_INTERVAL_S).
+STARTING_TIMEOUT_S = 120.0
+STARTING_RETRY_INTERVAL_S = 0.5
 CONNECT_WAIT_MS = 200
 ACK_WAIT_MS = 200
 
@@ -53,6 +72,16 @@ ERROR_ACCESS_DENIED = 5
 ERROR_ALREADY_EXISTS = 183
 
 LOCK_SUFFIX = '.lock'
+# The lock of the one second launch that waits for a starting primary (#137), beside the primary's.
+WAITER_SUFFIX = '.wait'
+# Windows: the extra named mutexes, appended to the primary mutex's name.
+STARTING_MUTEX_SUFFIX = '-starting'
+WAITER_MUTEX_SUFFIX = '-waiter'
+SYNCHRONIZE = 0x00100000
+
+# The phase lines in the POSIX lock file (the line after the pid).
+PHASE_STARTING = 'starting'
+PHASE_READY = 'ready'
 
 
 def instance_name(environ=None, platform=None):
@@ -87,13 +116,27 @@ def mutex_name(name=None):
     return 'Local\\' + (name or instance_name()).replace('\\', '_')
 
 
+def _pid_alive(pid):
+    """POSIX only (os.kill(pid, 0) on Windows would end the process)."""
+    if pid <= 0 or os.name != 'posix':
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True         # PermissionError: it exists
+    return True
+
+
 class PosixLock:
     """flock on a per-user file. The file is never deleted (unlink + recreate lets two
     processes each lock a different inode of one path)."""
 
-    def __init__(self, path):
+    def __init__(self, path, phases=True):
         self.path = path
         self.fd = None
+        self.phases = phases        # the waiter's lock (#137) has no phase to tell
 
     def try_acquire(self):
         """True when this process now holds the lock; False when another process holds it.
@@ -113,13 +156,52 @@ class PosixLock:
             os.close(fd)
             raise
         self.fd = fd
+        self._write_phase(PHASE_STARTING)
+        return True
+
+    def _write_phase(self, phase):
+        """`<pid>\n<phase>\n`, replacing whatever an earlier holder left. Written in place and
+        cut to length afterwards, so a reader never sees an empty file in between. Best effort:
+        a failure only means a second launch cannot tell the phase (it then waits as before).
+        The first line is for a person; the second is read by is_starting()."""
+        if self.fd is None:
+            return
         try:
-            # For a person looking at the file; nothing reads it to decide anything.
-            os.ftruncate(fd, 0)
-            os.write(fd, f'{os.getpid()}\n'.encode('ascii'))
+            data = f'{os.getpid()}\n{phase}\n'.encode('ascii') if self.phases \
+                else f'{os.getpid()}\n'.encode('ascii')
+            os.pwrite(self.fd, data, 0)
+            os.ftruncate(self.fd, len(data))
         except OSError:
             pass
-        return True
+
+    def mark_ready(self):
+        """The holder's event loop is running: it now answers a wake request."""
+        if self.phases:
+            self._write_phase(PHASE_READY)
+
+    def is_starting(self):
+        """Whether the process that holds this lock says it is still starting. Call it on a lock
+        this process does NOT hold (it lost try_acquire).
+
+        The line is only trusted while its pid is alive: a holder that died while starting leaves
+        "starting" behind, but then the lock is free and nobody reads it; the one case where
+        the file outlives its writer under a held lock is a later holder that could not write
+        (a full disk), and a dead pid then gives False. A reused pid in that same case is the
+        residual risk (design note 6.4). A holder of an older version overwrites the file with
+        its pid alone, which has no phase line: False, the behaviour before #137."""
+        try:
+            with open(self.path, 'rb') as f:
+                text = f.read(64).decode('ascii', 'replace')
+        except OSError:
+            return False
+        words = text.split()
+        if len(words) < 2 or words[1] != PHASE_STARTING:
+            return False
+        try:
+            pid = int(words[0])
+        except ValueError:
+            return False
+        return _pid_alive(pid)
 
     def release(self):
         fd, self.fd = self.fd, None
@@ -130,10 +212,12 @@ class PosixLock:
 class WindowsMutex:
     """A named mutex used for its existence only: never owned, never waited on."""
 
-    def __init__(self, name, kernel32=None):
+    def __init__(self, name, kernel32=None, phases=True):
         self.name = name
         self.handle = None
         self._k = kernel32
+        self.phases = phases        # the waiter's mutex (#137) has no phase to tell
+        self.starting_handle = None
 
     def _kernel32(self):
         if self._k is None:
@@ -143,6 +227,8 @@ class WindowsMutex:
             k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
             k.CloseHandle.restype = ctypes.c_int
             k.CloseHandle.argtypes = [ctypes.c_void_p]
+            k.OpenMutexW.restype = ctypes.c_void_p
+            k.OpenMutexW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
             k.get_last_error = ctypes.get_last_error
             self._k = k
         return self._k
@@ -164,9 +250,54 @@ class WindowsMutex:
             k.CloseHandle(handle)
             return False
         self.handle = handle
+        self._mark_starting()
         return True
 
+    def _mark_starting(self):
+        """Hold a second named mutex, `<name>-starting`, until mark_ready(). A kernel object has
+        no pid to reuse, no clock and no folder: it exists exactly as long as the holder keeps
+        its handle, and the kernel closes that when the holder dies. Best effort: when the name
+        is already taken (a squatter) or the call fails, there is no marker and a second launch
+        behaves as before #137."""
+        if not self.phases:
+            return
+        try:
+            k = self._kernel32()
+            handle = k.CreateMutexW(None, False, self.name + STARTING_MUTEX_SUFFIX)
+            error = k.get_last_error()
+            if not handle:
+                return
+            if error == ERROR_ALREADY_EXISTS:
+                k.CloseHandle(handle)
+                return
+            self.starting_handle = handle
+        except Exception:  # noqa: BLE001 -- the marker is an extra, never a reason not to start
+            pass
+
+    def mark_ready(self):
+        """The holder's event loop is running: it now answers a wake request."""
+        handle, self.starting_handle = self.starting_handle, None
+        if handle is not None:
+            self._kernel32().CloseHandle(handle)
+
+    def is_starting(self):
+        """Whether the holder still has its `-starting` mutex open. Call it on a lock this
+        process does NOT hold. OpenMutexW only looks: unlike CreateMutexW it never makes the
+        object, so a probe cannot disturb the holder, and nothing is left to close but the probe's
+        own handle. Not found, access denied (a squatter's object: not ours to trust) and any
+        failure all mean False, the behaviour before #137."""
+        try:
+            k = self._kernel32()
+            handle = k.OpenMutexW(SYNCHRONIZE, False, self.name + STARTING_MUTEX_SUFFIX)
+            if not handle:
+                return False
+            k.CloseHandle(handle)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
     def release(self):
+        self.mark_ready()
         handle, self.handle = self.handle, None
         if handle is not None:
             self._kernel32().CloseHandle(handle)
@@ -177,6 +308,16 @@ def make_lock(platform=None, environ=None, kernel32=None):
     if platform == 'win32':
         return WindowsMutex(mutex_name(instance_name(environ, platform)), kernel32=kernel32)
     return PosixLock(lock_path(environ))
+
+
+def make_waiter_lock(platform=None, environ=None, kernel32=None):
+    """The lock of the one second launch that waits for a starting primary (#137): the primary's
+    lock name plus a suffix, with no phase of its own."""
+    platform = sys.platform if platform is None else platform
+    if platform == 'win32':
+        return WindowsMutex(mutex_name(instance_name(environ, platform)) + WAITER_MUTEX_SUFFIX,
+                            kernel32=kernel32, phases=False)
+    return PosixLock(lock_path(environ) + WAITER_SUFFIX, phases=False)
 
 
 # The QCoreApplication _ensure_qt_app made, if it made one; claim() shuts it down again.
@@ -280,6 +421,18 @@ def held():
     return _held
 
 
+def mark_ready():
+    """The primary's event loop is running (main.WhisperWriterApp.run, from the loop's first
+    turn): a second launch may stop treating this process as starting. Harmless when no lock is
+    held (a guest, the guard off) and never raises."""
+    lock = _held
+    if lock is not None:
+        try:
+            lock.mark_ready()
+        except Exception as e:  # noqa: BLE001
+            print(f'Single instance: cannot mark this run ready ({e!r}).')
+
+
 def release():
     """Let go of the primary lock (cleanup before exit or restart); harmless when not held."""
     global _held
@@ -288,14 +441,37 @@ def release():
         lock.release()
 
 
+def _holder_starting(lock, log):
+    """Whether the holder of `lock` says it is still starting; a lock without the question (a
+    test double) or one that cannot answer says no, which is the behaviour before #137."""
+    ask = getattr(lock, 'is_starting', None)
+    if ask is None:
+        return False
+    try:
+        return bool(ask())
+    except Exception as e:  # noqa: BLE001
+        log(f'Single instance: cannot read the holder\'s phase ({e!r}); treating it as ready.')
+        return False
+
+
 def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
-          sleep=time.sleep, log=print, ensure_app=_ensure_qt_app):
+          sleep=time.sleep, log=print, ensure_app=_ensure_qt_app,
+          starting_timeout_s=STARTING_TIMEOUT_S, waiter_lock=None):
     """Become the primary, or wake the one that is.
 
-    Returns PRIMARY, WOKE, NOT_RESPONDING or CANNOT_WAKE. Fails open (PRIMARY, one log line) on
-    any unexpected exception, in the lock or in the waking (design note §5.3)."""
+    Returns PRIMARY, WOKE, WAITING, STILL_STARTING, NOT_RESPONDING or CANNOT_WAKE. Fails open
+    (PRIMARY, one log line) on any unexpected exception, in the lock or in the waking (design
+    note §5.3).
+
+    While the holder says it is starting (#137) the limit is `starting_timeout_s` and the retry
+    slower, and only one second launch waits (`waiter_lock`): a further one returns WAITING at
+    once. When the holder says it is ready, the limit is `timeout_s` counted from that moment."""
     global _held
-    deadline = clock() + timeout_s
+    started = clock()
+    deadline = started + timeout_s
+    starting_deadline = started + starting_timeout_s
+    starting = False                # the holder's phase at the last look
+    waiter = None                   # this launch's waiter lock, once it has taken it
     waker_made = waker
     try:
         # Fail open (design note §5.3): a guard that stops WhisperWriter from starting at all
@@ -314,18 +490,55 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
             except Exception as e:  # noqa: BLE001
                 log(f'Single instance: cannot take the lock ({e!r}); the guard is off for this run.')
                 return PRIMARY
-            if clock() >= deadline:
-                log(f'Single instance: another WhisperNib holds the lock but is not responding '
-                    f'(no answer within {timeout_s:g} s).')
-                return NOT_RESPONDING
-            try:
-                if waker_made is None:
+            if waker_made is None:
+                # Before the phase is read: a launch with no socket to wake with must not take
+                # the waiter lock, and reports at once whatever the holder is doing.
+                try:
                     name = instance_name()
                     if name is None:
                         log('Single instance: another WhisperNib holds the lock, but it cannot '
                             'be woken: this user has no local socket.')
                         return CANNOT_WAKE
                     waker_made = Waker(name, ensure_app=ensure_app)
+                except Exception as e:  # noqa: BLE001 -- the same fail-open rule as the lock
+                    log(f'Single instance: cannot reach the running WhisperNib ({e!r}); the '
+                        'guard is off for this run.')
+                    return PRIMARY
+            now = clock()
+            seen = _holder_starting(lock, log)
+            if seen and not starting:
+                # First sight of a starting holder: only one second launch waits for it.
+                # (Kept for the rest of the claim: a second try would find our own lock busy.)
+                if waiter is None:
+                    try:
+                        candidate = waiter_lock or make_waiter_lock()
+                        taken = candidate.try_acquire()
+                    except Exception as e:  # noqa: BLE001 -- the waiting is an extra; wait anyway
+                        log(f'Single instance: cannot take the waiter lock ({e!r}); '
+                            'waiting anyway.')
+                        candidate, taken = None, True
+                    if not taken:
+                        log('Single instance: WhisperNib is still starting and another launch '
+                            'is already waiting for it; that one brings it to the front.')
+                        return WAITING
+                    waiter = candidate
+                log(f'Single instance: WhisperNib is still starting; waiting up to '
+                    f'{starting_timeout_s:g} s for it.')
+            elif starting and not seen:
+                # It said "ready": the usual limit counts from here, so a holder that was ready
+                # and does not answer is reported as fast as it always was.
+                deadline = now + timeout_s
+                log('Single instance: WhisperNib finished starting.')
+            starting = seen
+            if now >= (starting_deadline if starting else deadline):
+                if starting:
+                    log(f'Single instance: WhisperNib is still starting after '
+                        f'{starting_timeout_s:g} s.')
+                    return STILL_STARTING
+                log(f'Single instance: another WhisperNib holds the lock but is not responding '
+                    f'(no answer within {timeout_s:g} s).')
+                return NOT_RESPONDING
+            try:
                 woke = waker_made.step()
             except Exception as e:  # noqa: BLE001 -- the same fail-open rule as the lock
                 log(f'Single instance: cannot reach the running WhisperNib ({e!r}); the guard '
@@ -334,8 +547,10 @@ def claim(timeout_s=WAKE_TIMEOUT_S, lock=None, waker=None, clock=time.monotonic,
             if woke:
                 log('Single instance: WhisperNib is already running; it was brought to the front.')
                 return WOKE
-            sleep(RETRY_INTERVAL_S)
+            sleep(STARTING_RETRY_INTERVAL_S if starting else RETRY_INTERVAL_S)
     finally:
+        if waiter is not None:
+            waiter.release()
         if waker_made is not None:
             waker_made.close()
         # After the socket is gone; whatever the outcome, the application object the rest of

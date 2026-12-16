@@ -2578,6 +2578,19 @@ class ExitAndRestartSpec(Base):
         self.assertEqual(caught.exception.code, 5)
         app.exec.assert_called_once_with()
 
+    def test_run_tells_a_second_launch_it_is_ready_from_the_event_loops_first_turn(self):
+        # #137: "ready" is set by a zero timer, so it is not set until the loop runs, and
+        # never before app.exec() is entered
+        order = []
+        app = mock.Mock()
+        app.exec.side_effect = lambda: order.append('exec') or 0
+        host = self.host(app=app)
+        with mock.patch.object(main, 'QTimer') as timer:
+            timer.singleShot.side_effect = lambda ms, fn: order.append(('timer', ms, fn))
+            with self.assertRaises(SystemExit):
+                host.run()
+        self.assertEqual(order, [('timer', 0, single_instance.mark_ready), 'exec'])
+
 
 # --------------------------------------------------------------------------------------------
 # Activation key handling
@@ -3142,6 +3155,7 @@ class EntryPointSpec(Base):
         order = self.order = []
         namespace = dict(vars(main), WhisperWriterApp=self.fake_cls, __name__='__main__',
                          report_not_responding=lambda: order.append('not-responding dialog'),
+                         report_still_starting=lambda: order.append('still-starting dialog'),
                          report_cannot_wake=lambda: order.append('cannot-wake dialog'))
         from whisperwriter import selftest
         from whisperwriter import updater
@@ -3189,6 +3203,21 @@ class EntryPointSpec(Base):
         self.assertNotEqual(caught.exception.code, 0)
         self.fake_cls.assert_not_called()
         self.assertEqual(self.order, ['claim', 'not-responding dialog'])
+
+    def test_a_second_launch_waiting_for_a_starting_primary_ends_this_one_quietly(self):
+        # #137: another launch brings the window to the front, so this one only leaves
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py'], claim=single_instance.WAITING)
+        self.assertEqual(caught.exception.code, 0)
+        self.fake_cls.assert_not_called()
+        self.assertEqual(self.order, ['claim'])
+
+    def test_a_primary_that_was_still_starting_at_the_limit_is_told_so_not_called_hung(self):
+        with self.assertRaises(SystemExit) as caught:
+            self.run_block(['main.py'], claim=single_instance.STILL_STARTING)
+        self.assertEqual(caught.exception.code, single_instance.EXIT_NOT_RESPONDING)
+        self.fake_cls.assert_not_called()
+        self.assertEqual(self.order, ['claim', 'still-starting dialog'])
 
     def test_a_running_instance_with_no_wake_channel_is_reported_not_joined(self):
         # Round 5 (code review): never a second instance, never a traceback
@@ -3268,6 +3297,22 @@ class NotRespondingReportSpec(Base):
                          'WhisperNib 已在執行（無法喚醒視窗）')
         self.assertNotEqual(i18n.translate_in('zh_TW', 'main', main.CANNOT_WAKE_MESSAGE),
                             main.CANNOT_WAKE_MESSAGE)
+
+    def test_the_still_starting_report_says_wait_not_that_it_hangs(self):
+        shown = []
+        with mock.patch.object(main.Modal, 'message',
+                               lambda parent, title, text: shown.append((title, text))), \
+                mock.patch.object(main, 'apply_theme'), \
+                mock.patch.object(main.i18n, 'apply', return_value='en'):
+            main.report_still_starting()
+        self.assertEqual(shown, [(main.STILL_STARTING_TITLE, main.STILL_STARTING_MESSAGE)])
+        self.assertNotIn('not responding', main.STILL_STARTING_TITLE)
+        self.assertEqual(i18n.translate_in('zh_TW', 'main', main.STILL_STARTING_TITLE),
+                         'WhisperNib 還在啟動中')
+        body = i18n.translate_in('zh_TW', 'main', main.STILL_STARTING_MESSAGE)
+        self.assertNotEqual(body, main.STILL_STARTING_MESSAGE)
+        self.assertIn('稍等', body)
+        self.assertNotIn('沒有回應', body)
 
     def test_the_texts_are_in_the_catalogue_in_zh_tw(self):
         self.assertEqual(i18n.translate_in('zh_TW', 'main', main.NOT_RESPONDING_TITLE),

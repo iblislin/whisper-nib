@@ -45,8 +45,11 @@ if hasattr(signal, 'SIGUSR1'):
 from whisperwriter import single_instance  # noqa: E402
 
 _CLAIM = single_instance.claim_at_entry(sys.argv[1:]) if __name__ == '__main__' else None
-if _CLAIM == single_instance.WOKE:
-    sys.exit(0)         # the running copy came to the front; nothing was loaded or written
+if _CLAIM in (single_instance.WOKE, single_instance.WAITING):
+    # WOKE: the running copy came to the front. WAITING (#137): the copy is still starting and
+    # another second launch already waits for it, and brings it to the front. Either way nothing
+    # was loaded or written.
+    sys.exit(0)
 
 # The start-up priority guard (#100): a launch below normal priority (Task Scheduler starts a task at
 # BelowNormal by default, and a child inherits its parent's class) is lifted to normal here, before
@@ -178,6 +181,14 @@ NOT_RESPONDING_MESSAGE = QT_TRANSLATE_NOOP(
     'main', 'It may still be starting (loading the model): wait a moment and try again. If it '
             'stays like this, end WhisperNib in Task Manager (on Linux with kill), then '
             'start it again.')
+# A second launch waited the longest it ever waits (single_instance.STARTING_TIMEOUT_S) for a copy
+# that says it is still starting (#137). It is not reported as hung: it never said so.
+STILL_STARTING_TITLE = QT_TRANSLATE_NOOP('main', 'WhisperNib is still starting')
+STILL_STARTING_MESSAGE = QT_TRANSLATE_NOOP(
+    'main', 'The copy that is already running has not finished starting. Right after the computer '
+            'restarted it can take a few minutes. Wait a moment, then open WhisperNib again. If it '
+            'is still not up after several minutes, end WhisperNib in Task Manager (on Linux with '
+            'kill), then start it again.')
 # A second launch found a running WhisperWriter it has no way to wake: this user has no local
 # socket (its path is too long, and there is no private /run/user directory).
 CANNOT_WAKE_TITLE = QT_TRANSLATE_NOOP(
@@ -603,6 +614,11 @@ def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MES
     apply_theme(app)
     i18n.apply(None, app)
     Modal.message(None, tr(title), tr(message))
+
+
+def report_still_starting():
+    """The running copy was still starting when the longest wait ran out (#137)."""
+    report_not_responding(STILL_STARTING_TITLE, STILL_STARTING_MESSAGE)
 
 
 def report_cannot_wake():
@@ -1872,6 +1888,9 @@ class WhisperWriterApp(QObject):
         QProcess.startDetached(sys.executable, args)
 
     def run(self):
+        # From the loop's first turn, not before: "ready" tells a second launch that this
+        # process answers a wake request now (single_instance.mark_ready, #137).
+        QTimer.singleShot(0, single_instance.mark_ready)
         sys.exit(self.app.exec())
 
     # ----------------------------------------------------------------------------------
@@ -2079,6 +2098,9 @@ if __name__ == '__main__':
     guest = _is_replay_run(sys.argv[1:])
     if _CLAIM == single_instance.NOT_RESPONDING:
         report_not_responding()
+        sys.exit(single_instance.EXIT_NOT_RESPONDING)
+    if _CLAIM == single_instance.STILL_STARTING:
+        report_still_starting()
         sys.exit(single_instance.EXIT_NOT_RESPONDING)
     if _CLAIM == single_instance.CANNOT_WAKE:
         report_cannot_wake()
