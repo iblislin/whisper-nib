@@ -360,12 +360,12 @@ def blocked_reason():
     return None
 
 
-def _stop_if_blocked(text):
+def _stop_if_blocked(text, route):
     """Directly before a key: raise PasteNotSent, with the whole `text` on the clipboard, when no
     key may be sent."""
     reason = blocked_reason()
     if reason is not None:
-        pyperclip.copy(text)
+        route.set_selections(text)
         raise PasteNotSent(reason)
 
 
@@ -386,10 +386,141 @@ def run_command_or_exit_on_failure(command):
         sys.exit(1)
 
 
+class X11Route:
+    """How one clipboard paste is done on this desktop: which window is in front, the clipboard,
+    and the keys. InputSimulator decides the order of the steps and asks one route for each
+    (docs/wayland-design.md section 3). This one is an X server's; the others say what differs."""
+
+    def target(self):
+        """The window in front, or None when the desktop does not say."""
+        return active_window_id()
+
+    def activate(self, target):
+        activate_window(target)
+        time.sleep(_ACTIVATE_SETTLE_S)
+
+    def paste_key(self, target):
+        return paste_key_for_window(target)
+
+    def read_selections(self):
+        """What the user had copied, for restore(); None when there is nothing to put back."""
+        return read_clipboard_for_restore()
+
+    def set_selections(self, text):
+        pyperclip.copy(text)
+
+    def settle(self):
+        """Wait until other programs can see what set_selections() set."""
+        time.sleep(CLIPBOARD_SETTLE_DELAY)
+
+    def restore(self, saved):
+        pyperclip.copy(saved)
+
+    def press_paste(self, typist, text, target, paste_key, erase, replace, note):
+        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
+
+        Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
+        our own keys for user activity. Arming also happens inside the bracket, so only a
+        later real keystroke can disarm it.
+
+        The screen may have locked since typewrite() asked (the settle pause alone is long
+        enough), so each run asks again right before it.
+        """
+        replaced = 0
+        burst_failed = False
+        if erase:
+            _stop_if_blocked(text, self)
+            with typist.last_paste.synthetic(replace.guard) as refusal:
+                if refusal:
+                    note = f'the guard changed before the first BackSpace: {refusal}'
+                else:
+                    burst = subprocess.run(
+                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(erase),
+                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
+                    if burst.returncode == 0:
+                        replaced = erase
+                    else:
+                        note = 'the BackSpace burst failed part-way'
+                        burst_failed = True
+
+        try:
+            _stop_if_blocked(text, self)
+        except PasteNotSent:
+            if replaced or burst_failed:
+                typist.last_paste.disarm('the paste did not go out cleanly')
+            raise
+        with typist.last_paste.synthetic():
+            chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
+            pasted = chord.returncode == 0
+            if pasted and not burst_failed:
+                typist.last_paste.arm(text, target)
+            else:
+                typist.last_paste.disarm('the paste did not go out cleanly')
+        return pasted, replaced, note
+
+
+class WindowsRoute(X11Route):
+    """The same steps on Windows (the functions they call ask for the platform); the keys differ."""
+
+    def press_paste(self, typist, text, target, paste_key, erase, replace, note):
+        """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
+        `paste_key` is only logged: Windows always gets Ctrl+V (spec quirk, kept).
+
+        Same shape as X11Route.press_paste: every key we send is inside LastPaste.synthetic(), because
+        the keyboard hook that watches the user reports our own SendInput keys too, and the
+        paste is armed inside the bracket. The one difference is the guard: the foreground
+        window is read again inside the bracket, right before the first BackSpace.
+        """
+        replaced = 0
+        try:
+            if erase:
+                def guard():
+                    refusal = replace.guard() if replace.guard else None
+                    if refusal is None and active_window_id() != target:
+                        return 'the target window lost the focus'
+                    return refusal
+
+                with typist.last_paste.synthetic(guard) as refusal:
+                    if refusal:
+                        note = f'the guard changed before the first BackSpace: {refusal}'
+                    else:
+                        for _ in range(erase):
+                            typist.keyboard.press(Key.backspace)
+                            typist.keyboard.release(Key.backspace)
+                            time.sleep(BACKSPACE_DELAY_MS / 1000)
+                        replaced = erase
+
+            with typist.last_paste.synthetic():
+                with typist.keyboard.pressed(Key.ctrl):
+                    typist.keyboard.press('v')
+                    typist.keyboard.release('v')
+                typist.last_paste.arm(text, target)
+        except BaseException:
+            # A key that would not send leaves the caret anywhere: nothing may stay armed.
+            typist.last_paste.disarm('the paste did not go out cleanly')
+            raise
+        return True, replaced, note
+
+
+def route_for_session():
+    """The PasteRoute of this platform and session."""
+    return WindowsRoute() if sys.platform == 'win32' else X11Route()
+
+
 class InputSimulator:
     """Inserts transcribed text using the configured `post_processing.input_method`."""
 
+    _route = None
+
+    @property
+    def route(self):
+        """Chosen once; here and not only in __init__, because tests build with __new__."""
+        if self._route is None:
+            self._route = route_for_session()
+        return self._route
+
     def __init__(self):
+        self._route = route_for_session()
         self.input_method = ConfigManager.get_config_value('post_processing', 'input_method')
         # Window focused when the current recording began; see remember_target_window().
         self.target_window_id = None
@@ -411,7 +542,7 @@ class InputSimulator:
 
         Called when recording starts; the value is kept until the next call.
         """
-        self.target_window_id = active_window_id()
+        self.target_window_id = self.route.target()
 
     def typewrite(self, text, replace=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
@@ -439,7 +570,7 @@ class InputSimulator:
         with _TYPING_LOCK:
             # (--simulate-error target-gone spends its kind here: a live window counts as closed)
             if target and (simulate.take('target-gone') or not window_exists(target)):
-                pyperclip.copy(text)
+                self.route.set_selections(text)
                 raise TargetWindowGone(target)
             self.target_window_id = target
             return self._typewrite(text, None)
@@ -449,7 +580,7 @@ class InputSimulator:
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
         simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
-        _stop_if_blocked(text)
+        _stop_if_blocked(text, self.route)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
@@ -472,7 +603,7 @@ class InputSimulator:
         checked = time.monotonic()
         for char in text:
             if time.monotonic() - checked >= _TYPING_CHECK_S:
-                _stop_if_blocked(text)      # a long text takes seconds
+                _stop_if_blocked(text, self.route)      # a long text takes seconds
                 checked = time.monotonic()
             self.keyboard.press(char)
             self.keyboard.release(char)
@@ -491,35 +622,27 @@ class InputSimulator:
         if not wait_for_modifiers_released():
             ConfigManager.console_print(
                 'A modifier key is still held after 1.5 s; pasting anyway.')
-        saved = read_clipboard_for_restore()
+        route = self.route
+        saved = route.read_selections()
 
-        target = self.target_window_id or active_window_id()
+        target = self.target_window_id or route.target()
         if target:
-            activate_window(target)
-            time.sleep(_ACTIVATE_SETTLE_S)
+            route.activate(target)
 
-        on_windows = sys.platform == 'win32'
         erase, note = self._replace_plan(replace, target)
 
-        paste_key = paste_key_for_window(target)
+        paste_key = route.paste_key(target)
         ConfigManager.console_print(
             f'Pasting into window {target} (class {window_class(target) or "unknown"}) '
             f'with {paste_key}.')
 
-        pyperclip.copy(text)
-        time.sleep(CLIPBOARD_SETTLE_DELAY)
-
-        if on_windows:
-            # The per-class paste key is only logged here; Windows always gets Ctrl+V
-            # (spec quirk, kept).
-            pasted, replaced, note = self._paste_windows(text, target, erase, replace, note)
-        else:
-            pasted, replaced, note = self._paste_x11(text, target, paste_key, erase,
-                                                     replace, note)
+        route.set_selections(text)
+        route.settle()
+        pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
 
         if saved is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
-            pyperclip.copy(saved)
+            route.restore(saved)
         return PasteResult(pasted, replaced, note)
 
     @staticmethod
@@ -536,86 +659,6 @@ class InputSimulator:
         if active_window_id() != target:
             return 0, 'the target window did not take focus'
         return replace.chars, None
-
-    def _paste_windows(self, text, target, erase, replace, note):
-        """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
-
-        Same shape as _paste_x11: every key we send is inside LastPaste.synthetic(), because
-        the keyboard hook that watches the user reports our own SendInput keys too, and the
-        paste is armed inside the bracket. The one difference is the guard: the foreground
-        window is read again inside the bracket, right before the first BackSpace.
-        """
-        replaced = 0
-        try:
-            if erase:
-                def guard():
-                    refusal = replace.guard() if replace.guard else None
-                    if refusal is None and active_window_id() != target:
-                        return 'the target window lost the focus'
-                    return refusal
-
-                with self.last_paste.synthetic(guard) as refusal:
-                    if refusal:
-                        note = f'the guard changed before the first BackSpace: {refusal}'
-                    else:
-                        for _ in range(erase):
-                            self.keyboard.press(Key.backspace)
-                            self.keyboard.release(Key.backspace)
-                            time.sleep(BACKSPACE_DELAY_MS / 1000)
-                        replaced = erase
-
-            with self.last_paste.synthetic():
-                with self.keyboard.pressed(Key.ctrl):
-                    self.keyboard.press('v')
-                    self.keyboard.release('v')
-                self.last_paste.arm(text, target)
-        except BaseException:
-            # A key that would not send leaves the caret anywhere: nothing may stay armed.
-            self.last_paste.disarm('the paste did not go out cleanly')
-            raise
-        return True, replaced, note
-
-    def _paste_x11(self, text, target, paste_key, erase, replace, note):
-        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
-
-        Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
-        our own keys for user activity. Arming also happens inside the bracket, so only a
-        later real keystroke can disarm it.
-
-        The screen may have locked since typewrite() asked (the settle pause alone is long
-        enough), so each run asks again right before it.
-        """
-        replaced = 0
-        burst_failed = False
-        if erase:
-            _stop_if_blocked(text)
-            with self.last_paste.synthetic(replace.guard) as refusal:
-                if refusal:
-                    note = f'the guard changed before the first BackSpace: {refusal}'
-                else:
-                    burst = subprocess.run(
-                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(erase),
-                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
-                    if burst.returncode == 0:
-                        replaced = erase
-                    else:
-                        note = 'the BackSpace burst failed part-way'
-                        burst_failed = True
-
-        try:
-            _stop_if_blocked(text)
-        except PasteNotSent:
-            if replaced or burst_failed:
-                self.last_paste.disarm('the paste did not go out cleanly')
-            raise
-        with self.last_paste.synthetic():
-            chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
-            pasted = chord.returncode == 0
-            if pasted and not burst_failed:
-                self.last_paste.arm(text, target)
-            else:
-                self.last_paste.disarm('the paste did not go out cleanly')
-        return pasted, replaced, note
 
     def cleanup(self):
         """Stop the dotool child, if one is running. Safe to call more than once.

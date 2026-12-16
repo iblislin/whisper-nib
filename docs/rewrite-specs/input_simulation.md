@@ -281,6 +281,11 @@ Goal: insert text by placing it on the clipboard and sending the paste shortcut 
 window, because per-character synthetic typing is unreliable for CJK text and is intercepted by
 input methods. Afterwards the previous clipboard content is restored.
 
+Who does what (0.3.4, #49): the simulator decides the order of the steps and asks one route object,
+chosen when it is built (`route_for_session()`), for the window in front, the clipboard, the pause
+and the keys. `X11Route` is this section, `WindowsRoute` section 7; `tests/test_paste_routes.py` pins
+the order of the questions.
+
 The observable sequence, in order:
 
 1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after

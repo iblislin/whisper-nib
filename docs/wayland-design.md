@@ -232,7 +232,8 @@ keeps its path right.
    locked, none into our own window, no replace when the target is unknown, `reports_activity` False
    under Wayland. Fixes both faults found on KDE without any new route. `wayland/session.py` holds
    only `is_wayland()` so far.
-2. **The seam.** `PasteRoute` with `X11Route` and `WindowsRoute`: moved code, the spec tests unchanged.
+2. **The seam. Built.** `X11Route` and `WindowsRoute` in `input_simulation.py`: moved code, the spec
+   tests unchanged. There is no class `PasteRoute`: `X11Route` is the base the others change.
 3. **data-control.** `wire.py`, `data_control.py`; KDE keeps the user's clipboard again, still with
    `xdotool`. Shift+Insert and both selections in Wayland sessions.
 4. **virtual keyboard.** sway and Hyprland paste everywhere. No permission, so no page yet.
