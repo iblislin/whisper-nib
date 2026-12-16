@@ -34,9 +34,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import error_log, main, session_lock, simulate  # noqa: E402
+from whisperwriter import error_log, main, session_lock, simulate, update_blockers  # noqa: E402
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, ReplaceRequest  # noqa: E402
+from whisperwriter.wayland import data_control  # noqa: E402
 from whisperwriter.key_listener import PynputBackend  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import correction_popup as cp  # noqa: E402
@@ -47,6 +48,7 @@ import test_correction_popup  # noqa: E402
 LINUX = unittest.skipUnless(sys.platform == 'linux', 'logind is Linux')
 OWN, DISPLAY = '/org/freedesktop/login1/session/auto', '/org/freedesktop/login1/session/_32'
 PASTE = ['xdotool', 'key', '--clearmodifiers', 'ctrl+v']
+WAYLAND_PASTE = ['xdotool', 'key', '--clearmodifiers', 'shift+Insert']
 
 
 # -- is the screen locked? ---------------------------------------------------------------------
@@ -320,7 +322,17 @@ class PasteCase(unittest.TestCase):
             self.events.append(list(argv))
             return SimpleNamespace(returncode=0)
 
+        class Desk:
+            """The compositor of a Wayland session: its clipboard writes are `copy` events too."""
+            open = staticmethod(lambda: None)
+            read_selections = staticmethod(
+                lambda which: dict.fromkeys(which, data_control.text_content('OLD')))
+            set_text = staticmethod(lambda text: self.events.append(('copy', text)))
+            restore = staticmethod(lambda saved: self.events.append(
+                ('copy', saved['clipboard']['UTF8_STRING'].decode())))
+
         for target, name, value in (
+                (sim_mod, 'Compositor', Desk),
                 (session_lock, 'is_locked', answer('locked')),
                 (sim_mod, 'own_window_has_focus', answer('own')),
                 (sim_mod.wayland_session, 'is_wayland', lambda: self.wayland),
@@ -461,7 +473,17 @@ class OurOwnWindow(PasteCase):
 
     def test_another_window_in_front_gets_the_paste(self):
         self.assertTrue(self.sim.typewrite('你好').pasted)
-        self.assertEqual(self.runs(), [PASTE])
+        self.assertEqual(self.runs(), [WAYLAND_PASTE])
+
+    def test_the_lock_is_asked_twice_here_too(self):
+        self.locked = [False, True]
+        self.refused('screen-locked', '你好')
+        self.assertEqual(self.runs(), [])
+        self.events.clear()
+        self.locked = [False]
+        self.assertTrue(self.sim.typewrite('你好').pasted)
+        self.assertEqual(self.events, ['locked?', 'own?', ('copy', '你好'), 'locked?', 'own?',
+                                       WAYLAND_PASTE, ('copy', 'OLD')])
 
     def test_x11_does_not_even_ask(self):
         self.wayland, self.own = False, [True]
@@ -510,7 +532,7 @@ class ReplacingInAWaylandSession(PasteCase):
         result = self.sim.typewrite('新的字', replace=ReplaceRequest(3, lambda: None))
         self.assertEqual((result.pasted, result.replaced), (True, 0))
         self.assertIn('Wayland', result.note)
-        self.assertEqual(self.runs(), [PASTE])
+        self.assertEqual(self.runs(), [WAYLAND_PASTE])
 
     def test_the_last_paste_says_it_is_not_supported(self):
         self.sim.typewrite('舊的字')
@@ -628,8 +650,10 @@ class TheUserIsTold(PasteCase):
                     host.announce_paste.assert_not_called()
 
     def test_the_words(self):
-        for code in ('screen-locked', 'own-window'):
+        for code in ('screen-locked', 'own-window', 'no-paste-key'):
             self.assertIn(code, error_log.CODES)
+            self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
+            self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)
             self.assertNotIn(code, error_log.QUIET_CODES)
             self.assertIn('clipboard', error_log.code_hint(code))
             self.assertIn('not pasted', error_log.code_summary(code))

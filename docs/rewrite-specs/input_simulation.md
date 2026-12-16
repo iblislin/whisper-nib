@@ -326,6 +326,21 @@ Notes:
 - With no known target there is no activation and the default `ctrl+v` is used.
 - All subprocess calls for keystrokes pass the argv as a list; text never goes through a shell.
 
+## 6a. The clipboard method in a Wayland session (0.3.4, #49)
+
+`WaylandRoute`; pinned by `tests/test_paste_routes.py`, its client by `tests/test_wayland_client.py`.
+The steps of §6, with these answers:
+
+- `target()`: `active_window_id()`, but `None` for a window with neither a class nor a name (on KDE it
+  stands for "some Wayland window"). A window that is in front already is not activated.
+- The paste key is always Shift+Insert, the text on the clipboard and on the primary selection.
+- Both selections are read, set and put back through the compositor's data-control protocol; where that
+  is missing or failed twice, with `xclip` or `xsel` through XWayland, else `pyperclip`. The 0.15 s
+  pause only then. What our own Qt holds is taken from Qt on the GUI thread.
+- A selection somebody else has set since our paste is not overwritten by the old one.
+- No BackSpace is ever sent. Directly before the key `blocked_reason()` is asked again.
+- A key that cannot be sent raises `PasteNotSent('no-paste-key')`; the text stays on both selections.
+
 ## 7. The clipboard method on Windows
 
 Platform: `sys.platform == 'win32'`. Same steps 1–7 as §6 (modifier wait returns immediately,

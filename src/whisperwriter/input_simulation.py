@@ -36,7 +36,9 @@ from pynput.keyboard import Controller as PynputController, Key
 from whisperwriter import session_lock, simulate
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
-from whisperwriter.wayland import session as wayland_session
+from whisperwriter.wayland import data_control, session as wayland_session
+from whisperwriter.wayland.compositor import Compositor
+from whisperwriter.wayland.data_control import CLIPBOARD, PRIMARY
 
 # Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
 _user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
@@ -65,6 +67,9 @@ CLIPBOARD_RESTORE_DELAY = 0.4
 # keyd setup in use 'alt' produces a keycode that is not bound to Mod1, which urxvt ignores.
 DEFAULT_PASTE_KEY = 'ctrl+v'
 PASTE_KEY_BY_WINDOW_CLASS = {'urxvt': 'ctrl+Meta_L+v'}
+# In a Wayland session the program in front is unknown; this one worked in all 13 programs tried
+# (docs/research/wayland-input.md, "Which paste key").
+WAYLAND_PASTE_KEY = 'shift+Insert'
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
@@ -80,6 +85,7 @@ _TYPING_CHECK_S = 0.25
 # Why no key may be sent now (PasteNotSent.paste_blocked; error_log.py has the sentences).
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
+NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
 
 
 class PasteResult(NamedTuple):
@@ -109,8 +115,9 @@ class TargetWindowGone(Exception):
 
 class PasteNotSent(Exception):
     """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
-    SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142). The text is on the clipboard;
-    error_log reports this as a paste failure with its own code."""
+    SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or a Wayland desktop gave us no way
+    to send one (NO_PASTE_KEY, #49). The text is on the clipboard; error_log reports this as a paste
+    failure with its own code."""
 
     def __init__(self, reason):
         self.paste_blocked = reason
@@ -206,6 +213,20 @@ def _qt_owned_clipboard_text():
     return None
 
 
+def _qt_owned_primary_text():
+    """The same for the primary selection (a text marked in one of our own windows)."""
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    try:
+        from PySide6.QtGui import QClipboard
+        from PySide6.QtWidgets import QApplication
+        if QApplication.instance() is not None and QApplication.clipboard().ownsSelection():
+            return QApplication.clipboard().text(QClipboard.Mode.Selection)
+    except Exception:
+        pass
+    return None
+
+
 def read_clipboard_for_restore():
     """Current clipboard text to put back after a paste, or None if it cannot or need not be.
 
@@ -219,11 +240,16 @@ def read_clipboard_for_restore():
             return pyperclip.paste()
         except (pyperclip.PyperclipException, UnicodeDecodeError):
             return None
-    reader = ['xclip', '-selection', 'clipboard', '-o']
+    return _read_x11_selection('clipboard')
+
+
+def _read_x11_selection(selection):
+    """The text of 'clipboard' or 'primary', or None."""
+    reader = ['xclip', '-selection', selection, '-o']
     bundled_xsel = getattr(sys, 'frozen', False) and not shutil.which('xclip')
     if bundled_xsel:
         # #33: the AppImage carries xsel, which says "nothing there" with an empty output
-        reader = ['xsel', '--clipboard', '--output']
+        reader = ['xsel', f'--{selection}', '--output']
     try:
         done = subprocess.run(reader, capture_output=True, timeout=CLIPBOARD_READ_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
@@ -234,6 +260,24 @@ def read_clipboard_for_restore():
         return done.stdout.decode('utf-8')
     except UnicodeDecodeError:
         return None   # binary content such as an image; leave it alone
+
+
+def _set_x11_selections(texts):
+    """Set 'clipboard' and 'primary' (a dict) through XWayland; raises when no tool does it.
+
+    Not pyperclip, whose first choice in a Wayland session is wl-copy: without data-control that
+    opens a window and takes the focus from the target (measured on GNOME).
+    """
+    for selection, text in texts.items():
+        for writer in (['xclip', '-selection', selection, '-i'], ['xsel', f'--{selection}', '--input']):
+            if shutil.which(writer[0]):
+                # the tool goes on in the background and would keep a captured output open
+                subprocess.run(writer, input=text.encode('utf-8', 'surrogatepass'), check=True,
+                               stdout=subprocess.DEVNULL, timeout=CLIPBOARD_READ_TIMEOUT_S)
+                break
+        else:
+            pyperclip.copy(text)        # knows more tools, or says what is missing
+            return
 
 
 def active_window_id():
@@ -502,9 +546,103 @@ class WindowsRoute(X11Route):
         return True, replaced, note
 
 
+class WaylandRoute(X11Route):
+    """A Wayland session (docs/wayland-design.md section 4): the program in front is unknown, so one
+    key has to fit every program. Shift+Insert does, with the text on the clipboard AND on the
+    primary selection (terminals paste either).
+
+    Clipboard: the compositor's data-control protocol, else the X tools through XWayland. Keys:
+    xdotool. No BackSpace is ever sent here: nobody can check where it would go.
+    """
+
+    def __init__(self):
+        self.compositor = Compositor()
+        self.compositor.open()          # on a thread of its own; nobody waits for it here
+        self._by_compositor = False     # who holds the text set last
+
+    def target(self):
+        """As on X11, but None for the window that stands for "some Wayland window" (KDE): it has
+        no class and no name, and neither raising it nor looking whether it is gone means anything."""
+        window = active_window_id()
+        if window and (_x11_window_class(window) or _xdotool('getwindowname', window)):
+            return window
+        return None
+
+    def activate(self, target):
+        if active_window_id() != target:
+            super().activate(target)
+
+    def paste_key(self, target):
+        return WAYLAND_PASTE_KEY
+
+    def read_selections(self):
+        """{'clipboard': ..., 'primary': ...}, each what set it or None."""
+        # asked through the compositor, our own Qt could not answer while this thread waits
+        own = {CLIPBOARD: _qt_owned_clipboard_text(), PRIMARY: _qt_owned_primary_text()}
+        others = [which for which in own if own[which] is None]
+        saved = {which: data_control.text_content(text)
+                 for which, text in own.items() if text is not None}
+        try:
+            saved.update(self.compositor.read_selections(others))
+        except Exception as error:
+            self._without_compositor('read the clipboard', error)
+            for which in others:
+                text = _read_x11_selection(which)
+                saved[which] = None if text is None else data_control.text_content(text)
+        return saved
+
+    def set_selections(self, text):
+        try:
+            self.compositor.set_text(text)
+            self._by_compositor = True
+        except Exception as error:
+            self._without_compositor('set the clipboard', error)
+            self._by_compositor = False
+            _set_x11_selections({CLIPBOARD: text, PRIMARY: text})
+
+    def settle(self):
+        if not self._by_compositor:     # the compositor's answer was: it is in place
+            super().settle()
+
+    def restore(self, saved):
+        if self._by_compositor:
+            try:
+                self.compositor.restore(saved)
+                return
+            except Exception as error:
+                self._without_compositor('put the clipboard back', error)
+        texts = {which: content[data_control.TEXT_TYPES[0]] for which, content in saved.items()
+                 if content and data_control.TEXT_TYPES[0] in content}
+        _set_x11_selections({which: data.decode('utf-8', 'replace') for which, data in texts.items()})
+
+    @staticmethod
+    def _without_compositor(what, error):
+        ConfigManager.console_print(f'Wayland: cannot {what} through the compositor ({error!r}); '
+                                    'using XWayland.')
+
+    def press_paste(self, typist, text, target, paste_key, erase, replace, note):
+        """Shift+Insert into whatever is in front; returns (pasted, replaced, note). When it cannot
+        be sent the text stays on the clipboard and PasteNotSent says so."""
+        _stop_if_blocked(text, self)
+        with typist.last_paste.synthetic():
+            if not _press_with_xdotool(paste_key):
+                raise PasteNotSent(NO_PASTE_KEY)
+            typist.last_paste.arm(text, target)
+        return True, 0, note
+
+
+def _press_with_xdotool(chord):
+    try:
+        return subprocess.run(['xdotool', 'key', '--clearmodifiers', chord]).returncode == 0
+    except OSError:
+        return False
+
+
 def route_for_session():
-    """The PasteRoute of this platform and session."""
-    return WindowsRoute() if sys.platform == 'win32' else X11Route()
+    """The route of this platform and session."""
+    if sys.platform == 'win32':
+        return WindowsRoute()
+    return WaylandRoute() if wayland_session.is_wayland() else X11Route()
 
 
 class InputSimulator:

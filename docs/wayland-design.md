@@ -234,8 +234,11 @@ keeps its path right.
    only `is_wayland()` so far.
 2. **The seam. Built.** `X11Route` and `WindowsRoute` in `input_simulation.py`: moved code, the spec
    tests unchanged. There is no class `PasteRoute`: `X11Route` is the base the others change.
-3. **data-control.** `wire.py`, `data_control.py`; KDE keeps the user's clipboard again, still with
-   `xdotool`. Shift+Insert and both selections in Wayland sessions.
+3. **data-control. Built.** `wire.py`, `data_control.py`; KDE keeps the user's clipboard again, still
+   with `xdotool`. Shift+Insert and both selections in Wayland sessions. `compositor.py` holds the one
+   connection and its thread. Different from section 4: a selection of our own is not asked for over
+   the wire but remembered, because after the first paste the user's text IS one of ours; a selection
+   somebody changed since our paste is left alone.
 4. **virtual keyboard.** sway and Hyprland paste everywhere. No permission, so no page yet.
 5. **The command.** `--record toggle` in `AppRun`, `bin/whispernib` and the socket. sway is complete;
    every other desktop has a way out.

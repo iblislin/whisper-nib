@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +21,8 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from whisperwriter import input_simulation as sim_mod  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
+from whisperwriter.wayland.compositor import Unsupported  # noqa: E402
+from whisperwriter.wayland.data_control import text_content  # noqa: E402
 
 
 class RouteCase(unittest.TestCase):
@@ -100,11 +103,154 @@ class TheStepsOfAPaste(RouteCase):
 
 
 class TheRouteOfASession(unittest.TestCase):
-    def test_by_platform(self):
-        for platform, route in (('win32', sim_mod.WindowsRoute), ('linux', sim_mod.X11Route)):
+    def test_by_platform_and_session(self):
+        for platform, wayland, route in (
+                ('win32', False, sim_mod.WindowsRoute), ('linux', False, sim_mod.X11Route),
+                ('linux', True, sim_mod.WaylandRoute)):
             with mock.patch.object(sim_mod.sys, 'platform', platform), \
-                    mock.patch.object(sim_mod.wayland_session, 'is_wayland', lambda: False):
+                    mock.patch.object(sim_mod, 'Compositor'), \
+                    mock.patch.object(sim_mod.wayland_session, 'is_wayland', lambda: wayland):
                 self.assertIs(type(sim_mod.route_for_session()), route)
+
+
+XDOTOOL = ['xdotool', 'key', '--clearmodifiers', 'shift+Insert']
+
+
+class FakeDesk:
+    """A Compositor whose parts fail when their name is in `broken`."""
+
+    def __init__(self, events, broken=()):
+        self.events, self.broken = events, set(broken)
+
+    def _do(self, part, *event):
+        if part in self.broken:
+            raise Unsupported(part)
+        self.events.append(event)
+
+    def open(self):
+        self.events.append(('open',))
+
+    def read_selections(self, which):
+        self._do('clipboard', 'read', tuple(which))
+        return dict.fromkeys(which, text_content('OLD'))
+
+    def set_text(self, text):
+        self._do('clipboard', 'set', text)
+
+    def restore(self, saved):
+        self._do('restore' if 'restore' in self.broken else 'clipboard', 'restore',
+                 {which: content['STRING'].decode() for which, content in saved.items()})
+
+
+class WaylandCase(RouteCase):
+    """The program in a Wayland session; `broken` are the parts this compositor does not have."""
+
+    def start(self, *broken, window=None, xdotool=0, tools=('xsel',)):
+        self.desk = FakeDesk(self.events, broken)
+        self.returncode = xdotool
+
+        def run(argv, **kwargs):
+            if argv[0] == 'xdotool' and self.returncode is None:
+                raise FileNotFoundError('xdotool')
+            self.events.append(argv if argv[0] == 'xdotool' else
+                               (*argv, kwargs['input'].decode()) if 'input' in kwargs else tuple(argv))
+            return SimpleNamespace(returncode=self.returncode if argv[0] == 'xdotool' else 0, stdout=b'OLD')
+        self.patch(sim_mod, 'Compositor', lambda: self.desk)
+        self.patch(sim_mod.wayland_session, 'is_wayland', lambda: True)
+        self.patch(sim_mod, 'active_window_id', lambda: window)
+        self.patch(sim_mod, '_x11_window_class', lambda w: 'xterm')
+        self.patch(sim_mod, '_qt_owned_clipboard_text', lambda: None)
+        self.patch(sim_mod, '_qt_owned_primary_text', lambda: None)
+        self.patch(sim_mod.subprocess, 'run', run)
+        self.patch(sim_mod.shutil, 'which', lambda tool: tool if tool in tools else None)
+        self.patch(sim_mod.pyperclip, 'copy', lambda text: self.events.append(('pyperclip', text)))
+        self.patch(sim_mod.sys, 'platform', 'linux')
+        typist = InputSimulator()
+        self.assertEqual(self.events, [('open',)])      # at the start, not at the first paste
+        self.events.clear()
+        return typist
+
+    def not_sent(self, typist, reason):
+        with self.assertRaises(PasteNotSent) as caught:
+            typist.typewrite('你好')
+        self.assertEqual(caught.exception.paste_blocked, reason)
+        self.assertFalse([e for e in self.events if e[0] == 'restore' or 'OLD' in e])
+
+
+class AWaylandPaste(WaylandCase):
+    def test_through_the_compositor_with_no_settle_pause(self):
+        self.assertTrue(self.start().typewrite('你好').pasted)
+        self.assertEqual(self.events, [
+            'blocked?', ('read', ('clipboard', 'primary')), ('set', '你好'), 'blocked?', XDOTOOL,
+            ('sleep', 0.4), ('restore', {'clipboard': 'OLD', 'primary': 'OLD'})])
+
+    def test_without_data_control_both_selections_go_through_xwayland(self):
+        self.assertTrue(self.start('clipboard').typewrite('你好').pasted)
+        self.assertEqual(self.events, [
+            'blocked?', ('xclip', '-selection', 'clipboard', '-o'), ('xclip', '-selection', 'primary', '-o'),
+            ('xsel', '--clipboard', '--input', '你好'), ('xsel', '--primary', '--input', '你好'),
+            ('sleep', 0.15), 'blocked?', XDOTOOL, ('sleep', 0.4),
+            ('xsel', '--clipboard', '--input', 'OLD'), ('xsel', '--primary', '--input', 'OLD')])
+
+    def test_xclip_is_taken_before_xsel_and_pyperclip_when_there_is_neither(self):
+        typist = self.start('clipboard', tools=('xsel', 'xclip'))
+        typist.route.set_selections('x')
+        self.assertEqual(self.events, [('xclip', '-selection', 'clipboard', '-i', 'x'),
+                                       ('xclip', '-selection', 'primary', '-i', 'x')])
+        self.events.clear()
+        self.start('clipboard', tools=()).route.set_selections('x')
+        self.assertEqual(self.events, [('pyperclip', 'x')])
+
+    def test_a_clipboard_that_fails_at_the_end_is_put_back_through_xwayland(self):
+        self.assertTrue(self.start('restore').typewrite('你好').pasted)
+        self.assertEqual(self.events[-2:], [('xsel', '--clipboard', '--input', 'OLD'),
+                                            ('xsel', '--primary', '--input', 'OLD')])
+
+    def test_what_our_own_windows_hold_is_read_from_qt(self):
+        typist = self.start()
+        self.patch(sim_mod, '_qt_owned_primary_text', lambda: 'marked here')
+        typist.typewrite('你好')
+        self.assertEqual(self.events[1], ('read', ('clipboard',)))
+        self.assertEqual(self.events[-1], ('restore', {'clipboard': 'OLD', 'primary': 'marked here'}))
+
+    def test_a_key_that_cannot_be_sent_leaves_the_text_and_says_so(self):
+        for returncode in (1, None):            # it failed; there is no xdotool
+            with self.subTest(returncode=returncode):
+                self.not_sent(self.start(xdotool=returncode), 'no-paste-key')
+                self.assertEqual([e for e in self.events if e[0] == 'set'][-1], ('set', '你好'))
+                self.events.clear()
+
+    def test_locked_or_our_own_window_before_the_key(self):
+        for broken in ((), ('clipboard',)):
+            for reason in ('screen-locked', 'own-window'):
+                with self.subTest(broken=broken, reason=reason):
+                    self.reasons = [None, reason]
+                    self.not_sent(self.start(*broken), reason)
+                    self.assertNotIn(XDOTOOL, self.events)
+                    self.events.clear()
+
+    def test_a_replace_never_sends_a_backspace(self):
+        typist = self.start(window='7')
+        result = typist.typewrite('新', replace=sim_mod.ReplaceRequest(3, lambda: None))
+        self.assertEqual((result.pasted, result.replaced), (True, 0))
+        self.assertEqual([e for e in self.events if e[0] == 'xdotool'], [XDOTOOL])
+
+
+class TheWindowInFrontOnWayland(WaylandCase):
+    def test_only_a_window_with_a_class_or_a_name_is_one(self):
+        route = self.start(window='7').route
+        for klass, name, window in (('xterm', None, '7'), ('', 'a title', '7'), ('', '', None), ('', None, None)):
+            self.patch(sim_mod, '_x11_window_class', lambda w: klass)
+            self.patch(sim_mod, '_xdotool', lambda *a: name)
+            self.assertEqual(route.target(), window, (klass, name))
+
+    def test_a_window_that_is_in_front_already_is_not_raised(self):
+        route, raised = self.start(window='7').route, []
+        self.patch(sim_mod, 'activate_window', raised.append)
+        route.activate('7')
+        self.assertEqual(raised, [])
+        route.activate('8')
+        self.assertEqual(raised, ['8'])
 
 
 if __name__ == '__main__':

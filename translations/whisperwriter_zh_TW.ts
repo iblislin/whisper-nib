@@ -2412,6 +2412,10 @@ Takes effect after the program restarts.</source>
         <translation>前面是 WhisperNib 自己的視窗，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>The desktop did not let WhisperNib press the paste key, so the text was not pasted</source>
+        <translation>桌面環境沒有讓 WhisperNib 按下貼上鍵，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
