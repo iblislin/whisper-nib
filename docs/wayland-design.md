@@ -242,8 +242,11 @@ keeps its path right.
 4. **virtual keyboard. Built.** sway and Hyprland paste everywhere. No permission, so no page yet.
    Where a virtual keyboard is offered and none can be had, `xdotool` is used only with an X11 window
    in front: it would report success while a Wayland window got nothing.
-5. **The command.** `--record toggle` in `AppRun`, `bin/whispernib` and the socket. sway is complete;
-   every other desktop has a way out.
+5. **The command. Built.** `--record toggle` in `AppRun`, `bin/whispernib` and the socket. sway is
+   complete; every other desktop has a way out. `AppRun` finds the socket in shell, and its helper
+   (`packaging/linux/send-line.c`) only writes the line; it is linked to the host's C library, not
+   static. The program drops a toggle within 700 ms of the one before: sway repeats a bound command
+   while the key is held.
 6. **portal.py, the mock, the permission states**, and the RemoteDesktop route. Off until step 7.
 7. **The settings block** with the paste permission; GNOME and KDE paste without `xdotool`.
 8. **The hotkey portal**, the `.desktop` file, `auto`; GNOME and Hyprland are complete.

@@ -88,6 +88,7 @@ from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
+from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
@@ -119,6 +120,12 @@ ACTIVATION_GRACE_S = 0.5
 IPC_CLIENT_DEADLINE_MS = 2000
 # The longest unfinished request line tolerated from such a client.
 IPC_MAX_PENDING_BYTES = 64
+# What `--record toggle|start|stop` sends (packaging/linux/AppRun, record_command.py).
+RECORD_TOGGLE, RECORD_START, RECORD_STOP = 'record-toggle', 'record-start', 'record-stop'
+RECORD_REQUESTS = (RECORD_TOGGLE, RECORD_START, RECORD_STOP)
+# A toggle this soon after the one before is the key repeating: sway repeats a bound command while
+# the key is held, first after 600 ms.
+RECORD_REPEAT_S = 0.7
 
 # How long Exit waits for a cancelled transcript job to report (the sentence in flight has to
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
@@ -1709,7 +1716,8 @@ class WhisperWriterApp(QObject):
                 self.on_ipc_ready(sock)
 
     def on_ipc_ready(self, sock):
-        """One request is one line: `open`, `toggle` or `show`; anything else is ignored."""
+        """One request is one line: `open`, `toggle`, `show`, or a command for the recording
+        (RECORD_REQUESTS); anything else is ignored."""
         if not sock.canReadLine():
             if sock.bytesAvailable() > IPC_MAX_PENDING_BYTES:
                 sock.abort()
@@ -1719,6 +1727,8 @@ class WhisperWriterApp(QObject):
             self.open_correction_popup()
         elif request == 'toggle':
             self.toggle_correction_popup()
+        elif request in RECORD_REQUESTS:
+            self.request_recording(request)
         elif request == single_instance.SHOW_REQUEST:
             # A second launch. The answer means "this event loop is alive", so it goes first:
             # a window that fails to come up must not make the primary look hung.
@@ -1925,9 +1935,9 @@ class WhisperWriterApp(QObject):
         sampler = getattr(self, 'resource_sampler', None)
         if sampler:
             sampler.close()
-        typist = getattr(self, 'typist', None)
-        if typist:
-            typist.close()
+        for worker in (getattr(self, 'typist', None), getattr(self, '_record_worker', None)):
+            if worker:
+                worker.close()
         listener = getattr(self, '_error_listener', None)
         if listener is not None:
             error_log.remove_listener(listener)
@@ -2032,6 +2042,33 @@ class WhisperWriterApp(QObject):
             return      # no recording can have started (on_activation refused it)
         if _recording_mode() == 'hold_to_record' and _thread_running(self.result_thread):
             self.result_thread.stop_recording()
+
+    def request_recording(self, request):
+        """One of RECORD_REQUESTS came from `--record` (#49), for desktops on which no program can
+        see a hotkey: the user binds the command to a key there. GUI thread; the rest runs on a
+        worker, as a hotkey's does, in the order the commands came."""
+        now = time.monotonic()
+        previous, self._last_record_toggle = getattr(self, '_last_record_toggle', float('-inf')), now
+        if request == RECORD_TOGGLE and now - previous < RECORD_REPEAT_S:
+            return          # the key is held down and repeats
+        worker = getattr(self, '_record_worker', None)
+        if worker is None:
+            worker = self._record_worker = OrderedWorker('record-command')
+        worker.submit(self.carry_out_recording, request)
+
+    def carry_out_recording(self, request):
+        """Start, stop, or whichever fits, in every recording mode."""
+        if session_lock.is_locked():
+            ConfigManager.console_print(f'{request} ignored: the screen is locked.')
+            return
+        running = _thread_running(self.result_thread)
+        if (running and request == RECORD_TOGGLE
+                and time.monotonic() - self._last_activation < ACTIVATION_GRACE_S):
+            return          # the same key is the program's own hotkey too, and that was faster
+        if running and request in (RECORD_TOGGLE, RECORD_STOP):
+            self.result_thread.stop_recording()
+        elif not running and request in (RECORD_TOGGLE, RECORD_START):
+            self.on_activation()
 
     def start_result_thread(self):
         """Make and start the recorder. Called on the key listener's thread (on_activation) and

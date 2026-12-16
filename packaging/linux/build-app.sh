@@ -64,6 +64,8 @@ mkdir -p "$STAGE/whisper.cpp" "$STAGE/models" "$STAGE/licenses"
 cp "$NATIVE"/whisper.cpp/whisper-server "$NATIVE"/whisper.cpp/lib*.so* "$STAGE/whisper.cpp/"
 cp -r "$NATIVE/ffmpeg" "$NATIVE/tools" "$STAGE/"
 mkdir -p "$STAGE/libexec"; cp -r "$REPO/libexec/fake-ibus" "$STAGE/libexec/"
+# Linked to the host's C library like everything else: static would be 800 KB for nothing.
+gcc -std=gnu11 -Os -Wall -Wextra -Werror -s -o "$STAGE/libexec/send-line" "$LINUX_DIR/send-line.c"
 cp "$(fetch "$VAD_MODEL_URL" "$VAD_MODEL_SHA256")" "$STAGE/models/"
 printf 'appimage\n' > "$STAGE/models/variant.txt"
 cp "$REPO/LICENSE" "$STAGE/licenses/WhisperNib-LICENSE.txt"

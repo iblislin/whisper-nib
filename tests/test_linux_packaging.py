@@ -16,10 +16,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -37,7 +39,7 @@ import linux_notices  # noqa: E402
 import make_linux_default_config as linux_config  # noqa: E402
 import make_windows_default_config as windows_config  # noqa: E402
 import test_poetry_lock as lock_tools  # noqa: E402
-from whisperwriter import config_models  # noqa: E402
+from whisperwriter import config_models, correction_ipc  # noqa: E402
 
 
 def read(*parts):
@@ -366,6 +368,62 @@ class ScriptsAndDesktopFile(unittest.TestCase):
             self.assertIn('XWayland', caught.exception.stderr)
             with open(told, encoding='utf-8') as f:
                 self.assertIn('XWayland', f.read())
+
+    def test_apprun_sends_a_record_command_to_the_socket_of_the_program(self):
+        """AppRun with a helper that only says what it was given (never the real socket)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            libexec = os.path.join(tmp, 'usr', 'lib', 'whispernib', 'libexec')
+            os.makedirs(libexec)
+            helper, apprun = os.path.join(libexec, 'send-line'), os.path.join(tmp, 'AppRun')
+            for path, text in ((apprun, read('packaging', 'linux', 'AppRun')),
+                               (helper, '#!/bin/sh\nprintf "%s\\n" "$@"\nexit "${FAILS:-0}"\n')):
+                with open(path, 'w') as f:
+                    f.write(text)
+                os.chmod(path, 0o755)
+
+            def run(*args, **environ):      # no DISPLAY: a key binding may have none
+                return subprocess.run([apprun, *args], capture_output=True, text=True,
+                                      env={'PATH': '/usr/bin:/bin', 'HOME': '/nonexistent', **environ})
+
+            with mock.patch.dict(os.environ):
+                for name in (correction_ipc.IPC_NAME_ENV, correction_ipc.TEST_PASSWD_HOME_ENV,
+                             correction_ipc.TEST_HOST_ID_ENV):
+                    os.environ.pop(name, None)
+                correction_ipc.reset_cache()
+                self.addCleanup(correction_ipc.reset_cache)
+                path = correction_ipc.ipc_name()
+            for word in ('toggle', 'start', 'stop'):
+                done = run('--record', word)
+                self.assertEqual((done.stdout.splitlines(), done.returncode),
+                                 ([path, f'record-{word}'], 0), done.stderr)
+            self.assertEqual(run('--record', 'stop', WHISPERWRITER_IPC_NAME='/x.sock').stdout,
+                             '/x.sock\nrecord-stop\n')
+            done = run('--record', 'toggle', FAILS='1')
+            self.assertEqual(done.returncode, 1)
+            self.assertIn('not running', done.stderr)
+            for wrong in ((), ('now',), ('toggle; ls',)):
+                done = run('--record', *wrong)
+                self.assertEqual((done.stdout, done.returncode), ('', 2))
+
+    @unittest.skipUnless(shutil.which('gcc'), 'no C compiler')
+    def test_the_helper_writes_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            helper, path = os.path.join(tmp, 'send-line'), os.path.join(tmp, 'sock')
+            subprocess.run(['gcc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-o', helper,
+                            os.path.join(LINUX, 'send-line.c')], check=True)
+            self.assertEqual(subprocess.run([helper, path, 'record-stop']).returncode, 1)
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(path)
+                server.listen()
+                server.settimeout(20)
+                self.assertEqual(subprocess.run([helper, path, 'record-stop']).returncode, 0)
+                client, _address = server.accept()
+                with client:
+                    client.settimeout(20)
+                    self.assertEqual(client.recv(100), b'record-stop\n')
+                    self.assertEqual(client.recv(100), b'')
+            for wrong in ((), (path,), (path, 'x' * 64), ('/' + 'x' * 120, 'record-stop')):
+                self.assertEqual(subprocess.run([helper, *wrong]).returncode, 2)
 
     def test_the_desktop_file(self):
         text = read('packaging', 'linux', 'whispernib.desktop')

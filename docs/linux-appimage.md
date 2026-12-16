@@ -178,6 +178,46 @@ Hyprland、COSMIC 與其他桌面沒有測。
 - **完全沒有 XWayland**（沒有 `DISPLAY`）：程式起不來，`AppRun` 會用一句話說明（終端機與桌面通知），不再是一段 traceback。
 - **自己設定快捷鍵**：把自己加進 `input` 群組、重新登入，把 `input_backend` 改成 `evdev`，快捷鍵就不受限。這代表你執行的任何程式都讀得到所有按鍵。貼上要另外裝 `ydotool` 或 `dotool` 並改 `input_method`。這次沒有測試這條路。
 
+#### 0.3.4 起的改變（#49）
+
+上表是 0.3.3 的實測。之後的版本：
+
+- **Sway 與 Hyprland**：貼得進每一個視窗，原生的 Wayland 程式也行，不必設定，也不會詢問。按鍵走合成器的 virtual-keyboard 協定，剪貼簿走 data-control 協定。
+- **KDE**：貼上之後，原本複製的內容會放回去。
+- **貼上鍵**在 Wayland 工作階段一律是 Shift+Insert，文字同時放在剪貼簿與主要選取區（按中鍵貼上的那一份），因為不知道最前面是哪個程式。
+- **錄音可以用指令開始與結束**，所以每個桌面都有辦法設定快捷鍵，見下一節。
+
+#### 把錄音綁在桌面自己的快捷鍵上
+
+`WhisperNib.AppImage --record toggle` 讓執行中的程式開始錄音，再執行一次就結束；`--record start` 與 `--record stop` 只做其中一件事。它不會啟動第二份程式，送出一個字就結束。螢幕鎖定時程式不理會（認不出 swaylock 這類自己鎖定的程式，但它們鎖定時 Sway 本來就不執行綁定的指令）。從原始碼安裝的話，把 AppImage 的路徑換成 `bin/whispernib`。
+
+下面的路徑請換成你放 AppImage 的地方。錄音快捷鍵如果和程式裡設定的是同一個鍵，只會算一次。
+
+**Sway**，`~/.config/sway/config`：
+
+```
+bindsym Control_R exec ~/Apps/WhisperNib.AppImage --record toggle
+```
+
+想按住說話、放開結束，用一個不是修飾鍵的鍵：
+
+```
+bindsym --no-repeat F9 exec ~/Apps/WhisperNib.AppImage --record start
+bindsym --release F9 exec ~/Apps/WhisperNib.AppImage --record stop
+```
+
+**Hyprland**，`~/.config/hypr/hyprland.lua`：
+
+```lua
+hl.bind("Control_R", hl.dsp.exec_cmd("~/Apps/WhisperNib.AppImage --record toggle"))
+```
+
+還在用舊格式 `hyprland.conf` 的版本：`bind = , Control_R, exec, ~/Apps/WhisperNib.AppImage --record toggle`（這一行沒有測過）。
+
+**GNOME**：設定 → 鍵盤 → 檢視與自訂快捷鍵 → 自訂快捷鍵，加入一個，指令寫完整路徑，例如 `/home/you/Apps/WhisperNib.AppImage --record toggle`，再按你要的鍵。
+
+**KDE Plasma**：系統設定 → 鍵盤 → 快捷鍵 → 新增 → 指令，同樣寫完整路徑。預設的右 Ctrl 在 KDE 不必這樣設定就能用。
+
 **程式裡的說明**：AppImage 第一次在 Wayland 工作階段啟動、引擎就緒之後，顯示一個不擋操作的小視窗，說明 KDE、GNOME 與其他桌面各能做什麼、詢問時要按哪裡，關掉就不再出現（`wayland_notice.py`，記在 `ui-state.json`）。X11 的使用者與原始碼安裝不會看到。release notes 與 README 寫同樣的內容。
 
 ## 輸入法、系統匣、檔案對話框

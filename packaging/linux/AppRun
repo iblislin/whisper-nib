@@ -15,6 +15,36 @@ if [ "${1:-}" = --version ]; then
     exit 0
 fi
 
+# `--record toggle|start|stop`, for a key bound in the desktop's own settings (#49): one line to the
+# running program. Here and not in the program, which needs 0.6 to 1.0 s to start.
+if [ "${1:-}" = --record ]; then
+    case "${2:-}" in
+        toggle|start|stop) ;;
+        *) echo 'WhisperNib: --record toggle|start|stop' >&2; exit 2 ;;
+    esac
+    # The socket's place as src/whisperwriter/correction_ipc.py computes it
+    # (tests/test_linux_packaging.py compares the two).
+    export LC_ALL=C
+    uid=$(id -u)
+    home=$(getent passwd "$uid" | cut -d: -f6)
+    home=${home:-${HOME:-}}
+    host=
+    for file in /etc/machine-id /var/lib/dbus/machine-id; do
+        if [ -z "$host" ] && [ -r "$file" ]; then
+            read -r host < "$file" || true
+            if [ "$host" = uninitialized ]; then host=; fi
+        fi
+    done
+    if [ -n "$host" ]; then host="machine-id:$host"; else host="hostname:$(uname -n)"; fi
+    name="whisperwriter-$uid-$(printf 'whisperwriter-host\0%s' "$host" | sha256sum | cut -c1-12).sock"
+    socket="${WHISPERWRITER_IPC_NAME:-$home/.config/WhisperWriter/$name}"
+    # a home whose path is too long for a socket
+    if [ ! -S "$socket" ] && [ -O "/run/user/$uid/$name" ]; then socket="/run/user/$uid/$name"; fi
+    if "$APP/libexec/send-line" "$socket" "record-$2"; then exit 0; fi
+    echo "WhisperNib is not running (no answer at $socket)" >&2
+    exit 1
+fi
+
 # A restart from the settings window, or a start from a program that is itself a PyInstaller
 # bundle, inherits the bootloader's variables; this makes the bootloader ignore them.
 export PYINSTALLER_RESET_ENVIRONMENT=1
