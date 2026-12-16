@@ -8,6 +8,7 @@
     wix build packaging/windows/WhisperWriter.wxs -arch x64
         -d Version=0.2.2 -d Variant=app -d IconPath=assets/whispernib-logo.ico
         -d ShimPath=build/shim/WhisperWriter.exe
+        -d PagesPath=build/firstinstall/FirstInstallPages.dll
         -bindpath App=<staged app folder> -o WhisperNib-0.2.2-app.msi
 
   - Per-user (no UAC): installs to %LOCALAPPDATA%\Programs\WhisperNib and adds a Start-menu
@@ -20,7 +21,7 @@
     product by those, never by its name.
   - MajorUpgrade has no Schedule, so afterInstallValidate: the older product (WhisperWriter
     zh-TW in Programs\WhisperWriter-zhTW, or an earlier WhisperNib) is removed entirely before
-    this one is installed. Its shortcut, its folder and its HKCU key go with it.
+    this one is installed. Its Start-menu shortcut, its folder and its HKCU key go with it.
   - The rename shim (#44 Q3): when an older install is detected, a small WhisperWriter.exe that
     starts Programs\WhisperNib\WhisperNib.exe (packaging/windows/shim/LegacyPathShim.cs) is
     installed at the OLD path, so whatever still starts that path (the 0.2.0/0.2.1 updater's
@@ -50,10 +51,23 @@
     other in place; the full string lives in build-info.json and the asset name.
   - The user's config (%APPDATA%\WhisperNib, or %APPDATA%\WhisperWriter on an upgraded machine)
     is not part of the package, so upgrades and uninstall leave it alone.
-  - MSI-visible strings are ASCII on purpose: Language 1033 avoids codepage trouble.
+  - MSI-visible strings are ASCII on purpose: Language 1033 avoids codepage trouble. (The zh-TW
+    texts of the two pages are compiled into their DLL.)
+  - The desktop shortcut and the first install's two pages (#139; the cases as a table in
+    docs/windows-msi.md). A FIRST install is one that finds no product of our UpgradeCode. By
+    hand it shows two pages, the first with a ticked check box for a desktop shortcut; silently
+    (/qn, /passive) it asks nothing and makes one only for DESKTOPSHORTCUT=1. An update, by any
+    route, shows no page, never writes to the desktop and never deletes from it. So the shortcut
+    is written once and belongs to no product; what moves from version to version is the mark
+    HKCU\Software\WhisperNib DesktopShortcut, which makes a real uninstall delete the file.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?define FirstNibVersion = "0.2.2" ?>
+  <!-- #139. No product of our UpgradeCode, whatever its version, variant or name. -->
+  <?define FirstInstall = "NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT WIX_DOWNGRADE_DETECTED" ?>
+  <!-- An update keeps the ownership mark while the shortcut may still be there: the file was found,
+       or the desktop cannot be reached just now. Otherwise the user deleted or renamed it. -->
+  <?define KeepDesktopMarker = "WIX_UPGRADE_DETECTED AND DESKTOPSHORTCUTMARKER AND (DESKTOPLINKFOUND OR NOT DESKTOPFOLDERFOUND)" ?>
   <Package Name="WhisperNib ($(var.Variant))"
            Manufacturer="iblislin"
            Version="$(var.Version)"
@@ -110,6 +124,59 @@
               Condition="WWRELAUNCH = &quot;1&quot; AND NOT Installed AND NOT REMOVE" />
     </InstallExecuteSequence>
 
+    <!-- #139, the desktop shortcut: see the header for the rules. DESKTOPSHORTCUT is public (a
+         command line may set it) and has no default, so nothing but "1" asks for a shortcut. The
+         three searches run in AppSearch, long before RemoveExistingProducts takes the older
+         product and its DESKTOPSHORTCUTMARKER away. [DesktopFolder] is the folder Windows
+         reports, redirected or not; it is deliberately NOT a Directory of this package: Windows
+         Installer resolves every Directory on every install, and a desktop on a share that is
+         down then fails even an update (error 1606; measured). -->
+    <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="DESKTOPFOLDERFOUND" Secure="yes">
+      <DirectorySearch Id="DesktopFolderSearch" Path="[DesktopFolder]" Depth="0" />
+    </Property>
+    <Property Id="DESKTOPLINKFOUND" Secure="yes">
+      <DirectorySearch Id="DesktopLinkFolderSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="DesktopLinkSearch" Name="WhisperNib.lnk" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="DESKTOPSHORTCUTMARKER" Secure="yes">
+      <RegistrySearch Id="DesktopMarkerSearch" Root="HKCU" Key="Software\WhisperNib" Name="DesktopShortcut" Type="raw" />
+    </Property>
+    <!-- The decision, taken once, where the install runs (a private property: no command line can
+         set it). Only a first install, only when asked for, only on a desktop that is there, and
+         never over a WhisperNib.lnk that somebody put there. -->
+    <SetProperty Id="WriteDesktopShortcut" Value="1" After="AppSearch" Sequence="execute"
+                 Condition="$(var.FirstInstall) AND DESKTOPSHORTCUT = 1 AND DESKTOPFOLDERFOUND AND NOT DESKTOPLINKFOUND" />
+    <!-- Where the first install writes it: redirected to the desktop only when it will. -->
+    <SetDirectory Id="DesktopLinkFolder" Value="[DesktopFolder]" Sequence="execute"
+                  Condition="WriteDesktopShortcut" />
+    <!-- The folder the RemoveFile row of DesktopShortcutOwner deletes from; unset = the row is
+         skipped. UPGRADINGPRODUCTCODE is set while a newer MSI removes this product. Not set for a
+         desktop that cannot be reached: that folder would fail the whole uninstall (measured). -->
+    <SetProperty Id="DESKTOPLINKREMOVALFOLDER" Value="[DesktopFolder]" Before="CostInitialize"
+                 Sequence="execute" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE AND DESKTOPFOLDERFOUND" />
+
+    <!-- The first install's two pages (packaging/windows/firstinstall/FirstInstallPages.c), run from
+         InstallUISequence, which /qn and /passive skip, only at the full interface level of an
+         install by hand (UILevel 5), and only on a first install. NO <UI>, <Dialog> or WixUI here, ever: an MSI
+         with a Dialog table loses Windows Installer's own progress window, and an update by hand
+         would then show nothing at all (measured, docs/windows-msi.md). Return="ignore": a page
+         that cannot be shown must not stop the install; Cancel therefore ends it through an
+         action of its own. -->
+    <Binary Id="FirstInstallPages" SourceFile="$(var.PagesPath)" />
+    <CustomAction Id="ShowFirstInstallPage" BinaryRef="FirstInstallPages" DllEntry="ShowFirstInstallPage"
+                  Execute="immediate" Return="ignore" />
+    <CustomAction Id="CancelFirstInstall" BinaryRef="FirstInstallPages" DllEntry="CancelFirstInstall"
+                  Execute="immediate" Return="check" />
+    <CustomAction Id="ShowInstalledPage" BinaryRef="FirstInstallPages" DllEntry="ShowInstalledPage"
+                  Execute="immediate" Return="ignore" />
+    <InstallUISequence>
+      <Custom Action="ShowFirstInstallPage" Before="CancelFirstInstall" Condition="UILevel = 5 AND $(var.FirstInstall)" />
+      <Custom Action="CancelFirstInstall" Before="ExecuteAction" Condition="FirstInstallCancelled" />
+      <Custom Action="ShowInstalledPage" After="ExecuteAction" Condition="UILevel = 5 AND $(var.FirstInstall)" />
+    </InstallUISequence>
+
     <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
     <Property Id="ARPNOMODIFY" Value="1" />
@@ -117,7 +184,11 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="UserProgramsFolder" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="WhisperNib" />
+        <Directory Id="INSTALLFOLDER" Name="WhisperNib">
+          <!-- No folder of its own (no Name): the install folder, until the SetDirectory above
+               points it at the desktop. -->
+          <Directory Id="DesktopLinkFolder" />
+        </Directory>
         <Directory Id="LEGACYINSTALLFOLDER" Name="WhisperWriter-zhTW" />
       </Directory>
       <Directory Id="UserDataFolder" Name="WhisperNib">
@@ -133,6 +204,8 @@
       </Files>
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="LegacyPathShim" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="DesktopShortcutOwner" />
       <?ifdef ModelFile?>
       <ComponentRef Id="BundledModel" />
       <?endif?>
@@ -154,6 +227,32 @@
       <RegistryValue Root="HKCU" Key="Software\WhisperNib" Name="LegacyPathShim"
                      Type="integer" Value="1" KeyPath="yes" />
       <RemoveFolder Id="RemoveLegacyInstallFolder" On="uninstall" />
+    </Component>
+
+    <!-- #139: the shortcut file itself, made once by the first install. Guid="" = Windows Installer
+         writes it and forgets it, so RemoveExistingProducts of a later update cannot take it away:
+         the update never touches the desktop, and the icon keeps its place. No Icon attribute: an
+         installer icon lives in a folder named after the ProductCode, which the next update
+         removes; without one the shortcut shows the program's own. -->
+    <Component Id="DesktopShortcut" Directory="DesktopLinkFolder" Guid=""
+               Condition="WriteDesktopShortcut">
+      <Shortcut Id="DesktopAppShortcut"
+                Name="WhisperNib"
+                Description="Dictation to the active window (whisper.cpp)"
+                Target="[INSTALLFOLDER]WhisperNib.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\WhisperNib" Name="DesktopShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <!-- #139: who owns it. The mark says the installer made the shortcut; it moves from version to
+         version, and a real uninstall (not an update's) deletes the file with it. -->
+    <Component Id="DesktopShortcutOwner" Directory="INSTALLFOLDER"
+               Guid="7c1e9d04-3b62-4a58-9f0e-6d85b1a2c7f3"
+               Condition="WriteDesktopShortcut OR ($(var.KeepDesktopMarker))">
+      <RegistryValue Root="HKCU" Key="Software\WhisperNib" Name="DesktopShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+      <RemoveFile Id="RemoveDesktopShortcut" Name="WhisperNib.lnk" On="uninstall"
+                  Property="DESKTOPLINKREMOVALFOLDER" />
     </Component>
 
     <StandardDirectory Id="ProgramMenuFolder">

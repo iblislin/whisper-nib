@@ -1,0 +1,29 @@
+// Copyright 2026 Iblis Lin <iblis@apache.org>
+// SPDX-License-Identifier: Apache-2.0
+// The app's icon (shown on both pages) and the file's description; ASCII only.
+#include <winver.h>
+1 ICON "whispernib-logo.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "iblislin"
+            VALUE "FileDescription", "WhisperNib installer pages"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "LegalCopyright", "Copyright 2026 Iblis Lin"
+            VALUE "OriginalFilename", "FirstInstallPages.dll"
+            VALUE "ProductName", "WhisperNib"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
