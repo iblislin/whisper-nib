@@ -452,7 +452,6 @@ class Waker:
         # notification here, because the shell takes the right away when it handles one.
         self.before_show = lambda: None
         self.clock = clock
-        self.right_kept = False
         self.sock = None
         self.buffer = b''
 
@@ -462,11 +461,7 @@ class Waker:
         The right to take the foreground is passed on at the moment it is used, directly before
         `show` is written and again while the primary has not brought its window up yet (design
         note §6.4): it lasts only until the next click or key press, or until any process passes
-        a right on. Until that moment this process must keep its own: the one it was started with
-        wears off during a long wait, the one it passes on to itself right away does not."""
-        if not self.right_kept:
-            self.right_kept = True
-            self.allow_foreground(os.getpid())
+        a right on. This process has kept its own since claim_at_entry()."""
         if self.sock is None:
             # Before Qt is imported here: on Windows it loads the MSVC runtime first.
             self.ensure_app()
@@ -752,7 +747,15 @@ def guarded(argv):
 def claim_at_entry(argv, claim_fn=None):
     """The claim as the first thing src/whisperwriter/main.py does, before its heavy imports (#57): None for
     a launch outside the guard, else claim()'s outcome. Imports nothing beyond this module,
-    correction_ipc and, only while it waits for a primary, QtCore and QtNetwork."""
+    correction_ipc and, only while it waits for a primary, QtCore and QtNetwork.
+
+    On Windows the launch first passes its right to take the foreground on to itself: the one it
+    was started with wears off 30 to 45 s after the start (measured), and a cold start from a busy
+    disk has used most of that when it gets here; the one passed on lasts (design note §6.4)."""
     if not guarded(argv):
         return None
+    try:
+        allow_foreground(os.getpid())
+    except Exception as e:  # noqa: BLE001 -- an extra, never a reason not to start
+        print(f'Single instance: cannot keep the right to the foreground ({e!r}).')
     return (claim_fn or claim)()

@@ -561,12 +561,12 @@ process before its first window and asks once the dialog is shown (`raise_()`,
 `activateWindow()`). That works only together with the next point.
 
 **The launch keeps its own right from its first moment.** The right a process has because the
-foreground process started it wears off: after 125 s even `AllowSetForegroundWindow` was refused, 7 of
-7, and with it every way to bring anything to the front, the primary's window included. The right
-it passes on to ITSELF while it still has it (`AllowSetForegroundWindow(own process id)`, the first
-thing `Waker.step()` does) is of the other kind, the one that lasts until the next input or the next
-passing on, and was still good after 125 s, 7 of 7, in six of them with our notification shown and
-closed in between.
+foreground process started it wears off: `AllowSetForegroundWindow` still succeeded 20 and 30 s after
+the start and was refused after 45, 60, 90 and 125 s, and with it every way to bring anything to the
+front, the primary's window included. The right it passes on to ITSELF while it still has it
+(`AllowSetForegroundWindow(own process id)`, the first thing `claim_at_entry()` does) is of the other
+kind, the one that lasts until the next input or the next passing on, and was still good after 125 s,
+7 of 7, in six of them with our notification shown and closed in between.
 How long the first kind lasts is not documented ("It is possible for a process to be denied the
 right ... even if it meets these conditions"); all of this is measured on one Windows version.
 

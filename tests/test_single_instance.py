@@ -13,6 +13,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
+import io
 import os
 import signal
 import subprocess
@@ -883,15 +885,6 @@ class WakerForegroundSpec(unittest.TestCase):
         self.assertTrue(waker.step())
         self.assertEqual(self.order[:4], ['connected', 'notification closed', 'allow', b'show\n'])
 
-    def test_the_launch_keeps_its_own_right_once_and_before_anything_else(self):
-        # The right a process is started with wears off while it waits for a minute or two;
-        # passed on to itself at the start it lasts (§6.4).
-        waker = self.waker(*(self.socket([], listening=False) for _ in range(3)))
-        waker.ensure_app = lambda: self.order.append('Qt')
-        for _ in range(3):
-            self.assertFalse(waker.step())
-        self.assertEqual(self.order, [os.getpid(), 'Qt', 'Qt', 'Qt'])
-
     def test_a_connection_made_anew_gets_the_right_anew(self):
         waker = self.waker(self.socket(['gone']), self.socket([b'ok\n']))
         self.assertFalse(waker.step())
@@ -997,6 +990,19 @@ class EntryClaimSpec(unittest.TestCase):
             ['--selftest'], claim_fn=lambda: calls.append(1) or WOKE))
         self.assertEqual(calls, [])
         self.assertEqual(single_instance.claim_at_entry([], claim_fn=lambda: WOKE), WOKE)
+
+    def test_a_guarded_launch_keeps_its_right_to_the_foreground_before_it_claims(self):
+        # The right a process is started with wears off within 30 to 45 s; passed on to itself
+        # it lasts through the whole wait (§6.4). A failure never stops the start.
+        order = []
+        with mock.patch.object(single_instance, 'allow_foreground', order.append):
+            single_instance.claim_at_entry(['--selftest'], claim_fn=lambda: order.append('claim'))
+            self.assertEqual(order, [])
+            single_instance.claim_at_entry([], claim_fn=lambda: order.append('claim'))
+        self.assertEqual(order, [os.getpid(), 'claim'])
+        with mock.patch.object(single_instance, 'allow_foreground', side_effect=OSError('no')), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(single_instance.claim_at_entry([], claim_fn=lambda: WOKE), WOKE)
 
     def test_the_waker_makes_the_app_before_it_imports_qt_networking(self):
         # On Windows _ensure_qt_app loads the MSVC runtime before any Qt module (main.py's
