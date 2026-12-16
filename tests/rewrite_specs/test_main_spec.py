@@ -3298,9 +3298,13 @@ class NotRespondingReportSpec(Base):
 
     def activations(self, platform):
         """What the real dialog of a report asks the window system for, once shown."""
-        asked = []
+        asked, shown = [], []
 
         class Dialog(main.Modal):
+            def __init__(self, *args):
+                super().__init__(*args)
+                shown.append(self)
+
             def raise_(self):
                 asked.append(('raise', self.isVisible()))
                 super().raise_()
@@ -3316,16 +3320,21 @@ class NotRespondingReportSpec(Base):
                 QTimer.singleShot(300, self, self.accept)
         with mock.patch.object(main, 'Modal', Dialog), mock.patch.object(main, 'apply_theme'), \
                 mock.patch.object(main.i18n, 'apply', return_value='en'), \
+                mock.patch.object(single_instance, 'allow_foreground',
+                                  lambda pid: asked.append(('right', pid, bool(shown)))), \
                 mock.patch.object(main.sys, 'platform', platform):
             main.report_still_starting()
         return asked
 
     def test_windows_the_dialog_asks_for_the_foreground_once_it_is_shown(self):
-        # Two minutes after the launch Windows no longer brings it to the front by itself (#137)
-        self.assertEqual(self.activations('win32'), [('raise', True), ('activate', True)])
+        # Two minutes after the launch Windows no longer brings it to the front by itself, and
+        # refuses the request unless the process passed the right on to itself before its first
+        # window (#137). Elsewhere allow_foreground() does nothing.
+        self.assertEqual(self.activations('win32'),
+                         [('right', os.getpid(), False), ('raise', True), ('activate', True)])
 
     def test_elsewhere_it_does_not(self):
-        self.assertEqual(self.activations('linux'), [])
+        self.assertEqual(self.activations('linux'), [('right', os.getpid(), False)])
 
     def test_the_cannot_wake_report_uses_its_own_texts(self):
         shown = []

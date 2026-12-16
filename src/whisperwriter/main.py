@@ -632,12 +632,15 @@ def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MES
     ConfigManager.initialize(), which may upgrade and rewrite the configuration file that the
     other, running process owns."""
     print(f'{title}. {message}')
+    # Windows brings the first window of a program to the front by itself only for a while after
+    # the program was started, and this one was started up to two minutes ago (measured, #137,
+    # design note §6.4). So this process passes its right to take the foreground on to itself
+    # while it still has it, which is until its first window is shown, and asks for the
+    # foreground once the dialog is there. 0 ms: the first turn of the dialog's own loop.
+    single_instance.allow_foreground(os.getpid())
     app = QApplication.instance() or QApplication(sys.argv)
     apply_theme(app)
     i18n.apply(None, app)
-    # Windows brings the first window of a program to the front by itself only for a while after
-    # the program was started, and this one was started up to two minutes ago (measured, #137):
-    # ask for it, once the dialog is shown. 0 ms: the first turn of the dialog's own loop.
     asking = QTimer()
     asking.setSingleShot(True)
     asking.timeout.connect(_bring_dialog_to_front)

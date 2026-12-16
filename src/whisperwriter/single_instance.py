@@ -427,12 +427,17 @@ def _drop_core_app():
         app.shutdown()
 
 
-def allow_foreground():
+ASFW_ANY = -1
+
+
+def allow_foreground(pid=ASFW_ANY):
     """Windows: hand this launch's right to take the foreground on to the primary (ASFW_ANY),
-    or its window only flashes in the taskbar; the same call as bin/whisper-correct."""
+    or its window only flashes in the taskbar; the same call as bin/whisper-correct. `pid`: to one
+    process only (main.report_not_responding). Windows refuses it to a process that has no
+    right."""
     if sys.platform == 'win32':
         import ctypes
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)
+        ctypes.windll.user32.AllowSetForegroundWindow(pid)
 
 
 class Waker:
@@ -447,6 +452,7 @@ class Waker:
         # notification here, because the shell takes the right away when it handles one.
         self.before_show = lambda: None
         self.clock = clock
+        self.right_kept = False
         self.sock = None
         self.buffer = b''
 
@@ -456,7 +462,11 @@ class Waker:
         The right to take the foreground is passed on at the moment it is used, directly before
         `show` is written and again while the primary has not brought its window up yet (design
         note §6.4): it lasts only until the next click or key press, or until any process passes
-        a right on."""
+        a right on. Until that moment this process must keep its own: the one it was started with
+        wears off during a long wait, the one it passes on to itself right away does not."""
+        if not self.right_kept:
+            self.right_kept = True
+            self.allow_foreground(os.getpid())
         if self.sock is None:
             # Before Qt is imported here: on Windows it loads the MSVC runtime first.
             self.ensure_app()

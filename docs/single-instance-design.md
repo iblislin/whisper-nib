@@ -554,9 +554,21 @@ it depends on what the second launch passes on. Four consequences, each measured
 
 **The dialogs** of a second launch had the same fault for another reason. Windows activates the
 first window of a program by itself only for a while after its start: a plain dialog came to the
-front 6 s after the start and stayed behind after 125 s, with and without a notification. The
-documented call still succeeds then, so `report_not_responding` asks for it once the dialog is
-shown (`raise_()`, `activateWindow()`, which is `SetForegroundWindow` in Qt's Windows plugin).
+front 6 s and 22 s after the start and stayed behind after 125 s, with and without a notification.
+Asking for it then (`SetForegroundWindow`, which is what `activateWindow()` is in Qt's Windows
+plugin) was refused as well, 11 of 11. So `report_not_responding` passes the right on to its own
+process before its first window and asks once the dialog is shown (`raise_()`,
+`activateWindow()`). That works only together with the next point.
+
+**The launch keeps its own right from its first moment.** The right a process has because the
+foreground process started it wears off: after 125 s even `AllowSetForegroundWindow` was refused, 7 of
+7, and with it every way to bring anything to the front, the primary's window included. The right
+it passes on to ITSELF while it still has it (`AllowSetForegroundWindow(own process id)`, the first
+thing `Waker.step()` does) is of the other kind, the one that lasts until the next input or the next
+passing on, and was still good after 125 s, 7 of 7, in six of them with our notification shown and
+closed in between.
+How long the first kind lasts is not documented ("It is possible for a process to be denied the
+right ... even if it meets these conditions"); all of this is measured on one Windows version.
 
 **What stays behind on purpose:** when the user goes on to work in another window while the launch
 waits, the right is gone by the rules above, and the window opens behind with its taskbar button

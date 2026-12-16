@@ -952,7 +952,8 @@ nothing (pinned by `tests/test_tls.py`).
     `ConfigManager.initialize()`, which may rewrite the configuration the other process
     owns. Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is
     never killed. On Windows every report through `report_not_responding` asks for the
-    foreground once its dialog is shown (a 0 ms timer, `raise_()` and `activateWindow()`, #137).
+    foreground once its dialog is shown (a 0 ms timer: `single_instance.allow_foreground(os.getpid())`,
+    `raise_()` and `activateWindow()`, #137).
   - `WAITING` (#137): the holder says it is still starting and another second launch waits for
     it (an earlier one; on Windows a newer one), so `sys.exit(0)` at the top of the module like `WOKE`, nothing shown.
     The prologue is `if _CLAIM in (WOKE, WAITING): sys.exit(0)`.

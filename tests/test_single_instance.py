@@ -869,7 +869,7 @@ class WakerForegroundSpec(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         waker = single_instance.Waker('ww', ensure_app=lambda: None, clock=lambda: self.now,
-                                      allow_foreground=lambda: self.order.append('allow'))
+                                      allow_foreground=lambda pid='allow': self.order.append(pid))
         waker.before_show = lambda: self.order.append('notification closed')
         return waker
 
@@ -879,9 +879,18 @@ class WakerForegroundSpec(unittest.TestCase):
     def test_connected_then_notification_closed_then_the_right_then_show(self):
         waker = self.waker(self.socket([b''], listening=False), self.socket([b'ok\n']))
         self.assertFalse(waker.step())
-        self.assertEqual(self.order, [])           # nobody to pass it to: kept
+        self.order.clear()                         # nobody to pass it to yet
         self.assertTrue(waker.step())
         self.assertEqual(self.order[:4], ['connected', 'notification closed', 'allow', b'show\n'])
+
+    def test_the_launch_keeps_its_own_right_once_and_before_anything_else(self):
+        # The right a process is started with wears off while it waits for a minute or two;
+        # passed on to itself at the start it lasts (§6.4).
+        waker = self.waker(*(self.socket([], listening=False) for _ in range(3)))
+        waker.ensure_app = lambda: self.order.append('Qt')
+        for _ in range(3):
+            self.assertFalse(waker.step())
+        self.assertEqual(self.order, [os.getpid(), 'Qt', 'Qt', 'Qt'])
 
     def test_a_connection_made_anew_gets_the_right_anew(self):
         waker = self.waker(self.socket(['gone']), self.socket([b'ok\n']))
@@ -958,7 +967,8 @@ class WakerForegroundSpec(unittest.TestCase):
             def abort(self):
                 self.calls.append('abort')
 
-        waker = single_instance.Waker('ww', ensure_app=lambda: None, allow_foreground=lambda: None)
+        waker = single_instance.Waker('ww', ensure_app=lambda: None,
+                                      allow_foreground=lambda pid=None: None)
         with mock.patch('PySide6.QtNetwork.QLocalSocket', DroppedSocket):
             self.assertFalse(waker.step())
         self.assertIsNone(waker.sock)
@@ -1002,7 +1012,7 @@ class EntryClaimSpec(unittest.TestCase):
 
         waker = single_instance.Waker('wwtest-nobody-listens-here',
                                       ensure_app=lambda: order.append('app'),
-                                      allow_foreground=lambda: None)
+                                      allow_foreground=lambda pid=None: None)
         with mock.patch.object(builtins, '__import__', spy):
             waker.step()
         waker.close()
