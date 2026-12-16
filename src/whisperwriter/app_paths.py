@@ -63,11 +63,14 @@ def is_frozen(frozen=None):
 
 def is_appimage_build(environ=None, frozen=None, platform=None):
     """True in the frozen Linux build (#33), which keeps its data apart from a source install.
-    %APPDATA% means Windows' folders are wanted (the tests of the frozen Windows build run on
-    Linux); AppRun removes the variable, so a Linux user's environment cannot say so."""
+
+    The tests of the frozen Windows build run on Linux with only `frozen` set, or with %APPDATA%:
+    neither is this build, which has PyInstaller's sys._MEIPASS and whose AppRun removes the
+    variable (so that a Linux user's environment cannot say otherwise)."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
-    return is_frozen(frozen) and platform == 'linux' and not environ.get('APPDATA')
+    return (is_frozen(frozen) and platform == 'linux' and hasattr(sys, '_MEIPASS')
+            and not environ.get('APPDATA'))
 
 
 def bundle_dir(frozen=None, meipass=None):

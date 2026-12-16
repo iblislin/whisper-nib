@@ -34,8 +34,7 @@ TEXT = QT_TRANSLATE_NOOP(
     'In an X11 session everything works. Where the desktop offers one, choose it on the sign-in '
     'screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).<br><br>'
     '<a href="{url}">More about WhisperNib on Wayland</a>')
-MORE_URL = ('https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md'
-            '#wayland-什麼能用什麼不能用')
+MORE_URL = 'https://github.com/iblislin/whisper-nib/blob/main/docs/linux-appimage.md#wayland'
 
 
 def is_wayland(environ=None):

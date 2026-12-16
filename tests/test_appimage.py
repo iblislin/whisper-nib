@@ -10,6 +10,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
 import os
 import sys
 import tempfile
@@ -174,6 +175,14 @@ class UpdaterForTheAppImage(unittest.TestCase):
             self.assertEqual((upd.variant, upd.fetch_variant), (variant, fetched))
 
 
+@contextlib.contextmanager
+def bundle():
+    """This process as PyInstaller's bootloader leaves it."""
+    with mock.patch.object(sys, 'frozen', True, create=True), \
+            mock.patch.object(sys, '_MEIPASS', BUNDLE, create=True):
+        yield
+
+
 @unittest.skipUnless(sys.platform == 'linux', 'the AppImage is Linux only')
 class ApartFromASourceInstall(unittest.TestCase):
     """The maintainer's decision of 2026-12-16: nothing of a source install is read or written."""
@@ -205,7 +214,7 @@ class ApartFromASourceInstall(unittest.TestCase):
             'key store': credentials.service()}
 
     def test_everything_is_in_one_folder_of_its_own(self):
-        with mock.patch.object(sys, 'frozen', True, create=True):
+        with bundle():
             got = self.folders()
             self.assertEqual(updater.updates_dirs(), [got['updates']])
         self.assertEqual(got.pop('key store'), 'WhisperNib-AppImage')
@@ -220,7 +229,7 @@ class ApartFromASourceInstall(unittest.TestCase):
             self.assertNotIn('AppImage', path, what)
 
     def test_xdg_config_home_moves_it_unless_it_is_relative(self):
-        with mock.patch.object(sys, 'frozen', True, create=True):
+        with bundle():
             self.assertEqual(app_paths.user_data_dir({'XDG_CONFIG_HOME': '/x'}), '/x/WhisperNib-AppImage')
             self.assertEqual(app_paths.user_data_dir({'XDG_CONFIG_HOME': 'x'}), self.own)
 
@@ -228,7 +237,7 @@ class ApartFromASourceInstall(unittest.TestCase):
         """Two programs on one hotkey type every dictation twice: whichever kind, only one runs."""
         from whisperwriter import correction_ipc, single_instance
         source = single_instance.lock_path({}), correction_ipc.ipc_name({})
-        with mock.patch.object(sys, 'frozen', True, create=True):
+        with bundle():
             self.assertEqual((single_instance.lock_path({}), correction_ipc.ipc_name({})), source)
 
 
