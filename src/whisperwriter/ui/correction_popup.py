@@ -41,8 +41,9 @@ from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP
-from whisperwriter.input_simulation import active_window_id
+from whisperwriter.input_simulation import MODIFIER_RELEASE_TIMEOUT_S, active_window_id
 from whisperwriter.ui import theme
+from whisperwriter.wayland.session import is_wayland
 # The content of the window is the correction panel (rc.5 item 5); everything that used to
 # be defined here for it stays importable from here (tests, main.py, tools).
 from whisperwriter.ui.correction_panel import (  # noqa: F401
@@ -100,6 +101,10 @@ FOCUS_FOLLOWS_POINTER = sys.platform != 'win32'
 # Delay between hiding the popup and pasting, so the window manager has handed focus
 # away from the popup before xdotool activates the target window.
 PASTE_DELAY_MS = 150
+# In a Wayland session: the longest the hidden popup waits for the focus to leave this program, and
+# how often it looks.
+FOCUS_LEAVES_MS = 500
+POLL_MS = 20
 # Offset of the popup's top-left from the pointer: far enough in that the pointer is
 # unambiguously inside the window, near enough that it starts at the pointer.
 POINTER_INSET = 24
@@ -543,9 +548,34 @@ class CorrectionPopup(QWidget):
     def _submitted(self, text, submission):
         """The panel recorded the label: the paste goes out after a short delay. The popup is
         NOT closed: the paste moves keyboard focus to the target window and the popup stays on
-        screen for further corrections. Esc (or Mod4+q while it has focus) closes it."""
+        screen for further corrections. Esc (or Mod4+q while it has focus) closes it.
+
+        Not so in a Wayland session (#141): a program cannot give the focus to a Wayland window,
+        so the popup hides and the desktop gives it back to the window that had it before."""
         target = self._prev
-        QTimer.singleShot(PASTE_DELAY_MS, lambda: self._emit_paste(text, target, submission))
+
+        def paste():
+            self._emit_paste(text, target, submission)
+        QTimer.singleShot(PASTE_DELAY_MS,
+                          (lambda: self._leave_then(paste)) if is_wayland() else paste)
+
+    def _leave_then(self, paste):
+        """Hide once Shift+Enter has been let go (in a Wayland window nobody can ask whether Shift
+        is still down, and it would change the paste key), and paste when no window of ours has
+        the focus any more. If one keeps it, the paste itself sees that and sends no key."""
+        def hide():
+            self.hide()
+            self._when(lambda: QApplication.applicationState() != Qt.ApplicationActive,
+                       FOCUS_LEAVES_MS, paste)
+        self._when(lambda: QApplication.queryKeyboardModifiers() == Qt.NoModifier,
+                   int(MODIFIER_RELEASE_TIMEOUT_S * 1000), hide)
+
+    def _when(self, condition, limit_ms, then):
+        """`then()` as soon as `condition()` holds, after `limit_ms` at the latest."""
+        if limit_ms <= 0 or condition():
+            then()
+        else:
+            QTimer.singleShot(POLL_MS, lambda: self._when(condition, limit_ms - POLL_MS, then))
 
     def _emit_paste(self, text, target, submission):
         self.submission = submission

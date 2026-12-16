@@ -226,11 +226,11 @@ keeps its path right.
 Steps 1 to 5 help without asking the user anything. If time runs out, 0.3.4 can stop after any of
 them.
 
-## 12. Questions for the maintainer
+## 12. Defaults chosen (2026-12-16; the maintainer may still change them)
 
-1. May the program write `whispernib.desktop` when the user sets up the hotkey? Without it GNOME has
-   no portal hotkey, only the command.
-2. GNOME: an indicator for the few seconds of each dictation (proposed), or always, with one session?
-3. KDE: move existing users from `xdotool` to the portal (one more dialog, but the permission then
-   names WhisperNib instead of every program called xdotool), or only new ones?
-4. Is GNOME without hold-to-record on the right Ctrl acceptable, with the sentence in section 7?
+1. The program writes `whispernib.desktop` only when the user presses "Set up" for the hotkey, with a
+   sentence that says so.
+2. GNOME: the session, and so the indicator, is open only during a dictation.
+3. KDE: nobody is moved by the program. Who already allowed `xdotool` keeps it until they press "Set
+   up"; new users are led to the portal.
+4. GNOME has no hold-to-record on the right Ctrl alone; the settings page says so (section 7).

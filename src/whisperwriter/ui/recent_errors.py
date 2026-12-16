@@ -60,6 +60,9 @@ _KIND_TITLES = {
     'skill': QT_TRANSLATE_NOOP('recent_errors', 'skill: the server setup skill cannot be prepared'),
     'skill-remove': QT_TRANSLATE_NOOP(
         'recent_errors', 'skill-remove: the skill cannot be removed from Claude Code'),
+    'screen-locked': QT_TRANSLATE_NOOP('recent_errors', 'screen-locked: the screen is locked'),
+    'own-window': QT_TRANSLATE_NOOP(
+        'recent_errors', 'own-window: a window of WhisperNib is in front'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -89,6 +92,11 @@ _KIND_NOTES = {
     'skill-remove': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next removal of the skill from Claude Code fails as a folder that is in use does.'),
+    'screen-locked': QT_TRANSLATE_NOOP(
+        'recent_errors', 'The next paste finds the screen locked and leaves the text on the clipboard.'),
+    'own-window': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next paste finds a window of WhisperNib in front and leaves the text on the clipboard.'),
 }
 
 

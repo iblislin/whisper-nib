@@ -24,6 +24,7 @@ from abc import ABC, abstractmethod
 
 from whisperwriter import config_models
 from whisperwriter.utils import ConfigManager
+from whisperwriter.wayland.session import is_wayland
 
 
 class InputEvent(enum.Enum):
@@ -526,7 +527,8 @@ def _windows_vk_map():
 class PynputBackend(InputBackend):
     """Keyboard and mouse hooks through pynput.
 
-    Reports activity for every key and mouse-button event, mapped or not. ``start()`` may be
+    Reports activity for every key and mouse-button event, mapped or not (and says so, except in
+    a Wayland session). ``start()`` may be
     called repeatedly without ``stop()``: each call replaces the previous listeners.
     """
     reports_activity = True
@@ -535,6 +537,10 @@ class PynputBackend(InputBackend):
     READY_TIMEOUT = 2.0
 
     def __init__(self, platform=None):
+        if is_wayland():
+            # The X11 listener sees nothing typed or clicked in a Wayland window (#141); on KDE it
+            # does see the modifier keys, so the hotkey works and looks like proof of more.
+            self.reports_activity = False
         self.keyboard = None
         self.mouse = None
         self.key_map = {}

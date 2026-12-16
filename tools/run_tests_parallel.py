@@ -304,6 +304,8 @@ def isolated_env(base_env, shard_root):
     env[SANDBOX_ENV] = shard_root
     # #48: no test reaches the real OS credential store (tests/user_dirs_sandbox.py)
     env['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
+    # #142: nor logind: a suite that runs while the developer's screen is locked would paste nothing
+    env['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=/nonexistent/no-system-bus-in-tests'
     return env
 
 

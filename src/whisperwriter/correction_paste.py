@@ -35,6 +35,8 @@ def paste_correction(simulator, text, target, submission, add_trailing_space, an
     Plain Enter never replaces. Shift+Enter replaces only if every guard in
     LastPaste.replace_blocker passes, and the same guard runs again right before the first
     BackSpace; whichever guard fails is named in the message.
+
+    PasteNotSent goes on to the caller, which tells the user as it does for a dictation.
     """
     if add_trailing_space:
         text += ' '

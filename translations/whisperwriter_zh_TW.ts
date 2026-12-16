@@ -2248,6 +2248,14 @@ Takes effect after the program restarts.</source>
         <translation>視窗已關閉</translation>
     </message>
     <message>
+        <source>The screen was locked</source>
+        <translation>螢幕已鎖定</translation>
+    </message>
+    <message>
+        <source>A window of WhisperNib was in front</source>
+        <translation>前面是 WhisperNib 自己的視窗</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2318,6 +2326,14 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The window the dictation started in was closed, so the text was not pasted</source>
         <translation>開始錄音時的視窗已經關閉，所以文字沒有貼上</translation>
+    </message>
+    <message>
+        <source>The screen was locked, so the text was not pasted</source>
+        <translation>螢幕已鎖定，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>A window of WhisperNib was in front, so the text was not pasted</source>
+        <translation>前面是 WhisperNib 自己的視窗，所以沒有貼上文字</translation>
     </message>
     <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
@@ -3051,6 +3067,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>skill-remove：無法從 Claude Code 移除 skill</translation>
     </message>
     <message>
+        <source>screen-locked: the screen is locked</source>
+        <translation>screen-locked：螢幕已鎖定</translation>
+    </message>
+    <message>
+        <source>own-window: a window of WhisperNib is in front</source>
+        <translation>own-window：前面是 WhisperNib 自己的視窗</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -3093,6 +3117,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next removal of the skill from Claude Code fails as a folder that is in use does.</source>
         <translation>下一次把 skill 從 Claude Code 移除時，會像資料夾正被使用中那樣失敗。</translation>
+    </message>
+    <message>
+        <source>The next paste finds the screen locked and leaves the text on the clipboard.</source>
+        <translation>下一次貼上時會當作螢幕已鎖定，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next paste finds a window of WhisperNib in front and leaves the text on the clipboard.</source>
+        <translation>下一次貼上時會當作前面是 WhisperNib 自己的視窗，文字留在剪貼簿。</translation>
     </message>
 </context>
 <context>

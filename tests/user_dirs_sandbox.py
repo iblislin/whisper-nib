@@ -23,6 +23,9 @@ SANDBOX_ENV = 'WW_TEST_SANDBOX'
 # in credentials.py's file fallback inside the sandbox, never in the developer's real store.
 KEYRING_ENV = 'PYTHON_KEYRING_BACKEND'
 KEYRING_BACKEND = 'keyring.backends.fail.Keyring'
+# #142: a paste asks logind whether the screen is locked; a test must not get the developer's answer
+SYSTEM_BUS_ENV = 'DBUS_SYSTEM_BUS_ADDRESS'
+NO_SYSTEM_BUS = 'unix:path=/nonexistent/no-system-bus-in-tests'
 # (environment variable, sub-directory), the same set as run_tests_parallel.ISOLATED_DIRS
 HOMES = (('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_DATA_HOME', 'data'),
          ('XDG_CACHE_HOME', 'cache'))
@@ -48,5 +51,6 @@ def install(environ=None):
         environ[variable] = path
     environ[SANDBOX_ENV] = root
     environ[KEYRING_ENV] = KEYRING_BACKEND
+    environ[SYSTEM_BUS_ENV] = NO_SYSTEM_BUS
     atexit.register(shutil.rmtree, root, True)
     return root
