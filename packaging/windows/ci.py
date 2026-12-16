@@ -2377,7 +2377,7 @@ def run_previous_upgrade(args, previous, old):
       2. previous APP -> this APP (the in-app update itself) -> uninstall.
     #139, the desktop: path 1 has no shortcut there and gets none; path 2 has the user's own
     WhisperNib.lnk, which nothing touches; 3. previous APP -> this APP opened by hand shows no
-    page."""
+    page; 4. the same while the previous program runs: one question, as before #139."""
     import first_install_ci as desktop
     desktop.check_desktop('before the previous release', None, False)
     new ={APP_VARIANT: os.path.abspath(args.app_msi), FULL_VARIANT: os.path.abspath(args.full_msi)}
@@ -2405,7 +2405,8 @@ def run_previous_upgrade(args, previous, old):
     check_uninstalled(prior)
     desktop.check_desktop("uninstalled beside the user's own shortcut", own, False)
     os.remove(desktop.desktop_link())
-    desktop.check_previous_by_hand(args, old[APP_VARIANT], new[APP_VARIANT])
+    for running in (False, True):
+        desktop.check_previous_by_hand(args, old[APP_VARIANT], new[APP_VARIANT], running)
     for marker in prior.markers[1:]:
         remove_models_marker(marker)
 

@@ -7,9 +7,7 @@
 
     wix build packaging/windows/WhisperWriter.wxs -arch x64
         -d Version=0.2.2 -d Variant=app -d IconPath=assets/whispernib-logo.ico
-        -d ShimPath=build/shim/WhisperWriter.exe
-        -d PagesPath=build/firstinstall/FirstInstallPages.dll
-        -bindpath App=<staged app folder> -o WhisperNib-0.2.2-app.msi
+        -d ShimPath=build/shim/WhisperWriter.exe        -bindpath App=<staged app folder> -o WhisperNib-0.2.2-app.msi
 
   - Per-user (no UAC): installs to %LOCALAPPDATA%\Programs\WhisperNib and adds a Start-menu
     shortcut; nothing is written outside the user's profile and HKCU.
@@ -51,20 +49,23 @@
     other in place; the full string lives in build-info.json and the asset name.
   - The user's config (%APPDATA%\WhisperNib, or %APPDATA%\WhisperWriter on an upgraded machine)
     is not part of the package, so upgrades and uninstall leave it alone.
-  - MSI-visible strings are ASCII on purpose: Language 1033 avoids codepage trouble. (The zh-TW
-    texts of the two pages are compiled into their DLL.)
-  - The desktop shortcut and the first install's two pages (#139; the cases as a table in
-    docs/windows-msi.md). A FIRST install is one that finds no product of our UpgradeCode. By
-    hand it shows two pages, the first with a ticked check box for a desktop shortcut; silently
-    (/qn, /passive) it asks nothing and makes one only for DESKTOPSHORTCUT=1. An update, by any
-    route, shows no page, never writes to the desktop and never deletes from it. So the shortcut
-    is written once and belongs to no product; what moves from version to version is the mark
-    HKCU\Software\WhisperNib DesktopShortcut, which makes a real uninstall delete the file.
+  - Language stays 1033. The dialogs of #139 are zh-TW, so the database is code page 950; every
+    other MSI-visible string stays ASCII.
+  - The desktop shortcut and the dialogs (#139; the cases as a table in docs/windows-msi.md). A
+    FIRST install is one that finds no product of our UpgradeCode. By hand it shows two pages,
+    the first with a ticked check box for a desktop shortcut; silently (/qn, /passive) it asks
+    nothing and makes one only for DESKTOPSHORTCUT=1. An update by hand shows our progress
+    window only, the in-app one (/passive) Windows Installer's own; neither ever writes to the
+    desktop or deletes from it. So the shortcut is written once and belongs to no product; what
+    moves from version to version is the mark HKCU\Software\WhisperNib DesktopShortcut, which
+    makes a real uninstall delete the file.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?define FirstNibVersion = "0.2.2" ?>
   <!-- #139. No product of our UpgradeCode, whatever its version, variant or name. -->
   <?define FirstInstall = "NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT WIX_DOWNGRADE_DETECTED" ?>
+  <!-- What the last page says about the desktop (it cannot look whether the file was written). -->
+  <?define DesktopShortcutAsked = "DESKTOPSHORTCUT = 1 AND DESKTOPFOLDERFOUND AND NOT DESKTOPLINKFOUND" ?>
   <!-- An update keeps the ownership mark while the shortcut may still be there: the file was found,
        or the desktop cannot be reached just now. Otherwise the user deleted or renamed it. -->
   <?define KeepDesktopMarker = "WIX_UPGRADE_DETECTED AND DESKTOPSHORTCUTMARKER AND (DESKTOPLINKFOUND OR NOT DESKTOPFOLDERFOUND)" ?>
@@ -74,7 +75,8 @@
            UpgradeCode="ac4a2375-0075-4f29-9fc8-4fe2bb8cbf66"
            Scope="perUser"
            Compressed="yes"
-           Language="1033">
+           Language="1033"
+           Codepage="950">
     <SummaryInformation Description="WhisperNib dictation with whisper.cpp (Vulkan), $(var.Variant) package" />
 
     <MajorUpgrade AllowSameVersionUpgrades="yes"
@@ -147,7 +149,7 @@
          set it). Only a first install, only when asked for, only on a desktop that is there, and
          never over a WhisperNib.lnk that somebody put there. -->
     <SetProperty Id="WriteDesktopShortcut" Value="1" After="AppSearch" Sequence="execute"
-                 Condition="$(var.FirstInstall) AND DESKTOPSHORTCUT = 1 AND DESKTOPFOLDERFOUND AND NOT DESKTOPLINKFOUND" />
+                 Condition="$(var.FirstInstall) AND $(var.DesktopShortcutAsked)" />
     <!-- Where the first install writes it: redirected to the desktop only when it will. -->
     <SetDirectory Id="DesktopLinkFolder" Value="[DesktopFolder]" Sequence="execute"
                   Condition="WriteDesktopShortcut" />
@@ -157,25 +159,190 @@
     <SetProperty Id="DESKTOPLINKREMOVALFOLDER" Value="[DesktopFolder]" Before="CostInitialize"
                  Sequence="execute" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE AND DESKTOPFOLDERFOUND" />
 
-    <!-- The first install's two pages (packaging/windows/firstinstall/FirstInstallPages.c), run from
-         InstallUISequence, which /qn and /passive skip, only at the full interface level of an
-         install by hand (UILevel 5), and only on a first install. NO <UI>, <Dialog> or WixUI here, ever: an MSI
-         with a Dialog table loses Windows Installer's own progress window, and an update by hand
-         would then show nothing at all (measured, docs/windows-msi.md). Return="ignore": a page
-         that cannot be shown must not stop the install; Cancel therefore ends it through an
-         action of its own. -->
-    <Binary Id="FirstInstallPages" SourceFile="$(var.PagesPath)" />
-    <CustomAction Id="ShowFirstInstallPage" BinaryRef="FirstInstallPages" DllEntry="ShowFirstInstallPage"
-                  Execute="immediate" Return="ignore" />
-    <CustomAction Id="CancelFirstInstall" BinaryRef="FirstInstallPages" DllEntry="CancelFirstInstall"
-                  Execute="immediate" Return="check" />
-    <CustomAction Id="ShowInstalledPage" BinaryRef="FirstInstallPages" DllEntry="ShowInstalledPage"
-                  Execute="immediate" Return="ignore" />
+    <!-- The check box is ticked by default, only where the first page is shown (UILevel 5; not
+         /qn, /passive, /qr). An MSI check box is ticked by ANY value, so a command line's
+         DESKTOPSHORTCUT=0 is cleared. -->
+    <CustomAction Id="TickDesktopShortcut" Property="DESKTOPSHORTCUT" Value="1" />
+    <CustomAction Id="ClearDesktopShortcut" Property="DESKTOPSHORTCUT" Value="" />
     <InstallUISequence>
-      <Custom Action="ShowFirstInstallPage" Before="CancelFirstInstall" Condition="UILevel = 5 AND $(var.FirstInstall)" />
-      <Custom Action="CancelFirstInstall" Before="ExecuteAction" Condition="FirstInstallCancelled" />
-      <Custom Action="ShowInstalledPage" After="ExecuteAction" Condition="UILevel = 5 AND $(var.FirstInstall)" />
+      <Custom Action="TickDesktopShortcut" After="AppSearch"
+              Condition="UILevel = 5 AND NOT DESKTOPSHORTCUT AND $(var.FirstInstall)" />
+      <Custom Action="ClearDesktopShortcut" After="TickDesktopShortcut" Condition="DESKTOPSHORTCUT &lt;&gt; 1" />
     </InstallUISequence>
+
+    <!-- #139, the dialogs of an install by hand (docs/windows-msi.md has the alternatives and why
+         these). Small ones of our own, not the WiX UI extension. Windows Installer shows them at
+         the full interface level only; /passive, the in-app update, keeps its built-in window.
+         A Dialog table takes ALL the built-in windows away at that level, so the ones an update by
+         hand needs are here too: ProgressDlg closes by itself and asks nothing.
+         No action texts (Windows Installer writes those in the package's language, English). -->
+    <Binary Id="WhisperNib" SourceFile="$(var.IconPath)" />
+    <UI Id="InstallerUI">
+      <TextStyle Id="UiNormal" FaceName="Microsoft JhengHei UI" Size="9" />
+      <TextStyle Id="UiTitle" FaceName="Microsoft JhengHei UI" Size="13" />
+      <Property Id="DefaultUIFont" Value="UiNormal" />
+      <Property Id="ErrorDialog" Value="ErrorDlg" />
+
+      <Dialog Id="FirstInstallDlg" Width="330" Height="202" Title="安裝 WhisperNib">
+        <!-- the first control gets the focus; the tab order is the order here -->
+        <Control Id="Install" Type="PushButton" X="186" Y="174" Width="64" Height="20" Default="yes" Text="安裝(&amp;I)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="256" Y="174" Width="64" Height="20" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="DesktopShortcut" Type="CheckBox" X="50" Y="126" Width="265" Height="18"
+                 Property="DESKTOPSHORTCUT" CheckBoxValue="1" Text="在桌面建立捷徑(&amp;D)"
+                 HideCondition="DESKTOPLINKFOUND OR NOT DESKTOPFOLDERFOUND" />
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Heading" Type="Text" X="50" Y="12" Width="270" Height="28" NoPrefix="yes"
+                 Text="{\UiTitle}安裝 WhisperNib [ProductVersion]" />
+        <Control Id="FolderLabel" Type="Text" X="50" Y="46" Width="270" Height="18" Text="程式會安裝到：" />
+        <Control Id="Folder" Type="Text" X="50" Y="64" Width="270" Height="34" NoPrefix="yes" Text="[INSTALLFOLDER]" />
+        <Control Id="Scope" Type="Text" X="50" Y="102" Width="270" Height="18"
+                 Text="只為目前的使用者安裝，不需要系統管理員權限。" />
+        <Control Id="DesktopLinkThere" Type="Text" X="50" Y="126" Width="270" Height="34" Hidden="yes"
+                 Text="桌面上已經有 WhisperNib 捷徑，安裝程式不會更動它。" ShowCondition="DESKTOPLINKFOUND" />
+        <Control Id="Line" Type="Line" X="0" Y="164" Width="330" Height="0" />
+      </Dialog>
+
+      <Dialog Id="ProgressDlg" Width="330" Height="120" Title="WhisperNib" Modeless="yes">
+        <Control Id="Cancel" Type="PushButton" X="256" Y="92" Width="64" Height="20" Default="yes" Cancel="yes" Text="取消">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Installing" Type="Text" X="50" Y="18" Width="270" Height="34" NoPrefix="yes" Hidden="yes"
+                 Text="正在安裝 WhisperNib [ProductVersion]…" ShowCondition="NOT WIX_UPGRADE_DETECTED AND NOT REMOVE" />
+        <Control Id="Updating" Type="Text" X="50" Y="18" Width="270" Height="34" NoPrefix="yes" Hidden="yes"
+                 Text="正在更新到 WhisperNib [ProductVersion]…" ShowCondition="WIX_UPGRADE_DETECTED" />
+        <Control Id="Removing" Type="Text" X="50" Y="18" Width="270" Height="34" NoPrefix="yes" Hidden="yes"
+                 Text="正在解除安裝 WhisperNib…" ShowCondition="REMOVE" />
+        <Control Id="Bar" Type="ProgressBar" X="50" Y="58" Width="270" Height="12" ProgressBlocks="no" Text="進度">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="InstalledDlg" Width="330" Height="138" Title="安裝 WhisperNib">
+        <Control Id="Finish" Type="PushButton" X="256" Y="110" Width="64" Height="20" Default="yes" Cancel="yes" Text="完成">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Heading" Type="Text" X="50" Y="12" Width="270" Height="28" NoPrefix="yes"
+                 Text="{\UiTitle}已安裝 WhisperNib [ProductVersion]" />
+        <Control Id="FromStart" Type="Text" X="50" Y="48" Width="270" Height="40" Hidden="yes"
+                 Text="從「開始」功能表開啟 WhisperNib。" ShowCondition="NOT ($(var.DesktopShortcutAsked))" />
+        <Control Id="FromDesktop" Type="Text" X="50" Y="48" Width="270" Height="40" Hidden="yes"
+                 Text="從「開始」功能表或桌面上的捷徑開啟 WhisperNib。" ShowCondition="$(var.DesktopShortcutAsked)" />
+        <Control Id="Line" Type="Line" X="0" Y="100" Width="330" Height="0" />
+      </Dialog>
+
+      <Dialog Id="CancelDlg" Width="260" Height="96" Title="WhisperNib">
+        <Control Id="No" Type="PushButton" X="118" Y="68" Width="64" Height="20" Default="yes" Cancel="yes" Text="繼續(&amp;C)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Yes" Type="PushButton" X="186" Y="68" Width="64" Height="20" Text="停止(&amp;S)">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Text" Type="Text" X="16" Y="16" Width="234" Height="42"
+                 Text="要停止嗎？已經做的變更會復原。" />
+      </Dialog>
+
+      <Dialog Id="UserExitDlg" Width="330" Height="120" Title="WhisperNib">
+        <Control Id="Finish" Type="PushButton" X="256" Y="92" Width="64" Height="20" Default="yes" Cancel="yes" Text="關閉">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Text" Type="Text" X="50" Y="18" Width="270" Height="56" Text="已取消，這台電腦沒有任何變更。" />
+      </Dialog>
+
+      <Dialog Id="FatalErrorDlg" Width="330" Height="120" Title="WhisperNib">
+        <Control Id="Finish" Type="PushButton" X="256" Y="92" Width="64" Height="20" Default="yes" Cancel="yes" Text="關閉">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Icon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Text" Type="Text" X="50" Y="18" Width="270" Height="56"
+                 Text="沒有完成，已經做的變更都復原了。請先結束 WhisperNib，再試一次。" />
+      </Dialog>
+
+      <!-- Windows Installer fills in the text (in the language of Windows), shows the buttons the
+           message needs and places them; every Id here is fixed, ErrorText must come first, and
+           the buttons stay out of the tab order (ICE20, errors 2814 and 2835). -->
+      <Dialog Id="ErrorDlg" Width="330" Height="120" Title="WhisperNib" ErrorDialog="yes">
+        <Control Id="ErrorText" Type="Text" X="50" Y="14" Width="270" Height="70" NoPrefix="yes" TabSkip="no" Text="Information text" />
+        <Control Id="ErrorIcon" Type="Icon" X="14" Y="14" Width="24" Height="24" FixedSize="yes" IconSize="32" Text="WhisperNib" />
+        <Control Id="Y" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="是(&amp;Y)">
+          <Publish Event="EndDialog" Value="ErrorYes" />
+        </Control>
+        <Control Id="N" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="否(&amp;N)">
+          <Publish Event="EndDialog" Value="ErrorNo" />
+        </Control>
+        <Control Id="O" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="確定">
+          <Publish Event="EndDialog" Value="ErrorOk" />
+        </Control>
+        <Control Id="R" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="重試(&amp;R)">
+          <Publish Event="EndDialog" Value="ErrorRetry" />
+        </Control>
+        <Control Id="I" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="略過(&amp;I)">
+          <Publish Event="EndDialog" Value="ErrorIgnore" />
+        </Control>
+        <Control Id="A" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="中止(&amp;A)">
+          <Publish Event="EndDialog" Value="ErrorAbort" />
+        </Control>
+        <Control Id="C" Type="PushButton" X="10" Y="92" Width="64" Height="20" TabSkip="yes" Text="取消">
+          <Publish Event="EndDialog" Value="ErrorCancel" />
+        </Control>
+      </Dialog>
+
+      <!-- WhisperNib itself is running while a newer MSI is opened by hand. This is the one
+           question an update can ask, and not a new one: Windows Installer's built-in window asked
+           it before there were dialogs. It comes from the removal of the OLDER product, whose MSI
+           is already out there, so no property of this package prevents it; without this dialog the
+           update shows error 2803, and one that answers by itself ends it with 1603 (measured).
+           確定 closes the program, so no file is left for the next restart (#130). -->
+      <Dialog Id="MsiRMFilesInUse" Width="330" Height="146" Title="WhisperNib" KeepModeless="yes">
+        <Control Id="OK" Type="PushButton" X="186" Y="118" Width="64" Height="20" Default="yes" Text="確定">
+          <Publish Event="EndDialog" Value="Return" />
+          <Publish Event="RMShutdownAndRestart" Value="0" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="256" Y="118" Width="64" Height="20" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Text" Type="Text" X="16" Y="12" Width="304" Height="36"
+                 Text="按「確定」會先關閉下面正在執行的程式，再繼續。完成後請自己重新開啟。" />
+        <Control Id="List" Type="ListBox" X="16" Y="52" Width="304" Height="56" Property="FileInUseProcess" Sunken="yes" />
+      </Dialog>
+      <!-- The same where a policy has switched the Restart Manager off: Windows Installer cannot
+           close a program then. -->
+      <Dialog Id="FilesInUse" Width="330" Height="146" Title="WhisperNib" KeepModeless="yes">
+        <Control Id="Retry" Type="PushButton" X="116" Y="118" Width="64" Height="20" Default="yes" Text="重試(&amp;R)">
+          <Publish Event="EndDialog" Value="Retry" />
+        </Control>
+        <Control Id="Ignore" Type="PushButton" X="186" Y="118" Width="64" Height="20" Text="略過(&amp;I)">
+          <Publish Event="EndDialog" Value="Ignore" />
+        </Control>
+        <Control Id="Exit" Type="PushButton" X="256" Y="118" Width="64" Height="20" Cancel="yes" Text="取消">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Text" Type="Text" X="16" Y="12" Width="304" Height="36"
+                 Text="下面的程式正在使用要更新的檔案。請關閉它們，再按「重試」。" />
+        <Control Id="List" Type="ListBox" X="16" Y="52" Width="304" Height="56" Property="FileInUseProcess" Sunken="yes" />
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="FirstInstallDlg" Before="ProgressDlg" Condition="$(var.FirstInstall)" />
+        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+        <Show Dialog="InstalledDlg" OnExit="success" Condition="$(var.FirstInstall)" />
+        <Show Dialog="UserExitDlg" OnExit="cancel" />
+        <!-- an older MSI has already said that a newer version is installed -->
+        <Show Dialog="FatalErrorDlg" OnExit="error" Condition="NOT WIX_DOWNGRADE_DETECTED" />
+      </InstallUISequence>
+      <AdminUISequence>
+        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+        <Show Dialog="InstalledDlg" OnExit="success" Condition="0" />
+        <Show Dialog="UserExitDlg" OnExit="cancel" />
+        <Show Dialog="FatalErrorDlg" OnExit="error" />
+      </AdminUISequence>
+    </UI>
 
     <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />

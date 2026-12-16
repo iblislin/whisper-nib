@@ -2,17 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 Drive the windows of msiexec on the CI runner (#139): list them, read their controls, press real
-keys, take screenshots. Standard library only (ctypes on user32/gdi32), Windows only; used by
-ci.py first-install-test and previous-upgrade-test.
+keys, take screenshots. Standard library only (ctypes), Windows only; used by first_install_ci.py.
 
 What a person sees is what is checked: visible top-level windows of msiexec processes and their
-visible child controls, and for the two pages what UI Automation says. Keys go through
+visible child controls, with the name and the state a screen reader is given. Keys go through
 keybd_event to the foreground window, so the tab order, the default button and Esc are tested,
 not simulated.
 """
 import collections
 import ctypes
-import json
 import os
 import struct
 import subprocess
@@ -23,6 +21,7 @@ Window = collections.namedtuple('Window', 'hwnd pid cls title')
 Control = collections.namedtuple('Control', 'hwnd cls text enabled')
 
 KEYS = {'tab': 0x09, 'enter': 0x0D, 'esc': 0x1B, 'space': 0x20, 'alt': 0x12, 'f4': 0x73}
+ROLES = {33: 'List', 40: 'Graphic', 41: 'Text', 43: 'Button', 44: 'CheckBox', 48: 'ProgressBar'}     # MSAA
 WM_GETTEXT = 0x000D
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
@@ -144,15 +143,41 @@ def press(*names):
     time.sleep(0.3)
 
 
-def automation(hwnd):
-    """What a screen reader gets from a window: [{type, name, focus, toggle}] (firstinstall/uia.ps1,
-    .NET's UI Automation client; Windows PowerShell, which every Windows image carries)."""
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'firstinstall', 'uia.ps1')
-    r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, str(hwnd)],
-                       capture_output=True, timeout=120)
-    if r.returncode != 0:
-        raise RuntimeError(f'uia.ps1 exited with {r.returncode}: {r.stderr.decode("utf-8", "replace")[:2000]}')
-    return json.loads(r.stdout.decode('utf-8-sig'))
+class _Variant(ctypes.Structure):
+    _fields_ = [('vt', ctypes.c_ushort), ('reserved', ctypes.c_ushort * 3), ('value', ctypes.c_longlong),
+                ('more', ctypes.c_longlong)]
+
+
+def accessible(hwnd):
+    """
+    What a screen reader gets from one control: {type, name, focus, checked}, through MSAA
+    (IAccessible of its client area). For these classic controls UI Automation is a bridge over
+    the same object; both were compared on the runner for the ticked and the cleared box (#139).
+    .NET's UI Automation client is no use here: it calls every one of them a Pane.
+    """
+    iid = (ctypes.c_ubyte * 16).from_buffer_copy(                 # IID_IAccessible
+        struct.pack('<IHH', 0x618736E0, 0x3C3D, 0x11CF) + bytes.fromhex('810C00AA00389B71'))
+    ctypes.windll.ole32.CoInitialize(None)
+    obj = ctypes.c_void_p()
+    ctypes.oledll.oleacc.AccessibleObjectFromWindow(ctypes.c_void_p(hwnd), ctypes.c_uint32(0xFFFFFFFC),
+                                                    ctypes.byref(iid), ctypes.byref(obj))
+    table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    myself = _Variant(vt=3)                                       # VT_I4 CHILDID_SELF
+
+    def ask(slot, out):
+        call = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, _Variant, ctypes.c_void_p)(table[slot])
+        return call(obj, myself, ctypes.byref(out))
+    try:
+        name, role, state = ctypes.c_void_p(), _Variant(), _Variant()
+        ask(10, name)                                             # get_accName, _accRole, _accState
+        ask(13, role)
+        ask(14, state)
+        text = ctypes.wstring_at(name.value) if name.value else ''
+        ctypes.windll.oleaut32.SysFreeString(name)
+    finally:
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(obj)        # Release
+    return {'type': ROLES.get(role.value, str(role.value)), 'name': text,
+            'focus': bool(state.value & 0x4), 'checked': bool(state.value & 0x10)}
 
 
 def watch(proc, react, shots, label, timeout=300):

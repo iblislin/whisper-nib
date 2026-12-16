@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#139: the first install's two pages and the desktop shortcut, read from
-packaging/windows/WhisperWriter.wxs, the pages' C source and the workflow.
+#139: the dialogs of an install by hand and the desktop shortcut, read from
+packaging/windows/WhisperWriter.wxs and the workflow.
 
 What Windows Installer does with them is proved on the Windows runner
 (packaging/windows/first_install_ci.py); here are the conditions as a decision table, and the
@@ -35,9 +35,9 @@ def read(*parts):
 
 def evaluate(condition, props):
     """A Windows Installer condition over `props` (unset = missing): NOT, AND, OR, parentheses, a
-    bare property, `property = integer`. Anything else raises, so a condition of another shape
-    cannot pass unnoticed."""
-    tokens = re.findall(r'\(|\)|=|[A-Za-z_][A-Za-z0-9_]*|\d+|\S', condition)
+    bare property, `property = integer` and `<>`. Anything else raises, so a condition of another
+    shape cannot pass unnoticed."""
+    tokens = re.findall(r'\(|\)|=|<>|[A-Za-z_][A-Za-z0-9_]*|\d+|\S', condition)
 
     def take(expected=None):
         token = tokens.pop(0) if tokens else None
@@ -55,12 +55,12 @@ def evaluate(condition, props):
             return value
         if not token or not re.fullmatch(r'[A-Za-z_]\w*', token) or token in ('AND', 'OR'):
             raise ValueError(f'unexpected {token!r} in {condition!r}')
-        if tokens[:1] == ['=']:
-            take()
+        if tokens[:1] in (['='], ['<>']):
+            equal = take() == '='
             number = take()
             if not number or not number.isdigit():
                 raise ValueError(f'only integers are compared here: {condition!r}')
-            return props.get(token) == number
+            return (props.get(token) == number) == equal
         return bool(props.get(token))
 
     def both():
@@ -104,8 +104,13 @@ class Package:
         (found,) = [e for e in self.all(tag) if e.get('Id') == ident]
         return found
 
-    def ui_actions(self):
-        return {c.get('Action'): c for seq in self.all('InstallUISequence') for c in seq}
+    def scheduled(self, tag, key, sequence='InstallUISequence'):
+        """{action or dialog: its element} of the sequence."""
+        return {e.get(key): e for seq in self.all(sequence) for e in seq.iter(WIX + tag)}
+
+    def dialog(self, ident):
+        """{control: element} of a dialog."""
+        return {c.get('Id'): c for c in self.one('Dialog', ident).iter(f'{WIX}Control')}
 
     def install(self, props):
         """(writes the shortcut, owns it afterwards) for one install with these properties."""
@@ -115,8 +120,16 @@ class Package:
                      for c in ('DesktopShortcut', 'DesktopShortcutOwner'))
 
     def shows_a_page(self, props):
-        return tuple(evaluate(self.ui_actions()[a].get('Condition'), props)
-                     for a in ('ShowFirstInstallPage', 'ShowInstalledPage'))
+        shown = self.scheduled('Show', 'Dialog')
+        return tuple(evaluate(shown[d].get('Condition'), props) for d in ('FirstInstallDlg', 'InstalledDlg'))
+
+    def check_box(self, props):
+        """DESKTOPSHORTCUT as the first page finds it: ticked when it is set to anything."""
+        actions = self.scheduled('Custom', 'Action')
+        for name in ('TickDesktopShortcut', 'ClearDesktopShortcut'):
+            if evaluate(actions[name].get('Condition'), props):
+                props = dict(props, DESKTOPSHORTCUT=self.one('CustomAction', name).get('Value') or None)
+        return props.get('DESKTOPSHORTCUT')
 
 
 DESKTOP = {'DESKTOPFOLDERFOUND': 'C:\\Users\\x\\Desktop\\'}
@@ -133,7 +146,9 @@ class Evaluator(unittest.TestCase):
         self.assertFalse(evaluate('(A OR B) AND C', {'A': '1'}))
         self.assertTrue(evaluate('NOT A AND B = 1', {'B': '1'}))
         self.assertFalse(evaluate('B = 1', {'B': '0'}))
-        for bad in ('A AND', 'A B', 'A <> 1', 'A = "1"', '(A', 'A = &quot;1&quot;'):
+        self.assertTrue(evaluate('B <> 1', {'B': '0'}))
+        self.assertFalse(evaluate('B <> 1', {'B': '1'}))
+        for bad in ('A AND', 'A B', 'A > 1', 'A = "1"', '(A', 'A = &quot;1&quot;'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 evaluate(bad, {})
 
@@ -238,82 +253,130 @@ class Pages(unittest.TestCase):
         both, none = (True, True), (False, False)
         for what, props, expected in (
                 ('a first install by hand', BY_HAND, both),
-                ('msiexec /qr', {'UILevel': '4'}, none),
                 ('an older version, another variant or an old WhisperWriter is there', {**BY_HAND, **UPGRADE}, none),
                 ('a newer version is there', {**BY_HAND, 'WIX_DOWNGRADE_DETECTED': '{X}'}, none),
                 ('the same MSI again', {**BY_HAND, 'Installed': '00:00:00'}, none)):
             with self.subTest(what):
                 self.assertEqual(self.package.shows_a_page(props), expected)
 
-    def test_they_run_only_in_the_sequence_that_silent_installs_skip(self):
-        executed = [c.get('Action') for seq in self.package.all('InstallExecuteSequence') for c in seq]
+    def test_no_native_code_runs_in_the_installer(self):
+        # the maintainer's decision (2026-12-16): no custom action DLL or EXE, because of antivirus
+        # false positives (#77); the one program the MSI starts is the installed one
+        for action in self.package.all('CustomAction'):
+            self.assertIsNone(action.get('BinaryRef'), action.get('Id'))
+            self.assertIsNone(action.get('DllEntry'), action.get('Id'))
+        self.assertEqual([a.get('Id') for a in self.package.all('CustomAction') if a.get('ExeCommand')], ['RelaunchApp'])
+        self.assertEqual([(b.get('Id'), b.get('SourceFile')) for b in self.package.all('Binary')],
+                         [('WhisperNib', '$(var.IconPath)')])
+        self.assertEqual(self.package.all('EmbeddedUI'), [])
+        executed = list(self.package.scheduled('Custom', 'Action', 'InstallExecuteSequence'))
         self.assertEqual(executed, ['RelaunchApp'])
-        ui = self.package.ui_actions()
-        self.assertEqual(sorted(ui), ['CancelFirstInstall', 'ShowFirstInstallPage', 'ShowInstalledPage'])
-        self.assertEqual(ui['ShowFirstInstallPage'].get('Before'), 'CancelFirstInstall')
-        self.assertEqual(ui['CancelFirstInstall'].get('Before'), 'ExecuteAction')
-        self.assertEqual(ui['ShowInstalledPage'].get('After'), 'ExecuteAction')
 
-    def test_a_page_that_fails_never_stops_the_install_and_cancel_does(self):
-        returns = {a.get('Id'): a.get('Return') for a in self.package.all('CustomAction') if a.get('BinaryRef')}
-        self.assertEqual(returns, {'ShowFirstInstallPage': 'ignore', 'ShowInstalledPage': 'ignore',
-                                   'CancelFirstInstall': 'check'})
-        self.assertEqual(self.package.ui_actions()['CancelFirstInstall'].get('Condition'), 'FirstInstallCancelled')
+    def test_the_progress_window_is_shown_for_every_install_by_hand(self):
+        # a Dialog table takes Windows Installer's own progress window away (measured, #139)
+        shown = self.package.scheduled('Show', 'Dialog')
+        self.assertIsNone(shown['ProgressDlg'].get('Condition'))
+        self.assertEqual(shown['ProgressDlg'].get('Before'), 'ExecuteAction')
+        self.assertEqual(shown['FirstInstallDlg'].get('Before'), 'ProgressDlg')
+        self.assertEqual(self.package.one('Dialog', 'ProgressDlg').get('Modeless'), 'yes', 'it waits for nobody')
+        bar = self.package.dialog('ProgressDlg')['Bar'].find(f'{WIX}Subscribe')
+        self.assertEqual((bar.get('Event'), bar.get('Attribute')), ('SetProgress', 'Progress'))
 
-    def test_the_package_has_no_dialogs_of_its_own(self):
-        # An MSI with a Dialog table loses Windows Installer's own progress window: an update by
-        # hand then shows nothing (measured on windows-2022, #139).
-        for tag in ('UI', 'UIRef', 'Dialog', 'DialogRef', 'EmbeddedUI', 'TextStyle'):
-            self.assertEqual(self.package.all(tag), [], tag)
-        self.assertNotIn('schemas/v4/wxs/ui', wxs_text())
+    def test_the_progress_window_says_one_thing(self):
+        controls = self.package.dialog('ProgressDlg')
+        texts = {i: c for i, c in controls.items() if c.get('ShowCondition')}
+        for props, want in (({}, 'Installing'), (UPGRADE, 'Updating'), ({'REMOVE': 'ALL', 'Installed': '1'}, 'Removing'),
+                            ({'Installed': '1'}, 'Installing')):
+            with self.subTest(want, props=props):
+                self.assertEqual([i for i, c in texts.items() if evaluate(c.get('ShowCondition'), props)], [want])
+        self.assertTrue(all(c.get('Hidden') == 'yes' for c in texts.values()))
+        # action texts come in the package's language, English: none is shown
+        self.assertEqual([s.get('Event') for s in self.package.all('Subscribe')], ['SetProgress'])
+
+    def test_how_an_install_by_hand_ends(self):
+        shown = self.package.scheduled('Show', 'Dialog')
+        ends = {e.get('OnExit'): (d, e.get('Condition')) for d, e in shown.items() if e.get('OnExit')}
+        self.assertEqual({k: v[0] for k, v in ends.items()},
+                         {'success': 'InstalledDlg', 'cancel': 'UserExitDlg', 'error': 'FatalErrorDlg'})
+        # an older MSI over a newer one says its one sentence and no more, as before
+        self.assertFalse(evaluate(ends['error'][1], {'WIX_DOWNGRADE_DETECTED': '{X}'}))
+        self.assertTrue(evaluate(ends['error'][1], UPGRADE))
+
+    def test_the_dialogs_windows_installer_looks_for_by_name(self):
+        ids = {d.get('Id') for d in self.package.all('Dialog')}
+        self.assertLessEqual({'MsiRMFilesInUse', 'FilesInUse', 'ErrorDlg'}, ids)
+        self.assertEqual(self.package.one('Property', 'ErrorDialog').get('Value'), 'ErrorDlg')
+        error = self.package.one('Dialog', 'ErrorDlg')
+        self.assertEqual(error.get('ErrorDialog'), 'yes')
+        controls = self.package.dialog('ErrorDlg')
+        # names and order are Windows Installer's: otherwise error 2814 / 2835 replaces the message
+        self.assertEqual(list(controls)[0], 'ErrorText')
+        self.assertEqual(sorted(controls), ['A', 'C', 'ErrorIcon', 'ErrorText', 'I', 'N', 'O', 'R', 'Y'])
+        self.assertEqual({i for i, c in controls.items() if c.get('TabSkip') == 'yes'}, set('YNORIAC'))
+
+    def test_the_question_about_the_running_program_closes_it(self):
+        controls = self.package.dialog('MsiRMFilesInUse')
+        ok = controls['OK']
+        self.assertEqual(ok.get('Default'), 'yes')
+        self.assertEqual([p.get('Event') for p in ok.iter(f'{WIX}Publish')], ['EndDialog', 'RMShutdownAndRestart'])
+        self.assertEqual(controls['Text'].get('Text'), fi.IN_USE_TEXT)
+        self.assertEqual(controls['List'].get('Property'), 'FileInUseProcess')
+
+    def test_every_dialog_has_a_default_and_an_esc_button(self):
+        for dialog in self.package.all('Dialog'):
+            if dialog.get('Id') == 'ErrorDlg':
+                continue                                           # Windows Installer picks its buttons
+            buttons = [c for c in dialog.iter(f'{WIX}Control') if c.get('Type') == 'PushButton']
+            for wanted in ('Default', 'Cancel'):
+                with self.subTest(dialog.get('Id'), wanted=wanted):
+                    self.assertEqual(len([b for b in buttons if b.get(wanted) == 'yes']), 1)
+
+    def test_the_first_page(self):
+        controls = self.package.dialog('FirstInstallDlg')
+        tabbed = [i for i, c in controls.items() if c.get('Type') in ('PushButton', 'CheckBox')]
+        self.assertEqual(tabbed, ['Install', 'Cancel', 'DesktopShortcut'])
+        self.assertEqual(list(controls)[0], 'Install', 'the first control has the focus')
+        box = controls['DesktopShortcut']
+        self.assertEqual((box.get('Property'), box.get('CheckBoxValue')), (fi.DESKTOP_PROPERTY, '1'))
+        for props, box_there, note in ((DESKTOP, True, False), (LINK, False, True), ({}, False, False)):
+            with self.subTest(props=props):
+                self.assertEqual(not evaluate(box.get('HideCondition'), props), box_there)
+                self.assertEqual(evaluate(controls['DesktopLinkThere'].get('ShowCondition'), props), note)
+
+    def test_the_box_is_ticked_unless_the_command_line_says_otherwise(self):
+        self.assertEqual(self.package.check_box(BY_HAND), '1')
+        self.assertEqual(self.package.check_box({**BY_HAND, 'DESKTOPSHORTCUT': '1'}), '1')
+        self.assertIsNone(self.package.check_box({**BY_HAND, 'DESKTOPSHORTCUT': '0'}), 'any value is a tick')
+        self.assertIsNone(self.package.check_box({'UILevel': '4'}), '/qr shows no page: nobody was asked')
+        self.assertIsNone(self.package.check_box({**BY_HAND, **UPGRADE}))
+
+    def test_the_last_page_speaks_of_the_desktop_only_when_a_shortcut_was_asked_for(self):
+        controls = self.package.dialog('InstalledDlg')
+        for props, want in (({**DESKTOP, **ASKED}, 'FromDesktop'), (DESKTOP, 'FromStart'), (ASKED, 'FromStart'),
+                            ({**LINK, **ASKED}, 'FromStart')):
+            with self.subTest(want, props=props):
+                self.assertEqual([i for i in ('FromStart', 'FromDesktop')
+                                  if evaluate(controls[i].get('ShowCondition'), props)], [want])
+
+    def test_the_texts_fit_the_code_page_of_the_package(self):
+        self.assertEqual(self.package.all('Package')[0].get('Codepage'), '950')
+        for element in self.package.root.iter():
+            for value in element.attrib.values():
+                value.encode('cp950')
+
+    def test_the_dialogs_say_what_ci_looks_for(self):
+        texts = {c.get('Text') for c in self.package.all('Control')} | {d.get('Title') for d in self.package.all('Dialog')}
+        version = '[ProductVersion]'
+        for want in (fi.PAGE_TITLE, r'{\UiTitle}' + fi.PAGE_HEADING.format(version=version),
+                     r'{\UiTitle}' + fi.PAGE_DONE_HEADING.format(version=version), fi.PAGE_CHECK_BOX, fi.PAGE_INSTALL,
+                     fi.PAGE_CANCEL, fi.PAGE_FINISH, fi.PAGE_PER_USER, fi.PAGE_OPEN_START, fi.PAGE_OPEN_DESKTOP,
+                     fi.PAGE_LINK_THERE, fi.PROGRESS_UPDATING.format(version=version), fi.STOP_GO_ON, fi.STOP_YES,
+                     fi.CLOSE, fi.CANCELLED_TEXT, fi.MESSAGE_OK, fi.IN_USE_TEXT):
+            self.assertIn(want, texts)
 
     def test_the_relaunch_is_as_it_was(self):
         (relaunch,) = [c for c in self.package.all('Custom') if c.get('Action') == 'RelaunchApp']
         self.assertEqual(relaunch.get('Condition'), 'WWRELAUNCH = "1" AND NOT Installed AND NOT REMOVE')
-
-
-class Source(unittest.TestCase):
-    """firstinstall/FirstInstallPages.c against the .wxs and the checks of first_install_ci.py."""
-
-    def setUp(self):
-        self.text = read('packaging', 'windows', 'firstinstall', 'FirstInstallPages.c')
-        code = re.sub(r'/\*.*?\*/', '', self.text, flags=re.DOTALL)
-        self.strings = re.findall(r'L"((?:[^"\\]|\\.)*)"', re.sub(r'"\s*\n\s*L"', '', code))
-
-    def test_the_pages_say_what_ci_looks_for(self):
-        for want in (fi.PAGE_TITLE, fi.PAGE_HEADING.format(version='%s'), fi.PAGE_DONE_HEADING.format(version='%s'),
-                     fi.PAGE_INSTALL, fi.PAGE_CANCEL, fi.PAGE_FINISH, fi.PAGE_OPEN_START, fi.PAGE_OPEN_DESKTOP,
-                     fi.PAGE_CHECK_BOX + '(&D)'):
-            self.assertIn(want, self.strings)
-        joined = '\n'.join(self.strings)
-        for want in (fi.PAGE_PER_USER, fi.PAGE_LINK_FAILED, fi.PAGE_LINK_THERE):
-            self.assertIn(want, joined)
-
-    def test_the_compiler_is_told_the_source_is_utf_8(self):
-        # without it cl reads the zh-TW texts in the runner's ANSI code page
-        self.assertIn(' /utf-8 ', read('packaging', 'windows', 'firstinstall', 'build.ps1'))
-
-    def test_every_action_of_the_wxs_is_exported(self):
-        exports = read('packaging', 'windows', 'firstinstall', 'FirstInstallPages.def').split('EXPORTS')[1].split()
-        entries = [a.get('DllEntry') for a in Package().all('CustomAction') if a.get('DllEntry')]
-        self.assertEqual(sorted(entries), sorted(exports))
-        for name in exports:
-            self.assertIn(f'UINT __stdcall {name}(MSIHANDLE install)', self.text)
-
-    def test_the_properties_it_reads_and_sets_are_the_ones_of_the_wxs(self):
-        package = Package()
-        known = {p.get('Id') for p in package.all('Property')} | {'ProductVersion', 'ProductName', 'INSTALLFOLDER',
-                                                                 'FirstInstallCancelled'}
-        used = re.findall(r'(?:property|has_property|MsiSetPropertyW)\(install, L"(\w+)"', self.text)
-        self.assertIn(fi.DESKTOP_PROPERTY, used)
-        self.assertLessEqual(set(used), known)
-        self.assertIn(f'SHORTCUT_FILE L"{ci.SHORTCUT_NAME}"', self.text)
-
-    def test_the_files_carry_the_licence_header(self):
-        for name in ('FirstInstallPages.c', 'FirstInstallPages.rc', 'FirstInstallPages.def', 'build.ps1', 'uia.ps1'):
-            head = read('packaging', 'windows', 'firstinstall', name)[:200]
-            self.assertIn('Copyright 2026 Iblis Lin <iblis@apache.org>', head, name)
-            self.assertIn('SPDX-License-Identifier: Apache-2.0', head, name)
 
 
 class Workflow(unittest.TestCase):
@@ -325,12 +388,12 @@ class Workflow(unittest.TestCase):
     def run_of(self, name):
         return self.steps[self.names.index(name)]['run']
 
-    def test_every_msi_is_built_with_the_pages(self):
+    def test_every_msi_comes_from_the_one_wxs_and_no_wix_extension(self):
         builds = [s['run'] for s in self.steps if 'wix build ' in s.get('run', '')]
         self.assertEqual(len(builds), 4)               # q8_0, app, f16, the newer one of the update test
         for run in builds:
-            self.assertIn('-d "PagesPath=$env:PAGES_DLL"', run)
-        self.assertLess(self.names.index('Build the first-install pages'), self.names.index('Build the q8_0 MSI'))
+            self.assertIn('wix build packaging/windows/WhisperWriter.wxs', run)
+            self.assertNotIn(' -ext ', run)
 
     def test_ice_runs_on_both_variants_with_five_suppressions(self):
         run = self.run_of('Validate the MSIs (ICE)')
@@ -364,14 +427,25 @@ class Checks(unittest.TestCase):
             with self.subTest(found=found, marker=found_marker, link=link, want=marker):
                 self.assertEqual(fi.desktop_problem(found, found_marker, link, marker) is None, good)
 
-    def test_no_page_problem(self):
-        own = ('WhisperNib (app)', '#32770', (('Static', 'Please wait'), (fi.PROGRESS_BAR, '')))
-        page = (fi.PAGE_TITLE, '#32770', (('Button', fi.PAGE_INSTALL),))
-        preparing = (fi.INSTALLER_TITLE, '#32770', (('Static', 'Preparing to install...'),))
-        self.assertIsNone(fi.no_page_problem([preparing, own], progress=True))
-        self.assertIsNone(fi.no_page_problem([], progress=False))
-        self.assertIn('progress', fi.no_page_problem([], progress=True))
-        self.assertIn(fi.PAGE_TITLE, fi.no_page_problem([own, page], progress=True))
+    BUILT_IN = ('WhisperNib (app)', '#32770', (('Static', 'Please wait'), (fi.PROGRESS_BAR, '')))
+    PREPARING = (fi.INSTALLER_TITLE, '#32770', (('Static', 'Preparing to install...'),))
+    OURS = ('WhisperNib', fi.MSI_DIALOG, (('Button', fi.PAGE_CANCEL), ('Static', '正在更新到 WhisperNib 0.3.4…'),
+                                          (fi.PROGRESS_BAR, '')))
+    PAGE = (fi.PAGE_TITLE, fi.MSI_DIALOG, (('Button', fi.PAGE_INSTALL),))
+    MESSAGE = ('WhisperNib', fi.MSI_DIALOG, (('Button', fi.MESSAGE_OK), ('Static', 'The error code is 2803.')))
+
+    def test_only_progress_problem(self):
+        text = fi.PROGRESS_UPDATING.format(version='0.3.4')
+        self.assertIsNone(fi.only_progress_problem([self.PREPARING, self.OURS], text))
+        for seen in ([self.PREPARING], [self.OURS, self.PAGE], [self.OURS, self.MESSAGE], [self.BUILT_IN, self.OURS]):
+            with self.subTest(seen=seen):
+                self.assertIsNotNone(fi.only_progress_problem(seen, text))
+        self.assertIsNotNone(fi.only_progress_problem([self.OURS], fi.PROGRESS_UPDATING.format(version='0.3.5')))
+
+    def test_built_in_problem(self):
+        self.assertIsNone(fi.built_in_problem([self.PREPARING, self.BUILT_IN]))
+        self.assertIsNotNone(fi.built_in_problem([self.PREPARING]))
+        self.assertIsNotNone(fi.built_in_problem([self.BUILT_IN, self.OURS]))
 
     def test_the_png_writer(self):
         import struct

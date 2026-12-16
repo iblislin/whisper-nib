@@ -3,20 +3,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The Windows steps of #139 (docs/windows-msi.md, 第一次安裝的頁面與桌面捷徑): who gets a desktop
-shortcut, what updates and an uninstall do to one, and the first install's two pages, driven on
-the runner's real desktop with real keys (msi_ui.py).
+shortcut, what updates and an uninstall do to one, and the dialogs of an install by hand, driven
+on the runner's real desktop with real keys (msi_ui.py).
 
     desktop-shortcut-test   /qn and /passive: the property, updates, a deleted / renamed / own
                             shortcut, a redirected, unreachable or read-only desktop
-    first-install-test      the pages: Esc, Cancel, unticked, ticked, tab order, what a screen
-                            reader gets; and no page for a newer, the same or an older MSI
+    first-install-test      the pages: Esc, Cancel, stopped half-way, unticked, ticked, tab order,
+                            what a screen reader gets; only the progress window for a newer or the
+                            same MSI; and /passive shows Windows Installer's own window, not ours
 
-ci.py previous-upgrade-test uses check_previous_by_hand. Every check prints what it measured and
+ci.py previous-upgrade-test uses check_previous_by_hand, once more with the program running. Every check prints what it measured and
 exits non-zero on failure. Both commands start and end with nothing installed, and are for a CI
 runner only: they redirect the desktop folder and put it back.
 """
 import argparse
-import collections
 import json
 import os
 import subprocess
@@ -28,25 +28,32 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ci       # noqa: E402
 import msi_ui   # noqa: E402
 from ci import fail, ok      # noqa: E402
+from whisperwriter import install_files      # noqa: E402  (ci put src/ on the path)
 
 # WhisperWriter.wxs: the HKCU mark that says the installer made the shortcut, the public property.
 DESKTOP_MARKER_VALUE = 'DesktopShortcut'
 DESKTOP_PROPERTY = 'DESKTOPSHORTCUT'
 USER_SHELL_FOLDERS = r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
-# firstinstall/FirstInstallPages.c: what the pages say
+# WhisperWriter.wxs, InstallerUI: what the dialogs say
 PAGE_TITLE = '安裝 WhisperNib'
 PAGE_HEADING = '安裝 WhisperNib {version}'
 PAGE_DONE_HEADING = '已安裝 WhisperNib {version}'
-PAGE_CHECK_BOX = '在桌面建立捷徑'
+PAGE_CHECK_BOX = '在桌面建立捷徑(&D)'
 PAGE_INSTALL, PAGE_CANCEL, PAGE_FINISH = '安裝(&I)', '取消', '完成'
 PAGE_PER_USER = '只為目前的使用者安裝，不需要系統管理員權限。'
 PAGE_OPEN_START = '從「開始」功能表開啟 WhisperNib。'
 PAGE_OPEN_DESKTOP = '從「開始」功能表或桌面上的捷徑開啟 WhisperNib。'
-PAGE_LINK_FAILED = '桌面捷徑無法建立。'
 PAGE_LINK_THERE = '桌面上已經有 WhisperNib 捷徑，安裝程式不會更動它。'
+PROGRESS_UPDATING = '正在更新到 WhisperNib {version}…'
+STOP_GO_ON, STOP_YES = '繼續(&C)', '停止(&S)'          # the question behind the progress window's 取消
+CLOSE = '關閉'                                       # the pages after a cancelled or failed install
+CANCELLED_TEXT = '已取消，這台電腦沒有任何變更。'
+MESSAGE_OK = '確定'
+IN_USE_TEXT = '按「確定」會先關閉下面正在執行的程式，再繼續。完成後請自己重新開啟。'
+MSI_DIALOG = 'MsiDialogCloseClass'                   # the window class of a dialog of the package
 INSTALLER_TITLE = 'Windows Installer'                # its own window, before it has read the package
-PROGRESS_BAR ='msctls_progress32'
-USER_EXIT = 1602                                     # msiexec: the user cancelled
+PROGRESS_BAR = 'msctls_progress32'
+USER_EXIT = 1602                                    # msiexec: the user cancelled
 DOWNGRADE_EXIT = 1603
 DOWNGRADE_TEXT = 'A newer version of WhisperNib is already installed.'
 UNREACHABLE = r'\\127.0.0.1\no-such-share\Desktop'
@@ -275,31 +282,55 @@ def cmd_desktop_shortcut_test(args):
 class PageDriver:
     """Answers msiexec's windows the way a person does, and keeps what the pages said."""
 
-    def __init__(self, keys=()):
+    def __init__(self, keys=(), stop=False):
         self.keys = keys                   # pressed on the first page, names of msi_ui.press ('alt+d')
-        self.first = self.last = None      # UI Automation's elements of the page
+        self.stop = stop                   # press Esc on the progress window and say yes
+        self.first = self.last = None      # what a screen reader gets from the two pages
+        self.said = []                     # the text of every other dialog that had to be answered
         self.focus = []                    # the focused control's text, at first and after each key
+        self.ticks = []                    # the check box after each key
 
     def __call__(self, window, buttons):
-        if window.title != PAGE_TITLE:
-            if buttons in (['OK'], ['&OK']):                       # Windows Installer's own message
+        if window.cls != MSI_DIALOG:
+            return                                                 # Windows Installer's own windows
+        if buttons == [PAGE_CANCEL]:                               # the progress window
+            if self.stop:
                 msi_ui.to_front(window.hwnd)
-                msi_ui.press('enter')
+                msi_ui.press('esc')
             return
-        if not msi_ui.is_foreground(window.hwnd):
-            fail('the page did not open in front of the other windows')
-        elements = msi_ui.automation(window.hwnd)
+        elements = screen_reader(window.hwnd)
         for e in elements:
-            print(f"    {e['type']}: {e['name']!r} focus={e['focus']} {e['toggle']}", flush=True)
+            print(f"    {e['type']}: {e['name']!r} focus={e['focus']} checked={e['checked']}", flush=True)
+        if PAGE_INSTALL in buttons:
+            if not msi_ui.is_foreground(window.hwnd):
+                fail('the page did not open in front of the other windows')
+            self.first = elements
+            self.focus.append(msi_ui.focused_text(window.hwnd))
+            for key in self.keys:
+                msi_ui.press(*key.split('+'))
+                self.focus.append(msi_ui.focused_text(window.hwnd))
+                self.ticks.append(check_box(screen_reader(window.hwnd)))
+            return
+        msi_ui.to_front(window.hwnd)
+        if STOP_YES in buttons:
+            if msi_ui.focused_text(window.hwnd) != STOP_GO_ON:     # Enter must not stop anything
+                fail(f'the question about stopping starts on {msi_ui.focused_text(window.hwnd)!r}')
+            msi_ui.press('alt', 's')
+            return
         if PAGE_FINISH in buttons:
             self.last = elements
-            msi_ui.press('enter')
-            return
-        self.first = elements
-        self.focus.append(msi_ui.focused_text(window.hwnd))
-        for key in self.keys:
-            msi_ui.press(*key.split('+'))
-            self.focus.append(msi_ui.focused_text(window.hwnd))
+        else:
+            self.said.append(page_text(elements))
+        msi_ui.press('enter')
+
+
+def screen_reader(hwnd):
+    """What a screen reader gets from every control of a dialog, in tab order; empty once it is
+    closed."""
+    try:
+        return [msi_ui.accessible(c.hwnd) for c in msi_ui.controls(hwnd)]
+    except OSError:
+        return []
 
 
 def page_text(elements):
@@ -307,23 +338,24 @@ def page_text(elements):
 
 
 def check_box(elements):
-    """The state of the page's one check box, 'On' / 'Off'; None when the page has none."""
+    """The state of the page's one check box, True / False; None when the page has none."""
     boxes = [e for e in elements or () if e['type'] == 'CheckBox']
     if not boxes:
         return None
-    if len(boxes) != 1 or not boxes[0]['name'].startswith(PAGE_CHECK_BOX):
+    if len(boxes) != 1 or boxes[0]['name'] != PAGE_CHECK_BOX.replace('&', ''):
         fail(f'the check boxes of the first page are {boxes}')
-    return boxes[0]['toggle']
+    return boxes[0]['checked']
 
 
 def has_progress(seen):
     return any(cls == PROGRESS_BAR for _, _, texts in seen for cls, _ in texts)
 
 
-def run_by_hand(msi, label, shots, driver):
+def run_by_hand(msi, label, shots, driver, *options):
     """msiexec /i <msi> with the full interface, which is what a double click runs (the log is the
-    only extra): (exit code, every window seen)."""
-    cmd = ['msiexec', '/i', os.path.abspath(msi), '/l*v', os.path.join(os.path.abspath(shots), f'{label}.log')]
+    only extra): (exit code, every window seen). `options`: /passive, to see what that shows."""
+    cmd = ['msiexec', '/i', os.path.abspath(msi), *options,
+           '/l*v', os.path.join(os.path.abspath(shots), f'{label}.log')]
     print('$', ' '.join(cmd), flush=True)
     proc = subprocess.Popen(cmd)
     try:
@@ -334,25 +366,34 @@ def run_by_hand(msi, label, shots, driver):
     return proc.returncode, seen
 
 
-def no_page_problem(seen, progress):
-    """An update by hand shows nothing but Windows Installer's own windows ("Preparing to
-    install..." on a slow start, then one named after the product), with its progress bar,
-    exactly as before there were pages. None when that holds."""
-    titles = {title for title, _, _ in seen}
-    other = sorted(t for t in titles if t != INSTALLER_TITLE and not t.startswith(f'{ci.APP_DISPLAY_PREFIX} ('))
+def only_progress_problem(seen, text):
+    """An update by hand shows Windows Installer's "Preparing to install..." and then nothing but
+    our progress window, saying `text`: no page and nothing to answer. None when that holds."""
+    ours = [w for w in seen if w[0] != INSTALLER_TITLE]
+    other = [w for w in ours if w[1] != MSI_DIALOG or not has_progress([w])]
     if other:
         return f'unexpected windows {other}'
-    if progress and not has_progress(seen):
-        return f"Windows Installer's own progress window was not shown; windows: {seen}"
+    if not any(text in shown for _, _, texts in ours for _, shown in texts):
+        return f'no progress window saying {text!r}; windows: {seen}'
     return None
 
 
-def check_no_page(what, seen, progress):
-    problem = no_page_problem(seen, progress)
-    if problem:
-        fail(f'{what}: {problem}')
-    ok(f"{what}: no page; Windows Installer's own window only"
-       f"{', with its progress bar' if has_progress(seen) else ''}")
+def check_only_progress(what, seen, driver, text):
+    problem = only_progress_problem(seen, text)
+    if problem or driver.said:
+        fail(f'{what}: {problem}; answered: {driver.said}')
+    ok(f'{what}: only the progress window ({text}); it closed by itself')
+
+
+def built_in_problem(seen):
+    """/passive, which the in-app update uses: Windows Installer's own window with its progress
+    bar, none of ours, as before there were dialogs. None when that holds."""
+    ours = [w for w in seen if w[1] == MSI_DIALOG]
+    if ours:
+        return f'dialogs of the package: {ours}'
+    if not has_progress(seen):
+        return f"Windows Installer's own progress window was not shown; windows: {seen}"
+    return None
 
 
 def cmd_first_install_test(args):
@@ -367,59 +408,82 @@ def cmd_first_install_test(args):
     require_nothing_installed('before the test')
     check_desktop('before any install', None, False)
 
-    for label, keys in (('1-esc', ('esc',)), ('2-close', ('alt+f4',)), ('2-cancel', ('tab', 'enter'))):
-        page = PageDriver(keys)
+    for label, keys, stop in (('1-esc', ('esc',), False), ('2-close', ('alt+f4',), False),
+                              ('2-cancel', ('tab', 'enter'), False), ('2-stop', ('enter',), True)):
+        page = PageDriver(keys, stop)
         code, _ = run_by_hand(app, label, args.shots, page)
-        if page.first is None or page.last is not None or code != USER_EXIT or os.path.exists(ci.installed_exe()):
-            fail(f'{label}: exit {code}, first page {page.first}, last page {page.last}')
+        if page.first is None or page.last is not None or page.said != [CANCELLED_TEXT] or code != USER_EXIT \
+                or os.path.exists(ci.installed_exe()):
+            fail(f'{label}: exit {code}, first page {page.first}, last page {page.last}, then {page.said}')
         require_nothing_installed(label)
-        ok(f'{" ".join(keys)}: msiexec ended with {USER_EXIT} and nothing was installed')
+        ok(f'{" ".join(keys)}{", then Esc on the progress window" if stop else ""}: msiexec ended with '
+           f'{USER_EXIT} and nothing was installed')
+        check_desktop(label, None, False)
     text = page_text(page.first)
     for want in (PAGE_HEADING.format(version=version), ci.install_dir(), PAGE_PER_USER):
         if want not in text:
             fail(f'the first page does not say {want!r}: {text!r}')
-    if check_box(page.first) != 'On':
-        fail(f'the check box is {check_box(page.first)!r}, expected ticked')
+    if check_box(page.first) is not True:
+        fail(f'the check box is {check_box(page.first)!r} for a screen reader, expected ticked')
     ok('the first page names the version, the folder and the per-user install; the box is ticked')
 
     page = PageDriver(('alt+d', 'alt+i'))
     code, _ = run_by_hand(app, '3-unticked', args.shots, page)
-    if code != 0 or PAGE_OPEN_START not in page_text(page.last):
-        fail(f'unticked: exit {code}, last page {page.last}')
+    if code != 0 or page.ticks[0] is not False or PAGE_OPEN_START not in page_text(page.last):
+        fail(f'unticked: exit {code}, check box {page.ticks}, last page {page.last}')
     check_desktop('unticked with Alt+D, installed with Alt+I', None, False)
     uninstall(app, '3-unticked')
 
-    page = PageDriver(('tab', 'tab', 'tab', 'enter'))
+    page = PageDriver(('tab', 'tab', 'space', 'space', 'tab', 'enter'))
     code, seen = run_by_hand(app, '4-ticked', args.shots, page)
-    # the task dialog draws the check box itself: it is no window, so its turn has no text
-    if page.focus[:4] != [PAGE_INSTALL, PAGE_CANCEL, '', PAGE_INSTALL]:
-        fail(f'the tab order is {page.focus}')
+    if page.focus[:6] != [PAGE_INSTALL, PAGE_CANCEL, PAGE_CHECK_BOX, PAGE_CHECK_BOX, PAGE_CHECK_BOX, PAGE_INSTALL] \
+            or page.ticks[:5] != [True, True, False, True, True]:
+        fail(f'the tab order is {page.focus}, the check box {page.ticks}')
     if code != 0 or any(want not in page_text(page.last)
                         for want in (PAGE_DONE_HEADING.format(version=version), PAGE_OPEN_DESKTOP)):
         fail(f'ticked: exit {code}, last page {page.last}')
     if not has_progress(seen):
         fail(f'no progress window between the pages: {seen}')
-    ok(f'tab order {page.focus[:4]}; Enter installs; progress; the last page names the desktop')
+    ok(f'tab order {page.focus[:3]}, Space toggles; Enter installs; progress; the last page names the desktop')
     check_desktop('ticked', True, True)
     check_link_target()
     made = file_mark(desktop_link())
 
-    code, seen = run_by_hand(newer, '5-update', args.shots, PageDriver())
+    page = PageDriver()
+    code, seen = run_by_hand(args.full_msi, '5-other-variant', args.shots, page)
+    if code != 0:
+        fail(f'the full MSI over the app-only one ended with {code}')
+    ci.only_product(ci.FULL_VARIANT)
+    check_only_progress('the other variant by hand', seen, page, PROGRESS_UPDATING.format(version=version))
+    check_desktop('the other variant by hand', made, True)
+    page = PageDriver()
+    code, seen = run_by_hand(newer, '5-update', args.shots, page)
     if code != 0 or ci.installed_version(ci.installed_products()[0][0]) != args.next_version:
         fail(f'the update by hand ended with {code}; installed {ci.installed_products()}')
-    check_no_page('a newer MSI by hand', seen, progress=True)
+    check_only_progress('a newer MSI by hand', seen, page, PROGRESS_UPDATING.format(version=args.next_version))
     check_desktop('updated by hand', made, True)
-    code, seen = run_by_hand(newer, '6-same-again', args.shots, PageDriver())
+    page = PageDriver()
+    code, seen = run_by_hand(newer, '6-same-again', args.shots, page)
     if code != 0:
         fail(f'the same MSI again ended with {code}')
-    check_no_page('the same MSI again', seen, progress=False)
-    code, seen = run_by_hand(app, '7-older', args.shots, PageDriver())
-    if code != DOWNGRADE_EXIT or not any(DOWNGRADE_TEXT in text for _, _, texts in seen for _, text in texts):
-        fail(f'an older MSI ended with {code}; windows {seen}')
-    check_no_page('an older MSI', seen, progress=False)
+    check_only_progress('the same MSI again', seen, page, args.next_version)
+    page = PageDriver()
+    code, seen = run_by_hand(app, '7-older', args.shots, page)
+    if code != DOWNGRADE_EXIT or page.said != [DOWNGRADE_TEXT]:
+        fail(f'an older MSI ended with {code}; answered {page.said}; windows {seen}')
+    ok(f'an older MSI: the same single message as before ({DOWNGRADE_TEXT})')
     check_desktop('after both', made, True)
     uninstall(newer, '7-older')
     check_desktop('uninstalled', None, False)
+
+    ci.msiexec('/i', app, log=os.path.join(args.shots, '7-passive-old.log'))
+    page = PageDriver()
+    code, seen = run_by_hand(newer, '7-passive', args.shots, page, '/passive')
+    problem = built_in_problem(seen)
+    if code != 0 or problem or page.said:
+        fail(f'/passive ended with {code}: {problem}')
+    ok("/passive: Windows Installer's own window with its progress bar, none of ours")
+    uninstall(newer, '7-passive')
 
     own = write_own_link()
     page = PageDriver(('enter',))
@@ -437,29 +501,67 @@ def cmd_first_install_test(args):
         try:
             page = PageDriver(('enter',))
             code, _ = run_by_hand(app, '9-read-only-desktop', args.shots, page)
-            if code != 0 or PAGE_LINK_FAILED not in page_text(page.last):
-                fail(f'a read-only desktop: exit {code}, last page {page.last}')
-            ok('a desktop that refuses the shortcut: installed, and the last page says so')
+            if code != 0 or len(page.said) != 1 or ci.SHORTCUT_NAME not in page.said[0] or page.last is None:
+                fail(f'a read-only desktop: exit {code}, said {page.said}, last page {page.last}')
+            ok(f'a desktop that refuses the shortcut: installed, after one message: {page.said[0]!r}')
             uninstall(app, '9-read-only-desktop')
         finally:
             set_desktop_dir(real)
             allow_writing(refusing)
+    set_desktop_dir(UNREACHABLE)
+    try:
+        page = PageDriver(('enter',))
+        code, _ = run_by_hand(app, '9-unreachable-desktop', args.shots, page)
+        if code != 0 or page.said or check_box(page.first) is not None or PAGE_OPEN_START not in page_text(page.last):
+            fail(f'an unreachable desktop: exit {code}, first page {page.first}, last page {page.last}')
+        ok('a desktop out of reach: no check box, installed, the last page names the Start menu only')
+        uninstall(app, '9-unreachable-desktop')
+    finally:
+        set_desktop_dir(real)
     require_nothing_installed('at the end')
 
 
-def check_previous_by_hand(args, previous_msi, new_msi):
+def start_program():
+    """The installed program, running, and seen on its libraries by the Restart Manager, which is
+    what msiexec asks."""
+    libraries = install_files.files_in(os.path.join(ci.install_dir(), '_internal'))
+    program = subprocess.Popen([ci.installed_exe()])
+    ci.wait_for('the program to load its libraries',
+                lambda: program.poll() is not None or install_files.programs_using(libraries), 120)
+    if program.poll() is not None:
+        fail(f'the installed program ended by itself with {program.returncode}: nothing is in use')
+    return program
+
+
+def check_previous_by_hand(args, previous_msi, new_msi, running):
     """This build's MSI opened by hand over the previous public release (ci.py
-    previous-upgrade-test): no page, the usual progress window, nothing on the desktop."""
+    previous-upgrade-test): no page, our progress window, nothing on the desktop. With that
+    release's program `running`: one question, whose default button closes it; nothing is left
+    for the next restart (#130)."""
     shots = os.path.join(args.log_dir, 'first-install')
     os.makedirs(shots, exist_ok=True)
-    ci.msiexec('/i', previous_msi, log=os.path.join(args.log_dir, 'previous-3-prev-app.log'))
-    code, seen = run_by_hand(new_msi, 'previous-by-hand', shots, PageDriver())
+    name = 'previous-running' if running else 'previous-by-hand'
+    ci.msiexec('/i', previous_msi, log=os.path.join(args.log_dir, f'{name}-prev-app.log'))
+    program = start_program() if running else None
+
+    def queued():
+        return install_files.queued_here(install_files.read_operations(), ci.install_dir())
+    before = queued()
+    page = PageDriver()
+    code, seen = run_by_hand(new_msi, name, shots, page)
     if code != 0:
-        fail(f'the update by hand from the previous release ended with {code}')
+        fail(f'the update by hand from the previous release ended with {code}; said {page.said}')
     ci.product_version_of(ci.APP_VARIANT, ci.numeric_version(args.version))
-    check_no_page('this MSI by hand over the previous release', seen, progress=True)
+    text = PROGRESS_UPDATING.format(version=ci.numeric_version(args.version))
+    if running:
+        if page.said != [IN_USE_TEXT] or program.poll() is None or queued() != before:
+            fail(f'with the program running: said {page.said}, program {program.poll()}, queued {queued()}')
+        ok(f'the program was running: one question, Enter closed it (exit {program.returncode}); exit 0, '
+           'nothing queued for the next restart')
+    else:
+        check_only_progress('this MSI by hand over the previous release', seen, page, text)
     check_desktop('updated by hand from the previous release', None, False)
-    ci.msiexec('/x', new_msi, log=os.path.join(args.log_dir, 'previous-3-uninstall.log'))
+    ci.msiexec('/x', new_msi, log=os.path.join(args.log_dir, f'{name}-uninstall.log'))
 
 
 def main(argv=None):
@@ -470,7 +572,7 @@ def main(argv=None):
         p.add_argument(name, required=True)
     p.set_defaults(func=cmd_desktop_shortcut_test)
     p = sub.add_parser('first-install-test')
-    for name in ('--app-msi', '--next-msi', '--version', '--next-version', '--shots'):
+    for name in ('--app-msi', '--full-msi', '--next-msi', '--version', '--next-version', '--shots'):
         p.add_argument(name, required=True)
     p.set_defaults(func=cmd_first_install_test)
     args = ap.parse_args(argv)
