@@ -466,7 +466,8 @@ class Typing(Configured):
         typist = input_simulation.InputSimulator.__new__(input_simulation.InputSimulator)
         typist.input_method = 'pynput'
         typist.last_paste = mock.Mock()
-        with mock.patch.object(typist, '_type_with_pynput') as type_text:
+        with mock.patch.object(typist, '_type_with_pynput') as type_text, \
+                mock.patch.object(input_simulation.session_lock, 'is_locked', lambda: None):
             typist.typewrite('hello')
             self.change('post_processing.writing_key_press_delay', 0.05)
             typist.typewrite('hello')

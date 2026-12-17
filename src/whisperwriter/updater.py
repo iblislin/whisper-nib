@@ -13,8 +13,8 @@ and SOURCES lists the one repository with send_token False (#44).
 The Linux AppImage (#33) uses this module to find, download and verify its file; replacing the
 running file and starting the new one is appimage_update.py. Everything below is Windows'.
 
-Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> confirmation
-dialog -> download the APP-ONLY MSI (whichever MSI is installed) -> verify it against
+Flow, all user-confirmed: check -> tray notification and 「更新到 X.Y.Z…」 -> the question on the
+Updates page -> download the APP-ONLY MSI (whichever MSI is installed) -> verify it against
 SHA256SUMS.txt -> copy the bundled model to the models folder if it is the one in use ->
 install_and_exit(): record pending-update.json -> release everything (whisper-server stopped,
 hotkeys, the single-instance lock, the tray icon) -> start
@@ -127,7 +127,11 @@ CHECK_INTERVAL_S = 24 * 3600
 FIRST_CHECK_DELAY_S = 15
 MAX_REDIRECTS = 5
 TOKEN_REJECTED = (401, 403) # an expired or revoked token; Updater._open retries without it
-CHUNK = 1 << 20
+# One read of a download (#143): small enough that the megabytes on screen move by less than 0.1,
+# so that a cancel is seen soon on a slow line. How often it is REPORTED is LimitedProgress's.
+CHUNK = 1 << 16
+HASH_CHUNK = 1 << 20
+REPORT_INTERVAL_S = 0.1
 # Downloaded MSI + what msiexec unpacks into the install dir + slack.
 DISK_SLACK = 256 * 1024 * 1024
 
@@ -376,7 +380,7 @@ def parse_sums(text):
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(CHUNK), b''):
+        for block in iter(lambda: f.read(HASH_CHUNK), b''):
             h.update(block)
     return h.hexdigest()
 
@@ -526,6 +530,31 @@ def availability(frozen, build_info, variant):
 
 
 # --- the updater ----------------------------------------------------------------------------
+
+class LimitedProgress:
+    """
+    Passes `progress(done, total)` on at most every REPORT_INTERVAL_S, however small the reads are
+    (#143): every report crosses to the GUI thread as a signal, and a fast line reads thousands
+    of blocks a second. The first value goes through at once; `finish()` sends the last one, so a
+    complete download is always reported as complete. `progress` may be None.
+    """
+
+    def __init__(self, progress, clock=time.monotonic):
+        self._progress, self._clock = progress, clock
+        self._held = self._next = None
+
+    def __call__(self, *value):
+        self._held = value
+        now = self._clock()
+        if self._next is None or now >= self._next:
+            self._next = now + REPORT_INTERVAL_S
+            self.finish()
+
+    def finish(self):
+        value, self._held = self._held, None
+        if value is not None and self._progress is not None:
+            self._progress(*value)
+
 
 class Updater:
     def __init__(self, token, installed, variant, opener=None, log=print,
@@ -677,7 +706,7 @@ class Updater:
         if name not in parse_sums(sums_text):
             raise UpdateError(_not_in_sums(name, sums_file))
         self.log(f'updater: downloading {name} ({size} bytes) to {folder}')
-        done = 0
+        done, report = 0, LimitedProgress(progress)
         try:
             with self.open_asset(asset) as r, open(part, 'wb') as out:
                 total = int(r.headers.get('Content-Length') or size or 0)
@@ -689,11 +718,15 @@ class Updater:
                         break
                     out.write(block)
                     done += len(block)
-                    if progress:
-                        progress(done, total)
+                    report(done, total)
+            report.finish()
             if size and done != size:
-                raise UpdateError(translate('updater', 'Incomplete download: {done} / {size} bytes')
-                                  .format(done=done, size=size))
+                # the one way a download's size is written (#143); imported here, where it is needed:
+                # the command line paths of this module load no widgets
+                from fomantic_qt.contrib.download import format_progress
+                self.log(f'updater: the download ended after {done} of {size} bytes')
+                raise UpdateError(translate('updater', 'Incomplete download: {progress}').format(
+                    progress=format_progress(done, size)))
             verify_sha256(part, sums_text, name)
             os.replace(part, final)
         except Cancelled:

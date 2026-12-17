@@ -235,19 +235,19 @@ def build_stylesheet(base_px):
 
 
 def configure_fomantic(app):
-    """Give fomantic-qt the application's em size and font family (#16, Task A2).
+    """Give fomantic-qt the application's em size and font families (#16, Task A2).
 
     fomantic-qt resolves every em/rem length against one process-wide root (14 px by default)
-    and draws its text in one family (its bundled "FQT Latin" by default); the app's text is 13 pt
-    (17 px at 96 dpi), so the root is the app font's pixel size and the family is the app font's
-    first one ("FQT Latin" since #50, the same face; fomantic-qt takes a single family, so the CJK
-    fallback of `app_font_families` reaches its widgets through Qt's own glyph fallback). The call has to
+    and draws its text in its bundled "FQT Latin" by default; the app's text is 13 pt (17 px at
+    96 dpi), so the root is the app font's pixel size and the families are the app font's, the CJK
+    fallbacks of `app_font_families` included (since fomantic-qt 0.4.0 it takes the whole list; with
+    the first one alone Chinese text got whatever face the system picked). The call has to
     come before the first fomantic_qt widget exists (the configuration is frozen by it);
     apply_theme calls it right after the font is set, and no widget is built here.
     """
     import fomantic_qt
     font = app.font()
-    fomantic_qt.configure(em_px=QFontInfo(font).pixelSize(), family=font.family())
+    fomantic_qt.configure(em_px=QFontInfo(font).pixelSize(), families=font.families())
 
 
 def apply_theme(app):

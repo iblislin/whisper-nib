@@ -345,9 +345,9 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
 - `on_window_closed()`: if `_tray_hint_shown` is false, set it true on the object (not on the
   class) and `notify(TRAY_HINT_TITLE, tr(TRAY_HINT_MESSAGE))`; otherwise do nothing. So the hint
   is given at most once per session and never after a launch that already said it.
-- `notify(title, message)`: print `"<title>: <message>"` to stdout (a toast can be missed, so it
-  is also logged), then `tray.show_message(title, message)` if the object has a `tray` that is
-  not none.
+- `notify(title, message, on_click=None)`: print `"<title>: <message>"` to stdout (a toast can be
+  missed, so it is also logged), then `tray.show_message(title, message)` if the object has a
+  `tray` that is not none; with an `on_click` (#144) it is passed on as a third argument.
 
 ## 9. Component start-up: `initialize_components()`
 
@@ -705,12 +705,15 @@ offered to the status page as the fact `last_api_timing`.
   auto_check is not False>, upd=upd, reason=reason, parent=self, before_install=
   self.preserve_model, prepare_exit=self.prepare_update_exit, exit_now=updater.hard_exit,
   installed=<updater.load_build_info(app_paths.bundle_dir()).get('version')>,
-  install_dir=app_paths.install_dir())` (the last one since #130). `auto_check` is
+  install_dir=app_paths.install_dir())` (the last one since #130), and since #144
+  `show_page=self.open_updates_page, notify_click=self.notify, find_blockers=<a function that
+  returns update_blockers.find(self)>`. `auto_check` is
   true unless the setting is exactly `False` (`None` → true). The channel is read once per run.
   In the Linux AppImage (#33, `app_paths.is_appimage_build()`) the controller is
   `appimage_update_ui.controller(...)` with the same arguments except `before_install` and
   `install_dir` (no installer, no bundled model), `start_args=sys.argv[1:]` and
   `prepare_exit=self.prepare_appimage_exit`.
+- `open_updates_page()` (#144): `_ensure_settings_window().open_updates()`.
 - `prepare_appimage_exit()` (#33): `stop_result_thread()`, `prepare_update_exit()`, then every
   top-level window is hidden: the process lives on until the new version has reported.
 - `prepare_update_exit()` (#77): `cleanup()`, then `tray_icon.hide()` when there is a
@@ -751,7 +754,8 @@ offered to the status page as the fact `last_api_timing`.
   report)` using the module-level function of that name; `report(error)` is
   `error_log.report(error, stage='replace')` (#84: a Shift+Enter that fell back to a plain paste is
   recorded as a paste-category event, code `replace-refused`; `show_error` lists it on the 診斷
-  page without a second toast or label, `error_log.QUIET_CODES`).
+  page without a second toast or label, `error_log.QUIET_CODES`). A `PasteNotSent` that comes out
+  of it goes to `error_log.report(error, stage='paste')`, like a dictation's (#141, #142).
 - `announce_paste(kind, message)`: `ConfigManager.console_print(message)`;
   `tray_icon.setToolTip('WhisperWriter — ' + message)` (em dash with spaces; set directly on the
   tray icon object, not through `Tray`); then, only when `rec_indicator` is truthy:

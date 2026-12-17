@@ -437,7 +437,7 @@ class Placement(ListCase):
         self.assertEqual(self.gh.seen, [], 'nothing before the list is shown')
         self.show_list()
         row = self.list.row_of['f16']
-        self.assertTrue(pump(lambda: self.list.table.cell(row, 1).text() == '1.00 GB'))
+        self.assertTrue(pump(lambda: self.list.table.cell(row, 1).text() == '1.0 GB'))
 
 
 class States(ListCase):
@@ -532,13 +532,25 @@ class States(ListCase):
         self.assertEqual(self.state('q8_0'), 'downloading')
         self.assertEqual(self.list.button('q8_0').text(), '取消')
         self.ctl.on_download_progress('q8_0', 42, 100)
-        self.assertEqual(self.list.status_text('q8_0'), '下載中 42%')
-        bar = self.list.bar('q8_0')
-        self.assertTrue(bar.tiny)
-        self.assertFalse(bar.isHidden())
-        self.assertEqual(bar.percent(), 42)
+        row = self.list.download_row('q8_0')
+        self.assertFalse(row.isHidden())
+        self.assertTrue(self.list.status_label('q8_0').isHidden())
+        self.assertEqual(row.percent, 42)
         self.assertTrue(pump(lambda: self.state('q8_0') != 'downloading'))
-        self.assertTrue(bar.isHidden())
+        self.assertTrue(row.isHidden())
+
+    def test_the_download_counts_as_on_the_updates_page(self):
+        # #143: a percentage in the cell, the megabytes (1 MB = 1,000,000 bytes) in the tooltip
+        cell = self.list._cells['q8_0']
+        cell.show_download(0, 109_800_000)
+        cell.show_download(49_500_000, 109_800_000)
+        self.assertTrue(pump(lambda: self.list.status_text('q8_0') == '45%'))
+        self.assertIn('已下載 49.5 / 109.8 MB', cell.download.toolTip())
+        cell.show_download(109_800_000, 109_800_000)
+        self.assertEqual(self.list.status_text('q8_0'), '檢查中…')
+        cell.show_text('未下載')
+        cell.show_download(0, 0)                    # the next download begins at nothing
+        self.assertEqual(self.list.status_text('q8_0'), '下載中…')
 
     def test_cancel_in_the_row_stops_it_and_leaves_nothing(self):
         self.slow_model()

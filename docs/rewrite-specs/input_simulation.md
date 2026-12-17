@@ -147,6 +147,29 @@ Gives the window keyboard focus and waits until it has it.
 Because `window_class` lower-cases, a class reported as `URxvt` maps to the urxvt override. An
 unknown or missing window falls back to `ctrl+v`.
 
+### 4.7a `blocked_reason() -> str | None`, `PasteNotSent` (0.3.4, #141, #142)
+
+Why no key may be sent now; pinned by `tests/test_safe_paste.py`, which also covers the rest of this
+section. First match wins:
+
+- `session_lock.is_locked()` is true → `'screen-locked'`. `None` (nobody knows; always so on Windows)
+  does not block.
+- a Wayland session (`wayland.session.is_wayland()`) and `own_window_has_focus()` → `'own-window'`.
+  In an X11 session and on Windows the focus is not asked for.
+- otherwise `None`.
+
+The dev switch's kinds of the same two names (`simulate.take`) count as true once.
+
+`own_window_has_focus()`: Qt's application state is active, or the X server's focus window or one of
+its parents carries this process's `_NET_WM_PID`. It never raises.
+
+Where it is asked: in `typewrite` (§5.3 step 1b), and on X11 directly before the BackSpace burst and
+directly before the paste chord (§6 steps 8 and 9); the `pynput` method asks again every 0.25 s while
+it types. `ydotool` and `dotool` get the whole text at once, so they are asked for once. When there is
+a reason the whole text is put on the clipboard (`pyperclip.copy`), no further key is sent, the old
+clipboard is not put back, and `PasteNotSent` is raised with the reason in `paste_blocked`.
+`error_log.classify` gives `('paste', <reason>)`.
+
 ### 4.8 `run_command_or_exit_on_failure(command) -> None`
 
 Runs `command` (an argv list) with `subprocess.run(command, check=True)`. On a non-zero exit it
@@ -199,6 +222,7 @@ value ignored) and `correction_paste.py` (uses the result and passes `ReplaceReq
    `last_paste`), and return `PasteResult(False, 0, None)`.
 1a. (0.3.0, #69) `simulate.fire('paste')`: the dev switch's failed paste (`--simulate-error paste`)
    raises here, once, for a non-blank text; with nothing armed it does nothing.
+1b. (0.3.4) `blocked_reason()` (§4.7a), for every method: a reason raises `PasteNotSent`.
 2. Read `post_processing.writing_key_press_delay` (seconds, float) — this read happens for every
    method, including `clipboard`, which ignores it.
 3. Dispatch on `input_method`:
@@ -257,6 +281,11 @@ Goal: insert text by placing it on the clipboard and sending the paste shortcut 
 window, because per-character synthetic typing is unreliable for CJK text and is intercepted by
 input methods. Afterwards the previous clipboard content is restored.
 
+Who does what (0.3.4, #49): the simulator decides the order of the steps and asks one route object,
+chosen when it is built (`route_for_session()`), for the window in front, the clipboard, the pause
+and the keys. `X11Route` is this section, `WindowsRoute` section 7; `tests/test_paste_routes.py` pins
+the order of the questions.
+
 The observable sequence, in order:
 
 1. `wait_for_modifiers_released()`. If it returns `False`, print `A modifier key is still held after
@@ -266,19 +295,23 @@ The observable sequence, in order:
 4. If `target` is truthy: `activate_window(target)` then sleep 0.05 s.
 5. Decide the replace (only if `replace` was given), first match wins:
    - no target → note `'no target window is known'`;
+   - a Wayland session → note `'a Wayland session does not tell which window is in front'` (0.3.4,
+     #141; the simulator's `last_paste` is also marked unsupported there when it is built);
    - `active_window_id()` (read again, after activation) differs from `target` → note
      `'the target window did not take focus'`;
    - otherwise the replace goes ahead with `replace.chars` characters.
 6. `paste_key = paste_key_for_window(target)`; print `Pasting into window <target> (class
    <class or "unknown">) with <paste_key>.` via `console_print`.
 7. `pyperclip.copy(text)`, then sleep `CLIPBOARD_SETTLE_DELAY`.
-8. If the replace goes ahead (and `chars` is non-zero): enter `last_paste.synthetic(replace.guard)`.
+8. If the replace goes ahead (and `chars` is non-zero): `blocked_reason()` (§4.7a), then enter
+   `last_paste.synthetic(replace.guard)`.
    - If it yields a reason, send nothing; note becomes `'the guard changed before the first
      BackSpace: <reason>'`.
    - Otherwise run `xdotool key --clearmodifiers --repeat <chars> --delay 8 BackSpace` (not
      checked). Exit 0 → `replaced = chars`. Non-zero → note `'the BackSpace burst failed part-way'`,
      `replaced = 0`, and the burst is marked failed.
-9. Inside `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
+9. `blocked_reason()` again (§4.7a; after a burst a reason also disarms `last_paste`). Then inside
+   `last_paste.synthetic()` (no guard): run `xdotool key --clearmodifiers <paste_key>` (not
    checked). `pasted` is whether it exited 0. If it was sent and no BackSpace burst failed,
    `last_paste.arm(text, target)`; otherwise `last_paste.disarm('the paste did not go out
    cleanly')`. Arming happens *inside* the bracket so that only a later real keystroke can disarm.
@@ -292,6 +325,24 @@ Notes:
   degrades to a plain paste. Only a failed burst prevents arming.
 - With no known target there is no activation and the default `ctrl+v` is used.
 - All subprocess calls for keystrokes pass the argv as a list; text never goes through a shell.
+
+## 6a. The clipboard method in a Wayland session (0.3.4, #49)
+
+`WaylandRoute`; pinned by `tests/test_paste_routes.py`, its client by `tests/test_wayland_client.py`.
+The steps of §6, with these answers:
+
+- `target()`: `active_window_id()`, but `None` for a window with neither a class nor a name (on KDE it
+  stands for "some Wayland window"). A window that is in front already is not activated.
+- The paste key is always Shift+Insert, the text on the clipboard and on the primary selection.
+- Both selections are read, set and put back through the compositor's data-control protocol; where that
+  is missing or failed twice, with `xclip` or `xsel` through XWayland, else `pyperclip`. The 0.15 s
+  pause only then. What our own Qt holds is taken from Qt on the GUI thread.
+- A selection somebody else has set since our paste is not overwritten by the old one.
+- No BackSpace is ever sent. Directly before the key `blocked_reason()` is asked again.
+- The key goes out through the compositor's virtual keyboard, made ready before the clipboard is read;
+  where that protocol is missing, through `xdotool`; where it is offered but failed twice, through
+  `xdotool` only when an X11 window is in front. A chord that failed half-way is not sent again.
+- A key that cannot be sent raises `PasteNotSent('no-paste-key')`; the text stays on both selections.
 
 ## 7. The clipboard method on Windows
 
@@ -333,6 +384,8 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
 - After activation: 50 ms. After `copy`: 150 ms. After the paste key: 400 ms before restore.
 - xdotool helper calls (§4.4, §4.5a, §4.6): 3 s timeout each.
 - BackSpace burst: 8 ms between keys.
+- `session_lock.is_locked()`: 5.3 ms median, 7.3 ms worst of 50 (X11 with 101 windows, 2026-12-16), asked
+  twice per paste; 300 ms at most when logind or the X server hangs.
 - `typewrite` is synchronous and runs on the caller's (GUI) thread.
 
 ## 9. Dependents (call sites, 2026-12-06)

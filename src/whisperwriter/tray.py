@@ -103,6 +103,8 @@ class Tray(QObject):
         self.icon = QSystemTrayIcon(self.icons['idle'], app)
         self._apply_tooltip(tray_tooltip('idle'))
         self.icon.activated.connect(self._activated)
+        self._on_message_click = None       # what a click on the last message does
+        self.icon.messageClicked.connect(self._message_clicked)
 
         self.menu = QMenu()
         self._add_item(SETTINGS_LABEL, 'gear-six', on_open_window, app)
@@ -163,7 +165,14 @@ class Tray(QObject):
         self.icon.setToolTip(status_text if not self._extra_line
                              else f'{status_text}\n{self._extra_line}')
 
-    def show_message(self, title, message):
+    def _message_clicked(self):
+        if self._on_message_click is not None:
+            self._on_message_click()
+
+    def show_message(self, title, message, on_click=None):
+        """A notification; `on_click()` is called when it is clicked while it is the newest one
+        (Qt does not say which one was)."""
         gui_thread.assert_gui_thread('Tray.show_message')
+        self._on_message_click = on_click
         if QSystemTrayIcon.supportsMessages():
             self.icon.showMessage(title, message, QSystemTrayIcon.Information, MESSAGE_MS)

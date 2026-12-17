@@ -501,6 +501,9 @@ class PopupCase(unittest.TestCase):
         with mock.patch.object(self.popup, 'windowHandle', return_value=handle):
             self.press_strip(Qt.RightButton)
             QTest.mousePress(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        # the right button left down here spoils the next press of the process (test_glide's, say)
+        QTest.mouseRelease(self.popup.edit, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        QTest.mouseRelease(self.popup.title_strip, Qt.RightButton)
         handle.startSystemMove.assert_not_called()
 
     def test_manual_move_only_when_the_system_move_is_declined(self):
@@ -935,6 +938,10 @@ class PopupCase(unittest.TestCase):
 
     def test_a_short_screen_shows_fewer_history_rows_instead_of_clipping(self):
         short = QRect(0, 0, 1280, 520)
+        # The popup opens at the pointer, held inside the REAL screen; a module earlier in the same
+        # shard may have left the pointer too low for the pretended one.
+        from PySide6.QtGui import QCursor
+        QCursor.setPos(10, 10)
         with mock.patch.object(cp, 'available_geometry', return_value=short):
             self.popup.open_popup()
         self.assertLessEqual(self.popup.height(), short.height())

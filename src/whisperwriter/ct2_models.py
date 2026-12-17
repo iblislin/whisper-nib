@@ -43,7 +43,7 @@ SUBDIR = 'ct2'                      # under the models folder
 WEIGHTS = 'model.bin'               # what makes a folder a CT2 model
 OPENAI = 'openai'                   # the original models
 WHISPERNIB = 'whispernib'           # our own
-CHUNK = 1 << 20
+CHUNK = 1 << 16                     # one read of a download, as updater.CHUNK (#143)
 
 # faster-whisper's own aliases (faster_whisper.utils._MODELS): the same model under two names
 ALIASES = {'large': 'large-v3', 'turbo': 'large-v3-turbo'}
@@ -269,7 +269,7 @@ def download_stock(spec, dest_root=None, progress=None, cancel=None, opener=None
     updater.check_disk_space(dest_root, total + models.DISK_SLACK, disk_usage)
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
-    done = 0
+    done, report = 0, updater.LimitedProgress(progress)
     try:
         for f in spec.files:
             url = f'{base}/{spec.repo}/resolve/{spec.revision}/{f.path}'
@@ -285,8 +285,8 @@ def download_stock(spec, dest_root=None, progress=None, cancel=None, opener=None
                     digest.update(block)
                     got += len(block)
                     done += len(block)
-                    if progress:
-                        progress(done, total)
+                    report(done, total)
+            report.finish()
             if got != f.size or digest.hexdigest() != f.sha256:
                 raise updater.UpdateError(translate(
                     'updater', 'The SHA-256 of {name} does not match (the download may be '

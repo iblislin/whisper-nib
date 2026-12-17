@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The updater's window side in the Linux AppImage (#33): update_ui.UpdateController with another
-installation step. The check, the tray items, the confirmation, the download's dialog and its
-cancel are the Windows ones; the steps are in appimage_update.py.
+installation step. The check, the tray items, the question, the download and its cancel, on the
+Updates page (#144), are the Windows ones; the steps are in appimage_update.py.
 """
 import functools
 import html
@@ -16,7 +16,6 @@ from whisperwriter import appimage_update
 from whisperwriter import updater
 from whisperwriter import update_ui
 from whisperwriter.i18n import translate
-from whisperwriter.semantic_qt import Modal
 
 WATCH_INTERVAL_MS = 200
 
@@ -48,16 +47,15 @@ class AppImageUpdateController(update_ui.UpdateController):
             print(f'updater: previous update {"succeeded" if ok else "failed"}: {message}')
             self.notify(update_ui.tr(update_ui.DIALOG_TITLE), message)
 
-    def start_update(self):
-        if self.pending is None or self.cancel_event is not None:
-            return
+    def refusal(self):
         reason = appimage_update.problem(self.running)
-        if reason is not None:
-            print(f'updater: cannot replace the AppImage: {reason}')
-            Modal.message(None, update_ui.tr(update_ui.DIALOG_TITLE), cannot_update_text(
-                reason, self.pending.html_url or update_ui.DOWNLOAD_PAGE))
-            return
-        super().start_update()
+        if reason is None:
+            return None
+        print(f'updater: cannot replace the AppImage: {reason}')
+        return cannot_update_text(reason, self.pending.html_url or update_ui.DOWNLOAD_PAGE)
+
+    def _last_checks(self):
+        return None         # replace() looks at everything itself, and can be undone
 
     def _download_job(self, update, event):
         return functools.partial(
@@ -72,9 +70,8 @@ class AppImageUpdateController(update_ui.UpdateController):
                                             self.installed, self.updates_dir)
         except updater.UpdateError as error:        # nothing was released: the program goes on
             print(f'updater: could not replace the AppImage: {error}')
-            self.notify(update_ui.tr(update_ui.DIALOG_TITLE), translate(
-                'update_ui', 'Update failed: {error}. The current version stays in use.').format(
-                    error=error))
+            self._fail(html.escape(str(error)))
+            self._notify_failure(error)
             return
         print(f'updater: {image} is now {self.pending.version}; starting it')
         if self.prepare_exit is not None:

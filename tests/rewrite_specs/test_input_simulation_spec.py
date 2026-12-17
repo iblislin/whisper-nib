@@ -183,6 +183,8 @@ class Base(unittest.TestCase):
             mock.patch.object(sim_mod.subprocess, 'run', self.desktop.run),
             mock.patch.object(sim_mod.pyperclip, 'copy', lambda t: self.events.append(('copy', t))),
             mock.patch.object(QApplication, 'clipboard', lambda *a: FakeQtClipboard(False)),
+            # (the developer's own screen may be locked; tests/test_safe_paste.py has the rules)
+            mock.patch.object(sim_mod.session_lock, 'is_locked', lambda: None),
             mock.patch.dict(sys.modules, fake_xlib(pressed=(), modifier_groups=[],
                                                    desktop=self.desktop)),
         ]

@@ -11,9 +11,12 @@ Four delivery methods are supported, chosen by `post_processing.input_method`:
 - ``pynput``: synthesise one key press/release per character.
 - ``ydotool`` / ``dotool``: hand the text to the respective uinput tool.
 
+No method sends a key while the screen is locked, nor, in a Wayland session, while a window of this
+program has the focus (#141, #142): the text goes to the clipboard and PasteNotSent is raised.
+
 Every OS-facing name (``subprocess``, ``pyperclip``, ``time``, ``sys``, ``os``, ``_xdotool``,
-``_user32``, ``PynputController`` ...) is looked up as a module global at call time, so tests
-can replace any of them with ``mock.patch.object``.
+``_user32``, ``PynputController``, ``blocked_reason`` ...) is looked up as a module global at call
+time, so tests can replace any of them with ``mock.patch.object``.
 
 Behavioural contract: docs/rewrite-specs/input_simulation.md.
 """
@@ -30,9 +33,13 @@ from typing import Callable, NamedTuple, Optional
 import pyperclip
 from pynput.keyboard import Controller as PynputController, Key
 
-from whisperwriter import simulate
+from whisperwriter import session_lock, simulate
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
+from whisperwriter.wayland import data_control, session as wayland_session
+from whisperwriter.wayland.compositor import Compositor
+from whisperwriter.wayland.data_control import CLIPBOARD, PRIMARY
+from whisperwriter.wayland.virtual_keys import KeyboardFailed
 
 # Windows API handle; only resolved on Windows so that no Win32 symbol is touched elsewhere.
 _user32 = ctypes.windll.user32 if sys.platform == 'win32' else None
@@ -61,6 +68,9 @@ CLIPBOARD_RESTORE_DELAY = 0.4
 # keyd setup in use 'alt' produces a keycode that is not bound to Mod1, which urxvt ignores.
 DEFAULT_PASTE_KEY = 'ctrl+v'
 PASTE_KEY_BY_WINDOW_CLASS = {'urxvt': 'ctrl+Meta_L+v'}
+# In a Wayland session the program in front is unknown; this one worked in all 13 programs tried
+# (docs/research/wayland-input.md, "Which paste key").
+WAYLAND_PASTE_KEY = 'shift+Insert'
 
 # Seconds allowed for each short xdotool query/command.
 _XDOTOOL_TIMEOUT_S = 3
@@ -70,6 +80,13 @@ _ACTIVATE_SETTLE_S = 0.05
 _WIN_FOCUS_POLLS = 20
 _WIN_FOCUS_POLL_S = 0.01
 _SW_RESTORE = 9
+# While a text is typed key by key, how often (s) blocked_reason() is asked again.
+_TYPING_CHECK_S = 0.25
+
+# Why no key may be sent now (PasteNotSent.paste_blocked; error_log.py has the sentences).
+SCREEN_LOCKED = 'screen-locked'
+OWN_WINDOW = 'own-window'
+NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
 
 
 class PasteResult(NamedTuple):
@@ -95,6 +112,17 @@ class TargetWindowGone(Exception):
         self.target = target
         super().__init__(f'the window {target} the dictation started in is gone; '
                          f'the text is on the clipboard')
+
+
+class PasteNotSent(Exception):
+    """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
+    SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or a Wayland desktop gave us no way
+    to send one (NO_PASTE_KEY, #49). The text is on the clipboard; error_log reports this as a paste
+    failure with its own code."""
+
+    def __init__(self, reason):
+        self.paste_blocked = reason
+        super().__init__(f'no key was sent ({reason}); the text is on the clipboard')
 
 
 class ReplaceRequest(NamedTuple):
@@ -186,6 +214,20 @@ def _qt_owned_clipboard_text():
     return None
 
 
+def _qt_owned_primary_text():
+    """The same for the primary selection (a text marked in one of our own windows)."""
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    try:
+        from PySide6.QtGui import QClipboard
+        from PySide6.QtWidgets import QApplication
+        if QApplication.instance() is not None and QApplication.clipboard().ownsSelection():
+            return QApplication.clipboard().text(QClipboard.Mode.Selection)
+    except Exception:
+        pass
+    return None
+
+
 def read_clipboard_for_restore():
     """Current clipboard text to put back after a paste, or None if it cannot or need not be.
 
@@ -199,11 +241,16 @@ def read_clipboard_for_restore():
             return pyperclip.paste()
         except (pyperclip.PyperclipException, UnicodeDecodeError):
             return None
-    reader = ['xclip', '-selection', 'clipboard', '-o']
+    return _read_x11_selection('clipboard')
+
+
+def _read_x11_selection(selection):
+    """The text of 'clipboard' or 'primary', or None."""
+    reader = ['xclip', '-selection', selection, '-o']
     bundled_xsel = getattr(sys, 'frozen', False) and not shutil.which('xclip')
     if bundled_xsel:
         # #33: the AppImage carries xsel, which says "nothing there" with an empty output
-        reader = ['xsel', '--clipboard', '--output']
+        reader = ['xsel', f'--{selection}', '--output']
     try:
         done = subprocess.run(reader, capture_output=True, timeout=CLIPBOARD_READ_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
@@ -214,6 +261,24 @@ def read_clipboard_for_restore():
         return done.stdout.decode('utf-8')
     except UnicodeDecodeError:
         return None   # binary content such as an image; leave it alone
+
+
+def _set_x11_selections(texts):
+    """Set 'clipboard' and 'primary' (a dict) through XWayland; raises when no tool does it.
+
+    Not pyperclip, whose first choice in a Wayland session is wl-copy: without data-control that
+    opens a window and takes the focus from the target (measured on GNOME).
+    """
+    for selection, text in texts.items():
+        for writer in (['xclip', '-selection', selection, '-i'], ['xsel', f'--{selection}', '--input']):
+            if shutil.which(writer[0]):
+                # the tool goes on in the background and would keep a captured output open
+                subprocess.run(writer, input=text.encode('utf-8', 'surrogatepass'), check=True,
+                               stdout=subprocess.DEVNULL, timeout=CLIPBOARD_READ_TIMEOUT_S)
+                break
+        else:
+            pyperclip.copy(text)        # knows more tools, or says what is missing
+            return
 
 
 def active_window_id():
@@ -286,6 +351,69 @@ def activate_window(window_id):
     _xdotool('windowactivate', '--sync', window_id)
 
 
+def own_window_has_focus():
+    """Whether a window of this program has the keyboard now; never raises.
+
+    Qt knows, but only as of the last event the GUI thread handled, and a correction is pasted ON
+    the GUI thread. So the X server is asked as well: our windows are X11 windows in a Wayland
+    session too (AppRun). Either "yes" counts.
+    """
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        # a plain value, safe to read from the typing worker (focusWindow() would be an object)
+        if QGuiApplication.applicationState() == Qt.ApplicationState.ApplicationActive:
+            return True
+    except Exception:
+        pass
+    return _x11_focus_is_ours()
+
+
+def _x11_focus_is_ours():
+    try:
+        from Xlib import X
+        from Xlib.display import Display
+        disp = Display()
+    except Exception:
+        return False
+    try:
+        window = disp.get_input_focus().focus
+        pid = disp.intern_atom('_NET_WM_PID')
+        while hasattr(window, 'query_tree'):        # not None / PointerRoot, which are numbers
+            owner = window.get_full_property(pid, X.AnyPropertyType)
+            if owner is not None:
+                return owner.value[0] == os.getpid()
+            window = window.query_tree().parent
+        return False
+    except Exception:
+        return False
+    finally:
+        try:
+            disp.close()
+        except Exception:
+            pass
+
+
+def blocked_reason():
+    """None when keys may be sent now, else why not: SCREEN_LOCKED, or OWN_WINDOW (Wayland
+    sessions only: elsewhere the target window is activated first). An unknown lock state does not
+    block."""
+    if simulate.take(SCREEN_LOCKED) or session_lock.is_locked():
+        return SCREEN_LOCKED
+    if simulate.take(OWN_WINDOW) or (wayland_session.is_wayland() and own_window_has_focus()):
+        return OWN_WINDOW
+    return None
+
+
+def _stop_if_blocked(text, route):
+    """Directly before a key: raise PasteNotSent, with the whole `text` on the clipboard, when no
+    key may be sent."""
+    reason = blocked_reason()
+    if reason is not None:
+        route.set_selections(text)
+        raise PasteNotSent(reason)
+
+
 def paste_key_for_window(window_id):
     """The xdotool key chord that pastes the clipboard in `window_id`."""
     return PASTE_KEY_BY_WINDOW_CLASS.get(window_class(window_id), DEFAULT_PASTE_KEY)
@@ -303,15 +431,269 @@ def run_command_or_exit_on_failure(command):
         sys.exit(1)
 
 
+class X11Route:
+    """How one clipboard paste is done on this desktop: which window is in front, the clipboard,
+    and the keys. InputSimulator decides the order of the steps and asks one route for each
+    (docs/wayland-design.md section 3). This one is an X server's; the others say what differs."""
+
+    def prepare(self):
+        """Before anything else of a paste."""
+
+    def target(self):
+        """The window in front, or None when the desktop does not say."""
+        return active_window_id()
+
+    def activate(self, target):
+        activate_window(target)
+        time.sleep(_ACTIVATE_SETTLE_S)
+
+    def paste_key(self, target):
+        return paste_key_for_window(target)
+
+    def read_selections(self):
+        """What the user had copied, for restore(); None when there is nothing to put back."""
+        return read_clipboard_for_restore()
+
+    def set_selections(self, text):
+        pyperclip.copy(text)
+
+    def settle(self):
+        """Wait until other programs can see what set_selections() set."""
+        time.sleep(CLIPBOARD_SETTLE_DELAY)
+
+    def restore(self, saved):
+        pyperclip.copy(saved)
+
+    def press_paste(self, typist, text, target, paste_key, erase, replace, note):
+        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
+
+        Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
+        our own keys for user activity. Arming also happens inside the bracket, so only a
+        later real keystroke can disarm it.
+
+        The screen may have locked since typewrite() asked (the settle pause alone is long
+        enough), so each run asks again right before it.
+        """
+        replaced = 0
+        burst_failed = False
+        if erase:
+            _stop_if_blocked(text, self)
+            with typist.last_paste.synthetic(replace.guard) as refusal:
+                if refusal:
+                    note = f'the guard changed before the first BackSpace: {refusal}'
+                else:
+                    burst = subprocess.run(
+                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(erase),
+                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
+                    if burst.returncode == 0:
+                        replaced = erase
+                    else:
+                        note = 'the BackSpace burst failed part-way'
+                        burst_failed = True
+
+        try:
+            _stop_if_blocked(text, self)
+        except PasteNotSent:
+            if replaced or burst_failed:
+                typist.last_paste.disarm('the paste did not go out cleanly')
+            raise
+        with typist.last_paste.synthetic():
+            chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
+            pasted = chord.returncode == 0
+            if pasted and not burst_failed:
+                typist.last_paste.arm(text, target)
+            else:
+                typist.last_paste.disarm('the paste did not go out cleanly')
+        return pasted, replaced, note
+
+
+class WindowsRoute(X11Route):
+    """The same steps on Windows (the functions they call ask for the platform); the keys differ."""
+
+    def press_paste(self, typist, text, target, paste_key, erase, replace, note):
+        """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
+        `paste_key` is only logged: Windows always gets Ctrl+V (spec quirk, kept).
+
+        Same shape as X11Route.press_paste: every key we send is inside LastPaste.synthetic(), because
+        the keyboard hook that watches the user reports our own SendInput keys too, and the
+        paste is armed inside the bracket. The one difference is the guard: the foreground
+        window is read again inside the bracket, right before the first BackSpace.
+        """
+        replaced = 0
+        try:
+            if erase:
+                def guard():
+                    refusal = replace.guard() if replace.guard else None
+                    if refusal is None and active_window_id() != target:
+                        return 'the target window lost the focus'
+                    return refusal
+
+                with typist.last_paste.synthetic(guard) as refusal:
+                    if refusal:
+                        note = f'the guard changed before the first BackSpace: {refusal}'
+                    else:
+                        for _ in range(erase):
+                            typist.keyboard.press(Key.backspace)
+                            typist.keyboard.release(Key.backspace)
+                            time.sleep(BACKSPACE_DELAY_MS / 1000)
+                        replaced = erase
+
+            with typist.last_paste.synthetic():
+                with typist.keyboard.pressed(Key.ctrl):
+                    typist.keyboard.press('v')
+                    typist.keyboard.release('v')
+                typist.last_paste.arm(text, target)
+        except BaseException:
+            # A key that would not send leaves the caret anywhere: nothing may stay armed.
+            typist.last_paste.disarm('the paste did not go out cleanly')
+            raise
+        return True, replaced, note
+
+
+class WaylandRoute(X11Route):
+    """A Wayland session (docs/wayland-design.md section 4): the program in front is unknown, so one
+    key has to fit every program. Shift+Insert does, with the text on the clipboard AND on the
+    primary selection (terminals paste either).
+
+    Clipboard: the compositor's data-control protocol, else the X tools through XWayland. Keys: the
+    compositor's virtual keyboard, else xdotool. No BackSpace is ever sent here: nobody can check
+    where it would go.
+    """
+
+    def __init__(self):
+        self.compositor = Compositor()
+        self.compositor.open()          # on a thread of its own; nobody waits for it here
+        self._by_compositor = False     # who holds the text set last
+        self._press = None              # prepare()'s choice: presses a chord, returns whether it did
+
+    def prepare(self):
+        try:
+            self.compositor.prepare_keys()
+            self._press = self._press_virtually
+        except KeyboardFailed as error:
+            # This compositor takes keys from the virtual keyboard only: xdotool reaches X11 windows,
+            # and reports success when a Wayland window is in front and gets nothing.
+            ConfigManager.console_print(f'Wayland: no virtual keyboard ({error}).')
+            self._press = _press_with_xdotool if self.target() else None
+        except Exception:               # not offered here, or no connection at all
+            self._press = _press_with_xdotool
+
+    def _press_virtually(self, chord):
+        try:
+            self.compositor.press(chord)
+            return True
+        except Exception as error:      # perhaps half of it arrived, so no other way is tried
+            ConfigManager.console_print(f'Wayland: the paste key failed ({error!r}).')
+            return False
+
+    def target(self):
+        """As on X11, but None for the window that stands for "some Wayland window" (KDE): it has
+        no class and no name, and neither raising it nor looking whether it is gone means anything."""
+        window = active_window_id()
+        if window and (_x11_window_class(window) or _xdotool('getwindowname', window)):
+            return window
+        return None
+
+    def activate(self, target):
+        if active_window_id() != target:
+            super().activate(target)
+
+    def paste_key(self, target):
+        return WAYLAND_PASTE_KEY
+
+    def read_selections(self):
+        """{'clipboard': ..., 'primary': ...}, each what set it or None."""
+        # asked through the compositor, our own Qt could not answer while this thread waits
+        own = {CLIPBOARD: _qt_owned_clipboard_text(), PRIMARY: _qt_owned_primary_text()}
+        others = [which for which in own if own[which] is None]
+        saved = {which: data_control.text_content(text)
+                 for which, text in own.items() if text is not None}
+        try:
+            saved.update(self.compositor.read_selections(others))
+        except Exception as error:
+            self._without_compositor('read the clipboard', error)
+            for which in others:
+                text = _read_x11_selection(which)
+                saved[which] = None if text is None else data_control.text_content(text)
+        return saved
+
+    def set_selections(self, text):
+        try:
+            self.compositor.set_text(text)
+            self._by_compositor = True
+        except Exception as error:
+            self._without_compositor('set the clipboard', error)
+            self._by_compositor = False
+            _set_x11_selections({CLIPBOARD: text, PRIMARY: text})
+
+    def settle(self):
+        if not self._by_compositor:     # the compositor's answer was: it is in place
+            super().settle()
+
+    def restore(self, saved):
+        if self._by_compositor:
+            try:
+                self.compositor.restore(saved)
+                return
+            except Exception as error:
+                self._without_compositor('put the clipboard back', error)
+        texts = {which: content[data_control.TEXT_TYPES[0]] for which, content in saved.items()
+                 if content and data_control.TEXT_TYPES[0] in content}
+        _set_x11_selections({which: data.decode('utf-8', 'replace') for which, data in texts.items()})
+
+    @staticmethod
+    def _without_compositor(what, error):
+        ConfigManager.console_print(f'Wayland: cannot {what} through the compositor ({error!r}); '
+                                    'using XWayland.')
+
+    def press_paste(self, typist, text, target, paste_key, erase, replace, note):
+        """Shift+Insert into whatever is in front; returns (pasted, replaced, note). When it cannot
+        be sent the text stays on the clipboard and PasteNotSent says so."""
+        _stop_if_blocked(text, self)
+        with typist.last_paste.synthetic():
+            if self._press is None or not self._press(paste_key):
+                # again: the selections end with a connection that was lost
+                self.set_selections(text)
+                raise PasteNotSent(NO_PASTE_KEY)
+            typist.last_paste.arm(text, target)
+        return True, 0, note
+
+
+def _press_with_xdotool(chord):
+    try:
+        return subprocess.run(['xdotool', 'key', '--clearmodifiers', chord]).returncode == 0
+    except OSError:
+        return False
+
+
+def route_for_session():
+    """The route of this platform and session."""
+    if sys.platform == 'win32':
+        return WindowsRoute()
+    return WaylandRoute() if wayland_session.is_wayland() else X11Route()
+
+
 class InputSimulator:
     """Inserts transcribed text using the configured `post_processing.input_method`."""
 
+    _route = None
+
+    @property
+    def route(self):
+        """Chosen once; here and not only in __init__, because tests build with __new__."""
+        if self._route is None:
+            self._route = route_for_session()
+        return self._route
+
     def __init__(self):
+        self._route = route_for_session()
         self.input_method = ConfigManager.get_config_value('post_processing', 'input_method')
         # Window focused when the current recording began; see remember_target_window().
         self.target_window_id = None
         # Tracks the most recent paste so it can be replaced; main.py wires it up further.
         self.last_paste = LastPaste()
+        if wayland_session.is_wayland():
+            self.last_paste.mark_unsupported('a Wayland session does not tell which window is in front')
         self.dotool_process = None
         needs_keyboard = (self.input_method == 'pynput'
                           or (self.input_method == 'clipboard' and sys.platform == 'win32'))
@@ -326,7 +708,7 @@ class InputSimulator:
 
         Called when recording starts; the value is kept until the next call.
         """
-        self.target_window_id = active_window_id()
+        self.target_window_id = self.route.target()
 
     def typewrite(self, text, replace=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.
@@ -336,6 +718,8 @@ class InputSimulator:
         Callable from any thread (rc.6 item 17: dictation results are typed by a worker, a
         correction paste comes from the GUI thread). One insertion at a time, so the
         keystrokes of two never interleave.
+
+        Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys.
         """
         with _TYPING_LOCK:
             return self._typewrite(text, replace)
@@ -352,7 +736,7 @@ class InputSimulator:
         with _TYPING_LOCK:
             # (--simulate-error target-gone spends its kind here: a live window counts as closed)
             if target and (simulate.take('target-gone') or not window_exists(target)):
-                pyperclip.copy(text)
+                self.route.set_selections(text)
                 raise TargetWindowGone(target)
             self.target_window_id = target
             return self._typewrite(text, None)
@@ -362,6 +746,7 @@ class InputSimulator:
             ConfigManager.console_print('Nothing to insert; skipping.')
             return PasteResult(False, 0, None)
         simulate.fire('paste')      # #69: the dev switch's failed paste (a no-op without it)
+        _stop_if_blocked(text, self.route)
 
         delay = ConfigManager.get_config_value('post_processing', 'writing_key_press_delay')
         method = self.input_method
@@ -381,7 +766,11 @@ class InputSimulator:
         return PasteResult(True, 0, note)
 
     def _type_with_pynput(self, text, delay):
+        checked = time.monotonic()
         for char in text:
+            if time.monotonic() - checked >= _TYPING_CHECK_S:
+                _stop_if_blocked(text, self.route)      # a long text takes seconds
+                checked = time.monotonic()
             self.keyboard.press(char)
             self.keyboard.release(char)
             time.sleep(delay)
@@ -399,35 +788,28 @@ class InputSimulator:
         if not wait_for_modifiers_released():
             ConfigManager.console_print(
                 'A modifier key is still held after 1.5 s; pasting anyway.')
-        saved = read_clipboard_for_restore()
+        route = self.route
+        route.prepare()
+        saved = route.read_selections()
 
-        target = self.target_window_id or active_window_id()
+        target = self.target_window_id or route.target()
         if target:
-            activate_window(target)
-            time.sleep(_ACTIVATE_SETTLE_S)
+            route.activate(target)
 
-        on_windows = sys.platform == 'win32'
         erase, note = self._replace_plan(replace, target)
 
-        paste_key = paste_key_for_window(target)
+        paste_key = route.paste_key(target)
         ConfigManager.console_print(
             f'Pasting into window {target} (class {window_class(target) or "unknown"}) '
             f'with {paste_key}.')
 
-        pyperclip.copy(text)
-        time.sleep(CLIPBOARD_SETTLE_DELAY)
-
-        if on_windows:
-            # The per-class paste key is only logged here; Windows always gets Ctrl+V
-            # (spec quirk, kept).
-            pasted, replaced, note = self._paste_windows(text, target, erase, replace, note)
-        else:
-            pasted, replaced, note = self._paste_x11(text, target, paste_key, erase,
-                                                     replace, note)
+        route.set_selections(text)
+        route.settle()
+        pasted, replaced, note = route.press_paste(self, text, target, paste_key, erase, replace, note)
 
         if saved is not None:
             time.sleep(CLIPBOARD_RESTORE_DELAY)
-            pyperclip.copy(saved)
+            route.restore(saved)
         return PasteResult(pasted, replaced, note)
 
     @staticmethod
@@ -437,80 +819,13 @@ class InputSimulator:
             return 0, None
         if not target:
             return 0, 'no target window is known'
+        if wayland_session.is_wayland():
+            # every Wayland window looks the same from here (or like no window at all)
+            return 0, 'a Wayland session does not tell which window is in front'
         # Focus is read back after activation: erasing in the wrong window destroys text.
         if active_window_id() != target:
             return 0, 'the target window did not take focus'
         return replace.chars, None
-
-    def _paste_windows(self, text, target, erase, replace, note):
-        """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
-
-        Same shape as _paste_x11: every key we send is inside LastPaste.synthetic(), because
-        the keyboard hook that watches the user reports our own SendInput keys too, and the
-        paste is armed inside the bracket. The one difference is the guard: the foreground
-        window is read again inside the bracket, right before the first BackSpace.
-        """
-        replaced = 0
-        try:
-            if erase:
-                def guard():
-                    refusal = replace.guard() if replace.guard else None
-                    if refusal is None and active_window_id() != target:
-                        return 'the target window lost the focus'
-                    return refusal
-
-                with self.last_paste.synthetic(guard) as refusal:
-                    if refusal:
-                        note = f'the guard changed before the first BackSpace: {refusal}'
-                    else:
-                        for _ in range(erase):
-                            self.keyboard.press(Key.backspace)
-                            self.keyboard.release(Key.backspace)
-                            time.sleep(BACKSPACE_DELAY_MS / 1000)
-                        replaced = erase
-
-            with self.last_paste.synthetic():
-                with self.keyboard.pressed(Key.ctrl):
-                    self.keyboard.press('v')
-                    self.keyboard.release('v')
-                self.last_paste.arm(text, target)
-        except BaseException:
-            # A key that would not send leaves the caret anywhere: nothing may stay armed.
-            self.last_paste.disarm('the paste did not go out cleanly')
-            raise
-        return True, replaced, note
-
-    def _paste_x11(self, text, target, paste_key, erase, replace, note):
-        """Optional BackSpace burst, then the paste chord; returns (pasted, replaced, note).
-
-        Both keystroke runs happen inside LastPaste.synthetic() so the tracker does not take
-        our own keys for user activity. Arming also happens inside the bracket, so only a
-        later real keystroke can disarm it.
-        """
-        replaced = 0
-        burst_failed = False
-        if erase:
-            with self.last_paste.synthetic(replace.guard) as refusal:
-                if refusal:
-                    note = f'the guard changed before the first BackSpace: {refusal}'
-                else:
-                    burst = subprocess.run(
-                        ['xdotool', 'key', '--clearmodifiers', '--repeat', str(erase),
-                         '--delay', str(BACKSPACE_DELAY_MS), 'BackSpace'])
-                    if burst.returncode == 0:
-                        replaced = erase
-                    else:
-                        note = 'the BackSpace burst failed part-way'
-                        burst_failed = True
-
-        with self.last_paste.synthetic():
-            chord = subprocess.run(['xdotool', 'key', '--clearmodifiers', paste_key])
-            pasted = chord.returncode == 0
-            if pasted and not burst_failed:
-                self.last_paste.arm(text, target)
-            else:
-                self.last_paste.disarm('the paste did not go out cleanly')
-        return pasted, replaced, note
 
     def cleanup(self):
         """Stop the dotool child, if one is running. Safe to call more than once.

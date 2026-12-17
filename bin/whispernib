@@ -16,6 +16,12 @@ if [ ! -x "$VENV/bin/python" ]; then
     echo "whispernib: no Python at $VENV/bin/python; create the venv (docs/dev-setup.md) or point WHISPERNIB_VENV at one" >&2
     exit 1
 fi
+# `--record toggle|start|stop`, for a key bound in the desktop's own settings (#49): one line to the
+# running program, without the rest of this file and without Qt.
+if [ "${1:-}" = --record ]; then
+    shift
+    exec "$VENV/bin/python" -I "$REPO/src/whisperwriter/record_command.py" "$@"
+fi
 # -I (isolated): the caller's directory is not put on sys.path and PYTHON* variables are
 # ignored, so a sysconfig.py or encodings/ planted in the directory the launcher is started
 # from is never imported. The answer must be an absolute path inside the venv before it goes

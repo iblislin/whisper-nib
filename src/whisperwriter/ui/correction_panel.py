@@ -1215,6 +1215,10 @@ class CorrectionPanel(QWidget):
         else:
             self.state.drafts[wav] = text
 
+    def has_draft_in_view(self):
+        """Whether a correction is being typed here: on screen, and not submitted."""
+        return self.isVisible() and self._shown_wav in self.state.drafts
+
     def _text_typed(self):
         """Every keystroke: the draft goes into the shared state and shows in the other view."""
         if self._loading or self._shown_wav is None:

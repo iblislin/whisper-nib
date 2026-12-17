@@ -95,9 +95,11 @@ class ApplicationFont(unittest.TestCase):
                 for name in names if 'lato' in name.lower()]
         self.assertEqual(ours, [])
 
-    def test_fomantic_gets_the_same_first_family(self):
+    def test_fomantic_gets_the_same_families(self):
         import fomantic_qt.config as cfg
-        self.assertEqual(cfg._family, APP.font().family())
+        self.assertEqual(cfg.families(), APP.font().families())
+        self.assertGreater(len(cfg.families()), 1, 'control: there is a CJK fallback in the list')
+        self.assertEqual(cfg.text_font().families(), APP.font().families())
 
     def test_the_theme_names_the_stack_in_one_place(self):
         self.assertEqual(list(theme.CJK_FALLBACK_FAMILIES), STACK[1:])

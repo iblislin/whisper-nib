@@ -41,6 +41,7 @@ from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
 from whisperwriter.ui.label_stats import LabelStats
 from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
+from whisperwriter.ui.updates_block import UpdatesBlock
 from whisperwriter.utils import ConfigManager
 
 # English source texts (context 'app_window'); shown through tr().
@@ -60,8 +61,6 @@ RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
 LOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Loading the model…')
 RELOAD_ELAPSED = QT_TRANSLATE_NOOP('app_window', '{seconds} s elapsed')
 RELOAD_LAST = QT_TRANSLATE_NOOP('app_window', 'Last time about {seconds} s')
-NO_UPDATER = QT_TRANSLATE_NOOP(
-    'app_window', 'This version has no updater (running from source, or not the Windows installer)')
 
 
 def tr(text):
@@ -250,97 +249,6 @@ class AboutPage(QWidget):
 
     def copy(self):
         QApplication.clipboard().setText(self.text())
-
-
-# -- 「更新」: what goes above the update settings --------------------------------------------------
-
-class UpdatesBlock(QWidget):
-    """The Updates tab's top (rc.5 item 11): the version and the channel in a table,
-    「檢查更新」 with a Message that says what the check found, and 「下載並更新」, which starts
-    the updater's existing confirm -> Progress-in-Modal -> install flow (update_ui.py). It reads
-    and drives an update_ui.UpdateController; without one (a source run, a build with no update
-    token) it says why and offers nothing. The tray's menu items stay as they were."""
-
-    def __init__(self, facts, parent=None):
-        super().__init__(parent)
-        base = _base(self)
-        self._controller = None
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], stretch=(2, 7))
-        self.table.set_rows([(name, str(value)) for name, value in facts])
-        layout.addWidget(self.table)
-        buttons = QHBoxLayout()
-        self.check_button = QPushButton(translate('app_window', 'Check for updates'))
-        self.check_button.setObjectName('updates_check_button')
-        self.check_button.clicked.connect(self._check)
-        buttons.addWidget(self.check_button)
-        self.install_button = QPushButton(translate('app_window', 'Download and update'))
-        self.install_button.setObjectName('updates_install_button')
-        theme.mark(self.install_button, theme.PRIMARY_VARIANT)
-        self.install_button.clicked.connect(self._install)
-        buttons.addWidget(self.install_button)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
-        self.message = Message(None, '', variant='info')
-        layout.addWidget(self.message)
-        self.set_controller(None, '')
-
-    def set_controller(self, controller, reason):
-        if self._controller is not None:
-            try:
-                self._controller.stateChanged.disconnect(self.refresh)
-            except (RuntimeError, TypeError):
-                pass
-        self._controller, self._reason = controller, reason
-        if controller is not None:
-            controller.stateChanged.connect(self.refresh)
-        self.refresh()
-
-    def _check(self):
-        if self._controller is not None:
-            self._controller.check(manual=True)
-
-    def _install(self):
-        if self._controller is not None:
-            self._controller.start_update()
-
-    def _say(self, variant, text):
-        self.message.set_variant(variant)
-        self.message.setText(text)
-        self.message.setVisible(bool(text))
-
-    def refresh(self):
-        """Show the controller's state."""
-        controller = self._controller
-        if controller is None:
-            self.check_button.setEnabled(False)
-            self.install_button.setVisible(False)
-            text = tr(NO_UPDATER)
-            self._say('warning', translate('app_window', '{text} ({reason})').format(
-                text=text, reason=self._reason) if self._reason else text)
-            return
-        found = controller.last_check
-        update = found[1] if found and found[0] == 'available' else None
-        self.check_button.setEnabled(not controller.checking and not controller.downloading)
-        self.install_button.setVisible(update is not None)
-        self.install_button.setEnabled(update is not None and not controller.downloading)
-        if controller.checking:
-            self._say('info', translate('app_window', 'Checking for updates…'))
-        elif found is None:
-            self._say('info', '')
-        elif found[0] == 'latest':
-            self._say('positive', translate(
-                'app_window', 'The installed version {version} is the latest.').format(
-                    version=found[1]))
-        elif found[0] == 'error':
-            self._say('warning', translate(
-                'app_window', 'Checking for updates failed: {error}').format(error=found[1]))
-        else:
-            self._say('info', translate(
-                'app_window', 'Version {version} is available (installed: {installed}).').format(
-                    version=update.version, installed=controller.updater.installed))
 
 
 # -- 「診斷」 -----------------------------------------------------------------------------------
@@ -828,6 +736,22 @@ class AppWindow(SettingsWindow):
     def show_updates(self):
         """Switch to the Updates tab (「關於」's button comes here)."""
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.tab_pages['updates']))
+
+    def open_updates(self):
+        """Bring the window up on the Updates page, at its top, with the focus on what the page
+        asks: the tray's 「更新到 X…」 and a click on an update notification come here (#144)."""
+        self.bring_to_front()
+        self.show_updates()
+        self.tab_pages['updates'].verticalScrollBar().setValue(0)
+        self.updates_block.focus_main()
+
+    def keyPressEvent(self, event):
+        # Esc leaves the Updates page's question first; the next one closes the window
+        if (event.key() == Qt.Key_Escape and self.updates_block.isVisible()
+                and self.updates_block.leave_question()):
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def show_diagnostics(self):
         """Bring the window up on the 「診斷」 page, at 「最近的錯誤」: the failure toast's 「詳細」

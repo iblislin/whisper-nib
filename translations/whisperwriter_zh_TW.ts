@@ -404,6 +404,38 @@ The third-party components shipped with the program and the full texts of their 
         <translation>下載並更新</translation>
     </message>
     <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>更新</translation>
+    </message>
+    <message>
+        <source>Cancel the update</source>
+        <translation>取消更新</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>連線中…</translation>
+    </message>
+    <message>
+        <source>Downloaded</source>
+        <translation>已下載</translation>
+    </message>
+    <message>
+        <source>Checking the file…</source>
+        <translation>正在檢查檔案…</translation>
+    </message>
+    <message>
+        <source>Not updated</source>
+        <translation>沒有更新</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重試</translation>
+    </message>
+    <message>
         <source>{text} ({reason})</source>
         <translation>{text}（{reason}）</translation>
     </message>
@@ -412,12 +444,56 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在檢查更新…</translation>
     </message>
     <message>
+        <source>The download is {size}. WhisperNib checks it, then closes and opens again by itself. Your settings are kept.</source>
+        <translation>下載大小 {size}。檢查無誤後，WhisperNib 會自己關閉，裝好再自己打開；設定會保留。</translation>
+    </message>
+    <message>
+        <source>Update to {version}?</source>
+        <translation>要更新到 {version} 嗎？</translation>
+    </message>
+    <message>
+        <source>Version {version} is being downloaded. You can go on working, also on another page or with this window closed.</source>
+        <translation>正在下載 {version}。你可以繼續使用，切到別頁或關掉這個視窗都沒關係。</translation>
+    </message>
+    <message>
+        <source>Version {version} has been downloaded and is being checked.</source>
+        <translation>{version} 已下載完成，正在檢查。</translation>
+    </message>
+    <message>
+        <source>WhisperNib updates itself as soon as:</source>
+        <translation>等下面的事情完成，WhisperNib 就會自動更新：</translation>
+    </message>
+    <message>
+        <source>Version {version} is ready</source>
+        <translation>{version} 已準備好</translation>
+    </message>
+    <message>
+        <source>Installing… WhisperNib closes now and opens again by itself.</source>
+        <translation>正在安裝… WhisperNib 現在會關閉，裝好再自己打開。</translation>
+    </message>
+    <message>
+        <source>The installed version stays in use.</source>
+        <translation>仍使用目前安裝的版本。</translation>
+    </message>
+    <message>
+        <source>The update did not succeed</source>
+        <translation>更新沒有成功</translation>
+    </message>
+    <message>
+        <source>Update cancelled; the installed version stays in use.</source>
+        <translation>已取消更新，仍使用目前安裝的版本。</translation>
+    </message>
+    <message>
         <source>The installed version {version} is the latest.</source>
         <translation>目前安裝的 {version} 已是最新版本。</translation>
     </message>
     <message>
         <source>Checking for updates failed: {error}</source>
         <translation>檢查更新失敗：{error}</translation>
+    </message>
+    <message>
+        <source>What is new in {version}</source>
+        <translation>{version} 的更新內容</translation>
     </message>
     <message>
         <source>Version {version} is available (installed: {installed}).</source>
@@ -2248,6 +2324,14 @@ Takes effect after the program restarts.</source>
         <translation>視窗已關閉</translation>
     </message>
     <message>
+        <source>The screen was locked</source>
+        <translation>螢幕已鎖定</translation>
+    </message>
+    <message>
+        <source>WhisperNib was in front</source>
+        <translation>WhisperNib 在最前面</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2318,6 +2402,18 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The window the dictation started in was closed, so the text was not pasted</source>
         <translation>開始錄音時的視窗已經關閉，所以文字沒有貼上</translation>
+    </message>
+    <message>
+        <source>The screen was locked, so the text was not pasted</source>
+        <translation>螢幕已鎖定，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>A window of WhisperNib was in front, so the text was not pasted</source>
+        <translation>前面是 WhisperNib 自己的視窗，所以沒有貼上文字</translation>
+    </message>
+    <message>
+        <source>The desktop did not let WhisperNib press the paste key, so the text was not pasted</source>
+        <translation>桌面環境沒有讓 WhisperNib 按下貼上鍵，所以沒有貼上文字</translation>
     </message>
     <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
@@ -2831,10 +2927,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>下載失敗</translation>
     </message>
     <message>
-        <source>Downloading {percent}%</source>
-        <translation>下載中 {percent}%</translation>
-    </message>
-    <message>
         <source>Downloading…</source>
         <translation>下載中…</translation>
     </message>
@@ -3051,6 +3143,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>skill-remove：無法從 Claude Code 移除 skill</translation>
     </message>
     <message>
+        <source>screen-locked: the screen is locked</source>
+        <translation>screen-locked：螢幕已鎖定</translation>
+    </message>
+    <message>
+        <source>own-window: a window of WhisperNib is in front</source>
+        <translation>own-window：前面是 WhisperNib 自己的視窗</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -3093,6 +3193,14 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next removal of the skill from Claude Code fails as a folder that is in use does.</source>
         <translation>下一次把 skill 從 Claude Code 移除時，會像資料夾正被使用中那樣失敗。</translation>
+    </message>
+    <message>
+        <source>The next paste finds the screen locked and leaves the text on the clipboard.</source>
+        <translation>下一次貼上時會當作螢幕已鎖定，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next paste finds a window of WhisperNib in front and leaves the text on the clipboard.</source>
+        <translation>下一次貼上時會當作前面是 WhisperNib 自己的視窗，文字留在剪貼簿。</translation>
     </message>
 </context>
 <context>
@@ -3257,14 +3365,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Choose a file</source>
         <translation>選擇檔案</translation>
-    </message>
-    <message>
-        <source>Downloaded {done} / {total} MB</source>
-        <translation>已下載 {done} / {total} MB</translation>
-    </message>
-    <message>
-        <source>Downloaded {done} MB</source>
-        <translation>已下載 {done} MB</translation>
     </message>
 </context>
 <context>
@@ -4863,14 +4963,6 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>下載模型</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>更新</translation>
-    </message>
-    <message>
         <source>New model</source>
         <translation>有新的模型</translation>
     </message>
@@ -4891,10 +4983,6 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>下載</translation>
     </message>
     <message>
-        <source>Downloading {file}…</source>
-        <translation>下載 {file}…</translation>
-    </message>
-    <message>
         <source>Close</source>
         <translation>關閉</translation>
     </message>
@@ -4903,16 +4991,48 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>更新到 {version}…</translation>
     </message>
     <message>
-        <source>Update from {installed} to &lt;b&gt;{version}&lt;/b&gt;?&lt;br&gt;&lt;br&gt;WhisperNib downloads {file} ({size}), checks its SHA-256, then quits and opens again once the installation has finished. Your settings are kept.&lt;br&gt;&lt;br&gt;What is new: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
-        <translation>要從 {installed} 更新到 &lt;b&gt;{version}&lt;/b&gt; 嗎？&lt;br&gt;&lt;br&gt;下載 {file}（{size}），核對 SHA-256 後，WhisperNib 會先結束，安裝完成後自動重新開啟。設定會保留。&lt;br&gt;&lt;br&gt;更新內容：&lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</translation>
-    </message>
-    <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;「Repair now」 replaces that waiting old file with a copy of the one in use, so the restart changes nothing. It takes a moment, needs no administrator rights, and your settings are kept.</source>
         <translation>先前某次更新時有檔案正在使用中、無法取代，所以 Windows 下次重新開機時會放回一個舊檔案。在那之前 WhisperNib 可以照常使用。&lt;br&gt;&lt;br&gt;「立即修復」會把那個等著放回的舊檔案，換成目前使用中檔案的複本，重新開機後就什麼都不會變。只要一下子，不需要系統管理員權限，設定會保留。</translation>
     </message>
     <message>
         <source>WhisperNib will not start after the next restart</source>
         <translation>下次重新開機後，WhisperNib 會打不開</translation>
+    </message>
+    <message>
+        <source>the recording has ended and its text has been typed</source>
+        <translation>錄音結束、文字輸入完成</translation>
+    </message>
+    <message>
+        <source>the screen is unlocked and you have had two minutes to paste the text that was left on the clipboard</source>
+        <translation>螢幕解鎖，再過兩分鐘（讓你貼上留在剪貼簿的文字）</translation>
+    </message>
+    <message>
+        <source>the files on the Transcripts page have been transcribed</source>
+        <translation>「逐字稿」頁的檔案轉寫完成</translation>
+    </message>
+    <message>
+        <source>the audio export has finished</source>
+        <translation>音訊匯出完成</translation>
+    </message>
+    <message>
+        <source>the model download has finished</source>
+        <translation>模型下載完成</translation>
+    </message>
+    <message>
+        <source>the model has been loaded</source>
+        <translation>模型載入完成</translation>
+    </message>
+    <message>
+        <source>the settings you changed have been applied or reverted, with the buttons at the bottom of the settings window</source>
+        <translation>改過的設定套用或還原（按設定視窗最下面的按鈕）</translation>
+    </message>
+    <message>
+        <source>the correction you are typing has been submitted or closed</source>
+        <translation>正在輸入的修正送出或關閉</translation>
+    </message>
+    <message>
+        <source>the open question window has been answered</source>
+        <translation>開著的詢問視窗回答完</translation>
     </message>
     <message>
         <source>An earlier update could not replace a file that was in use, so Windows will put an old file back the next time it restarts. Until then WhisperNib keeps working.&lt;br&gt;&lt;br&gt;After the restart, install version &lt;b&gt;{version}&lt;/b&gt; again: that repairs it, and your settings are kept. Installing it before the restart does not help.&lt;br&gt;&lt;br&gt;Download page: &lt;a href=&quot;{url}&quot;&gt;{url}&lt;/a&gt;</source>
@@ -4955,16 +5075,16 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>有新版本 {version} 可以更新，請從系統匣選單選「{item}」。</translation>
     </message>
     <message>
-        <source>Update failed: {error}</source>
-        <translation>更新失敗：{error}</translation>
+        <source>Version {version} is ready. WhisperNib updates itself as soon as {first}.</source>
+        <translation>{version} 已準備好。等{first}，WhisperNib 就會自動更新。</translation>
+    </message>
+    <message>
+        <source>Could not start the installer ({error})</source>
+        <translation>無法啟動安裝程式（{error}）</translation>
     </message>
     <message>
         <source>Update failed: {error}. The current version stays in use.</source>
         <translation>更新失敗：{error}。仍使用目前的版本。</translation>
-    </message>
-    <message>
-        <source>Update cancelled; the current version stays in use.</source>
-        <translation>已取消更新，仍使用目前的版本。</translation>
     </message>
     <message>
         <source>Could not start the installer ({error}); the current version stays in use.</source>
@@ -5026,6 +5146,10 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>GitHub 回傳的 release 清單格式不對</translation>
     </message>
     <message>
+        <source>Incomplete download: {progress}</source>
+        <translation>下載不完整：{progress}</translation>
+    </message>
+    <message>
         <source>Not enough disk space: about {need} GB is needed, the disk of {folder} has only {free} GB left</source>
         <translation>磁碟空間不足：需要約 {need} GB，{folder} 所在的磁碟只剩 {free} GB</translation>
     </message>
@@ -5048,10 +5172,6 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>GitHub returned a release of the wrong shape</source>
         <translation>GitHub 傳回的 release 格式不正確</translation>
-    </message>
-    <message>
-        <source>Incomplete download: {done} / {size} bytes</source>
-        <translation>下載不完整：{done} / {size} bytes</translation>
     </message>
     <message>
         <source>Download failed ({reason})</source>
@@ -5089,8 +5209,8 @@ Claude Code stops offering the skill in a new session.</source>
         <translation>在 Wayland 工作階段使用 WhisperNib</translation>
     </message>
     <message>
-        <source>This desktop session uses Wayland. What works there depends on the desktop:&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then choose 「Allow」, and it does not ask again.&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;: the recording hotkey is noticed only while a program that uses X11 is in front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a paste, and after the screen was locked or you signed in again.&lt;br&gt;• &lt;b&gt;Sway and others&lt;/b&gt;: the hotkey and the paste work only with programs that use X11.&lt;br&gt;&lt;br&gt;An X11 session has none of these limits. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
-        <translation>目前的桌面工作階段是 Wayland，能用的範圍要看桌面：&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前 GNOME 可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。&lt;br&gt;• &lt;b&gt;Sway 與其他桌面&lt;/b&gt;：快捷鍵與貼上都只對使用 X11 的程式有效。&lt;br&gt;&lt;br&gt;X11 工作階段沒有這些限制。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
+        <source>This desktop session uses Wayland. What works there depends on the desktop:&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then choose 「Allow」, and it does not ask again.&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;: the recording hotkey is noticed only while a program that uses X11 is in front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a paste, and after the screen was locked or you signed in again. That one paste may bring what you had copied before: press Enter in the correction window to paste again.&lt;br&gt;• &lt;b&gt;Sway and Hyprland&lt;/b&gt;: the paste works in every program. For the hotkey, bind &lt;b&gt;WhisperNib.AppImage --record toggle&lt;/b&gt; to a key (see the page below); it helps on GNOME too.&lt;br&gt;&lt;br&gt;An X11 session has none of these limits. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
+        <translation>目前的桌面工作階段是 Wayland，能用的範圍要看桌面：&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前 GNOME 可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。被詢問的那一次，貼上的可能是你先前複製的內容：在修正視窗按 Enter，就會把口述的文字再貼一次。&lt;br&gt;• &lt;b&gt;Sway 與 Hyprland&lt;/b&gt;：每個程式都貼得進去。快捷鍵要把 &lt;b&gt;WhisperNib.AppImage --record toggle&lt;/b&gt; 綁到一個鍵上（見下方的說明頁），在 GNOME 也可以這樣做。&lt;br&gt;&lt;br&gt;X11 工作階段沒有這些限制。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
     </message>
     <message>
         <source>OK</source>

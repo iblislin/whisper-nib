@@ -1777,6 +1777,9 @@ class UpdaterSpec(Base):
                                     reason='why', parent=host, before_install=host.preserve_model,
                                     prepare_exit=host.prepare_update_exit,
                                     exit_now=updater.hard_exit,
+                                    # #144: the page, the clickable notice, what it waits for
+                                    show_page=host.open_updates_page, notify_click=host.notify,
+                                    find_blockers=mock.ANY,
                                     installed=updater.load_build_info(main.app_paths.bundle_dir()).get('version'),
                                     install_dir=main.app_paths.install_dir(frozen=True))      # #130
         self.assertIs(host.update_controller, cls.return_value)
@@ -2109,7 +2112,10 @@ class IpcConnectionSpec(Base):
             self.assertIs(timer.parent, sock)
             self.assertIs(timer.single, True)
             self.assertEqual(timer.started, 2000)
-            timer.timeout.connect.assert_called_once_with(sock.abort)
+            timer.timeout.connect.assert_called_once()
+            self.assertNotIn('abort', sock.calls)
+            timer.timeout.connect.call_args.args[0]()       # it fires
+            self.assertEqual(sock.calls, ['abort'])
         ready.assert_not_called()
 
     def test_the_ready_slot_passes_its_own_socket(self):

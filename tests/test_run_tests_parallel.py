@@ -386,9 +386,10 @@ class ModuleImportTest(unittest.TestCase):
                 test_a_schedules='''
                     import sys
                     import unittest
-                    from PySide6.QtCore import QCoreApplication, QObject
+                    from PySide6.QtCore import QObject
+                    from PySide6.QtWidgets import QApplication
 
-                    APP = QCoreApplication.instance() or QCoreApplication(sys.argv)
+                    APP = QApplication.instance() or QApplication(sys.argv)
                     GONE = []
                     KEPT = []       # the wrapper stays alive, as a widget held by a window does
 
@@ -452,6 +453,47 @@ class ModuleImportTest(unittest.TestCase):
             with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
                 names = list(json.load(handle)['modules'])
             self.assertLess(names.index('test_a_leaks'), names.index('test_b_checks'))
+
+    def test_a_module_that_leaves_an_application_without_widgets_is_the_one_that_fails(self):
+        # test_early_notice did, and the shard aborted in whichever widget module came next
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError:
+            self.skipTest('PySide6 is not installed in this interpreter')
+        widget = '''
+            import sys
+            import unittest
+            from PySide6.QtWidgets import QApplication, QWidget
+
+            class T(unittest.TestCase):
+                def test_make_a_widget(self):
+                    sys.modules['widget_probe'] = QApplication.instance() or QApplication(sys.argv)
+                    QWidget().deleteLater()
+        '''
+        for module, kind, faults in (('QtCore', 'QCoreApplication', 1),
+                                     ('QtGui', 'QGuiApplication', 1),
+                                     ('QtWidgets', 'QApplication', 0)):
+            leaves = f'''
+                # the longest module, so that the runner starts it first {'.' * 600}
+                import sys
+                import unittest
+                from PySide6.{module} import {kind}
+
+                class T(unittest.TestCase):
+                    def test_leave_it(self):
+                        sys.modules['application_probe'] = {kind}(sys.argv)
+            '''
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                proc = self.run_tree(d, test_leaves=leaves, test_widget=widget)
+                output = proc.stdout + proc.stderr
+                self.assertEqual(proc.returncode, faults, output)
+                with open(os.path.join(d, 'logs', 'shard-01.json'), encoding='utf-8') as handle:
+                    modules = json.load(handle)['modules']
+                self.assertEqual(list(modules)[0], 'test_leaves')
+                # every module ran to its end, and only the one that left the wrong one is to blame
+                self.assertEqual({name: len(entry['errors']) for name, entry in modules.items()},
+                                 {'test_leaves': faults, 'test_widget': 0, 'test_after': 0})
+                self.assertEqual(f'test_leaves left a {kind} behind' in output, bool(faults))
 
     def test_a_genuine_import_error_is_still_an_error(self):
         with tempfile.TemporaryDirectory() as d:

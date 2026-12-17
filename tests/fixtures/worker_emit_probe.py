@@ -176,12 +176,11 @@ def build_update_download():
             progress(1, 2)
             raise updater.UpdateError('the probe downloads nothing')
 
-    update_ui.confirm_update = lambda *_args: True
-    update_ui.DownloadModal = lambda *_args: mock.MagicMock()
     controller = update_ui.UpdateController(nothing, nothing, upd=Updater(), updates_dir=state)
     controller.pending = SimpleNamespace(version='0.0.2', size=2, msi={'name': 'x.msi'})
     with contextlib.redirect_stdout(io.StringIO()):
         controller.start_update()
+        controller.confirm()
     return controller, Threads()
 
 

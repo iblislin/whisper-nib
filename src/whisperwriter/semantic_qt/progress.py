@@ -4,8 +4,9 @@
 `ui primary progress` (Fomantic 2.9.4 progress.css): a rounded rgba(0,0,0,.1) track 1.75em
 tall, a PRIMARY bar at least 2.5em wide once it has started, and below the track the bold label
 (`.ui.progress > .label`, progress.css:95-108, 2.9.4) centred on the WHOLE track, 0.2em under
-it. The label carries the percentage, then the caller's text (「25% · 已下載 5.0 / 20.0 MB」); no
-text is drawn inside the bar (issue #10, user decision 2026-12-06). While running the `active`
+it. The label carries the percentage, then the caller's text (「25% · 正在匯出」); no text is drawn
+inside the bar (issue #10, user decision 2026-12-06). A download is fomantic-qt's DownloadRow, not
+this (#143). While running the `active`
 sheen (a white overlay that grows from the left as it fades, 2 s, repeating); `success` turns
 the bar #21BA45, `error` #DB2828 with the reason in the label.
 
@@ -14,22 +15,16 @@ Painted, because a stylesheet cannot draw the sheen.
 `tiny=True` is `ui tiny progress`: a thin bar (0.5em of a 12/14 rem font) with no percentage and
 no label, for a share column in a table (the status page's memory tree, 0.2.1 #8).
 """
-from PySide6.QtCore import QCoreApplication, QRect, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from . import motion, tokens
 from .form import qcolor
 
-MB = 1024 * 1024
-
 ACTIVE = 'active'
 SUCCESS = 'success'
 ERROR = 'error'
-
-
-def _mb(n):
-    return f'{n / MB:.1f}'
 
 
 class Progress(QWidget):
@@ -57,18 +52,6 @@ class Progress(QWidget):
         if label is not None:
             self._label = label
         self._set_state(ACTIVE)
-
-    def set_bytes(self, done, total):
-        """Running: done of total bytes, labelled 「已下載 X / Y MB」 (total 0 = unknown)."""
-        if total and total > 0:
-            self._label = QCoreApplication.translate(
-                'semantic_qt', 'Downloaded {done} / {total} MB').format(done=_mb(done),
-                                                                        total=_mb(total))
-            self.set_percent(100.0 * done / total)
-        else:
-            self._label = QCoreApplication.translate(
-                'semantic_qt', 'Downloaded {done} MB').format(done=_mb(done))
-            self.set_percent(0)
 
     def set_success(self, label=None):
         self._percent = 100.0

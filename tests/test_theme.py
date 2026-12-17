@@ -17,8 +17,10 @@ from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from run_tests_parallel import reset_fomantic_config  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -37,6 +39,9 @@ def themed(testcase):
     """Apply the theme to the shared QApplication and undo it after the test, so the other
     test modules in the same run keep Qt's defaults."""
     font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
+    # The settings window holds fomantic-qt widgets since #144 (the download rows), and the first
+    # one freezes that library's font: a test before this one may have built an unthemed window.
+    reset_fomantic_config()
 
     def restore():
         # The helpers' application event filter would otherwise stay on for every later

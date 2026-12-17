@@ -62,6 +62,13 @@ class UserDirsAreASandbox(unittest.TestCase):
         self.assertEqual(os.environ.get('PYTHON_KEYRING_BACKEND'), 'keyring.backends.fail.Keyring')
         self.assertEqual(type(keyring.get_keyring()).__module__, 'keyring.backends.fail')
 
+    @unittest.skipUnless(sys.platform == 'linux', 'logind is Linux')
+    def test_no_test_gets_an_answer_from_the_real_logind(self):
+        # #142: a paste in a test would be refused while the developer's screen is locked
+        from whisperwriter import session_lock
+        with self.assertRaises(OSError):
+            session_lock._ask_logind()
+
     def test_every_per_user_file_of_the_app_is_inside_it(self):
         for name in ('user_data_dir', 'load_times_path', 'daily_stats_path', 'token_rate_path',
                      'ui_state_path', 'default_log_dir', 'user_profiles_dir'):

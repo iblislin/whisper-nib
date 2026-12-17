@@ -7,7 +7,7 @@
 - `packaging/linux/build.sh --version X.Y.Z --out DIR` 在一個釘住版本的 Ubuntu 22.04 容器裡建出 `WhisperNib-X.Y.Z-x86_64.AppImage`，約 **105 MiB**（解開 313 MiB）。每個下載都釘版本與 SHA-256（`packaging/linux/pins.env`）。
 - 需要 **glibc 2.35 以上**的 x86_64 發行版：Ubuntu 22.04、Debian 12、目前的 Fedora，以及更新的版本。RHEL 9 系（glibc 2.34）與更舊的不行。
 - 在乾淨的 Ubuntu 22.04／24.04、Debian 12、Fedora 45 容器裡，裝上一般桌面本來就有的函式庫後，視窗、設定、本機 CPU 轉寫、API 模式轉寫都能用；X11 下從快捷鍵、錄音到貼上也走得完（[實測](#實測乾淨的系統)）。
-- **X11 不必另外設定。Wayland 要看桌面**：KDE Plasma 允許一次之後每個程式都能口述；GNOME 與 sway 只能搭配 X11 程式，見[那一節](#wayland-什麼能用什麼不能用)；程式第一次在 Wayland 啟動時會說一次。
+- **X11 不必另外設定。Wayland 要看桌面**：KDE Plasma 允許一次之後每個程式都能口述；sway、Hyprland 與 GNOME 要把錄音綁在桌面自己的快捷鍵上，才能在 Wayland 程式前面開始錄音，見[那一節](#wayland-什麼能用什麼不能用)；程式第一次在 Wayland 啟動時會說一次。
 - **程式自己更新**：檢查、確認、下載、檢查 SHA-256、替換檔案、重新啟動、回報結果，頻道與 Windows 版相同（[更新](#更新)）。
 - **資料與原始碼安裝分開**，全部在 `~/.config/WhisperNib-AppImage`（[資料放哪裡](#設定模型錄音與記錄放哪裡)）。
 - 真正的麥克風、顯示卡、系統匣要在真的桌面上驗證，步驟在[最後](#還沒證明的真的桌面要做的檢查)。
@@ -151,32 +151,69 @@ X11 工作階段**不必設定**：快捷鍵走 pynput（X RECORD），貼上走
 
 ### Wayland 什麼能用什麼不能用
 
-維護者決定（2026-12-16）：寫明限制後發佈，完整支援是 #49。**X11 工作階段沒有這些限制。** 下表是 2026-12-16 的實測，有兩種環境：
+維護者決定（2026-12-16）：寫明限制後發佈，完整支援是 #49。**X11 工作階段沒有這些限制。** 下表是 2026-12-16 與 12-17（0.3.4 的程式）的實測，有兩種環境：
 
-- **真的桌面**：虛擬機裡安裝好、登入過的 Fedora 45，鍵盤事件由虛擬的 USB 鍵盤送出，桌面的詢問有人回答，貼上的文字從目標視窗讀回來。
+- **真的桌面**：虛擬機裡安裝好、登入過的 Fedora 45（KDE、GNOME）與 Arch Linux（sway、Hyprland），鍵盤事件由虛擬的 USB 鍵盤送出，桌面的詢問有人回答，貼上的文字從目標視窗讀回來。
 - **容器**：真的合成器、無畫面模式，鍵盤事件由合成器的虛擬鍵盤協定送出。沒有人能回答桌面的詢問，所以不會問的才測得出來。
 
-| | KDE Plasma 6.8.4（真的桌面） | GNOME 51.2（真的桌面） | GNOME 46，Ubuntu 24.04（容器） | sway 1.12（容器） |
+| | KDE Plasma 6.8.4（真的桌面） | GNOME 51.2（真的桌面） | GNOME 46，Ubuntu 24.04（容器，0.3.3） | sway 1.12、Hyprland 0.57.2（真的桌面） |
 |---|---|---|---|---|
-| 快捷鍵，前景是 X11 程式 | 能用 | 能用 | 能用 | 能用 |
-| 快捷鍵，前景是 Wayland 程式 | **能用**（右 Ctrl） | 收不到 | 收不到 | 收不到 |
+| 程式的快捷鍵，前景是 X11 程式 | 能用 | 能用 | 能用 | 能用 |
+| 程式的快捷鍵，前景是 Wayland 程式 | **能用**（右 Ctrl） | 收不到 | 收不到 | 收不到 |
+| [綁定的指令](#把錄音綁在桌面自己的快捷鍵上)，前景是 Wayland 程式 | 沒有測，也不需要 | **能用** | 沒有測 | **能用** |
 | 貼進 X11 程式 | 允許之後能用 | 允許之後能用 | 能用，不詢問 | 能用，不詢問 |
-| 貼進 Wayland 程式 | **允許之後能用** | 按鍵送得到，但那裡收不到快捷鍵，口述用不上 | 不行 | 不行 |
-| 還會再詢問嗎 | 勾選「總是允許」之後不會，重新開機也不會；沒勾選就每次登入問一次 | 約十分鐘沒有貼上，或螢幕鎖定、重新登入之後 | | |
-| 狀態標籤 | 能用，不搶焦點 | 能用，不搶焦點 | 能用 | 能用，不搶焦點 |
+| 貼進 Wayland 程式 | **允許之後能用** | **允許之後能用** | 不行 | **能用，不詢問** |
+| 還會再詢問嗎 | 勾選「總是允許」之後不會，重新開機也不會；沒勾選就每次登入問一次 | 約十分鐘沒有貼上，或螢幕鎖定、重新登入之後 | | 從不 |
+| 原本複製的內容 | 放回 | 放回，但詢問的那一次例外（見下） | 沒有測 | 放回 |
+| 狀態標籤 | 能用，不搶焦點 | 能用，不搶焦點 | 能用 | 能用，不搶焦點（sway 的容器） |
 | 視窗、設定、本機辨識 | 能用 | 能用 | 能用 | 能用 |
 
-Hyprland、COSMIC 與其他桌面沒有測。
+COSMIC 與其他桌面沒有測。
+
+- **貼上鍵**在 Wayland 工作階段一律是 Shift+Insert，文字同時放在剪貼簿與主要選取區（按中鍵貼上的那一份），因為不知道最前面是哪個程式。
+- **Sway 與 Hyprland 的貼上**：按鍵走合成器的 virtual-keyboard 協定，剪貼簿走 data-control 協定，兩者都不會詢問。Hyprland 在前景是 X11 程式時，主要選取區會變成空的；那是 Hyprland 自己的問題，不經過 WhisperNib 也會發生。
+- **GNOME 詢問的那一次貼上**：對話框還開著時，程式已經把原本複製的內容放回剪貼簿，所以按「分享」之後補進去的可能是那份舊的內容。打開修正視窗按 Enter，就會把口述的文字再貼一次。0.3.3 也是這樣。
 
 - **麥克風**：錄音走 ALSA → PipeWire，與顯示協定無關，測試用音檔代替，真的麥克風要在真的桌面上驗證。
 - **KWin 的快捷鍵**：KWin 預設把修飾鍵（Ctrl、Alt …）也送給 XWayland（系統設定的 Legacy X11 App Support），所以預設的右 Ctrl 在哪裡都收得到；改成一般按鍵就不一定。
 - **KDE 的貼上**：第一次會跳出「xdotool 希望控制輸入裝置」。按「允許」之後，等著的那一次貼上會補進去。「總是允許宣稱是 xdotool 的應用程式」記在 `kwinrc` 的 `XwaylandEisNoPromptApps`，它放行的是**任何**自稱 xdotool 的程式，可以在系統設定收回。
-- **KDE 的剪貼簿**：原本的內容若是 Wayland 程式複製的，而前景也是 Wayland 程式，X11 這邊讀到的剪貼簿是空的，所以貼上之後放不回去，留下口述的文字。GNOME 上讀得到。
+- **KDE 的剪貼簿**：原本的內容若是 Wayland 程式複製的，而前景也是 Wayland 程式，X11 這邊讀到的剪貼簿是空的；0.3.3 因此放不回去。0.3.4 起用 data-control 協定直接問 KWin，放得回去。GNOME 沒有這個協定，但從 X11 這邊讀得到。
 - **GNOME 51 的貼上**：它用 `-enable-ei-portal` 啟動 Xwayland，xdotool 的按鍵因此要經過 XDG 的「遠端桌面」portal。對話框的標題是「遠端桌面」，不會寫是哪個程式要求的，也沒有「記住」可以選：打開「允許遠端互動」，再按「分享」，等著的那一次貼上會補進去，上方列會出現橘色的分享圖示。Xwayland 在 xdotool 最後一次使用的十分鐘後收回許可（`xwayland-xtest.c` 的 `disconnect_timer`），所以會再問。GNOME 46 的容器裡沒有這個步驟；哪一版開始的沒有查。
 - **沒有類別的視窗（#140）**：前景是 Wayland 程式時，KDE 給 X11 的焦點視窗沒有 `WM_CLASS`，內附的 xdotool 讀它的類別會當掉（`getwindowclassname`，4.20251130.1 才修好）。`window_class()` 現在自己用 python-xlib 讀，讀不到就當成不認識的程式，用預設的 Ctrl+V。
 - **視窗為什麼走 XWayland**：`AppRun` 在 Wayland 工作階段把 `QT_QPA_PLATFORM` 設成 `xcb`（使用者設過就不動）。用 Qt 自己的 Wayland plugin 實測（sway），狀態標籤出現在畫面正中央、蓋住文字，**還搶走焦點，之後結束錄音的快捷鍵就收不到了**；走 XWayland 時整段口述完全正常。代價是非整數倍的縮放下，文字可能稍微模糊。
 - **完全沒有 XWayland**（沒有 `DISPLAY`）：程式起不來，`AppRun` 會用一句話說明（終端機與桌面通知），不再是一段 traceback。
 - **自己設定快捷鍵**：把自己加進 `input` 群組、重新登入，把 `input_backend` 改成 `evdev`，快捷鍵就不受限。這代表你執行的任何程式都讀得到所有按鍵。貼上要另外裝 `ydotool` 或 `dotool` 並改 `input_method`。這次沒有測試這條路。
+
+#### 把錄音綁在桌面自己的快捷鍵上
+
+`WhisperNib.AppImage --record toggle` 讓執行中的程式開始錄音，再執行一次就結束；`--record start` 與 `--record stop` 只做其中一件事。它不會啟動第二份程式，送出一個字就結束。這個指令從 0.3.4 開始有。螢幕鎖定時不會開始錄音，但可以結束正在錄的；文字留在剪貼簿，等你解鎖。從原始碼安裝的話，把 AppImage 的路徑換成 `bin/whispernib`。
+
+下面的路徑請換成你放 AppImage 的地方。錄音快捷鍵如果和程式裡設定的是同一個鍵，只會算一次。
+
+**Sway**，`~/.config/sway/config`：
+
+```
+bindsym Control_R exec ~/Apps/WhisperNib.AppImage --record toggle
+```
+
+想按住說話、放開結束，用一個不是修飾鍵的鍵：
+
+```
+bindsym --no-repeat F9 exec ~/Apps/WhisperNib.AppImage --record start
+bindsym --release F9 exec ~/Apps/WhisperNib.AppImage --record stop
+```
+
+**Hyprland**，`~/.config/hypr/hyprland.lua`：
+
+```lua
+hl.bind("Control_R", hl.dsp.exec_cmd("~/Apps/WhisperNib.AppImage --record toggle"))
+```
+
+還在用舊格式 `hyprland.conf` 的版本：`bind = , Control_R, exec, ~/Apps/WhisperNib.AppImage --record toggle`（這一行沒有測過）。
+
+**GNOME**：設定 → 鍵盤 → 檢視與自訂快捷鍵 → 自訂快捷鍵，加入一個，指令寫完整路徑，例如 `/home/you/Apps/WhisperNib.AppImage --record toggle`，再按你要的鍵。
+
+**KDE Plasma**：系統設定 → 鍵盤 → 快捷鍵 → 新增 → 指令，同樣寫完整路徑。預設的右 Ctrl 在 KDE 不必這樣設定就能用。
 
 **程式裡的說明**：AppImage 第一次在 Wayland 工作階段啟動、引擎就緒之後，顯示一個不擋操作的小視窗，說明 KDE、GNOME 與其他桌面各能做什麼、詢問時要按哪裡，關掉就不再出現（`wayland_notice.py`，記在 `ui-state.json`）。X11 的使用者與原始碼安裝不會看到。release notes 與 README 寫同樣的內容。
 
@@ -202,7 +239,7 @@ Terminal=false
 
 ## 更新
 
-**選擇：程式自己的更新功能，不用 zsync**（維護者決定，2026-12-16）。和 Windows 版同一套檢查、頻道（穩定版／測試版）、確認視窗、下載進度與取消；不同的只有安裝那一步，因為程式就是一個檔案。整個檔案 105 MiB，省下的流量不值得多一個工具與另一套頻道規則；`gh-releases-zsync` 的 `latest` 也只看正式 release，本專案的 release 都是 prerelease。
+**選擇：程式自己的更新功能，不用 zsync**（維護者決定，2026-12-16）。和 Windows 版同一套檢查、頻道（穩定版／測試版）、「更新」頁上的詢問、下載進度與取消（0.3.4 起不再開別的視窗，#144），也一樣先等使用者手上的事做完；不同的只有安裝那一步，因為程式就是一個檔案。整個檔案 105 MiB，省下的流量不值得多一個工具與另一套頻道規則；`gh-releases-zsync` 的 `latest` 也只看正式 release，本專案的 release 都是 prerelease。
 
 `updater.py` 找 release、下載、檢查；`appimage_update.py` 換檔案，它的說明文字寫了每一步的理由：
 

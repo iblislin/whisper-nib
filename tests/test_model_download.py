@@ -138,20 +138,31 @@ class BeforeTheUpgrade(unittest.TestCase):
         return ctl
 
     def run_update(self, ctl):
-        with mock.patch.object(update_ui, 'confirm_update', return_value=True), \
-                mock.patch('whisperwriter.updater.installer_present', return_value=True), \
+        with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
                 mock.patch('whisperwriter.updater.launch_installer', side_effect=lambda *a, **k: (
                     self.order.append('helper') or SimpleNamespace(pid=1))), \
                 mock.patch('whisperwriter.app_paths.log_dir', return_value=ctl.updates_dir), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.start_update()
+            ctl.confirm()
             pump(lambda: self.quits or any('failed' in n or '失敗' in n for n in self.notes))
-            ctl._close_progress()
 
     def test_the_copy_runs_between_the_download_and_the_helper(self):
         ctl = self.make(lambda: self.order.append('copy'))
         self.run_update(ctl)
         self.assertEqual(self.order, ['download', 'copy', 'helper'])
+        self.assertEqual(self.quits, [1])
+
+    def test_it_is_made_again_when_the_update_waited_for_the_user(self):
+        # #144: hours may have passed, and the settings applied meanwhile may name another model
+        ctl = self.make(lambda: self.order.append('copy'))
+        blockers = ['settings']
+        ctl.find_blockers = lambda: list(blockers)
+        ctl._look_timer.setInterval(1)
+        ctl.stateChanged.connect(
+            lambda: blockers.clear() if ctl.state == update_ui.WAITING else None)
+        self.run_update(ctl)
+        self.assertEqual(self.order, ['download', 'copy', 'copy', 'helper'])
         self.assertEqual(self.quits, [1])
 
     def test_it_runs_on_the_worker_thread(self):

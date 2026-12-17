@@ -16,15 +16,20 @@ It answers like a QTabWidget where the application needs that (`addTab`, `insert
 The selected item is bold; its width is measured bold so the column never changes width when
 the selection moves. Items take the keyboard focus with Tab only (a click selects without
 leaving a focus ring); Up / Down move the selection among the visible items.
+
+The selected item's box glides from the old item to the new one (`_Highlight`, #147) while the
+page itself changes at once; with less motion asked for, it is simply at the new item.
 """
+import math
+
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
-    QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QStyle,
+    QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
-from . import tokens
+from . import motion, tokens
 from .stylesheet import ROLE
 
 
@@ -69,21 +74,72 @@ class _TabButton(QPushButton):
         # clicking the selected item keeps it selected (a tab is not a toggle)
         self.setChecked(True)
 
+    def _option(self, selected):
+        """The style option of this item, in the selected look or the plain one."""
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.state &= ~(QStyle.State_On | QStyle.State_Off)
+        option.state |= QStyle.State_On if selected else QStyle.State_Off
+        return option
+
+    def _draw_label(self, painter, selected):
+        """Icon and text alone, as the style sheet draws them inside the item's box."""
+        option = self._option(selected)
+        option.rect = self.style().subElementRect(QStyle.SE_PushButtonContents, option, self)
+        self.style().drawControl(QStyle.CE_PushButtonLabel, option, painter, self)
+
+    def _mixed_label(self, share):
+        """The label `share` of the way from the plain look to the selected one. Both are drawn
+        from the same left edge and mixed pixel by pixel, so the text turns bold without moving
+        (its own width does not matter to the column, see `bold_width`)."""
+        ratio = self.devicePixelRatioF()
+        layer = QPixmap(QSize(round(self.width() * ratio), round(self.height() * ratio)))
+        layer.setDevicePixelRatio(ratio)
+        layer.fill(Qt.transparent)
+        painter = QPainter(layer)
+        painter.setFont(self.font())
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setOpacity(1.0 - share)
+        self._draw_label(painter, False)
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)
+        painter.setOpacity(share)
+        self._draw_label(painter, True)
+        painter.end()
+        return layer
+
     def paintEvent(self, event):
-        super().paintEvent(event)
-        if self._mark is None:
-            return
+        """The white box of the selected item is not painted here: it is the column's one
+        highlight, under the items (`_Highlight`). The label follows how much of the item the
+        highlight covers."""
+        top, bottom = self._owner._highlight.span()
+        share = max(0.0, min(bottom, self.y() + self.height()) - max(top, self.y())) / self.height()
+        painter = QStylePainter(self)       # what QPushButton paints with: it smooths the icon
+        if not self.isChecked():
+            if share > 0:       # its divider and focus line pass behind the highlight too
+                whole = QRegion(self.rect())
+                painter.setClipRegion(whole.subtracted(QRegion(
+                    0, round(top - self.y()), self.width(), round(bottom - top))))
+            self.style().drawControl(QStyle.CE_PushButtonBevel, self._option(False), painter, self)
+            painter.setClipping(False)
+        if 0 < share < 1:
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, False)    # drawn to scale
+            painter.drawPixmap(0, 0, self._mixed_label(share))
+        else:
+            self._draw_label(painter, share > 0)
+        if self._mark is not None:
+            self._draw_mark(painter)
+        painter.end()
+
+    def _draw_mark(self, painter):
         # centred in the item's right padding, which the text never reaches
         base = _base(self)
         size = tokens.px(tokens.EMPTY_CIRCLE_EM, base)
         padding = tokens.px(tokens.VTAB_PADDING_EM[1], base)
         centre = QPointF(self.width() - 1 - padding / 2, self.height() / 2)
-        painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(self._mark))
         painter.drawEllipse(QRectF(centre.x() - size / 2, centre.y() - size / 2, size, size))
-        painter.end()
 
     def bold_width(self):
         """The item's width with its text in bold (the selected look), so that the column does
@@ -96,7 +152,9 @@ class _TabButton(QPushButton):
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Up, Qt.Key_Down):
-            self._owner._move_selection(-1 if event.key() == Qt.Key_Up else 1)
+            # a key held down steps faster than the highlight glides: then it jumps along
+            self._owner._move_selection(-1 if event.key() == Qt.Key_Up else 1,
+                                        glide=not event.isAutoRepeat())
             event.accept()
             return
         super().keyPressEvent(event)
@@ -105,12 +163,81 @@ class _TabButton(QPushButton):
 class _Column(QWidget):
     """The column's inside: draws the divider line down its right edge (the border an item has
     when it is not selected), under the items and the empty space below them."""
+    resized = Signal()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.resized.emit()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setPen(QPen(QColor(tokens.BORDER_SEGMENT), 1))
         x = self.width() - 1
         painter.drawLine(x, 0, x, self.height())
+        painter.end()
+
+
+class _Highlight(QWidget):
+    """The box of the selected item (white, joined to the pane at its right): one for the column,
+    gliding from the old item to the new one (#147).
+
+    It lies over the whole column, above the headers and below the items, and draws the box the
+    style sheet gives the selected item (`:checked`, and its focus border) at the item's place
+    plus what is left of the glide. At rest that is the item's own place, read when it paints:
+    a resize, an inserted or hidden entry or a longer text needs no word to it."""
+
+    def __init__(self, owner, column):
+        super().__init__(column)
+        self._owner = owner
+        self._shown = None          # the span of the last frame, to repaint what it leaves
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        column.resized.connect(self._cover)
+        self.glide = motion.Glide(tokens.VTAB_GLIDE_MS, tokens.EASE_IN_OUT, self)
+        self.glide.moved.connect(self._moved)
+
+    def _cover(self):
+        self.setGeometry(self.parentWidget().rect())
+
+    def span(self):
+        """(top, bottom) in the column, on whole device pixels while it glides."""
+        button = self._owner._current_button()
+        if button is None or button.isHidden():
+            return 0.0, 0.0
+        top = float(button.y())
+        if self.glide.is_running():
+            ratio = self.devicePixelRatioF()
+            top = max(0, round((top + self.glide.remaining()) * ratio)) / ratio
+        return top, top + button.height()
+
+    def go(self, old_top, glide):
+        """The selection changed: glide from `old_top` to the new item, or be there at once."""
+        if glide:
+            self.glide.start(old_top - self._owner._current_button().y())
+        else:
+            self.glide.stop()
+        self._moved()
+
+    def _moved(self):
+        """Repaint the items between the last frame and this one, whole: an item's label changes
+        as far as the highlight covers it."""
+        now = self.span()
+        before, self._shown = self._shown or now, now
+        top, bottom = min(before[0], now[0]), max(before[1], now[1])
+        for entry in self._owner._tabs():
+            button = entry[2]
+            if button.y() < bottom and button.y() + button.height() > top:
+                top, bottom = min(top, button.y()), max(bottom, button.y() + button.height())
+        self.update(0, math.floor(top), self.width(), math.ceil(bottom) - math.floor(top) + 1)
+
+    def paintEvent(self, event):
+        top, bottom = self.span()
+        if bottom <= top:
+            return
+        button = self._owner._current_button()
+        painter = QStylePainter(self)
+        painter.translate(button.x(), top)
+        painter.setClipRect(button.rect())      # as the item's own painting is
+        button.style().drawControl(QStyle.CE_PushButtonBevel, button._option(True), painter, button)
         painter.end()
 
 
@@ -159,6 +286,7 @@ class VerticalTabs(QWidget):
         self._column_layout.setContentsMargins(0, 0, 0, 0)
         self._column_layout.setSpacing(0)
         self._column_layout.addStretch(1)
+        self._highlight = _Highlight(self, self._column)
         self._scroll.setWidget(self._column)
         row.addWidget(self._scroll)
 
@@ -312,6 +440,9 @@ class VerticalTabs(QWidget):
         for entry in self._entries:
             layout.addWidget(entry[2] if entry[0] == 'tab' else entry[1])
         layout.addStretch(1)
+        self._highlight.lower()         # below the items, which are children of the column too
+        for header in self.headers():
+            header.lower()              # and the headers below it
         self._update_headers()
         self._fit_column()
 
@@ -345,21 +476,32 @@ class VerticalTabs(QWidget):
         super().showEvent(event)
         self._fit_column()
         self._scroll_to_current()
+        motion.ask_for_reduced_motion()     # so that the first click has an answer
 
     def _clicked(self, button):
         for index, entry in enumerate(self._tabs()):
             if entry[2] is button:
-                self._select(index)
+                self._select(index, clicked=True)
                 return
 
-    def _select(self, index):
+    def _current_button(self):
+        return self._tabs()[self._current][2] if self._current >= 0 else None
+
+    def _select(self, index, glide=True, clicked=False):
+        """Show page `index`. The page, the checked item and the signal change here, at once;
+        only the highlight takes its time (`glide`), and the column itself when it must scroll
+        to show an item half out of view that was `clicked`."""
         changed = index != self._current
+        glide = glide and self._current >= 0 and self.isVisible() and not motion.motion_reduced()
+        old_top = self._highlight.span()[0]
         if changed:
             self.switching.emit(index)
         self._current = index
         self._stack.setCurrentIndex(index)
         self._sync_checks()
-        self._scroll_to_current()
+        if changed:
+            self._highlight.go(old_top, glide)
+        self._scroll_to_current(glide and clicked)
         if changed:
             self.currentChanged.emit(index)
 
@@ -368,9 +510,13 @@ class VerticalTabs(QWidget):
             entry[2].setChecked(position == self._current)
         self._fit_column()
 
-    def _scroll_to_current(self):
+    def _scroll_to_current(self, glide=False):
         if self._current >= 0 and self.isVisible():
-            self._scroll.ensureWidgetVisible(self._tabs()[self._current][2], 0, 0)
+            button = self._current_button()
+            if glide:
+                motion.glide_to(self._scroll, button, tokens.VTAB_GLIDE_MS, tokens.EASE_IN_OUT)
+            else:
+                self._scroll.ensureWidgetVisible(button, 0, 0)
 
     def _visible_neighbour(self, index, step):
         tabs = self._tabs()
@@ -381,8 +527,8 @@ class VerticalTabs(QWidget):
             i += step
         return None
 
-    def _move_selection(self, step):
+    def _move_selection(self, step, glide=True):
         other = self._visible_neighbour(self._current, step)
         if other is not None:
-            self._select(other)
+            self._select(other, glide=glide)
             self._tabs()[other][2].setFocus()

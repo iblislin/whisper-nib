@@ -324,11 +324,13 @@ class Scenes:
         from whisperwriter import semantic_qt as sq
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter import update_ui
+        from whisperwriter import updater
         from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
         from whisperwriter.audio_player import AudioPlayer
         from whisperwriter.evalset import ui as eval_ui
         from whisperwriter.ui.app_window import AppWindow
         from whisperwriter.ui.rec_indicator import RecIndicator
+        from whisperwriter.ui.updates_block import UpdatesBlock
 
         rec, script = self.recordings()
 
@@ -358,15 +360,22 @@ class Scenes:
         modal.add_action('確定', 'accept', primary=True)
         self.keep.append(modal)
         yield 'modal / confirm', modal, (), ()
-        download = update_ui.DownloadModal('WhisperNib-0.2.2-app.msi')
-        download.progress.set_bytes(10, 100)
-        self.keep.append(download)
-        yield 'modal / update download', download, (), ()
-        failed = update_ui.DownloadModal('WhisperNib-0.2.2-app.msi')
-        failed.progress.set_bytes(10, 100)
-        failed.show_error('connection reset')
-        self.keep.append(failed)
-        yield 'modal / update download failed', failed, (), ()
+
+        # -- the Updates page with an update under way (#144)
+        for name, show in (('updates page / question', lambda c: c.start_update()),
+                           ('updates page / download', lambda c: c._enter(update_ui.DOWNLOADING)),
+                           ('updates page / download failed', lambda c: c._fail('connection reset'))):
+            controller = update_ui.UpdateController(
+                lambda *_a: None, lambda: None, upd=mock.Mock(installed='0.3.3'), updates_dir=self.tmp.name)
+            controller.pending = updater.Update(
+                '0.3.4', 'v0.3.4', 'https://example.invalid/v0.3.4', {'size': 109_800_000}, {})
+            controller.progress = (49_500_000, 109_800_000)
+            block = UpdatesBlock([('版本', '0.3.3')])
+            block.setWindowTitle('updates page')
+            block.set_controller(controller, '')
+            show(controller)
+            self.keep.append(block)
+            yield name, block, (), ()
 
         # -- a modal over a window that is on screen: the dimmer behind it
         host = QWidget()

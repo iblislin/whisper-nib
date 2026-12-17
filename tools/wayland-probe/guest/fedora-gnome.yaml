@@ -1,0 +1,51 @@
+#cloud-config
+# Fedora Workstation from the cloud image: the same package environment the Workstation ISO
+# installs, GDM with automatic login, no screen lock. vm.py fills in the @...@ marks.
+users:
+  - name: "@USER@"
+    gecos: Nib
+    plain_text_passwd: "@PASSWORD@"
+    lock_passwd: false
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    ssh_authorized_keys: ["@KEY@"]
+timezone: Asia/Taipei
+locale: en_US.UTF-8
+growpart: {mode: auto, devices: ["/"]}
+write_files:
+  - path: /etc/gdm/custom.conf
+    content: |
+      [daemon]
+      AutomaticLoginEnable=True
+      AutomaticLogin=@USER@
+  - path: /etc/dconf/db/local.d/00-wn49
+    content: |
+      [org/gnome/desktop/session]
+      idle-delay=uint32 0
+      [org/gnome/desktop/screensaver]
+      lock-enabled=false
+      [org/gnome/settings-daemon/plugins/power]
+      sleep-inactive-ac-type='nothing'
+      [org/gnome/desktop/interface]
+      enable-animations=false
+      [org/gnome/shell]
+      welcome-dialog-last-shown-version='999'
+  - path: /etc/dconf/profile/user
+    content: |
+      user-db:user
+      system-db:local
+runcmd:
+  - dnf -y --setopt=max_parallel_downloads=8 install @workstation-product-environment
+  - >-
+    dnf -y install kernel-modules xterm gnome-text-editor wl-clipboard xclip xsel xdotool ydotool
+    python3-gobject python3-jeepney python3-evdev wayland-utils ibus-chewing fcitx5
+    fcitx5-chewing fcitx5-configtool google-noto-sans-cjk-fonts wev --skip-unavailable
+  - dconf update
+  - mkdir -p /home/@USER@/.config
+  - touch /home/@USER@/.config/gnome-initial-setup-done
+  - chown -R @USER@:@USER@ /home/@USER@
+  - systemctl set-default graphical.target
+  - systemctl enable gdm
+  - touch /etc/cloud/cloud-init.disabled
+  - rpm -qa | sort > /var/log/wn49-packages.txt
+  - reboot

@@ -260,7 +260,13 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   focus** (`Qt.StrongFocus` + ignore wheel events while unfocused); otherwise the wheel scrolls the
   page — so scrolling through a long form never edits a value by accident.
 - **Scrolling keeps Qt's default wheel behaviour**: no smooth-scroll animation (Fomantic 2.9.4
-  defines none; decided 2026-12-06).
+  defines none; decided 2026-12-06). **Where the PROGRAM scrolls a page the user is looking at,
+  after their own click, it glides** (#146, maintainer 2026-12-17: the 逐字稿 page going to the
+  transcript just opened): `motion.glide_to(area, widget, SCROLL_GLIDE_MS, EASE_IN_OUT)`, which
+  shows all of a widget that fits the view and a higher one from its top (`above`: the page's
+  usual gap over it, so its first line is whole), gives way to a wheel turn, a key or the scroll
+  bar, and jumps to the same place with less motion asked for. A page that is only just being switched to, a key held down,
+  and a list that follows its newest line are still placed at once.
 - Exceptions where a group reads better on one row (Semantic `fields` / `inline fields`) are decided
   case by case with the user — do not invent them. The one mechanism for it is the schema key
   `row` (0.2.1 #35, user 2026-12-07): **`row` is only for short numeric fields that belong
@@ -389,12 +395,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 ## Every window is themed (theme coverage, decided 2026-12-05)
 
-- **Every** window and dialog the app shows uses the theme — settings, updater (download
-  progress, confirm, error), message boxes, the correction popup, tray menu, eval tool. No
-  platform-native widget look may remain inside our windows.
-- Progress uses the Semantic `ui progress` look (a `semantic_qt` component): rounded track,
-  `PRIMARY` bar, percentage + "已下載 X / Y MB" label, the `active` sheen while running,
-  `success` green when done, `error` red with the reason.
+- **Every** window and dialog the app shows uses the theme — settings, the warning before a
+  restart of Windows (#133), message boxes, the correction popup, tray menu, eval tool. No
+  platform-native widget look may remain inside our windows. An update opens no window: its
+  question, download and failure are on the Updates page (`ui/updates_block.py`, #144).
+- Progress uses the Fomantic `ui progress` look: rounded track, `PRIMARY` bar, the `active` sheen
+  while running, `success` green when done, `error` red. **A download is fomantic-qt's
+  `DownloadRow`** (#143): "已下載 X / Y MB" under the bar and the percentage in the middle of it,
+  its `compact` form in the model lists; every size through its `format_size` /
+  `format_progress` (1 MB = 1,000,000 bytes). Any other progress is `semantic_qt.Progress`.
 - **The one exception to "progress uses the `ui progress` look" is the floating label's progress
   bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
@@ -441,6 +450,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   「設定」 over the settings tabs, and nothing after them. A new page takes an
   icon from `assets/phosphor/` (both weights, unmodified) and a place in a group; the window's
   minimum width is the form's plus the column's.
+  **The selected item's white box glides to the chosen item** (#147, maintainer 2026-12-17, who
+  chose today's tab over a glass-like capsule): one highlight owned by the column, over the
+  headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
+  way turns it round from where it is, and at rest it is pixel for pixel the stylesheet's
+  `:checked` item. Guarded by `tests/test_vertical_tabs.py` (`LooksAsBefore`, `Glide`).
 - A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the

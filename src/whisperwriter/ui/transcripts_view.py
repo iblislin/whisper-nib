@@ -61,7 +61,7 @@ from whisperwriter.ui.stylesheet import (
     BASIC_VARIANT, ICON_ONLY, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
 )
 from whisperwriter.transcripts import audio_export, media, store as transcript_store
-from whisperwriter.ui import audio_export_job, drop_zone, theme
+from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
 from whisperwriter.ui.correction_panel import CorrectionPanel
 from whisperwriter.ui.drop_zone import DropZone
@@ -852,12 +852,15 @@ class TranscriptsView(QWidget):
 
     def _reveal_detail(self):
         """In one column the detail sits under the queue and the list, below what the page
-        shows: scroll the page that hosts this view to it."""
+        shows: scroll the page that hosts this view to it, with a glide (#146). The detail itself
+        is complete before that; its height may still change on the way, which the glide follows."""
         area = self.parentWidget()
         while area is not None and not isinstance(area, QScrollArea):
             area = area.parentWidget()
         if area is not None:
-            area.ensureWidgetVisible(self.detail_column, 0, 0)
+            # higher than the view: from its first line, with the page's usual gap over it
+            motion.glide_to(area, self.detail_column, theme.SCROLL_GLIDE_MS, theme.EASE_IN_OUT,
+                            above=self.main_layout.spacing())
 
     def _close_review(self):
         self.toolbox.flush()
