@@ -52,12 +52,6 @@ model-index:
       name: CER %, 95% CI 2.28 to 4.74
 ---
 
-> **草稿，尚未發佈。** 這份文件由維護者審閱前不會上傳到任何地方；模型檔（r6）也還沒有發佈。
-> 審閱時要決定的事（訓練資料的授權、檔案放哪裡）寫在 [`../train-data-licences.md`](../train-data-licences.md)
-> 的「r6 的訓練資料與授權」一節裡。數字的來源是 #111 的評估結果表（`tables.md`、`pairdiff.md`、`scores.txt`）、
-> 訓練資料摘要（`mix_summary.json`）與訓練紀錄（`pipeline.log`）；這些檔案在訓練機器上，不在本 repo。
-> 草稿日期：2026-12-17。
-
 # whisper-turbo-zhtw r6 的 model card
 
 ## 這個模型做什麼
@@ -102,7 +96,6 @@ CER %，括號內是 95% 信賴區間；差 ＝ r6 − r4（百分點，負的�
 | Common Voice zh-TW test（300） | 6.91 [5.42, 8.45] | **5.08** [3.88, 6.33] | −1.83 [−2.78, −0.95] `*` |
 | 　其中說話者與句子都不在任何模型訓練資料的部分（183） | 6.20 [4.46, 8.20] | **5.00** [3.53, 6.72] | −1.20 [−2.22, −0.20] `*` |
 | formosaspeech，30 秒以內（99） | 11.69 [9.73, 13.85] | 12.28 [10.37, 14.31] | +0.58 [−0.59, +1.86] |
-| formosaspeech，全部（300） | 46.63 [42.78, 50.37] | **36.45** [32.96, 39.84] | −10.18 [−13.45, −6.98] `*` |
 
 ### 不加 hotwords：r6 對 r4
 
@@ -125,9 +118,9 @@ CER %，括號內是 95% 信賴區間；差 ＝ r6 − r4（百分點，負的�
   在 183 段說話者與句子都不在任何比較模型訓練資料的片段上，差縮小為 −1.20（加 hotwords）與 −1.07（不加），區間仍不含 0。
 - **formosaspeech 30 秒以內（99 段）**：**r6 沒有比較好。** 點估計比 r4 高 0.58（加 hotwords）與 0.53（不加）個百分點，
   區間都含 0，看不出差異；r6 並沒有在這一組變好。
-- **formosaspeech 全部（300 段）**：r6 比 r4 低，加 hotwords 時低 10.18 [−13.45, −6.98]，不加時低 2.91 [−4.26, −1.67]。
-  但這一組裡有很多超過 30 秒的長篇音訊，加了 hotwords 之後兩個模型的 CER 都比不加時高很多（r6：36.45 對 25.00；r4：46.63 對 27.91）；
-  這是 hotwords 搭配長音訊的老問題，r6 只是壞得少一些，沒有消失。
+- **formosaspeech 全部（300 段，含超過 30 秒的長篇，不加 hotwords）**：r6 比 r4 低 2.91 [−4.26, −1.67] 個百分點。
+- **長錄音加 hotwords**：80 段超過 30 秒的 formosaspeech，用 app 的做法（hotwords 與前一段文字合計最多 223 個 token）是 24.9，不加 hotwords 是 25.7，
+  差 −0.8 [−2.3, +0.3]，看不出差異。直接用 faster-whisper 而沒有這個限制時是 39.3，80 段裡有 26 段出現亂碼（見「使用方式」）。
 
 ### 與其他模型並排（不加 hotwords，未配對）
 
@@ -152,38 +145,37 @@ Common Voice 0.0417 對 0.0420，formosaspeech（不加 hotwords）0.0178 對 0.
 
 ## 使用方式
 
-**WhisperNib**（建議）：發佈後，在「模型」頁選 `whisper-turbo-zhtw r6`，或把 CT2 檔案放進 app 的模型資料夾。hotwords 與初始提示詞的用法見 WhisperNib 的 README。
-**這個模型還沒有發佈，上面這一步現在做不到。**
+**WhisperNib**（建議）：把 CT2 檔案放在一個資料夾，在設定裡把本機模型的路徑指向它；whisper.cpp 引擎（Windows 版、AppImage）則選 ggml 檔。
+app 內建下載的模型目前仍是 r4。hotwords 與初始提示詞的用法見 WhisperNib 的 README。
 
-**faster-whisper**（發佈後；`revision` 的名稱是計畫，tag 建立前不存在）：
+**faster-whisper**：先下載 `hf download iblislin/whisper-turbo-zhtw-ct2 --revision r6 --local-dir whisper-turbo-zhtw-r6`，再執行
 
 ```python
 from faster_whisper import WhisperModel
 
-model = WhisperModel("iblislin/whisper-turbo-zhtw-ct2", revision="r6", device="cuda", compute_type="float16")
+model = WhisperModel("whisper-turbo-zhtw-r6", device="cuda", compute_type="float16")
 segments, info = model.transcribe("audio.wav", language="zh", beam_size=5, vad_filter=False)
 for segment in segments:
     print(segment.text)
 ```
 
-要加 hotwords 時傳 `hotwords="詞一 詞二"`。**不加 hotwords 時，維護者聽寫上沒有證明比 r4 好**（見上）；
-音訊長度超過 30 秒又給很長的清單時，輸出可能出現亂碼字元或重複，這一輪沒有解決。
+要加 hotwords 時傳 `hotwords="詞一 詞二"`。音訊超過 30 秒又給很長的清單時，請同時傳 `condition_on_previous_text=False`：
+faster-whisper 會把 hotwords 和前一段文字都放進 448 個 token 的視窗，剩下的空間不夠寫完輸出，文字會被切斷或出現亂碼。WhisperNib 已經限制兩者的總長度。
 
-**whisper.cpp**：r6 的 ggml 檔**還沒有轉換**，沒有檔案可以給。轉換方式與 r4 相同（`convert-h5-to-ggml.py` 加 `whisper-quantize`），
-做出來之後會在這一節補上檔名與 sha256。
+**whisper.cpp**：用 ggml 檔（f16 或 q8_0），例如 `whisper-cli -l zh -m ggml-whisper-turbo-zhtw-r6-q8_0.bin -f audio.wav`。
+轉換方式與 r4 相同（`convert-h5-to-ggml.py` 加 `whisper-quantize`，whisper.cpp v1.9.6）。**上面的準確度都是用 CT2 版量的，ggml 版沒有另外量**，只確認過能正確辨識一段英文範例。
 
 **建議固定版本**：下載時指定 `revision`，不要用 `main`。
 
 ## 檔案
 
-目前只有一份 CTranslate2 float16（2026-12-16 轉出，還沒有上傳）：
+| 檔案 | repo | 大小（位元組） | sha256 |
+|---|---|---|---|
+| `model.bin`（CTranslate2 float16） | `whisper-turbo-zhtw-ct2` | 1,617,884,929 | `f35c6a63c7ce31fcd111e0c32dcd7647dcfaf828425d01203630d42d11b638fd` |
+| `ggml-whisper-turbo-zhtw-r6-f16.bin` | `whisper-turbo-zhtw-ggml` | 1,624,555,275 | `57860c82ac41aa2d260a30bfb309b9cb7d18f8ef08784172036177a165709445` |
+| `ggml-whisper-turbo-zhtw-r6-q8_0.bin` | `whisper-turbo-zhtw-ggml` | 874,188,075 | `6594ae9ee3027fdace89d65f9f4aac3ba4072d8583c685c5f85ece59d744c368` |
 
-| 檔案 | 大小（位元組） | sha256 |
-|---|---|---|
-| CT2 `model.bin` | 1,617,884,929 | `f35c6a63c7ce31fcd111e0c32dcd7647dcfaf828425d01203630d42d11b638fd` |
-
-另有 `config.json`、`preprocessor_config.json`、`tokenizer.json`、`vocabulary.json`。轉換時有用 faster-whisper 載入檢查（`CT2 model loaded OK`）。
-ggml 檔（f16、q8_0）尚未產生。
+CT2 版另有 `config.json`、`preprocessor_config.json`、`tokenizer.json`、`vocabulary.json`。轉換時有用 faster-whisper 載入檢查（`CT2 model loaded OK`）。
 
 ## 訓練資料
 
@@ -193,7 +185,7 @@ ggml 檔（f16、q8_0）尚未產生。
 | 來源 | 授權（細節見 `train-data-licences.md`） | 列數 | 不重複音訊（小時） | 佔訓練步數 |
 |---|---|---|---|---|
 | Common Voice 17.0 zh-TW：train 7,113＋dev 多出來的 4,682＋未驗證 `other` 通過回讀檢查的 29,302，扣掉 17 段句子與評估集相同的 | CC0 1.0 | 41,080 | 41.12 | 54.0 % |
-| Common Voice 25.0 zh-TW（`validated` 與 `other`），**標籤由模型產生** | 卡片寫 CC0 1.0；來源頁的條款沒有讀到，**待維護者決定** | 28,601 | 25.16 | 37.6 % |
+| Common Voice 25.0 zh-TW（`validated` 與 `other`），**標籤由模型產生** | 卡片寫 CC0 1.0；來源頁的條款沒有讀到，見下方說明 | 28,601 | 25.16 | 37.6 % |
 | NTUML2021（`ky552/ML2021_ASR_ST`，2021 年臺大機器學習課程錄音）抽 3,000 段 | 上傳者寫 MIT，未向權利人確認 | 3,000 | 1.82 | 3.9 % |
 | 維護者自己的標註錄音 846 段，每段重複 4 份 | 維護者本人的聲音與文字 | 3,384 | 1.77 | 4.5 % |
 | **合計** | | **76,065** | **69.87** | |
@@ -205,19 +197,21 @@ ggml 檔（f16、q8_0）尚未產生。
   訓練用的標籤是 v3t2b 的輸出（經 OpenCC `s2tw`），**不是** Common Voice 自己附的句子；在整批一致的片段（50,727 段）裡，兩者不同的有 7.38 %，
   標籤（取樣後的 50,263 段）對 Common Voice 句子的 CER 是 1.28 %。取樣時每位說話者上限 2 %，最後留下的 28,601 段裡單一說話者最多佔 3.55 %；
   Common Voice 25 自己的 dev、test，與 Common Voice 17 已經有的片段都先扣掉，
-  再扣掉說話者出現在 Common Voice 17 test 的 3,488 段與句子與評估集相同的 14 段。**這部分資料的授權還有疑問**，見下一節與 `train-data-licences.md`。
+  再扣掉說話者出現在 Common Voice 17 test 的 3,488 段與句子與評估集相同的 14 段。**授權狀況**：我們從第三方鏡像取得，
+  鏡像標示 CC0 1.0；Mozilla 的來源頁現在顯示「Dataset removed」，原因不明，所以那一頁的條款沒有讀到。這個模型不散布任何訓練資料。細節見 `train-data-licences.md`。
 - **Common Voice 17 的 `other`** 是沒有被驗證的錄音：用原版 `large-v3-turbo` 轉寫後與標註比對，差太多的丟掉（29,302 段留下，另有 1,899 段丟掉），
   門檻取已驗證錄音 CER 的第 95 百分位數。方法與局限見 `train-data-licences.md`。
-- **維護者的錄音**：口述後由維護者接受或修正過的文字；不使用模型原本的草稿以外的標籤。846 段是 849 段扣掉 3 段句子與評估集相同的。
+- **維護者的錄音**：口述後由維護者接受或修正過的文字；846 段是 849 段扣掉 3 段句子與評估集相同的。
+  其中約六成（849 段裡的 508 段）是麥克風有規律爆音（每秒約 10.7 次）的期間錄的；評估用的 50 段沒有這個雜音。
   錄音與逐字稿**不**散布。
 - 訓練列裡約一半（49.7 %）帶提示詞：一種是 hotwords／術語清單（維護者自己的清單，不公開，共 371 個詞），一種是前一段文字；
   約一半（50.6 %）的列帶時間戳記。
 
 ### 維護者自己的聲音在訓練資料裡
 
-和 r4 一樣，r6 的訓練資料裡有維護者本人的錄音（846 段，r4 是 312 段），所以權重可能反映他的聲音、用字與說話習慣。
+和 r4 一樣，r6 的訓練資料裡有維護者本人的錄音（846 段，r4 是 312 段），所以權重可能反映維護者本人的聲音、用字與說話習慣。
 **維護者的 50 段評估集是另外錄的，音訊與句子都不在訓練資料裡；但說話者是同一個人**，所以這組數字量的是
-「在訓練時聽過這位說話者其他錄音之後，對他的新錄音」，不能直接當成對其他人的預期。
+「在訓練時聽過這位說話者其他錄音之後，對同一位說話者的新錄音」，不能直接當成對其他說話者的預期。
 
 ### 沒有合成語音
 
@@ -257,8 +251,7 @@ dev 集只用來記錄與選 checkpoint；它裡面的說話者與訓練資料�
 - **formosaspeech 30 秒以內沒有進步**，而且比原版 `large-v3-turbo` 差（見「評估」）。
 - **長篇與古典文字。** formosaspeech 是約 50 秒的長篇朗讀，內容偏古典小說，參考答案漏字約三成（#87 先前的分析，這次沒有重量）；
   那一組的 CER 同時反映模型與參考答案的品質，不要把它當成日常口述的代表。
-- **hotwords 搭配長音訊會壞。** formosaspeech 全部 300 段加 hotwords 解碼，r6 有 66 段輸出含 U+FFFD 亂碼字元（r4 是 27 段）；
-  不加 hotwords 時是 1 段（r4 是 3 段）。這是用輸出檔直接數的，沒有進一步判斷哪些是重複迴圈。
+- **hotwords 搭配長音訊**：直接用 faster-whisper 時要關掉前文（見「使用方式」），否則輸出會被切斷。
 - **加提示詞的聽寫退步。** 在 hotwords 之外再加一段初始提示詞，維護者聽寫的 CER 為 5.25 [3.78, 6.79]（r4 為 8.49 [6.12, 10.62]；沒有算配對差），
   比只加 hotwords 的 3.34 高。
 - **靜音與雜音的幻覺（hallucination）：這一輪沒有量。** 沒有用純靜音或只有雜音的音訊測過；
@@ -270,9 +263,9 @@ dev 集只用來記錄與選 checkpoint；它裡面的說話者與訓練資料�
 
 ## 授權
 
-權重以 **Apache-2.0** 發佈（與 r4 相同的選擇；維護者在發佈前確認），基底模型 `openai/whisper-large-v3-turbo` 的 MIT 著作權聲明
+權重以 **Apache-2.0** 發佈（與 r4 相同），基底模型 `openai/whisper-large-v3-turbo` 的 MIT 著作權聲明
 （Copyright (c) 2022 OpenAI）一併保留。每一份訓練資料的授權、取得方式與待決事項見
-[`train-data-licences.md`](../train-data-licences.md)；其中 **Common Voice 25 與 NTUML2021 兩項在發佈前需要維護者決定**。
+[`train-data-licences.md`](../train-data-licences.md)；其中 Common Voice 25 與 NTUML2021 兩項有沒能確認的地方，維護者知道這些狀況後決定發佈。
 這份文件不是法律意見。
 
 ## 各輪歷史
@@ -280,10 +273,10 @@ dev 集只用來記錄與選 checkpoint；它裡面的說話者與訓練資料�
 | 輪次 | 基底與資料 | 狀態 |
 |---|---|---|
 | r3.2 | large-v3-turbo；公開資料含 BreezyVoice 合成語音；1,793 步 | 已發佈（tag `r3.2`） |
-| r4 | r3.2 的配方＋維護者錄音 312 段 ×4 | 已發佈（tag `r4`），目前日常聽寫使用 |
+| r4 | r3.2 的配方＋維護者錄音 312 段 ×4 | 已發佈（tag `r4`） |
 | r5t | Breeze-ASR-25 的微調（32 層 decoder，教師模型用），資料同 r4 | 未發佈 |
 | v3t、v3t2b | `openai/whisper-large-v3` 的微調（32 層 decoder），只用真人語音加維護者錄音 | 未發佈；v3t2b 產生了 r6 的 Common Voice 25 標籤 |
-| **r6-A**（本文件） | large-v3-turbo；真人語音 69.9 小時；v3t2b 的配方 | 已評估，尚未發佈 |
+| **r6-A**（本文件） | large-v3-turbo；真人語音 69.9 小時；v3t2b 的配方 | 已發佈（tag `r6`） |
 | r6-B | r6-A 加上 v3t2b 的線上 logit 蒸餾（溫度 2、權重 1.0） | 已評估，不發佈 |
 
 r6-B 在每一組評估集都沒有比 r6-A 好：加 hotwords 的維護者聽寫 4.13 [3.02, 5.53]，比 r6-A 高 +0.80 [+0.00, +1.63]。
@@ -295,12 +288,12 @@ r6-B 在每一組評估集都沒有比 r6-A 好：加 hotwords 的維護者聽�
 
 **whisper-turbo-zhtw r6** is a Taiwan-Mandarin (zh-TW) dictation model with English words mixed in:
 `openai/whisper-large-v3-turbo` fine-tuned with LoRA (rank 32, alpha 64), merged back, converted to CTranslate2 float16.
-It is not MediaTek's Breeze-ASR-25 and not derived from it. **Draft: not published; no ggml file exists yet.**
+It is not MediaTek's Breeze-ASR-25 and not derived from it. The ggml files (f16, q8_0) are converted from the same weights.
 
 **What changed against r4.** Real speech only (no synthetic speech), 76,065 rows (69.9 h of distinct audio), 3,566 steps
 with the recipe of a large-v3 teacher (CTC auxiliary loss, SpecAugment, cosine schedule, best-dev checkpoint).
 Training data: Common Voice 17.0 zh-TW (41,080 rows, 41.12 h, CC0), Common Voice 25.0 zh-TW (28,601 rows, 25.16 h,
-**labelled by two models that agree**, licence question open), NTUML2021 (3,000 rows, 1.82 h, MIT claimed by the uploader,
+**labelled by two models that agree**; taken from a third-party mirror marked CC0, the source page now says "Dataset removed"), NTUML2021 (3,000 rows, 1.82 h, MIT claimed by the uploader,
 not confirmed), and 846 clips by the maintainer (x4, 1.77 h). The maintainer's own labelled voice is in the training data,
 so the weights may reflect it; recordings and transcripts are not distributed.
 
@@ -311,20 +304,20 @@ so the weights may reflect it; recordings and transcripts are not distributed.
 | Maintainer dictation, 50 clips | 4.48 [3.40, 5.83] | 3.34 [2.28, 4.74] | −1.15 [−1.98, −0.36] |
 | Common Voice zh-TW test, 300 | 6.91 [5.42, 8.45] | 5.08 [3.88, 6.33] | −1.83 [−2.78, −0.95] |
 | formosaspeech up to 30 s, 99 | 11.69 [9.73, 13.85] | 12.28 [10.37, 14.31] | +0.58 [−0.59, +1.86] |
-| formosaspeech all, 300 | 46.63 [42.78, 50.37] | 36.45 [32.96, 39.84] | −10.18 [−13.45, −6.98] |
 
 - **Not better:** formosaspeech up to 30 s (no proven difference, point estimate higher; also worse than the stock
   large-v3-turbo there: +2.79 [+1.61, +4.02] without hotwords). **Without hotwords the dictation gain is not proven**
   (−0.45 [−1.38, +0.66]).
 - Speed and memory equal r4 (RTF 0.0171 on the dictation set, peak GPU memory 2,566 MiB, V100, batch 1).
-- Hotwords with long clips still break: 66 of 300 formosaspeech outputs contain U+FFFD (r4: 27).
+- Long clips with hotwords: in plain faster-whisper pass `condition_on_previous_text=False`, otherwise the prompt fills the 448-token window and the output is cut off. WhisperNib limits it itself (80 clips over 30 s: 24.9 with hotwords, 25.7 without).
+- Accuracy was measured with the CTranslate2 files only, not with the ggml files.
 
 **Limits.** The dictation set is 50 clips (13.7 min) of one speaker who is also in the training data (other clips).
 Behaviour on silence or noise was not measured. formosaspeech is long, classical-leaning text with incomplete references.
 Common Voice 25 labels are model outputs, not human transcripts.
 
-**Use.** WhisperNib (after publication), or faster-whisper with `revision="r6"` (the tag does not exist yet).
-Pin the revision. Licence of the weights: Apache-2.0 (as r4), base model MIT notice kept; data licences and open questions
+**Use.** WhisperNib (point the local model path at the files; the built-in download is still r4), faster-whisper or whisper.cpp.
+Pin the revision. Licence of the weights: Apache-2.0 (as r4), base model MIT notice kept; data licences and open points
 are in `docs/train-data-licences.md`.
 
 **Take-down requests:** open an issue at <https://github.com/iblislin/whisper-nib/issues>; rows are removed from later
