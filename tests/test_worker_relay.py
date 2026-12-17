@@ -282,6 +282,8 @@ class ResourceSamplerSite(SiteCase):
         self.assertTrue(pump(lambda: got), 'delivered as `sampled`')
         self.assertEqual(self.errors, [])
         self.assertEqual(got, ['a snapshot'])
+        # `sampled` can be delivered here before the worker has run its own direct slot
+        self.assertTrue(pump(lambda: emitted_by), 'the direct slot ran')
         self.assertEqual(len(emitted_by), 1)
         self.assertNotEqual(emitted_by[0], threading.main_thread(), 'sent from the worker')
         self.assertIsNone(sampler._relay.parent(), 'not deleted with the sampler')
