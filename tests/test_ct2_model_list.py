@@ -97,8 +97,10 @@ class Case(unittest.TestCase):
         self.addCleanup(redirect.__exit__, None, None, None)
         self.notes, self.installed = [], []
         self.release = {'assets': []}
-        self.asked_tags, self.release_error = [], None
+        self.asked_tags, self.release_error, self.release_error_tag = [], None, None
         self.own_files = {'model.bin': b'O' * 40000, 'config.json': b'{"own": 1}'}
+        self.older_files = {'model.bin': b'R' * 30000, 'config.json': b'{"older": 1}'}
+        self.older_release = {'assets': []}     # the release of the older round (#154)
 
         class Client:
             """The GitHub side: the models release of the tag asked for, its SHA256SUMS.txt and
@@ -106,17 +108,20 @@ class Case(unittest.TestCase):
 
             def release_by_tag(inner, tag):
                 self.asked_tags.append(tag)
-                if self.release_error is not None:
+                if self.release_error is not None and self.release_error_tag in (None, tag):
                     raise self.release_error
-                return self.release
+                return self.release if tag == self.own.tag else self.older_release
 
             def open_asset(inner, asset):
-                body = self.sums_text.encode()
+                body = self.sums_parts[asset['round']].encode()      # each release has its own
                 return contextlib.closing(io.BytesIO(body))
 
             def fetch_verified(inner, asset, sums, final, need, progress=None, cancel=None,
                                disk_usage=None):
-                data = self.own_files[asset['name'][len(self.own.prefix):]]
+                files = self.older_files if asset['name'].startswith(self.older.prefix) \
+                    else self.own_files
+                prefix = self.older.prefix if files is self.older_files else self.own.prefix
+                data = files[asset['name'][len(prefix):]]
                 with open(final, 'wb') as f:
                     f.write(data)
                 if progress:
@@ -125,17 +130,33 @@ class Case(unittest.TestCase):
 
         self.client = Client()
         self.own = ct2_models.own_model()
-        self.sums_text = ''
+        self.older = ct2_models.own_models()[1]
+        self.sums_parts = {}
         self.ctl = self.controller()
+
+    def asked(self):
+        """Every release was read, or the read failed (#154: then the rows stay, with the reason)."""
+        return self.ctl.listing is not None or bool(self.ctl.read_failed)
+
+    def sums_line(self, spec, files):
+        return ''.join(f'{hashlib.sha256(data).hexdigest()}  {spec.prefix}{name}\n'
+                       for name, data in files.items())
+
+    def release_of(self, spec, files, part):
+        return {'assets': [{'name': spec.prefix + name, 'size': len(data), 'state': 'uploaded'}
+                           for name, data in files.items()]
+                + [{'name': models.SUMS_FILE, 'size': 1, 'state': 'uploaded', 'round': part}]}
 
     def publish(self):
         """The release now carries our model: its assets and a SHA256SUMS.txt naming them."""
-        self.sums_text = ''.join(f'{hashlib.sha256(data).hexdigest()}  {self.own.prefix}{name}\n'
-                                 for name, data in self.own_files.items())
-        self.release = {'assets': [
-            {'name': self.own.prefix + name, 'size': len(data), 'state': 'uploaded'}
-            for name, data in self.own_files.items()
-        ] + [{'name': models.SUMS_FILE, 'size': len(self.sums_text), 'state': 'uploaded'}]}
+        self.sums_parts['own'] = self.sums_line(self.own, self.own_files)
+        self.release = self.release_of(self.own, self.own_files, 'own')
+
+    def publish_older(self):
+        """The same for the older round (r4), with a SHA256SUMS.txt of its own as every real
+        release has: it names only that round's files."""
+        self.sums_parts['older'] = self.sums_line(self.older, self.older_files)
+        self.older_release = self.release_of(self.older, self.older_files, 'older')
 
     def controller(self, client='default'):
         client = self.client if client == 'default' else client
@@ -181,21 +202,21 @@ class Placement(Case):
         self.assertIs(panel.controller, self.ctl)
         self.assertIsNot(other.controller, self.ctl)
 
-    def test_two_groups_our_own_first_then_the_original_sizes_each_with_a_title_row(self):
+    def test_three_groups_our_newest_our_older_then_the_original_sizes_each_with_a_title_row(self):
         _w, _setting, panel = self.window()
         table = panel.table
         keys = panel.keys()
-        self.assertEqual(keys, [self.own.key, 'tiny', 'base'])
+        self.assertEqual(keys, [self.own.key, self.older.key, 'tiny', 'base'])
         titles = [table.cell(r, 0).text() for r in panel.group_rows]
-        self.assertEqual(titles, ['WhisperNib', 'OpenAI 原版'])
-        self.assertEqual(panel.group_rows, [0, 2])
+        self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
+        self.assertEqual(panel.group_rows, [0, 2, 4])
         for r in panel.group_rows:      # each title is one bold cell across the whole row
             self.assertTrue(all(table.cell(r, c) is table.cell(r, 0) for c in range(4)))
             self.assertTrue(table.cell(r, 0).font().bold())
-        self.assertEqual(table.row_count(), 5)
-        self.assertEqual([panel.row_of[k] for k in keys], [1, 3, 4])
-        self.assertEqual(table.cell(3, 0).text(), 'tiny')
-        self.assertIn('test/tiny', table.cell(3, 0).toolTip())
+        self.assertEqual(table.row_count(), 7)
+        self.assertEqual([panel.row_of[k] for k in keys], [1, 3, 5, 6])
+        self.assertEqual(table.cell(5, 0).text(), 'tiny')
+        self.assertIn('test/tiny', table.cell(5, 0).toolTip())
 
     def test_titles_and_states_are_zh_tw_and_english_is_the_source_text(self):
         # this module runs in zh-TW (zh_tw_module); the English is the source text
@@ -231,7 +252,8 @@ class WhatIsInUse(Case):
         os.makedirs(mine)
         _w, _setting, panel = self.window(**{MODEL_PATH: mine})
         self.assertEqual({k: panel.row_state(k) for k in panel.keys()},
-                         {self.own.key: 'absent', 'tiny': 'absent', 'base': 'absent'})
+                         {self.own.key: 'absent', self.older.key: 'absent', 'tiny': 'absent',
+                          'base': 'absent'})
 
     def test_the_old_name_is_still_stored_and_saved_untouched(self):
         w, _setting, _panel = self.window(**{'model_options.local.model': 'small'})
@@ -246,7 +268,7 @@ class Downloading(Case):
         w, setting, panel = self.window(**{'model_options.local.model': 'small'})
         w.show()
         self.addCleanup(w.hide)
-        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertTrue(pump(self.asked))
         return w, setting, panel
 
     def test_a_download_fills_the_row_and_use_puts_the_folder_into_the_path(self):
@@ -344,14 +366,15 @@ class Downloading(Case):
 
 
 class OurOwnModelRow(Case):
-    """Our own model is read from the release `own.tag` (the `own` entry of ct2_catalogue.json)
-    and its row is hidden until the release carries its files."""
+    """Our own rounds are read from the releases `own.tag` and `older.tag` (the `own` list of
+    ct2_catalogue.json, newest first, #154); a round's row is hidden until its release carries
+    its files, and stays (with the reason) when the release cannot be asked."""
 
     def shown(self):
         w, setting, panel = self.window()
         w.show()
         self.addCleanup(w.hide)
-        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertTrue(pump(self.asked))
         APP.processEvents()
         return w, setting, panel
 
@@ -359,19 +382,21 @@ class OurOwnModelRow(Case):
         return all(panel.table.cell(panel.row_of[key], c).isHidden()
                    for c in range(panel.table.column_count()))
 
-    def title_hidden(self, panel):
-        return panel.table.cell(panel.group_rows[0], 0).isHidden()
+    def title_hidden(self, panel, index=0):
+        return panel.table.cell(panel.group_rows[index], 0).isHidden()
 
-    def test_it_asks_for_the_release_the_catalogue_names(self):
+    def test_it_asks_for_every_release_the_catalogue_names(self):
         self.shown()
-        self.assertEqual(self.asked_tags, [self.own.tag])
+        self.assertEqual(self.asked_tags, [self.own.tag, self.older.tag])
 
-    def test_until_the_release_carries_it_its_row_and_group_title_are_not_shown(self):
+    def test_until_a_release_carries_a_round_its_row_and_group_title_are_not_shown(self):
         _w, _setting, panel = self.shown()
-        self.assertTrue(self.hidden(panel, self.own.key))
-        self.assertTrue(self.title_hidden(panel))
+        for spec in (self.own, self.older):
+            self.assertTrue(self.hidden(panel, spec.key))
+        self.assertTrue(self.title_hidden(panel, 0))
+        self.assertTrue(self.title_hidden(panel, 1))
         self.assertFalse(self.hidden(panel, 'tiny'))                  # the originals stay
-        self.assertFalse(panel.table.cell(panel.group_rows[1], 0).isHidden())
+        self.assertFalse(self.title_hidden(panel, 2))
 
     def test_a_release_that_does_not_exist_yet_is_not_an_error(self):
         from whisperwriter import updater
@@ -381,21 +406,71 @@ class OurOwnModelRow(Case):
         self.assertTrue(panel.message.isHidden())                     # no warning line
         self.assertIsNone(self.ctl.list_error)
 
-    def test_any_other_failure_reading_the_release_is_shown_and_the_row_stays_hidden(self):
-        from whisperwriter import updater
-        self.release_error = updater.HttpStatusError('GitHub answered HTTP 500', 500, True)
-        w, _setting, panel = self.window()
-        w.show()
-        self.addCleanup(w.hide)
-        self.assertTrue(pump(lambda: self.ctl.list_error))
-        APP.processEvents()
-        self.assertFalse(panel.message.isHidden())
-        self.assertTrue(self.hidden(panel, self.own.key))
-
-    def test_without_a_release_client_the_row_stays_hidden_and_the_originals_work(self):
-        self.ctl = self.controller(client=None)
+    def test_only_the_older_round_published_shows_only_it(self):
+        self.publish_older()
         _w, _setting, panel = self.shown()
         self.assertTrue(self.hidden(panel, self.own.key))
+        self.assertFalse(self.hidden(panel, self.older.key))
+        self.assertTrue(self.title_hidden(panel, 0))
+        self.assertFalse(self.title_hidden(panel, 1))
+
+    def test_when_the_release_cannot_be_asked_the_rows_stay_and_say_why(self):
+        from whisperwriter import updater
+        self.release_error = updater.HttpStatusError('GitHub answered HTTP 403 rate limit', 403, True)
+        _w, _setting, panel = self.shown()
+        for spec in (self.own, self.older):
+            self.assertFalse(self.hidden(panel, spec.key))
+            self.assertEqual(panel.row_state(spec.key), 'absent')
+            self.assertFalse(panel.button(spec.key).isEnabled())
+            self.assertIn('rate limit', panel.button(spec.key).toolTip())
+        self.assertFalse(panel.message.isHidden())
+        self.assertIn('rate limit', panel.message.text())
+        self.assertTrue(panel.button('tiny').isEnabled())             # the originals work
+
+    def test_a_failed_read_is_asked_again_when_the_list_is_shown_again(self):
+        from whisperwriter import updater
+        self.release_error = updater.HttpStatusError('GitHub answered HTTP 500', 500, True)
+        w, _setting, panel = self.shown()
+        self.assertFalse(panel.button(self.own.key).isEnabled())
+        self.release_error = None
+        self.publish()
+        self.publish_older()
+        panel.hide()
+        panel.show()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        APP.processEvents()
+        self.assertIsNone(self.ctl.list_error)
+        self.assertTrue(panel.message.isHidden())
+        self.assertTrue(panel.button(self.own.key).isEnabled())
+        self.assertTrue(panel.button(self.older.key).isEnabled())
+
+    def test_one_round_that_cannot_be_read_leaves_the_other_usable(self):
+        from whisperwriter import updater
+        self.publish()
+        self.release_error = updater.HttpStatusError('GitHub answered HTTP 500', 500, True)
+        self.release_error_tag = self.older.tag
+        _w, _setting, panel = self.shown()
+        self.assertTrue(panel.button(self.own.key).isEnabled())
+        self.assertFalse(panel.button(self.older.key).isEnabled())
+        self.assertFalse(self.hidden(panel, self.older.key))
+
+    def test_a_copy_on_this_computer_stays_usable_while_the_release_cannot_be_asked(self):
+        from whisperwriter import updater
+        folder = self.put_model(self.own.key, b'mine')
+        self.release_error = updater.HttpStatusError('GitHub answered HTTP 500', 500, True)
+        _w, setting, panel = self.shown()
+        self.assertTrue(pump(lambda: panel.row_state(self.own.key) == 'downloaded'))
+        self.assertTrue(panel.button(self.own.key).isEnabled())       # 「使用」
+        panel.button(self.own.key).click()
+        self.assertEqual(setting.peek(), folder)
+
+    def test_without_a_release_client_the_rows_stay_and_the_originals_work(self):
+        self.ctl = self.controller(client=None)
+        _w, _setting, panel = self.shown()
+        for spec in (self.own, self.older):
+            self.assertFalse(self.hidden(panel, spec.key))
+            self.assertFalse(panel.button(spec.key).isEnabled())
+        self.assertIn('no token', panel.message.text())
         self.assertTrue(panel.button('tiny').isEnabled())
 
     def test_once_the_release_carries_it_the_row_shows_with_its_size_and_a_download(self):
@@ -407,6 +482,25 @@ class OurOwnModelRow(Case):
         self.assertTrue(panel.button(self.own.key).isEnabled())
         # the release's size is known (not the dash of an unknown one)
         self.assertNotEqual(panel.table.cell(panel.row_of[self.own.key], 1).text(), '—')
+
+    def test_the_newest_round_is_recommended_and_first_the_older_one_is_listed_as_older(self):
+        from whisperwriter.ui import theme
+        from whisperwriter.ui.stylesheet import PRIMARY_VARIANT
+        self.publish()
+        self.publish_older()
+        _w, _setting, panel = self.shown()
+        self.assertEqual(panel.keys()[:2], [self.own.key, self.older.key])
+        self.assertEqual([panel.table.cell(r, 0).text() for r in panel.group_rows],
+                         ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
+        self.assertTrue(self.own.recommended)
+        self.assertFalse(self.older.recommended)
+        self.assertEqual(panel.button(self.own.key).property(theme.VARIANT), PRIMARY_VARIANT)
+        self.assertNotEqual(panel.button(self.older.key).property(theme.VARIANT), PRIMARY_VARIANT)
+        # r4 sits between the older group's title and the originals' title
+        self.assertTrue(panel.group_rows[1] < panel.row_of[self.older.key] < panel.group_rows[2])
+        self.assertTrue(panel.row_of[self.own.key] < panel.group_rows[1])
+        for spec in (self.own, self.older):
+            self.assertFalse(self.hidden(panel, spec.key))
 
     def test_it_downloads_into_the_folder_of_its_key_and_is_checked_against_the_release(self):
         self.publish()
@@ -422,6 +516,26 @@ class OurOwnModelRow(Case):
         self.ctl.start_checks()
         self.assertTrue(pump(lambda: panel.row_state(self.own.key) == 'mismatch'))
 
+    def test_the_older_round_downloads_into_its_own_folder_and_is_checked_against_its_release(self):
+        self.publish()
+        self.publish_older()
+        _w, _setting, panel = self.shown()
+        panel.button(self.older.key).click()
+        self.assertTrue(pump(lambda: panel.row_state(self.older.key) == 'downloaded'))
+        folder = os.path.join(self.dir, ct2_models.SUBDIR, self.older.key)
+        self.assertEqual(self.installed, [folder])
+        with open(os.path.join(folder, 'model.bin'), 'rb') as f:
+            self.assertEqual(f.read(), self.older_files['model.bin'])
+        self.assertEqual(panel.row_state(self.own.key), 'absent')      # nobody's choice changed
+        self.assertIsNone(_setting.peek())
+        # hashed again, the good copy is the one ITS release lists (not the newest round's)
+        self.ctl.start_checks()
+        self.assertTrue(pump(lambda: isinstance(self.ctl.check(self.older.key), models.LocalCheck)
+                             and self.ctl.check(self.older.key).state == 'verified'))
+        self.put_model(self.older.key, b'Z' * 30000)
+        self.ctl.start_checks()
+        self.assertTrue(pump(lambda: panel.row_state(self.older.key) == 'mismatch'))
+
     def test_a_local_copy_shows_the_row_whatever_the_release_says(self):
         folder = self.put_model(self.own.key, b'mine')
         _w, _setting, panel = self.shown()
@@ -433,16 +547,133 @@ class OurOwnModelRow(Case):
     def test_another_round_is_a_catalogue_edit_only(self):
         r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,
                                 'release', None, None, (), True, 'models-r5', 'ct2-r5-')
-        with mock.patch.object(ct2_models, '_OWN', r5):
+        with mock.patch.object(ct2_models, '_OWN', [r5, self.older]):
             self.own = r5
             self.ctl = self.controller()
             self.publish()
             _w, _setting, panel = self.shown()
-            self.assertEqual(self.asked_tags, ['models-r5'])
-            self.assertEqual(panel.keys()[0], 'whisper-turbo-zhtw-r5')
+            self.assertEqual(self.asked_tags, ['models-r5', self.older.tag])
+            self.assertEqual(panel.keys()[:2], ['whisper-turbo-zhtw-r5', self.older.key])
             self.assertFalse(self.hidden(panel, 'whisper-turbo-zhtw-r5'))
             self.assertEqual(panel.table.cell(panel.row_of['whisper-turbo-zhtw-r5'], 0).text(),
                              'zhtw r5')
+
+
+class SourceInstall(Case):
+    """#154: the list on a SOURCE install (the tests run as one: `app_paths.is_frozen()` is False)
+    reads the real `updater.client_from_environment` factory, with the network replaced by a
+    stand-in that serves the two models releases of this repository."""
+
+    def setUp(self):
+        super().setUp()
+        from whisperwriter import app_paths, updater
+        self.assertFalse(app_paths.is_frozen())
+        self.publish()
+        self.publish_older()
+        self.requests, self.tampered = [], set()
+        self.bodies = {}
+        releases = {}
+        next_id = [100]
+        for spec, release, files in ((self.own, self.release, self.own_files),
+                                     (self.older, self.older_release, self.older_files)):
+            assets = []
+            for asset in release['assets']:
+                asset = dict(asset, id=next_id[0])
+                next_id[0] += 1
+                name = asset['name']
+                if name == models.SUMS_FILE:
+                    body = self.sums_parts['own' if spec is self.own else 'older'].encode()
+                else:
+                    body = files[name[len(spec.prefix):]]
+                self.bodies[f'/releases/assets/{asset["id"]}'] = (name, body)
+                assets.append(asset)
+            releases[f'/releases/tags/{spec.tag}'] = {'assets': assets}
+        outer = self
+
+        class Response(io.BytesIO):
+            headers = {}
+
+        class Opener:
+            def open(inner, request, timeout=None):
+                import json
+                import urllib.error
+                url = request.full_url
+                outer.requests.append(url)
+                assert url.startswith('https://api.github.com/repos/iblislin/whisper-nib/'), url
+                tail = url.split('/whisper-nib', 1)[1]
+                if tail in releases:
+                    if outer.release_error is not None:
+                        raise urllib.error.HTTPError(url, 403, 'rate limit exceeded', {}, None)
+                    return Response(json.dumps(releases[tail]).encode())
+                if tail in outer.bodies:
+                    name, body = outer.bodies[tail]
+                    if name in outer.tampered:
+                        body = b'X' * len(body)
+                    return Response(body)
+                raise urllib.error.HTTPError(url, 404, 'Not Found', {}, None)
+
+        patch = mock.patch.object(updater, 'default_opener', lambda: Opener())
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ctl = ct2_controller.Ct2ModelController(
+            updater.client_from_environment, lambda title, text: self.notes.append(text),
+            self.installed.append, models_dir=lambda: self.dir, digests=models.DigestCache(),
+            hf_base=self.hf.base)
+        self.addCleanup(self.ctl.shutdown)
+
+    def shown(self):
+        w, setting, panel = self.window()
+        w.show()
+        self.addCleanup(w.hide)
+        self.assertTrue(pump(self.asked))
+        APP.processEvents()
+        return w, setting, panel
+
+    def test_the_list_has_r6_recommended_first_and_r4_older(self):
+        from whisperwriter.ui import theme
+        from whisperwriter.ui.stylesheet import PRIMARY_VARIANT
+        _w, _setting, panel = self.shown()
+        self.assertIsNone(self.ctl.list_error)
+        self.assertEqual(panel.keys()[:2], ['whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
+        titles = [panel.table.cell(r, 0).text() for r in panel.group_rows]
+        self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
+        self.assertTrue(panel.group_rows[1] < panel.row_of['whisper-turbo-zhtw-r4']
+                        < panel.group_rows[2])
+        self.assertEqual(panel.button('whisper-turbo-zhtw-r6').property(theme.VARIANT),
+                         PRIMARY_VARIANT)
+        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').property(theme.VARIANT),
+                            PRIMARY_VARIANT)
+        for key in ('whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'):
+            self.assertTrue(panel.button(key).isEnabled())
+        # only the public releases are asked, no token goes with it
+        self.assertTrue(all('/releases/' in u for u in self.requests))
+
+    def test_a_download_is_checked_and_lands_where_it_always_did(self):
+        _w, setting, panel = self.shown()
+        panel.button('whisper-turbo-zhtw-r6').click()
+        self.assertTrue(pump(lambda: panel.row_state('whisper-turbo-zhtw-r6') == 'downloaded'))
+        folder = os.path.join(self.dir, ct2_models.SUBDIR, 'whisper-turbo-zhtw-r6')
+        self.assertEqual(self.installed, [folder])
+        self.assertEqual(sorted(os.listdir(folder)), sorted(self.own_files))
+        with open(os.path.join(folder, 'model.bin'), 'rb') as f:
+            self.assertEqual(f.read(), self.own_files['model.bin'])
+        self.assertIsNone(setting.peek())                  # nobody's chosen model changed
+
+    def test_a_download_that_does_not_match_the_release_leaves_nothing_behind(self):
+        self.tampered.add(self.own.prefix + 'model.bin')
+        _w, _setting, panel = self.shown()
+        panel.button('whisper-turbo-zhtw-r6').click()
+        self.assertTrue(pump(lambda: panel.row_state('whisper-turbo-zhtw-r6') == 'failed'))
+        root = os.path.join(self.dir, ct2_models.SUBDIR)
+        self.assertEqual(os.listdir(root) if os.path.isdir(root) else [], [])
+        self.assertEqual(self.installed, [])
+
+    def test_rate_limited_the_rows_stay_and_say_why(self):
+        self.release_error = RuntimeError('offline')
+        _w, _setting, panel = self.shown()
+        self.assertFalse(panel.table.cell(panel.row_of['whisper-turbo-zhtw-r6'], 0).isHidden())
+        self.assertFalse(panel.button('whisper-turbo-zhtw-r6').isEnabled())
+        self.assertFalse(panel.message.isHidden())
 
 
 if __name__ == '__main__':

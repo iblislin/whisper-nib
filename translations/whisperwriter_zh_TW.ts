@@ -1932,6 +1932,10 @@ Takes effect after the program restarts.</source>
 <context>
     <name>ct2_controller</name>
     <message>
+        <source>This build cannot download our models ({reason})</source>
+        <translation>這個版本無法下載我們的模型（{reason}）</translation>
+    </message>
+    <message>
         <source>Could not read the models release: {error}</source>
         <translation>無法讀取模型 release：{error}</translation>
     </message>
@@ -3004,6 +3008,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>WhisperNib</source>
         <translation>WhisperNib</translation>
+    </message>
+    <message>
+        <source>WhisperNib, older</source>
+        <translation>WhisperNib 舊版</translation>
     </message>
     <message>
         <source>OpenAI original</source>

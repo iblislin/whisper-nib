@@ -8,9 +8,13 @@ check, progress, error, remote, download, cancel, ...), for the catalogue of ct2
 - The original models (origin `openai`) need no listing: their files, sizes and digests are in
   ct2_models' catalogue, so they can be downloaded at once and without a GitHub token (the bytes
   come from Hugging Face).
-- Our own model is read from the models release through the same `client_factory` as the
-  whisper.cpp list; `listing` is None until that was asked, then a `Ct2Listing` (its `assets` is
-  empty while the release does not carry the model yet).
+- Each of our own rounds (r6, r4, ...; ct2_models.own_models) is read from its models release
+  through the same `client_factory` as the whisper.cpp list (#154: also on a source install).
+  `listings` holds one `Ct2Listing` per round that was read (its `assets` is empty while the
+  release does not carry the round yet); `listing` is None until every round was read, so a
+  failed read is asked again the next time the list is shown. A round that could not be read
+  (offline, GitHub's rate limit) is in `read_failed` with the reason: its row stays visible,
+  its download is off, and `list_error` says why.
 - Every slow step (the listing, hashing a folder, the download) runs on a worker thread; the
   result comes back through a queued signal. Nothing is requested before the list is shown
   (`ensure_listing`) and nothing downloads before a row's 「下載」.
@@ -55,7 +59,8 @@ class Ct2ModelController(QObject):
         self.opener, self.hf_base = opener, hf_base      # tests point these at a local server
         self.client = None
         self.client_reason = None
-        self.listing = None
+        self.listings = {}                  # round key -> Ct2Listing of the rounds that were read
+        self.read_failed = {}               # round key -> why its release could not be read
         self.list_error = None
         self.listing_busy = False
         self.download_key = None
@@ -80,6 +85,13 @@ class Ct2ModelController(QObject):
     def downloading(self):
         return self.download_key is not None
 
+    @property
+    def listing(self):
+        """None until every own round was read, then {round key: Ct2Listing}."""
+        if all(spec.key in self.listings for spec in ct2_models.own_models()):
+            return self.listings
+        return None
+
     def dest_root(self):
         return os.path.join(self.models_dir(), ct2_models.SUBDIR)
 
@@ -100,9 +112,10 @@ class Ct2ModelController(QObject):
             return None
         if spec.source == 'hf':
             return Remote(key, ct2_models.total_size(spec))
-        if self.listing is None or not self.listing.assets:
+        listing = self.listings.get(key)
+        if listing is None or not listing.assets:
             return None
-        return Remote(key, sum(int(a.get('size') or 0) for a in self.listing.assets.values()))
+        return Remote(key, sum(int(a.get('size') or 0) for a in listing.assets.values()))
 
     def can_download(self):
         """The original models always can (no token); the list asks `can_download_key`."""
@@ -114,20 +127,24 @@ class Ct2ModelController(QObject):
             return False
         if spec.source == 'hf':
             return True
-        return (self.listing is not None and bool(self.listing.assets)
-                and self._ensure_client() is not None)
+        return key in self.listings and bool(self.listings[key].assets) \
+            and self._ensure_client() is not None
 
     def published(self, key):
-        """Whether the release carries the row's files (a stock model is always `published`):
-        the list shows our own model's row only then, or when a copy is on this computer."""
+        """Whether the release carries the row's files (a stock model is always `published`)."""
         spec = ct2_models.spec_of(key)
         if spec is None:
             return False
         if spec.source == 'hf':
             return True
-        return self.listing is not None and bool(self.listing.assets)
+        return key in self.listings and bool(self.listings[key].assets)
 
-    # -- the listing (our own model) -----------------------------------------------------------
+    def unreadable(self, key):
+        """Whether the row's release could not be asked (offline, GitHub's rate limit, no client):
+        the list keeps the row and `list_error` says why it cannot be downloaded (#154)."""
+        return key in self.read_failed
+
+    # -- the listing (our own rounds) ------------------------------------------------------------
     def _ensure_client(self):
         if self.client is None and self.client_reason is None:
             self.client, reason = self.client_factory()
@@ -135,30 +152,34 @@ class Ct2ModelController(QObject):
         return self.client
 
     def ensure_listing(self):
-        """Read the models release on a worker thread, unless it is here or on its way; a failed
-        read is tried again on the next call. The original models are usable meanwhile."""
+        """Read the models releases of the rounds not read yet on a worker thread, unless that is
+        done or on its way; a failed read is tried again on the next call. The original models are
+        usable meanwhile."""
         if self.listing is not None or self.listing_busy:
             self.start_checks()
             return
+        pending = [s for s in ct2_models.own_models() if s.key not in self.listings]
         client = self._ensure_client()
         if client is None:
-            self.listing = Ct2Listing({}, None, {})
+            reason = translate('ct2_controller',
+                               'This build cannot download our models ({reason})').format(
+                reason=self.client_reason)
+            self.read_failed = {s.key: reason for s in pending}
+            self.list_error = reason
             self.listingChanged.emit()
             self.start_checks()
             return
         self.listing_busy = True
         self.start_checks()
 
-        own = ct2_models.own_model()
-
-        def read():
+        def read_one(spec):
             try:
-                release = client.release_by_tag(own.tag)
+                release = client.release_by_tag(spec.tag)
             except updater.HttpStatusError as e:
-                if e.code == 404:           # no such release yet: the model is not published
+                if e.code == 404:           # no such release yet: the round is not published
                     return Ct2Listing({}, None, {})
                 raise
-            assets = ct2_models.own_assets(release, own)
+            assets = ct2_models.own_assets(release, spec)
             sums = next((a for a in release.get('assets', [])
                          if a.get('name') == models.SUMS_FILE), None)
             if not assets or sums is None:
@@ -166,23 +187,40 @@ class Ct2ModelController(QObject):
             expected = models.fetch_expected(client, models.Listing([], sums))
             return Ct2Listing(assets, sums, expected)
 
+        def read():
+            """{round key: Ct2Listing, or the error that stopped it}: one round that cannot be
+            read leaves the others usable."""
+            found = {}
+            for spec in pending:
+                try:
+                    found[spec.key] = read_one(spec)
+                except Exception as e:      # noqa: BLE001 -- shown on the row, never raised
+                    found[spec.key] = e
+            return found
+
         updater.Worker(read, functools.partial(self._relay.send, '_listFinished')).start()
 
-    def on_list_finished(self, listing, error):
+    def on_list_finished(self, found, error):
         self.listing_busy = False
-        if error is not None:
-            print(f'ct2 models: could not read the models release: {error}')
-            self.list_error = translate(
-                'ct2_controller', 'Could not read the models release: {error}').format(error=error)
-            self.listingChanged.emit()
-            return
-        self.listing, self.list_error = listing, None
+        if error is not None:      # read() itself failed: every round still to read has the error
+            found = {s.key: error for s in ct2_models.own_models() if s.key not in self.listings}
+        for key, value in (found or {}).items():
+            if isinstance(value, Exception):
+                print(f'ct2 models: could not read the models release of {key}: {value}')
+                self.read_failed[key] = translate(
+                    'ct2_controller',
+                    'Could not read the models release: {error}').format(error=value)
+            else:
+                self.listings[key] = value
+                self.read_failed.pop(key, None)
+        self.list_error = next(iter(self.read_failed.values()), None)
         self.listingChanged.emit()
         self.start_checks()
 
     # -- verifying what is already there --------------------------------------------------------
     def _expected(self, spec):
-        sums = self.listing.expected if self.listing is not None else None
+        listing = self.listings.get(spec.key)
+        sums = listing.expected if listing is not None else None
         return ct2_models.expected_digest(spec, {k: v for k, v in (sums or {}).items()})
 
     def start_checks(self):
@@ -258,7 +296,7 @@ class Ct2ModelController(QObject):
                 return ct2_models.download_stock(spec, folder, progress, event,
                                                  opener=opener, base=base)
         else:
-            client, listing = self.client, self.listing
+            client, listing = self.client, self.listings[key]
 
             def run():
                 return ct2_models.download_own(client, listing.assets, listing.sums_asset,

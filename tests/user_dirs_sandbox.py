@@ -26,6 +26,16 @@ KEYRING_BACKEND = 'keyring.backends.fail.Keyring'
 # #142: a paste asks logind whether the screen is locked; a test must not get the developer's answer
 SYSTEM_BUS_ENV = 'DBUS_SYSTEM_BUS_ADDRESS'
 NO_SYSTEM_BUS = 'unix:path=/nonexistent/no-system-bus-in-tests'
+# #154: a source run asks GitHub for the models releases (the model lists), as an installed build
+# does, so any test that shows a settings window with the real controllers would reach the real
+# GitHub. urllib sends every request that is not for this machine to the proxy named here, a
+# port nobody listens on (the discard port), and the ones for this machine (the tests' own
+# servers) around it: a request to the outside fails at once and nothing leaves the computer.
+# tools/run_tests_parallel.isolated_env sets the same values.
+PROXY_ENVS = ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY')
+NO_NETWORK_PROXY = 'http://127.0.0.1:9'
+NO_PROXY_ENVS = ('no_proxy', 'NO_PROXY')
+THIS_MACHINE = '127.0.0.1,localhost,::1'
 # (environment variable, sub-directory), the same set as run_tests_parallel.ISOLATED_DIRS
 HOMES = (('HOME', 'home'), ('XDG_CONFIG_HOME', 'config'), ('XDG_DATA_HOME', 'data'),
          ('XDG_CACHE_HOME', 'cache'))
@@ -52,5 +62,9 @@ def install(environ=None):
     environ[SANDBOX_ENV] = root
     environ[KEYRING_ENV] = KEYRING_BACKEND
     environ[SYSTEM_BUS_ENV] = NO_SYSTEM_BUS
+    for name in PROXY_ENVS:
+        environ[name] = NO_NETWORK_PROXY
+    for name in NO_PROXY_ENVS:
+        environ[name] = THIS_MACHINE
     atexit.register(shutil.rmtree, root, True)
     return root

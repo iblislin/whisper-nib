@@ -398,12 +398,7 @@ class ModelList(QWidget):
     def refresh(self):
         controller = self.controller
         in_use = self.in_use_key()
-        for spec in self.specs:
-            state = self._states[spec.key] = self.state_of(spec, in_use)
-            self.table.set_text(self.row_of[spec.key], 1, self.size_text(spec))
-            self._show_state(spec, state)
-            self._show_button(spec, state, self.can_download_row(spec))
-        self._show_rows()
+        # the reason first: a disabled download button carries it as its tooltip (#154)
         reason = None
         if controller is None:
             reason = tr(NO_CONTROLLER)
@@ -411,6 +406,12 @@ class ModelList(QWidget):
             reason = controller.list_error
         self.message.setText(reason or '')
         self.message.setVisible(bool(reason))
+        for spec in self.specs:
+            state = self._states[spec.key] = self.state_of(spec, in_use)
+            self.table.set_text(self.row_of[spec.key], 1, self.size_text(spec))
+            self._show_state(spec, state)
+            self._show_button(spec, state, self.can_download_row(spec))
+        self._show_rows()
         folder = self.folder()
         self.folder_label.set_full_text(tr(FOLDER).format(folder=folder))
         self.folder_label.setToolTip(folder)
@@ -562,6 +563,7 @@ class ModelList(QWidget):
 
 # short on purpose: a group's title sits in the name column, which must not widen the page
 GROUP_OWN = QT_TRANSLATE_NOOP('model_list', 'WhisperNib')
+GROUP_OWN_OLDER = QT_TRANSLATE_NOOP('model_list', 'WhisperNib, older')
 GROUP_OPENAI = QT_TRANSLATE_NOOP('model_list', 'OpenAI original')
 OWN_TIP = QT_TRANSLATE_NOOP('model_list', 'From the WhisperNib models release')
 STOCK_TIP = QT_TRANSLATE_NOOP('model_list', 'faster-whisper conversion of the OpenAI model: {repo}')
@@ -583,9 +585,15 @@ class Ct2ModelList(ModelList):
         return ct2_models.catalogue()
 
     def groups(self):
+        """Our recommended (newest) round, our older rounds (#154; only when there are any), then
+        the original sizes."""
         own = [s for s in self.specs if s.origin == ct2_models.WHISPERNIB]
         stock = [s for s in self.specs if s.origin == ct2_models.OPENAI]
-        return [(tr(GROUP_OWN), own), (tr(GROUP_OPENAI), stock)]
+        groups = [(tr(GROUP_OWN), [s for s in own if s.recommended])]
+        older = [s for s in own if not s.recommended]
+        if older:
+            groups.append((tr(GROUP_OWN_OLDER), older))
+        return groups + [(tr(GROUP_OPENAI), stock)]
 
     def row_name(self, spec):
         # a size such as medium.en may break after its dot in the narrowest window (a zero-width
@@ -609,14 +617,16 @@ class Ct2ModelList(ModelList):
         return controller is not None and controller.can_download_key(spec.key)
 
     def row_hidden(self, spec):
-        """Our own model's row is shown once the release carries it, or while a copy is on this
-        computer or a download of it runs; a stock row always is."""
+        """One of our rounds is shown once its release carries it, or while a copy is on this
+        computer or a download of it runs, or when its release could not be asked (the row stays
+        and the message under the list says why it cannot be downloaded); a stock row always is."""
         controller = self.controller
         if spec.source != 'release':
             return False
         if self.local_files(spec):
             return False
         return controller is None or not (controller.published(spec.key)
+                                          or controller.unreadable(spec.key)
                                           or controller.download_key == spec.key)
 
     def folder(self):

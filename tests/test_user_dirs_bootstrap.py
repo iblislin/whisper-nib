@@ -103,7 +103,9 @@ def scrubbed_env(base, real_home):
     standing in for the real one) and no trace of a sandbox or of this test run's own."""
     env = {k: v for k, v in os.environ.items()
            if k not in ('WW_TEST_SANDBOX', 'PYTHON_KEYRING_BACKEND', 'WW_CANARY_REPORT',
-                        'WHISPER_RECORDINGS_DIR', 'WHISPERWRITER_PROFILES_DIR')
+                        'WHISPER_RECORDINGS_DIR', 'WHISPERWRITER_PROFILES_DIR',
+                        'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY',
+                        'no_proxy', 'NO_PROXY')
            and not k.startswith('XDG_')}
     tmp = os.path.join(base, 'tmp')
     os.makedirs(tmp)

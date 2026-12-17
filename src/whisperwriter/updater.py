@@ -815,14 +815,15 @@ def client_from_environment(log=print, frozen=None):
     """
     (Updater or None, reason): the GitHub client the model download uses -- the same tokenless
     sources as the updater, but needing nothing else: no version, no installed variant.
-    None with the reason 'not a frozen build' for a source run; the models folder can then
-    still be filled by hand (docs/models.md).
+
+    A source run gets one too (#154). The frozen-only gate came from rc.5, when the client needed
+    the update token the bundle carried; no build has carried one since #44, and a model list
+    only READS the public models releases. The program's own update is a different door and
+    stays shut on a source run: `from_environment` / `availability` still say 'not a frozen
+    build', and nothing hands this client to the update controller.
     """
     from whisperwriter import app_paths
     frozen = app_paths.is_frozen(frozen)
-    if not frozen:
-        log('models: cannot download (not a frozen build)')
-        return None, 'not a frozen build'
     info = load_build_info(app_paths.bundle_dir(frozen))
     return Updater(None, info.get('version') or '0.0.0', installed_variant(
         app_paths.install_dir(frozen)) or APP_VARIANT, log=log,

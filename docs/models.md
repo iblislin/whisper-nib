@@ -113,9 +113,14 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    progress in the row). A model downloaded while another configured model is in use waits for
    「使用」 and 「套用」. In API mode (or another backend) the file just waits.
 
-Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A build
-without the token (a source run, a fork) says so under the table and names the folder to copy a
-`ggml-*.bin` into by hand; its 「下載」 buttons are disabled.
+Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
+run downloads like an installed build (#154): the models releases are public and need no token, and
+the client is `updater.client_from_environment`, which no longer asks for a frozen build (that gate
+dated from rc.5, when the client needed the token a bundle carried; no build has carried one since
+#44). **Only models**: the program's own update is `updater.from_environment`, which still says
+"not a frozen build" on a source run, so a source install never updates itself. Where a client
+cannot be made at all, the text under the table names the folder to copy a `ggml-*.bin` into by
+hand and the 「下載」 buttons are disabled.
 
 ## The CT2 (faster-whisper) list (#54)
 
@@ -128,24 +133,31 @@ of stock sizes. Same states, actions and screen logic as the whisper.cpp list; w
    puts the downloaded FOLDER into 「模型路徑」, and the free path stays for a folder of your own.
    Downloads go to `<models dir>/ct2/<key>/`, through `<key>.part` and one rename, so a failed or
    cancelled download leaves nothing and a corrupt folder is replaced in place.
-2. **Two groups, labelled by origin**: 「WhisperNib」 (our own whisper-turbo-zhtw, the newest round) and 「OpenAI
-   原版」 (tiny, tiny.en, base, ..., large-v3, large-v3-turbo). The original ones are the
+2. **Three groups, labelled by origin**: 「WhisperNib」 (our own whisper-turbo-zhtw, the newest round,
+   r6, recommended: its 「下載」 is the primary button), 「WhisperNib 舊版」 (the older rounds, r4; shown
+   only while one is listed) and 「OpenAI 原版」 (tiny, tiny.en, base, ..., large-v3, large-v3-turbo). The original ones are the
    faster-whisper conversions faster-whisper itself downloads, pinned to one Hugging Face commit with
    every file's size and SHA-256 in `src/whisperwriter/ct2_catalogue.json` (regenerate with
    `tools/ct2_catalogue.py`; a large file's digest is Hugging Face's `lfs.oid`, a small file is
    hashed after its git blob id was checked). No token and no GitHub are needed for them. A list
    refuses a file whose size or digest differs, so a changed upstream file cannot slip in.
-3. **Our own model comes from a GitHub release, named by DATA**: the `own` entry of
-   `ct2_catalogue.json` gives the model's `key` (its folder `<models dir>/ct2/<key>/`), its `name`
-   (what the row reads), the release `tag` and the asset name `prefix`; moving to the next round of
-   the model (r6 now) is a one-line edit of `OWN` in `tools/ct2_catalogue.py`, which writes it into that file. Its files are the assets `<prefix><file name>` (`model.bin`, `config.json`,
+3. **Our own rounds come from GitHub releases, named by DATA**: the `own` LIST of
+   `ct2_catalogue.json`, newest first (the first is the recommended one, the others are older),
+   gives each round's `key` (its folder `<models dir>/ct2/<key>/`), its `name` (what the row
+   reads), the release `tag` and the asset name `prefix`; a new round is one new entry at the front
+   of `OWN` in `tools/ct2_catalogue.py`, which writes the file. Its files are the assets `<prefix><file name>` (`model.bin`, `config.json`,
    `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`, the output of
    `tools/gpu-train/merge_and_convert.sh`) of that release, each listed with its SHA-256 in the
-   release's `SHA256SUMS.txt`, read through the same client as the whisper.cpp listing. **Until the
-   maintainer uploads them the row, and its group title, are not shown** (a release that does not
-   exist yet, HTTP 404, is not an error); a folder put under `<models dir>/ct2/<key>/` by hand is
-   found and its row shown. Today: tag `models-whisper-turbo-zhtw-r6`, prefix
-   `ct2-whisper-turbo-zhtw-r6-` (the tag is the planned one: confirm it when the release exists).
+   release's `SHA256SUMS.txt`, read through the same client as the whisper.cpp listing, one release
+   per round. **Until a round's assets are uploaded its row, and its group title, are not shown** (a
+   release that does not exist yet, HTTP 404, is not an error); a folder put under
+   `<models dir>/ct2/<key>/` by hand is found and its row shown. **When a release cannot be asked**
+   (offline, GitHub's rate limit) the rows stay, their 「下載」 is off, the reason is under the list
+   and in the button's tooltip, and a copy already on this computer stays usable; the read is
+   tried again the next time the list is shown. One round failing leaves the other usable. Today:
+   r6 (tag `models-whisper-turbo-zhtw-r6`, prefix `ct2-whisper-turbo-zhtw-r6-`) and r4 (tag
+   `models-whisper-turbo-zhtw-r4`, prefix `ct2-whisper-turbo-zhtw-r4-`), the tags of the
+   whisper.cpp list's rounds.
 4. **Old configurations keep working**: `local.model` (the old dropdown's stored size, `large` and
    `turbo` are aliases) is still read and saved but not shown; with no model path the row 「使用中」
    is the size it names (faster-whisper downloads it into its own cache when first used), and a

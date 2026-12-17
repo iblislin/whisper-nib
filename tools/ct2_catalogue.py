@@ -44,11 +44,16 @@ STOCK = {
     'large-v3-turbo': 'mobiuslabsgmbh/faster-whisper-large-v3-turbo',
 }
 SKIP = {'README.md', '.gitattributes'}      # not part of the model
-# Our own model: the GitHub release it is read from and the name its files carry there
-# (`<prefix><file name>`, listed in that release's SHA256SUMS.txt). Edit the written file to point
-# at another release (r6, ...): the app reads these four values and nothing else names the model.
-OWN = {'key': 'whisper-turbo-zhtw-r6', 'name': 'whisper-turbo-zhtw r6',
-       'tag': 'models-whisper-turbo-zhtw-r6', 'prefix': 'ct2-whisper-turbo-zhtw-r6-'}
+# Our own rounds (#154), the NEWEST FIRST (the first is the recommended one, the others are listed
+# as older): each is the GitHub release it is read from and the name its files carry there
+# (`<prefix><file name>`, listed in that release's SHA256SUMS.txt). A new round is a new entry at
+# the front: the app reads these four values per round and nothing else names the model.
+OWN = [
+    {'key': 'whisper-turbo-zhtw-r6', 'name': 'whisper-turbo-zhtw r6',
+     'tag': 'models-whisper-turbo-zhtw-r6', 'prefix': 'ct2-whisper-turbo-zhtw-r6-'},
+    {'key': 'whisper-turbo-zhtw-r4', 'name': 'whisper-turbo-zhtw r4',
+     'tag': 'models-whisper-turbo-zhtw-r4', 'prefix': 'ct2-whisper-turbo-zhtw-r4-'},
+]
 
 
 def get(url):

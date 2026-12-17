@@ -69,6 +69,40 @@ class UserDirsAreASandbox(unittest.TestCase):
         with self.assertRaises(OSError):
             session_lock._ask_logind()
 
+    def test_no_test_can_reach_the_real_github_or_any_host_outside_this_machine(self):
+        # #154: a source run asks GitHub for the model lists, so a settings window shown in a
+        # test would reach the real one. A request to the outside goes to a proxy that nobody
+        # listens on and fails at once; one to this machine (a test's own server) is untouched.
+        import http.server
+        import threading
+        import urllib.error
+        import urllib.request
+        from whisperwriter import updater
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Length', '2')
+                self.end_headers()
+                self.wfile.write(b'ok')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for host in ('localhost', '127.0.0.1'):         # the control: this machine is reachable
+            url = f'http://{host}:{server.server_address[1]}/'
+            with updater.default_opener().open(url, timeout=10) as r:
+                self.assertEqual(r.read(), b'ok')
+        for url in ('https://api.github.com/repos/iblislin/whisper-nib/releases/tags/x',
+                    'http://192.0.2.1/'):
+            with self.assertRaises(urllib.error.URLError) as raised:
+                updater.default_opener().open(urllib.request.Request(url), timeout=10)
+            self.assertIn('Connection refused', str(raised.exception), url)
+
     def test_every_per_user_file_of_the_app_is_inside_it(self):
         for name in ('user_data_dir', 'load_times_path', 'daily_stats_path', 'token_rate_path',
                      'ui_state_path', 'default_log_dir', 'user_profiles_dir'):
@@ -88,6 +122,8 @@ class TheSandboxMakers(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         self.assertEqual(environ['WW_TEST_SANDBOX'], root)
         self.assertEqual(environ['PYTHON_KEYRING_BACKEND'], 'keyring.backends.fail.Keyring')
+        self.assertEqual([environ[n] for n in ('http_proxy', 'HTTPS_PROXY')], ['http://127.0.0.1:9'] * 2)
+        self.assertEqual(environ['no_proxy'], '127.0.0.1,localhost,::1')       # #154
         for name in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'):
             self.assertTrue(inside(environ[name], root), name)
             self.assertTrue(os.path.isdir(environ[name]), name)
@@ -108,6 +144,8 @@ class TheSandboxMakers(unittest.TestCase):
             env = run_tests_parallel.isolated_env({'HOME': '/nonexistent-real-home'}, root)
             self.assertEqual(env['WW_TEST_SANDBOX'], root)
             self.assertEqual(env['PYTHON_KEYRING_BACKEND'], 'keyring.backends.fail.Keyring')
+            self.assertEqual([env[n] for n in ('http_proxy', 'HTTPS_PROXY')], ['http://127.0.0.1:9'] * 2)
+            self.assertEqual(env['NO_PROXY'], '127.0.0.1,localhost,::1')        # #154
             self.assertTrue(inside(env['HOME'], root))
 
 

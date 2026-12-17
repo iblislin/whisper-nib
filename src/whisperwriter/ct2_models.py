@@ -10,12 +10,14 @@ A CT2 model is a FOLDER (model.bin, config.json, tokenizer.json, ...). The catal
   to one commit of their Hugging Face repository with every file's size and SHA-256 written
   down in ct2_catalogue.json (tools/ct2_catalogue.py regenerates it): the app downloads exactly
   those bytes and checks each file before the folder is put in place;
-- our own whisper-turbo-zhtw model (origin `whispernib`), read from a GitHub release like the
-  whisper.cpp ones: its files are release assets named `<prefix><file name>` (model.bin,
-  config.json, ...), listed with their SHA-256 in that release's SHA256SUMS.txt. Which release
-  (`tag`), which prefix and the model's key and name are DATA, the `own` entry of
-  ct2_catalogue.json, so a new round of the model (r6, ...) is a one-line edit of `OWN` in tools/ct2_catalogue.py. Until the
-  assets are uploaded the row is not shown (a copy already on this computer still is).
+- our own whisper-turbo-zhtw rounds (origin `whispernib`), each read from its GitHub release like
+  the whisper.cpp ones: its files are release assets named `<prefix><file name>` (model.bin,
+  config.json, ...), listed with their SHA-256 in that release's SHA256SUMS.txt. Which releases
+  (`tag`), which prefix and each round's key and name are DATA, the `own` LIST of
+  ct2_catalogue.json (`OWN` in tools/ct2_catalogue.py, #154): the first round is the newest and
+  the only one recommended, the others are older, so a new round is one new entry at the front.
+  Until a round's assets are uploaded its row is not shown (a copy already on this computer
+  still is).
 
 Every model lives in the app's models folder, in `<models dir>/ct2/<key>/` (models.models_dir();
 whisper.cpp's files stay where they are), is written to `<key>.part` first and renamed in one
@@ -75,9 +77,10 @@ def _load_stock():
 
 
 def _load_own():
-    own = _read_catalogue()['own']
-    return Ct2Spec(own['key'], own['name'], WHISPERNIB, 'release', None, None, (), True,
-                   own['tag'], own['prefix'])
+    """Every own round of the catalogue file; the first (the newest) is the recommended one."""
+    return [Ct2Spec(own['key'], own['name'], WHISPERNIB, 'release', None, None, (), index == 0,
+                    own['tag'], own['prefix'])
+            for index, own in enumerate(_read_catalogue()['own'])]
 
 
 _STOCK = None
@@ -91,18 +94,24 @@ def stock_models():
     return list(_STOCK)
 
 
-def own_model():
-    """Our own model's row: its key, name, release tag and asset prefix are the `own` entry of
-    ct2_catalogue.json."""
+def own_models():
+    """Our own rounds, the newest (and recommended) first; their key, name, release tag and asset
+    prefix are the `own` entries of ct2_catalogue.json (#154)."""
     global _OWN
     if _OWN is None:
         _OWN = _load_own()
-    return _OWN
+    return list(_OWN)
+
+
+def own_model():
+    """The newest (recommended) round: the first of `own_models()`."""
+    return own_models()[0]
 
 
 def catalogue():
-    """Every row, our own model first, then the original models smallest to largest."""
-    return [own_model()] + stock_models()
+    """Every row, our own rounds first (newest first), then the original models smallest to
+    largest."""
+    return own_models() + stock_models()
 
 
 def spec_of(key):

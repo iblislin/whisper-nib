@@ -42,11 +42,13 @@ FILES = {'model.bin': b'W' * 70000, 'config.json': b'{"a": 1}', 'tokenizer.json'
 
 
 class Catalogue(unittest.TestCase):
-    def test_our_own_model_is_the_first_row_then_the_original_sizes(self):
+    def test_our_own_rounds_are_the_first_rows_then_the_original_sizes(self):
         rows = ct2_models.catalogue()
-        self.assertEqual(rows[0].origin, ct2_models.WHISPERNIB)
+        own = ct2_models.own_models()
+        self.assertEqual(rows[:len(own)], own)
+        self.assertEqual({s.origin for s in own}, {ct2_models.WHISPERNIB})
         self.assertEqual(rows[0].key, ct2_models.own_model().key)
-        stock = rows[1:]
+        stock = rows[len(own):]
         self.assertEqual([s.origin for s in stock], [ct2_models.OPENAI] * len(stock))
         self.assertEqual([s.key for s in stock][:2], ['tiny', 'tiny.en'])
         self.assertIn('large-v3-turbo', [s.key for s in stock])
@@ -248,7 +250,7 @@ class OurOwnModel(unittest.TestCase):
         own = ct2_models.own_model()
         self.assertEqual(ct2_models.catalogue()[0], own)
         self.assertEqual((own.origin, own.source), (ct2_models.WHISPERNIB, 'release'))
-        data = ct2_models._read_catalogue()['own']
+        data = ct2_models._read_catalogue()['own'][0]
         self.assertEqual((own.key, own.name, own.tag, own.prefix),
                          (data['key'], data['name'], data['tag'], data['prefix']))
         self.assertTrue(own.prefix.startswith('ct2-') and own.prefix.endswith('-'))
@@ -267,12 +269,25 @@ class OurOwnModel(unittest.TestCase):
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         self.assertEqual(tool.OWN, ct2_models._read_catalogue()['own'])
-        self.assertEqual(tool.OWN['tag'], models.NEWEST.tag)       # the same round as the whisper.cpp list
+        self.assertEqual(tool.OWN[0]['tag'], models.NEWEST.tag)    # the same round as the whisper.cpp list
+
+    def test_r6_is_the_recommended_round_and_r4_is_older(self):
+        # #154: the `own` list is newest first, the first entry the only recommended one, and the
+        # rounds are the whisper.cpp list's (same release tags, same order)
+        own = ct2_models.own_models()
+        self.assertEqual([s.key for s in own],
+                         ['whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
+        self.assertEqual([s.recommended for s in own], [True, False])
+        self.assertEqual([s.tag for s in own], [r.tag for r in models.ROUNDS[:2]])
+        self.assertEqual([s.prefix for s in own],
+                         ['ct2-whisper-turbo-zhtw-r6-', 'ct2-whisper-turbo-zhtw-r4-'])
+        self.assertEqual(len({s.key for s in ct2_models.catalogue()}), len(ct2_models.catalogue()))
+        self.assertIs(ct2_models.spec_of('whisper-turbo-zhtw-r4'), own[1])
 
     def test_pointing_it_at_another_round_changes_the_release_the_assets_and_the_folder(self):
         r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,
                                 'release', None, None, (), True, 'models-r5', 'ct2-r5-')
-        with mock.patch.object(ct2_models, '_OWN', r5):
+        with mock.patch.object(ct2_models, '_OWN', [r5]):
             self.assertIs(ct2_models.own_model(), r5)
             self.assertEqual(ct2_models.catalogue()[0].key, 'whisper-turbo-zhtw-r5')
             found = ct2_models.own_assets(self.release(['ct2-r5-model.bin', 'ct2-r5-config.json',

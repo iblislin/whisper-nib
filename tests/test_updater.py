@@ -1118,11 +1118,30 @@ class Availability(unittest.TestCase):
         self.assertIsNone(client._token)
         self.assertEqual(logged, [])
 
-    def test_the_model_client_of_a_source_run_says_why_it_is_none(self):
+    def test_a_source_run_has_a_model_client_without_a_token(self):
+        # #154: the models releases are public; only the frozen-build gate kept a source run out
         logged = []
-        self.assertEqual(updater.client_from_environment(log=logged.append, frozen=False),
-                         (None, 'not a frozen build'))
-        self.assertEqual(logged, ['models: cannot download (not a frozen build)'])
+        client, reason = updater.client_from_environment(log=logged.append, frozen=False)
+        self.assertIsNotNone(client)
+        self.assertEqual(reason, 'enabled')
+        self.assertIsNone(client._token)
+        self.assertEqual(logged, [])
+
+    def test_the_program_updates_itself_never_on_a_source_run_whatever_the_files_say(self):
+        # #154: the model client of a source run is not the door to the program's own update.
+        # Even where a build's own files are all there (version, variant), a run that is not
+        # frozen has no updater, and the model client of that very run exists.
+        install, internal = self.make_bundle(None)
+        logged = []
+        with mock.patch('whisperwriter.app_paths.bundle_dir', return_value=internal), \
+                mock.patch('whisperwriter.app_paths.install_dir', return_value=install):
+            self.assertEqual(updater.from_environment(log=logged.append, frozen=False),
+                             (None, 'not a frozen build'))
+            self.assertIsNotNone(updater.client_from_environment(log=logged.append,
+                                                                 frozen=False)[0])
+        self.assertEqual(updater.availability(False, {'version': '0.1.3'}, 'app'),
+                         (False, 'not a frozen build'))
+        self.assertEqual(logged, ['updater: disabled (not a frozen build)'])
 
     def test_updates_dir(self):
         self.assertEqual(updater.updates_dir({'LOCALAPPDATA': r'C:\Users\u\AppData\Local'}),
