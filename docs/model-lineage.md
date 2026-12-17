@@ -1,16 +1,17 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# 模型系譜（2026-12-12）
+# 模型系譜（2026-12-12；2026-12-17 補上 r6）
 
 WhisperNib 用過與正在訓練的每個模型：它的基底、訓練資料（**有沒有維護者本人的聲音**）、
 decoder 層數、在哪裡發佈，以及主要的評估數字。每一輪都是**從基底模型重新訓練一個 LoRA**
 （rank 32、alpha 64），不是疊在上一輪的權重上；所以同一個基底的兩輪，差別只在資料。
 
 細節：每一輪的過程見 [`PLAN-breeze-turbo-pilot.md`](PLAN-breeze-turbo-pilot.md)，
-r4 與 r5t 見 [`r4-results.md`](r4-results.md)，model card 在 [`models/`](models/)。
+r4 與 r5t 見 [`r4-results.md`](r4-results.md)，已發佈模型的 model card 在 [`models/`](models/)，
+r6 的 model card 在 [`model-cards/`](model-cards/)（r6 的資料授權見 [`train-data-licences.md`](train-data-licences.md)）。
 相關 issue：#63（teacher／decoder 深度）、#66（串流與減少錯字的總目標）、#70（方案 B）、
-#74（Colab 訓練與 large-v3 teacher）。
+#74（Colab 訓練與 large-v3 teacher）、#111（r6）。
 
 ## 系譜圖
 
@@ -27,6 +28,7 @@ flowchart TD
     T --> P["pilot / r1 · r2"]
     T --> R3["r3 · r3.1 · r3.2<br/>公開＋合成資料（含 BreezyVoice），無本人聲音"]
     T --> R4["r4<br/>r3.2 配方 ＋ 本人錄音 ×4（含 BreezyVoice）"]
+    T --> R6["r6（#111）<br/>只用真人語音：CV17＋CV25（模型標註）＋NTUML＋本人錄音 ×4，無合成"]
     BZ --> R5T["r5t（teacher）<br/>r4 的資料（含本人錄音、BreezyVoice）"]
     V3 -. "計畫中（#74）" .-> V3T["large-v3 teacher<br/>只用真人語音（CV＋NTUML），無合成、無本人聲音"]
     V3 -. "視 #74 結果" .-> V3TU["large-v3 teacher<br/>真人語音＋本人錄音（無合成）"]
@@ -36,7 +38,7 @@ flowchart TD
     classDef live fill:#d9f2d9,stroke:#2e7d32
     classDef plan fill:#fff4d6,stroke:#b7791f,stroke-dasharray: 4 3
     class R4 live
-    class V3T,V3TU,ZS plan
+    class V3T,V3TU,ZS,R6 plan
 ```
 
 綠色是目前日常聽寫使用的模型；虛線框是計畫中或進行中的模型。
@@ -49,6 +51,7 @@ flowchart TD
 | r3、r3.1 | large-v3-turbo | 4 | 合成（synth4）＋Common Voice zh-TW train＋NTUML2021；r3.1 修標註 | 無 | 已淘汰 |
 | **r3.2** | large-v3-turbo | 4 | r3.1 的資料＋prompt conditioning（約 50% 樣本帶 hotwords／前文） | 無 | 公開：GitHub `models-whisper-turbo-zhtw-r3.2`、HF tag `r3.2` |
 | **r4** | large-v3-turbo | 4 | r3.2 配方＋本人標註錄音 312 段（39.5 分鐘）×4 | **有** | **日常聽寫使用中**；公開：GitHub `models-whisper-turbo-zhtw-r4`、HF tag `r4` |
+| **r6**（#111，r6-A） | large-v3-turbo | 4 | **只用真人語音**，76,065 列、不重複音訊 69.9 小時：Common Voice 17 zh-TW 41,080 段、Common Voice 25 zh-TW 28,601 段（標籤是 v3t2b 與 Cohere Transcribe 2 輸出一致的文字，不是人工標註）、NTUML2021 3,000 段、本人標註錄音 846 段 ×4；無合成語音。配方是 v3t2b 的（CTC、SpecAugment、cosine、取 dev 最佳），3,566 步 | **有** | 2026-12-17 評估完成，公開：HF tag `r6`（CT2 與 ggml 兩個 repo）；app 內建下載仍是 r4。加 hotwords 時比 r4 在維護者聽寫 −1.15 [−1.98, −0.36]、Common Voice −1.83 [−2.78, −0.95]，formosaspeech 30 秒以內看不出差異（+0.58 [−0.59, +1.86]）。資料授權有兩項待維護者決定（Common Voice 25、NTUML2021）；card 草稿：[`model-cards/whisper-turbo-zhtw-r6.md`](model-cards/whisper-turbo-zhtw-r6.md)。同時訓練的 r6-B（加 logit 蒸餾）沒有比較好，不發佈 |
 | **r5t**（teacher） | Breeze-ASR-25 | 32 | 與 r4 相同的資料 | **有** | 本機 profile `breeze-asr25-r5t`（未啟用）；未公開；#70 目前的 teacher |
 | large-v3 teacher | large-v3 | 32 | **只用真人語音**：Common Voice zh-TW train 7,113 段＋NTUML2021 抽 3,000 段（r3.2 的真人部分，無合成語音） | 無 | 計畫中（#74），由維護者在 Colab 實測；可公開 |
 | large-v3 teacher（含本人） | large-v3 | 32 | 上列＋本人錄音（無合成語音） | 有 | 視 #74 結果 |
