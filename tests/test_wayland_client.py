@@ -262,12 +262,20 @@ class TheConnection(WaylandCase):
         ours = self.fake()
         ours.set_text('first')
         connection = ours.open()
-        gate, done = compositor.threading.Event(), []
-        holder = compositor.threading.Thread(
-            target=lambda: ours.once(lambda desk: gate.wait(30)), daemon=True)
+        held, gate, done = compositor.threading.Event(), compositor.threading.Event(), []
+
+        def hold():
+            # call(), not once(): this thread may read the short limit below when it is held up,
+            # and once() would then close the connection
+            try:
+                connection.call(lambda desk: (held.set(), gate.wait(30)))
+            except TimeoutError:
+                pass
+        holder = compositor.threading.Thread(target=hold, daemon=True)
+        self.addCleanup(gate.set)
         with mock.patch.object(compositor, 'CALL_TIMEOUT_S', 20):
             holder.start()
-            assert_within(self, lambda: connection._requests.empty(), 'the thread is held')
+            assert_within(self, held.is_set, "the connection's thread is held")
             with mock.patch.object(compositor, 'CALL_TIMEOUT_S', 0.05), \
                     self.assertRaises(TimeoutError):
                 connection.call(lambda desk: done.append('too late'))
