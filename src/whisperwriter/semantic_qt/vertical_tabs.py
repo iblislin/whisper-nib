@@ -181,8 +181,8 @@ class _Highlight(QWidget):
     """The box of the selected item (white, joined to the pane at its right): one for the column,
     gliding from the old item to the new one (#147).
 
-    It lies over the whole column, above the headers and below the items, and draws the box the
-    style sheet gives the selected item (`:checked`, and its focus border) at the item's place
+    It lies over the whole column, below the items and the headers, whose text stays readable
+    while it passes (#153), and draws the box the style sheet gives the selected item (`:checked`, and its focus border) at the item's place
     plus what is left of the glide. At rest that is the item's own place, read when it paints:
     a resize, an inserted or hidden entry or a longer text needs no word to it."""
 
@@ -440,9 +440,7 @@ class VerticalTabs(QWidget):
         for entry in self._entries:
             layout.addWidget(entry[2] if entry[0] == 'tab' else entry[1])
         layout.addStretch(1)
-        self._highlight.lower()         # below the items, which are children of the column too
-        for header in self.headers():
-            header.lower()              # and the headers below it
+        self._highlight.lower()         # below the items and the headers, children of the column too
         self._update_headers()
         self._fit_column()
 

@@ -383,21 +383,24 @@ class Glide(unittest.TestCase):
         self.tabs.setCurrentIndex(3)
         self.assertFalse(self.highlight.glide.is_running())
 
-    def test_a_header_passes_behind_it(self):
+    def test_a_header_stays_readable_while_the_highlight_passes(self):      # #153
         header = self.tabs.headers()[0]
-        dark = lambda image: sum(    # noqa: E731
-            image.pixelColor(x, y).lightness() < 100
-            for x in range(header.label.x(), image.width() - 2)
-            for y in range(header.y() + 2, header.y() + header.height() - 2))
-        self.assertGreater(dark(self.column()), 20, 'control: its text shows at rest')
-        self.tabs.setCurrentIndex(4)
-        for ms in range(0, self.MS, 5):
-            top, bottom = self.at(ms), self.highlight.span()[1]
-            if top <= header.y() + 3 and bottom >= header.y() + header.height() - 6:
-                break
-        else:
-            self.fail('the highlight never covered the header')
-        self.assertEqual(dark(self.column()), 0)
+        ink = lambda image: [(x, y)    # noqa: E731
+                             for x in range(header.label.x(), image.width() - 2)
+                             for y in range(header.y() + 2, header.y() + header.height() - 2)
+                             if image.pixelColor(x, y).lightness() < 100]
+        at_rest = ink(self.column())
+        self.assertGreater(len(at_rest), 20, 'control: its text shows at rest')
+        for goal in (4, 0):             # down past it, and up again
+            self.tabs.setCurrentIndex(goal)
+            covered = 0
+            for ms in range(0, self.MS, 5):
+                top, bottom = self.at(ms), self.highlight.span()[1]
+                covered += top <= header.y() + 3 and bottom >= header.y() + header.height() - 6
+                missing = len(set(at_rest) - set(ink(self.column())))
+                self.assertLess(missing, len(at_rest) * 0.1, (goal, ms))
+            self.assertGreater(covered, 0, 'control: the highlight was under the whole header')
+            self.highlight.glide.stop()
 
     def test_an_item_gets_bold_as_far_as_it_is_covered_and_its_text_stays_put(self):
         button = self.tabs.tab_button(1)
