@@ -322,6 +322,15 @@ def _end_session_text(host):
         indicator.end_session_text()
 
 
+def _mic_session(host, what):
+    """#150: a continuous session began ('started') or is over ('over': its text was delivered,
+    it had none, or it was cancelled), for the warning gate. On the GUI thread or the typing
+    worker. A module function, like _end_session_text, so the stub hosts need nothing new."""
+    gate = getattr(host, 'mic_gate', None)
+    if gate is not None:
+        (gate.session_started if what == 'started' else gate.session_over)()
+
+
 def _adopt_on_gui_thread(qobject):
     """Move a QObject made on another thread (the key listener's) to the GUI thread, from the
     thread it lives in, before anything is connected to or started on it."""
@@ -976,8 +985,10 @@ class WhisperWriterApp(QObject):
         # #150: the check for a regular clicking noise in the microphone; none for a guest (a
         # replayed file says nothing about the microphone). It warns on its own thread, which hands
         # the notification to the GUI thread.
+        # A continuous session's warning waits for the session's text (mic_noise.WarningGate).
+        self.mic_gate = mic_noise.WarningGate(self._show_mic_warning)
         self.mic_noise = None if self.guest else mic_noise.MicNoiseWatch(
-            on_warning=self._mic_noise_found)
+            on_warning=self.mic_gate.warn)
         mic_noise.set_current(self.mic_noise)
         self.input_simulator = InputSimulator()
         # a job that raises (the paste) is a failure the user is told about (#69)
@@ -2093,6 +2104,7 @@ class WhisperWriterApp(QObject):
             return
         if _recording_mode() == 'continuous':
             thread = ContinuousRecorder(self.local_model)
+            _mic_session(self, 'started')
             # #75: the session's text piles up here and is pasted once, into the window that has
             # the focus NOW (on_activation remembered it before calling this), when it ends
             simulator = getattr(self, 'input_simulator', None)
@@ -2136,6 +2148,8 @@ class WhisperWriterApp(QObject):
         if _thread_running(self.result_thread):
             self.result_thread.stop()
             _end_session_text(self)     # a cancelled session pastes nothing: the box has no paste to wait for
+            if isinstance(getattr(self, '_session', None), SessionBuffer):
+                _mic_session(self, 'over')       # #150: a pending warning no longer has a text to wait for
 
     def record_daily_stats(self, text):
         """Count the finished dictation for the heatmap (#16): counts only, on the stats worker
@@ -2180,21 +2194,28 @@ class WhisperWriterApp(QObject):
             self.key_listener.start()
 
     def on_take_recorded(self, audio):
-        """#150: the audio of a dictation from the microphone (int16, as recorded), which the
-        recorder emits right after its text, so this runs after `on_transcription_complete`. The
-        check is queued on the typing worker, behind the paste, and runs on the watch's own thread:
-        it can neither come before the text nor hold up the next dictation. Never raises."""
+        """#150: the audio of one take from the microphone (int16, as recorded): a one-take
+        recorder's dictation, emitted right after its text, so this runs after
+        `on_transcription_complete`, or one segment of a continuous session, emitted as the
+        segment is cut. A dictation's check is queued on the typing worker, behind the paste; a
+        segment's goes to the watch at once (nothing is pasted per segment; the warning waits for
+        the session's text, `mic_gate`). Either way the check runs on the watch's own thread, so
+        it neither comes before the text nor holds up a dictation or the session. Never raises."""
         watch = getattr(self, 'mic_noise', None)
         if watch is None:
             return
         try:
-            self.typist.submit(watch.submit, audio, config_models.SAMPLE_RATE)
+            if isinstance(getattr(self, '_session', None), SessionBuffer):
+                watch.submit(audio, config_models.SAMPLE_RATE)
+            else:
+                self.typist.submit(watch.submit, audio, config_models.SAMPLE_RATE)
         except Exception:
             import traceback
             traceback.print_exc()
 
-    def _mic_noise_found(self, takes_in_a_row):
-        """The watch's warning, on its thread: said once per episode, shown on the GUI thread."""
+    def _show_mic_warning(self):
+        """The gate's `show`, on whichever thread let the warning through: the notification, on
+        the GUI thread."""
         _run_on_gui(self, lambda: self.notify(
             translate('mic_noise', mic_noise.WARNING_TITLE),
             translate('mic_noise', mic_noise.WARNING_TEXT)))
@@ -2220,9 +2241,11 @@ class WhisperWriterApp(QObject):
         session, self._session = getattr(self, '_session', None), None
         if not isinstance(session, SessionBuffer) or not session:
             _end_session_text(self)     # nothing to paste: the transcript box has nothing to wait for
+            _mic_session(self, 'over')
             return
         self.typist.submit(self._deliver_session, session.target, session.text(),
                            session.segment_count)
+        self.typist.submit(_mic_session, self, 'over')       # #150: behind the paste, whatever it did
 
     def _deliver_session(self, target, text, segments=1):
         """The typing worker's job for a session's paste. A start window that has been closed

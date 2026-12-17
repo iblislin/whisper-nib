@@ -7,14 +7,17 @@ The detector is `mic_clicks.analyse`; this module decides what its answers mean 
 and keeps the state the 「診斷」 page shows:
 
 - a take is CHECKED noisy, CHECKED clean, or NOT CHECKED (shorter than `mic_clicks.MIN_SECONDS`);
+- a "take" is one dictation of a one-take recorder or one segment of a continuous session;
 - `TAKES_NEEDED` checked noisy takes in a row raise the warning, once; a checked clean take ends
   the episode, and a later episode may warn again; a take that is not checked changes nothing;
 - the state is in memory only: nothing is stored, nothing is sent, and a restart starts afresh.
 
-`MicNoiseWatch.submit()` only queues the take: the analysis runs on the watch's own thread, after
-the text was pasted (main.py queues the call behind the paste on the typing worker), so it can
-neither delay a dictation nor reach it. An error in the analysis is logged once and then ignored;
-it is never shown to the user as a failure of their dictation.
+`MicNoiseWatch.submit()` only queues the take: the analysis runs on the watch's own thread, so it
+can neither delay a dictation nor reach it. A one-take recorder's call is queued behind its paste
+on the typing worker (main.py); a continuous session's segments are queued as they are cut, and
+`WarningGate` keeps the warning back until the session's text has been delivered. An error in the
+analysis is logged once and then ignored; it is never shown to the user as a failure of their
+dictation.
 
 `on_warning(takes_in_a_row)` is called on the watch's thread: it must hand what it shows to the GUI
 thread itself (main.py `_run_on_gui`).
@@ -102,6 +105,47 @@ class MicNoiseWatch:
                          'and this is logged once')
 
 
+class WarningGate:
+    """Holds the warning back while a continuous session is open (#150).
+
+    A session pastes all its text once, when it ends. The warning may be raised while it is still
+    going (the segments are checked as they are cut), but `show()` is only called once every open
+    session is over and its text has been delivered (or it was cancelled, or had none), however
+    the two came in time. Takes of the one-take recorders open no session, so their warning is
+    shown at once: those are checked behind their paste already. Thread-safe; `show()` is called
+    on the thread that closed the last session or raised the warning, outside the lock, and
+    must hand what it shows to the GUI thread itself."""
+
+    def __init__(self, show):
+        self._show = show
+        self._lock = threading.Lock()
+        self._open = 0              # sessions begun and not yet over
+        self._pending = False       # a warning was raised and not yet shown
+
+    def session_started(self):
+        with self._lock:
+            self._open += 1
+
+    def session_over(self):
+        with self._lock:
+            self._open = max(0, self._open - 1)
+        self._flush()
+
+    def warn(self, takes_in_a_row=None):
+        """The watch's `on_warning`."""
+        with self._lock:
+            self._pending = True
+        self._flush()
+
+    def _flush(self):
+        with self._lock:
+            go = self._pending and not self._open
+            if go:
+                self._pending = False
+        if go:
+            self._show()
+
+
 _current = None
 
 
@@ -122,8 +166,11 @@ def describe(shot):
     """The 「診斷」 page's line for the microphone noise."""
     if not shot.get('checked'):
         return translate('diagnostics', 'No recording checked yet')
-    if not shot.get('noisy'):
+    run = shot.get('run', 0)
+    if not run:
         return translate('diagnostics', 'No regular noise')
+    if not shot.get('noisy'):       # one or two takes: not yet a warning, so no advice yet
+        return translate('diagnostics', 'Regular clicking noise, recordings in a row: {n}').format(n=run)
     return translate(
-        'diagnostics', 'Regular clicking noise in {n} recordings in a row. Unplug the microphone '
+        'diagnostics', 'Regular clicking noise, recordings in a row: {n}. Unplug the microphone '
         'and plug it in again.').format(n=shot['run'])

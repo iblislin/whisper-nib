@@ -2218,8 +2218,12 @@ Takes effect after the program restarts.</source>
         <translation>沒有規律的雜音</translation>
     </message>
     <message>
-        <source>Regular clicking noise in {n} recordings in a row. Unplug the microphone and plug it in again.</source>
-        <translation>連續 {n} 段錄音都有規律的爆音。請把麥克風拔掉再重新插上。</translation>
+        <source>Regular clicking noise, recordings in a row: {n}</source>
+        <translation>有規律的爆音，連續 {n} 段錄音</translation>
+    </message>
+    <message>
+        <source>Regular clicking noise, recordings in a row: {n}. Unplug the microphone and plug it in again.</source>
+        <translation>有規律的爆音，連續 {n} 段錄音。請把麥克風拔掉再重新插上。</translation>
     </message>
 </context>
 <context>

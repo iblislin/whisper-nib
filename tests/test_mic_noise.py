@@ -24,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QObject  # noqa: E402
+from PySide6.QtCore import QObject, QThread  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -36,6 +36,7 @@ from whisperwriter import main  # noqa: E402
 from whisperwriter import mic_clicks  # noqa: E402
 from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import result_thread as rt_mod  # noqa: E402
+from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -156,20 +157,28 @@ class TheState(unittest.TestCase):
 class TheDiagnosticsRow(unittest.TestCase):
     def test_the_three_texts(self):
         self.assertEqual(mic_noise.describe({'checked': False}), 'No recording checked yet')
-        self.assertEqual(mic_noise.describe({'checked': True, 'run': 1, 'noisy': False}),
+        self.assertEqual(mic_noise.describe({'checked': True, 'run': 0, 'noisy': False}),
                          'No regular noise')
         noisy = mic_noise.describe({'checked': True, 'run': 5, 'noisy': True})
-        self.assertIn('5 recordings in a row', noisy)
+        self.assertIn('in a row: 5', noisy)
         self.assertIn('plug it in again', noisy)
+
+    def test_one_or_two_noisy_takes_show_the_count_without_the_advice(self):
+        for run in (1, 2):
+            with self.subTest(run=run):
+                shown = mic_noise.describe({'checked': True, 'run': run, 'noisy': False})
+                self.assertIn(f'in a row: {run}', shown)
+                self.assertNotIn('plug it in again', shown)
+                self.assertNotEqual(shown, 'No regular noise')
 
     def test_the_page_has_the_row_and_the_copied_text_too(self):
         runtime = {'mic_noise': {'checked': True, 'run': 4, 'noisy': True}}
         rows = dict(diagnostics.environment_rows(None, runtime))
-        self.assertIn('4 recordings in a row', rows['Microphone noise'])
+        self.assertIn('in a row: 4', rows['Microphone noise'])
         quiet = dict(diagnostics.environment_rows(None, {}))
         self.assertEqual(quiet['Microphone noise'], 'No recording checked yet')
         sections = [(diagnostics.ENVIRONMENT_SECTION, diagnostics.environment_rows(None, runtime))]
-        self.assertIn('Microphone noise: Regular clicking noise in 4 recordings',
+        self.assertIn('Microphone noise: Regular clicking noise, recordings in a row: 4',
                       diagnostics.as_text(sections))
 
     def test_collect_current_reads_the_program_s_watch(self):
@@ -178,7 +187,7 @@ class TheDiagnosticsRow(unittest.TestCase):
         self.addCleanup(mic_noise.set_current, None)
         sections = diagnostics.collect_current({}, {})
         rows = dict(next(r for t, r in sections if t == diagnostics.ENVIRONMENT_SECTION))
-        self.assertIn('3 recordings in a row', rows['Microphone noise'])
+        self.assertIn('in a row: 3', rows['Microphone noise'])
 
 
 class TheTexts(unittest.TestCase):
@@ -192,11 +201,12 @@ class TheTexts(unittest.TestCase):
         for text in ('Microphone noise', 'No recording checked yet', 'No regular noise'):
             with self.subTest(text=text):
                 self.assertNotEqual(i18n.translate_in('zh_TW', 'diagnostics', text), text)
-        text = ('Regular clicking noise in {n} recordings in a row. Unplug the microphone and '
-                'plug it in again.')
-        shown = i18n.translate_in('zh_TW', 'diagnostics', text)
-        self.assertNotEqual(shown, text)
-        self.assertIn('{n}', shown)
+        for text in ('Regular clicking noise, recordings in a row: {n}',
+                     'Regular clicking noise, recordings in a row: {n}. Unplug the microphone and '
+                     'plug it in again.'):
+            shown = i18n.translate_in('zh_TW', 'diagnostics', text)
+            self.assertNotEqual(shown, text)
+            self.assertIn('{n}', shown)
 
 
 class AnErrorStaysInTheCheck(unittest.TestCase):
@@ -271,8 +281,9 @@ class TheRecorderHandsOverTheTake(unittest.TestCase):
         self.assertEqual(events, [('text', '')])
 
 
-class AfterTheText(unittest.TestCase):
-    """main.py: the check runs after the paste, off the GUI thread, and never in a dictation's way."""
+class HostCase(unittest.TestCase):
+    """An application object without its constructor, a real typing worker and a watch whose
+    detector is a script; what happened is in `events`."""
 
     def setUp(self):
         cm = ConfigManager()
@@ -290,6 +301,7 @@ class AfterTheText(unittest.TestCase):
         for patcher in patches:
             patcher.start()
             self.addCleanup(patcher.stop)
+        self.cm = cm
         cm.config['recording_options']['recording_mode'] = 'press_to_toggle'
         cm.config['misc']['noise_on_completion'] = False
         self.pastes = []
@@ -310,15 +322,19 @@ class AfterTheText(unittest.TestCase):
             self.paste_gate.wait(20)
         self.pastes.append(text)
 
+    def paste_into(self, target, text):
+        self.note(('session paste', text))
+
     def host(self, watch):
         host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
         QObject.__init__(host)
         host.typist = self.typist
-        host.input_simulator = mock.Mock(typewrite=self.typewrite)
+        host.input_simulator = mock.Mock(typewrite=self.typewrite, paste_into=self.paste_into)
         host.key_listener = mock.Mock()
         host.chime = mock.Mock()
         host.correction_popup = None
         host.daily_stats = None
+        host.mic_gate = mic_noise.WarningGate(host._show_mic_warning)
         host.mic_noise = watch
         host._connect_gui_jobs()
         return host
@@ -329,7 +345,7 @@ class AfterTheText(unittest.TestCase):
         def analyse(samples, sample_rate):
             self.note(('check', len(samples)))
             return script(samples, sample_rate)
-        watch = mic_noise.MicNoiseWatch(on_warning=host._mic_noise_found, analyse=analyse)
+        watch = mic_noise.MicNoiseWatch(on_warning=host.mic_gate.warn, analyse=analyse)
         self.addCleanup(watch.close)
         host.mic_noise = watch
         return watch
@@ -341,6 +357,10 @@ class AfterTheText(unittest.TestCase):
 
     def whats(self, kind):
         return [e for e, _ in self.events if e[0] == kind]
+
+
+class AfterTheText(HostCase):
+    """main.py: the check runs after the paste, off the GUI thread, and never in a dictation's way."""
 
     def test_the_notification_comes_once_after_the_third_paste_on_the_gui_thread(self):
         host = self.host(None)
@@ -413,6 +433,276 @@ class AfterTheText(unittest.TestCase):
         host.mic_noise = mock.Mock()
         with mock.patch('sys.stderr'):
             host.on_take_recorded(AUDIO)       # does not raise
+
+
+class WarningGateHolds(unittest.TestCase):
+    def test_a_warning_waits_for_every_open_session(self):
+        shown = []
+        gate = mic_noise.WarningGate(lambda: shown.append(1))
+        gate.session_started()
+        gate.session_started()
+        gate.warn()
+        self.assertEqual(shown, [])
+        gate.session_over()
+        self.assertEqual(shown, [], 'one session is still open')
+        gate.session_over()
+        self.assertEqual(shown, [1])
+
+    def test_without_a_session_it_is_shown_at_once_and_only_once(self):
+        shown = []
+        gate = mic_noise.WarningGate(lambda: shown.append(1))
+        gate.warn()
+        self.assertEqual(shown, [1])
+        gate.session_started()
+        gate.session_over()
+        self.assertEqual(shown, [1], 'a shown warning does not come back')
+
+    def test_a_session_ending_with_nothing_pending_shows_nothing(self):
+        shown = []
+        gate = mic_noise.WarningGate(lambda: shown.append(1))
+        gate.session_started()
+        gate.session_over()
+        gate.session_over()                  # one too many changes nothing
+        gate.warn()
+        self.assertEqual(shown, [1])
+
+    def test_two_warnings_in_one_session_are_one(self):
+        shown = []
+        gate = mic_noise.WarningGate(lambda: shown.append(1))
+        gate.session_started()
+        gate.warn()
+        gate.warn()
+        gate.session_over()
+        self.assertEqual(shown, [1])
+
+
+class TheContinuousRecorderHandsOverItsSegments(unittest.TestCase):
+    def recorder(self):
+        recorder = rt_mod.ContinuousRecorder(local_model='MODEL')
+        recorder.sample_rate = 16000
+        self.taken = []
+        recorder.takeSignal.connect(lambda samples: self.taken.append(samples))
+        patcher = mock.patch.object(ConfigManager, 'console_print')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return recorder
+
+    def test_each_segment_handed_to_the_workers_comes_out_in_order_as_recorded(self):
+        recorder = self.recorder()
+        segments = [np.full(16000 * n, n, dtype=np.int16) for n in (3, 4, 5)]
+        for segment in segments:
+            recorder._queue_segment(segment, 100)
+        self.assertEqual(len(self.taken), 3)
+        for taken, segment in zip(self.taken, segments):
+            np.testing.assert_array_equal(taken, segment)
+        self.assertEqual([job[0] for job in
+                          [recorder._jobs.get_nowait() for _ in range(3)]], [0, 1, 2])
+
+    def test_a_segment_too_short_to_be_speech_is_not_handed_over(self):
+        recorder = self.recorder()
+        recorder._queue_segment(np.zeros(160, dtype=np.int16), 100)      # 10 ms
+        self.assertEqual(self.taken, [])
+        recorder._queue_segment(np.zeros(16000, dtype=np.int16), 100)    # control: 1 s
+        self.assertEqual(len(self.taken), 1)
+
+
+class ContinuousSession(HostCase):
+    """A continuous session's segments are checked as they are cut; the warning comes after the
+    session's text has been pasted."""
+
+    def setUp(self):
+        super().setUp()
+        self.cm.config['recording_options']['recording_mode'] = 'continuous'
+
+    def begin(self, host):
+        host._session = SessionBuffer(None)      # what start_result_thread makes
+        main._mic_session(host, 'started')
+
+    def segment(self, host, text, audio=AUDIO):
+        host.on_transcription_complete(text)
+        host.on_take_recorded(audio)
+
+    def end(self, host, watch):
+        watch.wait()                    # every segment checked (they are checked while it runs)
+        host.on_session_ended(False)
+        self.assertTrue(self.typist.drain(20))
+        APP.processEvents()             # what the typing worker queued for the GUI thread
+
+    def notices(self):
+        return [(e, t) for e, t in self.events if e[0] == 'notify']
+
+    def test_three_segments_in_one_session_warn_once_after_the_paste_not_during(self):
+        host = self.host(None)
+        watch = self.watch_for(host, *[NOISY] * 3)
+        self.begin(host)
+        for number in range(3):
+            self.segment(host, f'seg {number} ')
+        watch.wait()
+        APP.processEvents()
+        self.assertEqual(len(self.whats('check')), 3, 'the segments were checked during the session')
+        self.assertEqual(self.notices(), [], 'but nothing is said while it is going')
+        self.end(host, watch)
+        self.assertEqual(len(self.notices()), 1)
+        order = [e[0] for e, _ in self.events]
+        self.assertLess(order.index('session paste'), order.index('notify'))
+        self.assertEqual(self.whats('session paste'), [('session paste', 'seg 0 seg 1 seg 2 ')])
+        self.assertIs(self.notices()[0][1], threading.main_thread())
+
+    def test_the_check_does_not_hold_up_the_session_or_the_typing_worker(self):
+        host = self.host(None)
+        watch = self.watch_for(host, NOISY)
+        self.begin(host)
+        release = threading.Event()
+        original = watch._analyse
+        watch._analyse = lambda samples, rate: (release.wait(20), original(samples, rate))[1]
+        self.segment(host, 'seg ')             # returns although the check is held
+        self.assertTrue(self.typist.drain(5), 'the typing worker was not used for the check')
+        self.assertEqual(self.whats('check'), [])
+        release.set()
+        watch.wait()
+        self.assertEqual(len(self.whats('check')), 1)
+
+    def test_two_segments_in_one_session_and_one_in_the_next_warn_after_the_second(self):
+        host = self.host(None)
+        watch = self.watch_for(host, *[NOISY] * 3)
+        self.begin(host)
+        for number in range(2):
+            self.segment(host, f'a{number} ')
+        self.end(host, watch)
+        self.assertEqual(self.notices(), [], 'two in a row are not yet a warning')
+        self.begin(host)
+        self.segment(host, 'b ')
+        watch.wait()
+        APP.processEvents()
+        self.assertEqual(self.notices(), [], 'the third came in a session that is still going')
+        self.end(host, watch)
+        self.assertEqual(len(self.notices()), 1)
+        order = [e for e, _ in self.events]
+        self.assertLess(order.index(('session paste', 'b ')),
+                        order.index(next(e for e in order if e[0] == 'notify')))
+
+    def test_a_clean_segment_in_the_next_session_starts_the_count_again(self):
+        host = self.host(None)
+        watch = self.watch_for(host, NOISY, NOISY, CLEAN, NOISY)
+        for segments in (['a', 'b'], ['c', 'd']):
+            self.begin(host)
+            for text in segments:
+                self.segment(host, text)
+            self.end(host, watch)
+        self.assertEqual(self.notices(), [])
+
+    def test_a_cancelled_session_shows_the_pending_warning_when_it_is_over(self):
+        host = self.host(None)
+        watch = self.watch_for(host, *[NOISY] * 3)
+        self.begin(host)
+        for number in range(3):
+            self.segment(host, f'seg {number} ')
+        watch.wait()
+        APP.processEvents()
+        self.assertEqual(self.notices(), [])
+        host.result_thread = mock.Mock(isRunning=mock.Mock(return_value=True))
+        host.stop_result_thread()               # the user cancels; nothing is pasted
+        APP.processEvents()
+        self.assertEqual(len(self.notices()), 1)
+        self.assertEqual(self.whats('session paste'), [])
+
+    def test_a_session_that_ends_without_text_shows_the_pending_warning_too(self):
+        host = self.host(None)
+        watch = self.watch_for(host, *[NOISY] * 3)
+        self.begin(host)
+        for _ in range(3):
+            host.on_take_recorded(AUDIO)        # three segments, none of which was recognised
+        self.end(host, watch)
+        self.assertEqual(self.whats('session paste'), [])
+        self.assertEqual(len(self.notices()), 1)
+
+    def test_a_session_after_a_shown_warning_does_not_repeat_it(self):
+        host = self.host(None)
+        watch = self.watch_for(host, *[NOISY] * 5)
+        self.begin(host)
+        for number in range(3):
+            self.segment(host, f'a{number} ')
+        self.end(host, watch)
+        self.begin(host)
+        for number in range(2):
+            self.segment(host, f'b{number} ')
+        self.end(host, watch)
+        self.assertEqual(len(self.notices()), 1)
+
+    def test_the_segments_are_checked_in_the_order_they_were_cut(self):
+        host = self.host(None)
+        watch = self.watch_for(host, *[CLEAN] * 4)
+        self.begin(host)
+        lengths = [16000 * n for n in (3, 5, 4, 6)]
+        for number, length in enumerate(lengths):
+            self.segment(host, f's{number} ', np.zeros(length, dtype=np.int16))
+        self.end(host, watch)
+        self.assertEqual(self.whats('check'), [('check', n) for n in lengths])
+
+    def test_segments_under_the_minimum_are_not_checked_and_change_nothing(self):
+        host = self.host(None)
+        host.mic_noise = watch = mic_noise.MicNoiseWatch(on_warning=host.mic_gate.warn)
+        self.addCleanup(watch.close)
+        self.begin(host)
+        for number in range(4):
+            self.segment(host, f's{number} ', np.zeros(16000, dtype=np.int16))     # 1 s each
+        self.end(host, watch)
+        self.assertFalse(watch.snapshot()['checked'])
+        self.assertEqual(self.notices(), [])
+
+
+class EveryRecordingModeHasTheHook(unittest.TestCase):
+    """A new recording mode, or a new recorder behind one, must be checked for the noise too: a
+    mode whose recorder is not hooked to on_take_recorded fails here (#150)."""
+
+    def modes(self):
+        cm = ConfigManager()
+        modes = cm.load_config_schema()['recording_options']['recording_mode']['options']
+        self.assertGreaterEqual(len(modes), 4)           # the control: the schema was read
+        return modes
+
+    def start_in(self, mode, mic_gate=None):
+        host = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        QObject.__init__(host)
+        host.result_thread = None
+        host.local_model = 'MODEL'
+        host.rec_indicator = None
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        cm.config['recording_options']['recording_mode'] = mode
+        for patcher in (mock.patch.object(ConfigManager, '_instance', cm),
+                        mock.patch.object(QThread, 'start')):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name in ('update_tray_status', 'note_status', 'on_transcription_complete',
+                     'note_transcription_timing', 'reload_backend_if_pending',
+                     'on_session_ended', 'on_recognising', 'on_take_recorded'):
+            setattr(host, name, mock.Mock(name=name))
+        if mic_gate is not None:
+            host.mic_gate = mic_gate
+        host.start_result_thread()
+        return host
+
+    def test_every_mode_of_the_schema_hands_its_takes_to_on_take_recorded(self):
+        for mode in self.modes():
+            with self.subTest(mode=mode):
+                host = self.start_in(mode)
+                host.result_thread.takeSignal.emit(AUDIO)
+                host.on_take_recorded.assert_called_once()
+                np.testing.assert_array_equal(host.on_take_recorded.call_args.args[0], AUDIO)
+
+    def test_only_a_continuous_session_holds_the_warning_back(self):
+        for mode in self.modes():
+            with self.subTest(mode=mode):
+                shown = []
+                host = self.start_in(mode, mic_gate=mic_noise.WarningGate(lambda: shown.append(1)))
+                host.mic_gate.warn()
+                self.assertEqual(shown, [] if mode == 'continuous' else [1])
+
+    def test_the_two_recorders_are_both_among_the_modes(self):
+        kinds = {type(self.start_in(mode).result_thread).__name__ for mode in self.modes()}
+        self.assertEqual(kinds, {'ResultThread', 'ContinuousRecorder'})
 
 
 class HookedToTheOneTakeRecorder(unittest.TestCase):
