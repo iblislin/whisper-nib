@@ -46,13 +46,19 @@ class A_Wrapping(unittest.TestCase):
             self.assertLessEqual(self.metrics.horizontalAdvance(line), width, line)
 
     def test_a_latin_text_breaks_between_words(self):
-        width = 260
-        lines = wrap_lines(LATIN.strip(), self.font, width)
-        self.assertGreater(len(lines), 2)
-        for line in lines:
-            self.assertLessEqual(self.metrics.horizontalAdvance(line), width, line)
-        # no word was cut: every word of the text is whole in one line
-        self.assertEqual(' '.join(' '.join(lines).split()), ' '.join(LATIN.split()))
+        # Qt lets the space a line breaks at hang over the edge, where nothing is drawn: what has to
+        # fit is the line without it. Many widths, because whether that space crosses the edge
+        # depends on the font, which another test of the same process may have loaded (#149).
+        hanging = 0
+        for width in range(230, 420):
+            lines = wrap_lines(LATIN.strip(), self.font, width)
+            self.assertGreater(len(lines), 2)
+            for line in lines:
+                self.assertLessEqual(self.metrics.horizontalAdvance(line.rstrip(' ')), width, line)
+                hanging += self.metrics.horizontalAdvance(line) > width
+            # no word was cut: every word of the text is whole in one line
+            self.assertEqual(' '.join(' '.join(lines).split()), ' '.join(LATIN.split()))
+        self.assertGreater(hanging, 0)      # the case above did occur
 
     def test_a_closing_mark_never_starts_a_line_and_an_opening_one_never_ends_one(self):
         text = '他說「今天天氣很好，我們一起去公園散步。」然後她回答「好啊，我也想去。」' * 3
