@@ -6,6 +6,7 @@
 這份文件回答三個問題：新訓練用哪些資料、每一份**授權是什麼、能不能再散布、要不要標示來源**；
 **哪些放進公開的 Hugging Face 資料集、哪些由 notebook 自己去原處下載**；以及**為什麼不再用合成語音**。
 授權文字在 2026-12-12 重新讀過原文（出處附在最後）；查不到的寫「未能確認」。**這不是法律意見**；公開發佈由維護者決定，本次沒有上傳任何東西。
+**r6（#111）用的資料與授權在最後的「r6 的訓練資料與授權」一節（2026-12-17）**；上面各節說的是 2026-12-12 為 Colab 訓練準備的資料。
 
 ## 結論
 
@@ -163,6 +164,143 @@ hf upload-large-folder iblislin/whisper-zhtw-train-real /path/to/whisper-zhtw-tr
 3. **Common Voice 的鏡像。** 官方在 Hugging Face 的版本已移除，我們依賴第三方鏡像 `fsicoli/common_voice_17_0`；放進我們的資料集可以避免它哪天消失。
    Mozilla 現行條款（Data Collective）對它之前以 CC0 釋出的舊版本怎麼說，未能確認；CC0 的拋棄文字寫明不可撤回。
 4. **NTUML2021 的授權確認。** 若日後想轉發它，需要先向權利人（課程講者與資料集作者）確認；目前不需要。
+
+## r6 的訓練資料與授權（2026-12-17，#111）
+
+r6（r4 的後繼者，model card 草稿在 [`model-cards/whisper-turbo-zhtw-r6.md`](model-cards/whisper-turbo-zhtw-r6.md)）的資料與上面「新訓練用的資料」不同：
+多了 Common Voice 25（標籤由模型產生）與維護者較多的標註錄音，也用了兩個模型來**產生或過濾標籤**。
+這一節逐項回答：授權寫在哪裡、原文怎麼說、有什麼條件、我們怎麼做、可不可以發佈用它訓練出來的模型。
+**頁面都在 2026-12-17 重新讀過**（網址與引文見最後的出處表）；讀不到的寫「未能讀到」，沒有猜。**這不是法律意見**；沒有上傳、發佈任何東西。
+
+r6 沒有使用任何合成語音。資料量：76,065 列、不重複的音訊 69.87 小時（`mix_summary.json`）。
+
+### 判定一覽
+
+「判定」只有三種：**可以公開**（可以發佈用它訓練的模型）、**需要維護者決定**、**未能確認**。
+
+| 來源 | 列數／小時 | 授權 | 判定 |
+|---|---|---|---|
+| Common Voice 17.0 zh-TW（train、dev 多出來的、`other`） | 41,080／41.12 | CC0 1.0 | **可以公開**（取自第三方鏡像，見註） |
+| Common Voice 25.0 zh-TW（`validated`、`other`；標籤由模型產生） | 28,601／25.16 | 鏡像卡片寫 CC0 1.0；來源頁的條款**未能讀到** | **需要維護者決定** |
+| NTUML2021（`ky552/ML2021_ASR_ST`） | 3,000／1.82 | 上傳者在卡片寫 MIT | **未能確認**（與 r3.2、r4 相同的狀況） |
+| 維護者自己的標註錄音 | 846 段 ×4 ＝ 3,384／1.77（不重複） | 維護者本人的聲音與文字 | **需要維護者決定**（內容確認與草稿來源，見下） |
+| v3t2b（我們自己的 `whisper-large-v3` LoRA 微調）：產生 Common Voice 25 的標籤 | 無資料列 | 基底 Apache-2.0；輸出沒有限制 | **可以公開** |
+| `CohereLabs/cohere-transcribe-2.0`：與 v3t2b 一致才採用的第二個標籤來源 | 無資料列 | Apache-2.0（卡片與模型中繼資料） | **可以公開**（repo 裡沒有 LICENSE 檔，見下） |
+| `dropbox-dash/faster-whisper-large-v3-turbo`（原名 `mobiuslabsgmbh/…`）：只用來過濾 Common Voice 17 的 `other` | 無資料列 | MIT | **可以公開** |
+| 基底 `openai/whisper-large-v3-turbo` | 無資料列 | MIT | **可以公開**（保留著作權聲明） |
+
+註：Common Voice 17 與 25 都是從 Hugging Face 上的第三方鏡像取得；Mozilla 的說法見下，CC0 的拋棄不可撤回，但說話者撤回同意時 Mozilla 沒有辦法讓鏡像跟著更新。
+
+### 1. Common Voice 17.0 zh-TW
+
+- **授權與出處。** 鏡像 `fsicoli/common_voice_17_0`：卡片 YAML `license: cc0-1.0`（Hugging Face API 的 `cardData.license` 也是 `cc0-1.0`），
+  內文「Licensing Information：Public Domain, CC-0」。CC0 1.0 的法律文字（<https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt>）：
+  權利人「irrevocably and unconditionally waives, abandons, and surrenders all of」其著作權及相關權利，涵蓋「publicity and privacy rights pertaining to a person's image or likeness」。
+- **條件。** 無：不要求標示、不要求相同方式分享、沒有禁止衍生、沒有禁止商用。
+- **我們做的。** 資料集卡片與 model card 致謝 Mozilla Common Voice（禮貌，不是義務）；錄音者的 `client_id` 在任何公開資料裡都換成匿名編號；不嘗試辨識說話者。
+- **鏡像的問題。** `mozilla-foundation/common_voice_17_0` 現在只剩一段說明：「Effective October 2025, Mozilla Common Voice datasets are now exclusively available through Mozilla Data Collective」。
+  Mozilla 的 FAQ（見出處）說明不在第三方平台提供的理由：「when someone chooses to revoke their consent to be included in a dataset, we need a way to remove them from the dataset and update the data listings. When a given dataset is mirrored and hosted in multiple places, it becomes difficult to respect these requests」。
+  也就是：我們取得的副本不會隨 Mozilla 的移除名單更新。這不改變 CC0 對已取得副本的效力，但維護者要知道這一點（model card 的下架一節已寫明）。
+- **判定：可以公開。**
+- 組成（訓練資料摘要）：train 7,113 段（6.48 小時）、dev 多出來的 4,682 段（4.40 小時）、未驗證 `other` 通過回讀檢查的 29,302 段（30.26 小時）＝ 41,097 段；
+  r6 再扣掉句子與評估集相同的 17 段，留下 41,080 段（41.12 小時）。回讀檢查的方法與局限見上一節「額外的 Common Voice 資料」。
+
+### 2. Common Voice 25.0 zh-TW（r6 新增，標籤由模型產生）
+
+- **取得方式。** 第三方鏡像 `OpenFormosa/common_voice_25_zh-TW`（固定在某個 revision，取 `validated` 與 `other` 兩個 split；鏡像的 Hugging Face 更新時間 2026-12-05）。
+  不是從 Mozilla Data Collective（MDC）下載的。
+- **授權與出處（鏡像卡片）。** YAML `license: cc0-1.0`；內文：「The source dataset is released under CC0-1.0. The Mozilla Data Collective page also lists additional restrictions and constraints:
+  Do not attempt to determine the identity of speakers in Common Voice datasets. / The source page states that re-hosting or re-sharing the dataset is forbidden. /
+  Use of this mirror should follow the Mozilla Data Collective dataset page and its current terms.」
+- **來源頁沒有讀到。** 鏡像卡片指向的 MDC 頁面 `https://mozilladatacollective.com/datasets/cmn2g7eaj01fio10769r1m96n`：
+  不登入時，頁面（用一般下載與用瀏覽器開，結果相同）只顯示「Dataset removed ／ Sorry, this dataset has been removed.」；
+  同一個資料集的 API 回應 HTTP 403 `{"error":"Access to this dataset has not been granted"}`。
+  所以**這份資料集本身的授權與「額外限制」原文沒有讀到**；上面那三條只是鏡像卡片轉述的。頁面顯示「已移除」是這個資料集真的被移除，還是只對沒有登入的人這樣顯示，**未能確認**。
+- **MDC 的服務條款**（<https://mozilladatacollective.com/terms>，頁面標示 Last Updated：October 28, 2026）：
+  - 「All licenses for access to and use of Datasets are granted to you directly by the applicable Data Provider, under that Data Provider's license terms for such Dataset」，
+    「Your rights to use any Dataset are solely as granted in that Data Consumer License.」
+  - 附錄 1（Supplemental Dataset Use Terms）：「Data Consumer shall not … scrape, mirror, or redistribute the Dataset」；
+    「Data Consumer shall ensure that any synthetic data, derivative datasets, or model outputs generated using the Dataset (a) do not contain personal data, copyrighted material without authorization, harmful or unlawful speech, or other prohibited content, and (b) are clearly disclosed to downstream users as machine-generated.」
+  - 這些條款對「從 MDC 下載的人」生效。我們不是從 MDC 下載的；條款是否也約束從鏡像取得的副本，**未能確認**。附錄 1 的「model outputs」是否包含訓練出來的語音辨識模型權重，也未能確認（我的讀法：權重不是「generated using the Dataset 的輸出」，但這是判斷，不是條文）。
+- **條件。** 若 CC0 成立：無。若來源頁的額外限制適用：不辨識說話者（我們沒有）、不再散布資料集（我們沒有散布；訓練資料不上傳）。
+- **標籤是模型輸出。** 這 28,601 段的標籤是 v3t2b 的輸出，且與 Cohere Transcribe 2 的輸出一致才採用（兩個模型的授權見下）；Common Voice 自己的句子不是標籤。
+  model card 已寫明這部分是模型標註，這也符合附錄 1(b)「clearly disclosed … as machine-generated」的精神。
+- **我們做的。** 評估集（Common Voice 17 test 整份、維護者 50 段、formosaspeech）與這部分資料的音訊、句子、說話者重疊都是 0（`mix_summary.json` 的 `hits_in_the_finished_mix: 0`，並有放入已知重疊列的對照檢查）；
+  取樣時每位說話者上限 2 %（最後留下的 28,601 段裡單一說話者最多佔 3.55 %），不辨識說話者。
+- **判定：需要維護者決定。** 這部分佔訓練步數 37.6 %。CC0 在鏡像卡片上成立，但來源頁已讀不到、鏡像自己警告來源禁止再散布、MDC 的條款又比 CC0 嚴；
+  **沒有做拿掉這部分資料的對照訓練**，所以不知道拿掉的代價。選項：（a）照現況發佈，model card 如實寫出；（b）發佈前先向 Mozilla 或鏡像維護者確認；（c）不含這部分，重新訓練一輪。
+
+### 3. NTUML2021（`ky552/ML2021_ASR_ST`）
+
+- **授權與出處。** 卡片（<https://huggingface.co/datasets/ky552/ML2021_ASR_ST>）YAML 的 `dataset_info` 底下有 `license: mit`；
+  Hugging Face API 的 `cardData.license` 是空的（所以頁面不顯示授權欄位）。卡片內文只寫「This dataset contains the audio recordings, the transcriptions, and the English translation of the transcriptions of the Machine Learning Course in 2021 at National Taiwan Univeristy」，
+  並請使用者引用 Yang 等人（ICASSPW 2024）的論文。卡片最後修改 2024-12-21，與 2026-12-12 讀到的內容相同。
+- **條件。** 若 MIT 成立：保留著作權與授權聲明（卡片沒有給著作權人名字）。我們只用 3,000 段、不轉發。
+- **問題。** MIT 是上傳者自己的聲明；錄音是課程講者的講課，講者與標註者是否授權，沒有向權利人確認。
+- **我們做的。** 不轉發音訊；引用論文。r3.2 與 r4 已經用同樣的 3,000 段（抽樣方式相同）發佈。
+- **判定：未能確認。** 影響小（3.9 % 的訓練步數、1.82 小時），也可以拿掉（需要重新訓練一輪）；維護者決定要沿用 r3.2、r4 的處理，還是這一輪起不再使用。
+
+### 4. 維護者自己的標註錄音
+
+- 846 段（849 段扣掉 3 段句子與評估集相同的），1.77 小時，每段重複 4 份。聲音與文字都是維護者本人的，沒有第三方授權問題；錄音與逐字稿不散布。
+  標籤只取維護者按「接受」或「修正」的文字（`accept`、`edit`），不取模型原本的草稿；`weak`、`exclude` 的不用（r4 的建置工具的規則；r6 沿用，細節我沒有逐行核對）。
+- 兩件需要維護者確認的事，**我沒有也不應該讀這些錄音的內容**，所以無法代為確認：
+  1. **內容。** r4 用了 312 段；r6 多了 486 段新的。權重可能記住片語，請維護者確認這些口述裡沒有第三方的個人資料、病人資訊、機密或不想公開的內容。
+  2. **「接受」的標籤來自哪個模型。** 維護者「接受」的文字原本是某個模型給的草稿，所以它也是模型的輸出。檔案裡沒有記錄當時是哪個模型（我讀過的 `r4-prep.md` 與建置工具只說明取 `corrected`）；
+     可能的候選是原版 `large-v3-turbo`（MIT）與我們自己的 r3.2、r4（Apache-2.0），授權都沒有限制輸出，但這是推測，未能確認。
+- **判定：需要維護者決定**（上面兩點）。
+
+### 5. 只負責產生或過濾標籤的模型
+
+| 模型 | 做了什麼 | 授權與出處 | 授權對「用它的輸出訓練」怎麼說 | 判定 |
+|---|---|---|---|---|
+| v3t2b：`openai/whisper-large-v3`＋LoRA（我們訓練；資料是 Common Voice 17、NTUML2021 與維護者 363 段） | 為 Common Voice 25 產生標籤文字 | 基底 `openai/whisper-large-v3` 卡片 `license: apache-2.0`（<https://huggingface.co/openai/whisper-large-v3>） | Apache-2.0 的條文沒有限制輸出；卡片的使用說明（Evaluated Use）只有建議：「we caution against using Whisper models to transcribe recordings of individuals taken without their consent」，不是授權條件。它的訓練資料有第 3 項（NTUML2021）的疑問，輸出文字也沿用同樣的狀況 | **可以公開** |
+| `CohereLabs/cohere-transcribe-2.0`（2B；加拿大公司） | 第二個標籤來源：只有它與 v3t2b 一致的片段才採用，並**不**直接提供標籤文字 | 卡片 YAML `license: apache-2.0`，卡片表格「License：Apache 2.0」；Hugging Face API 回報同樣的授權，非 gated（<https://huggingface.co/CohereLabs/cohere-transcribe-2.0>）。repo 裡**沒有 LICENSE 檔**（`/raw/main/LICENSE` 回 404），授權只在卡片與中繼資料 | 卡片沒有任何關於使用輸出、或用輸出訓練其他模型的限制或條件；Apache-2.0 本身也沒有。它的訓練資料來源沒有審查 | **可以公開**（授權只靠卡片，沒有 LICENSE 檔） |
+| `dropbox-dash/faster-whisper-large-v3-turbo`（原名 `mobiuslabsgmbh/faster-whisper-large-v3-turbo`；OpenAI turbo 的 CTranslate2 轉換） | 只用來過濾 Common Voice 17 的 `other`（轉寫後與標註比對，差太多的丟掉）；不產生任何訓練標籤 | 卡片 `license: mit`（<https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo>，轉址到現名） | MIT 沒有限制輸出 | **可以公開** |
+| 基底 `openai/whisper-large-v3-turbo` | r6 的基底權重（合併後的衍生模型） | 卡片 `license: mit`（<https://huggingface.co/openai/whisper-large-v3-turbo>） | 衍生模型要保留 MIT 的著作權與授權聲明（Copyright (c) 2022 OpenAI），r4 的 model card 已這樣做 | **可以公開** |
+
+沒有用到的：Breeze-ASR-25（只在評估時當比較基準）、r5t、Cohere Transcribe 2 Nano（只評估）、串流 Zipformer（#70）的自動標註資料（r6 的資料來源只有上面四項，見 `mix_summary.json` 的 `sources`）。
+文字轉換用的 OpenCC 是工具，不是模型，不在這張表裡。
+
+### 6. 沒有用來訓練、但在流程裡出現的資料
+
+- **Common Voice 17 test 整份**（4,982 段、1,210 位說話者）、**維護者 50 段評估集**、**formosaspeech**（上游是政府資料開放授權條款第 1 版，只用來評估）：
+  只用來當「訓練資料不可以和它重疊」的比對對象，依音訊雜湊、句子、說話者核對。它們的音訊沒有放進訓練。
+- **300 段 dev**：Common Voice 17 dev 的 300 段，只用來記錄 dev loss 與選 checkpoint（CC0，授權同第 1 項）。
+
+### 需要維護者在發佈前決定的事
+
+1. **Common Voice 25**：照現況發佈、先向 Mozilla 或鏡像維護者確認，還是不含這部分重新訓練（第 2 項）。
+2. **NTUML2021**：沿用 r3.2、r4 的處理，還是這一輪起不再使用（第 3 項）。
+3. **維護者新增的 486 段錄音**：內容是否可以讓權重記住；「接受」標籤的草稿是哪個模型（第 4 項）。
+4. **權重的授權標示**：草稿沿用 r4 的 Apache-2.0，請確認。
+5. **檔案放哪裡**：card 草稿放在 `docs/model-cards/`（草稿區）；`docs/models/` 是已發佈模型的 card，且 app 的程式與測試指定 r4 的路徑。發佈時才移過去並更新對應的程式與測試。
+6. **ggml 檔還沒有轉換**；Hugging Face 兩個 repo 要新增 tag `r6`（上傳與發佈都由維護者親手做）。
+
+### 這次沒能讀到的
+
+- Mozilla Data Collective 上 Common Voice 25 zh-TW 的授權原文與額外限制（頁面顯示已移除，API 沒有授權存取）。
+- Mozilla 對「已以 CC0 釋出的 Common Voice 舊版本，在第三方鏡像上」的明確說明；只讀到 FAQ 的一般性說法。
+- NTUML2021 講課人與標註者的授權。
+- Cohere Transcribe 2 的 repo 之外是否有其他授權文件（repo 裡沒有 LICENSE 檔）。
+- 兩個標籤模型各自的訓練資料來源（沒有審查）。
+
+### 出處（2026-12-17 讀取）
+
+| 內容 | 位置 |
+|---|---|
+| Common Voice 17 鏡像卡片與 API | <https://huggingface.co/datasets/fsicoli/common_voice_17_0>（`license: cc0-1.0`） |
+| Mozilla 官方 Common Voice 17 的搬遷說明 | <https://huggingface.co/datasets/mozilla-foundation/common_voice_17_0> |
+| Mozilla FAQ：Common Voice 能不能從其他平台取得 | <https://community.mozilladatacollective.com/faq-can-i-get-the-common-voice-or-other-mdc-datasets-from-other-platforms-like-github-or-hugging-face/> |
+| Common Voice 25 zh-TW 鏡像卡片與 API | <https://huggingface.co/datasets/OpenFormosa/common_voice_25_zh-TW>（`license: cc0-1.0`） |
+| Common Voice 25 zh-TW 的來源頁（「Dataset removed」） | <https://mozilladatacollective.com/datasets/cmn2g7eaj01fio10769r1m96n>（API 回 403） |
+| MDC 服務條款與附錄 1 | <https://mozilladatacollective.com/terms>（Last Updated：October 28, 2026） |
+| CC0 1.0 法律文字 | <https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt> |
+| NTUML2021 卡片 | <https://huggingface.co/datasets/ky552/ML2021_ASR_ST> |
+| Cohere Transcribe 2 卡片與 API | <https://huggingface.co/CohereLabs/cohere-transcribe-2.0>（`license: apache-2.0`） |
+| whisper-large-v3、large-v3-turbo 卡片 | <https://huggingface.co/openai/whisper-large-v3>、<https://huggingface.co/openai/whisper-large-v3-turbo> |
+| faster-whisper-large-v3-turbo 卡片 | <https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo> |
+| r6 的資料摘要、標籤品質報告、評估結果 | 訓練機器上的 `mix_summary.json`、`quality-report.json`、`tables.md`、`pairdiff.md`、`scores.txt`（不在本 repo） |
 
 ## 出處（2026-12-12 讀取）
 
