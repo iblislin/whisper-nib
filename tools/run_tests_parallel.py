@@ -229,6 +229,27 @@ def collect_garbage_widgets():
         gc.collect()
 
 
+def reset_application_look():
+    """Give the next module an application that looks as a new one does.
+
+    A module that applies the program's theme and leaves it there changes the font, the palette and
+    the style sheet for every module behind it in the shard; which ones those are changes with the
+    measured durations. Four unrelated tests failed that way on 2026-12-17 (#149)."""
+    widgets = sys.modules.get('PySide6.QtWidgets')
+    app = None if widgets is None else widgets.QApplication.instance()
+    if app is None or not app.inherits('QApplication'):
+        return
+    from PySide6.QtGui import QFontDatabase, QPalette
+    theme = sys.modules.get('whisperwriter.ui.theme')
+    if theme is not None:
+        theme.remove_theme_helpers(app)
+    if app.styleSheet():
+        from whisperwriter.ui.widgets.widget_lists import set_style_sheet
+        set_style_sheet(app, '')
+    app.setPalette(QPalette())
+    app.setFont(QFontDatabase.systemFont(QFontDatabase.GeneralFont))
+
+
 def left_without_widgets(name):
     """The report entry's error when module `name` left an application that can hold no widget
     behind (a QCoreApplication or QGuiApplication), else None.
@@ -264,6 +285,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
         started = time.monotonic()
         flush_deferred_deletes()
         collect_garbage_widgets()
+        reset_application_look()
         reset_fomantic_config()        # before the import: a module may apply the theme there
         try:
             suite = loader.loadTestsFromName(name)

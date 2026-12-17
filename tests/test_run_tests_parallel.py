@@ -518,6 +518,9 @@ class OrderDependenceTest(unittest.TestCase):
         # test_status_preview's first widget aborted the shard ("Cannot create a QWidget
         # without QApplication", exit -6)
         ('test_transcript_job', 'test_status_preview'),
+        # test_appimage leaves the program's theme on the application (#149)
+        ('test_appimage', 'test_semantic_labeled_buttons'),
+        ('test_appimage', 'test_set_style_gc'),
         # the other two modules that used to make a QCoreApplication
         ('test_transcript_queue', 'test_status_preview'),
         ('test_transcript_store', 'test_status_preview'),
