@@ -253,10 +253,21 @@ class OurOwnModel(unittest.TestCase):
                          (data['key'], data['name'], data['tag'], data['prefix']))
         self.assertTrue(own.prefix.startswith('ct2-') and own.prefix.endswith('-'))
         self.assertIn(own.key.split('-')[-1], own.tag)        # the release of the same round
-        # the round the maintainer named (2026-12-11): r4, one asset per file, no archive
+        # the round of #152: r6, one asset per file, no archive (r4 until then)
         self.assertEqual((own.key, own.name, own.tag, own.prefix),
-                         ('whisper-turbo-zhtw-r4', 'whisper-turbo-zhtw r4',
-                          'models-whisper-turbo-zhtw-r4', 'ct2-whisper-turbo-zhtw-r4-'))
+                         ('whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw r6',
+                          'models-whisper-turbo-zhtw-r6', 'ct2-whisper-turbo-zhtw-r6-'))
+
+    def test_the_generator_and_the_written_file_name_the_same_round(self):
+        # #152: tools/ct2_catalogue.py writes `own` from its OWN constant (it used to keep whatever
+        # the file said), so the tool and src/whisperwriter/ct2_catalogue.json cannot drift apart
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'ct2_catalogue_tool', os.path.join(REPO, 'tools', 'ct2_catalogue.py'))
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.assertEqual(tool.OWN, ct2_models._read_catalogue()['own'])
+        self.assertEqual(tool.OWN['tag'], models.NEWEST.tag)       # the same round as the whisper.cpp list
 
     def test_pointing_it_at_another_round_changes_the_release_the_assets_and_the_folder(self):
         r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,

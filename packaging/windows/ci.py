@@ -220,7 +220,7 @@ def legacy_name(name):
     name, or the same name (the VAD); None for a file it did not have."""
     for spec in models.MODEL_ASSETS:
         if spec.file == name:
-            # only the r3.2 round had an earlier name; r4's files are new bytes (None)
+            # only the r3.2 round had an earlier name; r4's and r6's files are new bytes (None)
             return next(iter(models.asset_names(spec)[1:]), None)
     return name if name in LEGACY_RELEASE else None
 

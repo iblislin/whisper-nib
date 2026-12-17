@@ -214,7 +214,7 @@ class Checks(ControllerCase):
 
     def test_the_full_msis_bundled_model_is_checked_too(self):
         install = os.path.join(self.root, 'install')
-        # an rc.5 install: the legacy-named file is the r3.2 model (the neutral name is r4's)
+        # an rc.5 install: the legacy-named file is the r3.2 model (the neutral name is the newest round's)
         bundled = self.put(models.LEGACY_BUNDLED_FILES[0], self.gh.model,
                            os.path.join(install, 'models'))
         with open(os.path.join(install, 'models', 'variant.txt'), 'w') as f:
@@ -309,7 +309,7 @@ class Download(ControllerCase):
 class Names(unittest.TestCase):
     def test_a_short_name_per_catalogue_model(self):
         self.assertEqual([models.short_name(s) for s in models.MODEL_ASSETS],
-                         ['r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
+                         ['r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
 
     def test_the_catalogue_key_of_a_path(self):
         self.assertEqual(models.catalogue_key(os.path.join('x', Q8)), 'q8_0')
@@ -457,14 +457,18 @@ class States(ListCase):
         self.assertEqual(self.list.status_text('q8_0'), '使用中')
         self.assertTrue(self.list.button('q8_0').isHidden())
 
-    def test_an_r4_file_is_the_r4_row_and_an_r3_2_file_still_the_r3_2_row(self):
-        # #78: both rounds are in the list; the file's name decides the row, never its size
+    def test_each_round_has_its_own_row_and_the_file_name_decides_it(self):
+        # #78, #152: every round is in the list; the file's name decides the row, never its size
+        self.put('ggml-whisper-turbo-zhtw-r6-q8_0.bin', b'r6')
         self.put('ggml-whisper-turbo-zhtw-r4-q8_0.bin', b'r4')
         self.put(Q8, b'r32')
-        os.utime(os.path.join(self.dir, Q8), (1, 1))         # the r4 file is the newest
+        os.utime(os.path.join(self.dir, Q8), (1, 1))         # the r6 file is the newest
+        os.utime(os.path.join(self.dir, 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'), (2, 2))
         self.list.refresh()
-        self.assertEqual(self.state('r4-q8_0'), 'in_use')
+        self.assertEqual(self.state('r6-q8_0'), 'in_use')
+        self.assertEqual(self.state('r4-q8_0'), 'downloaded')
         self.assertEqual(self.state('q8_0'), 'downloaded')
+        self.assertEqual(self.state('r6-f16'), 'absent')
         self.assertEqual(self.state('r4-f16'), 'absent')
         self.assertEqual(self.state('f16'), 'absent')
 
@@ -472,9 +476,14 @@ class States(ListCase):
         self.assertEqual([self.list.table.cell(r, 0).text() for r in self.list.group_rows],
                          ['最新', '舊版'])
         self.assertEqual(sorted(self.list.group_members.values()),
-                         sorted([['r4-q8_0', 'r4-f16'], ['q8_0', 'f16']]))
-        self.assertLess(self.list.row_of['r4-q8_0'], self.list.row_of['r4-f16'])
-        self.assertLess(self.list.row_of['r4-f16'], self.list.row_of['q8_0'])
+                         sorted([['r6-q8_0', 'r6-f16'], ['r4-q8_0', 'r4-f16', 'q8_0', 'f16']]))
+        # r6 on top, then r4, then r3.2: the older rounds under 「舊版」 in order, newest first
+        order = ['r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16']
+        rows = [self.list.row_of[k] for k in order]
+        self.assertEqual(rows, sorted(rows))
+        self.assertLess(self.list.group_rows[0], rows[0])
+        self.assertLess(rows[1], self.list.group_rows[1])
+        self.assertLess(self.list.group_rows[1], rows[2])
 
     def test_a_group_title_is_one_bold_left_aligned_cell_across_every_column(self):
         self.show_list()
@@ -504,7 +513,7 @@ class States(ListCase):
         from whisperwriter.ui import theme
         primary = {k for k in self.list.keys()
                    if self.list.button(k).property(theme.VARIANT) == theme.PRIMARY_VARIANT}
-        self.assertEqual(primary, {'r4-q8_0'})
+        self.assertEqual(primary, {'r6-q8_0'})
 
     def test_a_downloaded_model_not_in_use_offers_use(self):
         self.put(Q8, self.gh.model)

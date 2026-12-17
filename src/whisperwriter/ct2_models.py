@@ -14,7 +14,7 @@ A CT2 model is a FOLDER (model.bin, config.json, tokenizer.json, ...). The catal
   whisper.cpp ones: its files are release assets named `<prefix><file name>` (model.bin,
   config.json, ...), listed with their SHA-256 in that release's SHA256SUMS.txt. Which release
   (`tag`), which prefix and the model's key and name are DATA, the `own` entry of
-  ct2_catalogue.json, so a new round of the model (r4, ...) is a one-line edit there. Until the
+  ct2_catalogue.json, so a new round of the model (r6, ...) is a one-line edit of `OWN` in tools/ct2_catalogue.py. Until the
   assets are uploaded the row is not shown (a copy already on this computer still is).
 
 Every model lives in the app's models folder, in `<models dir>/ct2/<key>/` (models.models_dir();

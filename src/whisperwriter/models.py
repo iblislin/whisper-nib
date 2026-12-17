@@ -17,8 +17,8 @@ install is replaced. Everything about where a model lives and how it gets there 
 - `resolve_model()`: the model in use -- the configured path, else the newest model of the
   models directory, else the model bundled by the full MSI; None is a NORMAL state ("no model
   yet"), never an error (`model_missing()` is the question the app asks);
-- `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r4 is
-  the newest and recommended, r3.2 stays listed as older) through the GitHub API, in the order of
+- `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r6 is
+  the newest and recommended, r4 and r3.2 stay listed as older) through the GitHub API, in the order of
   MODEL_ASSETS, with their size, a short description and the SHA256SUMS.txt of their own release;
 - `check_local()` / `DigestCache` (rc.6 item 16): hash the local candidates (the models directory
   and an rc.5 install's bundled model) and compare them with the release's SHA256SUMS.txt;
@@ -61,6 +61,8 @@ APP_VARIANT = 'app'                             # the app-only MSI's name in fil
 ModelRound = collections.namedtuple('ModelRound', 'key name tag card')
 CARD_BASE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/models/'
 ROUNDS = (
+    ModelRound('r6', 'whisper-turbo-zhtw r6', 'models-whisper-turbo-zhtw-r6',
+               CARD_BASE + 'whisper-turbo-zhtw-r6.md'),
     ModelRound('r4', 'whisper-turbo-zhtw r4', 'models-whisper-turbo-zhtw-r4',
                CARD_BASE + 'whisper-turbo-zhtw-r4.md'),
     ModelRound('r3.2', 'whisper-turbo-zhtw r3.2', 'models-whisper-turbo-zhtw-r3.2',
@@ -74,7 +76,9 @@ MODELS_TAG = NEWEST.tag         # the newest round's release: what the MSI bundl
 # every later round's is '<round>-<variant>'), variant: the file's quantisation, round: ROUNDS key
 ModelAsset = collections.namedtuple('ModelAsset', 'key file recommended round variant')
 MODEL_ASSETS = (
-    ModelAsset('r4-q8_0', 'ggml-whisper-turbo-zhtw-r4-q8_0.bin', True, 'r4', 'q8_0'),
+    ModelAsset('r6-q8_0', 'ggml-whisper-turbo-zhtw-r6-q8_0.bin', True, 'r6', 'q8_0'),
+    ModelAsset('r6-f16', 'ggml-whisper-turbo-zhtw-r6-f16.bin', False, 'r6', 'f16'),
+    ModelAsset('r4-q8_0', 'ggml-whisper-turbo-zhtw-r4-q8_0.bin', False, 'r4', 'q8_0'),
     ModelAsset('r4-f16', 'ggml-whisper-turbo-zhtw-r4-f16.bin', False, 'r4', 'f16'),
     ModelAsset('q8_0', 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin', False, 'r3.2', 'q8_0'),
     ModelAsset('f16', 'ggml-whisper-turbo-zhtw-r3.2-f16.bin', False, 'r3.2', 'f16'),

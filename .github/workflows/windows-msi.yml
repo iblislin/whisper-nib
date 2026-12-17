@@ -308,7 +308,7 @@ jobs:
 
       # The models release and its file names come from src/whisperwriter/models.py, the constant the app
       # shares (rc.5 item 22); nothing here spells them out. #78: that is the NEWEST round's release
-      # (r4), so the MSIs bundle r4; the older rounds are listed in the app but no package carries
+      # (r6), so the MSIs bundle r6; the older rounds are listed in the app but no package carries
       # them. The downloaded files are verified against that release's SHA256SUMS.txt here, and the
       # model each full MSI installs is compared with the same file (install-test --sums).
       - name: Download and verify models

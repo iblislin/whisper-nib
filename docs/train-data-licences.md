@@ -167,7 +167,7 @@ hf upload-large-folder iblislin/whisper-zhtw-train-real /path/to/whisper-zhtw-tr
 
 ## r6 的訓練資料與授權（2026-12-17，#111）
 
-r6（r4 的後繼者，model card 草稿在 [`model-cards/whisper-turbo-zhtw-r6.md`](model-cards/whisper-turbo-zhtw-r6.md)）的資料與上面「新訓練用的資料」不同：
+r6（r4 的後繼者，model card 在 [`models/whisper-turbo-zhtw-r6.md`](models/whisper-turbo-zhtw-r6.md)）的資料與上面「新訓練用的資料」不同：
 多了 Common Voice 25（標籤由模型產生）與維護者較多的標註錄音，也用了兩個模型來**產生或過濾標籤**。
 這一節逐項回答：授權寫在哪裡、原文怎麼說、有什麼條件、我們怎麼做、可不可以發佈用它訓練出來的模型。
 **頁面都在 2026-12-17 重新讀過**（網址與引文見最後的出處表）；讀不到的寫「未能讀到」，沒有猜。**這不是法律意見**；沒有上傳、發佈任何東西。

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#78: the one-time notice 「有新的模型 whisper-turbo-zhtw r4［下載］［稍後］」 for a user whose model
+#78: the one-time notice 「有新的模型 whisper-turbo-zhtw r6［下載］［稍後］」 for a user whose model
 is an older round of the catalogue (src/whisperwriter/model_notice.py, update_ui.ask_new_model,
 main._offer_new_model).
 
@@ -47,6 +47,8 @@ from whisperwriter import models  # noqa: E402
 R32_Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 R32_F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 R4_Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
+R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
+R6_F16 = 'ggml-whisper-turbo-zhtw-r6-f16.bin'
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'
 
 
@@ -90,7 +92,7 @@ class WhoGetsIt(Machine):
         self.put(R32_Q8)
         rnd = self.pending()
         self.assertIsNotNone(rnd)
-        self.assertEqual((rnd.key, rnd.name), ('r4', 'whisper-turbo-zhtw r4'))
+        self.assertEqual((rnd.key, rnd.name), ('r6', 'whisper-turbo-zhtw r6'))
         self.assertIs(rnd, models.NEWEST)
 
     def test_the_model_under_its_0_2_0_name_is_still_the_r3_2_model(self):
@@ -110,13 +112,29 @@ class WhoGetsIt(Machine):
         self.put('ggml-mine.bin')
         self.assertIs(self.pending(options(path=mine)), models.NEWEST)
 
-    def test_a_user_already_on_the_newest_round_is_not(self):
+    def test_a_user_on_r4_is_offered_the_newest_round_as_r3_2_users_were(self):
+        # #152: r4 was the newest; now it is an older round, so its user hears about r6
         self.put(R4_Q8)
+        self.assertIs(self.pending(), models.NEWEST)
+        self.assertEqual(models.NEWEST.key, 'r6')
+
+    def test_the_f16_of_r4_counts_too(self):
+        self.put('ggml-whisper-turbo-zhtw-r4-f16.bin')
+        self.assertIs(self.pending(), models.NEWEST)
+
+    def test_having_been_told_about_r4_does_not_hide_r6(self):
+        # a later round is a new notice: the r4 notice a r3.2 user dismissed earlier is no answer
+        self.put(R4_Q8)
+        self.assertIsNone(self.pending(state=['r6']))
+        self.assertIs(self.pending(state=['r4']), models.NEWEST)
+
+    def test_a_user_already_on_the_newest_round_is_not(self):
+        self.put(R6_Q8)
         self.assertIsNone(self.pending())
 
     def test_a_user_on_the_newest_rounds_f16_is_not_either(self):
         # newest round, but not the recommended file: still nothing newer exists
-        self.put('ggml-whisper-turbo-zhtw-r4-f16.bin')
+        self.put(R6_F16)
         self.assertIsNone(self.pending())
 
     def test_a_user_with_no_model_is_not(self):
@@ -139,14 +157,16 @@ class WhoGetsIt(Machine):
                 self.assertIsNone(self.pending(bad))
 
     def test_with_the_newest_recommended_file_already_here_there_is_nothing_to_offer(self):
-        # the user downloaded r4 by hand and went back to r3.2: they know it exists
-        self.put(R4_Q8, mtime=1)
+        # the user downloaded r6 by hand and went back to r3.2 (or r4): they know it exists
+        self.put(R6_Q8, mtime=1)
         mine = self.put(R32_Q8, mtime=2)
+        self.assertIsNone(self.pending(options(path=mine)))
+        mine = self.put(R4_Q8, mtime=3)
         self.assertIsNone(self.pending(options(path=mine)))
 
     def test_the_f16_of_the_newest_round_does_not_end_the_offer_of_the_recommended_q8_0(self):
         self.put(R32_Q8, mtime=1)
-        self.put('ggml-whisper-turbo-zhtw-r4-f16.bin', mtime=2)
+        self.put(R6_F16, mtime=2)
         mine = os.path.join(self.dir, R32_Q8)
         self.assertIs(self.pending(options(path=mine)), models.NEWEST)
 
@@ -165,18 +185,18 @@ class Once(Machine):
         os.makedirs(os.path.dirname(self.state_path()), exist_ok=True)
         with open(self.state_path(), 'w', encoding='utf-8') as f:
             json.dump({'heatmap_metric': 'words'}, f)
-        model_notice.dismiss('r4', environ=self.environ)
+        model_notice.dismiss('r6', environ=self.environ)
         with open(self.state_path(), encoding='utf-8') as f:
             state = json.load(f)
         self.assertEqual(state['heatmap_metric'], 'words')
-        self.assertEqual(state[model_notice.STATE_KEY], ['r4'])
+        self.assertEqual(state[model_notice.STATE_KEY], ['r6'])
 
     def test_dismissing_twice_records_it_once_and_another_round_stays_offered(self):
-        model_notice.dismiss('r4', environ=self.environ)
-        model_notice.dismiss('r4', environ=self.environ)
+        model_notice.dismiss('r6', environ=self.environ)
+        model_notice.dismiss('r6', environ=self.environ)
         model_notice.dismiss('r3.9', environ=self.environ)
         with open(self.state_path(), encoding='utf-8') as f:
-            self.assertEqual(json.load(f)[model_notice.STATE_KEY], ['r4', 'r3.9'])
+            self.assertEqual(json.load(f)[model_notice.STATE_KEY], ['r6', 'r3.9'])
         # a dismissal of an OLDER round says nothing about the newest
         os.remove(self.state_path())
         model_notice.dismiss('r3.9', environ=self.environ)
@@ -184,24 +204,24 @@ class Once(Machine):
 
     def test_a_later_round_is_a_new_notice(self):
         newer = models.ModelRound('r5', 'whisper-turbo-zhtw r5', 'models-whisper-turbo-zhtw-r5', 'x')
-        model_notice.dismiss('r4', environ=self.environ)
+        model_notice.dismiss('r6', environ=self.environ)
         state = model_notice.load_state(self.environ)
-        self.assertTrue(model_notice.is_dismissed('r4', state))
+        self.assertTrue(model_notice.is_dismissed('r6', state))
         self.assertFalse(model_notice.is_dismissed(newer.key, state))
 
     def test_a_broken_state_file_means_not_dismissed_and_is_repaired_by_the_next_write(self):
         os.makedirs(os.path.dirname(self.state_path()), exist_ok=True)
-        for broken in ('not json', '[]', '{"model_notice_dismissed": "r4"}', ''):
+        for broken in ('not json', '[]', '{"model_notice_dismissed": "r6"}', ''):
             with self.subTest(broken=broken):
                 with open(self.state_path(), 'w', encoding='utf-8') as f:
                     f.write(broken)
                 self.assertIs(self.pending(), models.NEWEST, 'control: the notice still comes')
-                model_notice.dismiss('r4', environ=self.environ)
+                model_notice.dismiss('r6', environ=self.environ)
                 self.assertIsNone(self.pending())
 
     def test_an_unwritable_state_never_raises(self):
         with mock.patch('builtins.open', side_effect=OSError('read-only')):
-            model_notice.dismiss('r4', environ=self.environ)       # best effort, like the heatmap
+            model_notice.dismiss('r6', environ=self.environ)       # best effort, like the heatmap
 
 
 class Dialog(unittest.TestCase):
@@ -216,7 +236,7 @@ class Dialog(unittest.TestCase):
     def test_it_names_the_round_links_the_model_card_and_offers_later_and_download(self):
         modal = self.modal()
         text = modal.text_label.text()
-        self.assertIn('whisper-turbo-zhtw r4', text)
+        self.assertIn('whisper-turbo-zhtw r6', text)
         self.assertIn(f'href="{models.NEWEST.card}"', text)
         self.assertIn('模型說明', text)
         self.assertEqual([b.text() for b in modal.buttons()], ['稍後', '下載'])
@@ -280,13 +300,13 @@ class Offer(unittest.TestCase):
     def test_download_opens_the_list_and_starts_the_recommended_download(self):
         self.offer()
         self.window.show_model_settings.assert_called_once_with()
-        self.controller.download.assert_called_once_with('r4-q8_0')
+        self.controller.download.assert_called_once_with('r6-q8_0')
         self.assertEqual(self.notes, [])
 
     def test_it_is_recorded_as_shown_before_the_question_so_any_answer_ends_it(self):
         self.answer = False
         self.offer()
-        self.assertEqual(self.calls, [('dismiss', 'r4'), ('ask', 'r4')])
+        self.assertEqual(self.calls, [('dismiss', 'r6'), ('ask', 'r6')])
         self.controller.download.assert_not_called()
         self.window.show_model_settings.assert_not_called()
 
@@ -296,7 +316,7 @@ class Offer(unittest.TestCase):
         from whisperwriter import update_ui
         with mock.patch.object(update_ui, 'ask_new_model', boom), self.assertRaises(RuntimeError):
             self.main._offer_new_model(self.host)
-        self.assertEqual(self.calls, [('dismiss', 'r4')])
+        self.assertEqual(self.calls, [('dismiss', 'r6')])
 
     def test_nothing_pending_asks_nothing_and_records_nothing(self):
         self.owed = None
@@ -310,7 +330,7 @@ class Offer(unittest.TestCase):
                 self.offer(self.make_host(**overrides))
                 self.assertEqual(self.calls, [])
         self.offer()                                    # control: a plain host does ask
-        self.assertEqual(self.calls, [('dismiss', 'r4'), ('ask', 'r4')])
+        self.assertEqual(self.calls, [('dismiss', 'r6'), ('ask', 'r6')])
 
     def test_a_download_that_cannot_start_says_so_and_points_at_the_list(self):
         self.controller.download.return_value = False

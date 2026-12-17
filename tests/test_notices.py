@@ -453,7 +453,7 @@ class ModelCard(unittest.TestCase):
 
     def test_the_model_card_exists_and_the_model_entry_points_at_it(self):
         self.assertTrue(os.path.isfile(os.path.join(REPO, notices.MODEL_CARD_PATH)), notices.MODEL_CARD_PATH)
-        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r4' in e.name)
+        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r6' in e.name)
         self.assertTrue(model.source.endswith('/' + notices.MODEL_CARD_PATH), model.source)
         self.assertIn('MIT', model.licence)          # the base model's licence, verified
 
@@ -468,11 +468,11 @@ class ModelCard(unittest.TestCase):
 
     def test_the_renamed_model_card_and_the_pointer_at_the_old_path(self):
         # #42: the r3.2 card moved; 0.2.0's About page links to the old path, which stays as a
-        # pointer. #78: the notices link the newest round's card, r4's
-        self.assertEqual(notices.MODEL_CARD_PATH, 'docs/models/whisper-turbo-zhtw-r4.md')
+        # pointer. #78, #152: the notices link the newest round's card, r6's
+        self.assertEqual(notices.MODEL_CARD_PATH, 'docs/models/whisper-turbo-zhtw-r6.md')
         self.assertEqual(notices.MODEL_CARD_URL,
                          'https://github.com/iblislin/whisper-nib/blob/main/'
-                         'docs/models/whisper-turbo-zhtw-r4.md')
+                         'docs/models/whisper-turbo-zhtw-r6.md')
         with open(os.path.join(REPO, 'docs', 'models', 'breeze-turbo-r32.md'), encoding='utf-8') as f:
             pointer = f.read()
         self.assertIn('(whisper-turbo-zhtw-r3.2.md)', pointer)
@@ -488,15 +488,39 @@ class ModelCard(unittest.TestCase):
             card = f.read()
         self.assertIn('openai/whisper-large-v3-turbo', card)
         flat = ' '.join(card.split())           # the sentence wraps in the file
-        self.assertIn("**not** MediaTek's Breeze-ASR-25 and is not derived from it", flat)
-        self.assertIn('Weights are Apache-2.0', card)           # what MODEL_CARD_LICENCE says
+        self.assertIn('**不是** MediaTek 的 Breeze-ASR-25，也不是從它衍生的', flat)
+        self.assertIn("It is not MediaTek's Breeze-ASR-25 and not derived from it", flat)
+        self.assertIn('Licence of the weights: Apache-2.0', flat)   # what MODEL_CARD_LICENCE says
 
     def test_breeze_asr_25_is_not_listed_as_shipped_or_as_a_training_source(self):
         for e in self.entries():
             self.assertNotIn('training reference', e.name)
             self.assertFalse(e.name.startswith('Model: MediaTek-Research/Breeze-ASR-25'), e.name)
-        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r4' in e.name)
+        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw-r6' in e.name)
         self.assertIn('not derived from MediaTek Breeze-ASR-25', model.name)
+
+    def test_the_r6_entry_says_real_speech_only_and_the_r4_synthetic_speech_is_not_repeated(self):
+        # #152: r6 was trained on real speech only (model card, train-data-licences.md); r3.2 and
+        # r4 had BreezyVoice synthetic speech, which must not be said of r6 (nor r6's of r4)
+        model = next(e for e in self.entries() if 'ggml-whisper-turbo-zhtw' in e.name)
+        self.assertIn('human speech only, no synthetic speech', model.name)
+        for text in (model.name, model.licence):
+            self.assertNotIn('BreezyVoice', text)
+            self.assertNotIn('CosyVoice', text)
+        with open(os.path.join(REPO, notices.MODEL_CARD_PATH), encoding='utf-8') as f:
+            card = f.read()
+        self.assertIn('沒有使用任何合成語音', card)          # the card says the same
+
+    def test_the_r6_card_moved_and_the_old_path_stays_as_a_pointer(self):
+        # #152: the published Hugging Face cards and the GitHub release link to
+        # docs/model-cards/whisper-turbo-zhtw-r6.md; the card itself is with the other published ones
+        old = os.path.join(REPO, 'docs', 'model-cards', 'whisper-turbo-zhtw-r6.md')
+        with open(old, encoding='utf-8') as f:
+            pointer = f.read()
+        self.assertIn('(../models/whisper-turbo-zhtw-r6.md)', pointer)
+        self.assertLess(len(pointer.splitlines()), 20, 'a pointer, not a second copy of the card')
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(old), '..', 'models',
+                                                    'whisper-turbo-zhtw-r6.md')))
 
     def test_silero_vad_states_its_verified_licence(self):
         silero = next(e for e in self.entries() if 'Silero' in e.name)
@@ -508,7 +532,7 @@ class ModelCard(unittest.TestCase):
         expected = {'Silero': 'Copyright (c) 2020-present Silero Team',
                     'whisper-large-v3-turbo': 'Copyright (c) 2022 OpenAI',
                     'Whisper tokenizer': 'Copyright (c) 2022 OpenAI',
-                    'ggml-whisper-turbo-zhtw-r4': 'Copyright (c) 2022 OpenAI'}
+                    'ggml-whisper-turbo-zhtw-r6': 'Copyright (c) 2022 OpenAI'}
         for key, copyright_line in expected.items():
             entry = next(e for e in self.entries() if key in e.name)
             texts = dict(entry.texts)
