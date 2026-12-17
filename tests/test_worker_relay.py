@@ -144,7 +144,11 @@ class NamedSignals(unittest.TestCase):
         del relay
         send('progress', 1, 2)
         self.assertEqual(gone, [])
+        worker_relay._let_go()
+        self.assertEqual(gone, [], 'the bound send holds it')
         del send
+        self.assertEqual(gone, [], 'not freed by whoever lets go last (#151)')
+        worker_relay._let_go()
         self.assertEqual(gone, [1], 'the control: the bound emit alone does not hold it')
         with self.assertRaises(RuntimeError):
             emit(None)
