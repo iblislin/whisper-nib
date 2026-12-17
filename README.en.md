@@ -40,7 +40,7 @@ This project used to be called WhisperWriter zh-TW; upgrading from an older vers
    | File | Notes |
    |---|---|
    | `WhisperNib-<version>-app.msi` | **the program only**, the smallest. Afterwards press "Download" in Settings › Model options, "Available models" (the Status page takes you there); API mode needs no model |
-   | `WhisperNib-<version>-q8_0.msi` | the program plus the whisper-turbo-zhtw r6 q8_0 model (about 0.81 GiB), ready to use; for slow or restricted networks. From #152 it carries r6 (r4 before, r3.2 before that); an in-app update never replaces the model you use |
+   | `WhisperNib-<version>-q8_0.msi` | the program plus the whisper-turbo-zhtw r6 q8_0 model (about 0.84 GiB), ready to use; for slow or restricted networks. From 0.3.4 it carries r6 (r4 before, r3.2 before that); an in-app update never replaces the model you use |
    | `WhisperWriter-zhTW-<version>-f16.msi` | the program plus the f16 model (about 1.47 GiB). Only in the 0.2.0 series, so older f16 installs still get an update (it keeps its old file name); from 0.2.1 the f16 model is downloaded in the app |
 
    From 0.2.2 the file names changed from `WhisperWriter-zhTW-<version>-…` to `WhisperNib-<version>-…`. So that installed older versions still find the update, a release also carries a byte-identical copy named `WhisperWriter-zhTW-<version>-app.msi` (`SHA256SUMS.txt` lists both names); for a first install use the file that starts with `WhisperNib-`.
