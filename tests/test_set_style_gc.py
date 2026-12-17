@@ -65,11 +65,15 @@ class StyleChangeUnderGarbageCollection(unittest.TestCase):
 
 class TheHelpers(unittest.TestCase):
     def setUp(self):
-        saved = APP.styleSheet(), APP.style().name()
+        # A sheet an earlier module left is taken off first: while one is set, Qt's style is a
+        # nameless wrapper, so neither its name nor the one to put back could be read.
+        sheet = APP.styleSheet()
+        set_style_sheet(APP, '')
+        style = APP.style().name()
 
         def restore():
-            set_style_sheet(APP, saved[0])
-            set_style(APP, saved[1])
+            set_style(APP, style)
+            set_style_sheet(APP, sheet)
         self.addCleanup(restore)
 
     def test_they_change_what_qt_changes(self):
