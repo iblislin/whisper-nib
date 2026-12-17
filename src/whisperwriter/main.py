@@ -86,6 +86,7 @@ from whisperwriter import key_health  # noqa: E402
 from whisperwriter import load_progress  # noqa: E402
 from whisperwriter import load_times  # noqa: E402
 from whisperwriter import model_check  # noqa: E402
+from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
@@ -972,6 +973,12 @@ class WhisperWriterApp(QObject):
         # The ring of output token rates behind the status page's chart (#27); a guest's
         # takes are not the user's.
         self.token_rates = None if self.guest else token_rate.default()
+        # #150: the check for a regular clicking noise in the microphone; none for a guest (a
+        # replayed file says nothing about the microphone). It warns on its own thread, which hands
+        # the notification to the GUI thread.
+        self.mic_noise = None if self.guest else mic_noise.MicNoiseWatch(
+            on_warning=self._mic_noise_found)
+        mic_noise.set_current(self.mic_noise)
         self.input_simulator = InputSimulator()
         # a job that raises (the paste) is a failure the user is told about (#69)
         self.typist = OrderedWorker(
@@ -1941,7 +1948,8 @@ class WhisperWriterApp(QObject):
         sampler = getattr(self, 'resource_sampler', None)
         if sampler:
             sampler.close()
-        for worker in (getattr(self, 'typist', None), getattr(self, '_record_worker', None)):
+        for worker in (getattr(self, 'typist', None), getattr(self, '_record_worker', None),
+                       getattr(self, 'mic_noise', None)):
             if worker:
                 worker.close()
         listener = getattr(self, '_error_listener', None)
@@ -2111,6 +2119,8 @@ class WhisperWriterApp(QObject):
             if hasattr(thread, 'progressSignal'):
                 thread.progressSignal.connect(self.rec_indicator.set_progress)
         thread.resultSignal.connect(self.on_transcription_complete)
+        if hasattr(thread, 'takeSignal'):       # #150: the one-take recorder only
+            thread.takeSignal.connect(self.on_take_recorded)
         if self._session is not None:
             thread.sessionEndedSignal.connect(self.on_session_ended)
             if self.rec_indicator and hasattr(thread, 'recognisingSignal'):
@@ -2168,6 +2178,26 @@ class WhisperWriterApp(QObject):
         if _recording_mode() != 'continuous':
             # Re-arm the listener; a continuous session delivers many results and ends itself.
             self.key_listener.start()
+
+    def on_take_recorded(self, audio):
+        """#150: the audio of a dictation from the microphone (int16, as recorded), which the
+        recorder emits right after its text, so this runs after `on_transcription_complete`. The
+        check is queued on the typing worker, behind the paste, and runs on the watch's own thread:
+        it can neither come before the text nor hold up the next dictation. Never raises."""
+        watch = getattr(self, 'mic_noise', None)
+        if watch is None:
+            return
+        try:
+            self.typist.submit(watch.submit, audio, config_models.SAMPLE_RATE)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
+    def _mic_noise_found(self, takes_in_a_row):
+        """The watch's warning, on its thread: said once per episode, shown on the GUI thread."""
+        _run_on_gui(self, lambda: self.notify(
+            translate('mic_noise', mic_noise.WARNING_TITLE),
+            translate('mic_noise', mic_noise.WARNING_TEXT)))
 
     def on_recognising(self, in_flight):
         """The continuous recorder's `recognisingSignal` (#108): how many segments are being

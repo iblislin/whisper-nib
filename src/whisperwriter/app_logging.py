@@ -27,6 +27,7 @@ APP_LOGGERS = (
     'whisperwriter.app_sign_in',
     'whisperwriter.credentials',
     'whisperwriter.key_health',
+    'whisperwriter.mic_noise',     # #150: one traceback, once
 )
 
 # The one handler configure() attaches; calling configure() again reuses it.

@@ -152,6 +152,10 @@ class ResultThread(QThread):
     # #26: one finished transcription's {'seconds', 'audio_s', 'tokens'}
     # (transcription_timing.report_async), emitted from that module's worker after the result
     timingSignal = Signal(object)
+    # #150: the take as recorded (1-D int16, before the peak normalisation the engine gets), emitted
+    # right after `resultSignal` of the same take, so a queued slot runs after the text's slot.
+    # Only for a take that was transcribed; main.py checks it for a regular clicking noise.
+    takeSignal = Signal(object)
 
     LISTEN_TIMEOUT_S = LISTEN_TIMEOUT_S      # the loop's wait, so a stop is seen with a silent device
 
@@ -228,6 +232,7 @@ class ResultThread(QThread):
                 return
             self.statusSignal.emit('idle')
             self.resultSignal.emit(text)
+            self.takeSignal.emit(audio)
             # #26: the time, this take's own length and (counted on a worker, after the text
             # is out) the output tokens, for the status page. A lambda, so that the counting
             # worker holds this recorder: `timingSignal.emit` alone does not, and the app drops

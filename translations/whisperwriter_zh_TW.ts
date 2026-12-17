@@ -2158,6 +2158,10 @@ Takes effect after the program restarts.</source>
         <translation>音訊輸入問題</translation>
     </message>
     <message>
+        <source>Microphone noise</source>
+        <translation>麥克風雜音</translation>
+    </message>
+    <message>
         <source>Read-only: written by a newer version and never overwritten</source>
         <translation>唯讀：由較新的版本寫成，不會被覆寫</translation>
     </message>
@@ -2204,6 +2208,18 @@ Takes effect after the program restarts.</source>
     <message>
         <source>{label}: {value}</source>
         <translation>{label}：{value}</translation>
+    </message>
+    <message>
+        <source>No recording checked yet</source>
+        <translation>還沒有檢查過錄音</translation>
+    </message>
+    <message>
+        <source>No regular noise</source>
+        <translation>沒有規律的雜音</translation>
+    </message>
+    <message>
+        <source>Regular clicking noise in {n} recordings in a row. Unplug the microphone and plug it in again.</source>
+        <translation>連續 {n} 段錄音都有規律的爆音。請把麥克風拔掉再重新插上。</translation>
     </message>
 </context>
 <context>
@@ -2863,6 +2879,17 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Loading the model: getting ready (the first time takes longer)</source>
         <translation>載入模型中：準備中（第一次會比較久）</translation>
+    </message>
+</context>
+<context>
+    <name>mic_noise</name>
+    <message>
+        <source>The microphone has a regular noise</source>
+        <translation>麥克風有規律的雜音</translation>
+    </message>
+    <message>
+        <source>The last few recordings all have a regular clicking noise, which may hurt recognition. Unplug the microphone and plug it in again.</source>
+        <translation>最近幾段錄音都有規律的爆音，可能會影響辨識。請把麥克風拔掉再重新插上。</translation>
     </message>
 </context>
 <context>

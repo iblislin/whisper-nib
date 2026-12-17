@@ -20,6 +20,7 @@ import re
 from whisperwriter import app_paths
 from whisperwriter import audio_stats
 from whisperwriter import credentials
+from whisperwriter import mic_noise
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 # Section titles stay English source texts inside the collected sections (they are the keys
@@ -274,6 +275,7 @@ def environment_rows(environment, runtime):
         (translate('diagnostics', 'Recording devices'), shown),
         (translate('diagnostics', 'Audio input problems'),
          audio_stats.describe(runtime.get('audio_input') or {})),
+        (translate('diagnostics', 'Microphone noise'), mic_noise.describe(runtime.get('mic_noise') or {})),
     ]
 
 
@@ -329,7 +331,8 @@ def collect_current(config, runtime, environment=None):
     from whisperwriter import config_models
     from whisperwriter.utils import ConfigManager
     # The audio callback's overflow counts are this process's own, so they are read here.
-    runtime = {'audio_input': audio_stats.snapshot(), **(runtime or {})}
+    runtime = {'audio_input': audio_stats.snapshot(), 'mic_noise': mic_noise.snapshot(),
+               **(runtime or {})}
     try:
         schema = ConfigManager.get_upgrade_state()
     except RuntimeError:       # no configuration loaded
