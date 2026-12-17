@@ -39,6 +39,7 @@ from whisperwriter.ui import audio_export_job  # noqa: E402
 from whisperwriter.ui import label_stats as ls  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
 from whisperwriter.ui import token_budget  # noqa: E402
+from whisperwriter.ui.widgets import worker_relay  # noqa: E402
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit  # noqa: E402
 
 # Rounds of build / read / delete in the probe: a few seconds; at 1000 rounds every run crashed
@@ -447,6 +448,32 @@ class Crash(unittest.TestCase):
 
     def test_deleting_the_skill_buttons_while_a_read_is_delivered_never_crashes(self):
         self.run_probe('skill_buttons')         # #128: the installed skill is read on a thread
+
+
+class TheRelayDiesOnTheGuiThread(unittest.TestCase):
+    """#151 (core 2838045): the worker held the last reference to its relay and freed it while the
+    GUI thread freed the owner. The probe forces that; 2026-12-17, PySide6 6.12.1: 6 of 6 runs of
+    200 rounds crashed before WorkerRelay kept its instances, 0 of 6 after."""
+
+    def test_owner_and_relay_freed_at_once_on_two_threads_never_crash(self):
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'relay_last_reference_probe.py')
+        done = subprocess.run([sys.executable, '-X', 'faulthandler', probe, '200'],
+                              env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                              capture_output=True, text=True, timeout=600)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertIn('survived 200', done.stdout)
+
+    def test_a_relay_nobody_uses_any_more_is_let_go_and_a_used_one_is_kept(self):
+        worker_relay._let_go()
+        before = len(worker_relay._held)
+        used = [WorkerRelay() for _ in range(5)]
+        for _ in range(50):
+            WorkerRelay()
+        worker_relay._let_go()
+        self.assertEqual(len(worker_relay._held), before + 5)
+        used.clear()
+        worker_relay._let_go()
+        self.assertEqual(len(worker_relay._held), before)
 
 
 if __name__ == '__main__':

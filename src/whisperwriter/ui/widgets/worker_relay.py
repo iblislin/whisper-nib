@@ -41,15 +41,40 @@ worker names the signal and the GUI thread emits it (#134), in the order they we
 Hand a worker the relay or `relay.send`, never `relay.ready.emit`: PySide's bound `emit` does not
 hold the object the signal belongs to (measured with 6.12.1), so the relay could die under it.
 
+The relay itself dies on the GUI thread too (#151, core 2838045): the worker's reference was often the
+last one, and a relay freed on the worker thread while the GUI thread destroyed the owner it was
+connected to crashed (the owner's destructor notifies the sender, whose wrapper was half gone). So
+every relay is also held here, and one that nobody else holds any more is let go when the next one
+is made, on the GUI thread.
+
 tests/test_worker_scan.py reads src/ for workers that hold a widget or emit its signals.
 """
+import sys
+import threading
+
 from PySide6.QtCore import QObject, Signal
+
+_held = []                                  # every relay; only the GUI thread touches the list
+_nobody_else = [object()]
+_HELD_ONLY_HERE = sys.getrefcount(_nobody_else[0])
+
+
+def _let_go():
+    """Drop the relays only this module still holds. Nobody can take a new reference to such a one,
+    so the count cannot rise again behind our back."""
+    _held[:] = [_held[i] for i in range(len(_held)) if sys.getrefcount(_held[i]) > _HELD_ONLY_HERE]
 
 
 class WorkerRelay(QObject):
     """Carries one worker-thread result to the GUI thread as a queued signal. Create it on the
     GUI thread, without a parent."""
     ready = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        if threading.current_thread() is threading.main_thread():
+            _let_go()
+        _held.append(self)
 
     def send(self, name, *args):
         """On the worker thread: ask the owner to emit its signal `name` with `args` (`reemit`)."""

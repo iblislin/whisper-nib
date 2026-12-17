@@ -56,6 +56,9 @@ The underlying facts:
    An owner with several signals gets them back through `relay.send('name', ...)` and `reemit`.
    **Never hand a worker a bound `<signal>.emit`**, not even the relay's: PySide's bound emit does
    not keep its sender alive (#134). Pass the relay or `relay.send`.
+   The relay is the only QObject a worker may hold last: `WorkerRelay` keeps every instance until the
+   GUI thread can free it (#151). Two connected QObjects freed on two threads at once crash, so do not
+   give a worker a QObject of another class.
    The one exception is a `QThread` that emits its own signals and that nobody deletes
    (`ResultThread`): no parent, no `deleteLater()`, so every thread that emits for it must HOLD it,
    with a lambda over `self` (#134: the token count outlived its recorder).
