@@ -21,6 +21,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import gc  # noqa: E402
 import tempfile  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
@@ -372,6 +373,43 @@ class SharedEngine(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     ws.shared_engine(paths)
         self.assertEqual(fake.load.call_count, 1)
+
+    def test_the_loaded_model_is_left_out_of_later_collections(self):
+        """A full collection walks every tracked object while holding the GIL: with the model in
+        memory (about 370 000 objects) one took 0.13 s, the recorder's thread waited for it and
+        three blocks of the take were lost. The load runs with the collector off and ends by
+        moving what exists to the permanent generation, which no collection walks."""
+        paths = {'encoder': 'e-freeze', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
+        self.addCleanup(ws._engine.clear)
+        self.addCleanup(gc.unfreeze)
+        self.assertTrue(gc.isenabled())
+        during = []
+
+        def load(paths, gpu_gb):
+            during.append(gc.isenabled())
+            return [{'layer': i} for i in range(20000)]
+        fake = mock.Mock()
+        fake.load.side_effect = load
+        before = gc.get_freeze_count()
+        with mock.patch.dict(sys.modules, {'whisperwriter.whisper_stream_engine': fake}):
+            engine = ws.shared_engine(paths)
+        self.assertEqual(during, [False])
+        self.assertTrue(gc.isenabled())
+        self.assertGreaterEqual(gc.get_freeze_count() - before, len(engine))
+
+    def test_a_failed_load_turns_the_collector_back_on_and_freezes_nothing(self):
+        paths = {'encoder': 'e-fail-gc', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
+        self.addCleanup(ws._engine.clear)
+        self.addCleanup(gc.unfreeze)
+        self.assertTrue(gc.isenabled())
+        fake = mock.Mock()
+        fake.load.side_effect = RuntimeError('GPU full')
+        before = gc.get_freeze_count()
+        with mock.patch.dict(sys.modules, {'whisperwriter.whisper_stream_engine': fake}):
+            with self.assertRaises(RuntimeError):
+                ws.shared_engine(paths)
+        self.assertTrue(gc.isenabled())
+        self.assertEqual(gc.get_freeze_count(), before)
 
     def test_a_loaded_engine_is_shared(self):
         paths = {'encoder': 'e-ok', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}

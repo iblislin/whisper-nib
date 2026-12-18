@@ -37,6 +37,7 @@ The cut of a long take into pieces of at most 30 s is causal (the prototype's ru
 reads CUT_AFTER + 2 s of a piece closes it at the quietest 100 ms between CUT_AFTER s and the end of
 what that step reads, never later sound.
 """
+import gc
 import importlib.util
 import json
 import logging
@@ -162,17 +163,44 @@ _engine_lock = threading.Lock()
 _engine = {}            # key -> engine, or the exception its load raised (not retried)
 
 
+def _load_out_of_collections(load):
+    """`load()` with the garbage collector off, and on success every object of the process moved
+    to the permanent generation, which later collections do not walk.
+
+    Why: a full collection walks every tracked object while it holds the GIL. torch, transformers
+    and the model add about 370 000 of them, and one full collection over them took 0.13 s. The
+    recorder's thread could not take its frames meanwhile, and the take lost blocks (1 in 4 real
+    runs; a collection forced in the middle of a take lost 3 frames every time). While the model
+    loads, the collections the load's own allocations set off grew to 0.18 s each.
+
+    The freeze is one list move, not a collection. It keeps the load's few leftover cycles for the
+    life of the process (measured: tens to hundreds of small objects); everything else is freed by
+    reference counting as before. A failed load freezes nothing, so its leftovers are collected.
+    The previous collector state is restored, as ui/widgets/widget_lists.py does."""
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        got = load()
+        gc.freeze()
+        return got
+    finally:
+        if enabled:
+            gc.enable()
+
+
 def shared_engine(paths):
     """The engine for `paths`, loaded once per process (about 10 s with the warm-up). Raises the
     load's exception, then the same one again for every later take: a GPU that was too full is not
-    tried again until the program restarts."""
+    tried again until the program restarts. The loaded model is kept out of later garbage
+    collections (`_load_out_of_collections`)."""
     key = (paths['encoder'], paths['base'], tuple(sorted(paths['rule'].items())))
     with _engine_lock:
         got = _engine.get(key)
         if got is None:
             try:
                 from whisperwriter import whisper_stream_engine
-                got = whisper_stream_engine.load(paths, gpu_gb=GPU_LIMIT_GB)
+                got = _load_out_of_collections(
+                    lambda: whisper_stream_engine.load(paths, gpu_gb=GPU_LIMIT_GB))
             except Exception as e:      # noqa: BLE001 -- any failure means: no preview
                 got = e
             _engine[key] = got
