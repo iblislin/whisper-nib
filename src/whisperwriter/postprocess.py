@@ -667,13 +667,71 @@ def _date_change(text, start, end, value):
     return None
 
 
+_PERCENT = re.compile(f'百分之([{_NUMERAL_CHARS}]+)(?:點([零〇一二三四五六七八九]+))?')
+
+
+def _percent_change(text, start):
+    """The change for 百分之 X at text[start:] (rule 8: 百分之五 -> 5%, 百分之三點五 -> 3.5%), or
+    None when X is not one number (百分之二三十, 百分之幾)."""
+    match = _PERCENT.match(text, start)
+    if not match:
+        return None
+    whole = match.group(1)
+    value = 100 if whole == '百' else parse_chinese_numeral(whole)
+    if value is None or _approximate_or_range(text, match.start(1), match.end(1)):
+        return None
+    digits = str(value)
+    if match.group(2):
+        digits += '.' + ''.join(str(_DIGIT_VALUE[ch]) for ch in match.group(2))
+    return (start, match.end(), digits + '%', 'rule8')
+
+
+# Digits read one by one (rule 7): three or more of 〇 一 ... 九 in a row, nothing else.
+_SPOKEN_DIGITS = frozenset('零〇一二三四五六七八九')
+_DIGITS_IN_A_ROW = 3
+
+
+def _spoken_digit_string(run):
+    """The digits of a run read one by one (六三七 -> 637), or None."""
+    if len(run) < _DIGITS_IN_A_ROW or not set(run) <= _SPOKEN_DIGITS:
+        return None
+    return ''.join(str(_DIGIT_VALUE[ch]) for ch in run)
+
+
+# Words whose numerals are never touched, wherever they stand: idioms and set phrases that a rule
+# above would otherwise reach (rule 1: fixed words keep Chinese).
+NUMERAL_FIXED_WORDS = ('五四三', '七七八八')
+
+
+def _fixed_spans(text):
+    """[(start, end)] of every fixed word in text (the list's and the caller's)."""
+    spans = []
+    for word in NUMERAL_FIXED_WORDS:
+        index = text.find(word)
+        while index >= 0:
+            spans.append((index, index + len(word)))
+            index = text.find(word, index + 1)
+    return spans
+
+
 def numeral_changes(text):
     """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order."""
     changes = []
     claimed = 0         # the minutes of a time are taken with their hour
+    fixed = _fixed_spans(text)
     for match in _NUMERAL_RUN.finditer(text):
         run, start, end = match.group(0), match.start(), match.end()
-        if start < claimed:
+        if start < claimed or any(s < end and start < e for s, e in fixed):
+            continue
+        if run == '百':
+            percent = _percent_change(text, start)
+            if percent:
+                changes.append(percent)
+                claimed = percent[1]
+                continue
+        digits = _spoken_digit_string(run)
+        if digits is not None:
+            changes.append((start, end, digits, 'rule7'))
             continue
         value = parse_chinese_numeral(run)
         if (value is None or _approximate_or_range(text, start, end)

@@ -243,5 +243,75 @@
   "name": "rule5_decimal_without_time_context_stays",
   "input": "大約十點六七",
   "expected": "大約十點六七"
+ },
+ {
+  "name": "rule7_three_digits_read_one_by_one",
+  "input": "分機六三七",
+  "expected": "分機637"
+ },
+ {
+  "name": "rule7_four_digits",
+  "input": "密碼尾數一二五六",
+  "expected": "密碼尾數1256"
+ },
+ {
+  "name": "rule7_zero_inside",
+  "input": "門牌一〇一號",
+  "expected": "門牌101號"
+ },
+ {
+  "name": "rule7_year_read_one_by_one",
+  "input": "二〇二六年",
+  "expected": "2026年"
+ },
+ {
+  "name": "rule7_two_digits_stay",
+  "input": "六三分的作業",
+  "expected": "六三分的作業"
+ },
+ {
+  "name": "rule7_idiom_wusisan_stays",
+  "input": "不要講五四三",
+  "expected": "不要講五四三"
+ },
+ {
+  "name": "rule7_idiom_qiqibaba_stays",
+  "input": "做得七七八八了",
+  "expected": "做得七七八八了"
+ },
+ {
+  "name": "rule8_percent",
+  "input": "成長百分之五",
+  "expected": "成長5%"
+ },
+ {
+  "name": "rule8_percent_above_ten",
+  "input": "大約百分之二十五的人",
+  "expected": "大約25%的人"
+ },
+ {
+  "name": "rule8_hundred_percent",
+  "input": "百分之百確定",
+  "expected": "100%確定"
+ },
+ {
+  "name": "rule8_percent_with_decimals",
+  "input": "降了百分之三點五",
+  "expected": "降了3.5%"
+ },
+ {
+  "name": "rule8_percent_of_one",
+  "input": "只有百分之一",
+  "expected": "只有1%"
+ },
+ {
+  "name": "rule8_approximate_percent_stays",
+  "input": "百分之二三十",
+  "expected": "百分之二三十"
+ },
+ {
+  "name": "rule8_how_many_percent_stays",
+  "input": "百分之幾",
+  "expected": "百分之幾"
  }
 ]
