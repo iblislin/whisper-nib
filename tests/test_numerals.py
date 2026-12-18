@@ -23,6 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(REPO, 'src')
 sys.path.insert(0, SRC)
 
+from whisperwriter import numerals  # noqa: E402
 from whisperwriter import postprocess  # noqa: E402
 
 # LinearTime measures wall-clock time against a bound: run alone, not beside other shards.
@@ -77,13 +78,13 @@ class Parser(unittest.TestCase):
                             ('三萬五千', 35000), ('一萬二', 12000), ('一萬零五百', 10500),
                             ('十五萬', 150000), ('兩億', 200000000), ('五', 5), ('兩', 2)):
             with self.subTest(text):
-                self.assertEqual(postprocess.parse_chinese_numeral(text), value)
+                self.assertEqual(numerals.parse_chinese_numeral(text), value)
 
     def test_ranges_approximations_and_odd_forms_are_no_number(self):
         for text in ('兩三', '一兩', '三四十', '二十一二', '十兩', '零五', '百', '萬一', '千萬',
                      '一零', '五零零', ''):
             with self.subTest(text):
-                self.assertIsNone(postprocess.parse_chinese_numeral(text))
+                self.assertIsNone(numerals.parse_chinese_numeral(text))
 
 
 class LinearTime(unittest.TestCase):
@@ -100,7 +101,10 @@ class LinearTime(unittest.TestCase):
     def test_long_texts(self):
         self.assertEqual(self.assert_fast('等五分鐘，' * 80000), '等5分鐘，' * 80000)   # control
         for text in ('一' * 400000, '四點到' * 130000, '這一' * 200000, '十' * 400000,
-                     '百分之' * 130000):
+                     '百分之' * 130000,
+                     # many numerals after one time: the look-back for a range of times
+                     # must not reach back to that time from each of them
+                     '下午三點' + '一，' * 200000):
             with self.subTest(text[:4]):
                 self.assert_fast(text)
 
@@ -112,6 +116,21 @@ class LinearTime(unittest.TestCase):
     def test_a_long_keep_list(self):
         keep = [f'{n}號三天' for n in range(500)]
         self.assert_fast('等三天' * 130000, keep)
+
+
+class Packaging(unittest.TestCase):
+    def test_the_gateway_image_ships_the_module(self):
+        # postprocess.py imports numerals.py, so a gateway image without it cannot start
+        gateway = os.path.join(REPO, 'deploy', 'images', 'gateway')
+        with open(os.path.join(gateway, 'Dockerfile'), encoding='utf-8') as f:
+            self.assertIn('src/whisperwriter/numerals.py', f.read())
+        with open(os.path.join(gateway, 'Dockerfile.dockerignore'), encoding='utf-8') as f:
+            self.assertIn('!src/whisperwriter/numerals.py', f.read().splitlines())
+
+    def test_the_module_imports_nothing_but_the_standard_library(self):
+        imported = {name for name, value in vars(numerals).items()
+                    if type(value) is type(os)}
+        self.assertEqual(imported, {'re'})
 
 
 def _have_opencc():

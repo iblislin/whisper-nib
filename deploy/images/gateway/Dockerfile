@@ -71,8 +71,9 @@ COPY LICENSE NOTICE /licenses/
 COPY server/keyauth.py /app/keyauth.py
 COPY server/gateway/ /app/gateway/
 # The gateway imports only the pure content steps of the app, never the app's other modules;
-# postprocess.py reads the built-in OpenCC keep list (a JSON file) when it is imported.
-COPY src/whisperwriter/__init__.py src/whisperwriter/postprocess.py src/whisperwriter/opencc_builtin_keep.json /app/whisperwriter/
+# postprocess.py reads the built-in OpenCC keep list (a JSON file) when it is imported, and
+# imports numerals.py (the numerals_to_digits rules, #5).
+COPY src/whisperwriter/__init__.py src/whisperwriter/postprocess.py src/whisperwriter/numerals.py src/whisperwriter/opencc_builtin_keep.json /app/whisperwriter/
 
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app \
