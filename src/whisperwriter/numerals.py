@@ -305,12 +305,16 @@ def _fixed_mask(text, keep_words=()):
 
 
 def _counted_enumeration(text, start, end, word):
-    """True when the count text[start:end] + word stands in a list of counts of the same word
-    (三週四週五週): it stays, like a range (rule 6)."""
+    """True when the count text[start:end] + word stands in a list or a range of counts of the
+    same word (三週四週五週, 三天到五天, 一個鐘頭至兩個鐘頭): it stays, like a range (rule 6)."""
     before = start - len(word)
-    if before > 0 and text[before:start] == word and text[before - 1] in _NUMERAL_SET:
+    if text[start - 1:start] in _RANGE_WORDS:
+        before -= 1
+    if before > 0 and text[before:before + len(word)] == word and text[before - 1] in _NUMERAL_SET:
         return True
     after = end + len(word)
+    if text[after:after + 1] in _RANGE_WORDS:
+        after += 1
     return (text[after:after + 1] in _NUMERAL_SET
             and (following := _NUMERAL_RUN.match(text, after)) is not None
             and text[following.end():following.end() + len(word)] == word)

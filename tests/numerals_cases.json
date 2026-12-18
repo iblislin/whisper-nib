@@ -79,6 +79,8 @@
   {"name": "rule8_approximate_tens_of_percent_stays", "input": "大概百分之十幾", "expected": "大概百分之十幾"},
   {"name": "rule8_range_of_percent_stays", "input": "百分之五到十", "expected": "百分之五到十"},
   {"name": "rule5_weekday_before_an_hour_stays_whole", "input": "週二十點半開會", "expected": "週二十點半開會"},
+  {"name": "rule6_range_with_the_unit_on_both_ends_stays", "input": "要花三天到五天", "expected": "要花三天到五天"},
+  {"name": "rule6_range_of_hours_with_ge_stays", "input": "排隊要一個鐘頭至兩個鐘頭", "expected": "排隊要一個鐘頭至兩個鐘頭"},
   {"name": "rule6_counted_enumeration_stays", "input": "不管三週四週五週都一樣", "expected": "不管三週四週五週都一樣"},
   {"name": "rule4_ordinal_enumeration_converts_both", "input": "刪掉第七第八章", "expected": "刪掉第7第8章"}
 ]
