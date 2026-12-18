@@ -260,8 +260,23 @@ whatever is set while an X11 window has the focus, also by a second `wl-copy --p
    (`packaging/linux/send-line.c`) only writes the line; it is linked to the host's C library, not
    static. The program drops a toggle within 700 ms of the one before: sway repeats a bound command
    while the key is held.
-6. **portal.py, the mock, the permission states**, and the RemoteDesktop route. Off until step 7.
-7. **The settings block** with the paste permission; GNOME and KDE paste without `xdotool`.
+6. **portal.py, the mock, the permission states**, and the RemoteDesktop route. Built, the
+   smallest form: `wayland/portal.py` (jeepney; `Registry.Register` is optional, xdg-desktop-portal
+   before 1.19.4 has none) and `wayland/remote_keys.py` (only keys, `NotifyKeyboardKeycode`
+   Shift+Insert; the clipboard stays as it is, XWayland on GNOME, no Clipboard portal). Offered
+   only where RemoteDesktop has version 2 and a keyboard, never decided by the GNOME version.
+   A sixth state, `allowed_once`: the user unticked "Remember This Selection", `Start` gave no
+   token, so the session stays open until the program ends or the desktop closes it; after a
+   restart it is `not_asked` again. The state and the token are one file, `wayland-remote-desktop.json`
+   in the data folder. A request is waited for without a limit on a thread of its own; a `Start`
+   with a token that has not answered after 1.5 s counts as the dialog (`allowed` → `asking`), and
+   a paste waits at most 3 s for a session. The mock is a fake in the tests
+   (`tests/test_remote_keys.py`, `tests/test_portal.py`), not a service on a private bus. Not built:
+   "failed twice in a row, fall through" (section 8), and the "Test" button.
+7. **The settings block** with the paste permission. Built: `ui/wayland_block.py` at the top of
+   *Recording options*, shown only once the desktop has answered that it offers the portal; the
+   state, "Set up" / "Ask again", and GNOME's words before its dialog. GNOME and KDE paste without
+   `xdotool` once it is set up. Not measured on a real desktop yet.
 8. **The hotkey portal**, the `.desktop` file, `auto`; GNOME and Hyprland are complete.
 9. **Texts**: notice, README, release notes, `linux-appimage.md`; `check.py` drives the program.
 
