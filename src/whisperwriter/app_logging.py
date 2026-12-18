@@ -28,6 +28,7 @@ APP_LOGGERS = (
     'whisperwriter.credentials',
     'whisperwriter.key_health',
     'whisperwriter.mic_noise',     # #150: one traceback, once
+    'whisperwriter.elevated_window',   # #159: a file name or a window class, never a title
 )
 
 # The one handler configure() attaches; calling configure() again reuses it.
