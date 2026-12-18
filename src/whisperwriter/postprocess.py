@@ -477,6 +477,154 @@ def apply_replacements(text, spec, max_chars=None):
 
 
 # ---------------------------------------------------------------------------------------------
+# Chinese numerals to Arabic digits (#5 layer 3)
+# ---------------------------------------------------------------------------------------------
+
+_NUMERAL_CHARS = '零〇一二兩三四五六七八九十百千萬億'
+_DIGIT_VALUE = {'零': 0, '〇': 0, '一': 1, '二': 2, '兩': 2, '三': 3, '四': 4, '五': 5,
+                '六': 6, '七': 7, '八': 8, '九': 9}
+_SMALL_UNIT = {'十': 10, '百': 100, '千': 1000}
+_NUMERAL_RUN = re.compile(f'[{_NUMERAL_CHARS}]+')
+
+
+def _parse_section(text):
+    """The value (0-9999) of a numeral without 萬/億, or None when it is not one well-formed
+    number: 十九, 一百二十, 一百零五, 兩千, and the spoken shortening 一百二 (120)."""
+    if not text:
+        return None
+    value, i, n = 0, 0, len(text)
+    last_unit = 10000
+    zero_before = False
+    if text[0] == '十':
+        value, i, last_unit = 10, 1, 10
+    while i < n:
+        ch = text[i]
+        if ch in ('零', '〇'):
+            if zero_before or i == 0 or i == n - 1:
+                return None
+            zero_before = True
+            i += 1
+            continue
+        digit = _DIGIT_VALUE.get(ch)
+        if digit is None or digit == 0:
+            return None
+        unit_char = text[i + 1] if i + 1 < n else ''
+        unit = _SMALL_UNIT.get(unit_char)
+        if unit is None:
+            if unit_char:                           # two digits in a row: 兩三, 二十一二
+                return None
+            if ch == '兩' and i > 0:
+                return None                         # 十兩 is a weight, not twelve
+            if last_unit == 10000 or last_unit == 10 or zero_before:
+                return value + digit
+            return value + digit * last_unit // 10  # 一百二 = 120, 兩千五 = 2500
+        if unit >= last_unit or (ch == '兩' and unit == 10):
+            return None
+        value += digit * unit
+        last_unit = unit
+        zero_before = False
+        i += 2
+    return value
+
+
+def parse_chinese_numeral(text):
+    """The value of a Chinese numeral (十九, 一百二十, 三萬五千, 兩億), or None when the text is
+    not exactly one well-formed number (兩三, 三四十, 十幾 are ranges and approximations)."""
+    value = 0
+    rest = text
+    for big, scale in (('億', 10 ** 8), ('萬', 10 ** 4)):
+        if big in rest:
+            head, rest = rest.split(big, 1)
+            head_value = _parse_section(head)
+            if head_value is None or head_value == 0:
+                return None
+            value += head_value * scale
+            if rest.startswith(('零', '〇')):
+                rest = rest[1:]
+                if not rest:
+                    return None
+            elif rest and len(rest) == 1 and rest in _DIGIT_VALUE:
+                return value + _DIGIT_VALUE[rest] * scale // 10    # 一萬二 = 12000
+    if rest:
+        tail = _parse_section(rest)
+        if tail is None:
+            return None
+        value += tail
+    return value if text else None
+
+
+# Measure words. A numeral of 10 and above followed by one of them becomes digits (rule 3).
+_GENERAL_MEASURES = (
+    '個', '次', '份', '條', '種', '位', '人', '名', '張', '台', '臺', '支', '隻', '本', '件',
+    '筆', '床', '項', '步', '句', '段', '篇', '行', '列', '欄', '章', '節', '字', '題', '組',
+    '套', '輪', '層', '塊', '元', '倍', '歲', '度', '間', '家', '所', '座', '棟', '樓', '號',
+    '片', '顆', '根', '包', '箱', '瓶', '杯', '碗', '盒', '封', '則', '款', '類', '部', '集',
+    '首', '場', '局', '回', '趟', '遍', '聲', '批', '群', '對', '雙', '排', '格', '級', '年級',
+    '區', '例', '案', '頓', '餐', '粒', '袋', '罐', '卷', '冊', '版', '期', '屆', '代', '道',
+    '門', '科', '線', '枝', '幅', '扇', '輛', '架', '艘', '招', '筆')
+# Time and measurement units: these turn 2-9 and 兩 into digits too (rule 2's exception).
+_UNIT_MEASURES = (
+    '秒', '秒鐘', '毫秒', '微秒', '分鐘', '小時', '個小時', '鐘頭', '個鐘頭', '天', '週', '周',
+    '個禮拜', '個星期', '個月', '年', '頁', '公里', '公尺', '公分', '公斤', '公克', '毫米',
+    '釐米', '厘米')
+_MEASURES = {word: 'general' for word in _GENERAL_MEASURES}
+_MEASURES.update({word: 'unit' for word in _UNIT_MEASURES})
+_MEASURE_LENGTHS = sorted({len(word) for word in _MEASURES}, reverse=True)
+# What 第 N refers to when it is a place in a document (rule 4): 第 6 頁, 第 3 章, 第 5 行.
+_DOCUMENT_POSITIONS = frozenset('頁章節行列欄段篇冊卷集版')
+# Units written in Latin letters, after optional spaces (八 GB, 八GB); a letter after the unit
+# means it is part of a longer word.
+_ASCII_UNIT = re.compile(r' *(?:[KMGTP]B|[KMG]Hz|Hz|ms|fps|[KMG])(?![A-Za-z])')
+
+
+def _measure_after(text, end):
+    """('unit' | 'general', the measure word) right after position end, longest first, or
+    (None, '')."""
+    for length in _MEASURE_LENGTHS:
+        word = text[end:end + length]
+        kind = _MEASURES.get(word) if len(word) == length else None
+        if kind:
+            return kind, word
+    match = _ASCII_UNIT.match(text, end)
+    if match:
+        return 'unit', match.group(0)
+    return None, ''
+
+
+def numeral_changes(text):
+    """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order."""
+    changes = []
+    for match in _NUMERAL_RUN.finditer(text):
+        run, start, end = match.group(0), match.start(), match.end()
+        value = parse_chinese_numeral(run)
+        if value is None:
+            continue
+        kind, _ = _measure_after(text, end)
+        if text[start - 1:start] == '第':
+            # Ordinals (rule 4): a place in a document becomes digits, a list ordinal stays.
+            if text[end:end + 1] in _DOCUMENT_POSITIONS:
+                changes.append((start, end, str(value), 'rule4'))
+        elif kind and value >= 10:
+            changes.append((start, end, str(value), 'rule3'))
+        elif kind == 'unit' and 2 <= value <= 9:
+            changes.append((start, end, str(value), 'rule2'))
+    return changes
+
+
+def numerals_to_digits(text):
+    """Write Chinese numerals as Arabic digits where the maintainer's rules (#5, 2026-12-18)
+    say so; everything else stays as it is. See docs/rewrite-specs/transcription.md."""
+    changes = numeral_changes(text)
+    if not changes:
+        return text
+    pieces, last = [], 0
+    for start, end, digits, _ in changes:
+        pieces += [text[last:start], digits]
+        last = end
+    return ''.join(pieces) + text[last:]
+
+
+# ---------------------------------------------------------------------------------------------
 # The content steps together
 # ---------------------------------------------------------------------------------------------
 

@@ -1,0 +1,102 @@
+[
+ {
+  "name": "rule3_ten_and_above_with_a_measure_word",
+  "input": "病房有十九床",
+  "expected": "病房有19床"
+ },
+ {
+  "name": "rule2_two_to_nine_with_a_time_unit",
+  "input": "請等五分鐘再試",
+  "expected": "請等5分鐘再試"
+ },
+ {
+  "name": "rule2_liang_with_a_page_unit",
+  "input": "報告只有兩頁",
+  "expected": "報告只有2頁"
+ },
+ {
+  "name": "rule2_days",
+  "input": "大概要三天",
+  "expected": "大概要3天"
+ },
+ {
+  "name": "rule2_two_to_nine_with_a_general_measure_stays",
+  "input": "我寫了五條規則",
+  "expected": "我寫了五條規則"
+ },
+ {
+  "name": "rule2_liang_ge_stays",
+  "input": "有兩個問題",
+  "expected": "有兩個問題"
+ },
+ {
+  "name": "rule2_ascii_unit_with_a_space",
+  "input": "記憶體要八 GB",
+  "expected": "記憶體要8 GB"
+ },
+ {
+  "name": "rule2_ascii_unit_without_a_space",
+  "input": "記憶體要八GB才夠",
+  "expected": "記憶體要8GB才夠"
+ },
+ {
+  "name": "rule2_two_months",
+  "input": "做了三個月",
+  "expected": "做了3個月"
+ },
+ {
+  "name": "rule2_school_grade_stays",
+  "input": "他三年級了",
+  "expected": "他三年級了"
+ },
+ {
+  "name": "rule1_one_with_a_time_unit_stays",
+  "input": "再等一分鐘",
+  "expected": "再等一分鐘"
+ },
+ {
+  "name": "rule1_one_day_stays",
+  "input": "有一天我會去",
+  "expected": "有一天我會去"
+ },
+ {
+  "name": "rule4_page_position",
+  "input": "請看第六頁的表",
+  "expected": "請看第6頁的表"
+ },
+ {
+  "name": "rule4_chapter_position",
+  "input": "第三章講得很清楚",
+  "expected": "第3章講得很清楚"
+ },
+ {
+  "name": "rule4_line_position_above_ten",
+  "input": "錯在第二十五行",
+  "expected": "錯在第25行"
+ },
+ {
+  "name": "rule4_first_page",
+  "input": "第一頁是封面",
+  "expected": "第1頁是封面"
+ },
+ {
+  "name": "rule4_list_ordinal_stays",
+  "input": "第一個是設定",
+  "expected": "第一個是設定"
+ },
+ {
+  "name": "rule4_list_point_stays",
+  "input": "第二點，記得存檔",
+  "expected": "第二點，記得存檔"
+ },
+ {
+  "name": "rule4_list_step_stays",
+  "input": "第三步就是測試",
+  "expected": "第三步就是測試"
+ },
+ {
+  "name": "rule4_list_ordinal_above_ten_stays",
+  "input": "第十二個項目",
+  "expected": "第十二個項目"
+ }
+]
