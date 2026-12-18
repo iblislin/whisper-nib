@@ -836,6 +836,21 @@ Takes effect after the program restarts.</source>
     </message>
 </context>
 <context>
+    <name>config:misc.whisper_stream_preview</name>
+    <message>
+        <source>Live Whisper preview while recording</source>
+        <translation>錄音時即時預覽（Whisper）</translation>
+    </message>
+    <message>
+        <source>While you speak, the box beside the recording label shows what a streaming Whisper model has heard so far: settled text in the normal colour, text that may still change in grey. It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
+
+Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses the new choice.</source>
+        <translation>說話時，錄音標籤旁的文字框會顯示串流 Whisper 模型目前聽到的內容：已確定的文字用一般顏色，可能還會改的文字用灰色。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
+
+在顯示卡（GPU）上執行，最多占用 3 GB 顯示卡記憶體。下一次錄音就會採用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:model_options.api.api_key</name>
     <message>
         <source>API key</source>
@@ -1771,6 +1786,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Needs sherpa-onnx and a streaming model in the models folder.</source>
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
+    </message>
+    <message>
+        <source>Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models folder.</source>
+        <translation>需要 PyTorch、NVIDIA 顯示卡，以及模型資料夾裡的串流 Whisper 模型。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
