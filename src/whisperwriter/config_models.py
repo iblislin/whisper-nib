@@ -1472,6 +1472,24 @@ class PostProcessing(Section):
             'mark.\n\n'
             'Commas between Latin letters and digits stay (a, b and 1,000), also inside a '
             'Chinese sentence. The spaces around a changed comma are removed.'))
+    numerals_to_digits: bool = Field(
+        True, title='Numbers as digits',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS,
+                             applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Write Chinese numerals as Arabic digits where a number is meant, and leave words '
+            'and counting in Chinese:\n'
+            '• 10 and above with a measure word: 十九床 becomes 19床, 一百二十頁 becomes 120頁.\n'
+            '• 2 to 9 with a unit of time or measure: 五分鐘 becomes 5分鐘, 兩頁 becomes 2頁; '
+            'with other measure words they stay (兩個, 五條).\n'
+            '• Dates and times: 十二月五號 becomes 12月5號, 早上十點 becomes 早上10點; weekdays '
+            'stay (禮拜五, 週二).\n'
+            '• Places in a document: 第六頁 becomes 第6頁; list ordinals stay (第一個, 第二點).\n'
+            '• Digits read one by one: 六三七 becomes 637. 百分之五 becomes 5%.\n\n'
+            'Stays: 一 with a measure word (一個, 一分鐘), set words (一下, 一些, 一樣, 這一段, '
+            '四周), approximations and ranges (兩三秒, 十幾萬, 二到三個), '
+            'decimals and fractions, and the words of the OpenCC keep list. Runs after the '
+            'OpenCC conversion and before the replacements.'))
     exclamation_to_period: bool = Field(
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),

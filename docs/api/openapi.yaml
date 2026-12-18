@@ -398,6 +398,14 @@ components:
           description: |
             Turn a half-width comma next to Chinese or Japanese text (the nearest character before
             or after it, not counting spaces, is CJK or a full-width punctuation mark) into `，`.
+        numerals_to_digits:
+          type: boolean
+          description: |
+            Write Chinese numerals as Arabic digits where a number is meant (十九床 -> 19床,
+            五分鐘 -> 5分鐘, 十二月五號 -> 12月5號, 第六頁 -> 第6頁, 百分之五 -> 5%), after the
+            OpenCC conversion and before the replacements; words in `opencc_keep` are left alone.
+            The rules are in `docs/rewrite-specs/transcription.md`. A server that predates this
+            member ignores it and leaves the numerals as they are.
         exclamation_to_period:
           type: boolean
           description: Turn an exclamation mark into a full stop.

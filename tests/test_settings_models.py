@@ -115,6 +115,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'misc.transcript_font',    # #89
                             'misc.transcript_typing_ms',    # 2026-12-14
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10
+                            'post_processing.numerals_to_digits',    # #5, 2026-12-18
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
                             'misc.transcripts_low_priority',    # #79

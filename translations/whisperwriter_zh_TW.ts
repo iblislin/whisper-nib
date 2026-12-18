@@ -1314,6 +1314,31 @@ Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chi
     </message>
 </context>
 <context>
+    <name>config:post_processing.numerals_to_digits</name>
+    <message>
+        <source>Numbers as digits</source>
+        <translation>數字寫成阿拉伯數字</translation>
+    </message>
+    <message>
+        <source>Write Chinese numerals as Arabic digits where a number is meant, and leave words and counting in Chinese:
+• 10 and above with a measure word: 十九床 becomes 19床, 一百二十頁 becomes 120頁.
+• 2 to 9 with a unit of time or measure: 五分鐘 becomes 5分鐘, 兩頁 becomes 2頁; with other measure words they stay (兩個, 五條).
+• Dates and times: 十二月五號 becomes 12月5號, 早上十點 becomes 早上10點; weekdays stay (禮拜五, 週二).
+• Places in a document: 第六頁 becomes 第6頁; list ordinals stay (第一個, 第二點).
+• Digits read one by one: 六三七 becomes 637. 百分之五 becomes 5%.
+
+Stays: 一 with a measure word (一個, 一分鐘), set words (一下, 一些, 一樣, 這一段, 四周), approximations and ranges (兩三秒, 十幾萬, 二到三個), decimals and fractions, and the words of the OpenCC keep list. Runs after the OpenCC conversion and before the replacements.</source>
+        <translation>指數量的中文數字寫成阿拉伯數字，詞語和口語的數法維持中文：
+• 10 以上接量詞：十九床 變成 19床，一百二十頁 變成 120頁。
+• 2 到 9 接時間或計量單位：五分鐘 變成 5分鐘，兩頁 變成 2頁；接其他量詞維持中文（兩個、五條）。
+• 日期與時間：十二月五號 變成 12月5號，早上十點 變成 早上10點；星期維持中文（禮拜五、週二）。
+• 文件裡的位置：第六頁 變成 第6頁；列點的序數維持中文（第一個、第二點）。
+• 逐字念的數字：六三七 變成 637。百分之五 變成 5%。
+
+維持中文的有：一接量詞（一個、一分鐘）、固定詞（一下、一些、一樣、這一段、四周）、概數與範圍（兩三秒、十幾萬、二到三個）、小數與分數，以及 OpenCC 保留詞清單裡的詞。在 OpenCC 轉換之後、固定替換之前執行。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.opencc_config</name>
     <message>
         <source>OpenCC config</source>
