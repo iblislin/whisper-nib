@@ -21,6 +21,7 @@ APP_LOGGERS = (
     'rec_indicator',
     'icons',
     'streaming_partials',
+    'whisper_stream',
     'label_stats',
     'whisperwriter.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.

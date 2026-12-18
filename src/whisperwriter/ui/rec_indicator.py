@@ -298,6 +298,16 @@ def x11_compositor_running():
         return True
 
 
+def _collapsed_preview(final, provisional):
+    """(final, provisional) with whitespace collapsed as in the session text, keeping one space
+    where the two meet when either side had one there."""
+    final, provisional = final or '', provisional or ''
+    f, p = ' '.join(final.split()), ' '.join(provisional.split())
+    if f and p and (final[-1:].isspace() or provisional[:1].isspace()):
+        p = ' ' + p
+    return f, p
+
+
 def _delete_later(widget):
     """`widget.deleteLater()` through PySide, when the widget is still there. PySide then knows
     that Qt deletes it. A signal connected to `widget.deleteLater` itself is a C++ connection
@@ -394,6 +404,7 @@ class RecIndicator(QWidget):
         self._wave = False                           # the waveform is part of the label
         self._partial = ''                           # streaming partial text after the wave (#66)
         self._session_text = ''                      # what the continuous session has said so far (#75)
+        self._preview = ('', '')                     # the live Whisper preview: (final, provisional) (#71)
         self._recognising = False                    # a segment is being recognised: a spinner (#108)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
@@ -563,6 +574,28 @@ class RecIndicator(QWidget):
             self._place(self.sizeHint().width())
         self.update()
 
+    # -- the live Whisper preview (#71) ------------------------------------------------------
+
+    def preview(self):
+        """The live preview shown in the transcript box: (final, provisional), ('', '') when none."""
+        return self._preview
+
+    @Slot(int, str, str)
+    def set_preview(self, take, final, provisional):
+        """What the streaming Whisper model has heard so far (the recorder's `previewSignal`):
+        `final` no longer changes and is drawn in the transcript box's normal colour, `provisional`
+        may still change and follows it in grey. It is shown in the transcript box beside the label
+        (after a continuous session's text so far), only while recording, and only for the newest
+        take (`streaming_partials.current_take()`); every new label (any status) drops it."""
+        gui_thread.assert_gui_thread('RecIndicator.set_preview')
+        if not self._wave or take != streaming_partials.current_take():
+            return
+        preview = _collapsed_preview(final, provisional)
+        if preview == self._preview:
+            return
+        self._preview = preview
+        self._sync_box()
+
     # -- a continuous session's text so far (#75, #89) --------------------------------------
 
     def session_text(self):
@@ -610,16 +643,18 @@ class RecIndicator(QWidget):
         self._sync_box()
 
     def _sync_box(self):
-        """Show the session text in the box next to where the label is, or close the box when
-        there is none. Waits for the first presentation of the label: before it there is no
-        screen and no place to be next to (the box is placed when the label is). The label's own
-        corners follow the box (joined while it is shown, #93)."""
+        """Show the session text, and after it the live preview (#71), in the box next to where
+        the label is, or close the box when there is neither. Waits for the first presentation of
+        the label: before it there is no screen and no place to be next to (the box is placed when
+        the label is). The label's own corners follow the box (joined while it is shown, #93)."""
         if self._screen_rect is None:
             return
         font = transcript_font(self._transcript_font_source())
-        self._box.place(self._session_text, font, self.geometry(), self._anchor[0] == 'bottom',
-                        self._screen_rect, typing_ms=self._transcript_typing_source(),
-                        recognising=self._recognising)
+        final, provisional = self._preview
+        self._box.place(self._session_text + final, font, self.geometry(),
+                        self._anchor[0] == 'bottom', self._screen_rect,
+                        typing_ms=self._transcript_typing_source(),
+                        recognising=self._recognising, provisional=provisional)
         self._refresh_shape()
 
     @staticmethod
@@ -1058,6 +1093,9 @@ class RecIndicator(QWidget):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
         self._partial = ''      # and so is its partial text (#66)
+        if self._preview != ('', ''):       # and the live preview, out of the box too (#71)
+            self._preview = ('', '')
+            self._sync_box()
         self._take_icon = None  # and the take's seasonal icon: the next take draws again (#82)
         self._reset_hover()    # the next label starts unfaded, wherever the pointer is
         self._progress = None   # and without the last transcription's bar
@@ -1163,6 +1201,7 @@ class RecIndicator(QWidget):
         self._apply_font()
         self._wave = wave
         self._partial = ''          # partial text belongs to one recording (#66)
+        self._preview = ('', '')    # and so does the live preview (#71); placing the label syncs the box
         self._progress = None       # a bar belongs to one transcription; the next value shows it again
         self._progress_started = None
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence

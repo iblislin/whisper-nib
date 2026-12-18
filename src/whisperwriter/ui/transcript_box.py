@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
-    SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
+    PARTIAL_TEXT_OPACITY, SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
 )
 from whisperwriter.ui.tokens import (
     SPINNER_FRAME_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
@@ -118,6 +118,7 @@ class TranscriptBox(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, not masked)
         self.setFocusPolicy(Qt.NoFocus)
         self._text = ''
+        self._final_len = 0         # _text[:_final_len] is settled, the rest provisional (#71)
         self._lines = []
         self._wrap_width = 0
         self._wrapped = None        # ((text, font key, width), all the wrapped lines): kept
@@ -151,6 +152,26 @@ class TranscriptBox(QWidget):
 
     def text_color(self):
         return qcolor(TRANSCRIPT_BOX_TEXT)
+
+    def provisional(self):
+        """The grey end of the text (#71): what the live preview may still change; '' when none."""
+        return self._text[self._final_len:]
+
+    def provisional_color(self):
+        """The text colour at the opacity of the label's partial text (#66), so the preview's
+        unsettled words are the grey the label used for them."""
+        color = self.text_color()
+        color.setAlphaF(color.alphaF() * PARTIAL_TEXT_OPACITY)
+        return color
+
+    def line_runs(self, index):
+        """Line `index` of `lines()` as [(text, provisional)] runs, in order (#71): the part of it
+        that belongs to the settled text, then the part that is provisional; an empty run is left
+        out."""
+        start = len(self.shown_text()) - sum(len(line) for line in self._lines[index:])
+        line = self._lines[index]
+        split = min(max(self._final_len - start, 0), len(line))
+        return [(part, grey) for part, grey in ((line[:split], False), (line[split:], True)) if part]
 
     def square_corners(self):
         """The corners drawn square: the ones on the edge it shares with REC that lie under REC's
@@ -260,7 +281,7 @@ class TranscriptBox(QWidget):
     # -- placing ---------------------------------------------------------------------------------
 
     def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS,
-              recognising=False):
+              recognising=False, provisional=''):
         """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
         when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
         the label's screen). Nothing to show closes the box. The width is the text's until it fills
@@ -272,10 +293,14 @@ class TranscriptBox(QWidget):
         way it hands the font); 0 shows the whole text at once. `recognising` (#108) is whether a
         segment is being recognised: the spinner then follows the last shown character. With no text
         at all the box closes, recognising or not: a segment in flight shows nothing until its text
-        arrives (#108)."""
+        arrives (#108). `provisional` (#71) follows the text and is drawn in grey
+        (`provisional_color`): the live preview's text that may still change. The two are typed,
+        wrapped and laid out as one text."""
         if recognising and not self._recognising:
             self._spin_started = self._clock()      # a turn starts when the spinner comes on
         self._recognising = recognising             # kept while the box is closed (no text yet)
+        self._final_len = len(text)
+        text = text + provisional
         if not text:
             self._text, self._ends, self._shown, self._lines = '', [], 0, []
             self._square = frozenset()
@@ -431,13 +456,17 @@ class TranscriptBox(QWidget):
         painter.setBrush(self.fill_color())
         painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(), self._square))
         pad_v, _pad_h = self._padding()
-        painter.setPen(self.text_color())
+        colors = {False: self.text_color(), True: self.provisional_color()}
         metrics = QFontMetricsF(self.font())
         dpr = self.devicePixelRatioF()
-        for index, line in enumerate(self._lines):
+        for index in range(len(self._lines)):
             baseline = round((pad_v + index * QFontMetrics(self.font()).height() + metrics.ascent())
                              * dpr) / dpr
-            painter.drawText(QPointF(self.line_x(index), baseline), line)
+            x = self.line_x(index)
+            for part, grey in self.line_runs(index):
+                painter.setPen(colors[grey])
+                painter.drawText(QPointF(x, baseline), part)
+                x += metrics.horizontalAdvance(part)
         spinner = self.spinner_rect()
         if spinner is not None:
             self._spinner.paint(painter, spinner, self.spinner_phase())

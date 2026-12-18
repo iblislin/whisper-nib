@@ -66,7 +66,8 @@ HANDOFFS = {
     'Worker': Handoff(),                        # updater.Worker
     'OrderedWorker': Handoff(),
     'PartialsWorker': Handoff(),
-    'start_for_take': Handoff(),                # streaming_partials
+    'PreviewWorker': Handoff(),                 # whisper_stream (#71)
+    'start_for_take': Handoff(),                # streaming_partials, whisper_stream
     'report_async': Handoff(),                  # transcription_timing
     'Progress': Handoff(None, 'whisperwriter.transcribe_progress'),
     'LoadProgress': Handoff(),                  # the engine loader and whisper-server's log reader

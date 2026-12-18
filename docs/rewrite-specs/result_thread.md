@@ -180,11 +180,16 @@ Derived constants:
   flag (rc.6 item 17: per-flag counts on the 「診斷」 page). The first 20 flagged blocks, then every
   50th, are logged as `Audio callback status: <status>` to the console (as before) and as
   `Audio callback status: <status> (event N, block M)` to `<log folder>/audio-input.log`.
-- Append the first channel (column 0) of the block to a buffer that holds at most one frame
-  (480 samples), then wake the loop.
-- **[QUIRK]** the buffer is bounded at one frame: if more than 480 samples arrive before the loop
-  consumes them (a larger block, or two blocks before the loop wakes), the oldest samples are
-  silently dropped and only the newest 480 survive.
+- Append the first channel (column 0) of the block to a buffer that keeps every sample until the
+  loop takes it, then wake the loop.
+- **(#71) No sample is dropped any more.** It used to be a **[QUIRK]**: the buffer held at most one
+  frame, so when more than 480 samples arrived before the loop consumed them (a larger block, or
+  two blocks before the loop wakes) the oldest were silently dropped. Two blocks before the loop
+  wakes is what a device does after the process stalled: it hands over the blocks it buffered
+  meanwhile back to back. A garbage collection over the live preview's model held the GIL for
+  0.13 s and the take lost frames that way. Pinned by
+  `test_blocks_delivered_together_after_a_stall_are_all_kept` and
+  `test_oversized_block_keeps_every_sample`.
 
 ### 5.3 The loop
 
@@ -193,7 +198,10 @@ While `is_running` and `is_recording` are both true:
 1. Wait for the callback's wake-up, then reset it.
 2. If the buffer holds fewer than 480 samples, go back to waiting (a partial block is kept and
    completed by the next one).
-3. Take the 480 samples as one frame, empty the buffer, append the frame to the recording.
+3. Take the oldest 480 samples as one frame, remove them from the buffer, append the frame to
+   the recording. Steps 3 to 5 repeat for every whole frame waiting (#71), oldest first, before
+   the loop waits again; a frame that ends the take (maximum duration, silence after speech)
+   ends it there.
 4. While initial frames remain to be ignored, count one down and continue (the frame *is* in the
    recording, it is just not shown to the VAD).
 5. In a VAD mode (§5.4), feed the frame to the detector.
