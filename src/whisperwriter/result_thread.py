@@ -315,40 +315,47 @@ class ResultThread(QThread):
                 # #76: the wait times out, so a device that delivers nothing cannot hold
                 # stop_recording() / stop() up (the flags are re-read after every timeout), and
                 # one that never delivers at all is given up on after NO_AUDIO_TIMEOUT_S.
-                while self.is_running and self.is_recording:
+                ended = False
+                while not ended and self.is_running and self.is_recording:
                     woke = wake.wait(timeout=self.LISTEN_TIMEOUT_S)
                     wake.clear()
                     if not woke and self.is_running and self.is_recording and watch.idle():
                         raise NoAudioError(_device_name(device))
-                    frame = pending.take_frame()
-                    if frame is None:
-                        continue
-                    frames.append(frame)
-                    if partials is not None:
-                        partials.feed(frame)
-                    if max_frames and len(frames) >= max_frames:
-                        ConfigManager.console_print('Maximum duration reached.')
-                        break
-                    if hidden_frames > 0:
-                        hidden_frames -= 1
-                        continue
-                    if detector is None:
-                        continue
-                    if detector.is_speech(frame.tobytes(), self.sample_rate):
-                        silent_run = 0
-                        if not heard_speech:
-                            heard_speech = True
-                            ConfigManager.console_print('Speech detected.')
-                    else:
-                        # Counted before any speech too; it just cannot end the take until
-                        # speech has been heard.
-                        silent_run += 1
-                    if heard_speech and silent_run > silence_frames:
-                        break
+                    # #71: every whole frame that is waiting, not just one: after a stall the
+                    # device delivers several blocks before the loop wakes
+                    while True:
+                        frame = pending.take_frame()
+                        if frame is None:
+                            break
+                        frames.append(frame)
+                        if partials is not None:
+                            partials.feed(frame)
+                        if max_frames and len(frames) >= max_frames:
+                            ConfigManager.console_print('Maximum duration reached.')
+                            ended = True
+                            break
+                        if hidden_frames > 0:
+                            hidden_frames -= 1
+                            continue
+                        if detector is None:
+                            continue
+                        if detector.is_speech(frame.tobytes(), self.sample_rate):
+                            silent_run = 0
+                            if not heard_speech:
+                                heard_speech = True
+                                ConfigManager.console_print('Speech detected.')
+                        else:
+                            # Counted before any speech too; it just cannot end the take until
+                            # speech has been heard.
+                            silent_run += 1
+                        if heard_speech and silent_run > silence_frames:
+                            ended = True
+                            break
         finally:
             if partials is not None:
                 partials.close()
-        # Whatever partial frame is still pending is dropped with `pending`.
+        # Whatever is still pending (a partial frame, or frames after the one that ended the take)
+        # is dropped with `pending`.
 
         audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.int16)
         n = audio.size
@@ -693,10 +700,12 @@ class ContinuousRecorder(QThread):
 
 
 class _FrameBuffer:
-    """Samples waiting to become a frame, filled by the audio callback.
+    """Samples waiting to become frames, filled by the audio callback.
 
-    (spec quirk, kept) It holds at most one frame: when more samples arrive than fit, the oldest
-    are dropped and only the newest `frame_len` survive.
+    It keeps every sample until the loop takes it, in order (#71; it used to hold at most one
+    frame, a spec quirk). When the process stalls (a garbage collection, an import holding the
+    GIL), the device hands over the blocks it buffered meanwhile back to back, before the loop
+    wakes; a one-frame buffer kept only the newest of them and the take lost the rest.
     """
 
     def __init__(self, frame_len):
@@ -706,14 +715,14 @@ class _FrameBuffer:
 
     def push(self, block):
         with self.lock:
-            joined = np.concatenate((self.samples, np.asarray(block, dtype=np.int16)))
-            self.samples = joined[-self.frame_len:]
+            # concatenate copies: the callback's buffer is reused by the device
+            self.samples = np.concatenate((self.samples, np.asarray(block, dtype=np.int16)))
 
     def take_frame(self):
-        """Return a full frame and empty the buffer, or None while it is still partial."""
+        """Return the oldest full frame and remove it, or None while less than a frame waits."""
         with self.lock:
             if self.samples.size < self.frame_len:
                 return None
-            frame = self.samples.copy()
-            self.samples = np.zeros(0, dtype=np.int16)
+            frame = self.samples[:self.frame_len].copy()
+            self.samples = self.samples[self.frame_len:]
             return frame

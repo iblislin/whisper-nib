@@ -322,14 +322,33 @@ class StreamSpec(Base):
         expected = np.concatenate([np.full(240, i + 1, dtype=np.int16) for i in range(8)])
         self.assertTrue((audio == expected).all())
 
-    def test_oversized_block_keeps_only_the_newest_frame_of_samples(self):
-        # [QUIRK] the buffer holds one frame; older samples of a larger block are dropped
+    def test_oversized_block_keeps_every_sample(self):
+        # #71 (was a [QUIRK]: the buffer held one frame, and the older 120 samples of this
+        # block were dropped). The 120 samples over a frame start the next frame.
         t = self.make()
         big = np.arange(600, dtype=np.int16).reshape(600, 1)
         self.run_with(t, [big] + frames(SPEECH, 3))
         audio = self.recorded()
         self.assertEqual(audio.size, 4 * FRAME)
-        self.assertTrue((audio[:FRAME] == np.arange(120, 600, dtype=np.int16)).all())
+        self.assertTrue((audio[:600] == np.arange(600, dtype=np.int16)).all())
+        self.assertTrue((audio[600:] == SPEECH).all())
+
+    def test_blocks_delivered_together_after_a_stall_are_all_kept(self):
+        # #71: after the process stalled (a garbage collection held the GIL for 0.13 s), the
+        # device hands over the blocks it buffered meanwhile back to back, before the loop wakes.
+        # The buffer used to hold one frame: two of these three were lost.
+        t = self.make()
+        burst = [block(i + 1) for i in range(3)]
+
+        def stalled():
+            for b in burst:
+                self.audio.callback(b, len(b), None, None)
+        self.run_with(t, [stalled] + frames(SPEECH, 4))
+        audio = self.recorded()
+        expected = np.concatenate([np.full(FRAME, i + 1, dtype=np.int16) for i in range(3)]
+                                  + [np.full(FRAME, SPEECH, dtype=np.int16)] * 4)
+        self.assertEqual(audio.size, expected.size)
+        self.assertTrue((audio == expected).all())
 
     def test_callback_status_is_logged(self):
         t = self.make()
