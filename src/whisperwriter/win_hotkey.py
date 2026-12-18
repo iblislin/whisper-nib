@@ -30,6 +30,7 @@ so they are tested on Linux; only WinHotkey and restart_explorer call Windows.
 """
 import ctypes
 import subprocess
+import sys
 from ctypes import wintypes
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Signal
@@ -60,18 +61,82 @@ _MODIFIERS = (
 _MODIFIER_ALIASES = {'control': 'ctrl', 'super': 'win', 'windows': 'win', 'cmd': 'win', 'meta': 'win'}
 
 
-def _key_vk(name):
-    """Virtual-key code of a letter, digit or F1-F24 (the keys a popup hotkey sensibly uses)."""
-    if len(name) == 1 and name.isascii() and name.isalnum():
-        return ord(name.upper())            # VK_A..VK_Z = 'A'..'Z', VK_0..VK_9 = '0'..'9'
-    if name.startswith('f') and name[1:].isdigit() and 1 <= int(name[1:]) <= 24:
-        return 0x70 + int(name[1:]) - 1     # VK_F1 = 0x70
-    raise ValueError(f'unsupported hotkey key {name!r} (use a letter, a digit or F1-F24)')
+# The punctuation keys a popup hotkey may use, by the key names of the activation-key format
+# (key_listener.KeyCode) -> the character engraved on the keycap. key_capture shows the same
+# characters (a test keeps the two equal).
+PUNCTUATION_KEYS = {'minus': '-', 'equals': '=', 'left_bracket': '[', 'right_bracket': ']',
+                    'semicolon': ';', 'quote': "'", 'backquote': '`', 'backslash': '\\',
+                    'comma': ',', 'period': '.', 'slash': '/'}
+_PUNCTUATION_BY_CHAR = {char: name for name, char in PUNCTUATION_KEYS.items()}
+# The US layout's virtual keys (VK_OEM_1 .. VK_OEM_7, VK_OEM_PLUS/COMMA/MINUS/PERIOD): the
+# answer where there is no Windows layout to ask (Linux tests, config checks).
+_US_PUNCTUATION_VK = {';': 0xBA, '=': 0xBB, ',': 0xBC, '-': 0xBD, '.': 0xBE, '/': 0xBF,
+                      '`': 0xC0, '[': 0xDB, '\\': 0xDC, ']': 0xDD, "'": 0xDE}
 
 
-def parse_hotkey(spec):
+def layout_vk(char, user32=None):
+    """The virtual-key code that types `char` WITHOUT Shift on the current keyboard layout, or
+    None when the layout has no such key (VkKeyScanExW, layout of the calling thread).
+
+    A punctuation key's code depends on the layout ('/' is VK_OEM_2 on US, but ',' is the M key
+    on AZERTY), so it is asked at registration, never hard-coded. Off Windows (no `user32`)
+    the US layout answers.
     """
-    Parse 'win+q' / 'Ctrl+Alt+Q' into RegisterHotKey's (modifiers, virtual key).
+    if user32 is None:
+        if sys.platform != 'win32':
+            return _US_PUNCTUATION_VK.get(char)
+        user32 = _layout_api()
+    scan = user32.VkKeyScanExW(char, user32.GetKeyboardLayout(0)) & 0xFFFF
+    if scan == 0xFFFF:                  # -1: the layout cannot type it
+        return None
+    if scan >> 8:                       # needs Shift / Ctrl / Alt: not a key of its own
+        return None
+    return scan & 0xFF
+
+
+def _layout_api():
+    """user32 with the two layout functions typed (a private handle, so the types do not leak
+    into ctypes.windll.user32, which the rest of the app shares)."""
+    api = ctypes.WinDLL('user32')
+    api.GetKeyboardLayout.argtypes = [wintypes.DWORD]
+    api.GetKeyboardLayout.restype = ctypes.c_void_p     # an HKL is pointer-sized
+    api.VkKeyScanExW.argtypes = [ctypes.c_wchar, ctypes.c_void_p]
+    api.VkKeyScanExW.restype = ctypes.c_short
+    return api
+
+
+def _key_name(name):
+    """A hotkey's key part, normalised: a letter, digit or F1-F24 as written, a punctuation key
+    by its name ('/' -> 'slash'). Raises ValueError for any other key."""
+    name = _PUNCTUATION_BY_CHAR.get(name, name)
+    if name in PUNCTUATION_KEYS:
+        return name
+    if len(name) == 1 and name.isascii() and name.isalnum():
+        return name
+    if name.startswith('f') and name[1:].isdigit() and 1 <= int(name[1:]) <= 24:
+        return name
+    raise ValueError(f'unsupported hotkey key {name!r} (use a letter, a digit, F1-F24 or one of '
+                     f'{" ".join(PUNCTUATION_KEYS.values())})')
+
+
+def _key_vk(name, vk_of_char=None):
+    """Virtual-key code of a key name from _key_name; a punctuation key is looked up on the
+    keyboard layout (`vk_of_char`: char -> vk or None, default layout_vk)."""
+    if name in PUNCTUATION_KEYS:
+        char = PUNCTUATION_KEYS[name]
+        vk = (vk_of_char or layout_vk)(char)
+        if vk is None:
+            raise ValueError(f'{char!r} is not a key of its own on this keyboard layout '
+                             '(it needs a modifier), so it cannot be a hotkey here')
+        return vk
+    if len(name) == 1:
+        return ord(name.upper())            # VK_A..VK_Z = 'A'..'Z', VK_0..VK_9 = '0'..'9'
+    return 0x70 + int(name[1:]) - 1         # VK_F1 = 0x70
+
+
+def hotkey_parts(spec):
+    """Split 'win+q' / 'Ctrl+/' into RegisterHotKey's modifier bits and the key's name
+    (layout independent; parse_hotkey adds the layout's virtual key).
 
     Raises:
         ValueError: empty, no modifier, unknown name, or not exactly one non-modifier key.
@@ -93,21 +158,32 @@ def parse_hotkey(spec):
         raise ValueError(f'hotkey {spec!r} has no key besides the modifiers')
     if not mods:
         raise ValueError(f'hotkey {spec!r} needs at least one modifier')
-    return mods, _key_vk(key)
+    return mods, _key_name(key)
+
+
+def parse_hotkey(spec, vk_of_char=None):
+    """
+    Parse 'win+q' / 'Ctrl+Alt+Q' / 'ctrl+slash' into RegisterHotKey's (modifiers, virtual key).
+
+    Raises:
+        ValueError: as hotkey_parts, or a punctuation key the keyboard layout lacks.
+    """
+    mods, key = hotkey_parts(spec)
+    return mods, _key_vk(key, vk_of_char)
 
 
 def display_hotkey(spec):
-    """'win+q' -> 'Win+Q', 'ctrl+alt+q' -> 'Ctrl+Alt+Q' (modifiers in a fixed order)."""
-    mods, vk = parse_hotkey(spec)
+    """'win+q' -> 'Win+Q', 'ctrl+alt+q' -> 'Ctrl+Alt+Q', 'ctrl+slash' -> 'Ctrl+/' (modifiers in
+    a fixed order, a punctuation key as the character on its keycap)."""
+    mods, key = hotkey_parts(spec)
     names = [label for _, bit, label in _MODIFIERS if mods & bit]
-    key = chr(vk) if vk < 0x70 else f'F{vk - 0x70 + 1}'
-    return '+'.join(names + [key])
+    return '+'.join(names + [PUNCTUATION_KEYS.get(key, key.upper())])
 
 
 def same_hotkey(a, b):
     """True when two specs name the same chord ('Win+Q' == 'win + q')."""
     try:
-        return parse_hotkey(a) == parse_hotkey(b)
+        return hotkey_parts(a) == hotkey_parts(b)
     except ValueError:
         return False
 
@@ -240,7 +316,7 @@ class WinHotkey(QAbstractNativeEventFilter):
             app.installNativeEventFilter(self)
             self._filter_installed = True
         self.unregister()
-        mods, vk = parse_hotkey(spec)
+        mods, vk = parse_hotkey(spec, lambda char: layout_vk(char, self._user32))
         # hwnd NULL posts WM_HOTKEY to this thread's queue, which Qt's dispatcher reads.
         if self._api().RegisterHotKey(None, HOTKEY_ID, mods | MOD_NOREPEAT, vk):
             self.registered = spec
@@ -317,11 +393,12 @@ class HotkeyController(QObject):
     def win_letter(self):
         """The letter of a configured Win+<letter> (nothing else held), else None."""
         try:
-            mods, vk = parse_hotkey(self.configured)
+            mods, key = hotkey_parts(self.configured)
         except ValueError:
             return None
-        if mods == MOD_WIN and ord('A') <= vk <= ord('Z'):
-            return chr(vk)
+        # By the key's name, not its virtual key: a punctuation key can sit on a letter's VK.
+        if mods == MOD_WIN and len(key) == 1 and key.isascii() and key.isalpha():
+            return key.upper()
         return None
 
     def letter_freed(self):

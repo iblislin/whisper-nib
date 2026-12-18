@@ -485,6 +485,44 @@ class KeyCapture(unittest.TestCase):
         self.assertFalse(field.capture.is_recording())
         self.assertEqual(field.text(), 'win+q')
 
+    def test_a_recorded_punctuation_key_is_kept_and_shown_as_its_keycap(self):
+        # #161: right Ctrl+/ is stored as 'ctrl+slash' (the side is not kept: RegisterHotKey
+        # cannot tell it) and the box reads 'Ctrl+/', not the key's name.
+        w = window(self)
+        w.set_capture_source(None)          # Qt fallback; feed() is what its key events call
+        s = w.settings['correction_popup.hotkey']
+        field = s.widget
+        field.capture.click()
+        K = KeyCode
+        for key, pressed in ((K.CTRL_RIGHT, True), (K.SLASH, True),
+                             (K.SLASH, False), (K.CTRL_RIGHT, False)):
+            field.capture.feed(key, pressed)
+        self.assertFalse(field.capture.is_recording())
+        self.assertEqual(field.text(), 'ctrl+slash')
+        self.assertEqual(field.display.text(), 'Ctrl+/')
+        self.assertIsNone(s.validate())
+
+    def test_the_box_shows_the_keys_held_while_recording_as_keycaps(self):
+        w = window(self)
+        w.set_capture_source(None)
+        field = w.settings['correction_popup.hotkey'].widget
+        field.capture.click()
+        field.capture.feed(KeyCode.CTRL_LEFT, True)
+        self.assertEqual(field.display.text(), 'ctrl')          # no key yet: as recorded
+        field.capture.feed(KeyCode.PERIOD, True)
+        self.assertEqual(field.display.text(), 'Ctrl+.')
+        field.capture.click()
+
+    def test_the_setting_says_left_and_right_modifiers_are_not_told_apart(self):
+        from whisperwriter import config_models
+        from whisperwriter.i18n import translate
+        text = config_models.CorrectionPopup.model_fields['hotkey'].description
+        self.assertIn('Left and right Ctrl, Alt, Shift and Win cannot be told apart', text)
+        self.assertIn('punctuation', text)
+        shown = translate('config:correction_popup.hotkey', text)
+        self.assertNotEqual(shown, text)                            # it has a zh-TW translation
+        self.assertIn('左右', shown)
+
     def test_windows_hotkey_field_validates(self):
         w = window(self)
         s = w.settings['correction_popup.hotkey']
