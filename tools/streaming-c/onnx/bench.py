@@ -128,10 +128,10 @@ def make_runner(a):
         devs = [d for d in ort.get_ep_devices() if d.ep_name == name]
         if not devs:
             sys.exit(f'EP {name}: no device; devices: {[d.ep_name for d in ort.get_ep_devices()]}')
-        devs = devs[a.device_index:a.device_index + 1]
+        devs = sorted(devs, key=software_adapter)[a.device_index:a.device_index + 1]
         so.add_provider_for_devices(devs, {})
-        print('EP device:', devs[0].ep_name, devs[0].device.type, devs[0].device.vendor,
-              dict(devs[0].device.metadata), file=sys.stderr)
+        a.ep_device = {'vendor': devs[0].device.vendor, **dict(devs[0].device.metadata)}
+        print('EP device:', devs[0].ep_name, devs[0].device.type, a.ep_device, file=sys.stderr)
         dev = {'WebGpuExecutionProvider': 'webgpu', 'DmlExecutionProvider': 'dml'}.get(name, 'cpu')
         on_device = dev != 'cpu' and not a.host_cache and device_values_work(dev)
         return osr.Runner(a.model, dev if on_device else 'cpu', session_options=so, keep_on_device=on_device,
@@ -139,6 +139,13 @@ def make_runner(a):
     on_device = not a.host_cache and (a.ep in ('cpu', 'cuda') or device_values_work(osr.DEVICE.get(a.ep, 'cpu')))
     return osr.Runner(a.model, a.ep, session_options=so, provider_options=opts, keep_on_device=on_device,
                       inplace=a.inplace)
+
+
+def software_adapter(device):
+    """Sort key: real adapters first. Windows lists the "Microsoft Basic Render Driver" (WARP, a
+    CPU rasterizer) as a DirectML GPU device too; on the test VM it was the only one, and the run
+    crashed in native code (0xC0000409)."""
+    return 'Basic Render' in dict(device.device.metadata).get('Description', '')
 
 
 def device_values_work(dev):
@@ -251,7 +258,7 @@ def main():
                'ep': a.plugin_ep.rsplit(':', 1)[-1] if a.plugin_ep else a.ep, 'providers': r.active,
                'machine': platform.platform(), 'cpu': platform.processor() or platform.machine(),
                'threads': a.threads, 'sound_s': round(sound, 1), 'load_s': round(load_s, 2), 'warmup_s': round(warm_s, 2),
-               'peak_rss_mib': peak_rss_mib(), 'gpu_mib': gpu_mib()}
+               'peak_rss_mib': peak_rss_mib(), 'gpu_mib': gpu_mib(), 'ep_device': getattr(a, 'ep_device', None)}
     if kind == 'blockcausal':
         summary.update({'steps_all': stats(live + last), 'steps_live': stats(live), 'steps_last': stats(last),
                         'first_token_live': stats(first_live), 'first_token_last': stats(first_last)})

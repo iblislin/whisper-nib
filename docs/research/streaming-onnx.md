@@ -117,7 +117,7 @@ block 圖有兩種：預設（gather，用 Range + Gather 取出已完成的幀�
 
 ## 6. 還缺什麼
 
-1. **Windows B**（維護者的 AMD Windows 機器）：DirectML、Windows ML、WebGPU（D3D12）上的 blockcausal1 步時與 r6 對照組，以及 app 內附 whisper.cpp（Vulkan）的 r6 RTF。量測包與步驟在 `tools/streaming-c/onnx/windows/`（`bundle.py` 產生資料夾，`run_windows_b.ps1` 執行）。在 Windows 測試 VM（Windows Server 2022、4 核、無 GPU）上試過：CPU EP 跑得動，文字與 Linux 相同（blockcausal1 5/5 步、r6 4/4 片段）；DirectML 找不到裝置時 onnxruntime 會**默默退回 CPU**，bench 現在會偵測並標記；WebGPU 找不到 adapter；app 的 `whisper-server.exe` 跑得動（2/2 片段文字相同）；Windows ML 需要先安裝 Windows App SDK 2.3 runtime，VM 上沒有，所以 catalog 那一步只驗證到「失敗時有清楚的訊息，不會卡住」。
+1. **Windows B**（維護者的 AMD Windows 機器）：DirectML、Windows ML、WebGPU（D3D12）上的 blockcausal1 步時與 r6 對照組，以及 app 內附 whisper.cpp（Vulkan）的 r6 RTF。量測包與步驟在 `tools/streaming-c/onnx/windows/`（`bundle.py` 產生資料夾，`run_windows_b.ps1` 執行）。在 Windows 測試 VM（Windows Server 2022、4 核、無 GPU）上試過：CPU EP 跑得動，文字與 Linux 相同（blockcausal1 5/5 步、r6 4/4 片段）；DirectML 找不到裝置時 onnxruntime 會**默默退回 CPU**，bench 現在會偵測並標記；WebGPU 找不到 adapter；app 的 `whisper-server.exe` 跑得動（2/2 片段文字相同）；Windows ML 需要先安裝 Windows App SDK 2.3 runtime，VM 上沒有，所以 catalog 那一步只驗證到「失敗時有清楚的訊息，不會卡住」；Windows ML 內含的 DirectML 在 VM 上只找到軟體 adapter（Microsoft Basic Render Driver），在那上面以原生錯誤 0xC0000409 結束，bench 現在優先選真的顯示卡。
 2. **GTX 1650 級的 GPU**：這裡沒有。
 3. **GPU 記憶體**：ONNX 路徑比 PyTorch 多用約 1.1–1.4 GB，在這台與聽寫服務共用的 8 GB 卡上就是會不會 OOM 的差別。要降低，需要不靠「把輸出綁到既有緩衝區」的原地更新（例如 `MultiHeadAttention` 的 past/present 共用緩衝區），這次沒有做。
 4. **fp16 在 onnxruntime 上數值較粗的原因**：沒有找到。

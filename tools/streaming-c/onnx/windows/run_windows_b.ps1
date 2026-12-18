@@ -38,8 +38,9 @@ $Venvs = @{
     'webgpu' = @('onnxruntime==1.32.0', 'onnxruntime-ep-webgpu==0.6.0')
     'dml'    = @('onnxruntime-directml==1.24.4')
     # unpinned, pip took MachineLearning 1.8 with Bootstrap 2.3 (a mismatch); both 2.3.0 need the
-    # Windows App SDK 2.3 runtime installed (windows-b.md)
-    'winml'  = @('onnxruntime-windowsml==1.30.1.202610302006',
+    # Windows App SDK 2.3 runtime installed (windows-b.md). MachineLearning 2.3.0 itself pins
+    # onnxruntime-windowsml 1.25.2 (with 1.30.1 pip reports ResolutionImpossible on a fresh venv).
+    'winml'  = @('onnxruntime-windowsml==1.25.2.202605110140',
                  'wasdk-Microsoft.Windows.AI.MachineLearning[all]==2.3.0',
                  'wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap==2.3.0')
 }

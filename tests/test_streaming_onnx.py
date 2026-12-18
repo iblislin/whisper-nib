@@ -66,6 +66,13 @@ class Fallback(unittest.TestCase):
         got = bench.fallback('dml', {'front': 'DmlExecutionProvider', 'block': 'CPUExecutionProvider'})
         self.assertEqual(got, {'block': 'CPUExecutionProvider'})
 
+    def test_a_real_adapter_comes_before_warp(self):
+        import bench
+        from types import SimpleNamespace as NS
+        warp = NS(device=NS(metadata={'Description': 'Microsoft Basic Render Driver'}))
+        gpu = NS(device=NS(metadata={'Description': 'AMD Radeon RX 9070 XT'}))
+        self.assertEqual(sorted([warp, gpu], key=bench.software_adapter), [gpu, warp])
+
     def test_no_fallback(self):
         import bench
         self.assertEqual(bench.fallback('webgpu', {'block': 'WebGpuExecutionProvider'}), {})
