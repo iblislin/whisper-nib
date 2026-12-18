@@ -7,6 +7,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **視窗截圖的基準組加入 2.0 倍（4K 螢幕、縮放 200 %）**：`tools/window_screenshots.py` 以前只做 1.0 和 1.5 倍。現在多了 `--baseline`，一次在 1.0、1.5、2.0 三個倍率各用一個獨立程序畫出全部 22 個場景，放進同一個資料夾；測試也把 2.0 倍加進每個場景的逐張比對，確認每張圖的寬高是 1.0 倍的兩倍。2.0 倍的圖已逐張檢查：文字、圖示、狀態標籤（REC、轉寫中、錯誤與進度條）和 tooltip 都清楚、尺寸正確，沒有發現只在 2.0 倍才出現的問題（#45）。
 - **伺服器的版本檢查收緊成只接受 `X.Y.Z` 和 `X.Y.Z-rc.N`**：gateway 映像檔的建置（`WHISPERNIB_VERSION` 這個 build 參數）以前連 `0.3.0-beta` 也放行，要到 gateway 啟動時才被自己的檢查擋下；現在建置時就失敗。合約測試套件（`tests/contract/server_suite.py`）檢查 `GET /health` 回報的版本，也不再只比對開頭，`0.3.0-beta` 這類版本會判為不合格，與 `server/gateway/version.py` 一致（#31）。
 - **Colab 訓練 notebook：訓練完成後，合併與轉檔（第 9 到 11 步）不需要 GPU**：免費的 GPU 額度只花在訓練上；notebook 預設要 T4，轉檔時請自己把執行階段改成 CPU（「執行階段」→「變更執行階段類型」→「CPU」）。沒有 GPU 時第 1 步不再拒絕，而是說明「沒有 GPU：無法訓練，但轉檔步驟仍可以執行」；第 3 步看到訓練已完成就讓你往下做，還沒完成才停下來。轉檔後的載入檢查在沒有 GPU 時改用 CPU（int8）。notebook 也說明了免費 CPU 執行階段的記憶體：Google 不公佈也不保證，請看「RAM／磁碟」指示。在 CPU 執行階段上要多久尚未實測（#74）
 - **Windows 上偶爾一開啟就跳出「The ordinal 380 could not be located」、程式打不開的問題，從根源拿掉了**：這個訊息是 Windows 在載入 `WhisperNib.exe` 時出現的，WhisperNib 自己的程式都還沒開始執行。原因是 PyInstaller 的啟動程式（bootloader）為了錯誤對話框的圖示，直接引用 COMCTL32 的 `LoadIconMetric`（序號 380），這個函式只有新版的通用控制項（Common Controls 6）才有；某次啟動若沒有拿到新版，Windows 就拒絕啟動整個程式。現在 Windows 版改用從固定版本（6.22.3，以檢查碼驗證）的 PyInstaller 原始碼自行編譯的啟動程式，錯誤圖示改用 `LoadIconW`，`WhisperNib.exe` 完全不再引用 COMCTL32，CI 也會檢查出貨的執行檔沒有引用它。唯一看得到的差別：啟動失敗時那個錯誤視窗的圖示可能是較舊的樣式（#148）
