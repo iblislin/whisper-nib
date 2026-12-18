@@ -46,12 +46,12 @@ RUN mkdir -p /licenses/python-packages \
 FROM ${BASE_REGISTRY}/library/python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
 # The release version the gateway reports on /health. Required: a gateway that cannot say which
-# release it is refuses to start (server/gateway/version.py), so fail the build instead.
+# release it is refuses to start (server/gateway/version.py), so fail the build instead. Exactly
+# the forms a release tag carries, like version.py: X.Y.Z and X.Y.Z-rc.N (a shell glob cannot say
+# "digits only", hence grep).
 ARG WHISPERNIB_VERSION
-RUN case "${WHISPERNIB_VERSION}" in \
-      [0-9]*.[0-9]*.[0-9]*) ;; \
-      *) echo "build-arg WHISPERNIB_VERSION=X.Y.Z is required" >&2; exit 1 ;; \
-    esac
+RUN printf '%s\n' "${WHISPERNIB_VERSION}" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?' \
+    || { echo "build-arg WHISPERNIB_VERSION=X.Y.Z or X.Y.Z-rc.N is required" >&2; exit 1; }
 
 LABEL org.opencontainers.image.title="whisper-server-gateway" \
       org.opencontainers.image.description="WhisperNib transcription gateway: API keys, limits, post-processing in front of a decoding backend" \

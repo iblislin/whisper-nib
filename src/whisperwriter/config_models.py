@@ -1732,8 +1732,10 @@ class CorrectionPopup(Section):
         json_schema_extra=ui(apply='live', portability=PORTABLE, hotkey='windows', platforms=['win32']),
         description=(
             'The key combination that opens and closes the correction popup from anywhere. '
-            'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
-            'F1-F24, such as Win+Q or Ctrl+Alt+Q.\n\n'
+            'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit, '
+            'punctuation key or F1-F24, such as Win+Q, Ctrl+Alt+Q or Ctrl+/.\n\n'
+            'Left and right Ctrl, Alt, Shift and Win cannot be told apart: Windows takes either '
+            'side, so Right Ctrl+/ and Left Ctrl+/ are the same hotkey.\n\n'
             'If another program already holds it, Ctrl+Alt+Q is used and the message below '
             'says why.'))
     # rc.5 item 25: was the constant MAX_ENTRIES (100) in ui/correction_panel.py.

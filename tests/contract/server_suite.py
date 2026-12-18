@@ -35,7 +35,8 @@ from tests.contract import openapi_contract   # noqa: E402
 HEALTH = '/health'
 MODELS = '/v1/models'
 TRANSCRIBE = '/v1/audio/transcriptions'
-SEMVER = re.compile(r'^\d+\.\d+\.\d+')
+# Exactly the forms a release carries, like server/gateway/version.py: X.Y.Z and X.Y.Z-rc.N.
+SEMVER = re.compile(r'\d+\.\d+\.\d+(?:-rc\.\d+)?')
 
 # The optional request fields that change the result, with a valid value for each.
 EXTENSION_VALUES = {
@@ -230,8 +231,8 @@ class ServerContract(unittest.TestCase):
         reply = self.http('GET', HEALTH, key=NO_KEY)
         self.check(reply, 'GET', HEALTH, 200)
         version = self.body_json(reply).get('version')
-        if not isinstance(version, str) or not SEMVER.match(version):
-            self.fail('GET /health: version is not X.Y.Z')
+        if not isinstance(version, str) or not SEMVER.fullmatch(version):
+            self.fail('GET /health: version is not X.Y.Z or X.Y.Z-rc.N')
 
     def test_expected_capabilities_listed(self):
         wanted = self.settings.expect_capabilities

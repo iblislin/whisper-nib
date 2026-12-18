@@ -581,10 +581,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>快捷鍵</translation>
     </message>
     <message>
-        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q.
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit, punctuation key or F1-F24, such as Win+Q, Ctrl+Alt+Q or Ctrl+/.
+
+Left and right Ctrl, Alt, Shift and Win cannot be told apart: Windows takes either side, so Right Ctrl+/ and Left Ctrl+/ are the same hotkey.
 
 If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
-        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字、標點符號鍵或 F1～F24，例如 Win+Q、Ctrl+Alt+Q 或 Ctrl+/。
+
+Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受，所以右 Ctrl+/ 和左 Ctrl+/ 是同一個快捷鍵。
 
 如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
     </message>
@@ -2295,6 +2299,25 @@ Takes effect after the program restarts.</source>
     <message>
         <source>This can take a minute or more right after the computer has started. The window opens by itself when it is ready.</source>
         <translation>電腦剛開機時可能要一分多鐘，好了會自動打開視窗。</translation>
+    </message>
+</context>
+<context>
+    <name>elevated_window</name>
+    <message>
+        <source>The hotkey does not work in {program}</source>
+        <translation>快捷鍵在 {program} 裡沒有作用</translation>
+    </message>
+    <message>
+        <source>{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while {program} is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start {program} without administrator rights if it does not need them.</source>
+        <translation>{program} 以系統管理員權限執行，WhisperNib 沒有，所以 {program} 在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，{program} 若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+    <message>
+        <source>The hotkey does not work in the program in front</source>
+        <translation>快捷鍵在前面的程式裡沒有作用</translation>
+    </message>
+    <message>
+        <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
+        <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
     </message>
 </context>
 <context>

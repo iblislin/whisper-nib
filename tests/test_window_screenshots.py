@@ -6,8 +6,9 @@ walk, at a chosen device pixel ratio, rendered from synthetic data only.
 
 Every later fomantic-qt family task attaches before/after sets made by this tool, so what is
 pinned here is that the set is COMPLETE (the names the walk's scenes report, nothing missing,
-nothing extra), that each image is a real picture, and that 1.5x is the same window drawn at
-1.5 times the pixels.
+nothing extra), that each image is a real picture, and that 1.5x and 2.0x (a 4K monitor at 200 %,
+#45) are the same window drawn at 1.5 and 2 times the pixels. `--baseline` writes all of
+BASELINE_SCALES.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_window_screenshots
 (each scale renders in a child process, as the tool does from the command line: the pixel ratio
@@ -42,10 +43,12 @@ def png_size(path):
 
 
 def run_tool(scale, out, *extra):
+    """Run the tool; `scale` None leaves out --scale (for --baseline in `extra`)."""
     environment = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     environment.pop('QT_SCALE_FACTOR', None)
+    scale_args = [] if scale is None else ['--scale', str(scale)]
     return subprocess.run(
-        [sys.executable, TOOL, '--scale', str(scale), '--out', out, *extra],
+        [sys.executable, TOOL, *scale_args, '--out', out, *extra],
         env=environment, capture_output=True, text=True, timeout=300)
 
 
@@ -110,7 +113,7 @@ class Render(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.dirs = {}
-        for scale in ('1.0', '1.5'):
+        for scale in ('1.0', '1.5', '2.0'):
             out = os.path.join(cls.tmp.name, scale)
             done = run_tool(scale, out)
             assert done.returncode == 0, done.stderr[-3000:]
@@ -123,12 +126,12 @@ class Render(unittest.TestCase):
     def files(self, scale):
         return sorted(name for name in os.listdir(self.dirs[scale]) if name.endswith('.png'))
 
-    def test_every_scene_renders_at_both_scales(self):
+    def test_every_scene_renders_at_every_scale(self):
         expected = expected_stems()
         self.assertGreaterEqual(len(expected), 18)           # control: the walk saw the app
         self.assertIn('main-window--狀態', expected)          # a known page, by name
         self.assertEqual(len(set(expected)), len(expected), 'two scenes would share a file')
-        for scale in ('1.0', '1.5'):
+        for scale in ('1.0', '1.5', '2.0'):
             self.assertEqual(self.files(scale), sorted(f'{stem}@{scale}.png' for stem in expected))
             for name in self.files(scale):
                 path = os.path.join(self.dirs[scale], name)
@@ -136,16 +139,36 @@ class Render(unittest.TestCase):
                 width, height = png_size(path)
                 self.assertTrue(width > 20 and height > 20, f'{name}: {width} x {height}')
 
-    def test_1_5x_is_the_same_window_at_one_and_a_half_times_the_pixels(self):
-        wide = 0
-        for name in self.files('1.0'):
-            stem = name.removesuffix('@1.0.png')
-            w1, h1 = png_size(os.path.join(self.dirs['1.0'], name))
-            w15, h15 = png_size(os.path.join(self.dirs['1.5'], f'{stem}@1.5.png'))
-            self.assertLessEqual(abs(w15 - round(1.5 * w1)), 1, f'{stem}: {w1} -> {w15}')
-            self.assertLessEqual(abs(h15 - round(1.5 * h1)), 1, f'{stem}: {h1} -> {h15}')
-            wide += 1
-        self.assertGreaterEqual(wide, 18)                    # control: the loop compared something
+    def test_a_scaled_picture_is_the_same_window_at_that_many_times_the_pixels(self):
+        # the per-scene comparison: 1.5 (a laptop) and 2.0 (a 4K monitor at 200 %, #45) against 1.0
+        for scale in (1.5, 2.0):
+            compared = 0
+            for name in self.files('1.0'):
+                stem = name.removesuffix('@1.0.png')
+                w1, h1 = png_size(os.path.join(self.dirs['1.0'], name))
+                ws, hs = png_size(os.path.join(self.dirs[str(scale)], f'{stem}@{scale}.png'))
+                self.assertLessEqual(abs(ws - round(scale * w1)), 1, f'{stem}@{scale}: {w1} -> {ws}')
+                self.assertLessEqual(abs(hs - round(scale * h1)), 1, f'{stem}@{scale}: {h1} -> {hs}')
+                compared += 1
+            self.assertGreaterEqual(compared, 18)            # control: the loop compared something
+
+    def test_baseline_renders_the_whole_set_of_scales_into_one_folder(self):
+        import window_screenshots as shots
+        self.assertEqual(shots.BASELINE_SCALES, (1.0, 1.5, 2.0))
+        with tempfile.TemporaryDirectory() as out:
+            done = run_tool(None, out, '--baseline', '--scene', 'modal / confirm')
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            self.assertEqual(sorted(os.listdir(out)),
+                             ['modal-confirm@1.0.png', 'modal-confirm@1.5.png',
+                              'modal-confirm@2.0.png'])
+
+    def test_one_scale_or_the_baseline_but_not_neither_nor_both(self):
+        with tempfile.TemporaryDirectory() as out:
+            for extra in (('--baseline', '--scale', '1.0'), ()):
+                done = run_tool(None, out, *extra)
+                self.assertNotEqual(done.returncode, 0, extra)
+                self.assertIn('either --scale or --baseline', done.stderr)
+            self.assertEqual(os.listdir(out), [])
 
     def test_a_named_scene_renders_alone(self):
         with tempfile.TemporaryDirectory() as out:
