@@ -169,10 +169,10 @@ class Runner:
     def text(self, tokens):
         return self.tok.decode(list(tokens), skip_special_tokens=True).rstrip('\ufffd')
 
-    def greedy(self, memory, prefix, max_new, fresh_rule_empty=False, timer=None):
+    def greedy(self, memory, prefix, max_new, fresh_rule_empty=False, timer=None, t0=None):
         """whisper_stream_engine.Model.greedy over memory (1, T, 1280): (tokens, frames).
-        timer: list that gets (seconds to the first token,) appended."""
-        t0 = time.perf_counter()
+        timer: list that gets the seconds from t0 (default: now) to the first token appended."""
+        t0 = time.perf_counter() if t0 is None else t0
         Ld = self.meta['decoder_layers']
         cross = self.run('cross', {'memory': memory.astype(self.dtype)}, ('cross_kv',))['cross_kv']
         past = self.empty(Ld)
@@ -255,6 +255,8 @@ class Piece:
         self.heard_to = 0.0
 
     def step(self, x, k, last, timer=None):
+        """timer: gets the seconds from the start of the step to its first token."""
+        t0 = time.perf_counter()
         r, rule = self.r, self.rule
         at = min(need(k), len(x) / SAMPLE_RATE)
         conv = self.enc.front(log_mel(x[:int(round(at * SAMPLE_RATE))], r.filters))
@@ -269,7 +271,7 @@ class Piece:
                 parts += self.enc.ahead(conv[:, :upto])
             memory = np.concatenate(parts, 1)
         cap = int(15 + 10 * (at - self.heard_to))
-        toks, frames = r.greedy(memory, self.committed, cap, fresh_rule_empty=rule['empty'], timer=timer)
+        toks, frames = r.greedy(memory, self.committed, cap, fresh_rule_empty=rule['empty'], timer=timer, t0=t0)
         new = len(toks)
         if not last:
             new = 0
@@ -295,10 +297,12 @@ def schedule(n_samples):
 
 
 def transcribe_full(r, x, max_new=224, timer=None):
-    """r6 control: one 30 s window, Whisper's own log-mel, greedy, no prefix."""
+    """r6 control: one 30 s window, Whisper's own log-mel, greedy, no prefix. timer: gets the
+    seconds from the sound to the first token (features and encoder included)."""
+    t0 = time.perf_counter()
     mel = log_mel(x, r.filters, causal=False)
     memory = r.run('encoder', {'mel': mel.astype(r.dtype)})['memory']
-    toks, _ = r.greedy(memory, [], max_new, timer=timer)
+    toks, _ = r.greedy(memory, [], max_new, timer=timer, t0=t0)
     return r.text(toks)
 
 

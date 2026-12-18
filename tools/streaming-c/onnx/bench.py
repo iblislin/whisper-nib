@@ -73,9 +73,14 @@ def clips(manifest, audio, limit):
 
 
 def register_plugin(spec):
-    """--plugin-ep LIB:NAME: an execution provider shipped as a plugin library (e.g. the WebGPU EP
-    of onnxruntime-ep-webgpu), registered before the sessions are made."""
+    """An execution provider shipped as a plugin library, registered before the sessions are made:
+    --plugin-ep LIB:NAME, or for --ep webgpu the onnxruntime-ep-webgpu package. Returns the EP
+    name its devices report."""
     import onnxruntime as ort
+    if spec == 'webgpu':
+        import onnxruntime_ep_webgpu as webgpu_ep
+        ort.register_execution_provider_library('webgpu', webgpu_ep.get_library_path())
+        return webgpu_ep.get_ep_name()
     lib, name = spec.rsplit(':', 1)
     ort.register_execution_provider_library(name, lib)
     return name
@@ -84,16 +89,73 @@ def register_plugin(spec):
 def make_runner(a):
     import onnxruntime as ort
     opts = osr.cuda_options(a.gpu_gb) if a.ep == 'cuda' else None
+    so = ort.SessionOptions()
+    if a.threads:
+        so.intra_op_num_threads = a.threads
+    if a.profile:
+        so.enable_profiling = True
+        so.profile_file_prefix = a.profile
+    if a.ep == 'dml' or 'Dml' in a.ep:
+        # DirectML wants no memory pattern and sequential execution (its documented requirements)
+        so.enable_mem_pattern = False
+        so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    if a.winml:
+        import winml_eps
+        print('Windows ML catalog:', winml_eps.register_all(), file=sys.stderr)
+    if a.ep == 'webgpu' and 'WebGpuExecutionProvider' not in ort.get_available_providers():
+        a.plugin_ep = a.plugin_ep or 'webgpu'
+    name = None
     if a.plugin_ep:
         name = register_plugin(a.plugin_ep)
-        so = ort.SessionOptions()
+    elif a.ep.startswith('device:'):            # any EP device, e.g. one Windows ML registered
+        name = a.ep.split(':', 1)[1]
+    if name:
         devs = [d for d in ort.get_ep_devices() if d.ep_name == name]
         if not devs:
-            sys.exit(f'plugin EP {name}: no device')
-        so.add_provider_for_devices(devs[:1], {})
-        return osr.Runner(a.model, 'cpu', threads=a.threads, session_options=so, keep_on_device=False,
+            sys.exit(f'EP {name}: no device; devices: {[d.ep_name for d in ort.get_ep_devices()]}')
+        devs = devs[a.device_index:a.device_index + 1]
+        so.add_provider_for_devices(devs, {})
+        print('EP device:', devs[0].ep_name, devs[0].device.type, devs[0].device.vendor,
+              dict(devs[0].device.metadata), file=sys.stderr)
+        dev = {'WebGpuExecutionProvider': 'webgpu', 'DmlExecutionProvider': 'dml'}.get(name, 'cpu')
+        on_device = dev != 'cpu' and not a.host_cache and device_values_work(dev)
+        return osr.Runner(a.model, dev if on_device else 'cpu', session_options=so, keep_on_device=on_device,
                           provider_override=[name])
-    return osr.Runner(a.model, a.ep, threads=a.threads, provider_options=opts, keep_on_device=not a.host_cache)
+    on_device = not a.host_cache and (a.ep in ('cpu', 'cuda') or device_values_work(osr.DEVICE.get(a.ep, 'cpu')))
+    return osr.Runner(a.model, a.ep, session_options=so, provider_options=opts, keep_on_device=on_device)
+
+
+def device_values_work(dev):
+    """Whether this onnxruntime build can hold an OrtValue on `dev`; else the caches go through host
+    memory (one copy each way per call, reported as such)."""
+    import onnxruntime as ort
+    try:
+        ort.OrtValue.ortvalue_from_numpy(np.zeros(4, np.float16), dev, 0)
+        return True
+    except Exception as e:      # noqa: BLE001 -- any failure means: not on this build
+        print(f'OrtValue on {dev} not available ({str(e)[:120]}); caches through host memory', file=sys.stderr)
+        return False
+
+
+def placement(r):
+    """Per session: time and node count by (operator, provider) from ONNX Runtime's profile; shows
+    which operators run outside the chosen EP (on the CPU EP) and what they cost."""
+    report = {}
+    for name, s in r.s.items():
+        with open(s.end_profiling(), encoding='utf-8') as f:
+            events = json.load(f)
+        agg = {}
+        for e in events:
+            args = e.get('args', {})
+            if e.get('cat') != 'Node' or 'provider' not in args or not e.get('name', '').endswith('_kernel_time'):
+                continue
+            key = f"{args.get('op_name')}@{args['provider'].replace('ExecutionProvider', '')}"
+            n, us = agg.get(key, (0, 0))
+            agg[key] = (n + 1, us + int(e.get('dur', 0)))
+        total = sum(us for _, us in agg.values()) or 1
+        report[name] = {k: {'runs': n, 'share': round(us / total, 4)}
+                        for k, (n, us) in sorted(agg.items(), key=lambda kv: -kv[1][1])}
+    return report
 
 
 def main():
@@ -107,7 +169,12 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=4.0)
     ap.add_argument('--host-cache', action='store_true', help='keep the caches in host memory (copies each call)')
+    ap.add_argument('--winml', action='store_true', help='Windows: register the Windows ML catalog EPs first '
+                                                         '(then pick one with --ep device:NAME)')
+    ap.add_argument('--device-index', type=int, default=0, help='which device of the EP (--ep device:NAME)')
     ap.add_argument('--out', default='')
+    ap.add_argument('--profile', default='', help='file prefix: profile every node and print the operator placement '
+                                                  '(slows the run; do not use its step times)')
     a = ap.parse_args()
     t = time.perf_counter()
     r = make_runner(a)
@@ -161,6 +228,8 @@ def main():
                         'first_token_live': stats(first_live), 'first_token_last': stats(first_last)})
     else:
         summary.update({'rtf': round(compute / sound, 4) if sound else None, 'first_token': stats(first)})
+    if a.profile:
+        summary['placement'] = placement(r)
     print(json.dumps(summary))
 
 

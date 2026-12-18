@@ -233,10 +233,34 @@ def export(module, args, path, in_names, out_names, dynamic):
                       dynamic_axes=dynamic, opset_version=18, dynamo=False, do_constant_folding=True)
 
 
+def consolidate(folder):
+    """A graph over 2 GB (the fp32 encoder) is written by the exporter with one external file per
+    tensor, hundreds of them in the folder. Re-save every graph that has external data with all of
+    it in one <name>.onnx.data file and delete the loose files, so the folder can be copied."""
+    import onnx
+    from onnx.external_data_helper import _get_all_tensors, uses_external_data
+    loose = set()
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith('.onnx'):
+            continue
+        path = os.path.join(folder, name)
+        m = onnx.load(path, load_external_data=False)
+        # initializers and Constant-node attributes alike (the exporter writes both out)
+        files = {e.value for t in _get_all_tensors(m) if uses_external_data(t)
+                 for e in t.external_data if e.key == 'location'}
+        if not files or files == {name + '.data'}:
+            continue
+        m = onnx.load(path)
+        onnx.save(m, path, save_as_external_data=True, all_tensors_to_one_file=True, location=name + '.data')
+        loose |= files
+    for f in loose:
+        os.remove(os.path.join(folder, f))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('kind', choices=('blockcausal', 'full'))
-    ap.add_argument('--base', required=True)
+    ap.add_argument('kind', choices=('blockcausal', 'full', 'consolidate'))
+    ap.add_argument('--base', default='')
     ap.add_argument('--encoder', default='')
     ap.add_argument('--out', required=True)
     ap.add_argument('--dtype', default='float16', choices=('float16', 'float32'))
@@ -244,6 +268,10 @@ def main():
                     help='blockcausal encoder cache: fixed 1500 frames + past_len, the used frames gathered '
                          '(default) or masked; or growing as in the app (runs out of CUDA arena memory)')
     a = ap.parse_args()
+    if a.kind == 'consolidate':         # an existing model folder (export.py consolidate --out DIR)
+        return consolidate(a.out)
+    if not a.base:
+        ap.error('--base is required')
     dtype = torch.float16 if a.dtype == 'float16' else torch.float32
     if a.kind == 'blockcausal' and not a.encoder:
         ap.error('blockcausal needs --encoder')
@@ -282,6 +310,7 @@ def main():
                ['input_ids', 'past_kv', 'cross_kv'], ['logits', 'present_kv', 'align'],
                {'input_ids': {1: 's'}, 'past_kv': {3: 'p'}, 'cross_kv': {3: 't'}, 'present_kv': {3: 'p_plus_s'},
                 'align': {0: 't'}})
+    consolidate(a.out)
     np.save(os.path.join(a.out, 'mel_filters.npy'), np.asarray(processor.feature_extractor.mel_filters, np.float32).T)
     shutil.copy(os.path.join(a.base, 'tokenizer.json'), os.path.join(a.out, 'tokenizer.json'))
     with open(os.path.join(a.out, 'meta.json'), 'w', encoding='utf-8') as f:
