@@ -41,5 +41,29 @@ class Cases(unittest.TestCase):
                 self.assertEqual(postprocess.numerals_to_digits(case['input']), case['expected'])
 
 
+# Words that must never change (#5 rule 1): the rule's own examples, and the commonest set words
+# with a numeral in the maintainer's dictation (counted privately; the words are common Chinese).
+# Each stands in made-up sentences, also next to something a rule converts.
+FIXED_WORDS = ('一個', '一次', '一份', '一下', '一些', '這一段', '一樣', '兩邊', '這一', '那一',
+               '一點', '一起', '一直', '一致', '一定', '一開始')
+FIXED_SENTENCES = ('我先{w}看看', '{w}就好', '請看{w}，然後說', '下午三點{w}再說',
+                   '第六頁{w}', '十九床{w}', '等五分鐘{w}', '{w}二〇二六年')
+
+
+class FixedWords(unittest.TestCase):
+    def test_a_fixed_word_never_changes(self):
+        for word in FIXED_WORDS:
+            for sentence in FIXED_SENTENCES:
+                text = sentence.format(w=word)
+                with self.subTest(text):
+                    out = postprocess.numerals_to_digits(text)
+                    self.assertIn(word, out)
+
+    def test_control_the_neighbours_do_change(self):
+        # without this the test above would also pass if the step did nothing at all
+        self.assertEqual(postprocess.numerals_to_digits('下午三點一起再說'), '下午3點一起再說')
+        self.assertEqual(postprocess.numerals_to_digits('十九床一下'), '19床一下')
+
+
 if __name__ == '__main__':
     unittest.main()

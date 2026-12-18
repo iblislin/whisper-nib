@@ -661,9 +661,14 @@ def _time_changes(text, start, end, value, in_context=False):
     if minutes:
         digits = _minutes(minutes.group(0))
         with_fen = text[minutes.end():minutes.end() + 1] == '分'
-        if digits is None or not (with_fen or with_context):
-            return []
-        return changes + [(minutes.start(), minutes.end(), digits, 'rule5')]
+        if with_fen and digits is not None:
+            return changes + [(minutes.start(), minutes.end(), digits, 'rule5')]
+        # Without 分 only two-digit minutes are minutes (下午三點二十); 下午三點一起 is an hour
+        # and a word.
+        if (with_context and digits is not None and len(digits) == 2
+                and not _measure_after(text, minutes.end())[0]):
+            return changes + [(minutes.start(), minutes.end(), digits, 'rule5')]
+        return changes if with_context else []
     if with_context or text[after_dot:after_dot + 1] in _AFTER_THE_HOUR:
         return changes
     if text[after_dot:after_dot + 1] in '到至':
@@ -721,9 +726,10 @@ def _spoken_digit_string(run):
 
 # Words whose numerals are never touched, wherever they stand: idioms and set phrases that a rule
 # above would otherwise reach (rule 1: fixed words keep Chinese). 這兩天 / 前兩天 mean "these
-# days" / "the other day", not a count of two.
+# days" / "the other day", not a count of two. 這一 / 那一 / 哪一 keep their 一 out of the
+# numeral after them.
 NUMERAL_FIXED_WORDS = ('五四三', '七七八八', '四周', '十字', '這兩天', '那兩天', '前兩天',
-                       '過兩天')
+                       '過兩天', '這一', '那一', '哪一')
 _FIXED_WORD = re.compile('|'.join(sorted(NUMERAL_FIXED_WORDS, key=len, reverse=True)))
 
 
