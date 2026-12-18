@@ -591,13 +591,40 @@ def _measure_after(text, end):
     return None, ''
 
 
+# Approximations and ranges stay Chinese (rule 6): 十幾萬, 二十多頁, 幾十個, 數十次, 二到三個.
+_APPROXIMATE_AFTER = frozenset('幾多餘來')
+_APPROXIMATE_BEFORE = frozenset('幾數')
+_RANGE_WORDS = frozenset('到至～~')
+_NUMERAL_SET = frozenset(_NUMERAL_CHARS)
+
+
+def _part_of_a_larger_expression(text, start, end):
+    """True when the numeral run text[start:end] is one end of a range, an approximation, a
+    decimal (三點五) or a fraction (三分之二), which all stay as they are."""
+    before = text[start - 1:start]
+    after = text[end:end + 1]
+    if after in _APPROXIMATE_AFTER or before in _APPROXIMATE_BEFORE:
+        return True
+    if after in _RANGE_WORDS and text[end + 1:end + 2] in _NUMERAL_SET:
+        return True
+    if before in _RANGE_WORDS and text[start - 2:start - 1] in _NUMERAL_SET:
+        return True
+    if before == '點' and text[start - 2:start - 1] in _NUMERAL_SET:
+        return True                                     # the decimals of 三點五
+    if after == '點' and text[end + 1:end + 2] in _NUMERAL_SET:
+        return True                                     # the whole part of 三點五
+    if text[end:end + 2] == '分之' or text[start - 2:start] == '分之':
+        return True
+    return False
+
+
 def numeral_changes(text):
     """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order."""
     changes = []
     for match in _NUMERAL_RUN.finditer(text):
         run, start, end = match.group(0), match.start(), match.end()
         value = parse_chinese_numeral(run)
-        if value is None:
+        if value is None or _part_of_a_larger_expression(text, start, end):
             continue
         kind, _ = _measure_after(text, end)
         if text[start - 1:start] == '第':

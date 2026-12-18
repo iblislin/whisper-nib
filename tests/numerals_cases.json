@@ -98,5 +98,65 @@
   "name": "rule4_list_ordinal_above_ten_stays",
   "input": "第十二個項目",
   "expected": "第十二個項目"
+ },
+ {
+  "name": "rule6_adjacent_digits_stay",
+  "input": "等個兩三秒就好",
+  "expected": "等個兩三秒就好"
+ },
+ {
+  "name": "rule6_one_or_two_days_stay",
+  "input": "再過一兩天吧",
+  "expected": "再過一兩天吧"
+ },
+ {
+  "name": "rule6_ten_something_ten_thousand_stays",
+  "input": "要花十幾萬",
+  "expected": "要花十幾萬"
+ },
+ {
+  "name": "rule6_range_with_dao_stays",
+  "input": "分成二到三個",
+  "expected": "分成二到三個"
+ },
+ {
+  "name": "rule6_range_of_minutes_stays",
+  "input": "大約三到五分鐘",
+  "expected": "大約三到五分鐘"
+ },
+ {
+  "name": "rule6_range_of_pages_above_ten_stays",
+  "input": "寫十到二十頁",
+  "expected": "寫十到二十頁"
+ },
+ {
+  "name": "rule6_tens_approximation_stays",
+  "input": "大概三四十床",
+  "expected": "大概三四十床"
+ },
+ {
+  "name": "rule6_several_tens_stays",
+  "input": "有幾十個檔案",
+  "expected": "有幾十個檔案"
+ },
+ {
+  "name": "rule6_tens_with_a_count_word_stays",
+  "input": "跑了數十次",
+  "expected": "跑了數十次"
+ },
+ {
+  "name": "rule6_more_than_twenty_stays",
+  "input": "還有二十多頁",
+  "expected": "還有二十多頁"
+ },
+ {
+  "name": "guard_decimal_tail_stays",
+  "input": "走了三點五公里",
+  "expected": "走了三點五公里"
+ },
+ {
+  "name": "guard_fraction_stays",
+  "input": "剩三分之二天",
+  "expected": "剩三分之二天"
  }
 ]
