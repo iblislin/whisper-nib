@@ -805,6 +805,17 @@ I1):
 - the two claims of a pair must start within 50 ms of each other. Measured skew: max 38.9 ms
   under load from sibling suites, typically 0–3 ms;
 - a batch that misses either bound is rerun, up to 3 times. A wrong outcome is never rerun.
+- **the primary of a pair stays until the test has read both outcomes** (#160; the helper's
+  `--stay -1` serves until its stdin is closed). Before, it left after a fixed 3 s. A launch held
+  up longer than that (a loaded machine that swaps) then found the lock free and became `PRIMARY`
+  in its own right, a correct hand-over that the pair read as `[primary, primary]`: 3 times in
+  about 380 full suites. Reproduced by stopping one helper of a pair at a time for 2.5 to 5 s
+  (SIGSTOP, never both): 14 of 40 and 17 of 40 pairs; in all 17 pairs that were timed, the second
+  `PRIMARY` came 0.03 s or more after the first launch had exited, never while it ran. With the
+  primary kept: 0 of 80 under the same stalls. So a `[primary, primary]` from this test is now
+  always two primaries at once. `test_a_raced_launch_held_up_longer_than_the_old_stay_still_wakes_its_primary`
+  holds one launch 4.5 s and fails, with that same outcome, when the primary goes back to the
+  fixed 3 s.
 
 Measured against a deliberately non-atomic `exists()`-then-create lock (a local mutation, not
 committed): the test fails at pair 0 or 1 on 4 of 4 runs.
