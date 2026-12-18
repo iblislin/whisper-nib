@@ -158,5 +158,90 @@
   "name": "guard_fraction_stays",
   "input": "剩三分之二天",
   "expected": "剩三分之二天"
+ },
+ {
+  "name": "rule5_month_and_day",
+  "input": "十二月五號開會",
+  "expected": "12月5號開會"
+ },
+ {
+  "name": "rule5_month_and_ri",
+  "input": "三月十日出發",
+  "expected": "3月10日出發"
+ },
+ {
+  "name": "rule5_january_with_yi",
+  "input": "一月份的報表",
+  "expected": "1月份的報表"
+ },
+ {
+  "name": "rule5_day_alone",
+  "input": "下禮拜的八號",
+  "expected": "下禮拜的8號"
+ },
+ {
+  "name": "rule5_hour_after_a_part_of_day",
+  "input": "早上十點集合",
+  "expected": "早上10點集合"
+ },
+ {
+  "name": "rule5_one_oclock_after_a_part_of_day",
+  "input": "下午一點出發",
+  "expected": "下午1點出發"
+ },
+ {
+  "name": "rule5_half_past",
+  "input": "三點半見",
+  "expected": "3點半見"
+ },
+ {
+  "name": "rule5_hour_and_minutes",
+  "input": "十點十五分開始",
+  "expected": "10點15分開始"
+ },
+ {
+  "name": "rule5_minutes_without_fen_after_a_part_of_day",
+  "input": "晚上八點二十到",
+  "expected": "晚上8點20到"
+ },
+ {
+  "name": "rule5_oclock_with_zhong",
+  "input": "兩點鐘再說",
+  "expected": "2點鐘再說"
+ },
+ {
+  "name": "rule5_weekday_libai_stays",
+  "input": "禮拜五交",
+  "expected": "禮拜五交"
+ },
+ {
+  "name": "rule5_weekday_zhou_stays",
+  "input": "下週二再看",
+  "expected": "下週二再看"
+ },
+ {
+  "name": "rule5_weekday_xingqi_stays",
+  "input": "星期三有空",
+  "expected": "星期三有空"
+ },
+ {
+  "name": "rule5_two_points_without_time_context_stay",
+  "input": "有兩點要說",
+  "expected": "有兩點要說"
+ },
+ {
+  "name": "rule5_month_above_twelve_stays",
+  "input": "過了十三月",
+  "expected": "過了十三月"
+ },
+ {
+  "name": "rule5_three_months_is_a_duration",
+  "input": "等了三個月",
+  "expected": "等了3個月"
+ },
+ {
+  "name": "rule5_decimal_without_time_context_stays",
+  "input": "大約十點六七",
+  "expected": "大約十點六七"
  }
 ]

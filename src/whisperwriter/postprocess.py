@@ -598,33 +598,98 @@ _RANGE_WORDS = frozenset('到至～~')
 _NUMERAL_SET = frozenset(_NUMERAL_CHARS)
 
 
-def _part_of_a_larger_expression(text, start, end):
-    """True when the numeral run text[start:end] is one end of a range, an approximation, a
-    decimal (三點五) or a fraction (三分之二), which all stay as they are."""
+def _approximate_or_range(text, start, end):
+    """True when the numeral run text[start:end] is an approximation or one end of a range."""
     before = text[start - 1:start]
     after = text[end:end + 1]
     if after in _APPROXIMATE_AFTER or before in _APPROXIMATE_BEFORE:
         return True
     if after in _RANGE_WORDS and text[end + 1:end + 2] in _NUMERAL_SET:
         return True
-    if before in _RANGE_WORDS and text[start - 2:start - 1] in _NUMERAL_SET:
+    return before in _RANGE_WORDS and text[start - 2:start - 1] in _NUMERAL_SET
+
+
+def _decimal_or_fraction(text, start, end):
+    """True when the numeral run text[start:end] is a side of a decimal (三點五) or of a
+    fraction (三分之二)."""
+    if text[start - 1:start] == '點' and text[start - 2:start - 1] in _NUMERAL_SET:
         return True
-    if before == '點' and text[start - 2:start - 1] in _NUMERAL_SET:
-        return True                                     # the decimals of 三點五
-    if after == '點' and text[end + 1:end + 2] in _NUMERAL_SET:
-        return True                                     # the whole part of 三點五
-    if text[end:end + 2] == '分之' or text[start - 2:start] == '分之':
+    if text[end:end + 1] == '點' and text[end + 1:end + 2] in _NUMERAL_SET:
         return True
-    return False
+    return text[end:end + 2] == '分之' or text[start - 2:start] == '分之'
+
+
+# Dates and times (rule 5). A weekday stays: 禮拜五, 週二, 星期三 (the run comes right after
+# one of these characters).
+_WEEKDAY_BEFORE = frozenset('拜期週周')
+# A part of the day right before an hour makes it a time even without 半 / 分 after it.
+_PARTS_OF_DAY = ('早上', '上午', '中午', '下午', '晚上', '凌晨', '傍晚', '半夜', '清晨', '早晨',
+                 '夜裡')
+_AFTER_THE_HOUR = frozenset('半整鐘')
+
+
+def _minutes(run):
+    """The minutes of a time as digits (十五 -> 15, 零五 -> 05), or None."""
+    if len(run) == 2 and run[0] in '零〇' and _DIGIT_VALUE.get(run[1], 0) > 0:
+        return '0' + str(_DIGIT_VALUE[run[1]])
+    value = parse_chinese_numeral(run)
+    return str(value) if value is not None and value < 60 else None
+
+
+def _time_changes(text, start, end, value):
+    """The changes for an hour at text[start:end] followed by 點, with its minutes, or []:
+    早上十點 -> 早上10點, 三點半 -> 3點半, 十點十五分 -> 10點15分. Without a part of the day before
+    it, 點 must be followed by 半, 整, 鐘 or minutes with 分, else it is no time (兩點, 十點六七)."""
+    if text[end:end + 1] != '點' or value > 24:
+        return []
+    after_dot = end + 1
+    minutes = _NUMERAL_RUN.match(text, after_dot)
+    with_part_of_day = text[:start].endswith(_PARTS_OF_DAY)
+    changes = [(start, end, str(value), 'rule5')]
+    if minutes:
+        digits = _minutes(minutes.group(0))
+        with_fen = text[minutes.end():minutes.end() + 1] == '分'
+        if digits is None or not (with_fen or with_part_of_day):
+            return []
+        return changes + [(minutes.start(), minutes.end(), digits, 'rule5')]
+    if with_part_of_day or text[after_dot:after_dot + 1] in _AFTER_THE_HOUR:
+        return changes
+    return []
+
+
+def _date_change(text, start, end, value):
+    """The change for a month (三月, 十二月) or a day (五號, 月 ... 十日), or None."""
+    after = text[end:end + 1]
+    if after == '月' and 1 <= value <= 12:
+        return (start, end, str(value), 'rule5')
+    if 1 <= value <= 31 and (after == '號' or (after == '日' and text[start - 1:start] == '月')):
+        return (start, end, str(value), 'rule5')
+    return None
 
 
 def numeral_changes(text):
     """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order."""
     changes = []
+    claimed = 0         # the minutes of a time are taken with their hour
     for match in _NUMERAL_RUN.finditer(text):
         run, start, end = match.group(0), match.start(), match.end()
+        if start < claimed:
+            continue
         value = parse_chinese_numeral(run)
-        if value is None or _part_of_a_larger_expression(text, start, end):
+        if (value is None or _approximate_or_range(text, start, end)
+                or text[start - 1:start] in _WEEKDAY_BEFORE):
+            continue
+        if text[start - 1:start] != '第':
+            times = _time_changes(text, start, end, value)
+            if times:
+                changes += times
+                claimed = times[-1][1]
+                continue
+            date = _date_change(text, start, end, value)
+            if date:
+                changes.append(date)
+                continue
+        if _decimal_or_fraction(text, start, end):
             continue
         kind, _ = _measure_after(text, end)
         if text[start - 1:start] == '第':
