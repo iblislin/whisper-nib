@@ -209,12 +209,32 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 1. **"Windows protected your PC" during install**: the installer is unsigned. Choose "More info", then "Run anyway".
 2. **The program vanished after closing the window**: it is still in the tray listening (maybe behind the ^ arrow). Click the icon to reopen the window; to quit, choose Exit in the tray menu.
 3. **Win+Q opens Windows Search**: Explorer holds Win+Q and the popup uses Ctrl+Alt+Q instead. To get Win+Q, use "Make Win+Q available…" as described [above](#the-correction-page-and-the-winq-popup).
-4. **Nothing happens when I press the hotkey**: check that "Listening" on the Status page names the key you mean; a recording shorter than "Min duration" is thrown away; if the Status page says "Reloading the engine…", wait for it; the recording hotkey and the popup hotkey cannot be the same combination (the settings window marks both in red).
+4. **Nothing happens when I press the hotkey**: check that "Listening" on the Status page names the key you mean; a recording shorter than "Min duration" is thrown away; if the Status page says "Reloading the engine…", wait for it; the recording hotkey and the popup hotkey cannot be the same combination (the settings window marks both in red). If it fails only while one program is in front (WhisperNib shows the tray notice "The hotkey does not work in …"), see [the hotkey and programs run as administrator](#the-hotkey-does-nothing-while-a-program-run-as-administrator-is-in-front) below.
 5. **"The GPU failed; switched to the CPU (slower)", or the program fails while loading the model at start**: when the recogniser fails on the graphics card, the program re-transcribes the dictation on the processor and stays on it until restarted (slower); if the processor fails too you get "Transcription failed". To use the processor on purpose, set "Device" to CPU on the Model page. If the card fails while the model loads at start, the program does not fall back and cannot start; open `%APPDATA%\WhisperNib\config.yaml` (`%APPDATA%\WhisperWriter\config.yaml` on an upgraded computer) in Notepad, set `device` under `model_options`, `whispercpp:` to `cpu`, and send back the `logs` folder.
 6. **Garbled text on some graphics card**: note whether you run q8_0 or f16, try the environment variable `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1`, and send back `logs`. On Intel integrated graphics Flash attention is switched off automatically (the main suspect for crashes there, and slower), so no manual change is needed.
 7. **Simplified characters, or the same wrong word every time**: make sure Language is "中文 (zh)"; set "OpenCC config" on the Post processing page to `s2tw` (characters only) or `s2twp` (wording too); put words that are always mis-heard into Replacements and proper nouns into Custom vocabulary (hotwords).
 8. **The update fails, or "Check for updates" is greyed out**: on failure the current version stays, the reason is in the notification, and the steps are in `logs\updater.log` and `logs\msiexec-update.log`. A greyed button with the message that this version has no updater means you are running from source, or the Windows portable zip.
 9. **After a restart of Windows the program does not open and says "Failed to start embedded python interpreter"**: an old file left waiting by an earlier update replaced the new one during the restart. Install the current version again; that repairs it and keeps your settings (the cause is in [`docs/windows-msi.md`](docs/windows-msi.md), in Chinese). If Windows has not restarted yet and the program warns that "WhisperNib will not start after the next restart", "Repair now" fixes it beforehand, without installing again; when that button is missing, install again after the restart.
+
+### The hotkey does nothing while a program run as administrator is in front
+
+**What the notice means**: "The hotkey does not work in HisMain.exe" says that the program in front (some hospital information systems, for example) runs as administrator and WhisperNib does not. Windows does not pass keys to a program with fewer rights, so while that program is in front the recording hotkey does nothing at all; in other windows it works as usual. The notice comes once per program in each run.
+
+There are two interim fixes, and both need administrator rights:
+
+1. **Start WhisperNib as administrator**: right-click WhisperNib in the Start menu → "More" → "Run as administrator". UAC asks every time it starts. If your Windows account is not an administrator, UAC asks for an administrator's name and password, and WhisperNib then runs as that account, with that account's settings and folders.
+2. **Start it at logon with highest privileges from Task Scheduler**: set up once, and logging on no longer asks UAC, but **it only helps when your own Windows account is an administrator**; for a standard account the "highest privileges" are the standard ones.
+   1. Search the Start menu for "Task Scheduler", open it, and choose "Create Task…" on the right (not "Create Basic Task").
+   2. "General" tab: name it `WhisperNib`; choose "Run only when user is logged on" and tick "Run with highest privileges".
+   3. "Triggers" tab → "New…" → "Begin the task: At log on", "Specific user" is you → OK.
+   4. "Actions" tab → "New…" → "Start a program", and pick `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` with "Browse…" → OK.
+   5. "Conditions" tab: on a laptop, clear "Start the task only if the computer is on AC power".
+   6. "Settings" tab: clear "Stop the task if it runs longer than", or it is stopped after the default 3 days.
+   7. Press OK. If you put a WhisperNib shortcut in the Startup folder, remove it, so that logging on does not also start a copy without administrator rights.
+
+**The cost**: run as administrator, WhisperNib and everything it starts have the rights of the whole computer. Both fixes need administrator rights to set up; on computers managed by an IT department, such as in a hospital, users usually do not have them, so IT has to do it, and IT may not agree to run a dictation program as administrator.
+
+**Later**: a digitally signed WhisperNib build that declares uiAccess receives these keys without administrator rights. We measured it on a test machine with a standard account and keys sent by a program: no UAC prompt, and right Ctrl arrives while a window run as administrator is in front. That build is **not shipped yet** (#159).
 
 ## Development
 
