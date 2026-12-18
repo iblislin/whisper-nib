@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **Windows 上偶爾一開啟就跳出「The ordinal 380 could not be located」、程式打不開的問題，從根源拿掉了**：這個訊息是 Windows 在載入 `WhisperNib.exe` 時出現的，WhisperNib 自己的程式都還沒開始執行。原因是 PyInstaller 的啟動程式（bootloader）為了錯誤對話框的圖示，直接引用 COMCTL32 的 `LoadIconMetric`（序號 380），這個函式只有新版的通用控制項（Common Controls 6）才有；某次啟動若沒有拿到新版，Windows 就拒絕啟動整個程式。現在 Windows 版改用從固定版本（6.22.3，以檢查碼驗證）的 PyInstaller 原始碼自行編譯的啟動程式，錯誤圖示改用 `LoadIconW`，`WhisperNib.exe` 完全不再引用 COMCTL32，CI 也會檢查出貨的執行檔沒有引用它。唯一看得到的差別：啟動失敗時那個錯誤視窗的圖示可能是較舊的樣式（#148）
+
 ## 0.3.4
 
 0.3.4 正式版，程式內容與 0.3.4-rc.1 相同（細節見下方）：新的辨識模型 r6，認字更準，大小和速度不變，已經在用 r4 的人不會被換掉（#152）；麥克風出現規律的雜音時會提醒你（#150）；更新改在「更新」頁裡完成（#143、#144）；Linux 的 Wayland 桌面貼上更可靠（#49）。已在 Windows 上驗證從 0.3.3 在程式內更新、完整版安裝，以及下載中斷後的重試。
