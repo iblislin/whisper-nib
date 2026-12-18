@@ -1043,7 +1043,8 @@ class WhisperWriterApp(QObject):
         log_startup_phase('tray shown', steps.detail())
 
         if sys.platform == 'win32':
-            # After the tray, so that a fallback hotkey can be announced as a notice.
+            # After the tray, so that what they find can be announced as a notice.
+            self.watch_elevated_windows()
             self.setup_correction_hotkey()
         # #69: the window and the popup come after the tray and the first engine (a window
         # handed in beforehand, as the tests do, is wired at once).
@@ -1509,6 +1510,18 @@ class WhisperWriterApp(QObject):
         hotkey = getattr(self, 'win_hotkey', None)
         if hotkey is not None and spec:
             hotkey.register(self.app, spec)
+
+    def watch_elevated_windows(self):
+        """Windows only (#159): Windows keeps the keys from the hotkey's hook while a program run
+        as administrator is in front and this app is not; say so once per such program
+        (elevated_window.Watcher, looked at every POLL_MS on the GUI thread)."""
+        from whisperwriter import elevated_window
+        watcher = elevated_window.Watcher(self.notify, system=elevated_window.default_system())
+        self.elevated_watcher = watcher
+        self.elevated_timer = QTimer()
+        self.elevated_timer.timeout.connect(
+            lambda: _run_logged('the elevated-window check', watcher.poll))
+        self.elevated_timer.start(elevated_window.POLL_MS)
 
     def setup_correction_hotkey(self):
         """Windows only: register the popup's global hotkey and announce a fallback or failure."""
