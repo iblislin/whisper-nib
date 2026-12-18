@@ -21,10 +21,12 @@ def register_all():
     if it fails here, the error is returned and the bench goes on with the included EPs."""
     import onnxruntime as ort
     try:
-        from winui3.microsoft.windows.applicationmodel.dynamicdependency.bootstrap import (
-            InitializeOptions, initialize)
+        from winui3.microsoft.windows.applicationmodel.dynamicdependency.bootstrap import initialize
         import winui3.microsoft.windows.ai.machinelearning as winml
-        boot = initialize(options=InitializeOptions.ON_NO_MATCH_SHOW_UI)
+        # No "show UI" option: with the Windows App SDK runtime missing it opens an install dialog
+        # and waits; over a remote session (the test VM) that hung the run for 40 minutes. Without
+        # it the bootstrap fails, and the message says to install the runtime (windows-b.md).
+        boot = initialize()
         boot.__enter__()
         _BOOTSTRAP.append(boot)
     except Exception as e:      # noqa: BLE001
@@ -41,3 +43,10 @@ def register_all():
         except Exception as e:      # noqa: BLE001 -- report and go on with the others
             result[p.name] = f'failed: {str(e)[:160]}'
     return result
+
+
+if __name__ == '__main__':          # run_windows_b.ps1: what Windows ML offers on this machine
+    import onnxruntime as ort
+    print('catalog:', register_all())
+    for d in ort.get_ep_devices():
+        print('DEVICE', d.ep_name, d.device.type)

@@ -100,10 +100,11 @@ class Runner:
     """Sessions of one model folder on one EP. `keep_on_device`: bind cache outputs to the device."""
 
     def __init__(self, folder, ep='cpu', threads=0, keep_on_device=True, session_options=None,
-                 provider_options=None, names=None, provider_override=None):
+                 provider_options=None, names=None, provider_override=None, inplace=False):
         """provider_override: the session options already carry the EP (a plugin EP added with
-        add_provider_for_devices); its names are only reported."""
-        self.folder, self.ep = folder, ep
+        add_provider_for_devices); its names are only reported. inplace: the fixed encoder cache
+        is updated in its own buffer (see Blocks)."""
+        self.folder, self.ep, self.inplace, self._kv_sets = folder, ep, inplace, {}
         with open(os.path.join(folder, 'meta.json'), encoding='utf-8') as f:
             self.meta = json.load(f)
         self.dtype = np.float16 if self.meta['dtype'] == 'float16' else np.float32
@@ -139,9 +140,11 @@ class Runner:
         self.suppress = np.array(m['suppress'], np.int64)
         self.begin_suppress = np.array(m['begin_suppress'], np.int64)
 
-    def run(self, name, inputs, device_outputs=()):
+    def run(self, name, inputs, device_outputs=(), bound=None):
         """inputs: name -> numpy array or OrtValue. Returns name -> numpy array (host outputs) or
-        OrtValue (names in device_outputs, left on the device for the next call)."""
+        OrtValue (names in device_outputs, left on the device for the next call). bound: output
+        name -> an existing OrtValue the output is written into (may be the input's own buffer)."""
+        bound = bound or {}
         s = self.s[name]
         b = s.io_binding()
         for k, v in inputs.items():
@@ -151,7 +154,10 @@ class Runner:
                 b.bind_cpu_input(k, np.ascontiguousarray(v))
         outs = [o.name for o in s.get_outputs()]
         for o in outs:
-            b.bind_output(o, self.device if o in device_outputs else 'cpu')
+            if o in bound:
+                b.bind_ortvalue_output(o, bound[o])
+            else:
+                b.bind_output(o, self.device if o in device_outputs else 'cpu')
         s.run_with_iobinding(b, self.run_options)
         got = b.get_outputs()
         return {o: (v if o in device_outputs else v.numpy()) for o, v in zip(outs, got)}
@@ -159,6 +165,20 @@ class Runner:
     def empty(self, layers, length=0):
         """An empty key/value cache (layers, 2, heads, length, 64) as an OrtValue on the device."""
         return self.ortvalue(np.zeros((layers, 2, self.meta['heads'], length, 64), self.dtype))
+
+    def kv_set(self, which):
+        """One of the two encoder caches of the in-place scheme ('kept', 'ahead'): a (H, 1500, 64)
+        key and value per layer, reused by every piece. None until Blocks.run_into has made it
+        from the block session's first outputs (the session's own allocator; buffers made from
+        Python were tried first and were not faster, see Blocks)."""
+        return self._kv_sets.get(which)
+
+    def host_zeros(self):
+        """The (unread) cache of the very first block call, in host memory."""
+        if 'zeros' not in self._kv_sets:
+            z = np.zeros((self.meta['heads'], MAX_FRAMES, 64), self.dtype)
+            self._kv_sets['zeros'] = {f'past_{x}_{j}': z for j in range(self.meta['encoder_layers']) for x in 'kv'}
+        return self._kv_sets['zeros']
 
     def ortvalue(self, a):
         """A numpy array as an OrtValue on the device."""
@@ -203,13 +223,43 @@ class Runner:
 
 
 class Blocks:
-    """whisper_stream_engine.Blocks on block.onnx: each finished block is encoded once."""
+    """whisper_stream_engine.Blocks on block.onnx: each finished block is encoded once.
+
+    In-place scheme (fixed cache, Runner.inplace): the finished blocks' keys/values live in one
+    buffer set ('kept') that each new block is written into, as its own output (present_* bound to
+    the past_* buffer). The look-ahead blocks, which must not touch it, go to a second set
+    ('ahead'): the first one reads 'kept' and writes 'ahead', the rest update 'ahead' in place.
+    This is race-free whatever order the graph runs its nodes in: a call reads only frames
+    [0, past_len) and writes only [past_len, past_len + n) (the other frames are written back
+    unchanged). Without it each call allocates a new 245 MB (fp16) cache next to the old one.
+
+    Measured on CUDA (ORT 1.32, 20 clips): in place peaks at 3188 MiB instead of 3722 MiB, but
+    the last step takes 0.88 s instead of 0.39 s (1.17 s when the buffers come from the session's
+    own allocator): binding outputs to existing buffers costs about 35 ms per block call. So it is
+    off by default (Runner(inplace=True), bench.py --inplace) and kept as a stage (b) result."""
 
     def __init__(self, r):
         self.r, self.cache, self.states = r, None, []
+        self.inplace = r.inplace and r.meta.get('cache') == 'fixed'
 
     def front(self, mel):
         return self.r.run('front', {'mel': mel.astype(self.r.dtype)})['conv']
+
+    def run_into(self, conv, i, src, dst):
+        """Block i over conv, reading the cache set named src and writing the one named dst (may be
+        the same). A set that does not exist yet is made from this call's outputs."""
+        r = self.r
+        n = min(CHUNK, conv.shape[1] - i * CHUNK)
+        past = r.kv_set(src) or r.kv_set(dst) or r.host_zeros()     # unread when the set is new (i = 0)
+        inputs = {'block': conv[:, i * CHUNK:i * CHUNK + n], 'look': conv[:, i * CHUNK + n:(i + 1) * CHUNK + LOOK],
+                  'past_len': np.array(i * CHUNK, np.int64), **past}
+        target = r.kv_set(dst)
+        if target is not None:
+            return r.run('block', inputs, bound={k.replace('past', 'present'): v for k, v in target.items()})['hidden']
+        names = tuple(k.replace('past', 'present') for k in past)
+        out = r.run('block', inputs, names)
+        r._kv_sets[dst] = {k.replace('present', 'past'): out[k] for k in names}
+        return out['hidden']
 
     def run(self, conv, i, cache):
         n = min(CHUNK, conv.shape[1] - i * CHUNK)
@@ -233,10 +283,19 @@ class Blocks:
 
     def add(self, conv, upto):
         while len(self.states) * CHUNK < upto:
+            if self.inplace:
+                self.states.append(self.run_into(conv[:, :upto + LOOK], len(self.states), 'kept', 'kept'))
+                continue
             h, self.cache = self.run(conv[:, :upto + LOOK], len(self.states), self.cache)
             self.states.append(h)
 
     def ahead(self, conv):
+        if self.inplace:
+            out, src, i = [], 'kept', len(self.states)
+            while i * CHUNK < conv.shape[1]:
+                out.append(self.run_into(conv, i, src, 'ahead'))
+                src, i = 'ahead', i + 1
+            return out
         out, cache, i = [], self.cache, len(self.states)
         while i * CHUNK < conv.shape[1]:
             h, cache = self.run(conv, i, cache)

@@ -57,6 +57,22 @@ class SameAsTheApp(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
+class Fallback(unittest.TestCase):
+    """bench.py must not report CPU numbers as GPU ones: onnxruntime falls back to the CPU EP with
+    only a printed notice (seen with DirectML on a machine without a D3D12 device)."""
+
+    def test_a_session_on_the_cpu_is_a_fallback(self):
+        import bench
+        got = bench.fallback('dml', {'front': 'DmlExecutionProvider', 'block': 'CPUExecutionProvider'})
+        self.assertEqual(got, {'block': 'CPUExecutionProvider'})
+
+    def test_no_fallback(self):
+        import bench
+        self.assertEqual(bench.fallback('webgpu', {'block': 'WebGpuExecutionProvider'}), {})
+        self.assertEqual(bench.fallback('cpu', {'block': 'CPUExecutionProvider'}), {})
+
+
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
 class Features(unittest.TestCase):
     def test_stft_matches_a_direct_dft(self):
         rng = np.random.default_rng(0)

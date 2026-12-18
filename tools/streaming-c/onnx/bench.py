@@ -66,10 +66,25 @@ def stats(xs):
             'max': round(float(a.max()), 4)}
 
 
-def clips(manifest, audio, limit):
-    rows = [json.loads(line) for line in open(manifest, encoding='utf-8') if line.strip()]
+def clips(manifest, audio, limit, skip=0):
+    rows = [json.loads(line) for line in open(manifest, encoding='utf-8') if line.strip()][skip:]
     rows = rows[:limit] if limit else rows
     return [(r['audio'], os.path.join(audio, os.path.basename(r['audio']))) for r in rows]
+
+
+def summarize(paths):
+    """Step statistics of bench.py rows from one or several runs (a set run in several processes,
+    e.g. where one process would run out of GPU memory)."""
+    rows = [json.loads(line) for p in paths for line in open(p, encoding='utf-8') if line.strip()]
+    if 'k' in rows[0]:
+        live = [r for r in rows if not r['last']]
+        last = [r for r in rows if r['last']]
+        return {'rows': len(rows), 'steps_all': stats([r['sec'] for r in rows]),
+                'steps_live': stats([r['sec'] for r in live]), 'steps_last': stats([r['sec'] for r in last]),
+                'first_token_live': stats([r['first'] for r in live if r.get('first') is not None]),
+                'first_token_last': stats([r['first'] for r in last if r.get('first') is not None])}
+    return {'rows': len(rows), 'rtf': round(sum(r['sec'] for r in rows) / sum(r['dur'] for r in rows), 4),
+            'first_token': stats([r['first'] for r in rows if r.get('first') is not None])}
 
 
 def register_plugin(spec):
@@ -120,9 +135,10 @@ def make_runner(a):
         dev = {'WebGpuExecutionProvider': 'webgpu', 'DmlExecutionProvider': 'dml'}.get(name, 'cpu')
         on_device = dev != 'cpu' and not a.host_cache and device_values_work(dev)
         return osr.Runner(a.model, dev if on_device else 'cpu', session_options=so, keep_on_device=on_device,
-                          provider_override=[name])
+                          provider_override=[name], inplace=a.inplace)
     on_device = not a.host_cache and (a.ep in ('cpu', 'cuda') or device_values_work(osr.DEVICE.get(a.ep, 'cpu')))
-    return osr.Runner(a.model, a.ep, session_options=so, provider_options=opts, keep_on_device=on_device)
+    return osr.Runner(a.model, a.ep, session_options=so, provider_options=opts, keep_on_device=on_device,
+                      inplace=a.inplace)
 
 
 def device_values_work(dev):
@@ -159,6 +175,9 @@ def placement(r):
 
 
 def main():
+    if sys.argv[1:2] == ['--summarize']:                # bench.py --summarize ROWS.jsonl [...]
+        print(json.dumps(summarize(sys.argv[2:])))
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument('--model', required=True)
     ap.add_argument('--clips', required=True)
@@ -167,15 +186,21 @@ def main():
     ap.add_argument('--plugin-ep', default='', help='LIB:NAME of a plugin execution provider library')
     ap.add_argument('--threads', type=int, default=0)
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--skip', type=int, default=0, help='start at this clip (to run a set in several processes)')
     ap.add_argument('--gpu-gb', type=float, default=4.0)
     ap.add_argument('--host-cache', action='store_true', help='keep the caches in host memory (copies each call)')
     ap.add_argument('--winml', action='store_true', help='Windows: register the Windows ML catalog EPs first '
                                                          '(then pick one with --ep device:NAME)')
     ap.add_argument('--device-index', type=int, default=0, help='which device of the EP (--ep device:NAME)')
+    ap.add_argument('--inplace', action='store_true', help='update the encoder cache in its own buffer '
+                    '(less GPU memory, slower on CUDA; see ortstream.Blocks)')
     ap.add_argument('--out', default='')
     ap.add_argument('--profile', default='', help='file prefix: profile every node and print the operator placement '
                                                   '(slows the run; do not use its step times)')
     a = ap.parse_args()
+    # stdout carries the summary and nothing else: onnxruntime prints its "EP Error ... falling back"
+    # notices with print(), which would otherwise land in front of the JSON
+    summary_out, sys.stdout = sys.stdout, sys.stderr
     t = time.perf_counter()
     r = make_runner(a)
     load_s = time.perf_counter() - t
@@ -189,11 +214,14 @@ def main():
         warm = osr.Piece(r)
         warm.step(silence[:int(osr.need(1) * osr.SAMPLE_RATE)], 1, False)
         warm.step(silence, 2, True)
+        # its encoder cache (245 MB in fp16) would stay on the device beside the first clip's:
+        # with the dictation service on the same 8 GB card that was enough to run out (CUDA)
+        del warm
     else:
         osr.transcribe_full(r, silence)
     warm_s = time.perf_counter() - t
     live, last, first_live, first_last, sound, compute, first = [], [], [], [], 0.0, 0.0, []
-    for name, path in clips(a.clips, a.audio, a.limit):
+    for name, path in clips(a.clips, a.audio, a.limit, a.skip):
         x = osr.read_wav(path)
         sound += len(x) / osr.SAMPLE_RATE
         if kind == 'blockcausal':
@@ -207,7 +235,8 @@ def main():
                 (first_last if is_last else first_live).extend(timer)
                 if out:
                     out.write(json.dumps({'clip': name, 'k': k, 'last': is_last, 'final': final, 'prov': prov,
-                                          'sec': sec}, ensure_ascii=False) + '\n')
+                                          'sec': sec, 'first': timer[0] if timer else None},
+                                         ensure_ascii=False) + '\n')
         else:
             timer = []
             t = time.perf_counter()
@@ -216,8 +245,8 @@ def main():
             compute += sec
             first.extend(timer)
             if out:
-                out.write(json.dumps({'clip': name, 'text': text, 'sec': sec, 'dur': len(x) / osr.SAMPLE_RATE},
-                                     ensure_ascii=False) + '\n')
+                out.write(json.dumps({'clip': name, 'text': text, 'sec': sec, 'dur': len(x) / osr.SAMPLE_RATE,
+                                      'first': timer[0] if timer else None}, ensure_ascii=False) + '\n')
     summary = {'model': os.path.basename(os.path.normpath(a.model)), 'kind': kind, 'dtype': r.meta['dtype'],
                'ep': a.plugin_ep.rsplit(':', 1)[-1] if a.plugin_ep else a.ep, 'providers': r.active,
                'machine': platform.platform(), 'cpu': platform.processor() or platform.machine(),
@@ -230,7 +259,21 @@ def main():
         summary.update({'rtf': round(compute / sound, 4) if sound else None, 'first_token': stats(first)})
     if a.profile:
         summary['placement'] = placement(r)
-    print(json.dumps(summary))
+    fell_back = fallback(a.ep, r.active)
+    if fell_back:
+        summary['ep_fallback'] = fell_back
+    print(json.dumps(summary), file=summary_out)
+    if fell_back:
+        print(f'the requested EP is not what ran: {fell_back}; these are not {a.ep} numbers', file=sys.stderr)
+        sys.exit(3)
+
+
+def fallback(ep, active):
+    """The sessions that did not get the requested EP (onnxruntime falls back to the CPU EP with
+    only a printed notice), as {session: provider}; empty when all of them got it."""
+    if ep == 'cpu':
+        return {}
+    return {n: p for n, p in active.items() if p == 'CPUExecutionProvider'}
 
 
 if __name__ == '__main__':
