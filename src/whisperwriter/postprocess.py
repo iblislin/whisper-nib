@@ -760,6 +760,18 @@ def _fixed_mask(text, keep_words=()):
     return mask
 
 
+def _counted_enumeration(text, start, end, word):
+    """True when the count text[start:end] + word stands in a list of counts of the same word
+    (一天兩天三天): it stays, like a range (rule 6)."""
+    before = start - len(word)
+    if before > 0 and text[before:start] == word and text[before - 1] in _NUMERAL_SET:
+        return True
+    after = end + len(word)
+    return (text[after:after + 1] in _NUMERAL_SET
+            and (following := _NUMERAL_RUN.match(text, after)) is not None
+            and text[following.end():following.end() + len(word)] == word)
+
+
 def numeral_changes(text, keep_words=()):
     """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order.
     keep_words are left alone like the fixed words."""
@@ -798,11 +810,18 @@ def numeral_changes(text, keep_words=()):
                 continue
         if _decimal_or_fraction(text, start, end):
             continue
-        kind, _ = _measure_after(text, end)
+        kind, word = _measure_after(text, end)
         if text[start - 1:start] == '第':
             # Ordinals (rule 4): a place in a document becomes digits, a list ordinal stays.
-            if text[end:end + 1] in _DOCUMENT_POSITIONS:
+            # 第四第五頁: the first ordinal is a place too.
+            position = text[end:end + 1]
+            if position == '第':
+                following = _NUMERAL_RUN.match(text, end + 1)
+                position = text[following.end():following.end() + 1] if following else ''
+            if position in _DOCUMENT_POSITIONS:
                 changes.append((start, end, str(value), 'rule4'))
+        elif kind and _counted_enumeration(text, start, end, word):
+            continue
         elif kind and value >= 10:
             changes.append((start, end, _numeral_digits(run, value), 'rule3'))
         elif kind == 'unit' and 2 <= value <= 9:

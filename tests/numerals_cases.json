@@ -73,5 +73,7 @@
   {"name": "rule3_wan_keeps_its_wan", "input": "預算十五萬塊", "expected": "預算15萬塊"},
   {"name": "rule3_wan_of_a_single_digit", "input": "花了三萬塊", "expected": "花了3萬塊"},
   {"name": "rule3_wan_with_a_remainder_is_written_out", "input": "共有三萬五千筆", "expected": "共有35000筆"},
-  {"name": "rule3_thousand", "input": "大約一千個檔案", "expected": "大約1000個檔案"}
+  {"name": "rule3_thousand", "input": "大約一千個檔案", "expected": "大約1000個檔案"},
+  {"name": "rule6_counted_enumeration_stays", "input": "不管一天兩天三天都一樣", "expected": "不管一天兩天三天都一樣"},
+  {"name": "rule4_ordinal_enumeration_converts_both", "input": "刪掉第四第五頁", "expected": "刪掉第4第5頁"}
 ]

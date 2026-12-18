@@ -98,7 +98,7 @@ class LinearTime(unittest.TestCase):
         return out
 
     def test_long_texts(self):
-        self.assertEqual(self.assert_fast('五分鐘' * 130000), '5分鐘' * 130000)   # control
+        self.assertEqual(self.assert_fast('等五分鐘，' * 80000), '等5分鐘，' * 80000)   # control
         for text in ('一' * 400000, '四點到' * 130000, '這一' * 200000, '十' * 400000,
                      '百分之' * 130000):
             with self.subTest(text[:4]):
