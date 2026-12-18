@@ -504,11 +504,13 @@ class ModelList(QWidget):
         button.show()
         if state == 'downloading':
             button.setText(tr(CANCEL))
+            button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
             button.setEnabled(True)
             button.setToolTip('')
             self._style(button, primary=False, download=False)
         elif state in ('downloaded', 'verifying'):
             button.setText(tr(USE))
+            button.setAccessibleName(tr(USE))
             button.setEnabled(state == 'downloaded')
             button.setToolTip(tr(USE_TIP))
             self._style(button, primary=False, download=False)

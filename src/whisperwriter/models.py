@@ -248,6 +248,31 @@ def downloaded_models(environ=None):
     return found
 
 
+def _round_rank(path):
+    """The position of the file's round in ROUNDS (0 is the newest), or None for a file that is
+    not one of our rounds (another model, dropped in the folder by hand)."""
+    name = os.path.basename(path)
+    spec = next((s for s in MODEL_ASSETS if name in asset_names(s)), None)
+    if spec is None:
+        return None
+    return next(i for i, r in enumerate(ROUNDS) if r.key == spec.round)
+
+
+def _preferred_download(downloaded):
+    """The model of the models directories that is used when no path is set (#158): the newest
+    FILE, unless it is one of our rounds -- then the newest ROUND among our files, the newest
+    file within that round. A full MSI installed over an older one leaves its model with the
+    build's file time, so an older round downloaded afterwards must not win by its date. A model
+    of another source that is the newest file was put there on purpose and keeps winning."""
+    newest = downloaded[0][0]
+    if _round_rank(newest) is None:
+        return newest
+    ours = [(path, _round_rank(path)) for path, _mtime in downloaded]
+    ours = [(path, rank) for path, rank in ours if rank is not None]
+    best = min(rank for _path, rank in ours)
+    return next(path for path, rank in ours if rank == best)   # newest first within the round
+
+
 ModelChoice = collections.namedtuple('ModelChoice', 'path source')
 NO_MODEL = ModelChoice(None, None)
 
@@ -262,7 +287,8 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
        could never win over it. ~ and %VAR% are expanded, a relative path is relative to the
        install dir (app_paths.resolve_install_path).
     2. 'models_dir': the newest model in the models directory -- what the user downloaded last
-       (or dropped there by hand), under any name.
+       (or dropped there by hand), under any name; among our own rounds the newest ROUND wins,
+       not the newest file (#158, `_preferred_download`).
     3. 'bundled': the model of the full MSI.
     """
     from whisperwriter import app_paths
@@ -274,10 +300,20 @@ def resolve_model(configured, environ=None, frozen=None, executable=None):
             return ModelChoice(path, 'configured')
     downloaded = downloaded_models(environ)
     if downloaded:
-        return ModelChoice(downloaded[0][0], 'models_dir')
+        return ModelChoice(_preferred_download(downloaded), 'models_dir')
     if _is_model_file(bundled):
         return ModelChoice(bundled, 'bundled')
     return NO_MODEL
+
+
+def is_default_path(configured, frozen=None, executable=None):
+    """Whether a model_path value is the shipped default, a path of the bundled model, which
+    `resolve_model` reads as "not set" (#158)."""
+    if not configured:
+        return False
+    from whisperwriter import app_paths
+    path = app_paths.resolve_install_path(configured, frozen, executable)
+    return any(_same_path(path, b) for b in bundled_model_paths(frozen, executable))
 
 
 def configured_model_path(model_options):

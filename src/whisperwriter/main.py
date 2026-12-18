@@ -510,6 +510,12 @@ def _offer_new_model(host):
         return
     from whisperwriter import model_notice
     from whisperwriter import update_ui
+    # #156: the 「模型」 tab's blue dot, on every start; the notice below stays once per round
+    # (kept on the host for a window built later: _ensure_settings_window)
+    host.model_news = model_notice.newer_round(_model_options())
+    window = getattr(host, 'settings_window', None)
+    if window is not None and hasattr(window, 'show_model_news'):
+        window.show_model_news(host.model_news)
     rnd = model_notice.pending(_model_options())
     if rnd is None:
         return
@@ -786,6 +792,8 @@ class WhisperWriterApp(QObject):
         window = self.settings_window = AppWindow()
         steps.mark('settings window')
         self.connect_window()
+        if getattr(self, 'model_news', None) is not None:
+            window.show_model_news(self.model_news)     # #156
         if getattr(self, '_components_ready', False):
             self._attach_built_window()
         steps.mark('wiring')

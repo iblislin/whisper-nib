@@ -438,6 +438,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (tooltip 「有 N 項修改尚未套用」), and each such field a thin orange bar at its left edge. Both
   follow Apply's own rule (`unapplied_settings()`), update in place with the Apply button's state,
   and clear on Apply or when the value is changed back. The close prompt is unchanged.
+- **News marks** (#156, maintainer 2026-12-17): the same dot in `BLUE` on 「更新」 while a newer
+  version is known and on 「模型」 while a newer model round is not on this computer
+  (`SettingsWindow.set_news`). The tooltip and accessible description say what is new. Opening
+  the page removes it; the same news stays seen, newer news shows it again; seen is kept in memory
+  only. Orange wins over blue. A page in front of an active, unminimised window gets no dot.
 
 ## The main window's column and its pages (rc.5 items 16, 20, 21)
 

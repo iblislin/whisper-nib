@@ -523,6 +523,7 @@ class States(ListCase):
         self.assertEqual(self.state('f16'), 'downloaded')
         self.assertEqual(self.list.status_text('f16'), '已下載')
         self.assertEqual(self.list.button('f16').text(), '使用')
+        self.assertEqual(self.list.button('f16').accessibleName(), '使用')
 
     def test_a_file_that_is_not_the_release_says_checksum_mismatch_and_downloads_again(self):
         self.put(Q8, b'not the release')
@@ -540,6 +541,8 @@ class States(ListCase):
         self.list.button('q8_0').click()
         self.assertEqual(self.state('q8_0'), 'downloading')
         self.assertEqual(self.list.button('q8_0').text(), '取消')
+        # #158: what a screen reader says matches what the button shows
+        self.assertEqual(self.list.button('q8_0').accessibleName(), '取消')
         self.ctl.on_download_progress('q8_0', 42, 100)
         row = self.list.download_row('q8_0')
         self.assertFalse(row.isHidden())

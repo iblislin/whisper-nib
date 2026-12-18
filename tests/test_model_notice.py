@@ -224,6 +224,25 @@ class Once(Machine):
             model_notice.dismiss('r6', environ=self.environ)       # best effort, like the heatmap
 
 
+class BlueDot(Machine):
+    """#156: the 「模型」 tab's blue dot follows newer_round, which ignores the once-per-round
+    record of the notice, so the dot comes back on every start while the round is still new."""
+
+    def newer(self):
+        return model_notice.newer_round(options(), environ=self.environ, frozen=True,
+                                        executable=self.executable)
+
+    def test_an_older_round_in_use_has_the_newer_round_after_the_notice_too(self):
+        self.put(R4_Q8)
+        model_notice.dismiss('r6', self.environ)
+        self.assertIsNone(self.pending())       # the notice stays once per round
+        self.assertIs(self.newer(), models.NEWEST)
+
+    def test_none_once_the_newest_round_is_on_this_computer(self):
+        self.put(R6_Q8)
+        self.assertIsNone(self.newer())
+
+
 class Dialog(unittest.TestCase):
     """update_ui.new_model_modal / ask_new_model: the question the notice asks."""
 
@@ -296,6 +315,15 @@ class Offer(unittest.TestCase):
         from whisperwriter import update_ui
         with mock.patch.object(update_ui, 'ask_new_model', self.ask):
             self.main._offer_new_model(host or self.host)
+
+    def test_the_blue_dot_is_set_on_every_start_even_after_the_notice(self):
+        # #156: the notice was shown for this round already (pending is None), the dot is not
+        self.owed = None
+        with mock.patch.object(model_notice, 'newer_round', return_value=models.NEWEST):
+            self.offer()
+        self.host.settings_window.show_model_news.assert_called_once_with(models.NEWEST)
+        self.assertIs(self.host.model_news, models.NEWEST)
+        self.assertEqual(self.calls, [])
 
     def test_download_opens_the_list_and_starts_the_recommended_download(self):
         self.offer()

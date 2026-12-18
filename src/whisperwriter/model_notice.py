@@ -84,6 +84,15 @@ def recommended_asset():
 def pending(model_options, state=None, environ=None, frozen=None, executable=None):
     """The ModelRound to tell the user about, or None (see the module docstring). `state` is
     the dismissed round keys (default: read from ui-state.json)."""
+    rnd = newer_round(model_options, environ, frozen, executable)
+    if rnd is None or is_dismissed(rnd.key, load_state(environ) if state is None else state):
+        return None
+    return rnd
+
+
+def newer_round(model_options, environ=None, frozen=None, executable=None):
+    """The newer ModelRound that is not on this computer, or None: `pending` without the
+    once-per-round record. The 「模型」 tab's blue dot (#156) follows it on every start."""
     options = model_options if isinstance(model_options, dict) else {}
     if options.get('use_api'):
         return None
@@ -91,8 +100,6 @@ def pending(model_options, state=None, environ=None, frozen=None, executable=Non
     if not isinstance(local, dict) or local.get('backend') != 'whispercpp':
         return None
     newest = models.NEWEST
-    if is_dismissed(newest.key, load_state(environ) if state is None else state):
-        return None
     choice = models.resolve_model(models.configured_model_path(options), environ, frozen,
                                   executable)
     if choice.path is None:
