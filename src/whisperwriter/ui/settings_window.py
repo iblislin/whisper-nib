@@ -1486,11 +1486,50 @@ class SettingsWindow(Window):
         for category in self.tab_categories:
             count = sum(1 for setting in self.category_settings[category] if setting in changed)
             index = self.tabs.indexOf(self.tab_pages[category])
+            news = self.unseen_news(category)
             if count:
+                # orange wins over blue (#156); blue comes back once the changes are applied
                 self.tabs.set_tab_mark(index, theme.ORANGE, translate(
                     'settings_window', '%n change(s) not applied yet', '', count))
+            elif news is not None:
+                self.tabs.set_tab_mark(index, theme.BLUE, news[1])
             else:
                 self.tabs.set_tab_mark(index, None)
+
+    # news marks (#156) ---------------------------------------------------------------------
+    def unseen_news(self, category):
+        """(key, text) of the news on `category`'s page not looked at yet, or None."""
+        news = getattr(self, 'news', {}).get(category)
+        if news is None or getattr(self, 'news_seen', {}).get(category) == news[0]:
+            return None
+        return news
+
+    def set_news(self, category, key, text=''):
+        """Something new on `category`'s page (#156): `key` names it (a version, a model round),
+        `text` says what it is (tooltip and accessible text of the blue dot); None clears it.
+        The same key once looked at stays without a dot; a different one shows it again. A page
+        open and in front of an active, unminimised window is being looked at, so no dot.
+        What was looked at is kept in memory only, never in the configuration."""
+        if not hasattr(self, 'news'):
+            self.news, self.news_seen = {}, {}
+            self.tabs.currentChanged.connect(self._news_looked_at)
+        if category not in self.tab_pages:
+            return
+        self.news[category] = None if key is None else (key, text)
+        if key is not None and self._page_looked_at(category):
+            self.news_seen[category] = key
+        self.refresh_unapplied()
+
+    def _page_looked_at(self, category):
+        return (self.tabs.currentWidget() is self.tab_pages[category] and self.isVisible()
+                and not self.isMinimized() and self.isActiveWindow())
+
+    def _news_looked_at(self, index):
+        """Opening a page removes its blue dot (#156)."""
+        for category, news in self.news.items():
+            if news is not None and self.tabs.indexOf(self.tab_pages[category]) == index:
+                self.news_seen[category] = news[0]
+                self.refresh_unapplied()
 
     def changed_paths(self):
         self.flush_lists()

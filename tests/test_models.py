@@ -187,6 +187,29 @@ class Resolution(unittest.TestCase):
     def test_a_configured_path_that_does_not_exist_and_nothing_else_is_no_model(self):
         self.assertIsNone(self.lay.resolve(os.path.join(self.lay.root, 'gone', 'x.bin')).path)
 
+    def test_among_our_rounds_the_newest_round_wins_not_the_newest_file(self):
+        # #158: a full MSI installed by hand leaves r6 with the build's file time; an r4
+        # downloaded afterwards is the newer FILE but must not win
+        r6 = touch(os.path.join(self.lay.dir, R6_Q8), mtime=1_000_000)
+        touch(os.path.join(self.lay.dir, R4_Q8), mtime=2_000_000)
+        touch(os.path.join(self.lay.dir, Q8), mtime=3_000_000)
+        choice = self.lay.resolve()
+        self.assertEqual((choice.path, choice.source), (r6, 'models_dir'))
+        # within one round the newest file still decides
+        r6_f16 = touch(os.path.join(self.lay.dir, R6_F16), mtime=4_000_000)
+        self.assertEqual(self.lay.resolve().path, r6_f16)
+
+    def test_a_chosen_file_keeps_winning_over_a_newer_round(self):
+        touch(os.path.join(self.lay.dir, R6_Q8), mtime=1_000_000)
+        r4 = touch(os.path.join(self.lay.dir, R4_Q8), mtime=2_000_000)
+        choice = self.lay.resolve(r4)
+        self.assertEqual((choice.path, choice.source), (r4, 'configured'))
+
+    def test_another_model_that_is_the_newest_file_still_wins(self):
+        touch(os.path.join(self.lay.dir, R6_Q8), mtime=1_000_000)
+        mine = touch(os.path.join(self.lay.dir, 'ggml-large-v3.bin'), mtime=2_000_000)
+        self.assertEqual(self.lay.resolve().path, mine)
+
     def test_the_newest_file_of_the_models_directory_wins(self):
         touch(os.path.join(self.lay.dir, Q8), mtime=1_000_000)
         newer = touch(os.path.join(self.lay.dir, F16), mtime=2_000_000)
@@ -235,6 +258,35 @@ class NoModelState(unittest.TestCase):
 
     def test_an_empty_section_is_missing(self):
         self.assertTrue(self.missing({'local': {'backend': 'whispercpp'}}))
+
+
+class DefaultPathProblem(unittest.TestCase):
+    """#158: the model path field with the shipped default and no bundled model says 「找不到這
+    個檔案」 only when no model is in use at all."""
+
+    def setUp(self):
+        from unittest import mock
+        from whisperwriter import app_paths
+        self.app_paths = app_paths
+        self.lay = Layout(self)
+        for patcher in (mock.patch.object(sys, 'frozen', True, create=True),
+                        mock.patch.object(sys, 'executable', self.lay.executable),
+                        mock.patch.dict(os.environ, self.lay.environ)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_downloaded_model_in_use_is_no_problem(self):
+        touch(os.path.join(self.lay.dir, R6_Q8))
+        self.assertIsNone(self.app_paths.file_problem(models.BUNDLED_RELATIVE))
+        self.assertIsNone(self.app_paths.file_problem(models.LEGACY_BUNDLED_RELATIVES[0]))
+
+    def test_with_no_model_at_all_the_default_is_not_found(self):
+        self.assertIsNotNone(self.app_paths.file_problem(models.BUNDLED_RELATIVE))
+
+    def test_another_missing_file_is_still_not_found(self):
+        touch(os.path.join(self.lay.dir, R6_Q8))
+        self.assertIsNotNone(self.app_paths.file_problem(
+            os.path.join(self.lay.root, 'gone', R4_Q8)))
 
 
 class Listing(unittest.TestCase):

@@ -344,6 +344,9 @@ def file_problem(path):
     from whisperwriter.i18n import translate
     resolved = resolve_install_path(path)
     if not os.path.isfile(resolved):
+        from whisperwriter import models
+        if models.is_default_path(path) and models.resolve_model(path).path is not None:
+            return None      # #158: the shipped default is "not set", and a model is in use
         return translate('app_paths', 'File not found')
     return None
 

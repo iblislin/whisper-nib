@@ -72,6 +72,7 @@ import numpy as np
 from whisperwriter import app_paths
 from whisperwriter import config_models
 from whisperwriter import load_progress
+from whisperwriter import local_http
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
 from whisperwriter import transcribe_progress
@@ -835,7 +836,7 @@ class WhisperCppServer:
     `popen` and `urlopen` are injectable so the lifecycle can be tested with a fake server.
     """
 
-    def __init__(self, opts, popen=subprocess.Popen, urlopen=urllib.request.urlopen,
+    def __init__(self, opts, popen=subprocess.Popen, urlopen=local_http.urlopen_direct,
                  start_timeout=START_TIMEOUT_S, request_timeout=REQUEST_TIMEOUT_S,
                  log=print, bind=win_job.bind_to_app, server_log=None, spawn=pdeathsig.spawn):
         self.opts = opts

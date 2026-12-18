@@ -382,10 +382,12 @@ class VerticalTabs(QWidget):
 
     def set_tab_mark(self, index, colour, tooltip=''):
         """A dot of `colour` at the right end of item `index` (Fomantic `ui empty circular
-        label`), with `tooltip` on the item while it is shown; `colour` None removes both."""
+        label`), with `tooltip` on the item while it is shown, also as its accessible
+        description so the dot is not said by colour alone; `colour` None removes both."""
         button = self._tabs()[index][2]
         button._mark = colour or None
         button.setToolTip(tooltip if colour else '')
+        button.setAccessibleDescription(tooltip if colour else '')
         button.update()
 
     def tab_mark(self, index):
