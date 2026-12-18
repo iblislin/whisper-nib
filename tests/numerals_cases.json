@@ -73,6 +73,8 @@
   {"name": "rule3_wan_keeps_its_wan", "input": "預算十五萬塊", "expected": "預算15萬塊"},
   {"name": "rule3_wan_of_a_single_digit", "input": "花了三萬塊", "expected": "花了3萬塊"},
   {"name": "rule3_wan_with_a_remainder_is_written_out", "input": "共有三萬五千筆", "expected": "共有35000筆"},
+  {"name": "rule3_shifen_very_stays", "input": "這件事十分重要", "expected": "這件事十分重要"},
+  {"name": "rule3_without_a_measure_word_stays", "input": "真是十萬火急", "expected": "真是十萬火急"},
   {"name": "rule3_thousand", "input": "大約一千個檔案", "expected": "大約1000個檔案"},
   {"name": "rule8_approximate_tens_of_percent_stays", "input": "大概百分之十幾", "expected": "大概百分之十幾"},
   {"name": "rule8_range_of_percent_stays", "input": "百分之五到十", "expected": "百分之五到十"},
