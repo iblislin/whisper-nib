@@ -101,10 +101,7 @@ class LinearTime(unittest.TestCase):
     def test_long_texts(self):
         self.assertEqual(self.assert_fast('等五分鐘，' * 80000), '等5分鐘，' * 80000)   # control
         for text in ('一' * 400000, '四點到' * 130000, '這一' * 200000, '十' * 400000,
-                     '百分之' * 130000,
-                     # many numerals after one time: the look-back for a range of times
-                     # must not reach back to that time from each of them
-                     '下午三點' + '一，' * 200000):
+                     '百分之' * 130000):
             with self.subTest(text[:4]):
                 self.assert_fast(text)
 
@@ -112,6 +109,12 @@ class LinearTime(unittest.TestCase):
         # 800k characters: about 1.6 s linear here; the quadratic look-behind for a part of the
         # day that this replaced took 2.8 s at half this length, so about 11 s here
         self.assert_fast('三點' * 400000)
+
+    def test_many_numerals_after_one_time(self):
+        # the look-back for a range of times must not reach back to the last time from each
+        # numeral after it: about 1.5 s here; the copying version took 3.3 s at half this length,
+        # so about 13 s here
+        self.assert_fast('下午三點' + '一，' * 400000)
 
     def test_a_long_keep_list(self):
         keep = [f'{n}號三天' for n in range(500)]
