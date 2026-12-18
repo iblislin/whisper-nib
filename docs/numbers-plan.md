@@ -91,5 +91,5 @@ Arabic digits. Paste the raw numbers and the per-clip differences that drive the
 - Tests: `tests/numerals_cases.json` (made-up sentences, one name prefix per rule) and
   `tests/test_numerals.py` (the fixed words of rule 1 in many neighbourhoods, the pipeline order,
   linear time). Run over the private inventory the rules changed 156 of 13,132 lines; the
-  misfires found there (四周, 十字路口, 一二三 as a list, 四、五、六頁, 一天兩天三天) became cases.
+  misfires found there (四周, 十字路口, 一二三 as a list, 七、八、九章, 三週四週五週) became cases.
 - Not done: the eval set unchanged-or-better check (the eval set is not in the repository).

@@ -147,7 +147,7 @@ def _measure_after(text, end):
 # Approximations and ranges stay Chinese (rule 6): 十幾萬, 二十多頁, 幾十個, 數十次, 二到三個.
 _APPROXIMATE_AFTER = frozenset('幾多餘來')
 _APPROXIMATE_BEFORE = frozenset('幾數')
-# 、 joins an enumeration (四、五、六頁), which stays like a range.
+# 、 joins an enumeration (七、八、九章), which stays like a range.
 _RANGE_WORDS = frozenset('到至～~、')
 _NUMERAL_SET = frozenset(_NUMERAL_CHARS)
 
@@ -202,8 +202,8 @@ def _marked_as_a_time(text, after_dot):
 def _time_changes(text, start, end, value, in_context=False):
     """The changes for an hour at text[start:end] followed by 點, with its minutes, or []:
     早上十點 -> 早上10點, 三點半 -> 3點半, 十點十五分 -> 10點15分. Without a part of the day before
-    it, 點 must be followed by 半, 整, 鐘 or minutes with 分, else it is no time (兩點, 十點六七).
-    The start of a range of times counts as a time when its end does (四點到四點半), and so
+    it, 點 must be followed by 半, 整, 鐘 or minutes with 分, else it is no time (兩點, 八點二五).
+    The start of a range of times counts as a time when its end does (九點到九點半), and so
     does the end when its start did (in_context)."""
     if text[end:end + 1] != '點' or value > 24:
         return []
@@ -306,7 +306,7 @@ def _fixed_mask(text, keep_words=()):
 
 def _counted_enumeration(text, start, end, word):
     """True when the count text[start:end] + word stands in a list of counts of the same word
-    (一天兩天三天): it stays, like a range (rule 6)."""
+    (三週四週五週): it stays, like a range (rule 6)."""
     before = start - len(word)
     if before > 0 and text[before:start] == word and text[before - 1] in _NUMERAL_SET:
         return True
@@ -359,7 +359,7 @@ def numeral_changes(text, keep_words=()):
         kind, word = _measure_after(text, end)
         if text[start - 1:start] == '第':
             # Ordinals (rule 4): a place in a document becomes digits, a list ordinal stays.
-            # 第四第五頁: the first ordinal is a place too.
+            # 第七第八章: the first ordinal is a place too.
             position = text[end:end + 1]
             if position == '第':
                 following = _NUMERAL_RUN.match(text, end + 1)

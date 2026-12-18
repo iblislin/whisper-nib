@@ -233,17 +233,17 @@ does that later.
    `120頁`); a round `萬` / `億` stays (`十五萬塊` → `15萬塊`; `三萬五千筆` → `35000筆`). Without a
    measure word nothing changes (`十分重要`, `十萬火急`).
 4. After `第`: a place in a document (`頁章節行列欄段篇冊卷集版`) becomes digits (`第六頁` → `第6頁`,
-   `第四第五頁` → `第4第5頁`); any other ordinal stays (`第一個`, `第二點`, `第十二個`).
+   `第七第八章` → `第7第8章`); any other ordinal stays (`第一個`, `第二點`, `第十二個`).
 5. A month (`十二月` → `12月`, 1–12, `一月` too), a day before `號` (1–31) or before `日` after a
    month, and an hour before `點` (0–24) become digits. The hour needs a part of the day right before
    it (`早上 上午 中午 下午 晚上 凌晨 傍晚 半夜 清晨 早晨 夜裡`), or `半` / `整` / `鐘` / minutes with
-   `分` after `點`, or to start or end a range of such times (`四點到四點半` → `4點到4點半`).
+   `分` after `點`, or to start or end a range of such times (`九點到九點半` → `9點到9點半`).
    Minutes become digits with `分`, or without it after a part of the day when they have two digits
    (`晚上八點二十` → `晚上8點20`; `下午三點一起` keeps `一起`). A run right after `拜 期 週 周` is a
    weekday and stays whole (`禮拜五`, `下週二`, `週二十點半`).
 6. Approximations and ranges stay: a run with `幾 多 餘 來` after it or `幾 數` before it, a run
    on either side of `到 至 ～ ~ 、` with another numeral on the other side, a list of counts of the
-   same measure word (`一天兩天三天`), the sides of a decimal (`三點五`) and of a fraction (`三分之二`).
+   same measure word (`三週四週五週`), the sides of a decimal (`三點五`) and of a fraction (`三分之二`).
 7. Three or more of `零〇一二三四五六七八九`, nothing else, are digits read one by one
    (`六三七` → `637`, `二〇二六年` → `2026年`), except counting up by one (`一二三`, `四五六`).
 8. `百分之` X becomes X% (`百分之五` → `5%`, `百分之百` → `100%`, `百分之三點五` → `3.5%`), unless X is
