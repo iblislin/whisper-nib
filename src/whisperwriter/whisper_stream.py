@@ -170,12 +170,14 @@ def _load_out_of_collections(load):
     Why: a full collection walks every tracked object while it holds the GIL. torch, transformers
     and the model add about 370 000 of them, and one full collection over them took 0.13 s. The
     recorder's thread could not take its frames meanwhile, and the take lost blocks (1 in 4 real
-    runs; a collection forced in the middle of a take lost 3 frames every time). While the model
-    loads, the collections the load's own allocations set off grew to 0.18 s each.
+    runs; a collection forced in the middle of a take made the callback 97 ms late and lost 3
+    frames). While the model loads, the collections the load's own allocations set off grew to
+    0.18 s each.
 
-    The freeze is one list move, not a collection. It keeps the load's few leftover cycles for the
-    life of the process (measured: tens to hundreds of small objects); everything else is freed by
-    reference counting as before. A failed load freezes nothing, so its leftovers are collected.
+    The freeze is one list move, not a collection. It keeps the load's leftover cycles for the life
+    of the process (measured: 5 228 small objects, lists, tuples, functions, no tensor; collecting
+    them freed no resident memory); everything else is freed by reference counting as before. A
+    failed load freezes nothing, so its leftovers are collected.
     The previous collector state is restored, as ui/widgets/widget_lists.py does."""
     enabled = gc.isenabled()
     gc.disable()
