@@ -69,5 +69,9 @@
   {"name": "rule6_enumeration_with_dun_stays", "input": "第四、五、六頁要刪", "expected": "第四、五、六頁要刪"},
   {"name": "rule6_counting_up_stays", "input": "重點一二三講完了", "expected": "重點一二三講完了"},
   {"name": "rule6_counting_up_with_a_measure_stays", "input": "一二三四項都要改", "expected": "一二三四項都要改"},
-  {"name": "rule5_time_range_both_ends", "input": "四點到四點半有空", "expected": "4點到4點半有空"}
+  {"name": "rule5_time_range_both_ends", "input": "四點到四點半有空", "expected": "4點到4點半有空"},
+  {"name": "rule3_wan_keeps_its_wan", "input": "預算十五萬塊", "expected": "預算15萬塊"},
+  {"name": "rule3_wan_of_a_single_digit", "input": "花了三萬塊", "expected": "花了3萬塊"},
+  {"name": "rule3_wan_with_a_remainder_is_written_out", "input": "共有三萬五千筆", "expected": "共有35000筆"},
+  {"name": "rule3_thousand", "input": "大約一千個檔案", "expected": "大約1000個檔案"}
 ]

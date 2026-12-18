@@ -553,6 +553,15 @@ def parse_chinese_numeral(text):
     return value if text else None
 
 
+def _numeral_digits(run, value):
+    """How a converted count is written: digits, except that a run ending in a round 萬 or 億
+    keeps it, as Taiwanese text does (十五萬 -> 15萬, 三萬 -> 3萬; 三萬五千 -> 35000)."""
+    for big, scale in (('億', 10 ** 8), ('萬', 10 ** 4)):
+        if run.endswith(big) and value % scale == 0:
+            return f'{value // scale}{big}'
+    return str(value)
+
+
 # Measure words. A numeral of 10 and above followed by one of them becomes digits (rule 3).
 _GENERAL_MEASURES = (
     '個', '次', '份', '條', '種', '位', '人', '名', '張', '台', '臺', '支', '隻', '本', '件',
@@ -656,7 +665,8 @@ def _time_changes(text, start, end, value, in_context=False):
         return []
     after_dot = end + 1
     minutes = _NUMERAL_RUN.match(text, after_dot)
-    with_context = in_context or text[:start].endswith(_PARTS_OF_DAY)
+    # endswith with an end index: slicing text[:start] would copy the text once per hour
+    with_context = in_context or text.endswith(_PARTS_OF_DAY, 0, start)
     changes = [(start, end, str(value), 'rule5')]
     if minutes:
         digits = _minutes(minutes.group(0))
@@ -733,20 +743,29 @@ NUMERAL_FIXED_WORDS = ('五四三', '七七八八', '四周', '十字', '這兩�
 _FIXED_WORD = re.compile('|'.join(sorted(NUMERAL_FIXED_WORDS, key=len, reverse=True)))
 
 
-def _fixed_mask(text):
-    """A bytearray as long as text: 1 at every character inside a fixed word. Linear in the text
-    (the gateway runs this step on a stranger's text)."""
+def _fixed_mask(text, keep_words=()):
+    """A bytearray as long as text: 1 at every character inside a fixed word or one of
+    keep_words. One pass over the text per keep word that has a numeral in it (the others cannot
+    matter), so a stranger's text and list cost the gateway linear time."""
     mask = bytearray(len(text))
     for match in _FIXED_WORD.finditer(text):
         mask[match.start():match.end()] = b'\x01' * (match.end() - match.start())
+    for word in keep_words:
+        if not _NUMERAL_SET.intersection(word):
+            continue
+        index = text.find(word)
+        while index >= 0:
+            mask[index:index + len(word)] = b'\x01' * len(word)
+            index = text.find(word, index + len(word))
     return mask
 
 
-def numeral_changes(text):
-    """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order."""
+def numeral_changes(text, keep_words=()):
+    """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order.
+    keep_words are left alone like the fixed words."""
     changes = []
     claimed = 0         # the minutes of a time are taken with their hour
-    fixed = _fixed_mask(text)
+    fixed = _fixed_mask(text, keep_words)
     for match in _NUMERAL_RUN.finditer(text):
         run, start, end = match.group(0), match.start(), match.end()
         if start < claimed or any(fixed[start:end]):
@@ -785,22 +804,29 @@ def numeral_changes(text):
             if text[end:end + 1] in _DOCUMENT_POSITIONS:
                 changes.append((start, end, str(value), 'rule4'))
         elif kind and value >= 10:
-            changes.append((start, end, str(value), 'rule3'))
+            changes.append((start, end, _numeral_digits(run, value), 'rule3'))
         elif kind == 'unit' and 2 <= value <= 9:
             changes.append((start, end, str(value), 'rule2'))
     return changes
 
 
-def numerals_to_digits(text):
+def numerals_to_digits(text, keep_spec=None):
     """Write Chinese numerals as Arabic digits where the maintainer's rules (#5, 2026-12-18)
-    say so; everything else stays as it is. See docs/rewrite-specs/transcription.md."""
-    changes = numeral_changes(text)
+    say so; everything else stays as it is (docs/rewrite-specs/transcription.md has the rules).
+
+    keep_spec is the user's OpenCC keep list (a list, a legacy comma-separated string, or
+    None): a numeral inside one of its words is not touched. The changes are logged in one line.
+    """
+    changes = numeral_changes(text, _list_items(keep_spec))
     if not changes:
         return text
     pieces, last = [], 0
     for start, end, digits, _ in changes:
         pieces += [text[last:start], digits]
         last = end
+    _say('numerals to digits: ' + ', '.join(
+        f'{text[start:end]!r} -> {digits!r} (rule {rule[4:]})'
+        for start, end, digits, rule in changes))
     return ''.join(pieces) + text[last:]
 
 
@@ -815,16 +841,20 @@ def content_steps(text, options, max_chars=None):
     grow to: a rule that would take it past the limit raises PostProcessTooLong before it runs.
 
     Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list (the user's and
-    the built-in one), replacements, full-width comma, exclamation-to-period, collapse,
-    CJK-Latin spacing. The comma comes after the replacements so a rule sees the model's own
-    ',' and before collapse so a run of marks it makes is reduced to one; spacing is last so
-    it finds the final marks. A missing option leaves its step off.
+    the built-in one), numerals to digits, replacements, full-width comma,
+    exclamation-to-period, collapse, CJK-Latin spacing. Numerals come after OpenCC because their
+    rules are written in Traditional characters, and before the replacements so that a
+    replacement's output is never changed. The comma comes after the replacements so a rule
+    sees the model's own ',' and before collapse so a run of marks it makes is reduced to one;
+    spacing is last so it finds the final marks. A missing option leaves its step off.
     """
     text = text.replace('�', '').strip()
 
     opencc_config = options.get('opencc_config', 'off')
     if opencc_config and opencc_config != 'off':
         text = convert_keeping(text, opencc_config, options.get('opencc_keep'))
+    if options.get('numerals_to_digits'):
+        text = numerals_to_digits(text, options.get('opencc_keep'))
     text = apply_replacements(text, options.get('replacements'), max_chars=max_chars)
     if options.get('fullwidth_comma'):
         text = fullwidth_comma(text)
