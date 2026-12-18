@@ -183,6 +183,11 @@ post_processing:
   # stay. Runs after `replacements` and before the two steps above, so it sees the model's
   # own comma and a run it makes ("，,") is collapsed.
   fullwidth_comma: true
+  # Chinese numerals become Arabic digits where a number is meant (#5, rules decided
+  # 2026-12-18): 十九床 -> 19床, 五分鐘 -> 5分鐘, 十二月五號 -> 12月5號, 第六頁 -> 第6頁,
+  # 六三七 -> 637, 百分之五 -> 5%. 一個, 兩個, 一下, 第一個, 兩三秒, 禮拜五 stay. Runs after
+  # OpenCC and before `replacements`; words in `opencc_keep` are left alone.
+  numerals_to_digits: true
   # Space between Han and Latin letters or digits (固定式 IP, 第 3 輪), never beside full-width
   # punctuation (IP，). The user's writing rule, 2026-10-07; changed 541/1512 logged lines.
   cjk_latin_spacing: true

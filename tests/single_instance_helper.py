@@ -19,7 +19,10 @@ test requires it to be before --start-at, or the helper did not take part in the
 When it is the primary:
 
 - serve: after --delay seconds without a socket (a model loading), listen and answer `show`
-  with `ok`, as main.on_ipc_ready does, for --stay seconds, with a running event loop;
+  with `ok`, as main.on_ipc_ready does, for --stay seconds, with a running event loop. A
+  negative --stay serves until stdin has a line or is closed (#160): a primary that leaves after
+  a fixed time hands its lock to a partner that was held up longer, so the race test keeps it
+  until it has read both outcomes;
 - hang:  listen, but never run the event loop (a hung primary), for --stay seconds;
 - hold:  keep the lock, open no socket, for --stay seconds.
 
@@ -46,7 +49,7 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
-from PySide6.QtCore import QCoreApplication, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QSocketNotifier, QTimer  # noqa: E402
 from PySide6.QtNetwork import QLocalServer  # noqa: E402
 
 from whisperwriter import single_instance  # noqa: E402
@@ -85,7 +88,12 @@ def serve(app, stay_s, ready):
             ready()
 
     server.newConnection.connect(on_connection)
-    QTimer.singleShot(int(stay_s * 1000), app.quit)
+    if stay_s < 0:
+        # until the test says so (a line, or stdin closed), never after a guessed time (#160)
+        notifier = QSocketNotifier(sys.stdin.fileno(), QSocketNotifier.Type.Read)
+        notifier.activated.connect(app.quit)
+    else:
+        QTimer.singleShot(int(stay_s * 1000), app.quit)
     QTimer.singleShot(0, ready)         # from the loop's first turn, as main.run() does
     app.exec()
 

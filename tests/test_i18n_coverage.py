@@ -41,6 +41,8 @@ SKIPPED_FILES = {
     'i18n_config_strings.py': 'generated lupdate marks (tools/update_translations.py)',
     # The playful Transcribing phrases (#70): one list per language, data and not translations.
     'ui/status_phrases.py': 'per-language phrase lists, picked by the interface language',
+    # The numerals step (#5): the numerals, measure words and set words its rules look for.
+    'numerals.py': 'the Chinese words the numerals_to_digits rules match, data not UI text',
 }
 
 # Calls whose text arguments reach the user.
