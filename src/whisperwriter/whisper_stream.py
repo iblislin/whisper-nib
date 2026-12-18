@@ -49,6 +49,8 @@ import time
 
 import numpy as np
 
+from whisperwriter.gc_hold import collector_held
+
 log = logging.getLogger('whisper_stream')
 
 MODEL_FOLDER = 'whisper-stream'
@@ -175,19 +177,21 @@ def _load_out_of_collections(load):
     0.18 s each.
 
     The freeze is one list move, not a collection. It keeps the load's leftover cycles for the life
-    of the process (measured: 5 228 small objects, lists, tuples, functions, no tensor; collecting
-    them freed no resident memory); everything else is freed by reference counting as before. A
-    failed load freezes nothing, so its leftovers are collected.
-    The previous collector state is restored, as ui/widgets/widget_lists.py does."""
-    enabled = gc.isenabled()
-    gc.disable()
-    try:
+    of the process; everything else is freed by reference counting as before. A failed load freezes
+    nothing, so its leftovers are collected.
+    Measured once, in a driver with transcribe() stubbed and no GUI (so no other thread made
+    garbage meanwhile): 5 228 small objects, lists, tuples, functions, no tensor, and collecting
+    them freed no resident memory. In the app it is more: the GUI and recorder threads run during
+    the 8-17 s load with the collector off, so their cyclic garbage of that window is kept too,
+    and so is any object alive at the freeze that later dies in a cycle (reviewed 2026-12, not
+    measured in the app). One freeze per process, so the cost is bounded, not growing.
+    The collector is held with `gc_hold.collector_held`, the same helper
+    ui/widgets/widget_lists.py uses on the GUI thread: the two overlap, and each saving and
+    restoring `gc.isenabled()` by itself could leave the collector off for good."""
+    with collector_held():
         got = load()
         gc.freeze()
         return got
-    finally:
-        if enabled:
-            gc.enable()
 
 
 def shared_engine(paths):
