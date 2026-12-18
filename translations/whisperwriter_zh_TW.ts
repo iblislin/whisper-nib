@@ -842,10 +842,14 @@ Takes effect after the program restarts.</source>
         <translation>錄音時即時預覽（Whisper）</translation>
     </message>
     <message>
-        <source>While you speak, the box beside the recording label shows what a streaming Whisper model has heard so far: settled text in the normal colour, text that may still change in grey. It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
+        <source>While you speak, the box beside the recording label shows what a streaming Whisper model has heard so far: settled text in the normal colour, text that may still change in grey.
+
+It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
 
 Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses the new choice.</source>
-        <translation>說話時，錄音標籤旁的文字框會顯示串流 Whisper 模型目前聽到的內容：已確定的文字用一般顏色，可能還會改的文字用灰色。這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
+        <translation>說話時，錄音標籤旁的文字框會顯示串流 Whisper 模型目前聽到的內容：已確定的文字用一般顏色，可能還會改的文字用灰色。
+
+這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
 
 在顯示卡（GPU）上執行，最多占用 3 GB 顯示卡記憶體。下一次錄音就會採用新的選擇。</translation>
     </message>

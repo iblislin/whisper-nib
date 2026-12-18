@@ -1600,7 +1600,7 @@ class Misc(Section):
         description=(
             'While you speak, the box beside the recording label shows what a streaming Whisper '
             'model has heard so far: settled text in the normal colour, text that may still change '
-            'in grey. It is only a preview: the text that is typed still comes from the full '
+            'in grey.\n\nIt is only a preview: the text that is typed still comes from the full '
             'transcription when the recording ends.\n\n'
             'Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses '
             'the new choice.'))
