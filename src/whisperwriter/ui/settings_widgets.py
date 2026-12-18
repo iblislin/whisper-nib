@@ -358,9 +358,19 @@ class WinHotkeyInput(QWidget):
         layout.addWidget(self.display, 1)
         layout.addWidget(self.capture, 0)
         self._value = ''
-        self.capture.live.connect(self.display.setText)
+        self.capture.live.connect(lambda name: self.display.setText(self._shown(name)))
         self.capture.captured.connect(lambda keys: self.set_text(win_hotkey_name(keys)))
         self.capture.cancelled.connect(lambda: self.set_text(self._value))
+
+    @staticmethod
+    def _shown(name):
+        """A stored or recorded hotkey as it reads on the keys ('ctrl+slash' -> 'Ctrl+/'); what
+        is not a hotkey (yet) is shown as it is, and the error line says why (#161)."""
+        from whisperwriter.win_hotkey import display_hotkey    # lazily: it imports PySide6
+        try:
+            return display_hotkey(name)
+        except ValueError:
+            return name
 
     def text(self):
         return self._value
@@ -368,7 +378,7 @@ class WinHotkeyInput(QWidget):
     def set_text(self, value):
         changed = (value or '') != self._value
         self._value = value or ''
-        self.display.setText(self._value)
+        self.display.setText(self._shown(self._value))
         if changed:
             self.changed.emit()
 

@@ -581,10 +581,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>快捷鍵</translation>
     </message>
     <message>
-        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q.
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit, punctuation key or F1-F24, such as Win+Q, Ctrl+Alt+Q or Ctrl+/.
+
+Left and right Ctrl, Alt, Shift and Win cannot be told apart: Windows takes either side, so Right Ctrl+/ and Left Ctrl+/ are the same hotkey.
 
 If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
-        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字、標點符號鍵或 F1～F24，例如 Win+Q、Ctrl+Alt+Q 或 Ctrl+/。
+
+Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受，所以右 Ctrl+/ 和左 Ctrl+/ 是同一個快捷鍵。
 
 如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
     </message>
