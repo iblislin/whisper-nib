@@ -364,6 +364,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在載入模型…</translation>
     </message>
     <message>
+        <source>New version {version}</source>
+        <translation>有新版本 {version}</translation>
+    </message>
+    <message>
+        <source>New model {name}</source>
+        <translation>有新的模型 {name}</translation>
+    </message>
+    <message>
         <source>{seconds} s elapsed</source>
         <translation>已經過 {seconds} 秒</translation>
     </message>

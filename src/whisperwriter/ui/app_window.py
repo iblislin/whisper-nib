@@ -59,6 +59,9 @@ TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
 RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
 # #51: the same overlay during the run's first load, which is not a reload
 LOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Loading the model…')
+# #156: the blue dots' tooltip and accessible text on 「更新」 and 「模型」
+NEW_VERSION = QT_TRANSLATE_NOOP('app_window', 'New version {version}')
+NEW_MODEL = QT_TRANSLATE_NOOP('app_window', 'New model {name}')
 RELOAD_ELAPSED = QT_TRANSLATE_NOOP('app_window', '{seconds} s elapsed')
 RELOAD_LAST = QT_TRANSLATE_NOOP('app_window', 'Last time about {seconds} s')
 
@@ -736,8 +739,7 @@ class AppWindow(SettingsWindow):
         last = getattr(controller, 'last_check', None)
         if last and last[0] == 'available':
             version = last[1].version
-            self.set_news('updates', version, translate(
-                'app_window', 'New version {version}').format(version=version))
+            self.set_news('updates', version, tr(NEW_VERSION).format(version=version))
         else:
             self.set_news('updates', None)
 
@@ -747,8 +749,7 @@ class AppWindow(SettingsWindow):
         if rnd is None:
             self.set_news('model_options', None)
         else:
-            self.set_news('model_options', rnd.key, translate(
-                'app_window', 'New model {name}').format(name=rnd.name))
+            self.set_news('model_options', rnd.key, tr(NEW_MODEL).format(name=rnd.name))
 
     def show_model_settings(self):
         """Switch to the model's settings tab, at the model list (0.2.1 #65), and bring the
