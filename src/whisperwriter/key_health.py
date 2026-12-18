@@ -142,7 +142,7 @@ def check_unauthorized(base_url, http=None):
     if not key:
         return False
     own = http is None
-    http = http or app_sign_in.make_client()
+    http = http or app_sign_in.make_client(base_url)
     try:
         if server_version.probe(base_url, force=True, http=http) is None:
             return False                  # the server does not answer: nothing is known about the key
