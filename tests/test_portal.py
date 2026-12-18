@@ -107,8 +107,13 @@ class Requests(unittest.TestCase):
     def test_an_answer_before_the_reply_is_not_lost(self):
         bus = FakeBus({'Start': handle_reply(self.HANDLE)})
         bus.early['Start'] = [response(self.HANDLE, 0, {'devices': ('u', 1)})]
-        results = Portal(bus).request('RemoteDesktop', 'Start', 'osa{sv}', '/s', '')
-        self.assertEqual(results, {'devices': 1})
+        results = []
+        # a lost answer is waited for without a limit: the request runs on a thread of its own
+        worker = threading.Thread(target=lambda: results.append(Portal(bus).request(
+            'RemoteDesktop', 'Start', 'osa{sv}', '/s', '')), daemon=True)
+        worker.start()
+        worker.join(5)
+        self.assertEqual(results, [{'devices': 1}], 'the answer that came first was lost')
 
     def test_cancel_is_refused_with_its_code(self):
         bus = FakeBus({'Start': handle_reply(self.HANDLE)})
