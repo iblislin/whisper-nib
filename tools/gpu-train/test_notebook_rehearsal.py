@@ -384,21 +384,46 @@ class NotebookRehearsal(unittest.TestCase):
         s = self.session().run(*FIRST_RUN)
         self.assertIn("沒有進度，已更新", s.text)
 
-    def test_no_gpu_stops_at_step_1_with_the_menu_path(self):
+    def test_no_gpu_is_told_at_step_1_and_an_unfinished_training_stops_at_step_3(self):
+        # #74: step 1 no longer refuses (the conversion needs no GPU); step 3 knows the progress and stops
         s = self.session()
         s.gpus, s.platform = [], "colab"
-        with self.assertRaises(RuntimeError) as ctx:
-            s.run(1)
+        s.run(1)
         self.assertIn("執行階段 → 變更執行階段類型 → 硬體加速器 → T4 GPU", s.text)
         self.assertIn("Runtime -> Change runtime type", s.text)
-        self.assertIn("沒有可用的 GPU", str(ctx.exception))
+        self.assertIn("沒有 GPU：無法訓練", s.text)
+        s = self.session()                                            # the default platform's step 2 needs no Drive dialog
+        s.gpus = []
+        s.run(1, 2)
+        with self.assertRaises(RuntimeError) as ctx:
+            s.run(3)
+        self.assertIn("沒有可用的 GPU，而訓練還沒完成", str(ctx.exception))
 
-    def test_a_gpu_that_is_too_small_is_refused(self):
+    def test_a_gpu_that_is_too_small_cannot_train(self):
         s = self.session()
         s.gpus = [{"name": "Tesla K80", "mib": 11441}]
-        with self.assertRaises(RuntimeError):
-            s.run(1)
+        s.run(1, 2)
         self.assertIn("記憶體不足", s.text)
+        with self.assertRaises(RuntimeError):
+            s.run(3)
+
+    def test_step_8_does_not_train_without_a_gpu(self):
+        s = self.session().run(*FIRST_RUN)
+        s.gpus = []                                                   # e.g. the runtime was switched after step 3
+        with self.assertRaises(RuntimeError) as ctx:
+            s.run(8)
+        self.assertIn("訓練還沒完成", str(ctx.exception))
+        self.assertFalse([c for c in s.calls if c[0] == "train"])
+
+    def test_a_finished_training_converts_without_a_gpu(self):
+        s = self.session().run(*FIRST_RUN)
+        s.run(8)
+        s.gpus = []                                                   # a new CPU runtime for steps 9 to 11
+        s.run(1, 2, 3, 4)
+        self.assertIn("直接跳到第 9 步", s.text)
+        s.run(9, 10, 11)
+        names = ch.output_names("real-large-v3")
+        self.assertTrue(os.path.isfile(os.path.join(self.paths().outputs_dir, names["ggml_q8"])))
 
     def test_the_smoke_test_runs_20_steps_on_a_capped_mix_under_its_own_name(self):
         s = self.session().run(1, 2, 3, 5, 6, 7, SMOKE_TEST=True)

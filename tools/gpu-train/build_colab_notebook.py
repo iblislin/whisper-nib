@@ -195,10 +195,16 @@ Colab 預設是沒有 GPU 的電腦，訓練在它上面跑不完。請先切換
 **沒拿到 GPU 怎麼辦？** 如果選單裡的 T4 是灰色、或這一格說沒有偵測到 GPU：代表免費額度暫時用完了。請等幾小時到一天再試，
 或改用 Kaggle（每週有一份免費的 GPU 時數），見 [`docs/colab-training.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/colab-training.md) 的「常見問題」。
 
+**訓練已經完成了？那就不需要 GPU。** 只有第 8 步的訓練需要 GPU；第 9 到 11 步（合併、轉成 CTranslate2 與 ggml）在沒有 GPU 的
+執行階段也能跑，所以訓練完成後，**請用預設的 CPU 執行階段做轉檔**，把免費的 GPU 額度留給訓練。沒有 GPU 時這一格會說
+「沒有 GPU：無法訓練，但訓練完成後的轉檔步驟仍可以執行」並繼續；第 3 步看到訓練已完成就讓你往下做，還沒完成就停下來。
+
 *Colab starts without a GPU. Runtime → Change runtime type → Hardware accelerator → T4 GPU → Save (this restarts the
 runtime, so do it first), then run the cell below. Colab may warn that the notebook was not authored by Google;
 choose "Run anyway". If T4 is greyed out or no GPU is found, the free quota is used up for now: try again in a few
-hours, or use Kaggle (see the FAQ).*
+hours, or use Kaggle (see the FAQ). Once training has finished you do not need a GPU: only step 8 does, and steps 9 to 11
+(merge, CTranslate2, ggml) run on the default CPU runtime, which keeps the free GPU quota for training. Without a GPU this
+cell says so and goes on; step 3 lets a finished training go on and stops an unfinished one.*
 """)
 
 code(r'''
@@ -219,8 +225,9 @@ PLATFORM = ch.detect_platform()
 verdict, zh, en = ch.judge_gpu(ch.query_gpus(), PLATFORM)
 print(zh)
 print(en)
-if verdict != "ok":
-    raise RuntimeError("沒有可用的 GPU，請照上面的說明處理後重新執行這一格。 No usable GPU: follow the note above and run this cell again.")
+if verdict != "ok":      # no refusal here (#74): step 3 stops the run unless training has already finished
+    print("→ 繼續執行沒關係：第 3 步會查看訓練進度，訓練還沒完成時才停下來。 "
+          "Going on is fine: step 3 looks at the progress and stops unless training has finished.")
 ''')
 
 # =============================================================================================
@@ -363,6 +370,13 @@ if free_work < 20:
 status = ch.resume_status(paths, where=store.label)
 print(status["zh"])
 print(status["en"])
+gpu_verdict = ch.judge_gpu(ch.query_gpus(), PLATFORM)[0]
+blocked = ch.no_gpu_gate(gpu_verdict, status["kind"])     # #74: without a GPU only a finished training goes on
+if blocked:
+    raise RuntimeError(" ".join(blocked))
+if gpu_verdict != "ok":
+    print("→ 沒有 GPU、訓練已完成：請執行第 4 步，然後直接跳到第 9 步（第 5 到 8 步只是訓練用的）。 "
+          "No GPU, training finished: run step 4, then go straight to step 9 (steps 5 to 8 are for training only).")
 ''', boot="nopaths")
 
 # =============================================================================================
@@ -627,6 +641,9 @@ if status["kind"] == "finished":
     store.sync(paths, strict=True)      # Hugging Face option: make sure the finished state is in the repo (an earlier upload may have failed)
     print("→ 不需要再訓練，請繼續第 9 步。 Nothing to train; go on to step 9.")
 else:
+    blocked = ch.no_gpu_gate(ch.judge_gpu(ch.query_gpus(), PLATFORM)[0], status["kind"])
+    if blocked:      # step 3 stopped this already; a cell run on its own after switching runtimes gets here
+        raise RuntimeError(" ".join(blocked))
     cmd = ch.train_command(TOOLS, paths, base_model=BASE_MODEL, max_steps=MAX_STEPS, batch_size=BATCH_SIZE,
                            grad_accum=GRAD_ACCUM, checkpoint_every=CHECKPOINT_EVERY, python=sys.executable,
                            ctc_weight=CTC_WEIGHT)
@@ -670,8 +687,22 @@ md(r"""
 格式（Linux 版 WhisperNib 與 faster-whisper 用），並實際載入一次確認它能用。約 10 到 20 分鐘；輸出很長，所以只顯示最後幾行，
 完整紀錄在雲端硬碟的 `logs/`。成果放在雲端硬碟的 `outputs/<名字>-ct2/`（約 3 GB）。
 
+**沒有 GPU 也可以。** 合併與轉換本來就在一般記憶體（RAM）裡做，不用 GPU；只有最後的載入檢查會用 GPU，沒有 GPU 時改在 CPU 上以
+int8 載入（CTranslate2 在 CPU 上不支援 float16，int8 佔的記憶體也最少）。在 CPU 執行階段上要花多久，我們還沒有實測。
+**記憶體：**Google 不公佈免費執行階段有多少 RAM，也不保證（Colab 的常見問題說資源不保證、上限會變動），實際的數字請看右上角的
+「RAM／磁碟」指示。合併、轉換、載入檢查與第 10 步是一個接一個的獨立程式，記憶體不會疊加；GPU 執行階段上它們用的也是同一份 RAM，
+所以換成 CPU 執行階段，只多了載入檢查這一項。若 Colab 說工作階段因為 RAM 用完而當機：重新執行第 1 到 4 步，再執行這一格；
+已經存到 `outputs/` 的成果不會重做。
+
 *Merges the small LoRA adapter back into whisper-large-v3, converts it to CTranslate2 (Linux WhisperNib, faster-whisper) and
-loads it once as a check. About 10 to 20 minutes. Result: `outputs/<name>-ct2/` on Drive (about 3 GB).*
+loads it once as a check. About 10 to 20 minutes. Result: `outputs/<name>-ct2/` on Drive (about 3 GB).
+No GPU needed: merging and converting already run in system RAM; only the final load check used the GPU, and without one it
+loads on the CPU as int8 (CTranslate2 has no float16 on the CPU, and int8 takes the least memory). How long this takes on a CPU
+runtime has not been measured yet. Memory: Google does not publish how much RAM a free runtime has and does not guarantee it
+(the Colab FAQ says resources are not guaranteed and limits fluctuate); the RAM/Disk meter at the top right shows the real
+figure. The merge, the conversion, the check and step 10 are separate programs run one after another, so their memory does not
+add up, and on a GPU runtime they use the same system RAM: a CPU runtime adds only the load check. If Colab says the session
+crashed after using all available RAM, run steps 1 to 4 again and then this cell; results already in `outputs/` are not redone.*
 """)
 
 code(r'''
