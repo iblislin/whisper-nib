@@ -198,7 +198,11 @@ class RemoteKeys:
             # before the first key (section 6): the old token is used up already
             self._write({'token': new_token} if new_token else {})
             with self._guard:
-                self._session, portal = (portal, session), None
+                # "Ask again" while allowed_once: the session kept open until now is replaced
+                old, self._session, portal = self._session, (portal, session), None
+            if old is not None:
+                old[0].close_session(old[1])
+                old[0].close()
             self._set(ALLOWED if new_token else ALLOWED_ONCE)
         except Refused as refusal:
             if refusal.code == CANCELLED:

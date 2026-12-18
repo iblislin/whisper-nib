@@ -247,6 +247,16 @@ class NotRemembered(RemoteKeysCase):
         self.assertEqual(desktop.sessions, 1)
         self.assertEqual(desktop.keys, SHIFT_INSERT * 2)
 
+    def test_ask_again_closes_the_session_it_replaces(self):
+        desktop = FakeDesktop(answers=['', 'token-2'])
+        keys = self.make(desktop)
+        keys.set_up()
+        self.settled(keys)
+        self.assertTrue(keys.set_up())
+        self.settled(keys)
+        self.assertEqual((keys.state, desktop.closed), (ALLOWED, {'/session/1'}))
+        self.assertTrue(desktop.portals[0].closed_connection)
+
     def test_a_closed_session_is_not_asked_for_again(self):
         desktop = FakeDesktop(answers=[''])
         keys = self.make(desktop)
