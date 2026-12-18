@@ -21,11 +21,16 @@ over a dimmed host) is not part of its host's picture; the modal has a scene of 
 
 `--scene` takes a scene name as the semantic-gap walk calls it (`modal / confirm`), a page
 (`main window / 狀態`) or a stem (`modal-confirm`); an unknown name is an error.
+
+`--baseline` renders the baseline set instead of one scale: every scale of `BASELINE_SCALES`
+(1.0, 1.5 and 2.0, the last being a 4K monitor at 200 %, #45), each in a process of its own, into
+the same folder. Give it no `--scale`.
 """
 import argparse
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -34,7 +39,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import readme_screenshot as shared  # noqa: E402  (isolate_environment, offscreen_platform)
 
-SCALES = (1.0, 1.25, 1.5, 2.0)
+# The device pixel ratios of the baseline set (build/screens/baseline) and of the per-scene
+# comparison in tests/test_window_screenshots.py. 2.0 is a 4K monitor at 200 % scaling (#45).
+BASELINE_SCALES = (1.0, 1.5, 2.0)
 
 
 def slug(text):
@@ -153,8 +160,11 @@ def _render(scale, out, scenes, language='zh_TW'):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--scale', type=float, required=True,
-                        help='device pixel ratio, for example 1.0 or 1.5')
+    parser.add_argument('--scale', type=float,
+                        help='device pixel ratio, for example 1.0, 1.5 or 2.0')
+    parser.add_argument('--baseline', action='store_true',
+                        help='render every scale of the baseline set (%s), one process each, '
+                             'instead of --scale' % ', '.join(str(s) for s in BASELINE_SCALES))
     parser.add_argument('--out', required=True, help='the folder the PNGs go to')
     parser.add_argument('--scene', action='append', metavar='NAME',
                         help='render only this scene or page (repeatable)')
@@ -162,6 +172,19 @@ def main(argv=None):
                         help='the UI language of the pictures (default zh_TW); the page names '
                              'in the file names and in --scene follow it, 狀態 in zh_TW')
     args = parser.parse_args(argv)
+    if args.baseline == (args.scale is not None):
+        parser.error('give either --scale or --baseline')
+    if args.baseline:
+        # QT_SCALE_FACTOR is read when the QApplication is created: one process per scale
+        for scale in BASELINE_SCALES:
+            command = [sys.executable, os.path.abspath(__file__), '--scale', str(scale),
+                       '--out', args.out, '--lang', args.lang]
+            for name in args.scene or ():
+                command += ['--scene', name]
+            done = subprocess.run(command)
+            if done.returncode:
+                return done.returncode
+        return 0
     for path in render(args.scale, args.out, args.scene, args.lang):
         print(path)
     return 0

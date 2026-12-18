@@ -111,6 +111,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'misc.playful_status_text',    # 0.2.2 #70
                             'misc.status_opacity',    # 0.2.2 #10
                             'misc.streaming_partials',    # #66 M0 (hidden without the capability)
+                            'misc.whisper_stream_preview',    # #71 (hidden without the capability)
                             'misc.transcript_font',    # #89
                             'misc.transcript_typing_ms',    # 2026-12-14
                             'post_processing.fullwidth_comma',    # postproc, 2026-12-10

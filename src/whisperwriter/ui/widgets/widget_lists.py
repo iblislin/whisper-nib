@@ -23,21 +23,17 @@ Nothing here can prevent that; the rule that does is that a worker never holds a
 
 This is the one module that calls these Qt functions on the application;
 tests/test_widget_lists_scan.py fails on a call anywhere else in src/, tests/ or tools/. It
-imports nothing of the app, so tests and tools can use it without pulling in the theme.
+imports nothing of the app but gc_hold (no imports of its own), so tests and tools can use it without pulling in the theme.
 """
-import gc
-
 from PySide6.QtWidgets import QApplication
+
+from whisperwriter.gc_hold import collector_held
 
 
 def _collector_held(take):
-    enabled = gc.isenabled()
-    gc.disable()
-    try:
+    """`take()` with the collector off; shared with the model load (whisperwriter/gc_hold.py)."""
+    with collector_held():
         return take()
-    finally:
-        if enabled:
-            gc.enable()
 
 
 def all_widgets(app=None):

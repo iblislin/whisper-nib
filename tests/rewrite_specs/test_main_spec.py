@@ -2943,6 +2943,7 @@ class FakeThread:
         self.resultSignal = mock_signal()
         self.levelSignal = mock_signal()
         self.partialSignal = mock_signal()      # #66 (M0): both real recorders have it
+        self.previewSignal = mock_signal()      # #71: both real recorders have it
         self.timingSignal = mock_signal()
         self.sessionEndedSignal = mock_signal()     # #75: only the continuous recorder has it
         self.finished = mock_signal()
@@ -3020,6 +3021,7 @@ class RecordingThreadSpec(Base):
         t.finished.connect.assert_called_once_with(host.reload_backend_if_pending)
         t.levelSignal.connect.assert_not_called()
         t.partialSignal.connect.assert_not_called()
+        t.previewSignal.connect.assert_not_called()
 
     def test_only_the_continuous_recorders_session_end_is_wired(self):
         # #75: a continuous session pastes its text once, when it ends; the one-take modes
@@ -3050,6 +3052,7 @@ class RecordingThreadSpec(Base):
                          [host.update_tray_status, host.note_status, indicator.updateStatus])
         t.levelSignal.connect.assert_called_once_with(indicator.push_level)
         t.partialSignal.connect.assert_called_once_with(indicator.set_partial)   # #66 (M0)
+        t.previewSignal.connect.assert_called_once_with(indicator.set_preview)   # #71
 
     def test_everything_is_connected_before_the_thread_starts(self):
         host = self.make(indicator=mock.Mock())

@@ -701,10 +701,15 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
+    'whisper_stream': QT_TRANSLATE_NOOP(
+        'config_models',
+        'Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models '
+        'folder.'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
-# (#66 M0: the streaming partials are an experiment that most installations cannot run).
-HIDDEN_WITHOUT = frozenset({'streaming_partials'})
+# (#66 M0: the streaming partials are an experiment that most installations cannot run; #71: the
+# live Whisper preview is one too).
+HIDDEN_WITHOUT = frozenset({'streaming_partials', 'whisper_stream'})
 
 
 class Environment(typing.NamedTuple):
@@ -728,6 +733,9 @@ def detect_capabilities():
     from whisperwriter import streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
+    from whisperwriter import whisper_stream
+    if whisper_stream.available():          # find_spec, /proc and a few stat calls, no import
+        found.add('whisper_stream')
     return frozenset(found)
 
 
@@ -1579,6 +1587,23 @@ class Misc(Section):
             'heard so far. It is only a preview: the text that is typed still comes from the '
             'full transcription when the recording ends.\n\n'
             'Runs on the processor. The next recording uses the new choice.'))
+    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper on an NVIDIA GPU
+    # (whisper_stream.py). Off by default and hidden unless PyTorch, the GPU and the model are
+    # present; with it on it replaces the small model above for the take. MACHINE: it depends on
+    # this computer's graphics card. A new key with a default needs no schema step.
+    whisper_stream_preview: bool = Field(
+        False, title='Live Whisper preview while recording',
+        json_schema_extra=ui(
+            apply='live', portability=MACHINE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.streaming_partials', applies_when=[STATUS_WINDOW_ON],
+            platforms=['linux'], requires=['whisper_stream']),
+        description=(
+            'While you speak, the box beside the recording label shows what a streaming Whisper '
+            'model has heard so far: settled text in the normal colour, text that may still change '
+            'in grey.\n\nIt is only a preview: the text that is typed still comes from the full '
+            'transcription when the recording ends.\n\n'
+            'Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses '
+            'the new choice.'))
     # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
     # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
     # slider's hard bounds. A new key with a default needs no schema step (like status_position).

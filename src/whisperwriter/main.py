@@ -603,6 +603,15 @@ def _prefetch_server_version():
         server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
 
 
+def _preload_whisper_stream():
+    """#71: load the live preview's model on its own thread when misc.whisper_stream_preview is on
+    and the capability is present, so the first take does not wait for it. Called once the first
+    engine has loaded: the two loads would compete for the disk and the GPU. A failed load only
+    means no preview (whisper_stream logs it)."""
+    from whisperwriter import whisper_stream
+    whisper_stream.preload()
+
+
 def _remind_key_expiry():
     """Tell the tray that the app key of the configured API server expires soon (#48 A6), at most
     once a local day (key_health.remind_expiry keeps the day). Nothing for a local engine. Never
@@ -1117,6 +1126,8 @@ class WhisperWriterApp(QObject):
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
             _run_logged('the key expiry reminder', _remind_key_expiry)
+            # #71: after the engine, never during its load; nothing unless the setting is on
+            _run_logged('the live preview model', _preload_whisper_stream)
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         _run_logged('the model review notice', self.refresh_model_review)
@@ -2147,6 +2158,9 @@ class WhisperWriterApp(QObject):
             thread.levelSignal.connect(self.rec_indicator.push_level)
             # #66 option B (M0): grey partial text; emitted only with misc.streaming_partials on
             thread.partialSignal.connect(self.rec_indicator.set_partial)
+            # #71: the live Whisper preview in the transcript box; only with
+            # misc.whisper_stream_preview on
+            thread.previewSignal.connect(self.rec_indicator.set_preview)
             # a long take's progress bar (0.3.0); the continuous recorder transcribes segments
             # side by side and has no single progress to show
             if hasattr(thread, 'progressSignal'):
