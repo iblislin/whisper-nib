@@ -74,6 +74,9 @@
   {"name": "rule3_wan_of_a_single_digit", "input": "花了三萬塊", "expected": "花了3萬塊"},
   {"name": "rule3_wan_with_a_remainder_is_written_out", "input": "共有三萬五千筆", "expected": "共有35000筆"},
   {"name": "rule3_thousand", "input": "大約一千個檔案", "expected": "大約1000個檔案"},
+  {"name": "rule8_approximate_tens_of_percent_stays", "input": "大概百分之十幾", "expected": "大概百分之十幾"},
+  {"name": "rule8_range_of_percent_stays", "input": "百分之五到十", "expected": "百分之五到十"},
+  {"name": "rule5_weekday_before_an_hour_stays_whole", "input": "週二十點開會", "expected": "週二十點開會"},
   {"name": "rule6_counted_enumeration_stays", "input": "不管一天兩天三天都一樣", "expected": "不管一天兩天三天都一樣"},
   {"name": "rule4_ordinal_enumeration_converts_both", "input": "刪掉第四第五頁", "expected": "刪掉第4第5頁"}
 ]
