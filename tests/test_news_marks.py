@@ -154,7 +154,9 @@ class AppWindowNews(Base):
         self.assertEqual(self.tip(UPDATES), '有新版本 0.3.5')
 
     def test_a_failed_check_shows_no_dot(self):
-        self.controller.found('error', 'offline')
+        # called directly: an exception in a slot of stateChanged would only be printed
+        self.controller.last_check = ('error', SimpleNamespace(version='0.3.5'))
+        self.app.show_update_news(self.controller)
         self.assertIsNone(self.mark(UPDATES))
 
     def test_the_latest_version_shows_no_dot(self):
