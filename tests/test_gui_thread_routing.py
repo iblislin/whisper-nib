@@ -110,6 +110,9 @@ class FakeIndicator(QObject):
     def set_partial(self, take, text):     # #66 (M0)
         pass
 
+    def set_preview(self, take, final, provisional):     # #71
+        pass
+
 
 class FakeResultThread(QThread):
     """Stands for ResultThread: a real QThread with its three signals, which says 'recording'
@@ -120,6 +123,7 @@ class FakeResultThread(QThread):
     resultSignal = Signal(str)
     levelSignal = Signal(float)
     partialSignal = Signal(int, str)   # #66 (M0)
+    previewSignal = Signal(int, str, str)   # #71
     timingSignal = Signal(object)      # #26
 
     def __init__(self, local_model=None):

@@ -851,7 +851,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
   `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
   `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
-  emits only with `misc.streaming_partials` on); `resultSignal` →
+  emits only with `misc.streaming_partials` on) and `previewSignal` → `rec_indicator.set_preview` (#71: the live
+  Whisper preview, `(take id, final, provisional)`; both recorders have the signal, it emits only with
+  `misc.whisper_stream_preview` on); `resultSignal` →
   `on_transcription_complete`; **continuous mode only** (0.3.0, #75): `sessionEndedSignal` →
   `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
   holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just

@@ -33,6 +33,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtGui import QFontMetricsF  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -456,6 +458,94 @@ class TheTakeIsUnchanged(ConfigBase):
             audio, text = self.record(start)
         np.testing.assert_array_equal(audio[0], base_audio[0])
         self.assertEqual(text, base_text)
+
+
+class PreviewInTheBox(unittest.TestCase):
+    """The preview in the transcript box beside REC: final text in the box's colour, the
+    provisional text after it in grey; only while recording and only for the newest take."""
+
+    def setUp(self):
+        from test_transcript_box import FakeScreen
+        from whisperwriter.ui.rec_indicator import RecIndicator
+        self.screen = QRect(0, 0, 1600, 900)
+        self.badge = RecIndicator(compositor_probe=lambda: False, position_source=lambda: 'top',
+                                  playful_source=lambda: False,
+                                  transcript_font_source=lambda: 'label',
+                                  transcript_typing_source=lambda: 0,
+                                  opacity_source=lambda: 100)
+        self.badge._screen_for_label = lambda: FakeScreen(self.screen)
+        self.box = self.badge.transcript_box()
+        self.addCleanup(self.badge.deleteLater)
+        self.addCleanup(self.badge.hide)
+        self.addCleanup(self.box.hide)
+        self.take = sp.begin_take()
+
+    def test_final_then_provisional_in_the_box(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_preview(self.take, '今天天氣', '很好')
+        self.assertTrue(self.box.isVisible())
+        self.assertEqual(self.box.text(), '今天天氣很好')
+        self.assertEqual(self.box.provisional(), '很好')
+        self.assertEqual(self.box.line_runs(0), [('今天天氣', False), ('很好', True)])
+        self.assertLess(self.box.provisional_color().alphaF(), self.box.text_color().alphaF())
+
+    def test_the_provisional_part_is_drawn_lighter_than_the_final_part(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_preview(self.take, '國國國國', '國國國國')
+        image = self.box.grab().toImage()
+        dpr = image.devicePixelRatio()
+        metrics = QFontMetricsF(self.box.font())
+        x0 = self.box.line_x(0)
+        middle = x0 + metrics.horizontalAdvance('國國國國')
+        end = middle + metrics.horizontalAdvance('國國國國')
+
+        def darkest(left, right):
+            return min(image.pixelColor(x, y).lightness()
+                       for x in range(int(left * dpr) + 2, int(right * dpr) - 2)
+                       for y in range(image.height()))
+        final, provisional = darkest(x0, middle), darkest(middle, end)
+        background = image.pixelColor(1, image.height() // 2).lightness()
+        self.assertLess(final, provisional - 20, (final, provisional, background))
+        self.assertLess(provisional, background - 20, (final, provisional, background))
+
+    def test_an_older_take_and_a_label_that_is_not_recording_are_ignored(self):
+        self.badge.set_preview(self.take, 'x', 'y')
+        self.assertEqual(self.badge.preview(), ('', ''))
+        self.badge.updateStatus('recording')
+        newer = sp.begin_take()
+        self.badge.set_preview(self.take, 'late', '')
+        self.assertEqual(self.badge.preview(), ('', ''))
+        self.badge.set_preview(newer, '好', '')
+        self.assertEqual(self.badge.preview(), ('好', ''))
+
+    def test_a_new_status_drops_the_preview_and_closes_the_box(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_preview(self.take, '好', '的')
+        self.badge.updateStatus('transcribing')
+        self.assertEqual(self.badge.preview(), ('', ''))
+        self.assertFalse(self.box.isVisible())
+
+    def test_hiding_the_label_drops_the_preview_and_closes_the_box(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_preview(self.take, '好', '的')
+        self.badge.updateStatus('idle')
+        self.assertEqual(self.badge.preview(), ('', ''))
+        self.assertFalse(self.box.isVisible())
+
+    def test_a_continuous_session_shows_its_text_then_the_preview(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_session_text('第一句。')
+        self.badge.set_preview(self.take, '第二', '句')
+        self.assertEqual(self.box.text(), '第一句。第二句')
+        self.assertEqual(self.box.provisional(), '句')
+        self.badge.updateStatus('transcribing')
+        self.assertEqual(self.box.text(), '第一句。')
+        self.assertEqual(self.box.provisional(), '')
+
+    def test_whitespace_is_collapsed_and_the_space_between_kept(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_preview(self.take, 'hello  big ', 'world\n')
+        self.assertEqual(self.badge.preview(), ('hello big', ' world'))
 
 
 class SettingVisibility(unittest.TestCase):
