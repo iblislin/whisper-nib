@@ -405,7 +405,7 @@ class SigningOutTest(PanelCase):
 
         panel = self.panel()
         with mock.patch.object(api_account.app_sign_in, 'make_client',
-                               lambda: httpx.Client(transport=httpx.MockTransport(handler))):
+                               lambda url=None: httpx.Client(transport=httpx.MockTransport(handler))):
             panel.sign_out_button.click()
             self.assertTrue(wait_until(lambda: panel.state == 'signed_out'))
         self.assertEqual(requests, [('/app/revoke', f'Bearer {KEY}')])
@@ -421,7 +421,7 @@ class SigningOutTest(PanelCase):
 
         panel = self.panel()
         with mock.patch.object(api_account.app_sign_in, 'make_client',
-                               lambda: httpx.Client(transport=httpx.MockTransport(handler))):
+                               lambda url=None: httpx.Client(transport=httpx.MockTransport(handler))):
             panel.sign_out_button.click()
             # The key's removal refreshes the panel to signed_out first; the notice comes with
             # the sign-out's result a moment later, so wait for both (it raced on a loaded box).

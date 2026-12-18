@@ -39,6 +39,7 @@ from whisperwriter import decode_log
 from whisperwriter import engine_gate
 from whisperwriter import error_log
 from whisperwriter import key_health
+from whisperwriter import local_http
 from whisperwriter import postprocess
 from whisperwriter import server_version
 from whisperwriter import simulate
@@ -68,7 +69,23 @@ def OpenAI(*args, **kwargs):
     `transcription.OpenAI`; the import is a plain statement so PyInstaller's analysis sees it.
     """
     from openai import OpenAI as client_class
+    if 'http_client' not in kwargs:
+        kwargs.update(_proxy_options(kwargs.get('base_url')))
     return client_class(*args, **kwargs)
+
+
+def _direct_http_client():
+    """The openai library's own httpx client with no proxy from the environment (#157)."""
+    from openai import DefaultHttpxClient
+    return DefaultHttpxClient(trust_env=False)
+
+
+def _proxy_options(base_url):
+    """The extra client options for `base_url`: a server on this computer is never reached
+    through a proxy (#157); any other server keeps the library's client, proxy and all."""
+    if local_http.is_this_computer(base_url):
+        return {'http_client': _direct_http_client()}
+    return {}
 
 
 # #129: what a server that needs no key is sent when none is stored. It is not a key: never

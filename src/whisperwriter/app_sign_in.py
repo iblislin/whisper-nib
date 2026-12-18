@@ -43,6 +43,7 @@ import httpx
 
 from whisperwriter import app_paths
 from whisperwriter import credentials
+from whisperwriter import local_http
 from whisperwriter import server_version
 from whisperwriter import sign_in_loopback
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -206,10 +207,12 @@ def sign_in_url(base_url, device_name=None, accounts=None):
 
 # --- redeeming, revoking ------------------------------------------------------------------------
 
-def make_client():
+def make_client(url=None):
     """The HTTP client for the account service: short timeouts, no redirect ever followed (a
-    redirect could carry the code verifier or the key to another host)."""
-    return httpx.Client(timeout=httpx.Timeout(HTTP_TIMEOUT_S), follow_redirects=False)
+    redirect could carry the code verifier or the key to another host). When `url` is on this
+    computer, no proxy from the environment is used (#157)."""
+    return httpx.Client(timeout=httpx.Timeout(HTTP_TIMEOUT_S), follow_redirects=False,
+                        trust_env=local_http.trust_env(url))
 
 
 def _revoke(accounts_url, key, http):
@@ -264,7 +267,7 @@ def finish(attempt, http=None):
         raise SignInFailed({'access_denied': 'denied', 'timeout': 'timeout',
                             'cancelled': 'cancelled'}.get(result.error, 'rejected'))
     own = http is None
-    http = http or make_client()
+    http = http or make_client(attempt.accounts_url)
     try:
         try:
             response = http.post(attempt.accounts_url + TOKEN_PATH, data={
@@ -315,7 +318,7 @@ def sign_out(base_url, revoke_on_server=True, http=None):
         if accounts_url is not None:
             attempted = True
             own = http is None
-            http = http or make_client()
+            http = http or make_client(accounts_url)
             try:
                 revoked = _revoke(accounts_url, key, http)
             finally:

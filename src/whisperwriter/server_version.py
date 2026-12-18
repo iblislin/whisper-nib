@@ -27,6 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from whisperwriter import local_http
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 SUPPORTED = 'supported'
@@ -169,7 +170,11 @@ def _fetch(url, timeout_s, http=None):
     """GET `url` without credentials; the health object or None. Never raises. `http` is an
     httpx.Client to ask through (key_health's, so one transport serves both of its requests)."""
     try:
-        response = (http or httpx).get(url, timeout=timeout_s, follow_redirects=False)
+        if http is None:      # #157: no proxy for this computer
+            response = httpx.get(url, timeout=timeout_s, follow_redirects=False,
+                                 trust_env=local_http.trust_env(url))
+        else:
+            response = http.get(url, timeout=timeout_s, follow_redirects=False)
     except (httpx.HTTPError, OSError, ValueError):
         return None
     return health_from_response(response)
