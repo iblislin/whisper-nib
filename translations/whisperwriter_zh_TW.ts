@@ -2259,6 +2259,14 @@ Takes effect after the program restarts.</source>
         <source>{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while {program} is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start {program} without administrator rights if it does not need them.</source>
         <translation>{program} 以系統管理員權限執行，WhisperNib 沒有，所以 {program} 在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，{program} 若不需要系統管理員權限，就以一般方式啟動它。</translation>
     </message>
+    <message>
+        <source>The hotkey does not work in the program in front</source>
+        <translation>快捷鍵在前面的程式裡沒有作用</translation>
+    </message>
+    <message>
+        <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
+        <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
 </context>
 <context>
     <name>error_log</name>

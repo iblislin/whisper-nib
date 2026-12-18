@@ -50,15 +50,15 @@ class FakeWindows:
 
     def __init__(self, own_elevated=False):
         self.own = own_elevated
-        self.front = None               # (pid, window class, title) or None
+        self.front = None               # Foreground(pid, window class) or None
         self.processes = {}
         self.opened = []
         self.closed = []
 
-    def show(self, pid, process=None, window_class='AppWindow', title='a window'):
+    def show(self, pid, process=None, window_class='AppWindow'):
         if process is not None:
             self.processes[pid] = process
-        self.front = elevated_window.Foreground(pid, window_class, title)
+        self.front = elevated_window.Foreground(pid, window_class)
 
     def own_elevated(self):
         return self.own
@@ -180,10 +180,17 @@ class AccessDeniedCountsAsElevated(Case):
     """A non-elevated process may not open what runs above it: that is the case to tell."""
 
     def test_the_process_cannot_be_opened(self):
-        self.bring(100, FakeProcess(None, open_error=ACCESS_DENIED), window_class='ThunderRT6FormDC',
-                   title='HIS 門診系統')
+        with self.assertLogs('whisperwriter.elevated_window', 'INFO') as logged:
+            self.bring(100, FakeProcess(None, open_error=ACCESS_DENIED), window_class='ThunderRT6FormDC')
         self.assertEqual(len(self.notices), 1)
-        self.assertIn('HIS 門診系統', ''.join(self.notices[0]))      # no file name: the title
+        title, message = self.notices[0]
+        self.assertEqual(title, '快捷鍵在前面的程式裡沒有作用')
+        self.assertIn('以系統管理員身分執行', message)
+        self.assertIn('class:ThunderRT6FormDC', ''.join(logged.output))
+
+    def test_the_window_title_is_never_read(self):
+        """A hospital program's title may carry a patient's name, and notify() prints its text."""
+        self.assertEqual(elevated_window.Foreground._fields, ('pid', 'window_class'))
 
     def test_its_token_cannot_be_read(self):
         self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', token_error=ACCESS_DENIED))
@@ -192,10 +199,11 @@ class AccessDeniedCountsAsElevated(Case):
 
     def test_once_per_window_class_when_the_file_is_unknown(self):
         denied = FakeProcess(None, open_error=ACCESS_DENIED)
-        self.bring(100, denied, window_class='ThunderRT6FormDC', title='HIS 門診系統')
+        self.bring(100, denied, window_class='ThunderRT6FormDC')
         self.bring(200, FakeProcess(r'C:\Windows\notepad.exe'))
-        self.bring(100, window_class='ThunderRT6FormDC', title='HIS 門診系統 - 病人 A')
-        self.assertEqual(len(self.notices), 1)
+        self.bring(100, window_class='ThunderRT6FormDC')
+        self.bring(400, FakeProcess(None, open_error=ACCESS_DENIED), window_class='OtherClass')
+        self.assertEqual(len(self.notices), 2)
 
 
 class OffWindows(unittest.TestCase):

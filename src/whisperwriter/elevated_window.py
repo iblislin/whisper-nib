@@ -12,7 +12,8 @@ the hook. The keys were injected by an elevated process, so the difference is th
 
 So on Windows the app looks at the program in front, once a second (WhisperWriterApp starts the
 timer): when it runs elevated and WhisperNib does not, the tray says so, ONCE per program in a run
-(the file name, or the window class when the file cannot be read), with the two ways out: start
+(by its file name; by its window class when the file cannot be read, and then the notice says
+"the program in front": a window title may carry a patient's name), with the two ways out: start
 WhisperNib as administrator, or that program without. Whether it is elevated is its token's
 TokenElevation, read with OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION); access denied on the way
 counts as elevated (a process may not open what runs above it); any other failure (the process is
@@ -41,8 +42,17 @@ MESSAGE = QT_TRANSLATE_NOOP(
     'the keys pressed while {program} is in front. To dictate into it, start WhisperNib with '
     '「Run as administrator」, or start {program} without administrator rights if it does not need '
     'them.')
+# When the file cannot be read: never the window's title, which in a hospital program may carry a
+# patient's name, and notify() prints what it shows.
+UNNAMED_TITLE = QT_TRANSLATE_NOOP('elevated_window', 'The hotkey does not work in the program in front')
+UNNAMED_MESSAGE = QT_TRANSLATE_NOOP(
+    'elevated_window',
+    'The program in front runs as administrator and WhisperNib does not, so Windows does not pass '
+    'WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with '
+    '「Run as administrator」, or start that program without administrator rights if it does not '
+    'need them.')
 
-Foreground = collections.namedtuple('Foreground', 'pid window_class title')
+Foreground = collections.namedtuple('Foreground', 'pid window_class')
 
 
 def _denied(error):
@@ -70,7 +80,8 @@ def inspect(pid, system):
 
 class Watcher:
     """poll() looks at the window in front and tells notify(title, message) about an elevated
-    program, once per program; it returns the program's name when it told."""
+    program, once per program; it returns what identifies the program ('file:<name>' or
+    'class:<window class>') when it told, else None."""
 
     def __init__(self, notify, system=None, own_pid=None):
         self._notify = notify
@@ -99,17 +110,19 @@ class Watcher:
         elevated, path = inspect(front.pid, system)
         if not elevated:
             return None
-        if path:
-            program, key = ntpath.basename(path), 'file:' + ntpath.basename(path).lower()
-        else:
-            program, key = (front.title or front.window_class), 'class:' + front.window_class
+        program = ntpath.basename(path) if path else None
+        key = 'file:' + program.lower() if program else 'class:' + front.window_class
         if key in self._told:
             return None
         self._told.add(key)
-        _log.info('the program in front runs as administrator: %s', program)
-        self._notify(translate('elevated_window', TITLE).format(program=program),
-                     translate('elevated_window', MESSAGE).format(program=program))
-        return program
+        _log.info('the program in front runs as administrator: %s', key)
+        if program:
+            self._notify(translate('elevated_window', TITLE).format(program=program),
+                         translate('elevated_window', MESSAGE).format(program=program))
+        else:
+            self._notify(translate('elevated_window', UNNAMED_TITLE),
+                         translate('elevated_window', UNNAMED_MESSAGE))
+        return key
 
 
 class _Win32:
@@ -131,7 +144,6 @@ class _Win32:
         user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         user32.GetWindowThreadProcessId.restype = wintypes.DWORD
         user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
         kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel32.OpenProcess.restype = wintypes.HANDLE
         kernel32.GetCurrentProcess.restype = wintypes.HANDLE
@@ -160,9 +172,7 @@ class _Win32:
         self._user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         window_class = ctypes.create_unicode_buffer(256)
         self._user32.GetClassNameW(hwnd, window_class, 256)
-        title = ctypes.create_unicode_buffer(256)
-        self._user32.GetWindowTextW(hwnd, title, 256)
-        return Foreground(pid.value, window_class.value, title.value)
+        return Foreground(pid.value, window_class.value)
 
     def open_process(self, pid):
         handle = self._kernel32.OpenProcess(self.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
