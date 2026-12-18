@@ -36,7 +36,7 @@ from pynput.keyboard import Controller as PynputController, Key
 from whisperwriter import session_lock, simulate
 from whisperwriter.last_paste import LastPaste
 from whisperwriter.utils import ConfigManager
-from whisperwriter.wayland import data_control, session as wayland_session
+from whisperwriter.wayland import data_control, remote_keys, session as wayland_session
 from whisperwriter.wayland.compositor import Compositor
 from whisperwriter.wayland.data_control import CLIPBOARD, PRIMARY
 from whisperwriter.wayland.virtual_keys import KeyboardFailed
@@ -436,6 +436,9 @@ class X11Route:
     and the keys. InputSimulator decides the order of the steps and asks one route for each
     (docs/wayland-design.md section 3). This one is an X server's; the others say what differs."""
 
+    def recording_started(self):
+        """A recording began (on the key listener's thread): what must be ready for its paste."""
+
     def prepare(self):
         """Before anything else of a paste."""
 
@@ -556,17 +559,30 @@ class WaylandRoute(X11Route):
     primary selection (terminals paste either).
 
     Clipboard: the compositor's data-control protocol, else the X tools through XWayland. Keys: the
-    compositor's virtual keyboard, else xdotool. No BackSpace is ever sent here: nobody can check
-    where it would go.
+    RemoteDesktop portal once the user has set it up (GNOME, KDE), else the compositor's virtual
+    keyboard, else xdotool. No BackSpace is ever sent here: nobody can check where it would go.
     """
 
     def __init__(self):
         self.compositor = Compositor()
         self.compositor.open()          # on a thread of its own; nobody waits for it here
+        self.remote = remote_keys.shared()      # asks the portal on a thread of its own
         self._by_compositor = False     # who holds the text set last
         self._press = None              # prepare()'s choice: presses a chord, returns whether it did
 
+    def recording_started(self):
+        self.remote.recording_started()         # GNOME: the session opens while the user speaks
+
     def prepare(self):
+        state = self.remote.state
+        if state in remote_keys.PASTES:
+            self._press = self._press_by_portal
+            return
+        if state in (remote_keys.ASKING, remote_keys.REFUSED):
+            # the desktop's dialog is open, or the user said no: going around either with another
+            # way of pressing keys would be wrong (docs/wayland-design.md section 8)
+            self._press = None
+            return
         try:
             self.compositor.prepare_keys()
             self._press = self._press_virtually
@@ -577,6 +593,15 @@ class WaylandRoute(X11Route):
             self._press = _press_with_xdotool if self.target() else None
         except Exception:               # not offered here, or no connection at all
             self._press = _press_with_xdotool
+
+    def _press_by_portal(self, chord):
+        try:
+            if self.remote.press(chord):
+                return True
+            ConfigManager.console_print('Wayland: the portal sent no paste key.')
+        except Exception as error:      # perhaps half of it arrived, so no other way is tried
+            ConfigManager.console_print(f'Wayland: the paste key failed ({error!r}).')
+        return False
 
     def _press_virtually(self, chord):
         try:
@@ -709,6 +734,7 @@ class InputSimulator:
         Called when recording starts; the value is kept until the next call.
         """
         self.target_window_id = self.route.target()
+        self.route.recording_started()
 
     def typewrite(self, text, replace=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.

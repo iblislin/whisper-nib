@@ -48,6 +48,25 @@ SESSION_ENDED = 'session_ended'     # allowed_once -> not_asked: the desktop clo
 NOT_OFFERED = 'not_offered'
 
 
+_shared = None
+_shared_guard = threading.Lock()
+
+
+def shared(environ=None):
+    """The program's one RemoteKeys, which the paste route and the settings page share. The first
+    call starts detect() on a thread of its own; the state is None until it has answered."""
+    global _shared
+    with _shared_guard:
+        if _shared is None:
+            from whisperwriter import app_paths
+            environ = os.environ if environ is None else environ
+            desktops = (environ.get('XDG_CURRENT_DESKTOP') or '').upper().split(':')
+            _shared = RemoteKeys(os.path.join(app_paths.user_data_dir(environ), FILE_NAME),
+                                 keep_open='GNOME' not in desktops)
+            threading.Thread(target=_shared.detect, daemon=True, name='remote-desktop').start()
+        return _shared
+
+
 def offered(properties):
     """Whether RemoteDesktop can give us a keyboard that is remembered: version 2 has the restore
     token, version 1 would ask before every session."""

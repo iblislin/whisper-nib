@@ -26,6 +26,10 @@ KEYRING_BACKEND = 'keyring.backends.fail.Keyring'
 # #142: a paste asks logind whether the screen is locked; a test must not get the developer's answer
 SYSTEM_BUS_ENV = 'DBUS_SYSTEM_BUS_ADDRESS'
 NO_SYSTEM_BUS = 'unix:path=/nonexistent/no-system-bus-in-tests'
+# #49: nor the desktop's portal on the session bus (whisperwriter/wayland/portal.py); a test of it
+# gives the code a fake
+SESSION_BUS_ENV = 'DBUS_SESSION_BUS_ADDRESS'
+NO_SESSION_BUS = 'unix:path=/nonexistent/no-session-bus-in-tests'
 # #154: a source run asks GitHub for the models releases (the model lists), as an installed build
 # does, so any test that shows a settings window with the real controllers would reach the real
 # GitHub. urllib sends every request that is not for this machine to the proxy named here, a
@@ -62,6 +66,7 @@ def install(environ=None):
     environ[SANDBOX_ENV] = root
     environ[KEYRING_ENV] = KEYRING_BACKEND
     environ[SYSTEM_BUS_ENV] = NO_SYSTEM_BUS
+    environ[SESSION_BUS_ENV] = NO_SESSION_BUS
     for name in PROXY_ENVS:
         environ[name] = NO_NETWORK_PROXY
     for name in NO_PROXY_ENVS:

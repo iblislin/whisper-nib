@@ -334,5 +334,18 @@ class Dictation(RemoteKeysCase):
         self.assertEqual(keys.state, ALLOWED)
 
 
+class Shared(unittest.TestCase):
+    def test_one_for_the_program_beside_the_credentials_kept_open_off_gnome(self):
+        for desktop, keep_open in (('ubuntu:GNOME', False), ('GNOME', False), ('KDE', True), ('', True)):
+            with self.subTest(desktop=desktop), mock.patch.object(remote_keys, '_shared', None), \
+                    mock.patch.object(RemoteKeys, 'detect', lambda keys: None):
+                environ = dict(os.environ, XDG_CURRENT_DESKTOP=desktop)
+                keys = remote_keys.shared(environ)
+                self.assertIs(remote_keys.shared(environ), keys)
+                self.assertEqual(keys.keep_open, keep_open)
+                from whisperwriter import app_paths
+                self.assertEqual(os.path.dirname(keys.path), app_paths.user_data_dir(environ))
+
+
 if __name__ == '__main__':
     unittest.main()
