@@ -606,7 +606,8 @@ class InitializeSpec(Base):
         ]
         for name in ('attach_key_capture', 'apply_status_indicator', 'start_ipc_server',
                      'setup_updater', 'setup_model_download', 'create_tray_icon',
-                     'attach_backend_notices', 'setup_correction_hotkey', 'attach_window'):
+                     'attach_backend_notices', 'setup_correction_hotkey', 'attach_window',
+                     'watch_elevated_windows'):
             patches.append(mock.patch.object(App, name, method(name)))
         # The tray's status changes are recorded with their status (#50: 'loading', then idle).
         patches.append(mock.patch.object(
@@ -836,6 +837,17 @@ class InitializeSpec(Base):
         self.assertEqual(flat.index('setup_correction_hotkey'),
                          flat.index('attach_key_capture') - 1)
         self.assertGreater(flat.index('setup_correction_hotkey'), flat.index('create_tray_icon'))
+
+    def test_the_elevated_window_watch_is_a_windows_only_step(self):
+        """#159: after the tray (it announces through it), right before the correction hotkey."""
+        self.init(platform='linux')
+        self.assertNotIn('watch_elevated_windows', self.calls)
+        self.calls.clear()
+        self.init(platform='win32')
+        flat = [c if isinstance(c, str) else c[0] for c in self.calls]
+        self.assertEqual(flat.index('watch_elevated_windows'),
+                         flat.index('setup_correction_hotkey') - 1)
+        self.assertGreater(flat.index('watch_elevated_windows'), flat.index('create_tray_icon'))
 
 
 # --------------------------------------------------------------------------------------------
@@ -1746,6 +1758,40 @@ class CorrectionHotkeySpec(Base):
         self.assertEqual(text.count('\n'), 2)
         for needle in ('win+q', 'taken by explorer', 'ctrl+alt+q', 'denied'):
             self.assertIn(needle, text)
+
+
+class ElevatedWindowWatchSpec(Base):
+    """#159: watch_elevated_windows() looks at the window in front every POLL_MS on the GUI thread
+    and announces through the app's notify()."""
+
+    def test_a_watcher_on_the_real_system_is_polled_by_a_timer(self):
+        from whisperwriter import elevated_window
+        host = self.host()
+        notify = self.stub(host, 'notify')
+        with mock.patch.object(elevated_window, 'default_system', return_value='SYSTEM'):
+            host.watch_elevated_windows()
+        self.addCleanup(host.elevated_timer.stop)
+        watcher = host.elevated_watcher
+        self.assertEqual(watcher._system, 'SYSTEM')
+        self.assertTrue(host.elevated_timer.isActive())
+        self.assertEqual(host.elevated_timer.interval(), elevated_window.POLL_MS)
+        with mock.patch.object(watcher, 'poll') as poll:
+            host.elevated_timer.timeout.emit()
+        poll.assert_called_once_with()
+        watcher._notify('T', 'M')
+        notify.assert_called_once_with('T', 'M')
+
+    def test_a_failing_check_is_logged_and_the_timer_goes_on(self):
+        from whisperwriter import elevated_window
+        host = self.host()
+        with mock.patch.object(elevated_window, 'default_system', return_value=None):
+            host.watch_elevated_windows()
+        self.addCleanup(host.elevated_timer.stop)
+        with mock.patch.object(host.elevated_watcher, 'poll', side_effect=RuntimeError('boom')), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            host.elevated_timer.timeout.emit()
+        self.assertIn('the elevated-window check failed', out.getvalue())
+        self.assertTrue(host.elevated_timer.isActive())
 
 
 # --------------------------------------------------------------------------------------------
