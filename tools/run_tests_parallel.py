@@ -351,6 +351,8 @@ def isolated_env(base_env, shard_root):
     env['PYTHON_KEYRING_BACKEND'] = 'keyring.backends.fail.Keyring'
     # #142: nor logind: a suite that runs while the developer's screen is locked would paste nothing
     env['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=/nonexistent/no-system-bus-in-tests'
+    # #49: nor the desktop's portal on the session bus (whisperwriter/wayland/portal.py)
+    env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/nonexistent/no-session-bus-in-tests'
     # #154: nor GitHub (a source run asks it for the model lists): every request that is not for
     # this machine goes to a proxy nobody listens on (tests/user_dirs_sandbox.py)
     for name in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'):

@@ -128,6 +128,8 @@ SCOPE_RESET_SHORT = QT_TRANSLATE_NOOP('settings_window', 'Use shared value')   #
 SCOPE_NO_MODEL = QT_TRANSLATE_NOOP('settings_window', 'No model is in use')
 SCOPE_PROFILE_TIP = QT_TRANSLATE_NOOP(
     'settings_window', 'The profile {profile} sets this value; it wins over every other.')
+# #49: the paste permission of a Wayland session (ui/wayland_block.py)
+WAYLAND_TAB = 'recording_options'
 # 0.2.1 #14: configuration export / import
 TRANSFER_TAB = 'misc'
 TRANSFER_HEADER = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
@@ -1082,6 +1084,7 @@ class SettingsWindow(Window):
         self.wire_conditions()
         self.wire_validation()
         self.build_transfer_block()
+        self.build_wayland_block()
         self.fit_to_screen()
         self.mark_clean()
         self.refresh_scopes()
@@ -1685,6 +1688,19 @@ class SettingsWindow(Window):
         buttons.addStretch(1)
         layout.addLayout(buttons)
         page.widget().layout().insertWidget(0, block)
+
+    def build_wayland_block(self):
+        """「Wayland」 at the top of Recording options (#49 step 7): only in a Wayland session on
+        Linux; the block hides itself where the desktop offers no RemoteDesktop portal."""
+        self.wayland_block = None
+        page = self.tab_pages.get(WAYLAND_TAB)
+        from whisperwriter.wayland.session import is_wayland
+        if page is None or self.environment.platform != 'linux' or not is_wayland():
+            return
+        from whisperwriter.ui.wayland_block import WaylandBlock
+        from whisperwriter.wayland import remote_keys
+        self.wayland_block = WaylandBlock(remote_keys.shared())
+        page.widget().layout().insertWidget(0, self.wayland_block)
 
     def export_settings(self):
         from whisperwriter import config_transfer

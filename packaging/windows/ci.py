@@ -15,6 +15,11 @@ Subcommands:
                                      release (#42)
     check-legacy-models              read-only: the legacy models release 0.2.0 reads (models-r32)
                                      still has its files, sizes and checksums (#42)
+    patch-bootloader SRC             the unpacked PyInstaller sdist: exception dialog icon through
+                                     LoadIconW, so the bootloader imports no COMCTL32 (#148)
+    install-bootloader SRC           the bootloaders `waf all` built in SRC, checked, over the
+                                     installed PyInstaller's (same version as SRC required)
+    check-no-comctl32 PATH...        none of the PE files imports COMCTL32.dll (#148)
     stage                            assemble app + whisper.cpp (+ the variant's model) into one
                                      folder; --variant app is the app-only package (no ggml model);
                                      --ffmpeg adds the decode-only FFmpeg as ffmpeg\\ (#14)
@@ -805,6 +810,134 @@ def cmd_check_ffmpeg(args):
 
 def cmd_stage(args):
     stage(args.app, args.whispercpp, args.models, args.variant, args.out, args.notices, args.ffmpeg)
+
+
+# --- PyInstaller bootloader without COMCTL32 (#148) ---------------------------------------
+#
+# The windowed bootloader of PyInstaller (runw.exe, which becomes WhisperNib.exe) imports
+# LoadIconMetric from COMCTL32.dll by ordinal 380, statically, for the icon of its
+# unhandled-exception dialog. That export exists only in Common Controls 6; when a start gets
+# no v6 activation context the loader binds system32's comctl32 5.82 and Windows refuses to
+# start the program ("The ordinal 380 could not be located") before any of our code runs.
+# The workflow builds the bootloader from PyInstaller's own source (the sdist pinned by
+# version and SHA-256) with the stock icon call PyInstaller itself keeps under `#if 0`
+# (LoadIconW, USER32), so COMCTL32 is not imported at all.
+
+BOOTLOADER_SOURCE = os.path.join('bootloader', 'src', 'pyi_exception_dialog.c')
+BOOTLOADER_UNPATCHED = (
+    '#if 0\n'
+    '    dialog->hErrorIcon = LoadIconW(NULL, IDI_ERROR);\n'
+    '#else\n'
+    '    LoadIconMetric(NULL, IDI_ERROR, LIM_LARGE, &dialog->hErrorIcon);\n'
+    '#endif\n')
+BOOTLOADER_PATCHED = (
+    '    /* WhisperNib #148: no COMCTL32 import (ordinal 380, LoadIconMetric) */\n'
+    '    dialog->hErrorIcon = LoadIconW(NULL, IDI_ERROR);\n')
+# what `waf all` builds for 64-bit Windows, relative to the source tree and to the PyInstaller package
+BOOTLOADER_DIR = os.path.join('PyInstaller', 'bootloader', 'Windows-64bit-intel')
+BOOTLOADER_EXES = ('run.exe', 'run_d.exe', 'runw.exe', 'runw_d.exe')
+FORBIDDEN_IMPORT = 'comctl32.dll'
+
+
+def patch_bootloader(src):
+    """Patch the unpacked PyInstaller sdist `src`: the exception dialog's icon through LoadIconW
+    instead of LoadIconMetric. Fails unless the original block is there exactly once (a new
+    PyInstaller version must be looked at, not patched blindly). Also deletes the prebuilt
+    Windows bootloaders of the sdist, so only freshly built ones can be installed."""
+    path = os.path.join(src, BOOTLOADER_SOURCE)
+    with open(path, encoding='utf-8', newline='') as f:
+        text = f.read()
+    crlf = '\r\n' in text
+    text = text.replace('\r\n', '\n')
+    found = text.count(BOOTLOADER_UNPATCHED)
+    if found != 1:
+        fail(f'{path}: the LoadIconMetric block occurs {found} times, expected 1')
+    text = text.replace(BOOTLOADER_UNPATCHED, BOOTLOADER_PATCHED)
+    if re.search(r'LoadIconMetric\s*\(\s*[^)\s]', text):     # a call; the comment says "LoadIconMetric()"
+        fail(f'{path}: LoadIconMetric is still called after the patch')
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(text.replace('\n', '\r\n') if crlf else text)
+    ok(f'{path}: exception dialog icon through LoadIconW (no COMCTL32)')
+    prebuilt = os.path.join(src, BOOTLOADER_DIR)
+    for name in BOOTLOADER_EXES:
+        if os.path.exists(os.path.join(prebuilt, name)):
+            os.remove(os.path.join(prebuilt, name))
+    ok(f'removed the prebuilt bootloaders of {prebuilt}')
+
+
+def comctl32_problems(paths):
+    """(problems, {path: imports}): each PE file of `paths` that imports COMCTL32.dll, through
+    its import table or its delay-load table (#148), or that is no readable PE image."""
+    problems, measured = [], {}
+    for path in paths:
+        try:
+            with open(path, 'rb') as f:
+                imports = pe_imports(f.read())
+        except (OSError, ValueError) as e:
+            problems.append(f'{path}: {e}')
+            continue
+        measured[path] = imports
+        if any(dll.lower() == FORBIDDEN_IMPORT for dll in imports):
+            problems.append(f'{path} imports COMCTL32.dll (#148: "The ordinal 380 could not be located")')
+    return problems, measured
+
+
+def check_no_comctl32(paths):
+    problems, measured = comctl32_problems(paths)
+    for path, imports in measured.items():
+        print(f'  {path} imports {", ".join(imports) or "nothing"}', flush=True)
+    for problem in problems:
+        print(f'  {problem}', flush=True)
+    if problems:
+        fail(f'{len(problems)} of {len(paths)} file(s) import COMCTL32 or could not be read')
+    ok(f'{len(paths)} file(s), none imports COMCTL32')
+
+
+def sdist_version(src):
+    """The Version: of the unpacked sdist `src` (its PKG-INFO)."""
+    with open(os.path.join(src, 'PKG-INFO'), encoding='utf-8') as f:
+        for line in f:
+            if line.startswith('Version:'):
+                return line.split(':', 1)[1].strip()
+    fail(f'{src}/PKG-INFO has no Version')
+
+
+def install_bootloader(src, dest=None, installed_version=None):
+    """Copy the bootloaders `waf all` built in `src` over those of the installed PyInstaller
+    package (`dest`: its Windows-64bit-intel folder), after checking that the source is the
+    installed version and that none of them imports COMCTL32."""
+    import importlib.metadata
+    if installed_version is None:
+        installed_version = importlib.metadata.version('pyinstaller')
+    version = sdist_version(src)
+    if version != installed_version:
+        fail(f'bootloader source is PyInstaller {version}, the installed one is {installed_version}')
+    if dest is None:
+        import importlib.util
+        package = os.path.dirname(importlib.util.find_spec('PyInstaller').origin)
+        dest = os.path.join(package, 'bootloader', os.path.basename(BOOTLOADER_DIR))
+    built = [os.path.join(src, BOOTLOADER_DIR, name) for name in BOOTLOADER_EXES]
+    missing = [p for p in built if not os.path.isfile(p)]
+    if missing:
+        fail(f'waf built no {", ".join(missing)}')
+    check_no_comctl32(built)
+    if not os.path.isdir(dest):
+        fail(f'{dest} is not a folder (is PyInstaller installed?)')
+    for path in built:
+        shutil.copyfile(path, os.path.join(dest, os.path.basename(path)))
+        ok(f'installed {os.path.basename(path)} ({os.path.getsize(path)} bytes) into {dest}')
+
+
+def cmd_patch_bootloader(args):
+    patch_bootloader(args.src)
+
+
+def cmd_install_bootloader(args):
+    install_bootloader(args.src, args.dest)
+
+
+def cmd_check_no_comctl32(args):
+    check_no_comctl32(args.paths)
 
 
 # --- smoke tests --------------------------------------------------------------------------
@@ -2941,6 +3074,19 @@ def main(argv=None):
     p.add_argument('--notices', help='THIRD_PARTY_NOTICES.txt to install under licenses\\')
     p.add_argument('--ffmpeg', help='the decode-only FFmpeg (build-ffmpeg.sh --out) to install as ffmpeg\\ (#14)')
     p.set_defaults(func=cmd_stage)
+
+    p = sub.add_parser('patch-bootloader')
+    p.add_argument('src', help='the unpacked PyInstaller sdist')
+    p.set_defaults(func=cmd_patch_bootloader)
+
+    p = sub.add_parser('install-bootloader')
+    p.add_argument('src', help='the unpacked PyInstaller sdist, after `waf all`')
+    p.add_argument('--dest', help='the bootloader folder to copy into (default: the installed PyInstaller\'s)')
+    p.set_defaults(func=cmd_install_bootloader)
+
+    p = sub.add_parser('check-no-comctl32')
+    p.add_argument('paths', nargs='+', help='PE files that must not import COMCTL32.dll (#148)')
+    p.set_defaults(func=cmd_check_no_comctl32)
 
     p = sub.add_parser('check-ffmpeg')
     p.add_argument('folder')

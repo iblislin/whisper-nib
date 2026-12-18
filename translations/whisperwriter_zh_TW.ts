@@ -5273,6 +5273,61 @@ Claude Code stops offering the skill in a new session.</source>
     </message>
 </context>
 <context>
+    <name>wayland_block</name>
+    <message>
+        <source>Wayland</source>
+        <translation>Wayland</translation>
+    </message>
+    <message>
+        <source>Paste into other programs: {state}</source>
+        <translation>貼到其他程式：{state}</translation>
+    </message>
+    <message>
+        <source>not set up.</source>
+        <translation>尚未設定。</translation>
+    </message>
+    <message>
+        <source>answer the window the desktop has opened.</source>
+        <translation>請回應桌面開啟的視窗。</translation>
+    </message>
+    <message>
+        <source>ready.</source>
+        <translation>可以使用。</translation>
+    </message>
+    <message>
+        <source>ready until WhisperNib ends: the desktop was told not to remember it.</source>
+        <translation>可以使用到 WhisperNib 結束為止：桌面沒有記住這次的允許。</translation>
+    </message>
+    <message>
+        <source>not allowed. Dictated text stays on the clipboard.</source>
+        <translation>未允許。口述的文字會留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The desktop no longer knew the permission it gave, so it asks again.</source>
+        <translation>桌面已不記得先前給的權限，所以再問一次。</translation>
+    </message>
+    <message>
+        <source>The desktop ended the permission it gave for this run only.</source>
+        <translation>桌面結束了只限這次執行的權限。</translation>
+    </message>
+    <message>
+        <source>GNOME opens a window titled 「Remote Desktop」, which may not name WhisperNib. Turn on 「Allow Remote Interaction」, keep 「Remember This Selection」 ticked and choose 「Share」: GNOME then does not ask again. While a dictation is pasted, the top bar shows a sharing indicator for a moment.</source>
+        <translation>GNOME 會開啟標題為「遠端桌面」的視窗，裡面可能不會寫出 WhisperNib。打開「允許遠端互動」，保留「記住此選擇」的勾選，再按「分享」，之後 GNOME 就不會再問。貼上口述文字時，頂列會短暫出現分享指示。</translation>
+    </message>
+    <message>
+        <source>The desktop asks once whether WhisperNib may press keys. Allow it, and let the desktop remember the choice.</source>
+        <translation>桌面會詢問一次是否允許 WhisperNib 按鍵。請允許，並讓桌面記住這個選擇。</translation>
+    </message>
+    <message>
+        <source>Set up</source>
+        <translation>設定</translation>
+    </message>
+    <message>
+        <source>Ask again</source>
+        <translation>再問一次</translation>
+    </message>
+</context>
+<context>
     <name>wayland_notice</name>
     <message>
         <source>WhisperNib in a Wayland session</source>
