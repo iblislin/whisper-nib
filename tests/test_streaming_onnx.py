@@ -1,0 +1,89 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#71 ONNX experiment: the torch-free parts of tools/streaming-c/onnx/ortstream.py, which must do
+what the app's live preview does (whisper_stream.py, whisper_stream_engine.py) for the ONNX
+results to say anything about it. No model is needed:
+  - the step constants and the decoding rule are the app's;
+  - the step schedule reads need(k) seconds at step k and ends with one last step over the clip;
+  - the STFT is torch.stft's (reflect padding, periodic Hann), checked against a direct DFT;
+  - the causal log-mel floor: later loud sound never changes earlier frames;
+  - a repetition loop is found as whisper_stream_engine.loop_period finds it.
+
+Skipped where onnxruntime or tokenizers is not installed.
+Run:  $PY -m unittest tests.test_streaming_onnx -v
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import importlib.util  # noqa: E402
+import unittest  # noqa: E402
+
+import numpy as np  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tools', 'streaming-c', 'onnx'))
+
+HAVE_ORT = importlib.util.find_spec('onnxruntime') is not None
+
+if HAVE_ORT:
+    import ortstream as osr  # noqa: E402
+    from whisperwriter import whisper_stream as ws  # noqa: E402
+
+
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
+class SameAsTheApp(unittest.TestCase):
+    def test_constants_and_rule(self):
+        for name in ('SAMPLE_RATE', 'FPS', 'CHUNK', 'LOOK', 'EDGE'):
+            self.assertEqual(getattr(osr, name), getattr(ws, name), name)
+        self.assertEqual(osr.RULE['pad'], ws.RULE_DEFAULTS['pad'])
+        self.assertEqual(osr.RULE['empty'], ws.RULE_DEFAULTS['empty'])
+        for k in range(1, 15):
+            self.assertEqual(osr.need(k), ws.need(k))
+
+    def test_schedule(self):
+        n = int(5.0 * osr.SAMPLE_RATE)          # need(1) = 4.03 s, need(2) = 6.03 s
+        self.assertEqual(osr.schedule(n), [(1, int(round(osr.need(1) * osr.SAMPLE_RATE)), False), (2, n, True)])
+        short = int(3.0 * osr.SAMPLE_RATE)      # shorter than the first live step: the last step only
+        self.assertEqual(osr.schedule(short), [(1, short, True)])
+
+    def test_loop_period(self):
+        self.assertEqual(osr.loop_period([1, 2] * 4), 2)
+        self.assertEqual(osr.loop_period([5] * 7), 0)
+        self.assertEqual(osr.loop_period([5] * 8), 1)
+        self.assertEqual(osr.loop_period([1, 2, 3]), 0)
+
+
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
+class Features(unittest.TestCase):
+    def test_stft_matches_a_direct_dft(self):
+        rng = np.random.default_rng(0)
+        x = rng.standard_normal(4000).astype(np.float32)
+        got = osr.stft_power(x)
+        n = osr.N_FFT
+        window = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n) / n)        # periodic Hann
+        padded = np.pad(x.astype(np.float64), (n // 2, n // 2), mode='reflect')
+        frames = 1 + (len(padded) - n) // osr.HOP
+        self.assertEqual(got.shape, (n // 2 + 1, frames - 1))
+        dft = np.exp(-2j * np.pi * np.outer(np.arange(n // 2 + 1), np.arange(n)) / n)
+        for f in (0, 7, frames - 2):
+            seg = padded[f * osr.HOP:f * osr.HOP + n] * window
+            np.testing.assert_allclose(got[:, f], np.abs(dft @ seg) ** 2, rtol=1e-3, atol=1e-2)
+
+    def test_causal_floor_never_reads_later_sound(self):
+        filters = np.abs(np.random.default_rng(1).standard_normal((128, osr.N_FFT // 2 + 1))).astype(np.float32)
+        quiet = (0.001 * np.random.default_rng(2).standard_normal(osr.SAMPLE_RATE * 4)).astype(np.float32)
+        loud = quiet.copy()
+        loud[osr.SAMPLE_RATE * 3:] *= 1e5                      # from 3 s on, 100 dB louder
+        a, b = osr.log_mel(quiet, filters), osr.log_mel(loud, filters)
+        upto = 3 * osr.FPS * 2 - 2                             # mel frames (100 per s) before 3 s
+        np.testing.assert_array_equal(a[..., :upto], b[..., :upto])
+        self.assertFalse(np.array_equal(osr.log_mel(quiet, filters, causal=False)[..., :upto],
+                                        osr.log_mel(loud, filters, causal=False)[..., :upto]),
+                         'control: the whole-window floor does see the later sound')
+
+
+if __name__ == '__main__':
+    unittest.main()
