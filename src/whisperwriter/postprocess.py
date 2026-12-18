@@ -556,7 +556,7 @@ def parse_chinese_numeral(text):
 # Measure words. A numeral of 10 and above followed by one of them becomes digits (rule 3).
 _GENERAL_MEASURES = (
     '個', '次', '份', '條', '種', '位', '人', '名', '張', '台', '臺', '支', '隻', '本', '件',
-    '筆', '床', '項', '步', '句', '段', '篇', '行', '列', '欄', '章', '節', '字', '題', '組',
+    '筆', '床', '項', '步', '句', '段', '篇', '行', '列', '欄', '章', '節', '題', '組',
     '套', '輪', '層', '塊', '元', '倍', '歲', '度', '間', '家', '所', '座', '棟', '樓', '號',
     '片', '顆', '根', '包', '箱', '瓶', '杯', '碗', '盒', '封', '則', '款', '類', '部', '集',
     '首', '場', '局', '回', '趟', '遍', '聲', '批', '群', '對', '雙', '排', '格', '級', '年級',
@@ -594,7 +594,8 @@ def _measure_after(text, end):
 # Approximations and ranges stay Chinese (rule 6): 十幾萬, 二十多頁, 幾十個, 數十次, 二到三個.
 _APPROXIMATE_AFTER = frozenset('幾多餘來')
 _APPROXIMATE_BEFORE = frozenset('幾數')
-_RANGE_WORDS = frozenset('到至～~')
+# 、 joins an enumeration (四、五、六頁), which stays like a range.
+_RANGE_WORDS = frozenset('到至～~、')
 _NUMERAL_SET = frozenset(_NUMERAL_CHARS)
 
 
@@ -636,24 +637,40 @@ def _minutes(run):
     return str(value) if value is not None and value < 60 else None
 
 
-def _time_changes(text, start, end, value):
+def _marked_as_a_time(text, after_dot):
+    """True when what follows an hour's 點 (at after_dot) makes it a time by itself: 半, 整, 鐘,
+    or minutes with 分."""
+    if text[after_dot:after_dot + 1] in _AFTER_THE_HOUR:
+        return True
+    minutes = _NUMERAL_RUN.match(text, after_dot)
+    return bool(minutes) and text[minutes.end():minutes.end() + 1] == '分'
+
+
+def _time_changes(text, start, end, value, in_context=False):
     """The changes for an hour at text[start:end] followed by 點, with its minutes, or []:
     早上十點 -> 早上10點, 三點半 -> 3點半, 十點十五分 -> 10點15分. Without a part of the day before
-    it, 點 must be followed by 半, 整, 鐘 or minutes with 分, else it is no time (兩點, 十點六七)."""
+    it, 點 must be followed by 半, 整, 鐘 or minutes with 分, else it is no time (兩點, 十點六七).
+    The start of a range of times counts as a time when its end does (四點到四點半), and so
+    does the end when its start did (in_context)."""
     if text[end:end + 1] != '點' or value > 24:
         return []
     after_dot = end + 1
     minutes = _NUMERAL_RUN.match(text, after_dot)
-    with_part_of_day = text[:start].endswith(_PARTS_OF_DAY)
+    with_context = in_context or text[:start].endswith(_PARTS_OF_DAY)
     changes = [(start, end, str(value), 'rule5')]
     if minutes:
         digits = _minutes(minutes.group(0))
         with_fen = text[minutes.end():minutes.end() + 1] == '分'
-        if digits is None or not (with_fen or with_part_of_day):
+        if digits is None or not (with_fen or with_context):
             return []
         return changes + [(minutes.start(), minutes.end(), digits, 'rule5')]
-    if with_part_of_day or text[after_dot:after_dot + 1] in _AFTER_THE_HOUR:
+    if with_context or text[after_dot:after_dot + 1] in _AFTER_THE_HOUR:
         return changes
+    if text[after_dot:after_dot + 1] in '到至':
+        other = _NUMERAL_RUN.match(text, after_dot + 1)
+        if (other and text[other.end():other.end() + 1] == '點'
+                and _marked_as_a_time(text, other.end() + 1)):
+            return changes
     return []
 
 
@@ -692,36 +709,41 @@ _DIGITS_IN_A_ROW = 3
 
 
 def _spoken_digit_string(run):
-    """The digits of a run read one by one (六三七 -> 637), or None."""
+    """The digits of a run read one by one (六三七 -> 637), or None. Counting up (一二三,
+    一二三四, 四五六) is an enumeration, not a number, and stays (rule 6)."""
     if len(run) < _DIGITS_IN_A_ROW or not set(run) <= _SPOKEN_DIGITS:
         return None
-    return ''.join(str(_DIGIT_VALUE[ch]) for ch in run)
+    values = [_DIGIT_VALUE[ch] for ch in run]
+    if all(b == a + 1 for a, b in zip(values, values[1:])):
+        return None
+    return ''.join(str(v) for v in values)
 
 
 # Words whose numerals are never touched, wherever they stand: idioms and set phrases that a rule
-# above would otherwise reach (rule 1: fixed words keep Chinese).
-NUMERAL_FIXED_WORDS = ('五四三', '七七八八')
+# above would otherwise reach (rule 1: fixed words keep Chinese). 這兩天 / 前兩天 mean "these
+# days" / "the other day", not a count of two.
+NUMERAL_FIXED_WORDS = ('五四三', '七七八八', '四周', '十字', '這兩天', '那兩天', '前兩天',
+                       '過兩天')
+_FIXED_WORD = re.compile('|'.join(sorted(NUMERAL_FIXED_WORDS, key=len, reverse=True)))
 
 
-def _fixed_spans(text):
-    """[(start, end)] of every fixed word in text (the list's and the caller's)."""
-    spans = []
-    for word in NUMERAL_FIXED_WORDS:
-        index = text.find(word)
-        while index >= 0:
-            spans.append((index, index + len(word)))
-            index = text.find(word, index + 1)
-    return spans
+def _fixed_mask(text):
+    """A bytearray as long as text: 1 at every character inside a fixed word. Linear in the text
+    (the gateway runs this step on a stranger's text)."""
+    mask = bytearray(len(text))
+    for match in _FIXED_WORD.finditer(text):
+        mask[match.start():match.end()] = b'\x01' * (match.end() - match.start())
+    return mask
 
 
 def numeral_changes(text):
     """[(start, end, digits, rule)]: what numerals_to_digits would replace, in text order."""
     changes = []
     claimed = 0         # the minutes of a time are taken with their hour
-    fixed = _fixed_spans(text)
+    fixed = _fixed_mask(text)
     for match in _NUMERAL_RUN.finditer(text):
         run, start, end = match.group(0), match.start(), match.end()
-        if start < claimed or any(s < end and start < e for s, e in fixed):
+        if start < claimed or any(fixed[start:end]):
             continue
         if run == '百':
             percent = _percent_change(text, start)
@@ -738,7 +760,9 @@ def numeral_changes(text):
                 or text[start - 1:start] in _WEEKDAY_BEFORE):
             continue
         if text[start - 1:start] != '第':
-            times = _time_changes(text, start, end, value)
+            after_a_time = (bool(changes) and changes[-1][3] == 'rule5'
+                            and text[changes[-1][1]:start] in ('點到', '點至'))
+            times = _time_changes(text, start, end, value, after_a_time)
             if times:
                 changes += times
                 claimed = times[-1][1]
