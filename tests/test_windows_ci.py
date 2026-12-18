@@ -1988,5 +1988,178 @@ class FFmpegWorkflow(unittest.TestCase):
             self.assertIn('--ffmpeg ffmpeg-out', line)
 
 
+# what PyInstaller 6.22.3's bootloader/src/pyi_exception_dialog.c has around the icon (#148)
+DIALOG_SOURCE = '''    /* Load the icon; LoadIconMetric() gives modern icon, but requires
+     * Microsoft.Windows.Common-Controls version='6.0.0.0' dependency
+     * in the manifest. */
+#if 0
+    dialog->hErrorIcon = LoadIconW(NULL, IDI_ERROR);
+#else
+    LoadIconMetric(NULL, IDI_ERROR, LIM_LARGE, &dialog->hErrorIcon);
+#endif
+
+    /*
+     * Create UI controls
+'''
+# the imports of PyInstaller 6.22.3's runw.exe (and of WhisperNib.exe 0.3.4), and of its run.exe
+WINDOWED_IMPORTS = ('USER32.dll', 'COMCTL32.dll', 'KERNEL32.dll', 'ADVAPI32.dll', 'GDI32.dll')
+CONSOLE_IMPORTS = ('USER32.dll', 'KERNEL32.dll', 'ADVAPI32.dll')
+
+
+class BootloaderWithoutComctl32(unittest.TestCase):
+    """#148: the launcher must not import COMCTL32 (ordinal 380, LoadIconMetric)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def pe(self, name, imports=(), delay_imports=()):
+        path = os.path.join(self.tmp.name, 'pe', name)
+        write(path, fake_pe_imports(imports, delay_imports))
+        return path
+
+    def run_main(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                ci.main(argv)
+            except SystemExit as e:
+                return e.code, out.getvalue()
+        return 0, out.getvalue()
+
+    def test_a_launcher_importing_comctl32_fails(self):
+        code, out = self.run_main(['check-no-comctl32', self.pe('WhisperNib.exe', WINDOWED_IMPORTS)])
+        self.assertEqual(code, 1)
+        self.assertIn('imports COMCTL32.dll', out)
+        self.assertIn('USER32.dll, COMCTL32.dll, KERNEL32.dll', out, 'prints what it read')
+
+    def test_a_launcher_without_comctl32_passes(self):
+        code, out = self.run_main(['check-no-comctl32', self.pe('WhisperNib.exe', CONSOLE_IMPORTS + ('GDI32.dll',))])
+        self.assertEqual(code, 0, out)
+        self.assertIn('ok: 1 file(s), none imports COMCTL32', out)
+
+    def test_a_delay_loaded_or_lowercase_comctl32_also_fails(self):
+        delayed = self.pe('delayed.exe', CONSOLE_IMPORTS, delay_imports=('COMCTL32.dll',))
+        lower = self.pe('lower.exe', ('comctl32.dll',))
+        problems, measured = ci.comctl32_problems([delayed, lower])
+        self.assertEqual(len(problems), 2, problems)
+        self.assertEqual(measured[delayed][-1], 'COMCTL32.dll', 'control: the delay-load table was read')
+
+    def test_one_bad_file_among_several_fails_and_names_it(self):
+        good = self.pe('run.exe', CONSOLE_IMPORTS)
+        bad = self.pe('runw.exe', WINDOWED_IMPORTS)
+        code, out = self.run_main(['check-no-comctl32', good, bad])
+        self.assertEqual(code, 1)
+        self.assertIn(f'{bad} imports COMCTL32.dll', out)
+        self.assertNotIn(f'{good} imports COMCTL32.dll', out)
+
+    def test_a_file_that_is_no_pe_image_fails(self):
+        path = os.path.join(self.tmp.name, 'not.exe')
+        write(path, b'not a PE file' * 10)
+        code, _out = self.run_main(['check-no-comctl32', path])
+        self.assertEqual(code, 1)
+        code, _out = self.run_main(['check-no-comctl32', os.path.join(self.tmp.name, 'missing.exe')])
+        self.assertEqual(code, 1)
+
+    def sdist(self, source=DIALOG_SOURCE, version='6.22.3', built=None, newline='\n'):
+        """A stand-in for the unpacked sdist: PKG-INFO, the dialog source, and the four
+        bootloaders (`built`: name -> imports; default the prebuilt ones of the sdist)."""
+        src = os.path.join(self.tmp.name, f'pyinstaller-{version}')
+        write(os.path.join(src, 'PKG-INFO'), f'Metadata-Version: 2.4\nName: pyinstaller\nVersion: {version}\n'.encode())
+        write(os.path.join(src, ci.BOOTLOADER_SOURCE), source.replace('\n', newline).encode())
+        if built is None:
+            built = {'run.exe': CONSOLE_IMPORTS, 'run_d.exe': CONSOLE_IMPORTS,
+                     'runw.exe': WINDOWED_IMPORTS, 'runw_d.exe': WINDOWED_IMPORTS}
+        for name, imports in built.items():
+            write(os.path.join(src, ci.BOOTLOADER_DIR, name), fake_pe_imports(imports))
+        return src
+
+    def dialog_source(self, src):
+        with open(os.path.join(src, ci.BOOTLOADER_SOURCE), encoding='utf-8', newline='') as f:
+            return f.read()
+
+    def test_the_patch_replaces_loadiconmetric_and_removes_the_prebuilt_bootloaders(self):
+        src = self.sdist()
+        code, out = self.run_main(['patch-bootloader', src])
+        self.assertEqual(code, 0, out)
+        text = self.dialog_source(src)
+        self.assertNotIn('LoadIconMetric(NULL', text)
+        self.assertIn('    dialog->hErrorIcon = LoadIconW(NULL, IDI_ERROR);\n\n    /*', text)
+        self.assertNotIn('#if 0', text)
+        self.assertIn('LoadIconMetric() gives modern icon', text, 'the comment above is kept')
+        self.assertEqual(os.listdir(os.path.join(src, ci.BOOTLOADER_DIR)), [])
+
+    def test_the_patch_keeps_crlf_line_ends(self):
+        src = self.sdist(newline='\r\n')
+        self.assertEqual(self.run_main(['patch-bootloader', src])[0], 0)
+        text = self.dialog_source(src)
+        self.assertIn('LoadIconW(NULL, IDI_ERROR);\r\n', text)
+        self.assertNotIn('LoadIconMetric(NULL', text)
+        self.assertEqual(text.count('\n'), text.count('\r\n'))
+
+    def test_a_changed_source_is_not_patched_blindly(self):
+        for source in (DIALOG_SOURCE.replace('LIM_LARGE', 'LIM_SMALL'), DIALOG_SOURCE + DIALOG_SOURCE):
+            src = self.sdist(source)
+            code, out = self.run_main(['patch-bootloader', src])
+            self.assertEqual(code, 1, out)
+            self.assertEqual(self.dialog_source(src), source, 'left as it was')
+        src = self.sdist()
+        self.assertEqual(self.run_main(['patch-bootloader', src])[0], 0)
+        self.assertEqual(self.run_main(['patch-bootloader', src])[0], 1, 'a second patch finds nothing')
+
+    def test_install_copies_the_built_bootloaders(self):
+        clean = {name: CONSOLE_IMPORTS for name in ci.BOOTLOADER_EXES}
+        src = self.sdist(built=clean)
+        dest = os.path.join(self.tmp.name, 'site', 'Windows-64bit-intel')
+        for name in ci.BOOTLOADER_EXES:
+            write(os.path.join(dest, name), fake_pe_imports(WINDOWED_IMPORTS))
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.install_bootloader(src, dest, installed_version='6.22.3')
+        problems, measured = ci.comctl32_problems([os.path.join(dest, n) for n in ci.BOOTLOADER_EXES])
+        self.assertEqual(problems, [])
+        self.assertEqual(len(measured), 4)
+
+    def test_install_refuses_comctl32_another_version_or_a_missing_build(self):
+        dest = os.path.join(self.tmp.name, 'site', 'Windows-64bit-intel')
+        write(os.path.join(dest, 'runw.exe'), b'wheel')
+        clean = {name: CONSOLE_IMPORTS for name in ci.BOOTLOADER_EXES}
+        cases = [self.sdist(),                                                    # the prebuilt runw.exe
+                 self.sdist(built=clean, version='6.22.2'),                       # another version
+                 self.sdist(built={n: CONSOLE_IMPORTS for n in ci.BOOTLOADER_EXES[:3]})]   # no runw_d.exe
+        for src in cases:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                ci.install_bootloader(src, dest, installed_version='6.22.3')
+            with open(os.path.join(dest, 'runw.exe'), 'rb') as f:
+                self.assertEqual(f.read(), b'wheel', 'nothing copied')
+
+    def test_the_workflow_builds_from_the_pinned_sdist_and_checks_the_launcher(self):
+        import yaml
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            workflow = yaml.safe_load(f)
+        env = workflow['env']
+        with open(os.path.join(REPO, 'packaging', 'windows', 'requirements.txt'), encoding='utf-8') as f:
+            requirements = f.read()
+        pin = re.search(r'^pyinstaller==(\S+) ;.*?(?=^\S)', requirements, re.M | re.S)
+        self.assertIsNotNone(pin, 'control: requirements.txt pins pyinstaller')
+        self.assertEqual(str(env['PYINSTALLER_VERSION']), pin.group(1))
+        self.assertRegex(env['PYINSTALLER_SDIST_SHA256'], r'^[0-9a-f]{64}$')
+        self.assertIn(f'--hash=sha256:{env["PYINSTALLER_SDIST_SHA256"]}', pin.group(0))
+        steps = workflow['jobs']['msi']['steps']
+        names = [s.get('name', '') for s in steps]
+        build = names.index("Build PyInstaller's bootloader without COMCTL32 (#148)")
+        check = names.index('Check the launcher imports no COMCTL32 (#148)')
+        freeze = names.index('Freeze the app (PyInstaller)')
+        self.assertLess(names.index('Install Python dependencies (hash-locked)'), build)
+        self.assertLess(build, freeze)
+        self.assertEqual(check, freeze + 1)
+        run = steps[build]['run']
+        for part in ('Get-FileHash -Algorithm SHA256', '$env:PYINSTALLER_SDIST_SHA256',
+                     'ci.py patch-bootloader $src', 'python ./waf all', 'ci.py install-bootloader $src'):
+            self.assertIn(part, run)
+        self.assertLess(run.index('Get-FileHash'), run.index('tar -xzf'))
+        self.assertLess(run.index('patch-bootloader'), run.index('waf all'))
+        self.assertIn('ci.py check-no-comctl32 build/dist/WhisperNib/' + ci.APP_EXE, steps[check]['run'])
+
+
 if __name__ == '__main__':
     unittest.main()

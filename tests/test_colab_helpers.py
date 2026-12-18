@@ -143,6 +143,28 @@ class GpuCheck(unittest.TestCase):
         # the larger of several cards decides
         self.assertEqual(ch.judge_gpu([{'name': 'a', 'mib': 4000}, {'name': 'b', 'mib': 16384}])[0], 'ok')
 
+    def test_no_gpu_says_training_is_impossible_but_conversion_is_not(self):
+        # #74: the conversion steps run without a GPU, and step 1 says so instead of only refusing
+        for gpus in ([], [{'name': 'Tesla K80', 'mib': 11441}]):
+            _, zh, en = ch.judge_gpu(gpus)
+            self.assertIn('無法訓練', zh)
+            self.assertIn('第 9 到 11 步', zh)
+            self.assertIn('training is not possible', en)
+            self.assertIn('conversion steps', en)
+
+    def test_no_gpu_gate_lets_only_a_finished_training_go_on(self):
+        self.assertIsNone(ch.no_gpu_gate('ok', 'fresh'))
+        self.assertIsNone(ch.no_gpu_gate('ok', 'resume'))
+        self.assertIsNone(ch.no_gpu_gate('none', 'finished'))
+        self.assertIsNone(ch.no_gpu_gate('low_memory', 'finished'))
+        for verdict in ('none', 'low_memory'):
+            for kind in ('fresh', 'resume'):
+                why = ch.no_gpu_gate(verdict, kind)
+                self.assertIsNotNone(why, (verdict, kind))
+                zh, en = why
+                self.assertIn('T4', zh)
+                self.assertIn('has not finished', en)
+
 
 class CommandsMatchTheRecipe(unittest.TestCase):
     """The notebook's command lines are the recipe of pipeline_r4.sh and the trainer's real flags."""

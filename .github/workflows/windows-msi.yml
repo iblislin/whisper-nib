@@ -96,6 +96,11 @@ env:
   # https://ffmpeg.org/releases/ffmpeg-<version>.tar.xz and its SHA-256 (docs/windows-msi.md)
   FFMPEG_VERSION: '9.1'
   FFMPEG_SHA256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+  # #148: the PyInstaller sdist the bootloader is built from, https://files.pythonhosted.org/
+  # packages/source/p/pyinstaller/pyinstaller-<version>.tar.gz; the same version and sdist hash
+  # packaging/windows/requirements.txt pins (tests/test_windows_ci.py checks both)
+  PYINSTALLER_VERSION: 6.22.3
+  PYINSTALLER_SDIST_SHA256: 05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
 
@@ -250,6 +255,28 @@ jobs:
           python -m pip install --require-hashes --no-deps -r packaging/windows/requirements.txt
           python -m pip check
 
+      # #148: PyInstaller's windowed bootloader imports LoadIconMetric from COMCTL32 by ordinal
+      # 380, statically, so a start that gets no Common Controls 6 activation context fails in
+      # the Windows loader ("The ordinal 380 could not be located") before any of our code runs.
+      # Build the bootloader from the pinned sdist with the stock LoadIconW icon instead (ci.py
+      # patch-bootloader), with the runner's MSVC through PyInstaller's own waf, and put it over
+      # the wheel's (install-bootloader: same version, none of the four imports COMCTL32).
+      - name: Build PyInstaller's bootloader without COMCTL32 (#148)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = 'Stop'
+          $sdist = "build/pyinstaller-$env:PYINSTALLER_VERSION.tar.gz"
+          Invoke-WebRequest -Uri "https://files.pythonhosted.org/packages/source/p/pyinstaller/pyinstaller-$env:PYINSTALLER_VERSION.tar.gz" -OutFile $sdist
+          $got = (Get-FileHash -Algorithm SHA256 $sdist).Hash.ToLowerInvariant()
+          if ($got -ne $env:PYINSTALLER_SDIST_SHA256) { throw "${sdist}: sha256 $got, expected $env:PYINSTALLER_SDIST_SHA256" }
+          New-Item -ItemType Directory -Force build/pyi-src | Out-Null
+          tar -xzf $sdist -C build/pyi-src
+          $src = "build/pyi-src/pyinstaller-$env:PYINSTALLER_VERSION"
+          python packaging/windows/ci.py patch-bootloader $src
+          Push-Location "$src/bootloader"
+          try { python ./waf all --target-arch=64bit } finally { Pop-Location }
+          python packaging/windows/ci.py install-bootloader $src
+
       # #14: run the bundled ffmpeg.exe: LGPL configuration, its imports, size, a fixture decoded
       # through the app's own media.decode_to_pcm
       - name: Check the bundled FFmpeg
@@ -305,6 +332,10 @@ jobs:
           python -m PyInstaller --noconfirm --clean packaging/windows/whisperwriter.spec --distpath build/dist --workpath build/pyi
           Get-ChildItem build/dist/WhisperNib | Select-Object Name, Length
           Get-ChildItem build/dist/WhisperNib/_internal -Filter 'build-info.json' | Select-Object Name, Length
+
+      # #148: the launcher came from the bootloader built above, not the wheel's: no COMCTL32 import
+      - name: Check the launcher imports no COMCTL32 (#148)
+        run: python packaging/windows/ci.py check-no-comctl32 build/dist/WhisperNib/WhisperNib.exe
 
       # The models release and its file names come from src/whisperwriter/models.py, the constant the app
       # shares (rc.5 item 22); nothing here spells them out. #78: that is the NEWEST round's release
