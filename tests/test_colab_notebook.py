@@ -254,6 +254,16 @@ class ConversionWithoutGpu(unittest.TestCase):
         self.assertIn('Google 不公佈免費執行階段有多少 RAM', text)
         self.assertIn('does not publish how much RAM', text)
 
+    def test_the_notebook_asks_for_a_t4_so_the_text_says_how_to_switch_to_cpu(self):
+        """The metadata requests a T4, so "the default CPU runtime" would be wrong; the switch is spelled out (zh and en)."""
+        text = read(NOTEBOOK)
+        self.assertNotIn('預設的 CPU', text)
+        self.assertNotIn('default CPU runtime', text)
+        self.assertEqual(text.count('硬體加速器選 **「CPU」**'), 2)  # step 1 note and step 9 note
+        self.assertGreaterEqual(text.count('Hardware accelerator → CPU'), 2)
+        faq = read(os.path.join(REPO, 'docs', 'colab-training.md'))
+        self.assertIn('硬體加速器選「CPU」', faq)
+
 
 class LoadCheckDevice(unittest.TestCase):
     """merge_and_convert.sh checks the converted model on the CPU when there is no GPU (#74). The real Python runs

@@ -196,14 +196,16 @@ Colab 預設是沒有 GPU 的電腦，訓練在它上面跑不完。請先切換
 或改用 Kaggle（每週有一份免費的 GPU 時數），見 [`docs/colab-training.md`](https://github.com/iblislin/whisper-nib/blob/main/docs/colab-training.md) 的「常見問題」。
 
 **訓練已經完成了？那就不需要 GPU。** 只有第 8 步的訓練需要 GPU；第 9 到 11 步（合併、轉成 CTranslate2 與 ggml）在沒有 GPU 的
-執行階段也能跑，所以訓練完成後，**請用預設的 CPU 執行階段做轉檔**，把免費的 GPU 額度留給訓練。沒有 GPU 時這一格會說
+執行階段也能跑，所以訓練完成後，**請把執行階段改成 CPU 再做轉檔**（這個 notebook 預設要 T4，所以要自己切換：選單 **「執行階段」→「變更執行階段類型」**，
+硬體加速器選 **「CPU」**，按「儲存」），把免費的 GPU 額度留給訓練。沒有 GPU 時這一格會說
 「沒有 GPU：無法訓練，但訓練完成後的轉檔步驟仍可以執行」並繼續；第 3 步看到訓練已完成就讓你往下做，還沒完成就停下來。
 
 *Colab starts without a GPU. Runtime → Change runtime type → Hardware accelerator → T4 GPU → Save (this restarts the
 runtime, so do it first), then run the cell below. Colab may warn that the notebook was not authored by Google;
 choose "Run anyway". If T4 is greyed out or no GPU is found, the free quota is used up for now: try again in a few
 hours, or use Kaggle (see the FAQ). Once training has finished you do not need a GPU: only step 8 does, and steps 9 to 11
-(merge, CTranslate2, ggml) run on the default CPU runtime, which keeps the free GPU quota for training. Without a GPU this
+(merge, CTranslate2, ggml) run on a CPU runtime, which keeps the free GPU quota for training. This notebook asks for a T4
+by default, so switch yourself: Runtime → Change runtime type → Hardware accelerator → CPU → Save. Without a GPU this
 cell says so and goes on; step 3 lets a finished training go on and stops an unfinished one.*
 """)
 
@@ -687,7 +689,8 @@ md(r"""
 格式（Linux 版 WhisperNib 與 faster-whisper 用），並實際載入一次確認它能用。約 10 到 20 分鐘；輸出很長，所以只顯示最後幾行，
 完整紀錄在雲端硬碟的 `logs/`。成果放在雲端硬碟的 `outputs/<名字>-ct2/`（約 3 GB）。
 
-**沒有 GPU 也可以。** 合併與轉換本來就在一般記憶體（RAM）裡做，不用 GPU；只有最後的載入檢查會用 GPU，沒有 GPU 時改在 CPU 上以
+**沒有 GPU 也可以。** GPU 額度用完、或想把額度留給訓練時，選單 **「執行階段」→「變更執行階段類型」**，硬體加速器選 **「CPU」**，按「儲存」
+（這個 notebook 預設要 T4，不會自己換）。合併與轉換本來就在一般記憶體（RAM）裡做，不用 GPU；只有最後的載入檢查會用 GPU，沒有 GPU 時改在 CPU 上以
 int8 載入（CTranslate2 在 CPU 上不支援 float16，int8 佔的記憶體也最少）。在 CPU 執行階段上要花多久，我們還沒有實測。
 **記憶體：**Google 不公佈免費執行階段有多少 RAM，也不保證（Colab 的常見問題說資源不保證、上限會變動），實際的數字請看右上角的
 「RAM／磁碟」指示。合併、轉換、載入檢查與第 10 步是一個接一個的獨立程式，記憶體不會疊加；GPU 執行階段上它們用的也是同一份 RAM，
@@ -696,7 +699,8 @@ int8 載入（CTranslate2 在 CPU 上不支援 float16，int8 佔的記憶體也
 
 *Merges the small LoRA adapter back into whisper-large-v3, converts it to CTranslate2 (Linux WhisperNib, faster-whisper) and
 loads it once as a check. About 10 to 20 minutes. Result: `outputs/<name>-ct2/` on Drive (about 3 GB).
-No GPU needed: merging and converting already run in system RAM; only the final load check used the GPU, and without one it
+No GPU needed: when the GPU quota is gone, or to keep it for training, use
+Runtime → Change runtime type → Hardware accelerator → CPU → Save (the notebook asks for a T4 by default and does not switch by itself). Merging and converting already run in system RAM; only the final load check used the GPU, and without one it
 loads on the CPU as int8 (CTranslate2 has no float16 on the CPU, and int8 takes the least memory). How long this takes on a CPU
 runtime has not been measured yet. Memory: Google does not publish how much RAM a free runtime has and does not guarantee it
 (the Colab FAQ says resources are not guaranteed and limits fluctuate); the RAM/Disk meter at the top right shows the real
