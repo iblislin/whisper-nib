@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-「系統管理員權限」 at the top of the Recording options tab, Windows only (#159): the two ways to run
+「相容性」 (Compatibility) at the end of the Misc tab, Windows only (#159; it sat at the top of
+Recording options until the maintainer moved it, 2026-12-20): the two ways to run
 WhisperNib as administrator, so that the hotkey works while a program run as administrator is in
 front (run_as_admin.py has the mechanism and the measurements).
 
@@ -33,7 +34,7 @@ from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'run_as_admin_block'
-HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Administrator rights')
+HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Compatibility')
 RUN_AS = QT_TRANSLATE_NOOP('run_as_admin_block', 'Run as administrator')
 RUN_AS_NOTE = QT_TRANSLATE_NOOP(
     'run_as_admin_block',
@@ -235,6 +236,6 @@ class RunAsAdminBlock(QWidget):
         self.message.show()
 
     def showEvent(self, event):
-        """The Recording options come into view: read the state again (on a worker thread)."""
+        """The Misc page comes into view: read the state again (on a worker thread)."""
         super().showEvent(event)
         self.refresh()

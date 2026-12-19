@@ -16,3 +16,5 @@ docs/images/**/*.png filter=lfs diff=lfs merge=lfs -text
 # keeps the checkout LF on every platform; skill_export.to_lf is the second line of defence.
 # A binary file added to the skill needs its own `binary` line after this one.
 server/skill/** text eol=lf
+# The personal model training skill (#68) is packaged the same way: its SKILL.md and scripts too.
+tools/gpu-train/skill/** text eol=lf

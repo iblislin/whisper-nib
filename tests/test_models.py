@@ -373,6 +373,8 @@ class FakeModelsRelease:
 
     def __init__(self, model_bytes=b'Q' * 5000, sums_ok=True, tag_status=200):
         self.model = model_bytes
+        self.hold = None            # an Event: the model's bytes stop after `hold_after` until set (#185)
+        self.hold_after = updater.CHUNK
         self.tag_status = tag_status
         self.seen = []
         self.served = 0
@@ -424,12 +426,31 @@ class FakeModelsRelease:
             h.end_headers()
         elif h.path == '/blob/1':
             self.served += 1
-            self._send(h, self.model)
+            if self.hold is None:
+                self._send(h, self.model)
+            else:
+                self._send_held(h)
         elif h.path == '/blob/4':
             self._send(h, self.sums)
         else:
             h.send_response(404)
             h.end_headers()
+
+    def _send_held(self, h):
+        """The model's bytes up to `hold_after`, then nothing until `hold` is set: a download
+        that CANNOT end before the test lets it (#185). Over localhost a few hundred KB arrive
+        in milliseconds, so "big enough that it is still running" was a race between the worker
+        and the test's next line. The limit is a fault's way out, not a delay anyone waits."""
+        h.send_response(200)
+        h.send_header('Content-Length', str(len(self.model)))
+        h.end_headers()
+        try:
+            h.wfile.write(self.model[:self.hold_after])
+            h.wfile.flush()
+            self.hold.wait(20)
+            h.wfile.write(self.model[self.hold_after:])
+        except (BrokenPipeError, ConnectionResetError):
+            pass                    # the client cancelled and hung up: that is the point
 
     @staticmethod
     def _send(h, body):

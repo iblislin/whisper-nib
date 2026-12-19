@@ -5,6 +5,10 @@ The server setup skill as a zip (#67): the folder `server/skill/whisper-server-s
 repository, which the Windows MSI ships as `<bundle>/server/skill/whisper-server-setup/`
 (packaging/windows/whisperwriter.spec), written to one `.zip` file without any network access.
 
+The personal model training skill (#68, `tools/gpu-train/skill/whisper-personal-training/`, on the
+修正 page) is packaged, zipped and installed the same way: every function that reads a skill takes
+`skill=` (a `Skill`, default `SERVER`), and everything below holds for both.
+
 - The zip has one top folder, `whisper-server-setup/`, holding exactly the skill folder's files
   (`skill_files`): no directory entries, no bytecode.
 - The shell scripts (`*.sh`) get the Unix mode 0755 in the zip's external attributes and every
@@ -28,31 +32,52 @@ import os
 import re
 import stat
 import zipfile
+from typing import NamedTuple, Tuple
 
 from whisperwriter import app_paths, simulate
 
+
+
+class Skill(NamedTuple):
+    """A skill the app ships: its folder name (the zip's top folder and the folder in Claude Code's
+    `skills/`) and where the folder is, relative to the repository and to the frozen bundle."""
+    name: str
+    relative: Tuple[str, ...]
+
+
 SKILL_NAME = 'whisper-server-setup'
 SKILL_RELATIVE = ('server', 'skill', SKILL_NAME)
+SERVER = Skill(SKILL_NAME, SKILL_RELATIVE)
+TRAINING_NAME = 'whisper-personal-training'
+TRAINING = Skill(TRAINING_NAME, ('tools', 'gpu-train', 'skill', TRAINING_NAME))
+SKILLS = (SERVER, TRAINING)
 # a fixed time in every entry, so the same files and version make the same zip
 ENTRY_TIME = (2026, 1, 1, 0, 0, 0)
 EXECUTABLE = 0o755
 PLAIN = 0o644
 # the files of the skill whose line ends are normalised to LF (`to_lf`); every other suffix is data
-TEXT_SUFFIXES = frozenset({'.md', '.sh', '.yaml', '.yml', '.conf', '.json', '.txt', '.toml', '.env'})
+TEXT_SUFFIXES = frozenset({'.md', '.sh', '.yaml', '.yml', '.conf', '.json', '.txt', '.toml', '.env',
+                           '.py'})      # .py: the training skill's scripts (#68)
 
 _RELEASE = re.compile(r'^(?:win-)?v?(\d+\.\d+\.\d+(?:-rc\.\d+)?)$')
 _VERSION_LINE = re.compile(r'(?m)^(  whispernib-version:[ \t]*)"?[^"\n]*"?[ \t]*$')
 
 
-def skill_dir():
+def skill_kw(skill):
+    """`skill=` for a call into this module or skill_install: nothing for the server setup skill
+    (the default, so its calls read, and can be replaced in a test, as they always could)."""
+    return {} if skill == SERVER else {'skill': skill}
+
+
+def skill_dir(skill=SERVER):
     """The skill's folder: the repository's in a source run, the bundle's in the frozen app."""
-    return os.path.join(app_paths.bundle_dir(), *SKILL_RELATIVE)
+    return os.path.join(app_paths.bundle_dir(), *skill.relative)
 
 
-def skill_files(root=None):
+def skill_files(root=None, skill=SERVER):
     """The files of the skill, as sorted '/'-separated paths relative to the folder. Bytecode
     folders are not part of the skill."""
-    root = root or skill_dir()
+    root = root or skill_dir(skill)
     found = []
     for folder, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d != '__pycache__']
@@ -79,8 +104,8 @@ def app_version():
         return None
 
 
-def default_name(version):
-    return f'{SKILL_NAME}-{version or "dev"}.zip'
+def default_name(version, skill=SERVER):
+    return f'{skill.name}-{version or "dev"}.zip'
 
 
 def stamp(skill_md, version):
@@ -130,13 +155,13 @@ def to_lf(name, data):
     return data.replace(b'\r\n', b'\n') if is_text(name) else data
 
 
-def skill_contents(version, root=None):
+def skill_contents(version, root=None, skill=SERVER):
     """(name, bytes, unix mode) of every file of the skill, text files with LF line ends whatever
     the checkout made of them (`to_lf`), SKILL.md stamped with `version` (None: unchanged); the
     one reading of the folder that the zip and the install share. A folder that is missing or
     holds no file raises ValueError at the first item: an empty zip, or an install of an empty
     folder, is never the answer (the installation's skill is damaged, not the disk)."""
-    root = root or skill_dir()
+    root = root or skill_dir(skill)
     simulate.fire('skill')          # #126: `--simulate-error skill` (a no-op without the switch)
     names = skill_files(root)
     if not names:
@@ -149,15 +174,15 @@ def skill_contents(version, root=None):
         yield name, data, EXECUTABLE if name.endswith('.sh') else PLAIN
 
 
-def _entry(name, mode):
-    info = zipfile.ZipInfo(f'{SKILL_NAME}/{name}', ENTRY_TIME)
+def _entry(name, mode, skill=SERVER):
+    info = zipfile.ZipInfo(f'{skill.name}/{name}', ENTRY_TIME)
     info.create_system = 3                       # Unix: the mode below is read on extraction
     info.external_attr = (stat.S_IFREG | mode) << 16
     info.compress_type = zipfile.ZIP_DEFLATED
     return info
 
 
-def write_zip(dest, version, root=None):
+def write_zip(dest, version, root=None, skill=SERVER):
     """Write the skill to `dest` as a zip, SKILL.md stamped with `version` (None: unchanged).
     Raises OSError (or ValueError for a SKILL.md without its version line) and leaves no file
     at `dest` and no half-written one next to it. Returns `dest`."""
@@ -165,8 +190,8 @@ def write_zip(dest, version, root=None):
     try:
         simulate.fire('export')     # #69: `--simulate-error export` (a no-op without the switch)
         with zipfile.ZipFile(partial, 'w') as z:
-            for name, data, mode in skill_contents(version, root):
-                z.writestr(_entry(name, mode), data)
+            for name, data, mode in skill_contents(version, root, **skill_kw(skill)):
+                z.writestr(_entry(name, mode, skill), data)
         os.replace(partial, dest)
     except BaseException:
         try:

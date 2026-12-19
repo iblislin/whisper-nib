@@ -1040,10 +1040,14 @@ def check_fomantic(rep):
        f"{found['noto_flags']} flags")
 
 
-def repo_skill_files():
-    """How many files the server setup skill has in this checkout (#67): every file of
-    server/skill/whisper-server-setup/ but bytecode, the rule of skill_export.skill_files."""
-    root = os.path.join(REPO, 'server', 'skill', 'whisper-server-setup')
+TRAINING_SKILL = ('tools', 'gpu-train', 'skill', 'whisper-personal-training')
+
+
+def repo_skill_files(relative=('server', 'skill', 'whisper-server-setup')):
+    """How many files the server setup skill (or the skill at `relative`, #68: TRAINING_SKILL) has
+    in this checkout (#67): every file of the folder but bytecode, the rule of
+    skill_export.skill_files."""
+    root = os.path.join(REPO, *relative)
     count = 0
     for _folder, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d != '__pycache__']
@@ -1065,6 +1069,33 @@ def check_skill(rep):
              f'(whisperwriter.spec datas)')
     ok(f'server setup skill: {found} files, as in the repository')
     check_skill_export(rep, expected)
+    check_training_skill(rep)
+
+
+def check_training_skill(rep):
+    """#68: the same two checks for the personal model training skill of the 修正 page: the frozen
+    app finds all its files, and its zip exports with every file, LF only, stamped."""
+    folder = '/'.join(TRAINING_SKILL)
+    expected = repo_skill_files(TRAINING_SKILL)
+    if expected < 4:                 # SKILL.md and the three scripts
+        fail(f'the repository has {expected} skill files under {folder}')
+    found = rep.get('training_skill_files')
+    if found != expected:
+        fail(f'the frozen app finds {found!r} files of the training skill, the repository has '
+             f'{expected}: {folder} is missing from the bundle (whisperwriter.spec datas)')
+    if rep.get('training_skill_export_ok') is not True:
+        fail(f"the frozen app could not export the training skill: "
+             f"{rep.get('training_skill_export_error')!r}")
+    cr = rep.get('training_skill_export_cr')
+    if not isinstance(cr, int) or isinstance(cr, bool) or cr != 0:
+        fail(f'the exported training skill has {cr!r} text entries with a CR (CRLF line ends): '
+             f'check .gitattributes and skill_export.to_lf')
+    if rep.get('training_skill_export_entries') != expected:
+        fail(f"the exported training skill has {rep.get('training_skill_export_entries')!r} "
+             f'entries, the repository has {expected}')
+    if rep.get('training_skill_export_stamped') is not True:
+        fail('the exported training SKILL.md does not carry the version it was exported with')
+    ok(f'training skill: {found} files; export: {expected} entries, LF only, stamped')
 
 
 def check_skill_export(rep, expected):

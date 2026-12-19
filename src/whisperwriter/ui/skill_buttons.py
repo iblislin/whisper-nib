@@ -97,11 +97,15 @@ def version_text(version, unknown=False):
     return tr(UNKNOWN_VERSION) if unknown else tr(DEV_VERSION)
 
 
-def main_look(inspection):
+def main_look(inspection, install_tip=None, update_tip=None):
     """(text, enabled, icon name, tooltip) of the left button for what was read; None reads as
-    nothing installed (the plain install text is what shows until the answer is in)."""
+    nothing installed (the plain install text is what shows until the answer is in).
+    `install_tip` / `update_tip` are the skill's own tooltips, already translated (#68: the
+    training skill); None: the server setup skill's."""
+    install_tip = install_tip if install_tip is not None else tr(INSTALL_TIP)
+    update_tip = update_tip if update_tip is not None else tr(UPDATE_TIP)
     if inspection is None or inspection.state == skill_install.NOT_INSTALLED:
-        return tr(INSTALL_TEXT), True, 'plus', tr(INSTALL_TIP)
+        return tr(INSTALL_TEXT), True, 'plus', install_tip
     new = version_text(inspection.app_version)
     note = ''
     if inspection.edited and inspection.state != skill_install.UNKNOWN:
@@ -121,28 +125,35 @@ def main_look(inspection):
                 tr(UPDATE_UNKNOWN_TIP))
     text = (tr(UPDATE_SAME_TEXT).format(version=new) if inspection.same_version
             else tr(UPDATE_TEXT).format(old=old, new=new))
-    return text, True, 'arrows-clockwise', tr(UPDATE_TIP) + note
+    return text, True, 'arrows-clockwise', update_tip + note
 
 
 class SkillButtons(Buttons):
     """The group. `on_main()` and `on_remove()` are called by the buttons (they look at the
     folder themselves); `reader()` returns an Inspection and runs on a worker thread; call
-    `changed()` after the folder was written."""
+    `changed()` after the folder was written.
 
-    def __init__(self, on_main, on_remove, reader, parent=None):
+    `tips` is a callable returning (install tooltip, update tooltip), translated, for a skill
+    other than the server one (#68), asked again at every `apply` so the language in force is
+    used; `names` the two buttons' object names (default MAIN_BUTTON, REMOVE_BUTTON)."""
+
+    def __init__(self, on_main, on_remove, reader, parent=None, tips=None,
+                 names=(MAIN_BUTTON, REMOVE_BUTTON), log_name='server skill'):
         super().__init__(parent)
         self._reader = reader
+        self._tips = tips
+        self._log_name = log_name
         self.inspection = None
         self._busy = False
         self._again = False
         self._relay = WorkerRelay()         # no parent; the worker holds it too (rule 3)
         self._relay.ready.connect(self._answered)
         self.main_button = QPushButton(tr(INSTALL_TEXT))
-        self.main_button.setObjectName(MAIN_BUTTON)
+        self.main_button.setObjectName(names[0])
         self.main_button.setAutoDefault(False)
         self.main_button.clicked.connect(lambda _checked=False: on_main())
         self.remove_button = QPushButton()
-        self.remove_button.setObjectName(REMOVE_BUTTON)
+        self.remove_button.setObjectName(names[1])
         self.remove_button.setAutoDefault(False)
         self.remove_button.setProperty(VARIANT, RED_VARIANT)
         self.remove_button.setProperty(ICON_ONLY, 'true')
@@ -166,7 +177,8 @@ class SkillButtons(Buttons):
         """Show `inspection` (None: not read yet) in place: text, icon, enabled, tooltip and the
         trash button's presence."""
         self.inspection = inspection
-        text, enabled, self._icon, tip = main_look(inspection)
+        install_tip, update_tip = self._tips() if self._tips is not None else (None, None)
+        text, enabled, self._icon, tip = main_look(inspection, install_tip, update_tip)
         self.main_button.setText(text)
         self.main_button.setEnabled(enabled)
         self.main_button.setToolTip(tip)
@@ -205,7 +217,7 @@ class SkillButtons(Buttons):
         self._busy = False
         inspection, error = result
         if error is not None:
-            print(f'settings: server skill: could not read the installed skill: {error}')
+            print(f'settings: {self._log_name}: could not read the installed skill: {error}')
         self.apply(inspection)
         if self._again:
             self._again = False

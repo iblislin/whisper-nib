@@ -41,6 +41,16 @@ DRAFTS = os.environ.get('WHISPER_REVIEW_DRAFTS') or os.path.join(REPO, 'recordin
 CORRECTIONS = os.environ.get('WHISPER_REVIEW_CORRECTIONS') or os.path.join(REPO, 'recordings', 'corrections.jsonl')
 WAVS_DIR = os.environ.get('WHISPER_REVIEW_WAVS') or os.path.join(REPO, 'recordings')
 
+# #186: a recording the user excluded from training in the correction window is never offered.
+# training_exclusion is this checkout's own module (src/ next to bin/).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+from whisperwriter import training_exclusion  # noqa: E402
+
+
+def excluded_wavs():
+    """The recordings excluded from training, read from the folder that holds the corrections."""
+    return training_exclusion.excluded_wavs(os.path.dirname(os.path.abspath(CORRECTIONS)))
+
 
 def load_jsonl(path):
     rows = []
@@ -134,17 +144,22 @@ def print_stats():
         print(f"  {action:8s}: {by_action.get(action, 0)}")
 
 
+def pending_drafts(drafts):
+    """The drafts still to review, lowest confidence (most likely wrong) first: not reviewed
+    yet, and not excluded from training in the correction window (#186)."""
+    done = already_reviewed(CORRECTIONS) | excluded_wavs()
+    return sorted(
+        (d for d in drafts if d.get('wav') not in done),
+        key=lambda d: d.get('avg_logprob', 0.0),
+    )
+
+
 def run_review():
     drafts = load_jsonl(DRAFTS)
     if not drafts:
         print(f"no drafts found at {DRAFTS}")
         return
-    done = already_reviewed(CORRECTIONS)
-    # Lowest confidence (most likely wrong) first.
-    pending = sorted(
-        (d for d in drafts if d.get('wav') not in done),
-        key=lambda d: d.get('avg_logprob', 0.0),
-    )
+    pending = pending_drafts(drafts)
     total = len(drafts)
     corrected_count = sum(1 for r in load_jsonl(CORRECTIONS) if r.get('action') == 'edit')
     accepted_count = sum(1 for r in load_jsonl(CORRECTIONS) if r.get('action') == 'accept')

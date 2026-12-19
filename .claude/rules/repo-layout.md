@@ -19,6 +19,7 @@ No `paths:` on purpose: this applies whenever a file is created, moved or delete
 | Translations | `translations/` | |
 | The remote transcription server's own code (gateway, key store) | `server/` | |
 | The agent skill that sets a server up, shipped with the app (`SKILL.md`, `scripts/`, `assets/`; #67). It is a folder an agent loads, so it is packaged whole | `server/skill/whisper-server-setup/` | `deploy/` (the Compose files it points at stay there) |
+| The agent skill that trains a personal model from the user's corrections, shipped with the app and offered on the 修正 page (`SKILL.md`, `scripts/`, `references/`; #68). It sits next to the training scripts it drives (the agent runs those from the release's source, not from this folder); packaged whole like the server one (`skill_export.TRAINING`, the Windows spec, `.gitattributes` LF) | `tools/gpu-train/skill/whisper-personal-training/` | `tools/gpu-train/` itself (a developer's scripts), `server/` |
 | How the server is deployed: container image definitions (`deploy/images/<name>/Dockerfile`, each with its `Dockerfile.dockerignore` allow-list and `licenses/` notices); the Compose project (`deploy/compose/`: `compose.yaml`, one overlay per hardware, `.env.example`, `README.md`); later the Helm chart (`deploy/helm/`) (server plan Tasks 17-19, #21) | `deploy/` | `server/` (that is code the images run, not how they are built or run) |
 | Config overlays selected with `bin/whisper-profile` (`profiles/<name>.yaml`, read by ConfigManager by that relative path, after the user's profiles folder `app_paths.user_profiles_dir()`). Only the neutral example ships (#43); personal profiles live outside the repository | `profiles/` | `src/` (user-selectable data, not code) |
 
@@ -28,7 +29,8 @@ many tools and docs point at them by path), the dependency manifest (`pyproject.
 `poetry.lock`, #17), `.gitignore`, `.gitattributes` (git reads it only from the
 checkout root or below: it routes the regenerated README screenshots `docs/images/**/*.png` to
 Git LFS, #81; `assets/` stays out of LFS because the app ships them and the tests read them from
-the checkout; and it keeps `server/skill/**` LF on every checkout, #126), `.github/`, `.claude/`,
+the checkout; and it keeps `server/skill/**` LF on every checkout, #126, and `tools/gpu-train/skill/**`,
+#68), `.github/`, `.claude/`,
 and the directories above. A new file at the root needs a reason written in the commit message,
 and this table updated.
 
