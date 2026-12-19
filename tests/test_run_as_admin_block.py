@@ -1,10 +1,10 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-「系統管理員權限」 at the top of Recording options (#159, ui/run_as_admin_block.py), and the click on
+「相容性」 at the end of the 「其他」 page (#159, ui/run_as_admin_block.py), and the click on
 the elevated-window notice that turns 「以系統管理員身分執行」 on (main.offer_run_as_admin).
 
-What is pinned: the block exists on Windows only, at the top of Recording options; both toggles are
+What is pinned: the block exists on Windows only, at the end of the Misc page, headed 「相容性」; both toggles are
 disabled until the state is read on a worker thread, then follow the registry and the task; the
 first toggle writes the RUNASADMIN layer at once and offers 「立即重新啟動」, which reaches the
 window's restart signal; the logon toggle is greyed with the reason for a standard account, runs
@@ -39,6 +39,7 @@ from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E40
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import run_as_admin as ra  # noqa: E402
+from whisperwriter.semantic_qt import DividingHeader  # noqa: E402
 from whisperwriter.ui import run_as_admin_block as rab  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
@@ -207,11 +208,19 @@ class InTheSettingsWindow(unittest.TestCase):
     def setUp(self):
         themed(self)
 
-    def test_windows_only_at_the_top_of_recording_options(self):
+    def test_windows_only_at_the_end_of_the_misc_page(self):
         win = env_window(self, ENVIRONMENTS['win32'])
         self.assertIsNotNone(win.run_as_admin_block)
-        layout = win.tab_pages['recording_options'].widget().layout()
-        self.assertIs(layout.itemAt(0).widget(), win.run_as_admin_block)
+        layout = win.tab_pages['misc'].widget().layout()
+        # the last widget of the page, before its closing spacer; not on Recording options
+        widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
+        widgets = [w for w in widgets if w is not None]
+        self.assertIs(widgets[-1], win.run_as_admin_block)
+        recording = win.tab_pages['recording_options'].widget().layout()
+        self.assertNotIn(win.run_as_admin_block,
+                         [recording.itemAt(i).widget() for i in range(recording.count())])
+        self.assertEqual(win.tabs.tabText(win.tabs.indexOf(win.tab_pages['misc'])), '其他')
+        self.assertEqual(win.run_as_admin_block.findChildren(DividingHeader)[0].text(), '相容性')
         linux = env_window(self, ENVIRONMENTS['linux (all tools)'])
         self.assertIsNone(linux.run_as_admin_block)
 

@@ -2904,8 +2904,8 @@ Takes effect after the program restarts.</source>
         <translation>要以系統管理員身分執行 WhisperNib 嗎？</translation>
     </message>
     <message>
-        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Recording options.</source>
-        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 錄音」關掉。</translation>
+        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › Compatibility.</source>
+        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 其他 › 相容性」關掉。</translation>
     </message>
     <message>
         <source>Switch to run as administrator</source>
@@ -3467,8 +3467,8 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
 <context>
     <name>run_as_admin_block</name>
     <message>
-        <source>Administrator rights</source>
-        <translation>系統管理員權限</translation>
+        <source>Compatibility</source>
+        <translation>相容性</translation>
     </message>
     <message>
         <source>Run as administrator</source>
