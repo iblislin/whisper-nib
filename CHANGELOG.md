@@ -7,6 +7,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **評測：CER 旁邊多了混合錯誤率（MER）、依文字別拆開的錯誤數與詞彙層指標（開發者工具，不影響聽寫）**：MER 把一個中文字、一個英文單字各算一個單位，聽錯一個長術語不再算成十幾個錯誤。評測集評分程式（`bin/whisper-evalset-score`）的表格在最後多了 MER、MER-zh、MER-en、en-share 四欄，原有各欄的數字不變；`tools/streaming-c/onnx/score.py`、`r6_engines.py cer`、`tools/streaming-d/score_ctc.py` 加 `--mer`；已存的 run 檔用 `tools/mer_report.py` 重算。公開集（Common Voice、長輸入）的參考沒有英文，MER 等於 CER；r4／r6 在維護者 50 段評估集上的重算、定義與限制見 `docs/research/metrics-mer.md`。**「77 % 的錯誤字元是英文／術語」是區段計數，逐單位對齊後英文只占約三分之一的 CER 錯誤，不要再當成錯誤的比例引用**（#176）。
+
 - **Windows：滑鼠從主視窗的左、右、下緣移進來時，游標應該不會再卡在調整大小的箭頭**：現在由主視窗自己決定內容區的游標形狀，不再依賴 Qt 有沒有偵測到滑鼠「進入」視窗。這是緩解措施：完成第一份逐字稿後為什麼會出現這個問題，還沒有在 Windows 上查明，也還沒在 Windows 上驗證過（#120）。
 
 ## 0.3.5-rc.1
