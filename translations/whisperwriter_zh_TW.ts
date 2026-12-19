@@ -352,6 +352,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正</translation>
     </message>
     <message>
+        <source>Floating window</source>
+        <translation>浮動視窗</translation>
+    </message>
+    <message>
+        <source>Open this view as a floating window. The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
+        <translation>以浮動視窗開啟這個畫面。浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
+    </message>
+    <message>
+        <source>A correction saved here does not change the current model right away: it is kept as a label. Once you have enough of them, the training skill (the buttons above) can train a personal model from them.</source>
+        <translation>在這裡存下的修正不會馬上改變目前的模型，而是留作標註。累積足夠的標註後，可以用上方按鈕取得的訓練 skill，拿這些標註訓練你自己的模型。</translation>
+    </message>
+    <message>
         <source>Transcripts</source>
         <translation>逐字稿</translation>
     </message>
@@ -518,14 +530,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Open log folder</source>
         <translation>開啟 log 資料夾</translation>
-    </message>
-    <message>
-        <source>Open as a floating window</source>
-        <translation>以浮動視窗開啟</translation>
-    </message>
-    <message>
-        <source>The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
-        <translation>浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
     </message>
 </context>
 <context>
@@ -1922,6 +1926,46 @@ Takes effect after the program restarts.</source>
         <translation>標註</translation>
     </message>
     <message>
+        <source>No speech in this segment</source>
+        <translation>這段沒有說話</translation>
+    </message>
+    <message>
+        <source>Undo &quot;No speech in this segment&quot;</source>
+        <translation>取消「這段沒有說話」</translation>
+    </message>
+    <message>
+        <source>Exclude from training</source>
+        <translation>不要用於訓練</translation>
+    </message>
+    <message>
+        <source>Use for training</source>
+        <translation>用於訓練</translation>
+    </message>
+    <message>
+        <source>Delete the audio and text of this record</source>
+        <translation>刪除這筆的聲音與文字</translation>
+    </message>
+    <message>
+        <source>Delete this record</source>
+        <translation>刪除這筆紀錄</translation>
+    </message>
+    <message>
+        <source>This record&apos;s audio and every copy of its text that WhisperNib keeps (the history, the corrections and labels, the review and evaluation files) are deleted from this computer.
+
+This cannot be undone.</source>
+        <translation>這筆紀錄的聲音，以及 WhisperNib 保存的每一份文字（歷史紀錄、修正與標註、檢閱與評估檔案），都會從這台電腦刪除。
+
+這個動作無法復原。</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>
@@ -2318,6 +2362,14 @@ Takes effect after the program restarts.</source>
     <message>
         <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
         <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+    <message>
+        <source>{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while {program} is in front. Click this notice to switch WhisperNib to 「Run as administrator」, or start {program} without administrator rights if it does not need them.</source>
+        <translation>{program} 以系統管理員權限執行，WhisperNib 沒有，所以 {program} 在前面時，Windows 不把按鍵交給 WhisperNib。按這則通知可以把 WhisperNib 改成「以系統管理員身分執行」；或者，{program} 若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+    <message>
+        <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. Click this notice to switch WhisperNib to 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
+        <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。按這則通知可以把 WhisperNib 改成「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
     </message>
 </context>
 <context>
@@ -2892,6 +2944,42 @@ Takes effect after the program restarts.</source>
         <translation>繼續轉寫</translation>
     </message>
     <message>
+        <source>Run WhisperNib as administrator?</source>
+        <translation>要以系統管理員身分執行 WhisperNib 嗎？</translation>
+    </message>
+    <message>
+        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › Compatibility.</source>
+        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 其他 › 相容性」關掉。</translation>
+    </message>
+    <message>
+        <source>Switch to run as administrator</source>
+        <translation>改用系統管理員身分執行</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>現在不要</translation>
+    </message>
+    <message>
+        <source>Takes effect at the next start</source>
+        <translation>下次啟動時生效</translation>
+    </message>
+    <message>
+        <source>WhisperNib runs as administrator from the next start; Windows asks UAC. Restart now?</source>
+        <translation>WhisperNib 下次啟動時會以系統管理員身分執行，Windows 會跳出 UAC 詢問。要立即重新啟動嗎？</translation>
+    </message>
+    <message>
+        <source>Restart now</source>
+        <translation>立即重新啟動</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍後</translation>
+    </message>
+    <message>
+        <source>The setting could not be changed: {reason}</source>
+        <translation>無法變更這個設定：{reason}</translation>
+    </message>
+    <message>
         <source>Cannot create {path}: {error}</source>
         <translation>無法建立 {path}：{error}</translation>
     </message>
@@ -3421,6 +3509,69 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     </message>
 </context>
 <context>
+    <name>run_as_admin_block</name>
+    <message>
+        <source>Compatibility</source>
+        <translation>相容性</translation>
+    </message>
+    <message>
+        <source>Run as administrator</source>
+        <translation>以系統管理員身分執行</translation>
+    </message>
+    <message>
+        <source>Lets the hotkey work while a program that runs as administrator is in front. Takes effect at the next start.
+
+Every start then shows the Windows UAC prompt. A standard account needs an administrator&apos;s password there, and WhisperNib then runs as that administrator, with that account&apos;s settings. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it.</source>
+        <translation>讓以系統管理員權限執行的程式在前面時，快捷鍵也能用。下次啟動時生效。
+
+之後每次啟動都會跳出 Windows 的 UAC 詢問。一般使用者帳號要在那裡輸入系統管理員的密碼，WhisperNib 也會以那個系統管理員帳號執行，用的是那個帳號的設定。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。</translation>
+    </message>
+    <message>
+        <source>Start at logon with highest privileges (no prompt)</source>
+        <translation>登入時以最高權限自動啟動（不再詢問）</translation>
+    </message>
+    <message>
+        <source>Only works for an administrator account. A Task Scheduler task starts WhisperNib as administrator each time you log on, without the UAC prompt. Turning it on or off asks UAC once.</source>
+        <translation>只對系統管理員帳號有用。「工作排程器」裡的一個工作會在你每次登入時以系統管理員身分啟動 WhisperNib，不跳出 UAC 詢問。開啟或關閉這個選項時，會跳出一次 UAC 詢問。</translation>
+    </message>
+    <message>
+        <source>Only for an administrator account; this Windows account is a standard one.</source>
+        <translation>只適用於系統管理員帳號；這個 Windows 帳號是一般使用者帳號。</translation>
+    </message>
+    <message>
+        <source>Only for the installed program.</source>
+        <translation>只適用於安裝版的程式。</translation>
+    </message>
+    <message>
+        <source>Takes effect at the next start</source>
+        <translation>下次啟動時生效</translation>
+    </message>
+    <message>
+        <source>WhisperNib runs as administrator from the next start; Windows asks UAC.</source>
+        <translation>WhisperNib 下次啟動時會以系統管理員身分執行，Windows 會跳出 UAC 詢問。</translation>
+    </message>
+    <message>
+        <source>WhisperNib runs without administrator rights from the next start.</source>
+        <translation>WhisperNib 下次啟動時會以一般權限執行。</translation>
+    </message>
+    <message>
+        <source>Restart now</source>
+        <translation>立即重新啟動</translation>
+    </message>
+    <message>
+        <source>The setting could not be changed</source>
+        <translation>無法變更這個設定</translation>
+    </message>
+    <message>
+        <source>Nothing was changed: the UAC prompt was declined.</source>
+        <translation>沒有變更：UAC 詢問被拒絕了。</translation>
+    </message>
+    <message>
+        <source>Task Scheduler ended with exit code {code}.</source>
+        <translation>工作排程器結束，結束碼 {code}。</translation>
+    </message>
+</context>
+<context>
     <name>semantic_qt</name>
     <message>
         <source>Delete</source>
@@ -3892,6 +4043,59 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>Show the status window at the selected position for 3 seconds</source>
         <translation>以目前選擇的位置顯示狀態視窗 3 秒</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:training_skill</name>
+    <message>
+        <source>Download the training skill</source>
+        <translation>下載訓練 skill</translation>
+    </message>
+    <message>
+        <source>Save the agent skill that trains a personal model from your corrections as a zip file. No network is needed.</source>
+        <translation>把「用你的修正訓練個人模型」的 agent skill 存成 zip 檔，不需要網路。</translation>
+    </message>
+    <message>
+        <source>Save the training skill</source>
+        <translation>儲存訓練 skill</translation>
+    </message>
+    <message>
+        <source>Put the unzipped whisper-personal-training folder in your coding agent&apos;s skills folder (for Claude Code: ~/.claude/skills/), then ask it to &quot;train a personal model from my corrections&quot;.</source>
+        <translation>把解壓後的 whisper-personal-training 資料夾放到你的 coding agent 的 skills 資料夾（例如 Claude Code 是 ~/.claude/skills/），再請它『用我的修正訓練個人模型』。</translation>
+    </message>
+    <message>
+        <source>Copy the personal model training skill into Claude Code&apos;s skills folder. Then you can ask Claude Code to train a model on your own corrections; it checks your data and your GPU first and asks you where to train.</source>
+        <translation>把個人模型訓練 skill 直接複製到 Claude Code 的 skills 資料夾，之後就能請 Claude Code 用你自己的修正訓練模型；它會先檢查你的資料與 GPU，再問你要在哪裡訓練。</translation>
+    </message>
+    <message>
+        <source>Replace the training skill in Claude Code with the one this app comes with. A model you trained before is not changed by this.</source>
+        <translation>用這個程式內附的訓練 skill 取代 Claude Code 裡的那份。之前訓練好的模型不會因此改變。</translation>
+    </message>
+    <message>
+        <source>Installed to {path}.
+
+Start a new Claude Code session: it loads the skill when it starts. Then ask it to &quot;train a personal model from my corrections&quot;.</source>
+        <translation>已安裝到 {path}。
+
+開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill；再請它「用我的修正訓練個人模型」。</translation>
+    </message>
+    <message>
+        <source>Updated {path}.
+
+Start a new Claude Code session: it loads the skill when it starts.</source>
+        <translation>已更新 {path}。
+
+開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill。</translation>
+    </message>
+    <message>
+        <source>Remove the personal model training skill from Claude Code?
+{path}</source>
+        <translation>要把個人模型訓練 skill 從 Claude Code 移除嗎？
+{path}</translation>
+    </message>
+    <message>
+        <source>Only this folder is touched. Your recordings, your corrections and any model you trained stay as they are.</source>
+        <translation>只會動到這個資料夾。你的錄音、修正與訓練好的模型都不受影響。</translation>
     </message>
 </context>
 <context>

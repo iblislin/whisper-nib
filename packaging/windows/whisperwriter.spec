@@ -86,16 +86,19 @@ datas = [
 # (skill_export.skill_dir reads <bundle>/server/skill/whisper-server-setup), so the whole folder is
 # bundled, file by file (the same relative layout; bytecode is not part of it). The selftest counts
 # the files the frozen app finds and CI fails the build unless that equals the repository's
-# (selftest.add_skill, ci.check_skill).
-SKILL_SRC = os.path.join(ROOT, 'server', 'skill', 'whisper-server-setup')
-for _folder, _dirs, _names in os.walk(SKILL_SRC):
-    _dirs[:] = sorted(d for d in _dirs if d != '__pycache__')
-    for _name in sorted(_names):
-        if not _name.endswith('.pyc'):
-            datas.append((os.path.join(_folder, _name),
-                          os.path.normpath(os.path.join(
-                              'server', 'skill', 'whisper-server-setup',
-                              os.path.relpath(_folder, SKILL_SRC)))))
+# (selftest.add_skill, ci.check_skill). The personal model training skill (#68, the 修正 page) is
+# bundled the same way from tools/gpu-train/skill/whisper-personal-training (skill_export.TRAINING).
+SKILL_FOLDERS = (('server', 'skill', 'whisper-server-setup'),
+                 ('tools', 'gpu-train', 'skill', 'whisper-personal-training'))
+for _relative in SKILL_FOLDERS:
+    SKILL_SRC = os.path.join(ROOT, *_relative)
+    for _folder, _dirs, _names in os.walk(SKILL_SRC):
+        _dirs[:] = sorted(d for d in _dirs if d != '__pycache__')
+        for _name in sorted(_names):
+            if not _name.endswith('.pyc'):
+                datas.append((os.path.join(_folder, _name),
+                              os.path.normpath(os.path.join(
+                                  *_relative, os.path.relpath(_folder, SKILL_SRC)))))
 # OpenCC's dictionaries (.ocd2) and config JSON live inside the package.
 datas += collect_data_files('opencc')
 binaries = collect_dynamic_libs('opencc')

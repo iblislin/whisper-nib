@@ -259,6 +259,21 @@ class RemoteKeys:
             return True
         return False
 
+    def paste_over(self):
+        """A paste has ended, whether a key went out or not (nothing was recognised, the screen
+        locked, our own window in front, an error). On GNOME the session a dictation opened at its
+        start ends with it: only press() closed it before, so a dictation that pressed no key left
+        the desktop's sharing indicator on until the next one (seen on GNOME 51, tools/gnome-test).
+        A session being opened is waited for, as press() does; one kept on purpose (keep_open,
+        allowed_once) stays."""
+        if self.keep_open or self._state != ALLOWED:
+            return
+        opening = self._opening
+        if opening is not None:
+            opening.wait(OPEN_WAIT_S)
+        if self._state == ALLOWED:
+            self.close()
+
     @staticmethod
     def _keys(chord):
         names = chord.split('+')

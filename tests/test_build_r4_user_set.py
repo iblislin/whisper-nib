@@ -325,8 +325,10 @@ class DisjointnessAssertion(unittest.TestCase):
         """If select() ever stops excluding eval clips, build() must still refuse."""
         real_select = b.select
 
-        def broken_select(rows, rec_dir, eval_set, max_seconds=b.MAX_SECONDS, sessions=None):
-            return real_select(rows, rec_dir, set(), max_seconds, sessions)   # ignores the eval set
+        def broken_select(rows, rec_dir, eval_set, max_seconds=b.MAX_SECONDS, sessions=None,
+                          excluded=frozenset()):
+            # ignores the eval set
+            return real_select(rows, rec_dir, set(), max_seconds, sessions, excluded)
 
         with tempfile.TemporaryDirectory() as t:
             rec = make_rec_dir(t, eval_lines=EVAL_LINES)
