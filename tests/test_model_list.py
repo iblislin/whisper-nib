@@ -768,6 +768,7 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'opening')
         self.assertFalse(panel.download_row('q8_0').isHidden())
         self.settle(panel)
+        self.let_it_finish()            # #185's held download ends only when released
         self.assertTrue(pump(lambda: self.ctl.download_key is None))
 
     def test_nothing_the_user_opened_is_closed_by_the_list(self):
