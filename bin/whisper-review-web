@@ -59,6 +59,16 @@ HISTORY = os.environ.get('WHISPER_REVIEW_HISTORY') or os.path.join(
 # Overridable for tests: a canned journalctl-style text blob instead of actually
 # shelling out, and/or disabling the journal/history correlation step entirely.
 JOURNAL_FIXTURE = os.environ.get('WHISPER_REVIEW_JOURNAL_FIXTURE')
+
+# #186: a recording the user excluded from training in the correction window is never offered
+# and never labelled. training_exclusion is this checkout's own module (src/ next to bin/).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
+from whisperwriter import training_exclusion  # noqa: E402
+
+
+def excluded_wavs():
+    """The recordings excluded from training, read from the folder that holds the corrections."""
+    return training_exclusion.excluded_wavs(os.path.dirname(os.path.abspath(CORRECTIONS)))
 SKIP_SENT_MATCH = os.environ.get('WHISPER_REVIEW_SKIP_SENT_MATCH') == '1'
 
 TAIPEI = timezone(timedelta(hours=8))
@@ -291,9 +301,11 @@ class ReviewState:
         self.sent_exact_count = exact_count
         self.sent_partial_count = partial_count
 
-        # Sort lowest avg_logprob first, same ordering as the CLI.
+        # Sort lowest avg_logprob first, same ordering as the CLI. A recording excluded from
+        # training in the correction window (#186) is never offered.
+        excluded = excluded_wavs()
         self.ordered = sorted(
-            (d for d in self.drafts if 'wav' in d),
+            (d for d in self.drafts if 'wav' in d and d['wav'] not in excluded),
             key=lambda d: d.get('avg_logprob', 0.0),
         )
 
@@ -340,6 +352,8 @@ class ReviewState:
     def append_correction(self, wav, draft, corrected, button):
         if button not in ACTION_SOURCE:
             raise ValueError(f'unknown action: {button}')
+        if wav in excluded_wavs():
+            raise ValueError('this recording is excluded from training')   # #186
         action, source = ACTION_SOURCE[button]
         rec = {
             'wav': wav,

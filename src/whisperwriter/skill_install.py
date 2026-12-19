@@ -6,6 +6,10 @@ afterwards (#128): the same files and the same version stamp as the zip of skill
 written to `<Claude Code config folder>/skills/whisper-server-setup/`, with a manifest that lets
 the app tell later which version is there and whether anyone edited it.
 
+The personal model training skill (#68) is installed, inspected and removed the same way, into
+`skills/whisper-personal-training/`: `target`, `inspect`, `install` and `remove` take `skill=` (a
+`skill_export.Skill`, default the server one), and what follows holds for each skill alone.
+
 - The config folder is `$CLAUDE_CONFIG_DIR` when that is set and not empty, else `~/.claude`
   (the user's profile folder on Windows).
 - **The manifest** `.whispernib-skill.json` sits in the skill's folder: `format` (1), `version`
@@ -132,9 +136,10 @@ def skills_dir(environ=None):
     return os.path.join(config_dir(environ), 'skills')
 
 
-def target(environ=None):
-    """Where the skill goes: `<config folder>/skills/whisper-server-setup`."""
-    return os.path.join(skills_dir(environ), skill_export.SKILL_NAME)
+def target(environ=None, skill=skill_export.SERVER):
+    """Where the skill goes: `<config folder>/skills/<skill name>` (`whisper-server-setup`,
+    `whisper-personal-training`)."""
+    return os.path.join(skills_dir(environ), skill.name)
 
 
 def backups_dir(dest=None):
@@ -144,8 +149,8 @@ def backups_dir(dest=None):
     return os.path.join(os.path.dirname(os.path.dirname(dest)), BACKUP_DIR)
 
 
-def exists(environ=None):
-    return os.path.lexists(target(environ))
+def exists(environ=None, skill=skill_export.SERVER):
+    return os.path.lexists(target(environ, skill))
 
 
 def is_link(path):
@@ -292,8 +297,10 @@ def compare_versions(left, right):
     return (a > b) - (a < b)
 
 
-def _app_hashes(version, root):
-    return {name: _sha256(data) for name, data, _mode in skill_export.skill_contents(version, root)}
+def _app_hashes(version, root, skill=skill_export.SERVER):
+    return {name: _sha256(data)
+            for name, data, _mode in skill_export.skill_contents(
+                version, root, **skill_export.skill_kw(skill))}
 
 
 class _Audit(NamedTuple):
@@ -333,9 +340,9 @@ def _link_target(path):
         return None
 
 
-def inspect(app_version, dest=None, root=None, compare_content=True):
-    """What is installed at `dest` (default: target()) set against this app's skill (`root`,
-    default: its own) stamped with `app_version` (None: a build without a version). Reads the
+def inspect(app_version, dest=None, root=None, compare_content=True, skill=skill_export.SERVER):
+    """What is installed at `dest` (default: target() of `skill`) set against this app's `skill`
+    (`root`, default: its own) stamped with `app_version` (None: a build without a version). Reads the
     folder's files, so it belongs on a worker thread when a page asks. A ValueError or an OSError
     from reading the app's own skill is raised.
 
@@ -343,7 +350,7 @@ def inspect(app_version, dest=None, root=None, compare_content=True):
     the folder holds (the removal, which must work even when this installation's skill is
     damaged). A copy of the app's version, or of a build without one, is then called CURRENT
     without looking at its content."""
-    dest = dest or target()
+    dest = dest or target(skill=skill)
     if not os.path.lexists(dest):
         return Inspection(NOT_INSTALLED, dest, app_version=app_version)
     if is_link(dest) or not os.path.isdir(dest):
@@ -359,7 +366,7 @@ def inspect(app_version, dest=None, root=None, compare_content=True):
     order = compare_versions(installed, app_version)
     same_version = False
     if order is None or order == 0:     # the version cannot say: the content does
-        if not compare_content or audit.manifest['files'] == _app_hashes(app_version, root):
+        if not compare_content or audit.manifest['files'] == _app_hashes(app_version, root, skill):
             state = CURRENT
         else:
             state, same_version = OLDER, order == 0
@@ -414,10 +421,11 @@ def _move_aside(dest, now=None):
 
 # -- install ----------------------------------------------------------------------------------
 
-def _write_tree(folder, version, root):
+def _write_tree(folder, version, root, skill=skill_export.SERVER):
     os.mkdir(folder)
     hashes = {}
-    for name, data, mode in skill_export.skill_contents(version, root):
+    for name, data, mode in skill_export.skill_contents(version, root,
+                                                        **skill_export.skill_kw(skill)):
         path = os.path.join(folder, *name.split('/'))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'wb') as f:
@@ -445,14 +453,14 @@ def _must_keep(dest):
     return not is_link(dest) and not _proved_unedited(dest)
 
 
-def install(version, dest=None, root=None, now=None):
-    """Write the skill (SKILL.md stamped with `version`, None: unchanged, and the manifest) to
-    `dest` (default: target()), replacing a folder that is there. The old folder is looked at now:
+def install(version, dest=None, root=None, now=None, skill=skill_export.SERVER):
+    """Write `skill` (SKILL.md stamped with `version`, None: unchanged, and the manifest) to
+    `dest` (default: target() of `skill`), replacing a folder that is there. The old folder is looked at now:
     an edited one, or one without a usable manifest, is kept in the backup place (`backup` of the
     result), a link is replaced and its target left alone, an unedited one is deleted. Raises
     OSError (or ValueError for a SKILL.md without its version line, or a skill folder without
     files) and leaves the old folder, if any, untouched; returns Installed."""
-    dest = dest or target()
+    dest = dest or target(skill=skill)
     parent = os.path.dirname(dest)
     name = os.path.basename(dest)
     fresh = os.path.join(parent, f'.{name}.new-{os.getpid()}')
@@ -462,7 +470,7 @@ def install(version, dest=None, root=None, now=None):
     try:
         _remove(fresh)                  # the leftover of an earlier crash of this very process id
         simulate.fire('export')         # #69: `--simulate-error export`, as a zip write
-        _write_tree(fresh, version, root)
+        _write_tree(fresh, version, root, skill)
         replaced = os.path.lexists(dest)
         if replaced:
             parked = f'{dest}.bak'
@@ -500,12 +508,12 @@ def install(version, dest=None, root=None, now=None):
 
 # -- remove -----------------------------------------------------------------------------------
 
-def remove(dest=None, now=None):
-    """Take the skill out of Claude Code, looking at the folder now. A link: the link only. A
+def remove(dest=None, now=None, skill=skill_export.SERVER):
+    """Take `skill` out of Claude Code, looking at the folder now. A link: the link only. A
     folder proved unedited: deleted. Any other (edited, extra files, no usable manifest): moved to
     the backup place. Raises OSError and leaves the folder as it was when the first step fails;
     returns Removed."""
-    dest = dest or target()
+    dest = dest or target(skill=skill)
     simulate.fire('skill-remove')       # `--simulate-error skill-remove`: a folder that will not go
     if not os.path.lexists(dest):
         return Removed(dest, ABSENT)

@@ -38,11 +38,14 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 from whisperwriter import label_rules  # noqa: E402
+from whisperwriter import training_exclusion  # noqa: E402
 
 EXAMPLES_PER_RULE = 3
 # (file relative to the recordings folder, the human field, the field written next to it)
 TARGETS = (('corrections.jsonl', 'corrected', 'corrected_normalized'),
            (os.path.join('evalset', 'evalset.jsonl'), 'ref', 'ref_normalized'))
+# The field naming the record a row belongs to, per file (#186: an excluded record is skipped).
+RECORD_FIELDS = {'corrections.jsonl': 'wav', os.path.join('evalset', 'evalset.jsonl'): 'source_wav'}
 
 
 class FileChanged(RuntimeError):
@@ -55,6 +58,7 @@ class Report:
         self.lines = 0
         self.unparseable = 0
         self.labels = 0                 # rows with a human text to normalise
+        self.excluded = 0               # rows of records excluded from training (#186), untouched
         self.rows_changed = 0           # rows whose normalised text differs from the human one
         self.rows_rewritten = 0         # rows that gain or change the two fields
         self.reformatted = 0            # rewritten rows whose line was not json.dumps' own format
@@ -70,8 +74,12 @@ def _short_id(row):
     return str(name)[:23]
 
 
-def process_bytes(data, text_field, out_field, path='-'):
-    """(Report, new bytes or None when no line changes) for the content of one file."""
+def process_bytes(data, text_field, out_field, path='-', excluded=frozenset(), record_field='wav'):
+    """(Report, new bytes or None when no line changes) for the content of one file.
+
+    A row whose record (`record_field`: the wav of a correction, the source wav of an eval clip)
+    is in `excluded` (training_exclusion, #186) is left exactly as it is, counted, and none of
+    its text reaches the report."""
     report = Report(path)
     lines = data.split(b'\n')
     out = []
@@ -87,6 +95,9 @@ def process_bytes(data, text_field, out_field, path='-'):
             continue
         text = row.get(text_field) if isinstance(row, dict) else None
         if not isinstance(text, str) or not text:
+            continue
+        if row.get(record_field) in excluded:
+            report.excluded += 1
             continue
         report.labels += 1
         same_format = json.dumps(row, ensure_ascii=False).encode('utf-8') == raw
@@ -148,13 +159,13 @@ def write_atomically(path, new_data, expected_stat, now=time.localtime):
     return backup
 
 
-def run_file(path, text_field, out_field, dry_run):
+def run_file(path, text_field, out_field, dry_run, excluded=frozenset(), record_field='wav'):
     """Process one file. (Report, backup path or None)."""
     st = os.stat(path)
     expected = (st.st_size, st.st_mtime_ns)
     with open(path, 'rb') as f:
         data = f.read()
-    report, new_data = process_bytes(data, text_field, out_field, path)
+    report, new_data = process_bytes(data, text_field, out_field, path, excluded, record_field)
     backup = None
     if new_data is not None and not dry_run:
         backup = write_atomically(path, new_data, expected)
@@ -164,6 +175,7 @@ def run_file(path, text_field, out_field, dry_run):
 def print_report(report, dry_run, out=print):
     out(f'{report.path}: {report.lines} rows, {report.labels} with a human text, '
         f'{report.unparseable} not parseable (kept as they are)')
+    out(f'  rows of records excluded from training, left as they are: {report.excluded}')
     out(f'  rows whose normalised text differs from the human text: {report.rows_changed}')
     out(f'  rows that {"would gain" if dry_run else "gained"} or {"would change" if dry_run else "changed"}'
         f' the two fields: {report.rows_rewritten}')
@@ -189,16 +201,19 @@ def main(argv=None):
                     help='print the counts, the examples and every keep-list repair; write nothing')
     args = ap.parse_args(argv)
 
-    todo = [(os.path.join(args.recordings, rel), text, out) for rel, text, out in TARGETS]
+    todo = [(os.path.join(args.recordings, rel), text, out, RECORD_FIELDS[rel])
+            for rel, text, out in TARGETS]
     todo = [t for t in todo if os.path.isfile(t[0])]
+    excluded = training_exclusion.excluded_wavs(args.recordings)
     if not todo or not os.path.isfile(todo[0][0]):
         print(f'ERROR: no corrections.jsonl in {args.recordings}', file=sys.stderr)
         return 2
     print(f'rules {label_rules.NORMALIZED_RULES}{"  (DRY RUN: nothing is written)" if args.dry_run else ""}')
     status = 0
-    for path, text_field, out_field in todo:
+    for path, text_field, out_field, record_field in todo:
         try:
-            report, backup = run_file(path, text_field, out_field, args.dry_run)
+            report, backup = run_file(path, text_field, out_field, args.dry_run, excluded,
+                                      record_field)
         except FileChanged:
             print(f'ERROR: {path} changed while it was being normalised; nothing was replaced '
                   f'(a backup copy was made). Run again.', file=sys.stderr)

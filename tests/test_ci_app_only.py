@@ -309,6 +309,14 @@ class LegacyModels(unittest.TestCase):
             quiet(ci.check_no_legacy_names, env)
 
 
+def training_skill_fields():
+    """#68: what a passing selftest says about the personal model training skill."""
+    n = ci.repo_skill_files(ci.TRAINING_SKILL)
+    return {'training_skill_files': n, 'training_skill_export_ok': True,
+            'training_skill_export_error': None, 'training_skill_export_entries': n,
+            'training_skill_export_cr': 0, 'training_skill_export_stamped': True}
+
+
 def full_report(**over):
     log = tempfile.NamedTemporaryFile('w', suffix='.log', delete=False, encoding='utf-8')
     log.write('server | ready\napp    | started\n')
@@ -322,6 +330,7 @@ def full_report(**over):
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
+           **training_skill_fields(),
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
            'model_source': 'bundled', 'model_file': models.BUNDLED_FILE}
@@ -339,6 +348,7 @@ def no_model_report(**over):
            'skill_files': ci.repo_skill_files(), 'skill_export_ok': True, 'skill_export_error': None,
            'skill_export_entries': ci.repo_skill_files(), 'skill_export_cr': 0,
            'skill_export_stamped': True, 'library_held': False,
+           **training_skill_fields(),
            'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True, 'icons': 37,
                            'noto_flags': 10},
            'update_token': 'absent', 'variant': 'app', 'version': '0.2.0-rc.5'}

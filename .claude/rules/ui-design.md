@@ -557,8 +557,14 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   then opens the new folder. Guarded by `tests/test_audio_export.py`, `tests/test_export_toolbox.py::
   AudioExport` and `tests/test_transcripts_view.py::AudioExport`; the notes are
   `docs/transcript-audio-export.md`.
-- **The 修正 page's top is three rows** (#105, maintainer 2026-12-14): the 「以浮動視窗開啟」 button alone,
-  left-aligned at its natural size; the four label statistics in equal columns across the whole width
+- **The 修正 page's top is three rows** (#105, maintainer 2026-12-14; row 1 changed by #68, 2026-12-19):
+  row 1 is the 「浮動視窗」 button (the short text; the full sentence is its tooltip) followed by the
+  personal model training skill's buttons, the same as Settings > API's server skill (「下載訓練 skill」,
+  then the `ui buttons` group 「安裝到 Claude Code」 with its red trash button), left-aligned at their
+  natural sizes in one `FlowLayout` that wraps (`ui/training_skill_row.py`), with a download's
+  confirmation and 「開啟資料夾」 under it; then one line in the page's description style (role `count`)
+  saying that a saved correction is a label for training, not a change of the model now; the four label
+  statistics in equal columns across the whole width
   (`ui/widgets/equal_columns_layout.py`: four columns, else 2 x 2, else one, never wider than the page),
   each ONE `ui labeled right labeled input` (`semantic_qt.LabeledInput(control, unit, icon=...)`: icon label,
   read-only number, unit label); and one `ui small progress` ratio bar (`ui/ratio_bar.py`) across the full
