@@ -858,6 +858,7 @@ def _post_processing_part(section):
         'opencc_keep': config_models.list_items(section.get('opencc_keep')),
         'replacements': config_models.list_items(section.get('replacements')),
         'fullwidth_comma': bool(section.get('fullwidth_comma')),
+        'numerals_to_digits': bool(section.get('numerals_to_digits')),
         'exclamation_to_period': bool(section.get('exclamation_to_period')),
         'collapse_punctuation': bool(section.get('collapse_punctuation')),
         'cjk_latin_spacing': bool(section.get('cjk_latin_spacing')),

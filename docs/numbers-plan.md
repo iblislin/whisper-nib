@@ -75,3 +75,21 @@ Arabic digits. Paste the raw numbers and the per-clip differences that drive the
   `opencc_keep` words.
 - Tests: a curated case list (positives and idiom negatives) in both Traditional and mixed
   zh/en, plus the eval set unchanged-or-better check.
+
+### Layer 3 as built (2026-12-18)
+
+- The maintainer decided eight rules on 2026-12-18 (issue #5, last comment) from an inventory of
+  13,132 dictated lines, and chose our own whitelist rules over `cn2an`. They are implemented in
+  `src/whisperwriter/numerals.py`, run by `postprocess.numerals_to_digits` as the setting
+  `post_processing.numerals_to_digits` (default on, Text adjustments); the rules as implemented are
+  in `docs/rewrite-specs/transcription.md` §5.5.
+- Order, decided by test: after OpenCC (the rules are written in Traditional characters, so
+  `五分钟` becomes `5分鐘` only after conversion) and before the replacements (their output is
+  never changed); `opencc_keep` words are left alone.
+- English spelled numbers (`text2num`) are not handled: the inventory had about a dozen, all
+  English phrases (`option one`).
+- Tests: `tests/numerals_cases.json` (made-up sentences, one name prefix per rule) and
+  `tests/test_numerals.py` (the fixed words of rule 1 in many neighbourhoods, the pipeline order,
+  linear time). Run over the private inventory the rules changed 156 of 13,132 lines; the
+  misfires found there (四周, 十字路口, 一二三 as a list, 七、八、九章, 三週四週五週) became cases.
+- Not done: the eval set unchanged-or-better check (the eval set is not in the repository).

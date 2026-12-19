@@ -581,10 +581,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>快捷鍵</translation>
     </message>
     <message>
-        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q.
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit, punctuation key or F1-F24, such as Win+Q, Ctrl+Alt+Q or Ctrl+/.
+
+Left and right Ctrl, Alt, Shift and Win cannot be told apart: Windows takes either side, so Right Ctrl+/ and Left Ctrl+/ are the same hotkey.
 
 If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
-        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字、標點符號鍵或 F1～F24，例如 Win+Q、Ctrl+Alt+Q 或 Ctrl+/。
+
+Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受，所以右 Ctrl+/ 和左 Ctrl+/ 是同一個快捷鍵。
 
 如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
     </message>
@@ -1311,6 +1315,31 @@ Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chi
 • pynput：逐鍵打字。
 • ydotool 和 dotool（Linux）：透過核心打字，在 Wayland 下也能用。
 • clipboard：一次貼上。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.numerals_to_digits</name>
+    <message>
+        <source>Numbers as digits</source>
+        <translation>數字寫成阿拉伯數字</translation>
+    </message>
+    <message>
+        <source>Write Chinese numerals as Arabic digits where a number is meant, and leave words and counting in Chinese:
+• 10 and above with a measure word: 十九床 becomes 19床, 一百二十頁 becomes 120頁.
+• 2 to 9 with a unit of time or measure: 五分鐘 becomes 5分鐘, 兩頁 becomes 2頁; with other measure words they stay (兩個, 五條).
+• Dates and times: 十二月五號 becomes 12月5號, 早上十點 becomes 早上10點; weekdays stay (禮拜五, 週二).
+• Places in a document: 第六頁 becomes 第6頁; list ordinals stay (第一個, 第二點).
+• Digits read one by one: 六三七 becomes 637. 百分之五 becomes 5%.
+
+Stays: 一 with a measure word (一個, 一分鐘), set words (一下, 一些, 一樣, 這一段, 四周), approximations and ranges (兩三秒, 十幾萬, 二到三個), decimals and fractions, and the words of the OpenCC keep list. Runs after the OpenCC conversion and before the replacements.</source>
+        <translation>指數量的中文數字寫成阿拉伯數字，詞語和口語的數法維持中文：
+• 10 以上接量詞：十九床 變成 19床，一百二十頁 變成 120頁。
+• 2 到 9 接時間或計量單位：五分鐘 變成 5分鐘，兩頁 變成 2頁；接其他量詞維持中文（兩個、五條）。
+• 日期與時間：十二月五號 變成 12月5號，早上十點 變成 早上10點；星期維持中文（禮拜五、週二）。
+• 文件裡的位置：第六頁 變成 第6頁；列點的序數維持中文（第一個、第二點）。
+• 逐字念的數字：六三七 變成 637。百分之五 變成 5%。
+
+維持中文的有：一接量詞（一個、一分鐘）、固定詞（一下、一些、一樣、這一段、四周）、概數與範圍（兩三秒、十幾萬、二到三個）、小數與分數，以及 OpenCC 保留詞清單裡的詞。在 OpenCC 轉換之後、固定替換之前執行。</translation>
     </message>
 </context>
 <context>
@@ -2270,6 +2299,25 @@ Takes effect after the program restarts.</source>
     <message>
         <source>This can take a minute or more right after the computer has started. The window opens by itself when it is ready.</source>
         <translation>電腦剛開機時可能要一分多鐘，好了會自動打開視窗。</translation>
+    </message>
+</context>
+<context>
+    <name>elevated_window</name>
+    <message>
+        <source>The hotkey does not work in {program}</source>
+        <translation>快捷鍵在 {program} 裡沒有作用</translation>
+    </message>
+    <message>
+        <source>{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while {program} is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start {program} without administrator rights if it does not need them.</source>
+        <translation>{program} 以系統管理員權限執行，WhisperNib 沒有，所以 {program} 在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，{program} 若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+    <message>
+        <source>The hotkey does not work in the program in front</source>
+        <translation>快捷鍵在前面的程式裡沒有作用</translation>
+    </message>
+    <message>
+        <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
+        <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
     </message>
 </context>
 <context>

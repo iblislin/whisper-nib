@@ -18,7 +18,6 @@ import os
 import stat
 import sys
 import tempfile
-import time
 import unittest
 
 import numpy as np
@@ -33,6 +32,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
+from wait_support import assert_within
 from whisperwriter.evalset import store
 from whisperwriter.evalset import ui
 
@@ -60,15 +60,6 @@ def make_recordings(tmp):
             f.write(f'{wav}\t1.50\t{MARKER} 測試 {wav} \n')
     for wav, seconds in ROWS:
         write_wav(os.path.join(tmp, wav), seconds)
-
-
-def wait_until(cond, timeout=5.0):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if cond():
-            return True
-        QTest.qWait(10)
-    return cond()
 
 
 def records(rec_dir):
@@ -144,7 +135,9 @@ class UiTestCase(unittest.TestCase):
         win = ui.ListenWindow(self.rec)
         self.addCleanup(win.close)
         win.show()
-        self.assertTrue(wait_until(lambda: win.is_ready), 'queue never finished loading')
+        # The queue is read on a worker thread (ms normally); a loaded full suite can hold the
+        # process for seconds, so wait with the suite's limit, not a fixed 5 s (#163, #135).
+        assert_within(self, lambda: win.is_ready, 'the listen queue to finish loading')
         return win
 
     def read_window(self, lines=('第一句。', '第二句。', '第三句。')):

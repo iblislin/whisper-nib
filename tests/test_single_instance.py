@@ -1589,17 +1589,34 @@ class ProcessSpec(unittest.TestCase):
     RACE_SKEW_S = 0.050
     RACE_RETRIES = 3
 
+    def spawn_racer(self, start_at, env):
+        """A launch of a raced pair. Its primary serves until the test closes its stdin (#160):
+        one that left after a fixed time handed its lock to a partner held up longer than that
+        (a loaded machine, swapping), which then became PRIMARY in its own right. That is a
+        correct hand-over, but the pair then read [primary, primary], twice in full suites."""
+        return self.spawn('', start_at=start_at, env=env, stay=-1, stdin=True)
+
+    def finish_pair(self, a, b):
+        """Both outcome lines, then let the primary go and wait for both."""
+        lines = [p.stdout.readline().split() for p in (a, b)]
+        for p in (a, b):
+            p.stdin.close()             # the primary quits; the other launch has exited already
+        for p in (a, b):
+            p.wait(30)
+        return lines
+
     def run_race_batch(self, first, batch):
         start_at = time.time() + 1.5          # after both have imported PySide6
         running = []
         for i in range(first, first + batch):
             env = self.env(f'race{i}-{start_at:.3f}')
-            running.append((self.spawn('', start_at=start_at, env=env),
-                            self.spawn('', start_at=start_at, env=env)))
+            running.append((self.spawn_racer(start_at, env), self.spawn_racer(start_at, env)))
         skews, late = [], 0
         for i, (a, b) in enumerate(running, start=first):
-            (oa, ta, sa), (ob, tb, sb) = self.outcome(a), self.outcome(b)
-            self.assertEqual(sorted([oa, ob]), sorted([PRIMARY, WOKE]), f'pair {i}')
+            lines = self.finish_pair(a, b)
+            (oa, ta, sa), (ob, tb, sb) = lines
+            self.assertEqual(sorted([oa, ob]), sorted([PRIMARY, WOKE]),
+                             f'pair {i}: {lines}, start instant {start_at:.6f}')
             late += sum(float(s) >= start_at for s in (sa, sb))
             skews.append(abs(float(ta) - float(tb)))
         return skews, late
@@ -1622,6 +1639,39 @@ class ProcessSpec(unittest.TestCase):
         print(f'\n  {pairs} raced pairs, claim start skew: max {all_skews[-1] * 1000:.1f} ms, '
               f'median {all_skews[len(all_skews) // 2] * 1000:.1f} ms; batches rerun: {reruns}',
               file=sys.stderr)
+
+    # Longer than the 3 s the race primary used to stay (#160), with a margin for a slow exit.
+    HELD_S = 4.5
+
+    def test_a_raced_launch_held_up_longer_than_the_old_stay_still_wakes_its_primary(self):
+        """#160, deterministically: one launch of a raced pair is stopped (SIGSTOP, only this
+        test's own process) before its claim and resumed HELD_S after the other became primary.
+        It must wake that primary. With the race primary of before #160 (`--stay 3.0`) it found
+        the lock free and reported PRIMARY too: the [primary, primary] seen in full suites,
+        which was two launches one after the other, never two at once."""
+        start_at = time.time() + 1.5
+        env = self.env(f'held-{start_at:.3f}')
+        primary = self.spawn_racer(start_at, env)
+        held = self.spawn_racer(start_at, env)
+        os.kill(held.pid, signal.SIGSTOP)
+        self.addCleanup(self.resume, held)        # before kill_all (cleanups run in reverse)
+        outcome, claimed, _ = primary.stdout.readline().split()
+        self.assertEqual(outcome, PRIMARY)
+        time.sleep(self.HELD_S)                   # the stimulus: how long the launch is held up
+        os.kill(held.pid, signal.SIGCONT)
+        late, held_claimed, _ = held.stdout.readline().split()
+        primary.stdin.close()
+        held.stdin.close()
+        primary.wait(30)
+        held.wait(30)
+        # the held launch claimed only after the old stay was over: the scenario is the right one
+        self.assertGreater(float(held_claimed) - float(claimed), 3.0)
+        self.assertEqual(late, WOKE)
+
+    @staticmethod
+    def resume(p):
+        if p.poll() is None:
+            os.kill(p.pid, signal.SIGCONT)
 
     def test_a_sigkilled_holder_does_not_block_the_next_launch(self):
         holder = self.spawn('kill', mode='hold', stay=60)

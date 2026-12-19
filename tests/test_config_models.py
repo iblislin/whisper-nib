@@ -109,6 +109,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.playful_status_text': True,                  # 0.2.2 #70
                    'misc.status_opacity': 80,                         # 0.2.2 #10
                    'post_processing.fullwidth_comma': True,           # postproc, 2026-12-10
+                   'post_processing.numerals_to_digits': True,        # #5, 2026-12-18
                    'misc.streaming_partials': False,                  # #66 M0, 2026-12-11
                    'misc.whisper_stream_preview': False,              # #71, 2026-12-18
                    'misc.transcript_font': 'label',                   # #89
@@ -584,7 +585,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 66)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + the unknown key
+        self.assertEqual(len(before), 67)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -856,6 +857,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'post_processing.writing_key_press_delay': {'post_processing.input_method'},
         'post_processing.cjk_latin_spacing': {LANGUAGE},
         'post_processing.fullwidth_comma': {LANGUAGE},     # postproc: like cjk_latin_spacing
+        'post_processing.numerals_to_digits': {LANGUAGE},  # #5: Chinese numerals only
         'post_processing.opencc_keep': {LANGUAGE}, 'post_processing.opencc_config': {LANGUAGE},
         **{f'post_processing.{k}': set() for k in (
             'remove_trailing_period', 'add_trailing_space', 'replacements',
@@ -880,7 +882,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 65)   # control: the review covers all 65
+        self.assertEqual(len(self.REVIEWED), 66)   # control: the review covers all 66 (#5: +1)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1015,7 +1017,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 66)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + the unknown key
+        self.assertEqual(len(leaves), 67)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)
