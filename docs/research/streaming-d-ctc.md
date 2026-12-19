@@ -284,3 +284,76 @@ python tools/streaming-c/onnx/quantize.py --src models/u2-fp16 --out models/u2-q
 python tools/streaming-d/bench_u2.py --model models/u2-q8 --clips <manifest> --audio <wav> --ep webgpu [--short-last] \
   [--trim S] [--fresh-zeros] --max-gpu-mib 3000 --out rows.jsonl
 ```
+
+## 9. 只有 CTC 的預覽：記憶體與速度（2026-12-19 追加）
+
+題目：app 的連續模式裡，每一段（VAD 切出的一段）結束後貼上的文字來自主模型（r6），所以錄音中的預覽**不需要自己的 decoder**。只有 CTC 的預覽 = block encoder + CTC head，**完全不建立 decoder 的 session**（`u2stream.CTC_FILES` = front、block、head；最後一步也是 CTC 的文字，`u2stream.Piece(ctc_only=True)`，與 `eval_ctc.py --engine ctc --short-last` 相同）。這裡量它的顯示卡記憶體與每一步的時間，和 blockcausal1、§8 的兩段式比。試用程式 `live_try.py` 現在有兩種模式（視窗上的「blockcausal1」與「CTC」），給維護者實際比較預覽的感覺。
+
+### 9.1 TL;DR
+
+- **記憶體**：只有 CTC 比 blockcausal1 少約 0.3–0.8 GB。GTX 1650（Windows B，WhisperNib 關閉）上整張卡多用 **2.26–2.29 GB**，blockcausal1 是 2.60–3.05 GB [M]；工作站單一行程 1.73–2.29 GB 對 2.41–2.65 GB [M]。省下的不只 decoder 的權重（int8 約 0.3 GB），還有 decoder 的 cache 與 look-ahead 那次編碼的暫存。
+- **WhisperNib 開著時**，B 的 4 GB 卡兩種模式都會用到約 3.7 GB（滿了），只有 CTC 的那次「整張卡多用」是 1.60 GB、blockcausal1 是 1.90 GB [M]；卡滿時 Windows 會把其他程式的記憶體移出顯示卡，所以這兩個數字偏小，比較兩者要看 WhisperNib 關閉時的數字。
+- **速度（B，WhisperNib 關閉）**：只有 CTC 錄音中一步 **0.41 / 0.44 s**（中位數 / p90），blockcausal1 是 1.20 / 1.42 s，約 1/3 [M]。和 §8 兩段式錄音中的一步是同一個計算，B 上兩段式是 0.41 / 0.44 s（同日另一次量測），一致。
+- **停止後等最後文字（B）**：只有 CTC 1.0 / 1.35 s（最後一步只編碼到片段後一個 block，再過一次 head），blockcausal1 1.27 / 1.95 s [M]。兩段式要多跑一次 decoder（B 上 28 s 的一段約 3 s，§8.5）；只有 CTC 不必，但最後的文字也就是 CTC 的（CER 約 13 %，§3）。在 app 裡最後的文字本來就由 r6 產生，所以這個等待只影響預覽何時收尾。
+- **文字**：試用程式在兩台機器、兩種模式都得到相同的文字；只有 CTC 的文字與 PyTorch 的 `eval_ctc.py` 在測試片段上逐字相同 [M]。43 段長輸入上，ONNX int8 的最後文字 CER 12.92 %、PyTorch 12.83 %（差 +0.09 [−0.31, +0.49]，13 段不同），fp16 12.65 % [M]。
+- **試用程式的一個發現**：在同一個行程裡切換模式**不會**把顯示卡記憶體還回去。釋放 blockcausal1 的 runner 之後行程仍佔 1842 MiB，再載入 CTC 變成 2389 MiB（只有 CTC 是 1731–1792 MiB）[M]：WebGPU EP 把 buffer 留在行程裡。所以試用程式把模型放在子行程，切換模式時結束子行程再開新的；改了之後切換到 CTC 的峰值是 1794 MiB，與單獨執行相同 [M]。app 若要在兩種預覽之間切換，也會遇到同一件事 [G]。
+
+### 9.2 做法
+
+| 項目 | 內容 |
+|---|---|
+| 模型 | §8 的 `export_u2.py` 資料夾量化成 int8（`u2-q8`，約 1.0 GB）；同一個資料夾給兩種模式用：blockcausal1 只建立 front、block、cross、decoder，只有 CTC 只建立 front、block、head。fp16 只在工作站量（參考用） |
+| blockcausal1 的文字 | 用 `u2-q8` 資料夾跑 blockcausal1（block 圖多一個 edge 輸出，其餘相同），測試片段的文字與 #71 試用版（`bc1-q8`）逐字相同 [M] |
+| 量測 | `bench_u2.py --ctc-only --short-last`（43 段長輸入；B 上取前 10 段）、`bench.py`（blockcausal1，同一組）、試用程式 `live_try.py --wav`（一段 24.8 s 的測試片段，照實際時間送入）。工作站：nvidia-smi 每 0.5 s 取這個工作新出現的行程的記憶體；B：整張卡每 0.2 s 的用量減去開始前的值（WDDM 沒有單一行程的數字） |
+| B 的條件 | 記憶體：WhisperNib 開著（平常使用的狀態）與關閉各量一次。速度：WhisperNib 關閉的一個時段（6.2 分鐘，結束後在使用者的工作階段重新啟動，伺服器有在跑），兩種模式同一個時段、同一組片段。每次執行前 3 秒取整張卡的使用率，平均超過 5 % 就重跑一次：這次沒有一次超過（平均 0–4.5 %，最高 14 %） |
+| 工作站的條件 | 聽寫服務同時用同一張卡（約 2.2 GB）；這段時間工作站的 CPU 很忙（load average 30–49），log-mel 等 CPU 部分變慢，所以工作站的時間偏高而且不穩（同一個設定兩次：0.128 / 0.176 與 0.175 / 0.323 s）。B 的數字才是這次的結論 |
+
+### 9.3 顯示卡記憶體
+
+| 機器 | 條件 | 只有 CTC（int8） | blockcausal1（int8） | 兩段式（int8，§8） |
+|---|---|---|---|---|
+| 工作站 | 試用程式，一段 24.8 s，單一行程 | **1.73–1.79 GB**（三次） | 2.41–2.47 GB（兩次） | — |
+| 工作站 | 試用程式，blockcausal1 → CTC 切換後（子行程） | 1.79 GB | 2.30 GB | — |
+| 工作站 | 43 段長輸入（bench） | 2.19–2.29 GB | 2.65 GB | 2.67 GB（今天）；§8.6 2.32–2.66 GB |
+| 工作站 | 同上，fp16（參考） | 2.80–2.86 GB（3 GB 以內） | 載入時就超過 3 GB（§8.2） | 同左 |
+| B | **WhisperNib 關閉**，試用程式 | **2.29 GB** | 2.60 GB | — |
+| B | WhisperNib 關閉，10 段長輸入（bench） | **2.26 GB** | 3.05 GB（整張卡到 3.68 GB） | 2.60–2.64 GB（同日另一次量測，43 段與 300 段） |
+| B | **WhisperNib 開著**，試用程式 | 1.60 GB（整張卡 3.68 GB） | 1.90 GB（整張卡 3.70 GB） | — |
+| B | WhisperNib 開著，試用程式內切換 blockcausal1 → CTC | 1.99 GB | 1.98 GB | — |
+
+B 的數字都是「整張卡的峰值減去開始前」。WhisperNib 開著時卡在每一次執行都滿了（3.68–3.71 GB），所以那幾列反映的是「還擠得進去多少」，不是需要多少。開始前的用量在幾次執行之間從 2.08 GB 掉到 1.68 GB，也是 Windows 在卡滿時把其他程式的記憶體移出去的跡象 [G]。
+
+### 9.4 每一步的時間（秒，中位數 / p90）
+
+| 機器 | 條件 | 只有 CTC：錄音中 | 只有 CTC：最後一步 | blockcausal1：錄音中 | blockcausal1：最後一步 |
+|---|---|---|---|---|---|
+| B | **WhisperNib 關閉**，10 段長輸入（119 步） | **0.412 / 0.440** | 1.031 / 1.347 | 1.195 / 1.424 | 1.268 / 1.948 |
+| B | WhisperNib 關閉，試用程式（11 步） | 0.433 / 0.460 | 1.02 | 1.221 / 1.321 | 1.63 |
+| B | WhisperNib 開著（執行前卡是閒的），試用程式 | 0.414 / 0.481 | 1.37 | 1.584 / 1.795 | 1.98 |
+| 工作站 | 43 段長輸入（CPU 很忙，見 9.2） | 0.128 / 0.176；重跑 0.175 / 0.323 | 0.269 / 0.324 | 0.295 / 0.396 | 0.319 / 0.373 |
+| 工作站 | fp16，43 段長輸入 | 0.096 / 0.131 | 0.229 / 0.285 | — | — |
+
+- B 上只有 CTC 一步的組成（中位數 / p90）：block 0.303 / 0.334、head 0.024 / 0.028、front 0.020 / 0.022，其餘約 0.07 s 是 CPU 上的 log-mel 與資料搬移 [M]。和 §8 一樣，大塊是 block encoder。
+- 同一天工作站上的兩段式（43 段）錄音中一步 0.096 / 0.137 s，與只有 CTC 是同一個計算；差別來自 CPU 負載 [G]。
+- 0.5 s 的門檻：B 上 p90 0.44–0.48 s，**在門檻以內但沒有「遠低於」**，與 §8 兩段式在 B 上的結果相同。
+
+### 9.5 結論
+
+- **記憶體：是，比較省。** 在 GTX 1650 上只有 CTC 比 blockcausal1 少用約 0.3–0.8 GB（2.26–2.29 對 2.60–3.05 GB），在工作站少約 0.4–0.7 GB。但 4 GB 的卡在 WhisperNib（r6）開著時仍然會滿：兩者加起來放不下，只是只有 CTC 需要移出去的比較少。
+- **速度：是，約 1/3。** B 上錄音中一步 0.41 / 0.44 s，blockcausal1 1.20 / 1.42 s；停止後的最後一步也比較短（1.0 對 1.3 s，中位數）。
+- 只有 CTC 不能清掉贅字與重複的字（沒有 decoder，也沒有語言模型，§3.2 的錯誤類型），這次沒有量「被打斷的感覺」；試用程式的兩種模式就是給維護者實際比較這一點的。
+
+### 9.6 重現
+
+```bash
+# 工作站（WebGPU，int8）
+python tools/streaming-d/bench_u2.py --model models/u2-q8 --clips <43 段 manifest> --audio <wav> --ep webgpu \
+  --short-last --ctc-only --max-gpu-mib 3000 --out ctc.jsonl
+python tools/streaming-c/onnx/live_try.py --model models/u2-q8 --no-inplace --mode ctc --wav long_00.wav --quit
+python tools/streaming-c/onnx/live_try.py --model models/u2-q8 --no-inplace --mode bc1,ctc --wav long_00.wav --quit
+python tools/streaming-d/eval_ctc.py --engine ctc --short-last --base <HF> --encoder <encoder.pt> --head best-head.pt \
+  --vocab vocab.json --clips <43 段 manifest> --audio <wav> --gpu-gb 3.0 --out ctc-pytorch.jsonl
+python tools/streaming-d/score_ctc.py --s2twp --base ctc-pytorch.jsonl ctc.jsonl
+```
+
+Windows 上試用程式的資料夾是平的：`live_try.py`、`ortstream.py`、`bench.py`、`u2stream.py`、`ctc_common.py`、`bench_u2.py` 放在一起，模型在 `models\u2-q8`；`--mode`、`--wav`、`--quit` 與上面相同（Windows 上預設不用 in-place cache）。
