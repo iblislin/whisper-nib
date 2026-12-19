@@ -334,7 +334,7 @@ class ResourceSampler(QObject):
                                    detail=f'{type(error).__name__}: {error}'))
         with sampling.lock:
             sampling.busy = False
-        relay.ready.emit(snapshot)
+        relay.deliver(snapshot)
 
     def close(self):
         """Close the meter on its own thread (the PDH query was opened there) and stop it."""
