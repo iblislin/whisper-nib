@@ -13,7 +13,9 @@ needed (the decoder is a fake piece that records what it was asked to read):
     mode switch ends the old engine before the new one starts, and the model's own process
     (ProcessEngine, with the fakes of tests/fixtures/live_try_fake_engine.py) runs a take and ends
     when closed;
-  - the GPU memory meter: per process where nvidia-smi has it, else the card above its start.
+  - the GPU memory meter: per process where nvidia-smi has it, else the card above its start;
+  - the opt-in save of a take (「保存這次的聲音與文字」): the wav and json of a ticked take, nothing
+    for an unticked one, and the sound-waiting figure that starts again with each piece.
 
 Skipped where onnxruntime, tokenizers or PySide6 is not installed.
 Run:  QT_QPA_PLATFORM=offscreen $PY -m unittest tests.test_live_try -v
@@ -24,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import importlib.util  # noqa: E402
 import queue  # noqa: E402
+import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import threading  # noqa: E402
 import unittest  # noqa: E402
@@ -141,6 +144,45 @@ class TheRunnersSteps(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_ORT, 'onnxruntime or tokenizers is not installed')
+class TheSoundWaiting(unittest.TestCase):
+    """The step event's behind_s counts the current piece's sound that is received and not yet
+    stepped over: it starts again with each piece (a cut at 24 s once showed -23.4 s)."""
+
+    def long_take(self):
+        rng = np.random.default_rng(3)
+        x = rng.normal(0, 0.1, int(40 * SR)).astype(np.float32)
+        x[int(25.0 * SR):int(25.2 * SR)] = 0.0
+        return x
+
+    def test_it_never_goes_negative_across_a_cut(self):
+        x = self.long_take()
+        for packet in (1600, len(x)):
+            events, _ = run_take(x, packet)
+            behind = [e[3] for e in events if e[0] == 'step']
+            self.assertGreater(len(behind), 12, packet)
+            self.assertGreaterEqual(min(behind), 0.0, (packet, behind))
+
+    def test_after_a_cut_it_is_what_the_cut_left(self):
+        x = self.long_take()
+        events, _ = run_take(x, len(x))         # one packet: everything has been received at the cut
+        k = next(k for k in range(1, 20) if ws.closes(k))
+        cut = ws.quiet_cut(x, k)
+        steps = [e for e in events if e[0] == 'step']
+        at_cut = steps[k - 1]
+        self.assertTrue(at_cut[2])
+        self.assertAlmostEqual(at_cut[3], (len(x) - cut) / SR, places=6)
+        first_of_next = steps[k]                # the new piece's step 1 reads need(1) of the rest
+        self.assertAlmostEqual(first_of_next[3], (len(x) - cut - int(round(osr.need(1) * SR))) / SR, places=6)
+
+    def test_audio_seconds_run_over_the_whole_take(self):
+        x = self.long_take()
+        events, _ = run_take(x, 1600)
+        audio = [e[4] for e in events if e[0] == 'step']
+        self.assertEqual(audio, sorted(audio))
+        self.assertAlmostEqual(audio[-1], len(x) / SR, places=6)
+
+
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime or tokenizers is not installed')
 class Resampling(unittest.TestCase):
     """A microphone that takes only its own rate: packets resampled one by one give the samples of
     the whole recording resampled at once."""
@@ -221,8 +263,10 @@ def wait_threads(test):
                   "live_try's threads to end")
 
 
-def write_wav(path, seconds):
-    x = (0.05 * np.sin(np.arange(int(seconds * SR)) * 2 * np.pi * 440 / SR) * 32767).astype('<i2')
+def write_wav(path, seconds, amplitude=0.05):
+    x = (amplitude * np.sin(np.arange(int(seconds * SR)) * 2 * np.pi * 440 / SR) * 32767).astype('<i2')
+    if amplitude > 0.5:
+        x[:2] = (-32768, 32767)         # both ends of the 16-bit range survive the round trip
     with wave.open(path, 'wb') as w:
         w.setnchannels(1)
         w.setsampwidth(2)
@@ -260,6 +304,97 @@ class TheWindow(unittest.TestCase):
                 wait_threads(self)
                 os.remove(path)
                 os.rmdir(tmp)
+
+    def take_in_the_window(self, tick, seconds=7.0):
+        """Feed a tone file through the window with the save box ticked (or not) before Start (--wav
+        presses Start itself once the model is loaded); (tone path, takes folder, status line, args)."""
+        from PySide6.QtWidgets import QApplication
+        from wait_support import assert_within
+        QApplication.instance() or QApplication(sys.argv[:1])
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = os.path.join(tmp, 'tone.wav')
+        write_wav(path, seconds, amplitude=0.95)     # loud: a wrong scale to 16 bits would show
+        takes = os.path.join(tmp, 'takes')
+        a = NS(model=os.path.join(tmp, 'MODEL'), ep='webgpu', backend=None, inplace=False, cut_after=24.0,
+               device=None, wav=path, fast=True, quit=True, modes=['bc1'], takes=takes)
+        FakePiece.made = []
+        with mock.patch.object(lt, 'open_runner', return_value=(NS(active={}), 'FAKE GPU', '')), \
+                mock.patch.object(lt, 'warm_up'), mock.patch.object(osr, 'Piece', FakePiece):
+            w = lt.make_window(a, FakeMeter(), lt.ThreadEngine)
+            try:
+                self.assertFalse(w.save_box.isChecked())        # off by default
+                w.save_box.setChecked(tick)                     # before the event loop runs Start
+                w.show()
+                assert_within(self, lambda: w.results, 'the take to end')
+                status = w.step_label.text()
+            finally:
+                w.close()
+                w.deleteLater()
+                wait_threads(self)
+        return path, takes, status, a
+
+    def test_a_ticked_take_is_saved_as_wav_and_json(self):
+        import json
+        path, takes, status, a = self.take_in_the_window(True)
+        names = sorted(os.listdir(takes))
+        self.assertEqual(len(names), 2, names)
+        stem = names[0][:-len('.json')]
+        self.assertEqual(names, [stem + '.json', stem + '.wav'])
+        self.assertRegex(stem, r'^\d{8}-\d{6}-bc1$')
+        with wave.open(os.path.join(takes, stem + '.wav'), 'rb') as saved, wave.open(path, 'rb') as sent:
+            self.assertEqual((saved.getnchannels(), saved.getsampwidth(), saved.getframerate()), (1, 2, SR))
+            self.assertEqual(saved.readframes(saved.getnframes()), sent.readframes(sent.getnframes()))
+        with open(os.path.join(takes, stem + '.json'), encoding='utf-8') as f:
+            doc = json.load(f)
+        self.assertEqual((doc['mode'], doc['engine'], doc['ep']), ('bc1', 'FAKE GPU', 'webgpu'))
+        self.assertEqual(doc['model'], os.path.abspath(a.model))
+        self.assertEqual(doc['final_text'], '0:3! ')
+        self.assertEqual(doc['wav'], stem + '.wav')
+        self.assertAlmostEqual(doc['audio_seconds'], 7.0, places=3)
+        steps = doc['steps']
+        self.assertEqual([s['index'] for s in steps], [1, 2, 3])
+        self.assertEqual([s['last'] for s in steps], [False, False, True])
+        self.assertEqual([s['committed'] for s in steps], ['0:1 ', '0:2 ', '0:3! '])
+        self.assertEqual([s['provisional'] for s in steps], ['prov', 'prov', ''])
+        for s, want in zip(steps, (osr.need(1), osr.need(2), 7.0)):
+            self.assertAlmostEqual(s['audio_seconds'], want, places=2)
+            self.assertGreaterEqual(s['step_seconds'], 0.0)
+        self.assertIn(os.path.join(takes, stem + '.wav'), status)
+
+    def test_an_unticked_take_saves_nothing(self):
+        path, takes, status, a = self.take_in_the_window(False)
+        self.assertFalse(os.path.exists(takes))
+        self.assertNotIn('已保存', status)
+
+    def test_the_box_counts_at_start_only(self):
+        """Ticked after Start (the box is locked then, so only in code), the running take is not saved."""
+        from PySide6.QtWidgets import QApplication
+        from wait_support import assert_within
+        QApplication.instance() or QApplication(sys.argv[:1])
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        a = NS(model='MODEL', ep='webgpu', backend=None, inplace=False, cut_after=24.0, device=None,
+               wav='', fast=False, quit=False, modes=['bc1'], takes=os.path.join(tmp, 'takes'))
+        with mock.patch.object(lt, 'open_runner', return_value=(NS(active={}), 'FAKE', '')), \
+                mock.patch.object(lt, 'warm_up'), mock.patch.object(osr, 'Piece', FakePiece), \
+                mock.patch.object(lt, 'Microphone', lambda sink, device: NS(stop=lambda: None)):
+            w = lt.make_window(a, FakeMeter(), lt.ThreadEngine)
+            try:
+                wait_threads(self)
+                w.poll()
+                w.start_button.click()
+                self.assertTrue(w.running)
+                self.assertFalse(w.save_box.isEnabled())
+                w.save_box.setChecked(True)
+                w.end()
+                assert_within(self, lambda: w.poll() or not w.running, 'the take to end')
+                self.assertTrue(w.save_box.isEnabled())
+            finally:
+                w.close()
+                w.deleteLater()
+                wait_threads(self)
+        self.assertFalse(os.path.exists(os.path.join(tmp, 'takes')))
 
     def test_a_slow_step_is_flagged(self):
         from PySide6.QtWidgets import QApplication
