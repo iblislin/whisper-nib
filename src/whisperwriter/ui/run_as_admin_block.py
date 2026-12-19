@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-「系統管理員權限」 at the top of the Recording options tab, Windows only (#159): the two ways to run
+「相容性」 (Compatibility) at the end of the Misc tab, Windows only (#159; it sat at the top of
+Recording options until the maintainer moved it, 2026-12-20): the two ways to run
 WhisperNib as administrator, so that the hotkey works while a program run as administrator is in
 front (run_as_admin.py has the mechanism and the measurements).
 
@@ -33,7 +34,7 @@ from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'run_as_admin_block'
-HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Administrator rights')
+HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Compatibility')
 RUN_AS = QT_TRANSLATE_NOOP('run_as_admin_block', 'Run as administrator')
 RUN_AS_NOTE = QT_TRANSLATE_NOOP(
     'run_as_admin_block',
@@ -93,7 +94,8 @@ class RunAsAdminBlock(QWidget):
     calls (run_as_admin.default_system()); winreg, run, environ: passed on, for the tests."""
     restartRequested = Signal()
 
-    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None):
+    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None,
+                 header=True):
         super().__init__(parent)
         self.setObjectName('run_as_admin_block')
         self.exe, self.system, self.winreg, self.run, self.environ = exe, system, winreg, run, environ
@@ -105,7 +107,8 @@ class RunAsAdminBlock(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        layout.addWidget(DividingHeader(tr(HEADER)))
+        if header:      # the settings window omits it: the section's own header is above (#184)
+            layout.addWidget(DividingHeader(tr(HEADER)))
         self.layer_toggle, self.layer_note = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
         self.task_toggle, self.task_note = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
         self.layer_toggle.toggled.connect(self._layer_toggled)
@@ -183,11 +186,11 @@ class RunAsAdminBlock(QWidget):
             result = ('read', read_state(exe, system, winreg, run, environ), None)
         except Exception as error:      # noqa: BLE001 -- shown as "not known"; printed below
             result = ('read', None, error)
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     @staticmethod
     def _task_work(relay, exe, system, on, environ):             # worker: holds no widget
-        relay.ready.emit(('task', change_task(exe, system, on, environ), None))
+        relay.deliver(('task', change_task(exe, system, on, environ), None))
 
     def _answered(self, message):
         kind, value, error = message
@@ -235,6 +238,6 @@ class RunAsAdminBlock(QWidget):
         self.message.show()
 
     def showEvent(self, event):
-        """The Recording options come into view: read the state again (on a worker thread)."""
+        """The Misc page comes into view: read the state again (on a worker thread)."""
         super().showEvent(event)
         self.refresh()

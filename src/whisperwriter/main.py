@@ -92,6 +92,7 @@ from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
+from whisperwriter import win_tray_select  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -182,8 +183,8 @@ RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
     'main', 'Then the hotkey works while a program that runs as administrator is in front.<br><br>'
             'Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs '
             'an administrator\'s password there. While WhisperNib runs as administrator, files '
-            'cannot be dragged from Explorer into it. You can turn it off in Settings › Recording '
-            'options.')
+            'cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › '
+            'Compatibility.')
 RUN_AS_ADMIN_YES = QT_TRANSLATE_NOOP('main', 'Switch to run as administrator')
 RUN_AS_ADMIN_NO = QT_TRANSLATE_NOOP('main', 'Not now')
 RUN_AS_ADMIN_RESTART_TITLE = QT_TRANSLATE_NOOP('main', 'Takes effect at the next start')
@@ -732,6 +733,14 @@ def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MES
         asking.stop()
 
 
+def _window_handle(window):
+    """The native handle of `window` if it has one (0 otherwise); never creates one."""
+    try:
+        return int(window.internalWinId() or 0)
+    except (AttributeError, RuntimeError, TypeError):    # a stand-in, or the C++ object is gone
+        return 0
+
+
 def _bring_dialog_to_front():
     """SetForegroundWindow, through Qt. Windows refuses when the user has gone on to work in
     another window meanwhile, and that is right."""
@@ -917,7 +926,16 @@ class WhisperWriterApp(QObject):
                                          or NO_UPDATER_REASON)
 
     def show_window(self):
-        self._ensure_settings_window().bring_to_front()
+        # #191: what each opening did, so a click that "did nothing" leaves evidence: whether the
+        # window was built for it, how long it took, and (Windows) where the window ended up.
+        started = time.monotonic()
+        built = getattr(self, 'settings_window', None) is None
+        window = self._ensure_settings_window()
+        window.bring_to_front()
+        ms = (time.monotonic() - started) * 1000
+        where = win_tray_select.front_state(_window_handle(window))
+        print(f'Window: opened in {round(ms)} ms{" (built now)" if built else ""}'
+              f'{f", {where}" if where else ""}')
 
     def on_window_closed(self):
         if self._tray_hint_shown:

@@ -21,7 +21,7 @@ already queued for a receiver that is gone.
 
     @staticmethod                                # worker thread: it holds no widget
     def _work(read, relay):
-        relay.ready.emit(read())
+        relay.deliver(read())
 
 `_work` of a widget is static (#131, cores 1523562 and 417635): a bound method, or a closure over
 `self`, makes the worker hold the widget. When the GUI thread drops its own reference first, the
@@ -41,6 +41,17 @@ worker names the signal and the GUI thread emits it (#134), in the order they we
 Hand a worker the relay or `relay.send`, never `relay.ready.emit`: PySide's bound `emit` does not
 hold the object the signal belongs to (measured with 6.12.1), so the relay could die under it.
 
+Holding the relay does not keep it alive at exit (#183, core 1949791: SIGSEGV in
+QMetaObject::metacall on `Thread-1 (work)`, the token count, while the main thread was in
+PySide::destroyQCoreApplication). PySide's own atexit clean-up destroys every QObject that Python
+owns, whatever refers to it, while daemon workers still run (in the core the worker was inside its
+emit while the main thread was in Shiboken::Object::destroy), so a worker goes on emitting on a
+relay that is gone. So the relays close first: `_close`, registered
+with atexit when this module is imported (after PySide6.QtCore, whose handler is registered at its
+import, so ours runs before it), stops every delivery and waits for one in progress. A worker
+therefore reports only through `deliver` or `send`, never `relay.ready.emit`, which the close
+cannot see (tests/test_worker_relay.py `test_no_worker_emits_ready_itself`).
+
 The relay itself dies on the GUI thread too (#151, core 2838045): the worker's reference was often the
 last one, and a relay freed on the worker thread while the GUI thread destroyed the owner it was
 connected to crashed (the owner's destructor notifies the sender, whose wrapper was half gone). So
@@ -49,10 +60,19 @@ is made, on the GUI thread.
 
 tests/test_worker_scan.py reads src/ for workers that hold a widget or emit its signals.
 """
+import atexit
 import sys
 import threading
 
 from PySide6.QtCore import QObject, Signal
+
+# How long the close waits for the emits in progress. A queued emit only posts an event, so this is
+# a limit for a stuck process, never a wait an exit should see.
+CLOSE_WAIT_S = 5.0
+
+_gate = threading.Condition()
+_closed = False                             # the program is exiting: deliver nothing any more
+_emitting = 0                               # emits in progress on every relay
 
 _held = []                                  # every relay; only the GUI thread touches the list
 _nobody_else = [object()]
@@ -76,9 +96,40 @@ class WorkerRelay(QObject):
             _let_go()
         _held.append(self)
 
+    def deliver(self, value):
+        """On the worker thread: emit `ready` with `value`, unless the program is exiting (#183)."""
+        global _emitting
+        with _gate:
+            if _closed:
+                return
+            _emitting += 1
+        try:
+            self.ready.emit(value)
+        finally:
+            with _gate:
+                _emitting -= 1
+                _gate.notify_all()
+
     def send(self, name, *args):
         """On the worker thread: ask the owner to emit its signal `name` with `args` (`reemit`)."""
-        self.ready.emit((name, args))
+        self.deliver((name, args))
+
+
+def _close():
+    """At exit, before PySide destroys the relays: no delivery from now on, and none in progress."""
+    global _closed
+    with _gate:
+        _closed = True
+        _gate.wait_for(lambda: _emitting == 0, timeout=CLOSE_WAIT_S)
+
+
+def _reopen_for_tests():
+    global _closed
+    with _gate:
+        _closed = False
+
+
+atexit.register(_close)
 
 
 def reemit(owner, message):

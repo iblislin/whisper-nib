@@ -57,7 +57,7 @@ BUTTONS = {remote_keys.NOT_ASKED: SET_UP, remote_keys.ASKING: SET_UP,
 def _post(relay, state, reason):
     """remote_keys' listener, on whichever thread changed the state: it holds the relay, never the
     block (.claude/rules/pyside-pitfalls.md, ui/widgets/worker_relay.py)."""
-    relay.ready.emit((state, reason))
+    relay.deliver((state, reason))
 
 
 def is_gnome(environ=None):

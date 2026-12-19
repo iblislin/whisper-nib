@@ -362,8 +362,13 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     nothing and becomes the note `'the guard changed before the first BackSpace: <reason>'`;
     otherwise press and release `Key.backspace` `chars` times, sleeping `BACKSPACE_DELAY_MS` ms
     after each; `replaced = chars`;
-  - inside `last_paste.synthetic()` (no guard): hold Ctrl (as a context), press and release `v`;
-    then `last_paste.arm(text, target)`. `pasted` is always `True`.
+  - inside `last_paste.synthetic()` (no guard): the chord Ctrl down, wait *h*, `v` down, wait *h*,
+    `v` up, wait *h*, Ctrl up (#184), with *h* = `post_processing.paste_key_hold_ms` read for each
+    paste (default 50 ms, 0 to 200; the pynput keys are the same as before: the virtual key plus
+    the layout's scan code). *h* = 0, or a value that is missing or not a number, is the former
+    instant chord: hold Ctrl (as a context), press and release `v`, no sleep. The waits are
+    inside the bracket, and the echo margin starts when Ctrl is up. A key or a wait that raises
+    still releases `v` and Ctrl. Then `last_paste.arm(text, target)`. `pasted` is always `True`.
   - if any key raises, `last_paste.disarm('the paste did not go out cleanly')` and the exception
     goes on; nothing stays armed.
 - The activity monitor is the pynput keyboard and mouse listener of the key listener's

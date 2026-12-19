@@ -11,6 +11,7 @@ so the application's theme styles it like every other menu. The idle picture is 
 (the 0.3.0 icon, #124); the recording and transcribing pictures are drawn by `tray_icon` (white
 line art on a solid rounded square, #77).
 """
+import logging
 import os
 
 from PySide6.QtGui import QAction, QIcon
@@ -21,6 +22,7 @@ from whisperwriter import app_paths
 from whisperwriter import gui_thread
 from whisperwriter import icons
 from whisperwriter import tray_icon
+from whisperwriter import win_tray_select
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 # English source texts (context 'main', where they were before the tray moved out of it).
@@ -41,6 +43,7 @@ TRAY_STATES = {
 # Statuses that have a tooltip word of their own; any other status reads as idle.
 TOOLTIP_STATUSES = ('recording', 'transcribing', 'error', 'loading')
 MESSAGE_MS = 10000
+_log = logging.getLogger(__name__)
 
 
 def tr(text):
@@ -128,11 +131,17 @@ class Tray(QObject):
     def _activated(self, reason):
         # A single left click opens the window (rc.5); a double click arrives after a Trigger
         # and opening an open window just brings it to the front.
+        # #191: every activation is logged, so a click that "did nothing" leaves evidence of
+        # whether it reached us at all.
+        _log.info('tray: activated (%s)', getattr(reason, 'name', reason))
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             self._on_open_window()
 
     def show(self):
         self.icon.show()
+        # #191, Windows only: after show(), because Qt creates the icon's message window then.
+        if getattr(self, 'click_guard', None) is None:
+            self.click_guard = win_tray_select.install()
 
     def set_status(self, status):
         """Picture and tooltip for a status. Only recording and transcribing have a picture of

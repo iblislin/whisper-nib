@@ -1,0 +1,258 @@
+From 44b8a604682e80d69cea6310e032df428f4eb105 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 01:30:55 +0800
+Subject: [PATCH 08/10] whisper : compute only the new frames of the decoder's
+ cross-attention memory
+
+The cross-attention keys/values are now laid out with a fixed stride of
+n_audio_ctx frames per layer, so set_memory can keep the frames that did
+not change and compute only the rest. The stream passes the kept frames
+of the piece that the decoder's memory already holds: from one block
+step to the next, and to the piece's last decode, only the new kept
+block and the look-ahead are computed instead of the whole memory.
+The outputs are unchanged (307/307 steps identical on Vulkan and CUDA).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper-block.h    |  5 ++++-
+ src/whisper-stream.cpp | 25 ++++++++++++++++++------
+ src/whisper.cpp        | 43 ++++++++++++++++++++++++++++--------------
+ 3 files changed, 52 insertions(+), 21 deletions(-)
+
+diff --git a/src/whisper-block.h b/src/whisper-block.h
+index f32047d..8b0f5f0 100644
+--- a/src/whisper-block.h
++++ b/src/whisper-block.h
+@@ -75,11 +75,14 @@ struct whisper_block_decoder * whisper_block_decoder_init(
+ void whisper_block_decoder_free(struct whisper_block_decoder * bd);
+ 
+ // The cross-attention memory: n_frames x n_audio_state floats, frame-major (1 <= n_frames <=
+-// n_audio_ctx). Returns a whisper_block_status.
++// n_audio_ctx). The caller promises that frames [0, n_same) equal those of the memory set last
++// (0: none); only the keys/values of the frames after them are computed. If the last call failed
++// everything is computed. Returns a whisper_block_status.
+ int whisper_block_decoder_set_memory(
+         struct whisper_block_decoder * bd,
+                          const float * memory,
+                                  int   n_frames,
++                                 int   n_same,
+                                  int   n_threads);
+ 
+ // Runs n_tokens tokens at positions [n_past, n_past + n_tokens); the self-attention cache must
+diff --git a/src/whisper-stream.cpp b/src/whisper-stream.cpp
+index e11f4f9..5bbcb17 100644
+--- a/src/whisper-stream.cpp
++++ b/src/whisper-stream.cpp
+@@ -133,6 +133,9 @@ struct whisper_stream {
+     double t_block = 0.0, t_ahead = 0.0, t_decode = 0.0;
+     double decode_ms = 0.0;
+ 
++    // frames [0, mem_kept) of the decoder's memory are the current piece's kept frames
++    int mem_kept = 0;
++
+     // decoder scratch
+     std::vector<float> memory;
+     std::vector<float> logits;
+@@ -329,6 +332,7 @@ void start_piece(whisper_stream & s, int drop) {
+     s.have_block = false;
+     s.ahead.clear();
+     s.ahead_n    = 0;
++    s.mem_kept   = 0;
+     whisper_block_encoder_reset(s.be);
+ }
+ 
+@@ -619,14 +623,15 @@ int greedy(whisper_stream & s, int max_new, int & n_passes) {
+ 
+ // Piece.step's decoding over n_frames of memory after the step k that read n samples of the piece;
+ // last: the piece's last step (everything is committed)
+-int decode_piece(whisper_stream & s, const float * memory, int n_frames, int piece, int k, int n, bool last) {
++// (frames [0, n_same) of memory are those of the decoder's current memory)
++int decode_piece(whisper_stream & s, const float * memory, int n_frames, int n_same, int piece, int k, int n, bool last) {
+     const auto t0 = std::chrono::steady_clock::now();
+     int n_passes = 0;
+     int rc = WHISPER_STREAM_OK;
+     s.out.clear();
+     s.frames.clear();
+     if (n_frames > 0) {
+-        rc = block_status(whisper_block_decoder_set_memory(s.bd, memory, n_frames, s.params.n_threads));
++        rc = block_status(whisper_block_decoder_set_memory(s.bd, memory, n_frames, n_same, s.params.n_threads));
+         if (rc == WHISPER_STREAM_OK) {
+             const double at = seconds_read(k, n);
+             const int cap = (int) (15 + 10*(at - s.heard_to));
+@@ -708,19 +713,26 @@ int decode_block(whisper_stream & s, int k) {
+     }
+     s.memory.assign(s.kept.begin(), s.kept.end());
+     s.memory.insert(s.memory.end(), s.ahead.begin(), s.ahead.end());
+-    return decode_piece(s, s.memory.data(), s.n_kept + s.ahead_n, s.piece, k, s.last_read, false);
++    const int n_same = std::min(s.mem_kept, s.n_kept);
++    s.mem_kept = 0; // until the memory is set
++    const int rc = decode_piece(s, s.memory.data(), s.n_kept + s.ahead_n, n_same, s.piece, k, s.last_read, false);
++    if (rc == WHISPER_STREAM_OK) {
++        s.mem_kept = s.n_kept;
++    }
++    return rc;
+ }
+ 
+ // closes the piece (step k, from x[:n], the next piece from `drop`), then with params.decode
+ // decodes its last step
+ int close_and_decode(whisper_stream & s, int k, int n, int n_frames, int drop) {
+-    const int piece = s.piece;
++    const int piece  = s.piece;
++    const int n_same = std::min(s.mem_kept, s.n_kept); // fin starts with the kept frames
+     const auto t0 = std::chrono::steady_clock::now();
+     int rc = close_piece(s, n, n_frames, drop);
+     s.t_block = ms_since(t0);
+     s.t_ahead = 0.0;
+     if (rc == WHISPER_STREAM_OK && s.bd) {
+-        rc = decode_piece(s, s.fin.data(), s.fin_n, piece, k, s.final_samples, true);
++        rc = decode_piece(s, s.fin.data(), s.fin_n, n_same, piece, k, s.final_samples, true);
+     }
+     return rc;
+ }
+@@ -972,13 +984,14 @@ int whisper_stream_finish(struct whisper_stream * s, int n_frames) {
+     }
+     if (len == 0) {
+         const int piece = s->piece, k = s->k;
++        const int n_same = std::min(s->mem_kept, s->n_kept);
+         s->fin.assign(s->kept.begin(), s->kept.end());
+         s->fin_n         = s->n_kept;
+         s->final_piece   = s->piece;
+         s->final_samples = 0;
+         start_piece(*s, 0);
+         s->t_block = s->t_ahead = 0.0;
+-        return s->bd ? decode_piece(*s, s->fin.data(), s->fin_n, piece, k, 0, true) : WHISPER_STREAM_OK;
++        return s->bd ? decode_piece(*s, s->fin.data(), s->fin_n, n_same, piece, k, 0, true) : WHISPER_STREAM_OK;
+     }
+     const int n = std::min(need_samples(s->k), len);
+     return close_and_decode(*s, s->k, n, n_frames, len);
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 6480c4f..738cd3e 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -4412,8 +4412,8 @@ struct whisper_block_decoder {
+     whisper_sched sched_cross;
+     whisper_sched sched_decode;
+ 
+-    // cross-attention keys [n_state x n_mem] and values [n_mem x n_state] (transposed) per layer,
+-    // packed for the current memory length; self-attention keys [n_state x n_ctx] and values
++    // cross-attention keys [n_state x n_audio_ctx] and values [n_audio_ctx x n_state] (transposed)
++    // per layer, frames [0, n_mem) valid; self-attention keys [n_state x n_ctx] and values
+     // [n_ctx x n_state] (transposed) per layer
+     std::vector<uint8_t>  cache_ctx_buf;
+     ggml_tensor         * ck = nullptr;
+@@ -4423,6 +4423,7 @@ struct whisper_block_decoder {
+     ggml_backend_buffer_t cache_buf = nullptr;
+ 
+     int n_mem = 0; // frames of the current memory (0: none yet)
++    int n_cap = 0; // frames per layer in the cross-attention cache (n_audio_ctx)
+     int n_ctx = 0; // self-attention cache size (n_text_ctx)
+ 
+     bool gelu_erf = true;
+@@ -4435,7 +4436,8 @@ struct whisper_block_decoder {
+     std::vector<int32_t> inp_pos;
+ };
+ 
+-static struct ggml_cgraph * whisper_build_graph_block_cross(whisper_block_decoder & bd, int n_mem) {
++// the cross-attention keys/values of memory frames [n_from, n_mem)
++static struct ggml_cgraph * whisper_build_graph_block_cross(whisper_block_decoder & bd, int n_from, int n_mem) {
+     const auto & model   = bd.wctx->model;
+     const auto & hparams = model.hparams;
+ 
+@@ -4452,7 +4454,10 @@ static struct ggml_cgraph * whisper_build_graph_block_cross(whisper_block_decode
+ 
+     ggml_cgraph * gf = ggml_new_graph(ctx0);
+ 
+-    struct ggml_tensor * mem = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_state, n_mem);
++    const int n_new = n_mem - n_from;
++    const int n_cap = bd.n_cap;
++
++    struct ggml_tensor * mem = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_state, n_new);
+     ggml_set_name(mem, "bd_mem");
+     ggml_set_input(mem);
+ 
+@@ -4465,10 +4470,10 @@ static struct ggml_cgraph * whisper_build_graph_block_cross(whisper_block_decode
+         struct ggml_tensor * Kcross = ggml_scale(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_k_w, mem), Kscale);
+         struct ggml_tensor * Vcross = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_v_w, mem), layer.cross_attn_v_b);
+ 
+-        Vcross = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcross, n_state, n_mem));
++        Vcross = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcross, n_state, n_new));
+ 
+-        struct ggml_tensor * k = ggml_view_1d(ctx0, bd.ck, (int64_t) n_state*n_mem, el*n_state*((size_t) il*n_mem));
+-        struct ggml_tensor * v = ggml_view_2d(ctx0, bd.cv, n_mem, n_state, el*n_mem, el*n_state*((size_t) il*n_mem));
++        struct ggml_tensor * k = ggml_view_1d(ctx0, bd.ck, (int64_t) n_state*n_new, el*n_state*((size_t) il*n_cap + n_from));
++        struct ggml_tensor * v = ggml_view_2d(ctx0, bd.cv, n_new, n_state, el*n_cap, el*n_state*((size_t) il*n_cap) + el*n_from);
+ 
+         ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcross, k));
+         ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcross, v));
+@@ -4578,11 +4583,11 @@ static struct ggml_cgraph * whisper_build_graph_block_decoder(
+ 
+             struct ggml_tensor * K = ggml_view_3d(ctx0, bd.ck,
+                     n_state_head, n_mem, n_head,
+-                    ec*n_state, ec*n_state_head, ec*n_state*(size_t) n_mem*il);
++                    ec*n_state, ec*n_state_head, ec*n_state*(size_t) bd.n_cap*il);
+ 
+             struct ggml_tensor * V = ggml_view_3d(ctx0, bd.cv,
+                     n_mem, n_state_head, n_head,
+-                    ec*n_mem, ec*n_mem*n_state_head, ec*n_mem*(size_t) n_state*il);
++                    ec*bd.n_cap, ec*bd.n_cap*n_state_head, ec*bd.n_cap*(size_t) n_state*il);
+ 
+             struct ggml_tensor * KQ          = ggml_mul_mat(ctx0, K, Q);
+             struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, nullptr, KQscale, 0.0f);
+@@ -4656,6 +4661,7 @@ struct whisper_block_decoder * whisper_block_decoder_init(
+     auto * bd = new whisper_block_decoder;
+     bd->wctx     = ctx;
+     bd->n_ctx    = hparams.n_text_ctx;
++    bd->n_cap    = hparams.n_audio_ctx;
+     bd->gelu_erf = gelu_erf;
+     for (int i = 0; i < n_heads; ++i) {
+         const int l = heads[2*i], h = heads[2*i + 1];
+@@ -4702,7 +4708,7 @@ struct whisper_block_decoder * whisper_block_decoder_init(
+ 
+     // compute buffers: the full memory, and the longest token batch over it
+     bool ok = whisper_sched_graph_init(bd->sched_cross, bd->backends, [&]() {
+-        return whisper_build_graph_block_cross(*bd, n_audio);
++        return whisper_build_graph_block_cross(*bd, 0, n_audio);
+     });
+     ok = ok && whisper_sched_graph_init(bd->sched_decode, bd->backends, [&]() {
+         return whisper_build_graph_block_decoder(*bd, bd->n_ctx, 0, n_audio);
+@@ -4741,16 +4747,24 @@ int whisper_block_decoder_set_memory(
+         struct whisper_block_decoder * bd,
+                          const float * memory,
+                                  int   n_frames,
++                                 int   n_same,
+                                  int   n_threads) {
+     const auto & hparams = bd->wctx->model.hparams;
+-    if (!memory || n_frames <= 0 || n_frames > hparams.n_audio_ctx) {
+-        WHISPER_LOG_ERROR("%s: bad call: n_frames %d\n", __func__, n_frames);
++    if (!memory || n_frames <= 0 || n_frames > hparams.n_audio_ctx || n_same < 0) {
++        WHISPER_LOG_ERROR("%s: bad call: n_frames %d, n_same %d\n", __func__, n_frames, n_same);
+         return WHISPER_BLOCK_ERR_ARG;
+     }
+ 
++    // the keys/values of frames [0, n_same) are those of the current memory
++    n_same = std::min(n_same, std::min(bd->n_mem, n_frames));
++    if (n_same == n_frames) {
++        bd->n_mem = n_frames;
++        return WHISPER_BLOCK_OK;
++    }
++
+     auto & sched = bd->sched_cross.sched;
+ 
+-    ggml_cgraph * gf = whisper_build_graph_block_cross(*bd, n_frames);
++    ggml_cgraph * gf = whisper_build_graph_block_cross(*bd, n_same, n_frames);
+ 
+     if (!ggml_backend_sched_alloc_graph(sched, gf)) {
+         ggml_backend_sched_reset(sched);
+@@ -4758,7 +4772,8 @@ int whisper_block_decoder_set_memory(
+         return WHISPER_BLOCK_ERR_MEM;
+     }
+ 
+-    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_mem"), memory, 0, (size_t) n_frames*hparams.n_audio_state*sizeof(float));
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_mem"), memory + (size_t) n_same*hparams.n_audio_state, 0,
++            (size_t) (n_frames - n_same)*hparams.n_audio_state*sizeof(float));
+ 
+     if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
+         bd->n_mem = 0;
+-- 
+2.56.1
+

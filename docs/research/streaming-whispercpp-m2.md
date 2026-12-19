@@ -172,7 +172,7 @@ fork branch `block-causal-m2`（從 `block-causal-spike` 開出，整理成以 v
 ## 7. 重現
 
 ```bash
-git am packaging/whisper.cpp/patches/000*.patch                    # 在 whisper.cpp v1.9.6（96ec4d9）上
+git am packaging/whisper.cpp/patches/*.patch                       # 在 whisper.cpp v1.9.6（96ec4d9）上
 cmake -B build -DGGML_VULKAN=ON && cmake --build build --target whisper-stream-encode
 python tools/streaming-d/wcpp_stream_ref.py wav2f32 clip.wav clip.f32 [more.wav ...]
 python tools/streaming-d/wcpp_stream_ref.py make <blockcausal1 的 transformers 資料夾> clip.ref.wse clip.f32
