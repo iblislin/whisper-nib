@@ -71,6 +71,10 @@ only asks `attach(name, field)` for the action the field declares.
                     a credential, a bad address) is a themed message and changes nothing; what the
                     file says about sign-in, and a warning for plain http, show under the setting.
 
+The personal model training skill (#68) has the same download button and install group on the 修正
+page (ui/training_skill_row.py): the functions above take `kit=TRAINING_KIT` (a `SkillKit`: the
+skill and the texts that differ from the server one's), and `build_skill_group` makes its group.
+
 `ui(action=...)` is one name or a list of names: the first button sits beside the control as
 always, the others share one line of their own under it (a flow that wraps), so that three long
 buttons never make the page wider than its viewport.
@@ -81,6 +85,7 @@ word two actions would otherwise translate alike), its Phosphor icon and the fun
 the button is clicked.
 """
 import os
+from typing import NamedTuple, Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -241,6 +246,46 @@ def _skill_tr(text):
     return translate(SKILL_CONTEXT, text)
 
 
+class SkillKit(NamedTuple):
+    """What differs between two shipped skills in the download button and the install group
+    (#68: the personal model training skill on the 修正 page uses the same functions as the
+    server setup skill here). Every text is an English source in `context`; the texts the two
+    skills share (Cancel, the backup lines, the failure lines ...) stay in SKILL_CONTEXT and
+    INSTALL_CONTEXT. `not_updated` is None for a skill that has nothing running to mention.
+    `caption` and `where` (the save dialog and the line after a download) are translated in
+    `download_context`, every other text in `context`."""
+    skill: skill_export.Skill
+    log_name: str               # stdout: 'settings: <log_name>: ...'
+    object_prefix: str          # object names: download_<p>_open_folder_button, install_<p>_button,
+                                # remove_<p>_button ('server_skill' for the server setup skill)
+    download_context: str
+    caption: str
+    where: str
+    context: str
+    install_tip: str
+    update_tip: str
+    installed_text: str
+    updated_text: str
+    remove_question: str
+    remove_scope: str
+    not_updated: Optional[str] = None
+
+    def tr(self, text):
+        return translate(self.context, text)
+
+    def download_tr(self, text):
+        return translate(self.download_context, text)
+
+    def tips(self):
+        """(install tooltip, update tooltip) in the interface language, for SkillButtons."""
+        return self.tr(self.install_tip), self.tr(self.update_tip)
+
+
+def _skill_kw(kit):
+    """The `skill=` argument for skill_export / skill_install (skill_export.skill_kw)."""
+    return skill_export.skill_kw(kit.skill)
+
+
 def _skill_open_folder(field):
     path = getattr(field, 'skill_saved_path', None)
     if path:
@@ -254,11 +299,13 @@ def _skill_stage(error):
     return error_log.EXPORT if isinstance(error, OSError) else error_log.SKILL
 
 
-def _skill_feedback(field, path):
+def _skill_feedback(field, path, kit=None):
     """Under the field: what was written and where a coding agent keeps skills, then the button
     that opens the folder on a line of its own (beside the download button it would make the
     action row wider than the English page at the minimum width); nothing for None (a failed
-    save). The button is made on the first save and then only shown or hidden."""
+    save). The button is made on the first save and then only shown or hidden. `field` is a
+    settings Field, or anything with the same `set_hint` / `add_line` (#68: the 修正 page)."""
+    kit = kit or SERVER_KIT
     field.skill_saved_path = path
     line = getattr(field, 'skill_open_line', None)
     if path is None:
@@ -267,10 +314,10 @@ def _skill_feedback(field, path):
             line.hide()
         return
     field.set_hint(_skill_tr(SKILL_EXPORTED).format(name=os.path.basename(path)) + '\n'
-                   + _skill_tr(SKILL_WHERE))
+                   + kit.download_tr(kit.where))
     if line is None:
         button = QPushButton(_skill_tr(SKILL_OPEN_FOLDER))
-        button.setObjectName(f'{DOWNLOAD_SERVER_SKILL}_open_folder_button')
+        button.setObjectName(f'download_{kit.object_prefix}_open_folder_button')
         button.setAutoDefault(False)
         side = max(1, button.fontInfo().pixelSize())
         button.setIcon(icons.icon('folder-open', side, qcolor(theme.BUTTON_TEXT)))
@@ -287,29 +334,31 @@ def _skill_feedback(field, path):
     line.show()
 
 
-def run_download_server_skill(field):
+def run_download_server_skill(field, kit=None):
     """Ask where to save (the platform's dialog, in front of the settings window, named after the
-    app's version) and write the skill's zip there."""
+    app's version) and write the skill's zip there. `kit`: another skill than the server one."""
+    kit = kit or SERVER_KIT
     version = skill_export.app_version()
     host = field.window()
     if hasattr(host, 'bring_to_front'):
         host.bring_to_front()
     path, _selected_filter = QFileDialog.getSaveFileName(
-        host, _skill_tr(SKILL_CAPTION), skill_export.default_name(version), _skill_tr(SKILL_FILTER))
+        host, kit.download_tr(kit.caption), skill_export.default_name(version, kit.skill),
+        _skill_tr(SKILL_FILTER))
     if not path:
-        print('settings: server skill: save cancelled')
+        print(f'settings: {kit.log_name}: save cancelled')
         return
     if not os.path.splitext(path)[1]:
         path += '.zip'
     try:
-        skill_export.write_zip(path, version)
+        skill_export.write_zip(path, version, **_skill_kw(kit))
     except Exception as e:      # whatever it was, the user is told and the log keeps it
-        print(f'settings: server skill: write to {path} failed: {e}')
-        _skill_feedback(field, None)
+        print(f'settings: {kit.log_name}: write to {path} failed: {e}')
+        _skill_feedback(field, None, kit)
         error_log.report(e, stage=_skill_stage(e))
         return
-    print(f'settings: server skill: wrote {path}, {os.path.getsize(path)} bytes')
-    _skill_feedback(field, path)
+    print(f'settings: {kit.log_name}: wrote {path}, {os.path.getsize(path)} bytes')
+    _skill_feedback(field, path, kit)
 
 
 # -- install_server_skill (#112) -------------------------------------------------------------
@@ -420,6 +469,58 @@ REMOVE_NO_PERMISSION = QT_TRANSLATE_NOOP(
     'editor that has it open, then try again.')
 FILES_SHOWN = 8                 # names listed in a question before 「… and N more」
 
+SERVER_KIT = SkillKit(
+    skill=skill_export.SERVER, log_name='server skill', object_prefix='server_skill',
+    download_context=SKILL_CONTEXT, caption=SKILL_CAPTION, where=SKILL_WHERE,
+    context=INSTALL_CONTEXT, install_tip=skill_buttons.INSTALL_TIP,
+    update_tip=skill_buttons.UPDATE_TIP, installed_text=INSTALLED_TEXT, updated_text=UPDATED_TEXT,
+    remove_question=REMOVE_QUESTION, remove_scope=REMOVE_SCOPE, not_updated=SERVER_NOT_UPDATED)
+
+# -- the personal model training skill (#68), on the 修正 page ----------------------------------
+TRAINING_CONTEXT = 'setting_actions:training_skill'
+TRAINING_DOWNLOAD_TEXT = QT_TRANSLATE_NOOP('setting_actions:training_skill',
+                                           'Download the training skill')
+TRAINING_DOWNLOAD_TIP = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    'Save the agent skill that trains a personal model from your corrections as a zip file. No '
+    'network is needed.')
+TRAINING_CAPTION = QT_TRANSLATE_NOOP('setting_actions:training_skill', 'Save the training skill')
+TRAINING_WHERE = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    "Put the unzipped whisper-personal-training folder in your coding agent's skills folder (for "
+    'Claude Code: ~/.claude/skills/), then ask it to "train a personal model from my '
+    'corrections".')
+TRAINING_INSTALL_TIP = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    "Copy the personal model training skill into Claude Code's skills folder. Then you can ask "
+    'Claude Code to train a model on your own corrections; it checks your data and your GPU first '
+    'and asks you where to train.')
+TRAINING_UPDATE_TIP = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    'Replace the training skill in Claude Code with the one this app comes with. A model you '
+    'trained before is not changed by this.')
+TRAINING_INSTALLED_TEXT = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    'Installed to {path}.\n\nStart a new Claude Code session: it loads the skill when it starts. '
+    'Then ask it to "train a personal model from my corrections".')
+TRAINING_UPDATED_TEXT = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    'Updated {path}.\n\nStart a new Claude Code session: it loads the skill when it starts.')
+TRAINING_REMOVE_QUESTION = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    'Remove the personal model training skill from Claude Code?\n{path}')
+TRAINING_REMOVE_SCOPE = QT_TRANSLATE_NOOP(
+    'setting_actions:training_skill',
+    'Only this folder is touched. Your recordings, your corrections and any model you trained '
+    'stay as they are.')
+
+TRAINING_KIT = SkillKit(
+    skill=skill_export.TRAINING, log_name='training skill', object_prefix='training_skill',
+    download_context=TRAINING_CONTEXT, caption=TRAINING_CAPTION, where=TRAINING_WHERE,
+    context=TRAINING_CONTEXT, install_tip=TRAINING_INSTALL_TIP, update_tip=TRAINING_UPDATE_TIP,
+    installed_text=TRAINING_INSTALLED_TEXT, updated_text=TRAINING_UPDATED_TEXT,
+    remove_question=TRAINING_REMOVE_QUESTION, remove_scope=TRAINING_REMOVE_SCOPE)
+
 
 def _install_tr(text):
     return translate(INSTALL_CONTEXT, text)
@@ -475,10 +576,12 @@ def _keeping_lines(inspection, dest, link_text, kept_at):
     return lines
 
 
-def _update_question(inspection):
+def _update_question(inspection, kit=None):
     """(title, text, the primary button) of the one question before a skill that is already there
     is replaced: names the folder and the versions, warns of a downgrade, lists the files of an
-    edited copy and says where the old folder goes, and that a running server is not updated."""
+    edited copy and says where the old folder goes, and that a running server is not updated
+    (the server setup skill; `kit.not_updated` None: no such line)."""
+    kit = kit or SERVER_KIT
     new = skill_buttons.version_text(inspection.app_version)
     old = skill_buttons.version_text(inspection.installed_version, unknown=True)
     state = inspection.state
@@ -495,14 +598,16 @@ def _update_question(inspection):
     if state == skill_install.NEWER:
         parts.append(_install_tr(DOWNGRADE_WARNING).format(old=old, new=new))
     parts += _keeping_lines(inspection, inspection.path, LINK_WARNING, KEPT_AT)
-    parts.append(_install_tr(SERVER_NOT_UPDATED))
+    if kit.not_updated:
+        parts.append(kit.tr(kit.not_updated))
     return _install_tr(title), '\n\n'.join(parts), _install_tr(yes)
 
 
-def _skill_failed(field, dest, error, stage, failed_text, no_permission_text, doing):
+def _skill_failed(field, dest, error, stage, failed_text, no_permission_text, doing, kit=None):
     """A failed install, update or removal: what the log keeps, and the reason in plain words
     under the setting (the folder is as it was)."""
-    print(f'settings: server skill: {doing} {dest} failed: {error}')
+    kit = kit or SERVER_KIT
+    print(f'settings: {kit.log_name}: {doing} {dest} failed: {error}')
     if stage == error_log.SKILL:        # not the disk's doing: plain words, not the exception's
         reason = error_log.code_summary(error_log.SKILL_UNREADABLE) + '. ' \
             + error_log.code_advice(error_log.SKILL_UNREADABLE)
@@ -510,47 +615,51 @@ def _skill_failed(field, dest, error, stage, failed_text, no_permission_text, do
         reason = _os_reason(error)
         if isinstance(error, PermissionError):
             reason += '. ' + _install_tr(no_permission_text)
-    _skill_feedback(field, None)        # the line about an earlier download is out of date now
+    _skill_feedback(field, None, kit)   # the line about an earlier download is out of date now
     field.set_hint(_install_tr(failed_text).format(reason=reason))
     error_log.report(error, stage=stage)
     _skill_changed(field)
 
 
-def run_install_server_skill(field):
+def run_install_server_skill(field, kit=None):
     """The left button of the group. Looks at the folder NOW (not at what the page showed): put
     the skill there when nothing is; otherwise ask once (update, downgrade, restore of an edited
-    copy; an edited copy is listed and kept in the backup place) and replace it."""
+    copy; an edited copy is listed and kept in the backup place) and replace it. `kit`: another
+    skill than the server one (#68)."""
+    kit = kit or SERVER_KIT
+    kw = _skill_kw(kit)
     host = field.window()
     if hasattr(host, 'bring_to_front'):
         host.bring_to_front()
-    dest = skill_install.target()
+    dest = skill_install.target(**kw)
     version = skill_export.app_version()
     try:
-        now = skill_install.inspect(version, dest)
+        now = skill_install.inspect(version, dest, **kw)
     except Exception as e:      # the folder, or this installation's own skill, could not be read
         _skill_failed(field, dest, e, _skill_stage(e), INSTALL_FAILED, INSTALL_NO_PERMISSION,
-                      'install to')
+                      'install to', kit)
         return
     if now.state == skill_install.CURRENT and not now.edited:
-        print('settings: server skill: already up to date, nothing to do')
+        print(f'settings: {kit.log_name}: already up to date, nothing to do')
         _skill_changed(field)
         return
     if now.installed:
-        title, text, yes = _update_question(now)
+        title, text, yes = _update_question(now, kit)
         if not Modal.confirm(host, title, text, yes=yes, no=_install_tr(INSTALL_CANCEL)):
-            print('settings: server skill: install cancelled, nothing changed')
+            print(f'settings: {kit.log_name}: install cancelled, nothing changed')
             return
     try:
-        result = skill_install.install(version, dest)
+        result = skill_install.install(version, dest, **kw)
     except Exception as e:      # whatever it was, the old folder is as it was; say why, keep a record
         _skill_failed(field, dest, e, _skill_stage(e), INSTALL_FAILED, INSTALL_NO_PERMISSION,
-                      'install to')
+                      'install to', kit)
         return
-    print(f'settings: server skill: installed to {result.path}'
+    print(f'settings: {kit.log_name}: installed to {result.path}'
           f'{" (replaced the old folder)" if result.replaced else ""}'
           f'{" (the old one is kept in " + result.backup + ")" if result.backup else ""}')
-    _skill_feedback(field, None)
-    text = _install_tr(UPDATED_TEXT if result.replaced else INSTALLED_TEXT).format(path=result.path)
+    _skill_feedback(field, None, kit)
+    text = kit.tr(kit.updated_text if result.replaced else kit.installed_text).format(
+        path=result.path)
     if result.backup:
         text += '\n\n' + _install_tr(BACKUP_KEPT).format(path=result.backup)
     if result.leftover:
@@ -559,42 +668,44 @@ def run_install_server_skill(field):
     Modal.message(host, _install_tr(UPDATED_TITLE if result.replaced else INSTALLED_TITLE), text)
 
 
-def run_remove_server_skill(field):
+def run_remove_server_skill(field, kit=None):
     """The trash button of the group. Looks at the folder NOW; asks once, naming the folder and
-    saying that a running server, its settings and its keys are not touched; then removes it: an
-    unedited copy is deleted, an edited one, one with extra files and one nothing records are
-    moved to the backup place, a link goes alone."""
+    saying that a running server, its settings and its keys are not touched (`kit.remove_scope`);
+    then removes it: an unedited copy is deleted, an edited one, one with extra files and one
+    nothing records are moved to the backup place, a link goes alone."""
+    kit = kit or SERVER_KIT
+    kw = _skill_kw(kit)
     host = field.window()
     if hasattr(host, 'bring_to_front'):
         host.bring_to_front()
-    dest = skill_install.target()
+    dest = skill_install.target(**kw)
     try:
-        now = skill_install.inspect(skill_export.app_version(), dest, compare_content=False)
+        now = skill_install.inspect(skill_export.app_version(), dest, compare_content=False, **kw)
     except Exception as e:      # the folder could not be read through
         _skill_failed(field, dest, e, error_log.SKILL_REMOVE, REMOVE_FAILED, REMOVE_NO_PERMISSION,
-                      'remove')
+                      'remove', kit)
         return
     if not now.installed:
-        print('settings: server skill: nothing to remove')
+        print(f'settings: {kit.log_name}: nothing to remove')
         Modal.message(host, _install_tr(REMOVE_TITLE),
                       _install_tr(REMOVED_ABSENT).format(path=dest))
         _skill_changed(field)
         return
-    parts = [_install_tr(REMOVE_QUESTION).format(path=dest)]
+    parts = [kit.tr(kit.remove_question).format(path=dest)]
     parts += _keeping_lines(now, dest, REMOVE_LINK, REMOVE_KEPT_AT)
-    parts.append(_install_tr(REMOVE_SCOPE))
+    parts.append(kit.tr(kit.remove_scope))
     if not Modal.confirm(host, _install_tr(REMOVE_TITLE), '\n\n'.join(parts),
                          yes=_install_tr(REMOVE_YES), no=_install_tr(INSTALL_CANCEL)):
-        print('settings: server skill: remove cancelled, nothing changed')
+        print(f'settings: {kit.log_name}: remove cancelled, nothing changed')
         return
     try:
-        result = skill_install.remove(dest)
+        result = skill_install.remove(dest, **kw)
     except Exception as e:      # the folder is as it was; say why, keep a record
         _skill_failed(field, dest, e, error_log.SKILL_REMOVE, REMOVE_FAILED, REMOVE_NO_PERMISSION,
-                      'remove')
+                      'remove', kit)
         return
-    print(f'settings: server skill: removed {result.path} ({result.action})')
-    _skill_feedback(field, None)
+    print(f'settings: {kit.log_name}: removed {result.path} ({result.action})')
+    _skill_feedback(field, None, kit)
     if result.action == skill_install.MOVED:
         text = _install_tr(REMOVED_MOVED).format(path=result.path, backup=result.backup)
     elif result.action == skill_install.UNLINKED:
@@ -615,6 +726,20 @@ def _build_install_group(name, action, field):
     group = skill_buttons.SkillButtons(
         lambda: run_install_server_skill(field), lambda: run_remove_server_skill(field),
         lambda: skill_install.inspect(skill_export.app_version()))
+    field.skill_buttons = group
+    return group
+
+
+def build_skill_group(field, kit):
+    """The same group for another skill (#68): its own tooltips and object names, the reader on
+    the worker thread asks only for that skill (a plain value and a module function: no widget)."""
+    skill = kit.skill
+    group = skill_buttons.SkillButtons(
+        lambda: run_install_server_skill(field, kit), lambda: run_remove_server_skill(field, kit),
+        lambda: skill_install.inspect(skill_export.app_version(), skill=skill),
+        tips=kit.tips, names=(f'install_{kit.object_prefix}_button',
+                              f'remove_{kit.object_prefix}_button'),
+        log_name=kit.log_name)
     field.skill_buttons = group
     return group
 

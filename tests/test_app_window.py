@@ -165,8 +165,18 @@ class CorrectionPage(unittest.TestCase):
         self.w.correctionPopupRequested.connect(lambda: seen.append(1))
         self.w.findChild(QPushButton, 'correction_open_popup_button').click()
         self.assertEqual(seen, [1])
-        self.assertEqual(self.w.findChild(QPushButton, 'correction_open_popup_button').text(),
-                         '以浮動視窗開啟')
+        # #68 (maintainer 2026-12-19): the short text on the button, the sentence in its tooltip
+        button = self.w.findChild(QPushButton, 'correction_open_popup_button')
+        self.assertEqual(button.text(), '浮動視窗')
+        self.assertIn('以浮動視窗開啟這個畫面', button.toolTip())
+        self.assertIn('這個頁面只記錄標註', button.toolTip())
+
+    def test_the_page_says_a_correction_is_a_label_for_training_not_a_change_now(self):
+        """#68: one line under the buttons, in the page's description style (role 'count')."""
+        note = self.w.findChild(QLabel, 'correction_training_note')
+        self.assertEqual(note.property('semanticRole'), 'count')
+        self.assertIn('不會馬上改變目前的模型', note.text())
+        self.assertIn('訓練 skill', note.text())
 
     def test_the_button_carries_the_arrow_square_out_icon_before_its_text(self):
         """rc.6 item 18(d): Phosphor arrow-square-out, weight by PHYSICAL size, 1 em."""

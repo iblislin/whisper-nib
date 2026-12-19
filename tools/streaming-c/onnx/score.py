@@ -32,6 +32,27 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from r6_engines import edits, norm  # noqa: E402
 
+# the shared MER / per-script / term metrics (#176), pure stdlib
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'src'))
+from whisperwriter.evalset import mixed_errors  # noqa: E402
+
+
+def final_texts(path, ref):
+    """{clip: (reference text, final text)} of a run: the text of an r6 row, the last step's committed
+    text of a blockcausal row, as per_clip() takes them."""
+    with open(path, encoding='utf-8') as f:
+        rows = [json.loads(x) for x in f if x.strip()]
+    out = {}
+    if rows and 'k' not in rows[0]:
+        for r in rows:
+            out[r['clip']] = (ref.get(r['clip'], ''), r['text'])
+        return out
+    last = {}
+    for r in rows:
+        if r['clip'] not in last or r['k'] > last[r['clip']]['k']:
+            last[r['clip']] = r
+    return {c: (ref.get(c, ''), r['final']) for c, r in last.items()}
+
 
 def best_prefix_edits(ref, hyp):
     """min over j of edits(ref[:j], hyp): how far hyp is from the closest start of ref."""
@@ -92,11 +113,32 @@ def main():
     ap.add_argument('--base', required=True)
     ap.add_argument('runs', nargs='+')
     ap.add_argument('--boot', type=int, default=10000)
+    ap.add_argument('--mer', action='store_true',
+                    help='also print the mixed error rate (Chinese characters and English words as units), the '
+                         'CER and MER per script, the term numbers and the paired MER difference (#176); the '
+                         'CER lines are unchanged')
+    ap.add_argument('--terms', action='append', default=[], metavar='FILE',
+                    help='with --mer: a term list, one per line (repeatable); the config templates\' hotwords '
+                         'are not read here, pass --config for that')
+    ap.add_argument('--config', action='append', default=[], metavar='YAML',
+                    help='with --mer: a config file whose model_options.common.hotwords are terms (repeatable)')
     a = ap.parse_args()
     ref = {r['audio']: r.get('text', '') for r in (json.loads(x) for x in open(a.clips, encoding='utf-8') if x.strip())}
     has_ref = any(ref.values())
     base = per_clip(a.base, ref)
     rng = np.random.default_rng(0)
+    if a.mer and not has_ref:
+        raise SystemExit('--mer needs a manifest with reference texts')
+    terms = mixed_errors.load_terms(a.config, a.terms) if a.mer else []
+
+    def cer_key(text):
+        return ''.join(norm(text))
+
+    def mer_report(path):
+        texts = final_texts(path, ref)
+        clips = sorted(texts)
+        return clips, mixed_errors.report([texts[c] for c in clips], cer_key, terms)
+    base_mer = mer_report(a.base) if a.mer else None
     for path in [a.base] + a.runs:
         run = per_clip(path, ref)
         clips = sorted(set(run) & set(base))
@@ -122,6 +164,12 @@ def main():
                 line += (f', committed CER {100 * sum(run[c]["ce"] for c in live) / max(1, sum(run[c]["cn"] for c in live)):.2f}% '
                          f'over {sum(run[c]["cn"] for c in live)} chars of {len(live)} clips')
         print(line, flush=True)
+        if a.mer:
+            mer_clips, rep = mer_report(path)
+            if mer_clips != base_mer[0]:
+                print('  MER: clip sets differ from the base; paired difference skipped')
+            for extra in mixed_errors.describe(rep, base_mer[1] if mer_clips == base_mer[0] else None, a.boot):
+                print('  ' + extra, flush=True)
 
 
 if __name__ == '__main__':

@@ -184,23 +184,25 @@ def add_fomantic(report):
 SKILL_PROBE_VERSION = '0.0.0'       # what the probe export stamps: a release's shape, never the app's
 
 
-def skill_export_probe():
+def skill_export_probe(skill=None):
     """#126: write the server setup skill's zip as the button does, to a temporary folder, with an
     explicit release version. The app's own version is None on a dev build, which skips the stamp
     (and with it the front matter check): the reason a CRLF skill went unnoticed. Returns
     {'ok', 'error' ('Type: message' or None), 'entries', 'cr' (text entries holding a CR byte),
-    'stamped' (SKILL.md carries SKILL_PROBE_VERSION)}; never raises."""
+    'stamped' (SKILL.md carries SKILL_PROBE_VERSION)}; never raises. `skill`: another skill than
+    the server one (#68: skill_export.TRAINING)."""
     import tempfile
     import zipfile
     from whisperwriter import skill_export
+    skill = skill or skill_export.SERVER
     result = {'ok': False, 'error': None, 'entries': 0, 'cr': 0, 'stamped': False}
     try:
         with tempfile.TemporaryDirectory() as tmp:
             dest = os.path.join(tmp, 'skill.zip')
-            skill_export.write_zip(dest, SKILL_PROBE_VERSION)
+            skill_export.write_zip(dest, SKILL_PROBE_VERSION, **skill_export.skill_kw(skill))
             with zipfile.ZipFile(dest) as z:
                 entries = {info.filename: z.read(info) for info in z.infolist()}
-        prefix = skill_export.SKILL_NAME + '/'
+        prefix = skill.name + '/'
         result['entries'] = len(entries)
         result['cr'] = sum(1 for name, data in entries.items()
                            if skill_export.is_text(name) and b'\r' in data)
@@ -232,6 +234,19 @@ def add_skill(report):
     report['skill_export_stamped'] = probe['stamped']
     print(f'selftest: server setup skill export: ok={probe["ok"]} entries={probe["entries"]} '
           f'cr_entries={probe["cr"]} stamped={probe["stamped"]} error={probe["error"]}', flush=True)
+    # #68: the personal model training skill of the 修正 page, the same two checks
+    training = skill_export.TRAINING
+    try:
+        report['training_skill_files'] = len(skill_export.skill_files(skill=training)) \
+            if os.path.isdir(skill_export.skill_dir(training)) else 0
+    except OSError:
+        report['training_skill_files'] = 0
+    probe = skill_export_probe(training)
+    for key in ('ok', 'error', 'entries', 'cr', 'stamped'):
+        report[f'training_skill_export_{key}'] = probe[key]
+    print(f'selftest: training skill files: {report["training_skill_files"]}; export: '
+          f'ok={probe["ok"]} entries={probe["entries"]} cr_entries={probe["cr"]} '
+          f'stamped={probe["stamped"]} error={probe["error"]}', flush=True)
 
 
 KEYRING_PROBE_SERVICE = 'WhisperNib-selftest'     # not the service of the user's own keys
