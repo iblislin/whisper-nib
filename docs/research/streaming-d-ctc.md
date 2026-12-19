@@ -153,3 +153,134 @@ python tools/streaming-d/onnx_share.py --ortstream tools/streaming-c/onnx --mode
 ```
 
 輸出的 `.jsonl` 含轉寫文字，不進 repository。訓練好的 head（`best-head.pt` 60 MB、`best-probe.pt` 18 MB、`vocab.json`）留在 GPU 訓練機與維護者本機，沒有發佈。
+
+## 8. 第二個小實驗：兩段式（two-pass，U2 形狀）（2026-12-19 追加）
+
+題目是 #72 在 2026-12-19 留言的「Next (U2 shape)」與 §6：**錄音中只跑 block encoder 加 CTC head 當預覽；每一段（piece，app 的 causal cut，最長約 30 s）結束時，才讓 decoder 從已經算好的 block encoder 輸出把那一段解碼一次**（沒有 prefix、沒有 local agreement）。工具：`eval_ctc.py --engine u2`（PyTorch，app 的引擎）、`export_u2.py`、`u2stream.py`、`bench_u2.py`（ONNX Runtime）。沒有重新訓練：head 就是 §1–§5 那一個。
+
+### 8.1 TL;DR
+
+- **(a) 最後文字的 CER：是。** 和 blockcausal1 的串流 final 一樣，三組輸入的配對 95 % 區間都含 0（43 段長輸入 −0.13 [−0.45, +0.25]、cv300 −0.04 [−0.13, +0.00]、12 段長輸入 +0.32 [0.00, +0.82]，只有 2 段不同）[M]。ONNX WebGPU int8 上也一樣（43 段長輸入 6.24 % 對 blockcausal1 6.28 %）[M]。
+- **(b) GTX 1650 級的卡上錄音中每一步 p90「遠低於 0.5 s」：否（估計）。** 這台的 ONNX WebGPU（int8）錄音中一步 p90 **0.13 s**（中位數 0.10 s），是同一設定下 blockcausal1（0.40 s）的約 1/3 [M]；用 GTX 1650 上 blockcausal1 實測的 1.49 s 換算，估計 p90 **約 0.4–0.7 s**（中位數約 0.4 s）[G]：比 blockcausal1 快約 2–3 倍，但落在 0.5 s 附近，不是遠低於。要在 Windows B 上量才能定案（§8.7）。
+- **停止後等最後文字**：這台 ONNX WebGPU、decoder 只讀到片段後一個 block（`--short-last`）時，5 / 15 / 28 s 的錄音中位數 0.30 / 0.43 / 0.65 s [M]；GTX 1650 估計約 **1.3–1.5 / 1.9–2.2 / 2.8–3.2 s**（偏慢的估法到 2.5 / 3.7 / 5.5 s）[G]。blockcausal1 在 GTX 1650 上實測的最後一步：長輸入 1.7 s、短片段 5.3 s [71]。
+- **代價**：預覽的 committed 文字在段落結束時會被 decoder 的文字整段取代。長輸入上錄音中畫面上的字有 11–12 % 不在最後文字裡（blockcausal1 是 1.3 %）[M]；也就是 §3 說的「committed 從不收回」在兩段式裡不再成立：它只在錄音中成立。
+- 另外找到一個 ONNX 路徑上的便宜改善：每一段第一步都從主機上傳一份新的全零 encoder cache（fp16 245 MB），讓每段第一步慢約 4 倍；改成整個 runner 共用一份之後，文字完全相同，錄音中一步 p90 0.19 → 0.13 s [M]（§8.4）。`ortstream.Blocks`（blockcausal1 的 ONNX 路徑）也有同樣的問題，這次沒有改它。
+
+### 8.2 做法
+
+| 項目 | 內容 |
+|---|---|
+| 錄音中（live step k） | 與 §1 的 CTC 評估相同：app 的 log-mel、`Blocks` 把第 k 個 block 編碼完，head 讀已完成的 block 與最新 block 的 look-ahead；committed = 已完成 frame 的 greedy CTC，灰字 = look-ahead frame 的。**不跑 decoder** |
+| 段落結束（最後一步） | 把剩下的 block 編碼完，decoder 從 prompt 開始 greedy 解碼一次，token 上限照 `Piece.step` 的 15 + 10 × 秒數（最多 444）；規則 `empty`（可以一開始就結束）照 app。兩種記憶體：**30 s 視窗**（與 app 的最後一步相同，補到 1500 frame）與**只到片段後一個 block**（`--short-last`，§4.1 對 CTC 用過的做法） |
+| blockcausal1 對照組 | app 的 `Piece.step`（規則 `pad1-e`，local agreement）；12 段長輸入與 cv300 用 §3 的結果，43 段長輸入是這次新跑的 |
+| 輸入 | cv300（300 段，平均 3.75 s）；§3 的 12 段長輸入（20–28 s）；`streaming-onnx.md` §8 的 43 段長輸入（24–29 s，有參考文字；用到 300 段中的 283 段） |
+| 計分 | §1 的方式（OpenCC `s2twp`、只比字母與數字）。配對 bootstrap：片段重抽 10,000 次，兩者 CER 差的 2.5 % 與 97.5 % 分位數（`score_ctc.py --base`） |
+| ONNX | `export_u2.py`：block 圖多輸出 look-ahead frame（`edge`）；`head.onnx` 是 head 的一步，帶自己的固定大小 key/value cache，每一步只算新的 block 與它的 look-ahead（不必每一步把整段重算）。front、cross、decoder 與 `export.py` 的相同。int8 用 `quantize.py`（MatMulNBits，§8 of `streaming-onnx.md`），head 也一起量化 |
+| 機器 | 這台工作站（RTX 5060 Ti），聽寫服務同時在用同一張卡（約 2.2 GB）；ONNX 是 onnxruntime 1.32.0 + onnxruntime-ep-webgpu 0.6.0（Vulkan）。每個工作的 GPU 記憶體上限 3 GB，一次一個工作 |
+
+ONNX 的 fp16 權重在不用 in-place cache 時，載入後就超過 3 GB（3085 MiB，程式自己停下來），所以這台的 WebGPU 數字主要用 int8；fp16 只用 in-place cache 量了一組（in-place 在 WebGPU 上本來就慢，見 `streaming-onnx.md` §8.4，而且在 Windows B 的 D3D12 上會失去裝置，見 `live_try.py`）。
+
+### 8.3 (a) 最後文字的 CER
+
+| 輸入 | blockcausal1 | 兩段式，30 s 視窗 | 差 [95 % 區間] | 兩段式，只到片段後一個 block | 差 [95 % 區間] |
+|---|---|---|---|---|---|
+| 43 段長輸入 | 6.28 % | 6.15 % | −0.13 [−0.45, +0.25]（6 段不同） | 6.19 % | −0.09 [−0.40, +0.27]（5 段不同） |
+| 12 段長輸入 | 5.66 % | 5.99 % | +0.32 [0.00, +0.82]（2 段不同） | 5.99 % | +0.32 [0.00, +0.82] |
+| cv300 | 6.08 % | 6.04 % | −0.04 [−0.13, +0.00]（1 段不同） | 5.87 % | −0.21 [−0.59, +0.17]（15 段不同） |
+| 43 段長輸入，ONNX WebGPU int8 | 6.28 %（PyTorch） | 6.24 % | −0.04 [−0.40, +0.35] | 6.24 % | — |
+| cv300，ONNX WebGPU int8 | 6.08 %（PyTorch） | — | — | 5.96 % | −0.12 [−0.49, +0.22] |
+
+- 12 段長輸入的區間下限剛好是 0：只有 2 段不同，而且兩段都是兩段式多錯，所以重抽時差不可能小於 0。樣本較大的 43 段長輸入沒有看到同方向的差。
+- ONNX WebGPU int8 對 PyTorch 的兩段式（同一組 43 段）：+0.09 [−0.09, +0.27]，4 段不同 [M]。
+- 只到片段後一個 block 的 decoder 記憶體沒有可量到的 CER 損失，但最後一步便宜很多（§8.5）。
+
+**錄音中的預覽**（與 §3 相同的 CTC 輸出）：畫面上文字的 CER 長輸入 11.6 %（12 段）/ 13.4 %（43 段）、cv300 9.3 %；ONNX WebGPU int8 13.4 % / 9.3 %，與 PyTorch 相同 [M]。不同的是和**最後文字**比：畫面上的字有 11.2 %（12 段）、11.7 %（43 段）、9.1 %（cv300）不在該段最後的文字裡，每一段結束時 committed 文字都會被換掉（43/43 段）[M]。blockcausal1 是 1.3 %、0 段。
+
+### 8.4 (b) 錄音中每一步（秒，中位數 / p90）
+
+| 引擎 | 輸入 | 兩段式 | blockcausal1（同一設定） |
+|---|---|---|---|
+| PyTorch CUDA fp16（app 引擎） | 12 段長輸入 | 0.025 / 0.029 | 0.109 / 0.139（§4.1） |
+| PyTorch CUDA fp16 | 43 段長輸入 | 0.025 / 0.030 | — |
+| ONNX WebGPU int8，每段新的全零 cache | 43 段長輸入 | 0.097 / 0.189 | **0.305 / 0.403** |
+| ONNX WebGPU int8，共用全零 cache | 43 段長輸入 | **0.098 / 0.132** | — |
+| ONNX WebGPU int8，共用全零 cache | cv300 | 0.088 / 0.120 | — |
+| ONNX WebGPU fp16，in-place cache | 43 段長輸入 | 0.184 / 0.218 | 0.533 / 0.599 |
+
+- 兩段式 ONNX 一步的組成（int8，共用 cache，中位數 / p90）：block 0.059 / 0.088、head 0.011 / 0.024、front 0.006 / 0.007，其餘約 0.02 s 是 CPU 上的 log-mel 與資料搬移 [M]。
+- 每段的第一步：每段新的全零 cache 時中位數 0.398 s（兩段式）、0.584 s（blockcausal1），其他步 0.094 s / 0.300 s（blockcausal1 其他步 p90 0.348）[M]。共用一份之後兩段式的第一步是 0.096 s，43 段與 300 段的文字都與原本逐字相同 [M]。
+
+**GTX 1650 估計**（[G]，依據都是這台與 Windows B 上的實測）：
+
+| 換算方式 | p90 估計 |
+|---|---|
+| 同一個引擎、同一組輸入上兩段式對 blockcausal1 的比例（int8、每段新 cache，與 B 上 blockcausal1 的量法相同）：0.189 / 0.403 = 0.47，乘上 B 的 blockcausal1 p90 1.49 s | 0.70 s |
+| 同上，但兩段式用共用 cache：0.132 / 0.403 = 0.33 × 1.49 s | 0.49 s |
+| 這台到 B 的倍數（B 的 blockcausal1 p90 1.49 s ÷ 這台今天 0.403 s = 3.7；用 `streaming-onnx.md` §4.1 的 fp16 0.547 s 則是 2.7）× 0.132 s | 0.36–0.49 s |
+| 偏慢的估法：假設 GTX 1650 對算力吃緊的 encoder 慢得更多，用 blockcausal1 短片段最後一步（幾乎全是 encoder）的倍數 4.8（B 5.29 s ÷ 這台 1.093 s）× 0.132 s | 0.63 s |
+
+中位數用同樣的比例（0.32 × 1.22 s，或 4.0 × 0.098 s）約 0.39 s。fp16 in-place 的比例（0.36）與 int8 的相近，所以比例本身不太受精度影響 [M]。**結論：估計 p90 約 0.4–0.7 s，比 blockcausal1 的 1.49 s 快約 2–3 倍，但不是「遠低於 0.5 s」。** 主要的不確定：B 那顆較舊的 CPU 上 log-mel 的時間（這台約 0.02 s，不隨 GPU 變快或變慢）；B 上 blockcausal1 的 1.49 s 是 fp16、4 段長輸入，這台的對照組是 int8、43 段。
+
+### 8.5 停止後等最後文字（秒，中位數 / p90）
+
+錄音長度的輸入：43 段長輸入各取開頭 5 s、15 s（43 段）與 28 s（只有 8 段夠長）。時間是最後一步：剩下的 encoder 加 decoder 一次。
+
+| 錄音長度 | PyTorch，30 s 視窗 | PyTorch，片段後一個 block | PyTorch，blockcausal1 | ONNX WebGPU int8，30 s 視窗 | ONNX WebGPU int8，片段後一個 block | GTX 1650 估計（片段後一個 block） |
+|---|---|---|---|---|---|---|
+| 5 s（約 12 個 token） | 0.274 / 0.304 | 0.106 / 0.135 | 0.277 / 0.296 | 0.985 / 1.040 | **0.295 / 0.361** | 1.3–1.5 / 1.6–1.8（偏慢 2.5） |
+| 15 s（約 42 個 token） | 0.305 / 0.351 | 0.189 / 0.239 | 0.173 / 0.201 | 0.829 / 0.874 | **0.433 / 0.506** | 1.9–2.2 / 2.2–2.5（偏慢 3.7） |
+| 28 s（約 75 個 token） | 0.203 / 0.235 | 0.189 / 0.235 | 0.086 / 0.098 | 0.632 / 0.819 | **0.645 / 0.815** | 2.8–3.2 / 3.6–4.1（偏慢 5.5） |
+
+- GTX 1650 的估計：這台 ONNX 的數字乘上 blockcausal1 最後一步在 B 與這台之間的倍數 4.4–5.0（B 長輸入 1.68 / 1.80 s 對這台今天 0.339 / 0.411 s；短片段 5.29 / 5.39 s 對 1.093 / 1.285 s 是 4.2–4.8）；「偏慢」用 r6 整段轉寫的倍數 8.5（B 的 RTF 0.683 對這台 0.080，`streaming-onnx.md` 與 #71）[G]。
+- 對照：blockcausal1 在 B 上實測的最後一步，長輸入 1.68 / 1.80 s、短片段 5.29 / 5.39 s [71]。所以兩段式在短的錄音上等得**比較短**（不必把 30 s 視窗編碼完），在接近 30 s 的一段上等得**比較長**（decoder 要從頭寫整段，約 75 個 token）。
+- 30 s 視窗的版本在短錄音上慢（5 s：0.99 s），因為要把補上的靜音都編碼完；CER 沒有比較好（§8.3），所以只到片段後一個 block 的版本比較合理。
+- **app 的切段**：app 在 24 s 之後的安靜處切段（`CUT_AFTER`），所以 28 s 的錄音實際上是約 24–26 s 加上 2–4 s 兩段；第一段在錄音中切的時候就要解碼，停止後只等第二段（接近上表 5 s 那一列）。在 GTX 1650 上，切段時那一次解碼估計約 3 s，這段時間預覽的步會延後 [G]。上表 28 s 那一列是一段的最壞情況。
+
+### 8.6 GPU 記憶體
+
+| | 峰值 |
+|---|---|
+| PyTorch，兩段式（encoder + head + decoder，fp16） | 2.28 GB allocated [M] |
+| ONNX WebGPU int8，兩段式（整個 process，每 0.5 s 取樣 nvidia-smi） | 2.32–2.66 GB [M] |
+| ONNX WebGPU int8，blockcausal1，同一組 | 1.96 GB（結束時的值）–2.65 GB（取樣峰值）[M] |
+| ONNX WebGPU fp16，兩段式，in-place cache | 2.89 GB [M] |
+| ONNX WebGPU fp16，兩段式，不用 in-place | 載入時就超過 3 GB（3085 MiB），沒有量完 [M] |
+
+### 8.7 還需要 Windows B 的部分
+
+這台不能回答的，只有 GTX 1650 上的實際時間。量測包需要：
+
+- 程式：`tools/streaming-d/` 的 `ctc_common.py`、`u2stream.py`、`bench_u2.py`，與 `tools/streaming-c/onnx/` 的 `ortstream.py`、`bench.py`，放在同一個資料夾即可。
+- 模型：`export_u2.py` 的輸出量化成 int8（約 1.0 GB，`quantize.py --bits 8`）；能放得下的話也帶 fp16（約 1.7 GB，B 的 4 GB 卡上 blockcausal1 fp16 不用 in-place 時峰值 3.27 GB）。
+- 片段：43 段長輸入（`longset.py` 的輸出，約 35 MB）與 cv300。
+- 指令（WebGPU，Windows 上預設 D3D12；**不要**加 `--inplace`）：
+
+```powershell
+python bench_u2.py --model models\u2-q8 --clips longref\manifest.jsonl --audio longref\wav --ep webgpu --short-last --out u2q8-lr.jsonl
+python bench_u2.py --model models\u2-q8 --clips longref\manifest.jsonl --audio longref\wav --ep webgpu --short-last --trim 5 --out u2q8-t5.jsonl
+# --trim 15、--trim 28 同理；--fresh-zeros 再跑一次 longref，與 B 上 blockcausal1 的量法相同
+python bench.py --model models\bc1-q8 --clips longref\manifest.jsonl --audio longref\wav --ep webgpu --out bc1q8-lr.jsonl
+```
+
+要回答的：`steps_live` 的 p90 是否遠低於 0.5 s；`steps_last` 在 5 / 15 / 28 s 的值；`parts_live` 裡 log-mel 以外的部分與 B 的 CPU 各占多少；文字（`.jsonl`）與這台的是否相同。
+
+### 8.8 結論
+
+- **(a) 是**：只在段落結束時讓 decoder 解碼一次，最後文字的 CER 和 blockcausal1 的串流 final 一樣（區間都含 0），不需要 local agreement，也不需要重新訓練。
+- **(b) 否（估計）**：錄音中的一步在這台 ONNX WebGPU 上是 blockcausal1 的約 1/3，但換算到 GTX 1650 約 0.4–0.7 s，在 0.5 s 附近。比 blockcausal1（1.49 s）好很多，可是還不夠「遠低於」；要 B 的實測。剩下的大塊是 block encoder 本身（一步約 60 %），所以若 B 上確實超過，下一步該減的是 encoder（例如較小的 encoder，或 encoder 用 int4），而不是 head 或 decoder。
+- **使用上的取捨**：預覽是 CTC 的（約 9–13 % CER），停止時整段換成 decoder 的文字（約 6 %），換掉的字約 1/9；停止後要多等，GTX 1650 上一段 28 s 估計約 3 s。
+
+### 8.9 重現
+
+```bash
+# (a) PyTorch，本機 GPU（最多 3 GB）
+python tools/streaming-d/eval_ctc.py --engine u2 --head best-head.pt --vocab vocab.json --base <HF> --encoder <encoder.pt> \
+  --clips <manifest> --audio <wav> [--long 12] [--short-last] [--trim 5] --gpu-gb 3.0 --out u2.jsonl
+python tools/streaming-d/score_ctc.py --s2twp --base bc1.jsonl u2.jsonl
+# (b) ONNX
+python tools/streaming-d/export_u2.py --base <HF> --encoder <encoder.pt> --head best-head.pt --vocab vocab.json \
+  --reuse <export.py 的 bc1-fp16 資料夾> --out models/u2-fp16
+python tools/streaming-c/onnx/quantize.py --src models/u2-fp16 --out models/u2-q8 --bits 8
+python tools/streaming-d/bench_u2.py --model models/u2-q8 --clips <manifest> --audio <wav> --ep webgpu [--short-last] \
+  [--trim S] [--fresh-zeros] --max-gpu-mib 3000 --out rows.jsonl
+```
