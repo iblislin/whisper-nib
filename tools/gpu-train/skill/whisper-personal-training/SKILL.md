@@ -1,0 +1,268 @@
+---
+name: whisper-personal-training
+description: Train a personal WhisperNib speech model from the user's own corrections (the labels made on WhisperNib's Correction page) with LoRA, the way the project trained its r4 and r6 rounds, then compare it with the model the user has now and install it without switching to it. Checks first whether there is enough labelled speech and a held-out evaluation set, measures the GPU, and asks the user where to train (this computer, their own remote host over ssh and Docker, or the Colab / Kaggle notebook). Use when the user asks to fine-tune, personalise, adapt or train WhisperNib / WhisperWriter on their own voice, recordings, corrections or labels, asks whether they have enough labels to train, or asks how to make dictation better for their own words.
+license: Apache-2.0
+metadata:
+  whispernib-version: "0.3.5"
+---
+
+# Train a personal WhisperNib model from the user's corrections
+
+This skill belongs to the WhisperNib release its front matter names (`metadata.whispernib-version`):
+it uses that release's training scripts, fetched as source from the release tag (step 4). Use that
+version unless the user names another; spell it as the tag does (`0.3.5`, or `0.3.5-rc.2`).
+
+Paths such as `scripts/...` and `references/...` are relative to this skill's folder. The scripts
+are Python 3 with the standard library only, so they run before anything is installed.
+
+The steps, in order. Each one ends with what the user is told; none starts before the one before it
+is settled:
+
+1. Find the user's data (ask).
+2. Data check: is there enough, and a held-out evaluation set? (`scripts/check_data.py`)
+3. GPU check, then **the user chooses where to train** (`scripts/detect_gpu.py`, then ask).
+4. The user chooses the starting model; fetch the release's training scripts.
+5. Build the training set and the mix, train, convert.
+6. Compare with the starting model on the user's evaluation set and a public set.
+7. Install as a model the user can switch to, not switched on; say how to switch back.
+8. Clean up.
+
+## Rules that hold for the whole task
+
+1. **The user's data stays where it is.** Recordings and labels stay on this computer or on the
+   user's own host. Never upload them, never send them to a service, never paste a label into the
+   conversation, a log or a file outside the private work folder. The scripts print counts only;
+   keep it that way in anything you write. The one exception is the notebook path (step 3), and
+   only after the user chose it knowing that the recordings go to Google or Kaggle.
+2. **Excluded records are never used.** A record the user excluded from training in the app (a
+   correction whose last action is `exclude`, or excluded in the correction window's right-click
+   menu, issue #186) is left out by both the data check and the build step
+   (`tools/build_r4_user_set.py`); the data check reports how many were excluded. Never read the
+   label files any other way to "recover" more data.
+3. **Ask, never decide silently**, where to train (step 3), which starting model (step 4),
+   installing packages or a driver, using a GPU that another program uses (WhisperNib itself holds
+   one while it runs), and deleting anything. Use your question tool (for example
+   `AskUserQuestion`) with the options written out; write questions in the user's language.
+4. **No weights or data made in the PRC.** Do not use a pre-trained model, a fine-tune of one, a
+   speech synthesiser or a dataset from a PRC developer (for example Qwen, CosyVoice, FunASR /
+   Paraformer, SenseVoice), not even as a teacher or a labeller. The base model is OpenAI's
+   Whisper; the public data is Common Voice and NTUML2021 (`docs/train-data-licences.md` of the
+   release).
+5. **A private work folder.** Everything with the user's text or voice goes under one folder of
+   mode 700 (default `~/whispernib-train`), files 600. Do not put it inside a cloud-synced folder.
+6. **Each block is a new shell.** Variables do not survive between blocks: start each block with
+   the `W=`, `REC=` and `SRC=` it needs.
+7. **Plain, neutral wording.** Describe results as numbers with their intervals; say when
+   something was not measured.
+
+## 1. Find the user's data
+
+Ask, in one message, what you cannot see yourself:
+
+- Where WhisperNib runs (Windows installer, Linux AppImage, or a source checkout), and its
+  recordings folder. The app's **Diagnostics** page lists it. Defaults:
+  `%APPDATA%\WhisperWriter\recordings` (Windows), the checkout's `recordings/` (source), and the
+  per-user data folder's `recordings/` (AppImage); the environment variable
+  `WHISPER_RECORDINGS_DIR` and the setting `misc.recordings_dir` override them.
+- Whether the evaluation set was recorded on another computer (then copy that computer's
+  `recordings/evalset/` folder here and pass it as `--evalset-dir`).
+
+What the app keeps there (read by the scripts, never shown): `corrections.jsonl` (one row per
+correction: `wav`, `action` `accept` / `edit` / `exclude` / `weak`, `draft`, `corrected`, and
+`corrected_normalized` once `tools/normalize_labels.py` ran), `labeled/` (the audio of every
+labelled clip, 16 kHz mono 16-bit WAV), and `evalset/` (the held-out evaluation set the app's
+evaluation tool records: `evalset.jsonl` plus its WAV files).
+
+## 2. Data check
+
+```bash
+REC="<the recordings folder>"
+python3 scripts/check_data.py --recordings "$REC"            # add --evalset-dir DIR when step 1 found one
+```
+
+It prints counts and a verdict per measure: the labelled clips and minutes usable for training
+(and how many were left out and why: excluded, not a label, in the evaluation set, audio missing,
+longer than 30 s, empty), the share of clips with English letters in training and evaluation, the
+evaluation set's size, the overlap between training and evaluation **by file name and by audio
+content** (sha256 of every WAV), and the audio formats. Exit code 2 means a `[block]` line: stop
+and tell the user what to do (record an evaluation set in the app, correct more dictations, or
+remove the overlapping clips). Do not work around a block.
+
+Tell the user the verdicts in their language, with the reference points, and say plainly that they
+come from **one speaker** (the maintainer) and are guidance, not a guarantee:
+
+| Labelled speech | Verdict | Why |
+|---|---|---|
+| under 10 minutes | too little | Nothing below 39.5 minutes was measured; four copies of a few minutes mostly teach the model those sentences |
+| 10 to 39 minutes | borderline | May help; how much was not measured |
+| about 40 minutes and more | enough | r4: 312 clips, 39.5 minutes took that speaker's own CER from 5.98 % to 4.07 % (50 held-out clips) |
+| about 100 minutes and more | more helps | r6 used 846 clips, 106 minutes, and went further; it also changed the recipe, so the gain of the minutes alone was not measured |
+
+| Evaluation set | Verdict |
+|---|---|
+| none | blocks: without it nobody can tell whether the new model is better |
+| under 20 clips | too few to show a difference |
+| 20 to 34 clips | only large differences show |
+| 35 clips (the app's own target) and more | enough; the project's 50 clips still had 95 % intervals about ±1.5 points wide |
+
+English share: report it; when training and evaluation differ a lot, say that the evaluation may
+not reflect what training changes. The app does not record which microphone was used: ask whether
+the clips come from the microphone the user dictates with now, and mention that a different
+microphone may make the gain smaller (not measured).
+
+If the user wants to go on despite "too little" or "borderline", that is their choice; say what it
+means once and continue.
+
+## 3. Where to train: measure, then ask
+
+```bash
+python3 scripts/detect_gpu.py
+```
+
+It reports every GPU (vendor, name, memory, memory in use, driver) and a verdict:
+
+| Verdict | Meaning |
+|---|---|
+| `local-tested` | NVIDIA with CUDA and at least 7.5 GB: the tested path |
+| `local-experimental` | AMD with ROCm on Linux: PyTorch's ROCm build may run the trainer unchanged; never tried by the project, possibly slow |
+| `not-runnable-here` | Apple Silicon (MPS) or Intel Arc (XPU): PyTorch supports them, but the trainer calls `torch.cuda` and does not run there without changes, untested by the project. Also: AMD on Windows, AMD without ROCm, NVIDIA without a working driver |
+| `too-little-memory` | under 7.5 GB; a 4 GB card is certainly not enough |
+
+**Where the memory figure comes from**: r6's recipe (whisper-large-v3-turbo, LoRA rank 32, batch
+16 × 2, gradient checkpointing, fp16) peaked at **6.64 GB** on a 16 GB V100 (measured, r6 model
+card). An "8 GB" card (about 7.9 GiB reported) is that peak plus the CUDA context and a little
+room: an **estimate**, not measured on an 8 GB card. 12 GB and more is comfortable. A smaller
+batch (8 × 4) needs less and was not measured either. The notebook trains the larger
+whisper-large-v3 and needs about 15 GB (also an estimate).
+
+**Not an option**: training on Vulkan, ggml or whisper.cpp. whisper.cpp has no training, and
+ggml's Vulkan backend lacks many of the backward operations training needs. Say this in one line
+if the user asks.
+
+If memory is in use (WhisperNib's own model, a game), say how much is free; training needs the
+app's model unloaded (quit WhisperNib, or switch it to API mode) while it runs.
+
+Then **ask the user** with your question tool. Offer the three options, mark the recommended one
+from the report, and add a one-line consequence to each:
+
+1. **This computer** — recordings never leave it; needs the `local-tested` (or, knowingly,
+   `local-experimental`) verdict; the computer is busy for hours.
+2. **My own remote host over ssh and Docker** (NVIDIA) — the recordings and labels are copied to
+   that host, which the user controls, and the label text is shredded there afterwards.
+3. **The Colab / Kaggle notebook** (free GPU time, `docs/colab-training.md` of the release) —
+   **the recordings and labels are uploaded to Google or Kaggle**; it trains the larger
+   whisper-large-v3 with the r3.2 recipe (slower to use than turbo); the user runs the notebook in
+   the browser, you prepare the data and install the result.
+
+Never pick one yourself, also not "because it is the only one that works": then say so and still
+let the user choose or stop.
+
+## 4. The starting model, and the release's training scripts
+
+Ask which released round to start from. The rounds are the app's model list ("own" models of
+`src/whisperwriter/ct2_catalogue.json`): **r6** (default, the recommended model) and **r4**.
+
+**Be exact about what "start from r6" means.** Each round was trained from the base model
+`openai/whisper-large-v3-turbo` with its own recipe and data; r6 did not continue r4. The project
+publishes the rounds as CTranslate2 and ggml files only, not as the Hugging Face weights a LoRA
+needs as its base. So this skill trains **the chosen round's recipe from the same base model, with
+the public part of its data plus the user's clips**:
+
+| Round | Recipe (the release's scripts) | Public data the user can get |
+|---|---|---|
+| r6 | `pipeline_r6.sh` arm A: LoRA r32 / alpha 64, dropout 0.1, weight decay 0.05, LR 1e-4, 200 warm-up steps then cosine, 1.5 passes, CTC 0.1 (per frame, 300-step ramp), SpecAugment 15/2/50/2, clipping 1.0, best-dev checkpoint | Common Voice 17.0 zh-TW (train, dev-extra, other: CC0) and the NTUML2021 sample. Not the 28,601 model-labelled Common Voice 25 clips and not the maintainer's own clips, which are not published |
+| r4 | r3.2's recipe (`colab_helpers.RECIPE`): LoRA r32 / alpha 64, dropout 0.05, LR 1e-4, 200 warm-up steps, constant, 3.6 passes | the same public data, real speech only (r4's synthetic speech is no longer used) |
+
+Tell the user this in two sentences before they choose: the result is "the r6 recipe trained on
+public data plus your clips", compared against the released r6 (step 6). If the user expects to
+continue the released r6 weights, say it is not possible with what is published, and stop if they
+do not want the recipe route.
+
+Fetch the release's source (the training scripts and the label tools live there, not in the app):
+
+```bash
+VER=X.Y.Z                                # metadata.whispernib-version of this file
+W="$HOME/whispernib-train"               # the user's choice; on the remote host, its own path
+mkdir -p "$W" && chmod 700 "$W"
+git clone --depth 1 --branch "v$VER" https://github.com/iblislin/whisper-nib "$W/src-$VER"
+```
+
+Then a Python environment for training on the machine chosen in step 3 (on the remote host: inside
+the container, below). Pinned as the project trained (`tools/gpu-train/colab_helpers.py`,
+`PINNED_PACKAGES`):
+
+```bash
+W="$HOME/whispernib-train"
+python3 -m venv "$W/venv"
+"$W/venv/bin/pip" install torch          # CUDA: the default wheel; ROCm: the ROCm index named on pytorch.org
+"$W/venv/bin/pip" install transformers==4.57.6 peft==0.21.0 ctranslate2==4.8.2 faster-whisper==1.2.1 \
+    soundfile librosa pyarrow huggingface_hub numpy opencc==1.4.2   # opencc: the app's own pin
+```
+
+Installing packages is a change to the user's machine: ask first (rule 3). If `pip` says a
+`torchao` older than 0.16 is installed, remove it (`pip uninstall -y torchao`): the pinned peft
+refuses it and the trainer does not use it.
+
+For the **remote host**, the commands are the same, run over ssh in the user's own container, as
+`tools/gpu-train/launch_r6.sh` does on the project's machine: an official `pytorch/pytorch` CUDA
+image whose CUDA version the host's driver supports, `docker run --rm --gpus device=<N> --user
+"$(id -u):$(id -g)" -e HOME=/tmp/home -v "$W":/work -w /work ...`, the work folder mode 700, and the
+GPU checked idle first (`nvidia-smi --query-gpu=index,memory.used --format=csv`). Copy the private
+work folder to the host with `rsync -a` over ssh, never through a third service.
+
+`references/training-run.md` has every remaining command (steps 5 to 8) for this computer and for
+the remote host, and the notebook route.
+
+## 5. Build, mix, train, convert
+
+Follow `references/training-run.md`. In short:
+
+1. Copy `corrections.jsonl`, `labeled/` and `evalset/` into the private work folder; run the
+   release's `tools/normalize_labels.py` on the **copy** (never on the app's folder).
+2. `tools/build_r4_user_set.py --recordings <copy> --out-dir <work>/user [--evalset-dir ...]`:
+   the user's training clips (last `accept` / `edit` per clip; excluded records, evaluation clips
+   by name AND by audio hash, clips over 30 s and empty labels left out). It refuses to write while
+   the evaluation set is missing.
+3. The public data and the mix: `tools/gpu-train/build_train_mix_real.py`, the user's clips × 4
+   (`--user-copies 4`, as r4 and r6 did).
+4. Train with `tools/gpu-train/train_lora_r32.py` and the recipe of step 4. A run can be stopped and
+   continued: the same command again resumes it (`--resume auto`).
+5. Merge and convert: `tools/gpu-train/merge_and_convert.sh` (CTranslate2) and, for the Windows
+   app and the AppImage, ggml (`q8_0`) with whisper.cpp v1.9.6's converter.
+
+Report progress as step counts and losses only.
+
+## 6. Compare with the starting model
+
+Use `scripts/compare_models.py` (`references/training-run.md`, "Compare"): decode the user's
+evaluation set and a 300-clip sample of the Common Voice 17.0 zh-TW **test** split with the
+starting model (the released round's CTranslate2 files, from the app's model list or
+`iblislin/whisper-turbo-zhtw-ct2` at revision `r6` / `r4`) and with the new model, same settings,
+then score them in pairs.
+
+Tell the user, per set: both CERs, the difference and its 95 % interval, and the verdict
+(`B better` / `B WORSE` / `no proven difference`). **If the public set got worse, say so
+plainly**, even when the user's own set improved: the model got more personal and less general.
+r4 showed exactly that (better on its speaker, slightly worse on public sets). If the user's own
+set did not improve, recommend keeping the current model.
+
+## 7. Install it as a choice, not switched on
+
+`references/install.md`. The new model goes into a folder of its own, **outside** the app's
+`models` folder (on Windows the app automatically uses the newest `ggml-*.bin` in
+`%LOCALAPPDATA%\WhisperNib\models\`, which would switch it on). The user switches to it in
+**Settings > Model > Model path** (browse to the file or folder); write down the current model path
+first, so switching back is choosing that path again (or 「清除」 for the default). A Linux source
+install can use a profile instead (`whisper-profile <name>`, back with `whisper-profile none`).
+
+## 8. Clean up
+
+On a remote host: `shred -u` every file with the user's label text (the copied
+`corrections.jsonl` and its `.bak-*`, `evalset.jsonl`, `user/user_set.jsonl`, the mix
+`train_mix.jsonl`, the manifests and hypothesis files of step 6), then remove the folders; ask
+whether to shred the user's audio there too (the project shredded both after r4). Keep the
+adapter, the merged weights and the converted model, which hold no text.
+
+On this computer: ask whether to delete the private work folder's copies; never touch the app's own
+recordings folder. A trained model may have memorised sentences the user said: tell the user not to
+publish or share it.

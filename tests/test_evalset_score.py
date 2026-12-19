@@ -185,6 +185,59 @@ class FillerScoreTest(unittest.TestCase):
         self.assertIn('33.33%', free)
 
 
+class MixedErrorRateTest(unittest.TestCase):
+    """#176: MER, per-script rates and aligned term numbers beside the CER, which is unchanged."""
+
+    REC = dict(FREE, ref='我用gitlab開了merge request', kind='free')
+    HYP = {'free-001': '我用git lab開了merge request'}
+
+    def test_mer_counts_words_where_cer_counts_letters(self):
+        res = score.score_records([self.REC], self.HYP, ['gitlab'])
+        r = res['free']
+        # reference units: 我 用 gitlab 開 了 merge request = 7; gitlab -> git lab = 1 substitution + 1 insertion
+        self.assertAlmostEqual(r['mer'], 2 / 7)
+        self.assertAlmostEqual(r['mer_en'], 2 / 3)
+        self.assertEqual(r['mer_zh'], 0.0)
+        self.assertEqual(r['mer_en_share'], 1.0)
+        # the CER of the same clip is what it always was
+        self.assertAlmostEqual(r['cer'], metrics_cer(self.REC['ref'], self.HYP['free-001']))
+
+    def test_term_numbers_are_alignment_based(self):
+        r = score.score_records([self.REC], self.HYP, ['gitlab', 'merge request'])['free']
+        self.assertEqual(r['term_aligned_recall'], 0.5)       # merge request hit, gitlab missed
+        self.assertEqual(r['term_aligned_precision'], 1.0)    # the one term it produced is right
+        self.assertAlmostEqual(r['term_error_share'], 0.5)    # gitlab's substitution is 1 of the 2 errors
+        # the count-based recall keeps its old definition: 'gitlab' is found after dropping the space
+        self.assertAlmostEqual(r['term_recall'], 1.0)
+
+    def test_fillers_are_stripped_for_mer_like_for_cer(self):
+        rec = dict(self.REC, ref='嗯我用glab')
+        r = score.score_records([rec], {'free-001': '我用glab'}, [])['free']
+        self.assertEqual(r['mer'], 0.0)
+        self.assertGreater(r['mer_kept'], 0.0)
+
+    def test_empty_rows_have_no_mer(self):
+        r = score.score_records([], {}, ['glab'])['all']
+        self.assertIsNone(r['mer'])
+        self.assertIsNone(r['mer_en_share'])
+
+    def test_table_appends_the_mer_columns_after_the_old_ones(self):
+        res = score.score_records([self.REC], self.HYP, [])
+        buf = io.StringIO()
+        score.print_table({'p1': res}, file=buf)
+        header = buf.getvalue().splitlines()[0]
+        self.assertLess(header.index('loops'), header.index('MER'))
+        self.assertIn('MER-en', header)
+        free = [l for l in buf.getvalue().splitlines() if l.split()[1] == 'free'][0]
+        self.assertIn('28.57%', free)       # 2 / 7
+
+
+def metrics_cer(ref, hyp):
+    from whisperwriter.evalset import metrics
+    d, n = metrics.cer_without_fillers(ref, hyp)
+    return d / n
+
+
 class NormalizedFillerTest(unittest.TestCase):
     """2026-12-11 merge of evalset-pause into main: the scorer takes ref_normalized when the
     clip has it, and the primary CER then strips fillers from both sides of THAT text."""

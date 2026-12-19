@@ -22,7 +22,7 @@ import time
 import yaml
 
 from whisperwriter import app_paths, label_rules
-from whisperwriter.evalset import metrics, store
+from whisperwriter.evalset import metrics, mixed_errors, store
 
 DEFAULT_REPO = os.path.expanduser('~/git/whisper-writer')
 MIN_FREE_VRAM_MIB = 2500
@@ -175,8 +175,10 @@ def score_records(records, hyps, terms, raws=None):
     fall back to the hypothesis for a clip with no raw text.
     """
     raws = raws or {}
+    patterns = mixed_errors.term_patterns(terms)
     acc = {k: {'clips': 0, 'dist': 0, 'reflen': 0, 'dist_kept': 0, 'reflen_kept': 0,
-               'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0}
+               'hit': 0, 'total': 0, 'fffd': 0, 'loops': 0,
+               'mer': None, 'mer_kept': None, 'cer_b': None, 'term_counts': None}
            for k in ROWS}
     for rec in records:
         hyp = hyps.get(rec.get('id'))
@@ -188,6 +190,12 @@ def score_records(records, hyps, terms, raws=None):
         dist, reflen = metrics.cer_without_fillers(ref, hyp)
         dist_kept, reflen_kept = metrics.cer(ref, hyp)
         hit, total = metrics.term_hits(ref, hyp, terms)
+        # MER (#176): same filler treatment as the primary CER; the CER per script aligns exactly
+        # the two normalised strings whose distance is `dist`
+        ref_f, hyp_f = metrics.strip_fillers(ref), metrics.strip_fillers(hyp)
+        mer = mixed_errors.score_pair(ref_f, hyp_f, patterns)
+        mer_kept = mixed_errors.score_pair(ref, hyp)
+        cer_b = mixed_errors.char_breakdown(metrics.normalise(ref_f), metrics.normalise(hyp_f))
         d = metrics.defects(raws.get(rec.get('id'), hyp))
         subset = 'assisted' if store.is_assisted(rec) else 'blind'
         for kind in (rec.get('kind'), subset, 'all'):
@@ -203,18 +211,48 @@ def score_records(records, hyps, terms, raws=None):
             a['total'] += total
             a['fffd'] += d['fffd']
             a['loops'] += d['loop']
+            a['mer'] = mixed_errors.merge(a['mer'], mer['mer'])
+            a['mer_kept'] = mixed_errors.merge(a['mer_kept'], mer_kept['mer'])
+            a['cer_b'] = mixed_errors.merge(a['cer_b'], cer_b)
+            if mer['terms'] is not None:
+                a['term_counts'] = mixed_errors.merge_terms(a['term_counts'], mer['terms'])
+    return {kind: _row(a) for kind, a in acc.items()}
+
+
+def _row(a):
+    """One row of ``score_records`` from its accumulator."""
+    empty = mixed_errors.breakdown([], [])
+    mer, cer_b = mixed_errors.side_rates(a['mer'] or empty), mixed_errors.side_rates(a['cer_b'] or empty)
+    kept = mixed_errors.side_rates(a['mer_kept'] or empty)
+    terms = mixed_errors.term_summary(a['term_counts']) if a['term_counts'] else None
     return {
-        kind: {
-            'clips': a['clips'],
-            'cer': a['dist'] / a['reflen'] if a['reflen'] else None,
-            'cer_kept': a['dist_kept'] / a['reflen_kept'] if a['reflen_kept'] else None,
-            'term_recall': a['hit'] / a['total'] if a['total'] else None,
-            'term_hit': a['hit'],
-            'term_total': a['total'],
-            'fffd': a['fffd'],
-            'loops': a['loops'],
-        }
-        for kind, a in acc.items()
+        'clips': a['clips'],
+        'cer': a['dist'] / a['reflen'] if a['reflen'] else None,
+        'cer_kept': a['dist_kept'] / a['reflen_kept'] if a['reflen_kept'] else None,
+        'term_recall': a['hit'] / a['total'] if a['total'] else None,
+        'term_hit': a['hit'],
+        'term_total': a['total'],
+        'fffd': a['fffd'],
+        'loops': a['loops'],
+        # #176: mixed error rate (Chinese characters and English words as units) with the same
+        # filler treatment as `cer`, `mer_kept` without it; the rates per script are errors on
+        # that script over its reference units; `*_en_share` is the share of all errors that are
+        # English (insertions of English words included)
+        'mer': mer['rate'],
+        'mer_kept': kept['rate'],
+        'mer_zh': mer[mixed_errors.ZH]['rate'],
+        'mer_en': mer[mixed_errors.EN]['rate'],
+        'mer_en_share': mer[mixed_errors.EN]['share'],
+        'cer_zh': cer_b[mixed_errors.ZH]['rate'],
+        'cer_en': cer_b[mixed_errors.EN]['rate'],
+        'cer_en_share': cer_b[mixed_errors.EN]['share'],
+        'mer_errors': mer['errors'],
+        'mer_units': mer['ref'],
+        # alignment-based term numbers (the count-based `term_recall` above is kept as it was)
+        'term_aligned_recall': terms['all']['recall'] if terms else None,
+        'term_aligned_precision': terms['all']['precision'] if terms else None,
+        'term_error_share': terms['error_share'] if terms else None,
+        'term_unit_share': terms['unit_share'] if terms else None,
     }
 
 
@@ -234,14 +272,18 @@ def print_table(results, file=None):
     names = list(results)
     width = max([len('profile')] + [len(n) for n in names])
     # CER: fillers removed from both sides (primary); CER(kept): fillers left in.
+    # MER, MER-zh, MER-en, en-share: #176, appended so the earlier columns stay where they were.
+    # en-share is the share of the MER errors that fall on English words.
     print(f"{'profile':<{width}}  {'kind':<8} {'clips':>5} {'CER':>8} {'CER(kept)':>9} "
-          f"{'term-recall':>20} {'U+FFFD':>6} {'loops':>5}", file=file)
+          f"{'term-recall':>20} {'U+FFFD':>6} {'loops':>5} {'MER':>8} {'MER-zh':>8} {'MER-en':>8} "
+          f"{'en-share':>8}", file=file)
     for name in names:
         for kind in ROWS:
             r = results[name][kind]
             print(f"{name:<{width}}  {kind:<8} {r['clips']:>5} {_pct(r['cer']):>8} "
-                  f"{_pct(r['cer_kept']):>9} {_recall(r):>20} {r['fffd']:>6} {r['loops']:>5}",
-                  file=file)
+                  f"{_pct(r['cer_kept']):>9} {_recall(r):>20} {r['fffd']:>6} {r['loops']:>5} "
+                  f"{_pct(r['mer']):>8} {_pct(r['mer_zh']):>8} {_pct(r['mer_en']):>8} "
+                  f"{_pct(r['mer_en_share']):>8}", file=file)
 
 
 # --- worker side ---------------------------------------------------------------------

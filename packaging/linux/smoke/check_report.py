@@ -19,6 +19,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 EXPECT = os.path.join(REPO, 'packaging', 'windows', 'smoke-expect.json')
 SKILL = os.path.join(REPO, 'server', 'skill', 'whisper-server-setup')
+TRAINING_SKILL = os.path.join(REPO, 'tools', 'gpu-train', 'skill', 'whisper-personal-training')  # #68
 WORD = 'country'        # of whisper.cpp's samples/jfk.wav
 
 
@@ -34,6 +35,8 @@ def selftest_problems(report, expected, version):
     wanted = {'frozen': True, 'variant': 'appimage', 'version': version, 'backend': 'whispercpp',
               'use_api': False, 'update_token': 'absent', 'chime_found': True, 'status': 0,
               'model_source': 'models_dir', 'skill_files': skill_files(),
+              'training_skill_files': skill_files(TRAINING_SKILL),
+              'training_skill_export_ok': True, 'training_skill_export_cr': 0,
               'opencc_probe': expected['opencc_probe'],
               'token_probe_count': expected['token_probe_count']}
     problems = [f'{key}: {report.get(key)!r}, expected {value!r}'
