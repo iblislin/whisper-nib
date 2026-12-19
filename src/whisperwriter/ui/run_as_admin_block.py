@@ -1,0 +1,241 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+「相容性」 (Compatibility) at the end of the Misc tab, Windows only (#159; it sat at the top of
+Recording options until the maintainer moved it, 2026-12-20): the two ways to run
+WhisperNib as administrator, so that the hotkey works while a program run as administrator is in
+front (run_as_admin.py has the mechanism and the measurements).
+
+- 「以系統管理員身分執行」: a toggle that sets or clears the current user's RUNASADMIN layer on the
+  installed exe at once (no administrator rights needed), then offers 「立即重新啟動」, because it
+  takes effect at the next start.
+- 「登入時以最高權限自動啟動（不再詢問）」: a toggle that registers or removes a logon task with
+  highest privileges; one UAC prompt per change, run on a worker thread so the window does not
+  freeze while the prompt waits. Offered only to an administrator account (greyed with the reason
+  otherwise: a standard account's highest privileges are the standard ones).
+
+The state lives outside the form, so the block is not part of Apply: like the skill buttons (#128)
+it is read on a worker thread when the block is shown and after each change, never on the GUI
+thread and never at start-up. Until the answer is in, both toggles are disabled. From source (no
+installed exe) both are greyed with the reason. Built once; a state change only updates the
+toggles, the notes and the message (ui-design.md, 'Pages are built once').
+"""
+import subprocess
+import threading
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from whisperwriter import run_as_admin
+from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
+from whisperwriter.semantic_qt import DividingHeader, Message, Toggle
+from whisperwriter.ui import theme
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
+
+CONTEXT = 'run_as_admin_block'
+HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Compatibility')
+RUN_AS = QT_TRANSLATE_NOOP('run_as_admin_block', 'Run as administrator')
+RUN_AS_NOTE = QT_TRANSLATE_NOOP(
+    'run_as_admin_block',
+    'Lets the hotkey work while a program that runs as administrator is in front. Takes effect at '
+    'the next start.\n\n'
+    'Every start then shows the Windows UAC prompt. A standard account needs an administrator\'s '
+    'password there, and WhisperNib then runs as that administrator, with that account\'s settings. '
+    'While WhisperNib runs as administrator, files cannot be dragged from Explorer into it.')
+LOGON = QT_TRANSLATE_NOOP('run_as_admin_block', 'Start at logon with highest privileges (no prompt)')
+LOGON_NOTE = QT_TRANSLATE_NOOP(
+    'run_as_admin_block',
+    'Only works for an administrator account. A Task Scheduler task starts WhisperNib as '
+    'administrator each time you log on, without the UAC prompt. Turning it on or off asks UAC '
+    'once.')
+NOT_ADMIN = QT_TRANSLATE_NOOP(
+    'run_as_admin_block',
+    'Only for an administrator account; this Windows account is a standard one.')
+NOT_INSTALLED = QT_TRANSLATE_NOOP('run_as_admin_block', 'Only for the installed program.')
+NEXT_START = QT_TRANSLATE_NOOP('run_as_admin_block', 'Takes effect at the next start')
+WILL_ELEVATE = QT_TRANSLATE_NOOP(
+    'run_as_admin_block', 'WhisperNib runs as administrator from the next start; Windows asks UAC.')
+WILL_NOT_ELEVATE = QT_TRANSLATE_NOOP(
+    'run_as_admin_block', 'WhisperNib runs without administrator rights from the next start.')
+RESTART_NOW = QT_TRANSLATE_NOOP('run_as_admin_block', 'Restart now')
+FAILED = QT_TRANSLATE_NOOP('run_as_admin_block', 'The setting could not be changed')
+DECLINED = QT_TRANSLATE_NOOP('run_as_admin_block', 'Nothing was changed: the UAC prompt was declined.')
+TASK_EXIT = QT_TRANSLATE_NOOP('run_as_admin_block', 'Task Scheduler ended with exit code {code}.')
+
+
+def tr(text):
+    return translate(CONTEXT, text)
+
+
+def read_state(exe, system, winreg=None, run=subprocess.run, environ=None):
+    """What the block shows (worker thread): the layer, the task, the account."""
+    return {'layer': run_as_admin.layer_set(exe, winreg),
+            'task': run_as_admin.task_exists(run_as_admin.task_name(environ), run),
+            'admin': bool(system.is_admin_account())}
+
+
+def change_task(exe, system, on, environ=None):
+    """Create or delete the logon task (worker thread): None when done, else the reason."""
+    try:
+        code = (run_as_admin.create_task(exe, system, environ) if on
+                else run_as_admin.delete_task(system, environ))
+    except OSError as error:
+        if getattr(error, 'winerror', None) == run_as_admin.ERROR_CANCELLED:
+            return tr(DECLINED)
+        return str(error)
+    return None if code == 0 else tr(TASK_EXIT).format(code=code)
+
+
+class RunAsAdminBlock(QWidget):
+    """The header, two toggles with their notes, and a message for the restart or a failure.
+
+    exe: the installed WhisperNib.exe (None from source: both toggles greyed); system: the Win32
+    calls (run_as_admin.default_system()); winreg, run, environ: passed on, for the tests."""
+    restartRequested = Signal()
+
+    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName('run_as_admin_block')
+        self.exe, self.system, self.winreg, self.run, self.environ = exe, system, winreg, run, environ
+        self.state = None
+        self._busy = False
+        self._again = False
+        self._following = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        base = max(1, self.fontInfo().pixelSize())
+        layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
+        layout.addWidget(DividingHeader(tr(HEADER)))
+        self.layer_toggle, self.layer_note = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
+        self.task_toggle, self.task_note = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
+        self.layer_toggle.toggled.connect(self._layer_toggled)
+        self.task_toggle.toggled.connect(self._task_toggled)
+        self.message = Message(None, '', variant='warning')
+        self.message.setObjectName('run_as_admin_message')
+        self.restart_button = QPushButton(tr(RESTART_NOW))
+        self.restart_button.setObjectName('run_as_admin_restart_button')
+        theme.mark(self.restart_button, PRIMARY_VARIANT)
+        self.restart_button.clicked.connect(self.restartRequested)
+        self.message.add_action(self.restart_button)
+        layout.addWidget(self.message)
+        self.message.hide()
+        self._relay = WorkerRelay()           # no parent; the worker holds it too (rule 3)
+        self._relay.ready.connect(self._answered)
+        self.apply_state(None)
+
+    def _row(self, layout, name, text, note_text):
+        row = QHBoxLayout()
+        toggle = Toggle(tr(text))
+        toggle.setObjectName(name)
+        toggle.setToolTip(tr(note_text))
+        row.addWidget(toggle)
+        row.addStretch(1)
+        layout.addLayout(row)
+        note = QLabel(tr(note_text).replace('\n\n', '\n'))     # the paragraphs, without a gap
+        note.setTextFormat(Qt.PlainText)
+        note.setWordWrap(True)
+        note.setProperty(ROLE, 'field-hint')
+        layout.addWidget(note)
+        return toggle, note
+
+    # state -----------------------------------------------------------------------------------
+    def apply_state(self, state):
+        """Show `state` (None: not known yet, or from source)."""
+        self.state = state
+        self._following = True
+        try:
+            self.layer_toggle.setChecked(bool(state and state['layer']))
+            self.task_toggle.setChecked(bool(state and state['task']))
+        finally:
+            self._following = False
+        known = state is not None and not self._busy
+        self.layer_toggle.setEnabled(known)
+        admin = bool(state and state['admin'])
+        # a task that exists stays switchable off, also when the account is no longer an admin
+        self.task_toggle.setEnabled(known and (admin or bool(state['task'])))
+        if self.exe is None:
+            reason = tr(NOT_INSTALLED)
+            for toggle, note in ((self.layer_toggle, RUN_AS_NOTE), (self.task_toggle, LOGON_NOTE)):
+                toggle.setToolTip(f'{reason}\n\n{tr(note)}')
+        elif state is not None and not admin:
+            self.task_toggle.setToolTip(f'{tr(NOT_ADMIN)}\n\n{tr(LOGON_NOTE)}')
+        else:
+            self.task_toggle.setToolTip(tr(LOGON_NOTE))
+
+    def refresh(self):
+        """Read the state again on a worker thread (not from source); not doubled while one runs."""
+        if self.exe is None or self.system is None:
+            return
+        if self._busy:
+            self._again = True
+            return
+        self._busy = True
+        threading.Thread(target=self._read_work,
+                         args=(self._relay, self.exe, self.system, self.winreg, self.run, self.environ),
+                         name='run-as-admin-read', daemon=True).start()
+
+    def busy(self):
+        return self._busy
+
+    @staticmethod
+    def _read_work(relay, exe, system, winreg, run, environ):   # worker: holds no widget
+        try:
+            result = ('read', read_state(exe, system, winreg, run, environ), None)
+        except Exception as error:      # noqa: BLE001 -- shown as "not known"; printed below
+            result = ('read', None, error)
+        relay.deliver(result)
+
+    @staticmethod
+    def _task_work(relay, exe, system, on, environ):             # worker: holds no widget
+        relay.deliver(('task', change_task(exe, system, on, environ), None))
+
+    def _answered(self, message):
+        kind, value, error = message
+        self._busy = False
+        if kind == 'read':
+            if error is not None:
+                print(f'settings: run as administrator: could not read the state: {error}')
+            self.apply_state(value)
+            if self._again:
+                self._again = False
+                self.refresh()
+            return
+        if value is not None:               # the task change failed or was declined
+            self.show_message(tr(FAILED), value, restart=False)
+        self.refresh()
+
+    # actions ---------------------------------------------------------------------------------
+    def _layer_toggled(self, on):
+        if self._following or self.exe is None:
+            return
+        try:
+            run_as_admin.set_layer(self.exe, on, self.winreg)
+        except OSError as error:
+            self.show_message(tr(FAILED), str(error), restart=False)
+        else:
+            self.show_message(tr(NEXT_START), tr(WILL_ELEVATE if on else WILL_NOT_ELEVATE),
+                              restart=True)
+        self.refresh()
+
+    def _task_toggled(self, on):
+        if self._following or self.exe is None or self._busy:
+            return
+        self._busy = True
+        self.layer_toggle.setEnabled(False)
+        self.task_toggle.setEnabled(False)
+        threading.Thread(target=self._task_work,
+                         args=(self._relay, self.exe, self.system, on, self.environ),
+                         name='run-as-admin-task', daemon=True).start()
+
+    def show_message(self, header, text, restart):
+        self.message.set_header(header)
+        self.message.setText(text)
+        self.message.set_variant('warning' if restart else None)    # a failure: the grey message
+        self.restart_button.setVisible(restart)
+        self.message.show()
+
+    def showEvent(self, event):
+        """The Misc page comes into view: read the state again (on a worker thread)."""
+        super().showEvent(event)
+        self.refresh()

@@ -33,6 +33,10 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ctc_common as cc  # noqa: E402
 
+# the shared MER / per-script / term metrics (#176), pure stdlib
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src'))
+from whisperwriter.evalset import mixed_errors  # noqa: E402
+
 
 def q(values, p):
     return round(float(np.percentile(values, p)), 3) if len(values) else None
@@ -134,6 +138,47 @@ def final_errors(rows):
     return out
 
 
+def final_texts(rows):
+    """{clip: (reference text, final text)}: the last step's final + provisional text, as final_errors takes it."""
+    last = {}
+    for r in rows:
+        if r['clip'] not in last or r['k'] > last[r['clip']]['k']:
+            last[r['clip']] = r
+    return {clip: (r['ref'], r['final'] + r['prov']) for clip, r in last.items()}
+
+
+def mer_block(rows, base_rows, terms, convert=None, boot=10000):
+    """#176 numbers of a run (--mer): the mixed error rate (Chinese characters and English words as
+    units), MER and CER per script, the term numbers, and with a base run the paired MER difference.
+    The CER side aligns the strings ctc_common.score_key returns (with --s2twp applied, as the rest of
+    this script does); it is not capped at the reference length like final_cer."""
+    cer_key = cc.score_key
+    texts = final_texts(rows)
+    clips = sorted(texts)
+    rep = mixed_errors.report([texts[c] for c in clips], cer_key, terms, convert)
+
+    def side(s):
+        return {k: (round(100 * v, 2) if k in ('rate', 'share') and v is not None else v)
+                for k, v in s.items() if k in ('ref', 'errors', 'rate', 'share')}
+    out = dict(mer=dict(rate=round(100 * rep['mer']['rate'], 2), units=rep['mer']['ref'],
+                        zh=side(rep['mer']['zh']), en=side(rep['mer']['en'])),
+               cer_by_script=dict(zh=side(rep['cer']['zh']), en=side(rep['cer']['en'])))
+    lo, hi = mixed_errors.rate_interval(rep['per_clip_mer'], boot)
+    out['mer'].update(lo=round(lo, 2), hi=round(hi, 2))
+    if rep['terms'] is not None:
+        t = rep['terms']
+        out['terms'] = dict(present=len(t['terms']), recall=t['all']['recall'], precision=t['all']['precision'],
+                            unit_share=t['unit_share'], error_share=t['error_share'])
+    if base_rows is not None:
+        base_texts = final_texts(base_rows)
+        common = sorted(set(texts) & set(base_texts))
+        a = mixed_errors.report([texts[c] for c in common], cer_key, (), convert)
+        b = mixed_errors.report([base_texts[c] for c in common], cer_key, (), convert)
+        out['versus_base_mer'] = {k: round(v, 2) if isinstance(v, float) else v for k, v in
+                                  mixed_errors.paired_bootstrap(a['per_clip_mer'], b['per_clip_mer'], boot).items()}
+    return out
+
+
 def paired_interval(run, base, boot=10000, seed=0):
     """run, base: {clip: (errors, length)}. CER difference run - base in percentage points over the common
     clips, the 2.5 and 97.5 percentiles of that difference over clip resamples, and the clips whose error
@@ -161,7 +206,15 @@ def main():
                     help='convert every text, reference included, with OpenCC s2twp first (as #71 round 1 dev did): '
                          "Whisper's decoder sometimes writes Simplified characters, the CTC head cannot")
     ap.add_argument('--base', default='', help='a run to compare the final-text CER with (paired bootstrap)')
+    ap.add_argument('--mer', action='store_true',
+                    help='add "mer", "cer_by_script", "terms" and (with --base) "versus_base_mer" objects (mixed '
+                         'error rate, per-script CER and MER, term numbers, paired MER difference) to each line '
+                         '(#176); everything else is unchanged')
+    ap.add_argument('--terms', action='append', default=[], metavar='FILE', help='with --mer: a term list (repeatable)')
+    ap.add_argument('--config', action='append', default=[], metavar='YAML',
+                    help='with --mer: a config file whose model_options.common.hotwords are terms (repeatable)')
     a = ap.parse_args()
+    conv = None
     if a.s2twp:
         from opencc import OpenCC
         conv = OpenCC('s2twp').convert
@@ -172,12 +225,16 @@ def main():
         import eval_ctc
         items = {it['id']: it['x'] for it in eval_ctc.clip_set(a.clips, a.audio, 0, a.long)}
         audio_of = items.__getitem__
+    terms = mixed_errors.load_terms(a.config, a.terms) if a.mer else []
     for path in a.runs:
         rows = [json.loads(line) for line in open(path, encoding='utf-8') if line.strip()]
         extra = {}
+        base = None
         if a.base:
             base = [json.loads(line) for line in open(a.base, encoding='utf-8') if line.strip()]
             extra['versus_base'] = dict(base=os.path.basename(a.base), **paired_interval(final_errors(rows), final_errors(base)))
+        if a.mer:
+            extra.update(mer_block(rows, base, terms, conv))
         print(json.dumps(dict(run=os.path.basename(path), **score(rows, audio_of), **extra)))
 
 

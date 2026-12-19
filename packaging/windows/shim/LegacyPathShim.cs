@@ -41,6 +41,7 @@ internal static class LegacyPathShim
     internal const string NewExeName = "WhisperNib.exe";
     internal const int ExitNotInstalled = 2;
     internal const int ExitStartFailed = 3;
+    internal const int ErrorElevationRequired = 740;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
@@ -92,7 +93,23 @@ internal static class LegacyPathShim
         info.UseShellExecute = false;
         try
         {
-            Process.Start(info).Dispose();
+            try
+            {
+                Process.Start(info).Dispose();
+            }
+            catch (System.ComponentModel.Win32Exception e)
+            {
+                // #159: "Run as administrator" in WhisperNib's settings puts the RUNASADMIN
+                // compatibility layer on the new exe, and CreateProcess of such a program from an
+                // unelevated process fails with ERROR_ELEVATION_REQUIRED (740, measured on the
+                // Windows test machine). Through the shell the layer asks UAC and the program starts.
+                if (e.NativeErrorCode != ErrorElevationRequired)
+                    throw;
+                info.UseShellExecute = true;
+                Process started = Process.Start(info);     // null when the shell gives no process
+                if (started != null)
+                    started.Dispose();
+            }
         }
         catch (Exception e)
         {

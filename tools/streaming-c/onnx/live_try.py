@@ -33,7 +33,12 @@ fast as the steps allow with --fast) and presses Stop when it ends; --quit then 
 step times and the GPU memory, and exits. With --wav, --mode may list both modes (bc1,ctc): the file
 is fed once per mode, switching in between as the mode buttons do. With QT_QPA_PLATFORM=offscreen no
 window is shown (how it is tested). Nothing is recorded unless Start is pressed; the sound is never
-written anywhere.
+written anywhere unless the box 「保存這次的聲音與文字」 (off by default, not remembered) is ticked when
+Start is pressed. Then, when the take ends, takes/<timestamp>-<mode>.wav (16 kHz mono 16-bit: the sound
+the model received, after any resampling) and takes/<timestamp>-<mode>.json (the mode, engine, model
+folder, every step's numbers and texts, the final text) are written next to this file (--takes DIR
+elsewhere). They are the user's own recordings, for analysis only: takes/ is git-ignored and never
+goes into the repository.
 
 GPU memory: nvidia-smi's number for the model's process where it has one (Linux); else (Windows,
 whose WDDM driver reports none per process) the whole card's use less what it was when this program
@@ -389,8 +394,10 @@ class Take:
     plus, at Stop, one last step over what is left, so the text ends as the offline run's does.
 
     feed(float32 packet) and finish() may be called from any thread. Events go to `events`:
-    ('text', final, provisional), ('step', seconds, last, behind_s), ('done', text, steps),
-    ('error', message). behind_s: seconds of sound received but not yet stepped over.
+    ('text', final, provisional), ('step', seconds, last, behind_s, audio_s), ('done', text, steps),
+    ('error', message). behind_s: seconds of the current piece's sound received but not yet stepped
+    over (it starts again with each piece: after a cut it is the rest the cut left). audio_s: where in
+    the whole take's sound the step read up to.
     new_piece: runner -> a new piece (piece_for(mode)); default blockcausal1's ortstream.Piece."""
 
     def __init__(self, runner, events, cut_after=CUT_AFTER, new_piece=None):
@@ -418,7 +425,7 @@ class Take:
             self.events.put(('error', f'{type(e).__name__}: {e}'))
 
     def _loop(self):
-        piece, chunks, have, k, done = self.new_piece(self.r), [], 0, 1, ''
+        piece, chunks, have, k, done, base = self.new_piece(self.r), [], 0, 1, '', 0
         while True:
             item, finishing = self.q.get(), False
             while True:                         # take everything already waiting
@@ -441,28 +448,88 @@ class Take:
                     done += final
                     x = x[cut:]
                     chunks, have, k, piece = [x], len(x), 1, self.new_piece(self.r)
-                    shown, last, read = (done, ''), True, cut
+                    # the new piece has read nothing yet: all of what is left of the sound waits
+                    shown, last, behind, upto = (done, ''), True, len(x) / SAMPLE_RATE, base + cut
+                    base += cut
                 else:
                     upto = int(round(osr.need(k) * SAMPLE_RATE))
                     final, prov = piece.step(x[:upto], k, False)
                     k += 1
-                    shown, last, read = (done + final, prov), False, upto
-                self._stepped(t, last, (have - read) / SAMPLE_RATE, shown)
+                    shown, last, behind, upto = (done + final, prov), False, (have - upto) / SAMPLE_RATE, base + upto
+                self._stepped(t, last, behind, shown, upto / SAMPLE_RATE)
             if finishing:
                 if have:
                     t = time.perf_counter()
                     final, _ = piece.step(x, k, True)
                     done += final
-                    self._stepped(t, True, 0.0, (done, ''))
+                    self._stepped(t, True, 0.0, (done, ''), (base + len(x)) / SAMPLE_RATE)
                 self.events.put(('done', done, list(self.steps)))
                 return
 
-    def _stepped(self, t, last, behind, shown):
+    def _stepped(self, t, last, behind, shown, audio):
         sec = time.perf_counter() - t
         self.steps.append({'seconds': round(sec, 3), 'last': last})
         log.info('step %d: %.3f s%s, %.1f s of sound waiting', len(self.steps), sec, ' (last)' if last else '', behind)
-        self.events.put(('step', sec, last, behind))
+        self.events.put(('step', sec, last, behind, audio))
         self.events.put(('text',) + shown)
+
+
+class TakeRecorder:
+    """The opt-in save of one take (the window makes one only when 「保存這次的聲音與文字」 is ticked
+    at Start). feed(packet) is the sound sources' sink: it keeps the sound as the 16-bit samples the
+    wav will hold (half the memory, and the same samples as converting the whole at once) and passes
+    the packet on to `sink` (the engine's feed). event(ev) sees every event of the take and pairs each
+    ('step', ...) with the ('text', ...) that follows it. save() writes the two files. It holds no Qt
+    object, so a sound thread may hold feed."""
+
+    def __init__(self, sink, mode, info):
+        self.sink, self.mode, self.info = sink, mode, info
+        self.packets, self.steps, self._step = [], [], None
+        self.started = time.localtime()
+
+    @staticmethod
+    def to_int16(packet):
+        """float32 in [-1, 1] -> int16, the inverse of ortstream.read_wav's / 32768."""
+        return np.clip(np.round(np.asarray(packet, np.float64) * 32768.0), -32768, 32767).astype('<i2')
+
+    def feed(self, packet):
+        self.packets.append(self.to_int16(packet))
+        self.sink(packet)
+
+    def event(self, ev):
+        if ev[0] == 'step':
+            self._step = ev
+        elif ev[0] == 'text' and self._step is not None:
+            step = self._step
+            self._step = None
+            self.steps.append(dict(index=len(self.steps) + 1, audio_seconds=round(step[4], 3),
+                                   step_seconds=round(step[1], 3), last=step[2],
+                                   committed=ev[1], provisional=ev[2]))
+
+    def save(self, folder, final_text):
+        """Write <timestamp>-<mode>.wav and .json into `folder` (made if needed); (wav path, json path)."""
+        import json
+        import wave
+        os.makedirs(folder, exist_ok=True)
+        stem = f'{time.strftime("%Y%m%d-%H%M%S", self.started)}-{self.mode}'
+        n = 1
+        while any(os.path.exists(os.path.join(folder, stem + ext)) for ext in ('.wav', '.json')):
+            n += 1
+            stem = f'{time.strftime("%Y%m%d-%H%M%S", self.started)}-{self.mode}-{n}'
+        wav_path, json_path = os.path.join(folder, stem + '.wav'), os.path.join(folder, stem + '.json')
+        samples = np.concatenate(self.packets) if self.packets else np.zeros(0, '<i2')
+        with wave.open(wav_path, 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SAMPLE_RATE)
+            w.writeframes(samples.tobytes())
+        doc = dict(self.info, mode=self.mode, mode_name=MODE_NAMES[self.mode],
+                   started=time.strftime('%Y-%m-%d %H:%M:%S', self.started), wav=stem + '.wav',
+                   audio_seconds=round(len(samples) / SAMPLE_RATE, 3), steps=self.steps, final_text=final_text)
+        with open(json_path, 'w', encoding='utf-8') as f:
+            json.dump(doc, f, ensure_ascii=False, indent=2)
+            f.write('\n')
+        return wav_path, json_path
 
 
 # -- sound sources -----------------------------------------------------------------------------
@@ -549,8 +616,8 @@ def make_window(a, meter=None, engine=None):
     engine_class = engine or ProcessEngine
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QFont, QGuiApplication
-    from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QPushButton, QRadioButton, QTextEdit,
-                                   QVBoxLayout, QWidget)
+    from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QLabel, QPushButton, QRadioButton,
+                                   QTextEdit, QVBoxLayout, QWidget)
 
     class Window(QWidget):
         def __init__(self):
@@ -562,6 +629,9 @@ def make_window(a, meter=None, engine=None):
             self.ready = self.running = False       # a model is loaded / a take runs
             self.final = self.prov = ''
             self.results = []           # per finished take: dict(mode, text, steps, gpu)
+            self.recorder = None        # the running take's TakeRecorder, only when the box was ticked at Start
+            self.what = ''              # the loaded engine's description
+            self.takes_dir = getattr(a, 'takes', '') or os.path.join(HERE, 'takes')
             self.later = list(a.modes[1:])
             self.mode = a.modes[0]
             self.ctc_ok = has_ctc(a.model)
@@ -586,6 +656,10 @@ def make_window(a, meter=None, engine=None):
             self.mode_buttons[self.mode].setChecked(True)
             for m, b in self.mode_buttons.items():
                 b.toggled.connect(lambda on, m=m: on and self.switch(m))
+            row.addSpacing(24)
+            self.save_box = QCheckBox('保存這次的聲音與文字', self)     # off at every start of the program
+            self.save_box.setToolTip(f'勾選後按「開始」，停止時把聲音與文字存進 {self.takes_dir}')
+            row.addWidget(self.save_box)
             row.addStretch(1)
             self.ep_label = QLabel('', self)
             self.ep_label.setWordWrap(True)
@@ -650,6 +724,7 @@ def make_window(a, meter=None, engine=None):
         def idle(self):
             """No take: Start and the mode buttons work again (once a model is loaded)."""
             self.running = False
+            self.save_box.setEnabled(True)
             self.start_button.setText('開始')
             self.start_button.setEnabled(self.ready)
             self.modes_enabled(self.ready)
@@ -668,17 +743,24 @@ def make_window(a, meter=None, engine=None):
             self.draw()
             self.modes_enabled(False)
             self.running = True
+            self.save_box.setEnabled(False)         # only the state at Start counts
+            sink = self.engine.feed
+            self.recorder = None
+            if self.save_box.isChecked():
+                info = dict(engine=self.what, ep=a.ep, model=os.path.abspath(a.model))
+                self.recorder = TakeRecorder(self.engine.feed, self.mode, info)
+                sink = self.recorder.feed
             self.engine.begin()
             try:
-                # the sound threads get the engine's feed and the queue's bound put, never a closure
-                # over the window
+                # the sound threads get the sink (the engine's feed, or the recorder's) and the
+                # queue's bound put, never a closure over the window
                 if a.wav:
-                    self.source = WavFile(a.wav, self.engine.feed, functools.partial(self.events.put, ('wav-end',)),
-                                          a.fast)
+                    self.source = WavFile(a.wav, sink, functools.partial(self.events.put, ('wav-end',)), a.fast)
                 else:
-                    self.source = Microphone(self.engine.feed, a.device)
+                    self.source = Microphone(sink, a.device)
             except Exception as e:      # noqa: BLE001
                 log.exception('the sound source could not be opened')
+                self.recorder = None
                 self.engine.finish()
                 self.step_label.setText(f'麥克風無法開啟：{e}')
                 return
@@ -700,6 +782,22 @@ def make_window(a, meter=None, engine=None):
             bar = self.text.verticalScrollBar()
             bar.setValue(bar.maximum())
 
+        def save_take(self, final_text):
+            """The take ended: write it down if the box was ticked at Start, and say where."""
+            recorder, self.recorder = self.recorder, None
+            if recorder is None:
+                return
+            try:
+                wav_path, json_path = recorder.save(self.takes_dir, final_text)
+            except OSError as e:
+                log.exception('the take could not be saved')
+                self.step_label.setText(f'保存失敗：{e}')
+                self.step_label.setStyleSheet('color:#b00000')
+                return
+            log.info('take saved: %s', wav_path)
+            self.step_label.setStyleSheet('')
+            self.step_label.setText(f'已保存聲音與文字：{wav_path}（同名的 .json 是文字與每一步的數字）')
+
         def poll(self):
             mem = self.meter.text()
             if mem != self.mem_label.text():
@@ -714,8 +812,11 @@ def make_window(a, meter=None, engine=None):
                     except queue.Empty:
                         return
                 kind = ev[0]
+                if self.recorder is not None:
+                    self.recorder.event(ev)
                 if kind == 'loaded':
                     self.ready = True
+                    self.what = ev[1]
                     self.ep_label.setText(f'{MODE_NAMES[ev[3]]}，執行於：{ev[1]}' + (f'\n⚠ {ev[2]}' if ev[2] else ''))
                     if ev[2]:
                         self.ep_label.setStyleSheet('color:#b00000')
@@ -743,12 +844,14 @@ def make_window(a, meter=None, engine=None):
                     self.meter.sample()
                     self.results.append(dict(mode=self.mode, text=ev[1], steps=ev[2], gpu=self.meter_numbers()))
                     log.info('take ended (%s): %d steps, %d characters', self.mode, len(ev[2]), len(ev[1]))
+                    self.save_take(ev[1])
                     if a.quit:
                         if self.later:
                             self.mode_buttons[self.later.pop(0)].setChecked(True)     # -> switch()
                         else:
                             self.close()
                 elif kind == 'error':
+                    self.recorder = None            # a take that failed is not saved
                     self.step_label.setText(f'錯誤：{ev[1]}（詳情見 log 檔）')
                     self.step_label.setStyleSheet('color:#b00000')
                     if self.source is not None:
@@ -816,6 +919,8 @@ def main(argv=None):
     ap.add_argument('--wav', default='', help='feed this 16 kHz mono 16-bit file instead of the microphone')
     ap.add_argument('--fast', action='store_true', help='with --wav: as fast as the steps allow')
     ap.add_argument('--quit', action='store_true', help='with --wav: print the text and step times, then exit')
+    ap.add_argument('--takes', default=os.path.join(HERE, 'takes'),
+                    help='where 「保存這次的聲音與文字」 writes the take (default: takes next to this file)')
     ap.add_argument('--log', default=os.path.join(HERE, 'live_try.log'))
     a = ap.parse_args(argv)
     a.modes = a.mode
