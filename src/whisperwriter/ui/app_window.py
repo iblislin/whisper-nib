@@ -41,6 +41,7 @@ from whisperwriter.ui.cursor_trace_block import CursorTraceBlock
 from whisperwriter.ui.label_stats import LabelStats
 from whisperwriter.ui.recent_errors import RecentErrorsBlock
 from whisperwriter.ui.status_page import StatusPage, TITLE as STATUS_TITLE
+from whisperwriter.ui.training_skill_row import TrainingSkillRow
 from whisperwriter.ui.updates_block import UpdatesBlock
 from whisperwriter.utils import ConfigManager
 
@@ -53,6 +54,17 @@ VALUE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Value')
 SOURCE_HEADER = QT_TRANSLATE_NOOP('app_window', 'Source')
 SETTINGS_HEADER = QT_TRANSLATE_NOOP('app_window', 'Settings')
 CORRECTION_TAB = QT_TRANSLATE_NOOP('app_window', 'Correction')
+# #68 (maintainer 2026-12-19): the 修正 page's floating-window button says only that; the
+# longer sentence is its tooltip. The note under the row says what a saved correction is for.
+FLOATING_WINDOW = QT_TRANSLATE_NOOP('app_window', 'Floating window')
+FLOATING_WINDOW_TIP = QT_TRANSLATE_NOOP(
+    'app_window', 'Open this view as a floating window. The floating window pastes the corrected '
+                  'text into the window you were dictating into; this page only records the '
+                  'label.')
+LABELS_FOR_TRAINING = QT_TRANSLATE_NOOP(
+    'app_window', 'A correction saved here does not change the current model right away: it is '
+                  'kept as a label. Once you have enough of them, the training skill (the buttons '
+                  'above) can train a personal model from them.')
 # #14: the Transcripts page's tab, button and the queue line when nothing runs
 TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
 # rc.5 item 23: the overlay over the content area while the engine reloads
@@ -393,16 +405,22 @@ class CorrectionPage(QWidget):
         base = _base(self)
         layout = QVBoxLayout(self)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        # Row 1 (#105): the floating-window button alone, left-aligned at its natural size.
-        # Row 2 and 3: the label statistics, which use the whole width of the page (LabelStats).
-        self.popup_button = QPushButton(translate('app_window', 'Open as a floating window'))
+        # Row 1 (#105, #68): the floating-window button, then the training skill's buttons
+        # (download, install to Claude Code, remove), left-aligned at their natural sizes and
+        # wrapping when the page is narrow (TrainingSkillRow). Under it one line saying that a
+        # correction is a label for training, not a change of the model now (#68).
+        # Then the label statistics, which use the whole width of the page (LabelStats).
+        self.popup_button = QPushButton(tr(FLOATING_WINDOW))
         self.popup_button.setObjectName('correction_open_popup_button')
-        self.popup_button.setToolTip(translate(
-            'app_window', 'The floating window pastes the corrected text into the window you '
-                          'were dictating into; this page only records the label.'))
+        self.popup_button.setToolTip(tr(FLOATING_WINDOW_TIP))
+        self.popup_button.setAccessibleDescription(tr(FLOATING_WINDOW_TIP))
         self.popup_button.clicked.connect(self.openPopupRequested)
         self.render_icon()
-        layout.addWidget(self.popup_button, 0, Qt.AlignLeft)
+        self.actions = TrainingSkillRow(self.popup_button)
+        layout.addWidget(self.actions)
+        self.training_note = _label(tr(LABELS_FOR_TRAINING), 'count')
+        self.training_note.setObjectName('correction_training_note')
+        layout.addWidget(self.training_note)
         self.label_stats = LabelStats(state)
         layout.addWidget(self.label_stats)
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
@@ -421,11 +439,13 @@ class CorrectionPage(QWidget):
     def event(self, event):
         if event.type() == QEvent.DevicePixelRatioChange:
             self.render_icon()
+            self.actions.render_icons()
         return super().event(event)
 
     def showEvent(self, event):
         super().showEvent(event)
         self.render_icon()              # the screen, and so its pixel ratio, is known only now
+        self.actions.render_icons()
         self.panel.state.reload()       # whatever was dictated since the page was last shown
 
 

@@ -20,6 +20,19 @@ Two files are written, and the split matters:
 - corrections-weak.jsonl -- the user pressed Enter without changing anything. That is
   weak evidence the draft was right (they may simply not have read it), so it must not
   stand in for a reviewed label.
+
+A record's right-click menu (#186) adds three things a submission cannot say:
+- 「這段沒有說話」 ("No speech in this segment"): a corrections.jsonl row with action "silence"
+  and an empty `corrected`, the deliberate way to say the right text is nothing (an emptied box
+  is still a cancel). Training uses it as a silence example. Undoing it brings back the
+  record's previous strong label (copied as a new row), else appends a "clear" row, which
+  reads as "no strong label" (the weak file shows through again).
+- 「不要用於訓練」 / 「用於訓練」: the record's name in training-exclusions.jsonl
+  (whisperwriter.training_exclusion, the one module every label path asks); nothing else is
+  rewritten, so un-excluding restores every label the record had. An excluded record is
+  never given a new label here and is shown with the exclude icon.
+- 「刪除這筆的聲音與文字」: after a confirmation, whisperwriter.record_delete removes its
+  audio and every stored copy of its text. Not undoable.
 """
 import json
 import os
@@ -40,6 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter import app_paths
+from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
@@ -89,6 +103,25 @@ UNREADABLE_AUDIO = QT_TRANSLATE_NOOP('correction_popup',
                                      "This recording's audio file cannot be read")
 NO_AUDIO_OUTPUT = QT_TRANSLATE_NOOP('correction_popup', 'Cannot play: no audio output device')
 VERIFY_TEXT = QT_TRANSLATE_NOOP('correction_popup', 'Label')
+# The right-click menu of a record (#186)
+MENU_NO_SPEECH = QT_TRANSLATE_NOOP('correction_popup', 'No speech in this segment')
+MENU_UNDO_NO_SPEECH = QT_TRANSLATE_NOOP('correction_popup', 'Undo "No speech in this segment"')
+MENU_EXCLUDE = QT_TRANSLATE_NOOP('correction_popup', 'Exclude from training')
+MENU_INCLUDE = QT_TRANSLATE_NOOP('correction_popup', 'Use for training')
+MENU_DELETE = QT_TRANSLATE_NOOP('correction_popup', 'Delete the audio and text of this record')
+DELETE_TITLE = QT_TRANSLATE_NOOP('correction_popup', 'Delete this record')
+DELETE_TEXT = QT_TRANSLATE_NOOP(
+    'correction_popup',
+    "This record's audio and every copy of its text that WhisperNib keeps (the history, the "
+    'corrections and labels, the review and evaluation files) are deleted from this computer.'
+    '\n\nThis cannot be undone.')
+DELETE_YES = QT_TRANSLATE_NOOP('correction_popup', 'Delete')
+DELETE_NO = QT_TRANSLATE_NOOP('correction_popup', 'Cancel')
+# (action, Phosphor icon) of each menu entry; the text depends on the record's state
+MENU_ICONS = {
+    'no_speech': 'microphone-slash', 'undo_no_speech': 'arrow-counter-clockwise',
+    'exclude': 'x-circle', 'include': 'arrow-counter-clockwise', 'delete': 'trash',
+}
 
 
 def tr(text):
@@ -106,8 +139,11 @@ FONT_POINT_SIZE = theme.BASE_FONT_PT
 # until the list is full (read_recent); it is never read whole.
 READ_CHUNK_BYTES = 64 * 1024
 LABEL_CHARS = 30
-# Enter on the list fires submit twice (itemActivated + the propagated key); a second
-# submit inside this window is that echo, not a new request.
+# A second submit inside this window (a held-down Enter, a double tap) is an echo, not a new
+# request. It is NOT what makes one Enter on the list submit once: that is the list's event
+# filter (CorrectionPanel.eventFilter, #187), because the window is measured from the START of
+# the first submit, and a first submit that took longer than this (a slow label write) let the
+# echo through.
 SUBMIT_DEBOUNCE_S = 0.4
 # A source hands the panel raw audio at this rate (16-bit mono), the engines' input format.
 PCM_RATE = 16000
@@ -291,7 +327,15 @@ STATUS_ICONS = {
     'accept': ('check-circle', theme.GREEN),
     'exclude': ('x-circle', theme.RED),
     'weak': ('question', theme.GREY),
+    # #186: 「這段沒有說話」, a correction whose right text is nothing (blue like an edit)
+    'silence': ('microphone-slash', theme.BLUE),
 }
+# The corrections.jsonl actions of the right-click menu (#186). SILENCE is a strong label with an
+# empty text; CLEAR undoes one when the record had no earlier strong label: it reads as "no
+# strong label", so the weak file shows through again.
+SILENCE_ACTION = 'silence'
+CLEAR_ACTION = 'clear'
+EXCLUDE_ACTION = 'exclude'
 
 
 def status_icon(action, size, device_pixel_ratio=1.0):
@@ -331,14 +375,23 @@ def _last_rows(wavs=None):
     if wavs is not None:
         wavs = set(wavs)
     rows = _last_row_by_wav(os.path.join(recordings_dir(), 'corrections-weak.jsonl'), wavs)
-    rows.update(_last_row_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'), wavs))
+    for wav, row in _last_row_by_wav(os.path.join(recordings_dir(), 'corrections.jsonl'),
+                                     wavs).items():
+        if row['action'] != CLEAR_ACTION:   # a clear row lets the weak one show through (#186)
+            rows[wav] = row
     return rows
 
 
 def label_statuses(wavs=None):
     """wav -> action. Read fresh on every call, so a new label shows. For the list, `wavs` is the
-    listed wavs; None reads every labelled clip (#105: the statistics count all of them)."""
-    return {wav: row['action'] for wav, row in _last_rows(wavs).items()}
+    listed wavs; None reads every labelled clip (#105: the statistics count all of them).
+    A record excluded from training (#186) reads 'exclude' whatever its label, so nothing that
+    counts labels counts it."""
+    statuses = {wav: row['action'] for wav, row in _last_rows(wavs).items()}
+    for wav in training_exclusion.excluded_wavs(recordings_dir()):
+        if wavs is None or wav in wavs:
+            statuses[wav] = EXCLUDE_ACTION
+    return statuses
 
 
 def committed_texts(wavs):
@@ -366,7 +419,9 @@ def append_jsonl(filename, row):
     """Open-append-close per row, so a crash never leaves a half-written buffer behind."""
     directory = recordings_dir()
     os.makedirs(directory, exist_ok=True)
-    with open(os.path.join(directory, filename), 'a', encoding='utf-8', newline='\n') as f:
+    # #186: a record being deleted rewrites these files under this lock
+    with record_delete.WRITE_LOCK, open(os.path.join(directory, filename), 'a',
+                                        encoding='utf-8', newline='\n') as f:
         f.write(json.dumps(row, ensure_ascii=False) + '\n')
 
 
@@ -425,6 +480,46 @@ def record_weak(wav, draft):
         'wav': wav, 'draft': draft, 'corrected': draft,
         'action': 'weak', 'source': 'inline-unchanged', 'ts': utc_ts(),
     })
+
+
+def record_silence(wav, draft):
+    """「這段沒有說話」 (#186): the right text of this recording is nothing. A strong label with an
+    empty `corrected`, so the audio is protected like any other labelled clip."""
+    protect_labeled_wav(wav)
+    append_jsonl('corrections.jsonl', {
+        'wav': wav, 'draft': draft, 'corrected': '',
+        'action': SILENCE_ACTION, 'source': 'inline-no-speech', 'ts': utc_ts(),
+    })
+
+
+def undo_silence(wav):
+    """Undo 「這段沒有說話」: append a copy of the record's last strong label before it (that
+    label is current again), else a clear row (no strong label; a weak one shows through).
+    Returns the action now in force for corrections.jsonl ('edit', 'accept', ... or 'clear')."""
+    previous = None
+    try:
+        with open(os.path.join(recordings_dir(), 'corrections.jsonl'), encoding='utf-8') as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(row, dict) and row.get('wav') == wav and row.get('action') \
+                        and row['action'] not in (SILENCE_ACTION, CLEAR_ACTION):
+                    previous = row
+                elif isinstance(row, dict) and row.get('wav') == wav \
+                        and row.get('action') == CLEAR_ACTION:
+                    previous = None
+    except OSError:
+        pass
+    if previous is not None:
+        restored = dict(previous, ts=utc_ts(), restored=True)
+        append_jsonl('corrections.jsonl', restored)
+        return restored['action']
+    append_jsonl('corrections.jsonl', {
+        'wav': wav, 'action': CLEAR_ACTION, 'source': 'inline-no-speech-undone', 'ts': utc_ts(),
+    })
+    return CLEAR_ACTION
 
 
 def phosphor_weight(logical_px, device_pixel_ratio):
@@ -719,11 +814,15 @@ class CorrectionSource(QObject):
     historyChanged = Signal()           # `entries` (and statuses / committed texts) were re-read
     labelChanged = Signal(str)          # a key's label status / submitted text changed
     draftTyped = Signal(str, str, object)   # (key, text, the panel it was typed in)
+    recordDeleting = Signal(str)        # a key's audio and text are about to be deleted (#186)
 
     # What the panel offers for this source.
     can_verify = True       # the 標註 button (label without pasting)
     multi_select = False    # Shift+click range selection (ExtendedSelection)
     pastes = True           # the panel's default for handing a submitted text on
+    # The right-click menu of a row (#186): no speech, exclude from training, delete. A source
+    # that offers it implements is_excluded, set_excluded, set_no_speech and delete.
+    manages_records = False
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -781,6 +880,20 @@ class CorrectionSource(QObject):
             self.committed[key] = committed
         self.labelChanged.emit(key)
 
+    # -- the right-click menu (#186), for a source with `manages_records` ---------------------
+
+    def is_excluded(self, key):
+        return False
+
+    def set_excluded(self, key, excluded):
+        raise NotImplementedError
+
+    def set_no_speech(self, key, original, on):
+        raise NotImplementedError
+
+    def delete(self, key):
+        raise NotImplementedError
+
 
 class CorrectionState(CorrectionSource):
     """The dictation history: the one history / label / draft state both views of the correction
@@ -791,9 +904,12 @@ class CorrectionState(CorrectionSource):
     appears in the other, and a new dictation lands in both. Nothing here touches widgets.
     """
 
+    manages_records = True
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.sessions = {}      # wav -> SessionInfo, for the segments of continuous sessions
+        self.excluded = set()   # wavs excluded from training (#186), read with the history
 
     def reload(self):
         """Re-read the recent dictations and their labels from the recordings folder."""
@@ -802,7 +918,51 @@ class CorrectionState(CorrectionSource):
         self.statuses = label_statuses(wavs)
         self.committed = committed_texts(wavs)
         self.sessions = read_sessions(wavs)
+        self.excluded = training_exclusion.excluded_wavs(recordings_dir()) & set(wavs)
         self.historyChanged.emit()
+
+    # -- #186 ----------------------------------------------------------------------------------
+
+    def is_excluded(self, key):
+        return key in self.excluded
+
+    def set_excluded(self, key, excluded):
+        """「不要用於訓練」 / 「用於訓練」: write the choice, then show the record's status (its own
+        label again when it is included). May raise OSError."""
+        training_exclusion.set_excluded(recordings_dir(), key, excluded)
+        if excluded:
+            self.excluded.add(key)
+        else:
+            self.excluded.discard(key)
+        self.statuses.pop(key, None)
+        self.statuses.update(label_statuses([key]))
+        self.labelChanged.emit(key)
+
+    def set_no_speech(self, key, original, on):
+        """「這段沒有說話」 on (a silence label) or off (undone). Nothing is recorded for an
+        excluded record. Returns the status now shown. May raise OSError."""
+        if training_exclusion.is_excluded(recordings_dir(), key):
+            return self.statuses.get(key)
+        if on:
+            record_silence(key, original)
+        else:
+            undo_silence(key)
+        self.statuses.pop(key, None)
+        self.statuses.update(label_statuses([key]))
+        self.committed.pop(key, None)
+        self.committed.update(committed_texts([key]))
+        self.labelChanged.emit(key)
+        return self.statuses.get(key)
+
+    def delete(self, key):
+        """Delete the record's audio and every stored copy of its text (record_delete), forget
+        its draft, and re-read the history. May raise OSError (what was removed stays removed)."""
+        self.drafts.pop(key, None)
+        self.recordDeleting.emit(key)       # the views let go of its audio first
+        try:
+            record_delete.delete_record(recordings_dir(), key)
+        finally:
+            self.reload()
 
     def layout(self):
         return session_layout(self.entries, self.sessions)
@@ -823,6 +983,10 @@ class CorrectionState(CorrectionSource):
             done(key, path, '')
 
     def record(self, key, original, new, verified, strong):
+        # #186: a record excluded from training is never given a label, strong or weak (the
+        # paste still goes out). Asked of the file, so an exclusion made elsewhere counts too.
+        if training_exclusion.is_excluded(recordings_dir(), key):
+            return None
         if new != original.strip():
             record_edit(key, original, new)     # an edit outranks "verified"
             return 'edit'
@@ -915,6 +1079,11 @@ class CorrectionPanel(QWidget):
         self.list.ensurePolished()   # the frame width comes from the stylesheet
         self._set_visible_rows(VISIBLE_ROWS)
         layout.addWidget(self.list, 1 if stretch_list else 0)
+        # A record's right-click menu (#186), built once; a source without it has none.
+        self.record_menu = None
+        self._menu_key = None
+        if self.state.manages_records:
+            self._build_record_menu()
 
         # What the engine RECOGNISED for the selected entry, read-only, always (#106, maintainer
         # 2026-12-14; until then it was what was last submitted, so a correction could be checked
@@ -988,7 +1157,10 @@ class CorrectionPanel(QWidget):
         self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
+        # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
+        # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
+        self.list.installEventFilter(self)
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
         self.edit.textChanged.connect(self._text_typed)
@@ -1017,6 +1189,7 @@ class CorrectionPanel(QWidget):
         self.state.historyChanged.connect(self._history_changed)
         self.state.labelChanged.connect(self._label_changed)
         self.state.draftTyped.connect(self._draft_typed)
+        self.state.recordDeleting.connect(self._record_deleting)
 
     # -- the shared state, as the popup and its tests know it ----------------------------------
 
@@ -1061,6 +1234,7 @@ class CorrectionPanel(QWidget):
         self.verify_button.setIcon(phosphor_icon('check', theme.BUTTON_TEXT, size, ratio))
         self.verify_button.setIconSize(QSize(size, size))
         self.shortcuts.refresh_icons()
+        self._menu_icons = {}       # rendered again on the next menu (the screen may differ)
 
     def event(self, event):
         if event.type() == QEvent.DevicePixelRatioChange:
@@ -1333,6 +1507,127 @@ class CorrectionPanel(QWidget):
         self.state.set_label(wav, action, new if action == 'edit' else original)
         self.edit.setFocus()
 
+    # -- a record's right-click menu (#186) ----------------------------------------------------
+
+    def _build_record_menu(self):
+        """The menu, built once: 「這段沒有說話」, 「不要用於訓練」, a separator, 「刪除這筆的聲音與
+        文字」. Its texts follow the record it is opened on (_prepare_record_menu). Opened by a
+        right click on a row, or by the keyboard's menu key / Shift+F10 on the selected one."""
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+        self._menu_icons = {}
+        menu = QMenu(self)
+        menu.setObjectName('correction_record_menu')
+        self.no_speech_action = QAction(menu)
+        self.no_speech_action.triggered.connect(lambda _checked=False: self._menu_no_speech())
+        self.exclude_action = QAction(menu)
+        self.exclude_action.triggered.connect(lambda _checked=False: self._menu_exclude())
+        self.delete_action = QAction(tr(MENU_DELETE), menu)
+        self.delete_action.triggered.connect(lambda _checked=False: self._menu_delete())
+        menu.addAction(self.no_speech_action)
+        menu.addAction(self.exclude_action)
+        menu.addSeparator()
+        menu.addAction(self.delete_action)
+        self.record_menu = menu
+        self.list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self._record_menu_requested)
+
+    def _menu_icon(self, kind):
+        """The menu entry's Phosphor icon (icons.menu_icon: the menu's size and text colour)."""
+        if kind not in self._menu_icons:
+            from whisperwriter import icons
+            self._menu_icons[kind] = icons.menu_icon(MENU_ICONS[kind], self.record_menu)
+        return self._menu_icons[kind]
+
+    def _prepare_record_menu(self, key):
+        """Set the entries for `key`: undo instead of do for a record marked 「這段沒有說話」 or
+        excluded; 「這段沒有說話」 is greyed for an excluded record (it would record no label)."""
+        excluded = self.state.is_excluded(key)
+        silence = self.state.statuses.get(key) == SILENCE_ACTION
+        kind = 'undo_no_speech' if silence else 'no_speech'
+        self.no_speech_action.setText(tr(MENU_UNDO_NO_SPEECH if silence else MENU_NO_SPEECH))
+        self.no_speech_action.setIcon(self._menu_icon(kind))
+        self.no_speech_action.setEnabled(not excluded)
+        self.exclude_action.setText(tr(MENU_INCLUDE if excluded else MENU_EXCLUDE))
+        self.exclude_action.setIcon(self._menu_icon('include' if excluded else 'exclude'))
+        self.delete_action.setText(tr(MENU_DELETE))
+        self.delete_action.setIcon(self._menu_icon('delete'))
+
+    def _record_menu_requested(self, pos):
+        """A right click at `pos` (viewport coordinates) or the keyboard's menu key: the row under
+        the pointer, else the selected one, is selected and its menu opens there."""
+        index = self.list.indexAt(pos)
+        row = index.row() if index.isValid() else self.list.currentRow()
+        key = self._entries_wav(row)
+        if key is None or self._empty:
+            return
+        if row != self.list.currentRow():
+            self.list.setCurrentRow(row)
+        if not index.isValid():
+            pos = self.list.visualItemRect(self.list.item(row)).center()
+        self.open_record_menu(key, self.list.viewport().mapToGlobal(pos))
+
+    def open_record_menu(self, key, global_pos):
+        """Open the menu for the record `key` at `global_pos` (without blocking)."""
+        if self.record_menu is None:
+            return
+        self._menu_key = key
+        self._prepare_record_menu(key)
+        self.record_menu.popup(global_pos)
+
+    def _original_of(self, key):
+        for wav, indexed in self.state.entries:
+            if wav == key:
+                return self.state.display_text(wav, indexed)
+        return None
+
+    def _menu_no_speech(self):
+        key = self._menu_key
+        original = self._original_of(key)
+        if original is None:
+            return
+        on = self.state.statuses.get(key) != SILENCE_ACTION
+        try:
+            self.state.set_no_speech(key, original, on)
+        except OSError as e:
+            print(f'correction popup: could not record the label: {e}')
+
+    def _menu_exclude(self):
+        key = self._menu_key
+        if key is None:
+            return
+        try:
+            self.state.set_excluded(key, not self.state.is_excluded(key))
+        except OSError as e:
+            print(f'correction popup: could not change the training exclusion: {e}')
+
+    def _menu_delete(self):
+        if self._menu_key is not None:
+            self.delete_record(self._menu_key)
+
+    def ask_delete(self):
+        """The confirmation before a delete; True to go on. A themed Modal (ui-design.md)."""
+        from whisperwriter.semantic_qt import Modal
+        return Modal.confirm(self.window(), tr(DELETE_TITLE), tr(DELETE_TEXT),
+                             yes=tr(DELETE_YES), no=tr(DELETE_NO))
+
+    def delete_record(self, key):
+        """Ask, then delete the record `key`'s audio and text. True when it was deleted."""
+        if not self.ask_delete():
+            return False
+        try:
+            self.state.delete(key)
+        except OSError as e:
+            print(f'correction popup: could not delete the record: {e}')
+            return False
+        return True
+
+    def _record_deleting(self, key):
+        """The record shown here is going: let go of its audio and its text box."""
+        if self._shown_wav == key:
+            self.player.clearSource()
+            self._shown_wav = None
+
     def selected_keys(self):
         """The keys of the selected rows, in list order (headers are never selected). One key
         for a single-select source; empty when nothing is selected."""
@@ -1365,11 +1660,22 @@ class CorrectionPanel(QWidget):
         item.setIcon(status_icon(action, self._icon_px, ratio))
         item.setData(Qt.UserRole, action)
 
+    def eventFilter(self, watched, event):
+        """Enter on the list submits once (#187). QListWidget answers the key by emitting
+        `itemActivated` and then IGNORING it, so it propagated to keyPressEvent: two submits for
+        one key. Only a debounce kept the second out, and a first submit that took longer than
+        the debounce (a slow label write, a stalled GUI thread) let it through: two weak labels
+        and two pastes for one Enter. The key is taken here instead, so it is one event with
+        one handler."""
+        if (watched is self.list and event.type() == QEvent.KeyPress
+                and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
+            self.submit()
+            return True
+        return super().eventFilter(watched, event)
+
     def submit(self, verified=False):
-        # Enter on the list reaches here twice: QListWidget emits itemActivated and then
-        # lets the key propagate to keyPressEvent. The popup used to close on submit, which
-        # made the second call a no-op; it now stays open (user, 2026-10-23), so a short
-        # debounce is what stops the same text being pasted twice.
+        # The debounce below is for a key held down or tapped twice; one Enter on the list is
+        # kept to one submit by eventFilter (#187).
         if not self.isVisible():
             return
         now = time.monotonic()

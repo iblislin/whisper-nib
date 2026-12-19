@@ -285,6 +285,8 @@ class SmokeReport(unittest.TestCase):
         good = {'frozen': True, 'variant': 'appimage', 'version': '0.3.2', 'backend': 'whispercpp',
                 'use_api': False, 'update_token': 'absent', 'chime_found': True, 'status': 0,
                 'model_source': 'models_dir', 'skill_files': check_report.skill_files(),
+                'training_skill_files': check_report.skill_files(check_report.TRAINING_SKILL),
+                'training_skill_export_ok': True, 'training_skill_export_cr': 0,
                 'opencc_probe': expected['opencc_probe'],
                 'token_probe_count': expected['token_probe_count'],
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
@@ -295,8 +297,11 @@ class SmokeReport(unittest.TestCase):
     def test_a_good_report_passes_and_each_fault_is_named(self):
         self.assertEqual(self.report(), [])
         self.assertGreater(check_report.skill_files(), 3)       # control: the folder was counted
+        self.assertGreater(check_report.skill_files(check_report.TRAINING_SKILL), 3)     # #68
         for change in ({'variant': None}, {'version': '0.3.1'}, {'opencc_probe': ''},
-                       {'skill_files': 0}, {'raw_text': ''}, {'status': 2}):
+                       {'skill_files': 0}, {'raw_text': ''}, {'status': 2},
+                       {'training_skill_files': 0}, {'training_skill_export_ok': False},
+                       {'training_skill_export_cr': 2}):
             self.assertEqual(len(self.report(**change)), 1, change)
         self.assertEqual(self.report(error='boom'), ['boom'])
         self.assertEqual(len(self.report(fomantic_qt={'fonts': 3})), 4)

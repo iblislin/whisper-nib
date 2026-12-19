@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import gc
+import shutil
 import subprocess
 import threading
 import unittest
@@ -501,6 +502,105 @@ class TheRelayDiesOnTheGuiThread(unittest.TestCase):
         worker_relay._let_go()
         self.assertEqual(len(worker_relay._held), before)
 
+
+class TheProgramExitsWhileWorkersReport(unittest.TestCase):
+    """#183 (core 1949791, test_keycap_fit's real-window child): SIGSEGV in QMetaObject::metacall on
+    `Thread-1 (work)`, the token count of ui/token_budget.py, while the main thread was in
+    PySide::destroyQCoreApplication at exit. PySide's clean-up destroys every QObject Python owns,
+    a relay too, whatever holds it, while daemon workers still run. So the relay
+    stops delivering before that clean-up (`worker_relay._close`, an atexit handler that runs first).
+
+    tests/fixtures/exit_emit_probe.py exits with 8 workers emitting, pinned to one CPU. Measured
+    2026-12-19 (PySide6 6.12.1, Python 3.14): before the fix 99 of 100 runs died with `send` and
+    100 of 100 with `relay.ready.emit` (what `deliver` replaced); after it 0 of 100 with `send` and 0
+    of 100 with `deliver`, while a raw `relay.ready.emit` still died in 99 of 100, which is why no
+    worker may use it. Without the atexit registration 27 of 30 died again. The real test's child
+    did not crash in 1000 runs before the fix (40 plain, 200 on 8 parallel, 160 pinned, 600 under
+    tests/stall_helper.py): the count was still running at exit in 1 of 4 runs looked at, but its one
+    emit must also meet the clean-up."""
+
+    RUNS = 5
+
+    def run_probe(self, how):
+        probe = os.path.join(REPO, 'tests', 'fixtures', 'exit_emit_probe.py')
+        command = [sys.executable, '-I', '-X', 'faulthandler', probe, '8', how]
+        if hasattr(os, 'sched_getaffinity') and shutil.which('taskset'):
+            # one CPU: the workers and the exit take turns (1 of 20 runs crashed unpinned)
+            command = ['taskset', '-c', str(min(os.sched_getaffinity(0)))] + command
+        for run in range(self.RUNS):
+            done = subprocess.run(command, env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                                  capture_output=True, text=True, timeout=240)
+            self.assertEqual(done.returncode, 0, (run, done.stderr[-3000:]))
+            self.assertIn(f'exiting 8 {how}', done.stdout)
+
+    def test_exiting_while_workers_send_never_crashes(self):
+        self.run_probe('send')
+
+    def test_exiting_while_workers_deliver_never_crashes(self):
+        self.run_probe('deliver')
+
+    def test_after_the_close_a_delivery_is_dropped(self):
+        relay, receiver = WorkerRelay(), Receiver()
+        relay.ready.connect(receiver.take)
+        self.addCleanup(worker_relay._reopen_for_tests)
+        worker_relay._close()
+        relay.deliver('dropped')
+        relay.send('progress', 1, 2)
+        for _ in range(5):
+            APP.processEvents()
+        self.assertEqual(receiver.got, [])
+        worker_relay._reopen_for_tests()
+        relay.deliver('control')
+        self.assertTrue(pump(lambda: receiver.got), 'the control: an open relay delivers')
+
+    def test_the_close_waits_for_a_delivery_in_progress(self):
+        relay = WorkerRelay()
+        inside, release, closed = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(worker_relay._reopen_for_tests)
+        self.addCleanup(release.set)
+
+        def slow(_value):                   # direct: runs inside the worker's emit
+            inside.set()
+            release.wait(10)
+        relay.ready.connect(slow, Qt.DirectConnection)
+        worker = threading.Thread(target=relay.deliver, args=('x',))
+        worker.start()
+        self.addCleanup(worker.join)
+        self.assertTrue(inside.wait(5))
+        closer = threading.Thread(target=lambda: (worker_relay._close(), closed.set()))
+        closer.start()
+        self.addCleanup(closer.join)
+        self.assertFalse(closed.wait(0.3), 'the close returned while an emit was in progress')
+        release.set()
+        self.assertTrue(closed.wait(5), 'the close returns once the emit is over')
+
+    def test_no_worker_emits_ready_itself(self):
+        # every delivery goes through deliver() / send(), the two places the close can stop
+        found, control = [], 0
+        for folder, _dirs, files in os.walk(os.path.join(REPO, 'src', 'whisperwriter')):
+            for name in files:
+                if not name.endswith('.py'):
+                    continue
+                path = os.path.join(folder, name)
+                rel = os.path.relpath(path, os.path.join(REPO, 'src', 'whisperwriter'))
+                with open(path, encoding='utf-8') as f:
+                    for number, line in enumerate(f, 1):
+                        if '.ready.emit(' not in line:
+                            continue
+                        if rel == os.path.join('ui', 'widgets', 'worker_relay.py'):
+                            control += 1
+                        elif rel not in OTHER_READY_SIGNALS:
+                            found.append(f'{rel}:{number}: {line.strip()}')
+        self.assertGreater(control, 0, 'the control: the scan reads worker_relay.py')
+        self.assertEqual(found, [])
+
+
+# `ready` signals that are not a WorkerRelay's, with the reason they may emit it directly
+OTHER_READY_SIGNALS = {
+    os.path.join('ui', 'transcript_source.py'):
+        "its _Relay is a child of TranscriptSource, which owns the pool that runs the clip jobs and "
+        "waits for them when it is deleted (#118, rule 7)",
+}
 
 if __name__ == '__main__':
     unittest.main()
