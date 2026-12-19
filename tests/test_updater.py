@@ -1215,6 +1215,33 @@ class Installer(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             updater.launch_installer(['/nonexistent/msiexec.exe'], popen=popen)
 
+    def test_elevated_the_installer_goes_through_the_shell_with_runas(self):
+        # #159: an unelevated msiexec cannot relaunch a program that has the RUNASADMIN layer
+        # (CreateProcess -> 740), so then msiexec itself is started elevated.
+        calls = []
+        system = SimpleNamespace(shell_execute=lambda *a, **kw: calls.append((a, kw)))
+        argv = [r'C:\Windows\System32\msiexec.exe', '/i', r'C:\a b\x.msi', 'WWRELAUNCH=1']
+        updater.launch_installer(argv, popen=lambda *a, **kw: self.fail('Popen'), elevate=True,
+                                 system=system)
+        (exe, params, cwd), kw = calls[0]
+        self.assertEqual(exe, argv[0])
+        self.assertEqual(params, '/i "C:\\a b\\x.msi" WWRELAUNCH=1')
+        self.assertEqual(kw, {'verb': 'runas'})
+
+    def test_elevation_is_needed_only_with_the_layer_and_an_unelevated_process(self):
+        from test_run_as_admin import EXE, FakeSystem, FakeWinreg
+        layer = FakeWinreg({EXE: ('~ RUNASADMIN', 1)})
+
+        def needs(winreg, elevated, platform='win32', frozen=True):
+            return updater.installer_needs_elevation(
+                frozen=frozen, platform=platform, executable=EXE,
+                system=FakeSystem(elevated=elevated), winreg=winreg)
+        self.assertTrue(needs(layer, elevated=False))
+        self.assertFalse(needs(layer, elevated=True))
+        self.assertFalse(needs(FakeWinreg(), elevated=False))
+        self.assertFalse(needs(layer, elevated=False, platform='linux'))
+        self.assertFalse(needs(layer, elevated=False, frozen=False))
+
     def test_pending_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = updater.write_pending(tmp, '0.2.2', '0.2.1', MSI, MSI_LOG, now=1000.0)
@@ -1661,6 +1688,10 @@ class CiSteps(unittest.TestCase):
                 'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
                 'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,
                 'library_held': False,                             # #130
+                'training_skill_files': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),   # #68
+                'training_skill_export_ok': True, 'training_skill_export_error': None,
+                'training_skill_export_entries': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),
+                'training_skill_export_cr': 0, 'training_skill_export_stamped': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}                  # #16 Task A1
         with open(base['server_log'], 'w', encoding='utf-8') as f:
@@ -1785,7 +1816,7 @@ class Controller(unittest.TestCase):
         from whisperwriter import app_paths
         with mock.patch('whisperwriter.updater.installer_present', return_value=True), \
                 mock.patch('whisperwriter.updater.launch_installer',
-                           side_effect=lambda argv, popen=None: order.append(argv) or SimpleNamespace(pid=9)), \
+                           side_effect=lambda argv, popen=None, **kw: order.append(argv) or SimpleNamespace(pid=9)), \
                 mock.patch.object(app_paths, 'log_dir', return_value=self.tmp.name), \
                 contextlib.redirect_stdout(io.StringIO()):
             ctl.on_download_finished('/x/WhisperWriter-zhTW-0.1.3-q8_0.msi', None)

@@ -26,7 +26,15 @@ The key names match the remote machine's manifests (``audio``/``text``/``duratio
 ``train/build_train_mix_r4.py --user-manifest`` can read the file unchanged with the
 directory holding the wavs as ``--user-audio-root``.
 
+A clip labelled 「這段沒有說話」 (action ``silence``, #186) is an empty-target example: the same
+three keys with ``"text": ""``, written to ``user_silence.jsonl`` next to the manifest (always
+written, possibly empty), never into ``user_set.jsonl``, whose readers reject an empty text.
+
 Excluded, each counted:
+  * clips the user excluded from training in the correction window (#186,
+    whisperwriter.training_exclusion), whatever their label (``excluded_by_user``); a kept
+    clip of a continuous session whose context may be such a clip's text gets ``"context": ""``
+    (``context_dropped_for_exclusion``);
   * clips in the eval set (whisperwriter.evalset.store.eval_wavs(rec_dir, strict=True)); the
     written set is then asserted disjoint from it;
   * clips whose wav is missing from recordings/labeled/ or whose header cannot be read;
@@ -67,13 +75,19 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 from whisperwriter import label_rules  # noqa: E402
+from whisperwriter import training_exclusion  # noqa: E402
 from whisperwriter.evalset import store  # noqa: E402
 
 import soundfile as sf  # noqa: E402
 
 DEFAULT_OUT_DIR = os.path.expanduser('~/.local/share/whisper-r4')
 MANIFEST_NAME = 'user_set.jsonl'
+# 「這段沒有說話」 clips (#186): the same keys with an empty text, in a file of their own so a
+# trainer that rejects an empty text (build_train_mix_r4.read_user_rows) is not broken by them;
+# one that trains on silence examples (#177 step 4) reads this file as well.
+SILENCE_MANIFEST_NAME = 'user_silence.jsonl'
 KEEP_ACTIONS = ('accept', 'edit')
+SILENCE_ACTION = 'silence'
 MAX_SECONDS = 30.0
 
 # --- ported from the remote machine's train/clean_labels.py -------------------------------------------
@@ -254,24 +268,33 @@ def wav_duration(path):
         return None
 
 
-def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS, sessions=None):
+def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS, sessions=None, excluded=frozenset()):
     """Filter the last-row-per-wav labels down to training entries.
 
     Returns (entries, counts); entries are dicts with audio/duration/text, plus
-    session/segment/context for a clip named in `sessions` (read_sessions' result).
+    session/segment/context for a clip named in `sessions` (read_sessions' result). A clip
+    labelled 「這段沒有說話」 (action ``silence``, #186) is an entry with an empty text and
+    ``"silence": true``; build() writes those to their own manifest. A clip in `excluded`
+    (training_exclusion.excluded_wavs, #186) is left out whatever its label, and a kept clip
+    whose stored context may be the text of an excluded earlier segment gets an empty context.
     """
     sessions = sessions or {}
     labeled_dir = os.path.join(rec_dir, 'labeled')
     counts = {
-        'wavs_with_action': len(rows), 'accept': 0, 'edit': 0, 'other_action': 0,
+        'wavs_with_action': len(rows), 'excluded_by_user': 0, 'accept': 0, 'edit': 0,
+        'silence': 0, 'other_action': 0,
         'in_eval_set': 0, 'missing_wav': 0, 'bad_header': 0, 'too_long': 0,
-        'empty_label': 0, 'kept': 0, 'in_session': 0,
+        'empty_label': 0, 'kept': 0, 'kept_silence': 0, 'in_session': 0,
+        'context_dropped_for_exclusion': 0,
     }
     entries = []
     for wav in sorted(rows):
         row = rows[wav]
+        if wav in excluded:
+            counts['excluded_by_user'] += 1
+            continue
         action = row.get('action')
-        if action not in KEEP_ACTIONS:
+        if action not in KEEP_ACTIONS + (SILENCE_ACTION,):
             counts['other_action'] += 1
             continue
         counts[action] += 1
@@ -292,18 +315,28 @@ def select(rows, rec_dir, eval_set, max_seconds=MAX_SECONDS, sessions=None):
         if dur > max_seconds:
             counts['too_long'] += 1
             continue
-        # corrected_normalized (tools/normalize_labels.py) when the row has it, else corrected
-        corrected = label_rules.label_text(row)
-        label = normalise(corrected) if isinstance(corrected, str) else ''
-        if not label.strip():
-            counts['empty_label'] += 1
-            continue
+        if action == SILENCE_ACTION:
+            label = ''      # the right text is nothing (#186): an empty-target example
+        else:
+            # corrected_normalized (tools/normalize_labels.py) when the row has it, else corrected
+            corrected = label_rules.label_text(row)
+            label = normalise(corrected) if isinstance(corrected, str) else ''
+            if not label.strip():
+                counts['empty_label'] += 1
+                continue
         entry = {'audio': wav, 'duration': round(dur, 3), 'text': label}
+        if action == SILENCE_ACTION:
+            entry['silence'] = True
         if wav in sessions:
             entry['session'], entry['segment'], entry['context'] = sessions[wav]
+            if entry['context'] and training_exclusion.context_may_hold_excluded_text(
+                    sessions, wav, excluded):
+                entry['context'] = ''
+                counts['context_dropped_for_exclusion'] += 1
             counts['in_session'] += 1
         entries.append(entry)
-    counts['kept'] = len(entries)
+    counts['kept_silence'] = sum(1 for e in entries if e.get('silence'))
+    counts['kept'] = len(entries) - counts['kept_silence']
     return entries, counts
 
 
@@ -349,19 +382,24 @@ def build(rec_dir, out_dir, dry_run=False, max_seconds=MAX_SECONDS, err=None, ev
         print('!! it goes under dry/, and the remote launch_r4.sh refuses any manifest there.', file=err)
         print(bar, file=err)
     rows, n_lines, n_malformed = last_rows_by_wav(os.path.join(rec_dir, 'corrections.jsonl'))
-    entries, counts = select(rows, rec_dir, eval_set, max_seconds, read_sessions(rec_dir))
-    assert_disjoint((e['audio'] for e in entries), eval_set)
+    entries, counts = select(rows, rec_dir, eval_set, max_seconds, read_sessions(rec_dir),
+                             excluded=training_exclusion.excluded_wavs(rec_dir))
+    silence = [{k: v for k, v in e.items() if k != 'silence'} for e in entries if e.get('silence')]
+    entries = [e for e in entries if not e.get('silence')]
+    assert_disjoint((e['audio'] for e in entries + silence), eval_set)
     eval_hashes = set()
     for d in [rec_dir, *external]:
         eval_hashes |= eval_audio_hashes(d)
     n_train_hashed = assert_audio_disjoint(
-        (os.path.join(rec_dir, 'labeled', e['audio']) for e in entries), eval_hashes)
+        (os.path.join(rec_dir, 'labeled', e['audio']) for e in entries + silence), eval_hashes)
     counts = {'jsonl_lines': n_lines, 'malformed_lines': n_malformed,
               'eval_set_size': len(eval_set), **counts,
               'eval_audio_hashed': len(eval_hashes), 'train_audio_hashed': n_train_hashed}
     out = manifest_path(out_dir, dry_run)
     _private_dir(out_dir)   # the top dir too, not only dry/
     write_manifest(out, entries)
+    # always written, empty or not, so an older file never outlives a record taken back
+    write_manifest(os.path.join(os.path.dirname(out), SILENCE_MANIFEST_NAME), silence)
     minutes = sum(e['duration'] for e in entries) / 60.0
     return out, counts, minutes
 

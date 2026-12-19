@@ -50,6 +50,7 @@ from whisperwriter import models  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from test_models import F16, Q8, SENTINEL, FakeModelsRelease  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 MODEL_PATH = ('model_options', 'whispercpp', 'model_path')
 
@@ -101,11 +102,21 @@ class Temp(unittest.TestCase):
         return sorted(os.listdir(self.dir)) if os.path.isdir(self.dir) else []
 
     def slow_model(self):
-        """A model big enough that a download is still running when the test looks."""
+        """A model whose download is still running when the test looks, however long the test's
+        own thread is held up (#185): the fake release stops after the first block and sends the
+        rest only when `let_it_finish()` is called. (Three blocks over localhost took a few
+        milliseconds, so a stalled GUI thread saw the download END between its two clicks.)
+        The gate is opened in a cleanup, so a test that never opens it does not hang the server."""
         self.gh.model = b'Q' * (3 * updater.CHUNK)
+        self.gh.hold = threading.Event()
+        self.addCleanup(self.gh.hold.set)           # runs before gh.close: no handler stays blocked
         self.gh.release['assets'][0]['size'] = len(self.gh.model)
         self.gh.sums = f'{hashlib.sha256(self.gh.model).hexdigest()}  {Q8}\n'.encode()
         self.gh.release['assets'][3]['size'] = len(self.gh.sums)
+
+    def let_it_finish(self):
+        """Send the rest of a `slow_model`: the download can end now (or, after a cancel, hang up)."""
+        self.gh.hold.set()
 
 
 class ControllerCase(Temp):
@@ -267,11 +278,26 @@ class Download(ControllerCase):
         self.assertIsNone(self.ctl.download_key)
         self.assertEqual(self.ctl.check('q8_0'), models.LocalCheck('verified', final))
 
+    def test_a_held_download_does_not_end_until_it_is_let_to(self):
+        # #185, the control of every cancel test: the gate of `slow_model` really holds the
+        # worker mid-body, so "cancelled while running" is not a race with the download's end
+        self.slow_model()
+        self.listed()
+        self.ctl.download('q8_0')
+        assert_within(self, lambda: self.gh.served == 1, 'the worker to ask for the model')
+        pump(lambda: False, limit=30)               # 0.3 s with the event loop running
+        self.assertEqual(self.ctl.download_key, 'q8_0')
+        self.assertEqual((self.installed, self.files()), ([], [Q8 + '.part']))
+        self.let_it_finish()
+        self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.files(), [Q8])
+
     def test_one_download_at_a_time(self):
         self.slow_model()
         self.listed()
         self.assertTrue(self.ctl.download('q8_0'))
         self.assertFalse(self.ctl.download('f16'))
+        self.let_it_finish()
         self.assertTrue(pump(lambda: self.installed))
 
     def test_cancel_leaves_no_file_and_does_not_hand_anything_over(self):
@@ -279,6 +305,7 @@ class Download(ControllerCase):
         self.listed()
         self.ctl.download('q8_0')
         self.ctl.cancel()
+        self.let_it_finish()
         self.assertTrue(pump(lambda: self.ctl.download_key is None))
         self.assertEqual(self.installed, [])
         self.assertEqual(self.files(), [])
@@ -548,6 +575,7 @@ class States(ListCase):
         self.assertFalse(row.isHidden())
         self.assertTrue(self.list.status_label('q8_0').isHidden())
         self.assertEqual(row.percent, 42)
+        self.let_it_finish()
         self.assertTrue(pump(lambda: self.state('q8_0') != 'downloading'))
         self.assertTrue(row.isHidden())
 
@@ -569,6 +597,7 @@ class States(ListCase):
         self.show_list()
         self.list.button('q8_0').click()
         self.list.button('q8_0').click()            # 取消
+        self.let_it_finish()                        # the worker reads on, sees the cancel, stops
         self.assertTrue(pump(lambda: self.ctl.download_key is None))
         self.assertEqual(self.state('q8_0'), 'absent')
         self.assertEqual(self.files(), [])
