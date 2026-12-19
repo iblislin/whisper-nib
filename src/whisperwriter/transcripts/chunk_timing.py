@@ -12,7 +12,7 @@ Example lines:
 
 - No line carries transcript text: this module never receives a chunk's text.
 - The file key is the first 8 hex digits of the SHA-256 of the file's basename. A line can be
-  matched to its file without the name itself, since a recording's name may carry a patient's.
+  matched to its file without the name itself, since a recording's name may carry personal data.
 - encode_ms and decode_ms are always n/a for now: neither whisper.cpp's reply (text or
   verbose_json) nor the CTranslate2 segments carry server-side timing, so there is nothing to log.
 - The gap of a chunk runs from the previous chunk's response (for the first chunk, from the start
