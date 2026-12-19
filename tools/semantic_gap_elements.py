@@ -256,6 +256,13 @@ ELEMENTS = [
             notes='fomantic-qt\'s contrib layer (#143, #144): the Updates page\'s download, with '
                   '「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the '
                   'percentage, no button); the states are the button\'s'),
+    element('Accordion', ['fomantic_qt.accordion.Accordion', 'fomantic_qt.accordion._Clip'],
+            'modules/accordion: ui accordion (one title, a table as its content)', STYLED, None,
+            S(active=Y, focus=Y), 'painted',
+            notes='fomantic-qt 0.7.0 (#188): the whisper.cpp model list\'s 「舊版」 group, closed at '
+                  'first; the title is focusable (Tab, Enter / Space: an extension, a `div.title` '
+                  'takes no focus in the browser) and carries a summary (also an extension). The '
+                  'harness covers the default and styled accordion, not these two options'),
     element('Ratio bar (two segments)', ['RatioBar'], 'modules/progress: ui multiple small progress',
             STYLED, None, S(), 'painted',
             notes='ui/ratio_bar.py (#105): fomantic-qt has one bar with a 2.5em minimum width and '

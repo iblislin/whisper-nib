@@ -3128,6 +3128,12 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <source>Older</source>
         <translation>舊版</translation>
     </message>
+    <message numerus="yes">
+        <source>%n model(s), {downloaded} downloaded</source>
+        <translation>
+            <numerusform>%n 個模型，{downloaded} 個已下載</numerusform>
+        </translation>
+    </message>
     <message>
         <source>WhisperNib</source>
         <translation>WhisperNib</translation>

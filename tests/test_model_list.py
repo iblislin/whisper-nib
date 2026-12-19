@@ -50,6 +50,7 @@ from whisperwriter import models  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from test_models import F16, Q8, SENTINEL, FakeModelsRelease  # noqa: E402
+from wait_support import assert_within  # noqa: E402
 
 MODEL_PATH = ('model_options', 'whispercpp', 'model_path')
 
@@ -352,9 +353,8 @@ class Placement(ListCase):
         self.assertIsInstance(self.list, ModelList)
         self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
         self.assertEqual(self.list.title.text(), '可用的模型')
-        row = self.list.row_of['q8_0']
-        self.assertEqual(self.list.table.cell(row, 0).toolTip(), Q8)
-        self.assertIn('r3.2 q8_0', self.list.table.cell(row, 0).text())
+        self.assertEqual(self.list.cell('q8_0', 0).toolTip(), Q8)
+        self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0).text())
 
     def test_the_list_is_its_own_block_right_under_the_field(self):
         # the field's hover and focus highlight covers the path input only (#65 follow-up)
@@ -380,14 +380,13 @@ class Placement(ListCase):
         # a space or a hyphen; the size is never broken
         from PySide6.QtWidgets import QGridLayout
         grid = self.list.table.findChild(QGridLayout)
-        row = self.list.row_of['q8_0']
-        size = self.list.table.cell(row, 1)
+        size = self.list.cell('q8_0', 1)
         size.setWordWrap(False)
         unwrapped = size.sizeHint().width()
         size.setWordWrap(True)
         self.assertGreaterEqual(grid.columnMinimumWidth(1), unwrapped)
-        name = self.list.table.cell(row, 0)
-        words = [w for w in name.text().split(' ') if w]
+        name = self.list.cell('q8_0', 0)
+        words =[w for w in name.text().split(' ') if w]
         self.assertGreater(len(words), 1)                   # control: 「r3.2 q8_0」 has a break
         longest = max(name.fontMetrics().horizontalAdvance(w) for w in words)
         self.assertGreaterEqual(grid.columnMinimumWidth(0), longest)    # never inside a word
@@ -436,8 +435,7 @@ class Placement(ListCase):
     def test_showing_the_tab_fetches_the_listing_and_the_sizes(self):
         self.assertEqual(self.gh.seen, [], 'nothing before the list is shown')
         self.show_list()
-        row = self.list.row_of['f16']
-        self.assertTrue(pump(lambda: self.list.table.cell(row, 1).text() == '1.0 GB'))
+        self.assertTrue(pump(lambda: self.list.cell('f16', 1).text() == '1.0 GB'))
 
 
 class States(ListCase):
@@ -473,17 +471,25 @@ class States(ListCase):
         self.assertEqual(self.state('f16'), 'absent')
 
     def test_the_newest_round_comes_first_under_its_own_title_and_the_older_one_below(self):
-        self.assertEqual([self.list.table.cell(r, 0).text() for r in self.list.group_rows],
-                         ['最新', '舊版'])
-        self.assertEqual(sorted(self.list.group_members.values()),
-                         sorted([['r6-q8_0', 'r6-f16'], ['r4-q8_0', 'r4-f16', 'q8_0', 'f16']]))
+        # #188: 「最新」 is a title row of the table; 「舊版」 is the title of the accordion under it
+        self.assertEqual([self.list.table.cell(r, 0).text() for r in self.list.group_rows], ['最新'])
+        self.assertEqual(self.list.fold_title, '舊版')
+        self.assertEqual(list(self.list.group_members.values()), [['r6-q8_0', 'r6-f16']])
+        self.assertEqual(self.list.fold_keys, ['r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         # r6 on top, then r4, then r3.2: the older rounds under 「舊版」 in order, newest first
-        order = ['r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16']
-        rows = [self.list.row_of[k] for k in order]
-        self.assertEqual(rows, sorted(rows))
-        self.assertLess(self.list.group_rows[0], rows[0])
-        self.assertLess(rows[1], self.list.group_rows[1])
-        self.assertLess(self.list.group_rows[1], rows[2])
+        newest = [self.list.row_of[k] for k in ('r6-q8_0', 'r6-f16')]
+        older = [self.list.row_of[k] for k in self.list.fold_keys]
+        self.assertEqual(newest, sorted(newest))
+        self.assertEqual(older, sorted(older))
+        self.assertLess(self.list.group_rows[0], newest[0])
+        self.assertTrue(all(self.list.table_of[k] is self.list.table for k in ('r6-q8_0', 'r6-f16')))
+        self.assertTrue(all(self.list.table_of[k] is self.list.fold_table
+                            for k in self.list.fold_keys))
+        # the folded rows sit under the newest ones, in the layout
+        layout = self.list.layout()
+        self.assertGreaterEqual(layout.indexOf(self.list.fold_layout), 0)
+        self.assertLess(layout.indexOf(self.list.table), layout.indexOf(self.list.fold_layout))
+        self.assertLess(layout.indexOf(self.list.fold_layout), layout.indexOf(self.list.message))
 
     def test_a_group_title_is_one_bold_left_aligned_cell_across_every_column(self):
         self.show_list()
@@ -603,6 +609,225 @@ class States(ListCase):
         self.assertFalse(self.list.button('q8_0').isEnabled())
         self.assertIn('update token absent', self.list.message.text())
         self.assertFalse(self.list.message.isHidden())
+
+
+class FoldedOlder(ControllerCase):
+    """#188: the whisper.cpp list's older rounds are one accordion item under the newest round,
+    closed until something the user works with is inside."""
+
+    NEWEST = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
+    OLDER = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
+
+    def make(self, path=None):
+        """A list whose model path field holds `path` (a mutable cell: panel.field['path'])."""
+        from whisperwriter.ui.model_list import ModelList
+        field = {'path': path}
+        panel = ModelList(path_value=lambda: field['path'])
+        panel.field = field
+        panel.resize(700, 500)
+
+        def tear_down():
+            panel.hide()
+            panel.deleteLater()
+        self.addCleanup(tear_down)
+        return panel
+
+    def phase(self, panel):
+        return panel.accordion.phase(0)
+
+    def settle(self, panel, phase='open'):
+        assert_within(self, lambda: panel.accordion.phase(0) == phase, f'the accordion {phase}')
+
+    def title_summary(self, panel):
+        return panel.accordion.summary(0)
+
+    # -- what it is ------------------------------------------------------------------------
+    def test_the_older_group_is_one_accordion_item_titled_older_and_it_starts_closed(self):
+        panel = self.make()
+        accordion = panel.accordion
+        self.assertEqual((accordion.count(), accordion.exclusive), (1, False))
+        self.assertEqual(panel.fold_title, '舊版')
+        self.assertEqual(self.phase(panel), 'closed')
+        self.assertFalse(accordion.content_shown(0))
+        self.assertIs(accordion.content_widget(0), panel.fold_table)
+        self.assertTrue(accordion.focusable_titles)
+        # the rows are in the accordion, not in the newest group's table, and are not shown
+        self.assertEqual(panel.table.row_count(), 1 + 2)            # 「最新」 and its two rows
+        self.assertEqual(panel.fold_table.row_count(), 4)
+        panel.show()
+        self.assertFalse(panel.button('q8_0').isVisible())
+        self.assertTrue(panel.button('r6-q8_0').isVisible())
+
+    def test_the_header_and_the_newest_rows_are_as_they_were(self):
+        panel = self.make()
+        self.assertEqual([panel.table.header_cell(c).text() for c in range(4)],
+                         ['模型', '大小', '狀態', '動作'])
+        self.assertEqual([panel.cell(k, 0).text().replace('\u200b', '') for k in panel.keys()],
+                         ['r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 6)
+        # the folded table has no header of its own: the one above serves both
+        self.assertTrue(all(panel.fold_table.header_cell(c).isHidden() for c in range(4)))
+
+    def test_the_folded_rows_line_up_with_the_ones_above(self):
+        # the newest model is in use and an older one is downloaded: its 「使用」 button is wider
+        # than the download icon of the rows above, and the action column still lines up
+        self.put(self.NEWEST, b'newest')
+        self.put(self.OLDER, b'older')
+        os.utime(os.path.join(self.dir, self.OLDER), (1, 1))
+        panel = self.make()
+        panel.show()
+        panel.accordion.open(0, animate=False)
+        self.assertEqual(panel.button('r4-q8_0').text(), '使用')
+        self.assertEqual(panel.button('r6-f16').text(), '')
+        for _ in range(5):
+            APP.processEvents()
+        top, bottom = panel.table, panel.fold_table
+        for column in range(4):
+            a = top.cell(panel.row_of['r6-f16'], column)
+            b = bottom.cell(panel.row_of['q8_0'], column)
+            self.assertTrue(a.isVisible() and b.isVisible())        # control: both are laid out
+            self.assertEqual(a.mapTo(panel, a.rect().topLeft()).x(),
+                             b.mapTo(panel, b.rect().topLeft()).x(), f'column {column}')
+            self.assertEqual(a.width(), b.width(), f'column {column}')
+
+    def test_the_ct2_list_has_no_accordion(self):
+        from whisperwriter.ui.model_list import Ct2ModelList
+        panel = Ct2ModelList()
+        self.addCleanup(panel.deleteLater)
+        self.assertIsNone(panel.accordion)
+        self.assertIsNone(panel.fold_table)
+        self.assertEqual(panel.tables(), [panel.table])
+
+    # -- opening by itself ---------------------------------------------------------------
+    def test_the_model_in_use_opens_it_at_once_with_no_slide(self):
+        self.put(self.OLDER, b'older')                  # the only model: the one in use
+        panel = self.make()
+        self.assertEqual(panel.row_state('r4-q8_0'), 'in_use')
+        self.assertEqual(self.phase(panel), 'open')     # not 'opening': built open, no animation
+        self.assertTrue(panel.accordion.content_shown(0))
+
+    def test_an_in_use_model_in_the_newest_round_leaves_it_closed(self):
+        self.put(self.NEWEST, b'newest')
+        self.put(self.OLDER, b'older')
+        os.utime(os.path.join(self.dir, self.OLDER), (1, 1))
+        panel = self.make()
+        self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+        self.assertEqual(panel.row_state('r4-q8_0'), 'downloaded')
+        self.assertEqual(self.phase(panel), 'closed', 'downloaded is not worked with')
+
+    def test_a_row_chosen_later_opens_it_with_a_slide(self):
+        # 「使用」 and a path typed into the field both land in the field the list follows
+        self.put(self.NEWEST, b'newest')
+        older = self.put(self.OLDER, b'older')
+        panel = self.make(os.path.join(self.dir, self.NEWEST))
+        self.assertEqual(self.phase(panel), 'closed')
+        panel.field['path'] = older
+        panel.refresh()
+        self.assertEqual(panel.row_state('r4-q8_0'), 'in_use')
+        self.assertEqual(self.phase(panel), 'opening', 'after construction it slides')
+        self.settle(panel)
+
+    def test_a_download_in_progress_opens_it(self):
+        self.slow_model()
+        panel = self.make()
+        panel.set_controller(self.ctl)
+        panel.show()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertEqual(self.phase(panel), 'closed', 'control: nothing is downloading')
+        panel.button('q8_0').click()
+        self.assertEqual(self.ctl.download_key, 'q8_0')
+        self.assertEqual(panel.row_state('q8_0'), 'downloading')
+        self.assertEqual(self.phase(panel), 'opening')
+        self.assertFalse(panel.download_row('q8_0').isHidden())
+        self.settle(panel)
+        self.assertTrue(pump(lambda: self.ctl.download_key is None))
+
+    def test_nothing_the_user_opened_is_closed_by_the_list(self):
+        panel = self.make()
+        panel.accordion.open(0, animate=False)
+        self.put(self.NEWEST, b'newest')                # the model in use moves to the newest round
+        panel.refresh()
+        self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+        self.assertEqual(self.phase(panel), 'open')
+        self.put(self.OLDER, b'older')
+        panel.field['path'] = os.path.join(self.dir, self.OLDER)
+        panel.refresh()
+        panel.field['path'] = os.path.join(self.dir, self.NEWEST)
+        panel.refresh()
+        self.assertEqual(self.phase(panel), 'open')
+
+    def test_what_the_user_closed_stays_closed_while_the_same_row_is_still_worked_with(self):
+        self.put(self.OLDER, b'older')
+        panel = self.make()
+        self.assertEqual(self.phase(panel), 'open')
+        panel.accordion.close(0)
+        self.settle(panel, 'closed')
+        for _ in range(3):
+            panel.refresh()                             # every progress tick refreshes
+        self.assertEqual(self.phase(panel), 'closed')
+
+    # -- the summary ---------------------------------------------------------------------
+    def test_the_summary_counts_the_models_and_the_downloaded_ones(self):
+        panel = self.make()
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        self.put(self.OLDER, b'older')
+        self.put(F16, b'f' * 10)
+        panel.refresh()
+        self.assertEqual(self.title_summary(panel), '4 個模型，2 個已下載')
+
+    def test_a_model_in_the_newest_round_is_not_counted(self):
+        self.put(self.NEWEST, b'newest')
+        panel = self.make()
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+
+    def test_the_summary_follows_a_finished_download_and_a_deleted_model(self):
+        panel = self.make()
+        panel.set_controller(self.ctl)
+        panel.show()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        panel.button('q8_0').click()
+        self.assertTrue(pump(lambda: self.installed))
+        assert_within(self, lambda: self.title_summary(panel) == '4 個模型，1 個已下載',
+                      'the summary to count the finished download')
+        os.remove(os.path.join(self.dir, Q8))               # deleted outside the program
+        self.ctl.start_checks()
+        panel.refresh()
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+
+    def test_the_summary_in_english_reads_a_singular_and_a_plural(self):
+        from whisperwriter import i18n
+        text = i18n.translate_in('en', 'model_list', '%n model(s), {downloaded} downloaded')
+        self.assertIn('{downloaded} downloaded', text)
+        self.assertEqual(text.split(',')[0], '%n model')     # the singular form; "%n models" follows
+
+    # -- the keyboard ----------------------------------------------------------------------
+    def test_tab_reaches_the_title_and_enter_and_space_toggle_it(self):
+        from PySide6.QtTest import QTest
+        panel = self.make()
+        panel.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(panel))
+        accordion = panel.accordion
+        self.assertEqual(accordion.focusPolicy(), Qt.TabFocus)
+        before = accordion.previousInFocusChain()
+        while not (before.isVisible() and before.isEnabled() and before.focusPolicy() & Qt.TabFocus):
+            before = before.previousInFocusChain()     # the widget Tab leaves for the title
+        before.setFocus(Qt.TabFocusReason)
+        QTest.keyClick(before, Qt.Key_Tab)
+        self.assertIs(QApplication.focusWidget(), accordion)
+        self.assertEqual(accordion.focused_title(), 0)
+        QTest.keyClick(accordion, Qt.Key_Return)
+        self.assertIn(self.phase(panel), ('opening', 'open'))
+        self.settle(panel)
+        QTest.keyClick(accordion, Qt.Key_Space)
+        self.assertIn(self.phase(panel), ('closing', 'closed'))
+        self.settle(panel, 'closed')
+
+    def test_a_closed_accordion_takes_no_tab_stop_inside_it(self):
+        panel = self.make()
+        panel.show()
+        self.assertFalse(panel.button('q8_0').isVisible())
+        self.assertFalse(panel.fold_table.isVisible())
 
 
 class Use(ListCase):
