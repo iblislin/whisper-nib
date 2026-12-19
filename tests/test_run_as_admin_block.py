@@ -1,0 +1,304 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+「系統管理員權限」 at the top of Recording options (#159, ui/run_as_admin_block.py), and the click on
+the elevated-window notice that turns 「以系統管理員身分執行」 on (main.offer_run_as_admin).
+
+What is pinned: the block exists on Windows only, at the top of Recording options; both toggles are
+disabled until the state is read on a worker thread, then follow the registry and the task; the
+first toggle writes the RUNASADMIN layer at once and offers 「立即重新啟動」, which reaches the
+window's restart signal; the logon toggle is greyed with the reason for a standard account, runs
+schtasks on a worker and reports a declined UAC prompt; from source both are greyed with the
+reason; a revisit creates no widget; the notice's click asks, writes the layer and offers the
+restart. Windows is a fake (tests/test_run_as_admin.py has the registry and the calls).
+
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_run_as_admin_block -v
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import subprocess
+import threading
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+
+from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E402
+from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
+from wait_support import assert_within  # noqa: E402
+from whisperwriter import run_as_admin as ra  # noqa: E402
+from whisperwriter.ui import run_as_admin_block as rab  # noqa: E402
+from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
+
+
+class FakeRun:
+    """subprocess.run for `schtasks /Query`: the task exists while `exists` is True."""
+
+    def __init__(self, exists=False):
+        self.exists = exists
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0 if self.exists else 1)
+
+
+class TaskSystem(FakeSystem):
+    """run_elevated creates or deletes the task in `run` (what schtasks would do), optionally
+    waiting for `gate` so a test can look at the block while the UAC prompt is up."""
+
+    def __init__(self, run, gate=None, **kwargs):
+        super().__init__(**kwargs)
+        self.run, self.gate = run, gate
+
+    def run_elevated(self, exe, params=''):
+        if self.gate is not None:
+            self.gate.wait(10)
+        code = super().run_elevated(exe, params)
+        if code == 0:
+            self.run.exists = '/Create' in params
+        return code
+
+
+class BlockCase(unittest.TestCase):
+    def setUp(self):
+        themed(self)
+
+    def block(self, exe=EXE, layer=False, task=False, admin=True, **system_kwargs):
+        self.reg = FakeWinreg({EXE: ('~ RUNASADMIN', 1)} if layer else {})
+        self.run = FakeRun(task)
+        self.system = TaskSystem(self.run, admin=admin, **system_kwargs)
+        block = rab.RunAsAdminBlock(exe, self.system, winreg=self.reg, run=self.run,
+                                    environ={'USERNAME': 'someone', 'USERDOMAIN': 'PC'})
+        self.addCleanup(block.deleteLater)
+        return block
+
+    def shown(self, block):
+        block.show()
+        assert_within(self, lambda: block.state is not None and not block.busy(),
+                      'the state read on the worker thread')
+        return block
+
+
+class ReadingTheState(BlockCase):
+    def test_disabled_until_the_state_is_known(self):
+        block = self.block()
+        self.assertFalse(block.layer_toggle.isEnabled())
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.shown(block)
+        self.assertTrue(block.layer_toggle.isEnabled())
+        self.assertTrue(block.task_toggle.isEnabled())
+
+    def test_the_toggles_follow_the_registry_and_the_task(self):
+        block = self.shown(self.block(layer=True, task=True))
+        self.assertTrue(block.layer_toggle.isChecked())
+        self.assertTrue(block.task_toggle.isChecked())
+        block2 = self.shown(self.block())
+        self.assertFalse(block2.layer_toggle.isChecked())
+        self.assertFalse(block2.task_toggle.isChecked())
+
+    def test_read_off_the_gui_thread(self):
+        threads = []
+        block = self.block()
+        orig = block.system.is_admin_account
+        block.system.is_admin_account = lambda: threads.append(threading.current_thread()) or orig()
+        self.shown(block)
+        self.assertTrue(threads)
+        self.assertIsNot(threads[0], threading.main_thread())
+
+    def test_texts(self):
+        block = self.block()
+        self.assertEqual(block.layer_toggle.text(), '以系統管理員身分執行')
+        self.assertEqual(block.task_toggle.text(), '登入時以最高權限自動啟動（不再詢問）')
+        for text in ('UAC', '系統管理員的密碼', '拖進'):
+            self.assertIn(text, block.layer_note.text())
+            self.assertIn(text, block.layer_toggle.toolTip())
+        self.assertIn('只對系統管理員帳號有用', block.task_note.text())
+
+
+class TheLayerToggle(BlockCase):
+    def test_on_writes_the_layer_and_offers_the_restart(self):
+        block = self.shown(self.block())
+        restarts = []
+        block.restartRequested.connect(lambda: restarts.append(1))
+        block.layer_toggle.click()
+        self.assertEqual(self.reg.values[EXE], ('~ RUNASADMIN', 1))
+        self.assertFalse(block.message.isHidden())
+        self.assertIn('下次啟動時生效', block.message.header_text())
+        self.assertFalse(block.restart_button.isHidden())
+        block.restart_button.click()
+        self.assertEqual(restarts, [1])
+
+    def test_off_removes_it(self):
+        block = self.shown(self.block(layer=True))
+        block.layer_toggle.click()
+        self.assertNotIn(EXE, self.reg.values)
+        self.assertIn('一般權限', block.message.text())
+
+    def test_showing_the_state_writes_nothing(self):
+        self.shown(self.block(layer=True))
+        self.assertEqual(self.reg.writes, [])
+
+
+class TheLogonToggle(BlockCase):
+    def test_on_creates_the_task_on_a_worker_and_reads_again(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        block = self.shown(self.block(gate=gate))
+        block.task_toggle.click()
+        self.assertFalse(block.task_toggle.isEnabled())     # while the UAC prompt is up
+        self.assertFalse(block.layer_toggle.isEnabled())
+        gate.set()
+        assert_within(self, lambda: self.run.exists and block.task_toggle.isEnabled()
+                      and block.task_toggle.isChecked(), 'the task created and read back')
+        self.assertEqual(self.system.calls[0][:2], ('runas', 'schtasks.exe'))
+
+    def test_off_deletes_it(self):
+        block = self.shown(self.block(task=True))
+        block.task_toggle.click()
+        assert_within(self, lambda: not self.run.exists and block.task_toggle.isEnabled(),
+                      'the task deleted and read back')
+        self.assertFalse(block.task_toggle.isChecked())
+
+    def test_a_declined_prompt_changes_nothing_and_says_so(self):
+        block = self.shown(self.block(run_error=winerror(ra.ERROR_CANCELLED)))
+        block.task_toggle.click()
+        assert_within(self, lambda: not block.message.isHidden() and block.task_toggle.isEnabled(),
+                      'the message about the declined prompt')
+        self.assertIn('UAC 詢問被拒絕', block.message.text())
+        self.assertTrue(block.restart_button.isHidden())
+        self.assertFalse(block.task_toggle.isChecked())
+
+    def test_greyed_with_the_reason_for_a_standard_account(self):
+        block = self.shown(self.block(admin=False))
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.assertIn('一般使用者帳號', block.task_toggle.toolTip())
+        self.assertTrue(block.layer_toggle.isEnabled())
+
+    def test_a_task_left_behind_can_still_be_turned_off(self):
+        block = self.shown(self.block(admin=False, task=True))
+        self.assertTrue(block.task_toggle.isEnabled())
+
+
+class FromSource(BlockCase):
+    def test_both_greyed_with_the_reason_and_nothing_read(self):
+        block = self.block(exe=None)
+        block.show()
+        self.assertFalse(block.busy())
+        self.assertFalse(block.layer_toggle.isEnabled())
+        self.assertFalse(block.task_toggle.isEnabled())
+        self.assertIn('安裝版', block.layer_toggle.toolTip())
+        self.assertEqual(self.run.calls, [])
+
+
+class InTheSettingsWindow(unittest.TestCase):
+    def setUp(self):
+        themed(self)
+
+    def test_windows_only_at_the_top_of_recording_options(self):
+        win = env_window(self, ENVIRONMENTS['win32'])
+        self.assertIsNotNone(win.run_as_admin_block)
+        layout = win.tab_pages['recording_options'].widget().layout()
+        self.assertIs(layout.itemAt(0).widget(), win.run_as_admin_block)
+        linux = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        self.assertIsNone(linux.run_as_admin_block)
+
+    def test_restart_now_reaches_the_window_signal(self):
+        win = env_window(self, ENVIRONMENTS['win32'])
+        restarts = []
+        win.restart_requested.connect(lambda: restarts.append(1))
+        win.run_as_admin_block.restartRequested.emit()
+        self.assertEqual(restarts, [1])
+
+    def test_a_revisit_creates_no_widget(self):
+        win = env_window(self, ENVIRONMENTS['win32'])
+        block = win.run_as_admin_block
+        block.show()
+        before = len([w for w in all_widgets(APP) if isinstance(w, QWidget)])
+        block.hide()
+        block.show()
+        block.apply_state({'layer': True, 'task': False, 'admin': True})
+        after = len([w for w in all_widgets(APP) if isinstance(w, QWidget)])
+        self.assertEqual(before, after)
+
+
+class TheNoticeClick(unittest.TestCase):
+    """main.offer_run_as_admin: the elevated-window notice's click handler."""
+
+    def offer(self, answers):
+        from whisperwriter import main
+        app = main.WhisperWriterApp.__new__(main.WhisperWriterApp)
+        self.restarts = []
+        app.restart_app = lambda: self.restarts.append(1)
+        self.asked = []
+        answers = list(answers)
+
+        def ask(parent, title, text, yes=None, no=None):
+            self.asked.append((title, yes))
+            return answers.pop(0)
+        self.reg = FakeWinreg()
+        return app.offer_run_as_admin(exe=EXE, winreg=self.reg, ask=ask)
+
+    def test_yes_writes_the_layer_and_restart_now_restarts(self):
+        self.assertTrue(self.offer([True, True]))
+        self.assertEqual(self.reg.values[EXE], ('~ RUNASADMIN', 1))
+        self.assertEqual(self.asked[0][1], '改用系統管理員身分執行')
+        self.assertEqual(self.asked[1][1], '立即重新啟動')
+        self.assertEqual(self.restarts, [1])
+
+    def test_later_keeps_running(self):
+        self.assertTrue(self.offer([True, False]))
+        self.assertEqual(self.restarts, [])
+        self.assertIn(EXE, self.reg.values)
+
+    def test_not_now_changes_nothing(self):
+        self.assertFalse(self.offer([False]))
+        self.assertEqual(self.reg.writes, [])
+        self.assertEqual(len(self.asked), 1)
+
+
+class TheRestart(unittest.TestCase):
+    """main._relaunch_windows: the installed program's restart goes through run_as_admin.relaunch,
+    with the logon task read from schtasks."""
+
+    def relaunch(self, system, layer=False, task=False):
+        from whisperwriter import main
+        reg = FakeWinreg({EXE: ('~ RUNASADMIN', 1)} if layer else {})
+        return main._relaunch_windows(['--x'], exe=EXE, system=system, winreg=reg,
+                                      run=FakeRun(task))
+
+    def test_elevated_by_the_task_stays_elevated(self):
+        system = FakeSystem(elevated=True)
+        self.assertTrue(self.relaunch(system, task=True))
+        self.assertEqual(system.calls, [('shell', EXE, '--x', 'open')])
+
+    def test_elevated_with_nothing_asking_for_it_drops_it(self):
+        system = FakeSystem(elevated=True)
+        self.assertTrue(self.relaunch(system))
+        self.assertEqual(system.calls, [('unelevated', EXE, '--x')])
+
+    def test_a_failed_start_falls_back(self):
+        system = FakeSystem()
+        system.shell_execute = lambda *a, **k: (_ for _ in ()).throw(winerror(2))
+        self.assertFalse(self.relaunch(system, layer=True))
+
+    def test_without_the_win32_calls_falls_back(self):
+        from whisperwriter import main
+        with mock.patch('whisperwriter.run_as_admin.default_system', return_value=None):
+            self.assertFalse(main._relaunch_windows([], exe=EXE))
+
+
+if __name__ == '__main__':
+    unittest.main()

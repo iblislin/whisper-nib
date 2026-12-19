@@ -220,21 +220,21 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 
 ### The hotkey does nothing while a program run as administrator is in front
 
-**What the notice means**: "The hotkey does not work in HisMain.exe" says that the program in front (some hospital information systems, for example) runs as administrator and WhisperNib does not. Windows does not pass keys to a program with fewer rights, so while that program is in front the recording hotkey does nothing at all; in other windows it works as usual. The notice comes once per program in each run.
+**What the notice means**: "The hotkey does not work in LegacyApp.exe" says that the program in front (some programs that run as administrator, for example in-house business systems) runs as administrator and WhisperNib does not. Windows does not pass keys to a program with fewer rights, so while that program is in front the recording hotkey does nothing at all; in other windows it works as usual. The notice comes once per program in each run.
 
-There are two interim fixes, and both need administrator rights:
+There are two interim fixes, both under "Administrator rights" at the top of Settings › Recording options, and both need administrator rights:
 
-1. **Start WhisperNib as administrator**: right-click WhisperNib in the Start menu → "More" → "Run as administrator". UAC asks every time it starts. If your Windows account is not an administrator, UAC asks for an administrator's name and password, and WhisperNib then runs as that account, with that account's settings and folders.
-2. **Start it at logon with highest privileges from Task Scheduler**: set up once, and logging on no longer asks UAC, but **it only helps when your own Windows account is an administrator**; for a standard account the "highest privileges" are the standard ones.
+1. **Run as administrator**: turn it on, or click the notice itself (it asks first). It takes effect at the next start, and "Restart now" restarts at once. UAC then asks every time WhisperNib starts. If your Windows account is not an administrator, UAC asks for an administrator's name and password, and WhisperNib then runs as that account, with that account's settings and folders. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. Turn it off and restart to go back to standard rights. For a single run, you can also right-click WhisperNib in the Start menu → "More" → "Run as administrator".
+2. **Start at logon with highest privileges (no prompt)**: turn it on, and WhisperNib creates a Task Scheduler task that starts it with highest privileges at logon; UAC asks once when you turn it on and once when you turn it off, and logging on no longer asks. **It only helps when your own Windows account is an administrator** (for a standard account the "highest privileges" are the standard ones), so for a standard account the switch is greyed out. If you put a WhisperNib shortcut in the Startup folder, remove it, so that logging on does not also start a copy without administrator rights. To create the task yourself instead:
    1. Search the Start menu for "Task Scheduler", open it, and choose "Create Task…" on the right (not "Create Basic Task").
    2. "General" tab: name it `WhisperNib`; choose "Run only when user is logged on" and tick "Run with highest privileges".
    3. "Triggers" tab → "New…" → "Begin the task: At log on", "Specific user" is you → OK.
    4. "Actions" tab → "New…" → "Start a program", and pick `%LOCALAPPDATA%\Programs\WhisperNib\WhisperNib.exe` with "Browse…" → OK.
    5. "Conditions" tab: on a laptop, clear "Start the task only if the computer is on AC power".
    6. "Settings" tab: clear "Stop the task if it runs longer than", or it is stopped after the default 3 days.
-   7. Press OK. If you put a WhisperNib shortcut in the Startup folder, remove it, so that logging on does not also start a copy without administrator rights.
+   7. Press OK.
 
-**The cost**: run as administrator, WhisperNib and everything it starts have the rights of the whole computer. Both fixes need administrator rights to set up; on computers managed by an IT department, such as in a hospital, users usually do not have them, so IT has to do it, and IT may not agree to run a dictation program as administrator.
+**The cost**: run as administrator, WhisperNib and everything it starts have the rights of the whole computer. Both fixes need administrator rights to set up; on computers managed by an IT department, users usually do not have them, so IT has to do it, and IT may not agree to run a dictation program as administrator.
 
 **Later**: a digitally signed WhisperNib build that declares uiAccess receives these keys without administrator rights. We measured it on a test machine with a standard account and keys sent by a program: no UAC prompt, and right Ctrl arrives while a window run as administrator is in front. That build is **not shipped yet** (#159).
 

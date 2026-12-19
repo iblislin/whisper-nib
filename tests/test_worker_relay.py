@@ -376,6 +376,26 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
         self.assertTrue(self.dropped_during_work(build))
 
 
+    def test_a_run_as_admin_block_dropped_during_its_read_is_destroyed_at_once(self):  # #159
+        from whisperwriter.ui import run_as_admin_block
+
+        class System:
+            def is_admin_account(self):
+                return work()
+
+        def build(w):
+            nonlocal work
+            work = w
+            block = run_as_admin_block.RunAsAdminBlock(
+                r'C:\x\WhisperNib.exe', System(),
+                winreg=mock.Mock(**{'OpenKey.side_effect': FileNotFoundError}),
+                run=lambda *a, **k: mock.Mock(returncode=1))
+            block.refresh()
+            return block
+        work = None
+        self.assertTrue(self.dropped_during_work(build))
+
+
 class TheRecorderOutlivesItsCount(unittest.TestCase):
     """#134: the one worker that must HOLD what it emits on. The app drops a recorder when the
     next take starts; the thread that still counts the last take's tokens reports on it. The

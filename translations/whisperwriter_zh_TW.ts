@@ -2323,6 +2323,14 @@ Takes effect after the program restarts.</source>
         <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
         <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
     </message>
+    <message>
+        <source>{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while {program} is in front. Click this notice to switch WhisperNib to 「Run as administrator」, or start {program} without administrator rights if it does not need them.</source>
+        <translation>{program} 以系統管理員權限執行，WhisperNib 沒有，所以 {program} 在前面時，Windows 不把按鍵交給 WhisperNib。按這則通知可以把 WhisperNib 改成「以系統管理員身分執行」；或者，{program} 若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+    <message>
+        <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. Click this notice to switch WhisperNib to 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
+        <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。按這則通知可以把 WhisperNib 改成「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
 </context>
 <context>
     <name>error_log</name>
@@ -2896,6 +2904,42 @@ Takes effect after the program restarts.</source>
         <translation>繼續轉寫</translation>
     </message>
     <message>
+        <source>Run WhisperNib as administrator?</source>
+        <translation>要以系統管理員身分執行 WhisperNib 嗎？</translation>
+    </message>
+    <message>
+        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Recording options.</source>
+        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 錄音」關掉。</translation>
+    </message>
+    <message>
+        <source>Switch to run as administrator</source>
+        <translation>改用系統管理員身分執行</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>現在不要</translation>
+    </message>
+    <message>
+        <source>Takes effect at the next start</source>
+        <translation>下次啟動時生效</translation>
+    </message>
+    <message>
+        <source>WhisperNib runs as administrator from the next start; Windows asks UAC. Restart now?</source>
+        <translation>WhisperNib 下次啟動時會以系統管理員身分執行，Windows 會跳出 UAC 詢問。要立即重新啟動嗎？</translation>
+    </message>
+    <message>
+        <source>Restart now</source>
+        <translation>立即重新啟動</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍後</translation>
+    </message>
+    <message>
+        <source>The setting could not be changed: {reason}</source>
+        <translation>無法變更這個設定：{reason}</translation>
+    </message>
+    <message>
         <source>Cannot create {path}: {error}</source>
         <translation>無法建立 {path}：{error}</translation>
     </message>
@@ -3422,6 +3466,69 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>
             <numerusform>%n 項你沒改過的設定會改成匯入的值</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>run_as_admin_block</name>
+    <message>
+        <source>Administrator rights</source>
+        <translation>系統管理員權限</translation>
+    </message>
+    <message>
+        <source>Run as administrator</source>
+        <translation>以系統管理員身分執行</translation>
+    </message>
+    <message>
+        <source>Lets the hotkey work while a program that runs as administrator is in front. Takes effect at the next start.
+
+Every start then shows the Windows UAC prompt. A standard account needs an administrator&apos;s password there, and WhisperNib then runs as that administrator, with that account&apos;s settings. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it.</source>
+        <translation>讓以系統管理員權限執行的程式在前面時，快捷鍵也能用。下次啟動時生效。
+
+之後每次啟動都會跳出 Windows 的 UAC 詢問。一般使用者帳號要在那裡輸入系統管理員的密碼，WhisperNib 也會以那個系統管理員帳號執行，用的是那個帳號的設定。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。</translation>
+    </message>
+    <message>
+        <source>Start at logon with highest privileges (no prompt)</source>
+        <translation>登入時以最高權限自動啟動（不再詢問）</translation>
+    </message>
+    <message>
+        <source>Only works for an administrator account. A Task Scheduler task starts WhisperNib as administrator each time you log on, without the UAC prompt. Turning it on or off asks UAC once.</source>
+        <translation>只對系統管理員帳號有用。「工作排程器」裡的一個工作會在你每次登入時以系統管理員身分啟動 WhisperNib，不跳出 UAC 詢問。開啟或關閉這個選項時，會跳出一次 UAC 詢問。</translation>
+    </message>
+    <message>
+        <source>Only for an administrator account; this Windows account is a standard one.</source>
+        <translation>只適用於系統管理員帳號；這個 Windows 帳號是一般使用者帳號。</translation>
+    </message>
+    <message>
+        <source>Only for the installed program.</source>
+        <translation>只適用於安裝版的程式。</translation>
+    </message>
+    <message>
+        <source>Takes effect at the next start</source>
+        <translation>下次啟動時生效</translation>
+    </message>
+    <message>
+        <source>WhisperNib runs as administrator from the next start; Windows asks UAC.</source>
+        <translation>WhisperNib 下次啟動時會以系統管理員身分執行，Windows 會跳出 UAC 詢問。</translation>
+    </message>
+    <message>
+        <source>WhisperNib runs without administrator rights from the next start.</source>
+        <translation>WhisperNib 下次啟動時會以一般權限執行。</translation>
+    </message>
+    <message>
+        <source>Restart now</source>
+        <translation>立即重新啟動</translation>
+    </message>
+    <message>
+        <source>The setting could not be changed</source>
+        <translation>無法變更這個設定</translation>
+    </message>
+    <message>
+        <source>Nothing was changed: the UAC prompt was declined.</source>
+        <translation>沒有變更：UAC 詢問被拒絕了。</translation>
+    </message>
+    <message>
+        <source>Task Scheduler ended with exit code {code}.</source>
+        <translation>工作排程器結束，結束碼 {code}。</translation>
     </message>
 </context>
 <context>
