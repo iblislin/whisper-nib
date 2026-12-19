@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 0 | 50 | 7 | 57 |
-| after rc.5 | 0 | 53 | 4 | 57 |
+| start of rc.5 | 0 | 51 | 7 | 58 |
+| after rc.5 | 0 | 54 | 4 | 58 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -33,15 +33,15 @@ States still **missing** where Fomantic defines them and the application can rea
 | Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 6 scenes |  |
 | Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
-| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
-| Button (red, destructive) | elements/button: ui red button | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
+| Button (red, destructive) | elements/button: ui red button | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Toggle | modules/checkbox: ui toggle checkbox | styled |  | yes | yes | yes | yes | n/a | seen in 7 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
 | Text input | elements/input: ui input | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
 | Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Number input | elements/input: ui input (type=number) | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
-| Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
+| Right labeled number input | elements/input: ui right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
 | Labeled input with a label on both sides | elements/input: ui labeled right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene |  |
 | Left labeled dropdown (icon label) | elements/input: ui labeled input | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
@@ -65,6 +65,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
 | Progress | modules/progress: ui primary progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 5 scenes |  |
+| Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | seen in 1 scene |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
@@ -79,7 +80,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Page logo | elements/image: ui centered image | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Activity heatmap grid | none (Fomantic has no calendar heatmap) | styled |  | yes | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Token rate chart | none (Fomantic has no chart) | styled |  | yes | n/a | n/a | n/a | n/a | seen in 1 scene |  |
-| Tray menu | modules/dropdown: ui dropdown .menu | styled |  | yes | n/a | n/a | yes | n/a | seen in 1 scene |  |
+| Tray menu | modules/dropdown: ui dropdown .menu | styled |  | yes | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Shortcut key table | collections/table: ui table | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Popup title strip | elements/header: ui top attached primary header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 
@@ -116,6 +117,7 @@ Notes per element:
 - **Text loader**: semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
 - **Progress**: harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and error are the set_* methods
 - **Download row**: fomantic-qt's contrib layer (#143, #144): the Updates page's download, with 「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the percentage, no button); the states are the button's
+- **Accordion**: fomantic-qt 0.7.0 (#188): the whisper.cpp model list's 「舊版」 group, closed at first; the title is focusable (Tab, Enter / Space: an extension, a `div.title` takes no focus in the browser) and carries a summary (also an extension). The harness covers the default and styled accordion, not these two options
 - **Ratio bar (two segments)**: ui/ratio_bar.py (#105): fomantic-qt has one bar with a 2.5em minimum width and 2.9.4 has no multiple form, so the track and the two segments are painted from the small-progress tokens; a tooltip popup per segment, no states
 - **Tooltip**: a fomantic-qt `Popup` since #25 (F10), created on demand by ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip
 - **Dividing header**: elements/header is pending in the harness
@@ -142,25 +144,25 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
 - **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Scroll bar, Status dot, Table, Token rate chart
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 模型**: Accordion, Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider (with value read-out), Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
-- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Toggle
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Right labeled number input, Scroll bar, Toggle
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Table, Toggle
-- **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Vertical tab item, Vertical tabs pane
-- **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Waveform seek bar
+- **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
+- **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
 - **modal / confirm**: Button (grey, primary, basic), Modal
 - **updates page / question**: Button (grey, primary, basic), Download row, Message, Table
 - **updates page / download**: Button (grey, primary, basic), Download row, Message, Table
@@ -180,14 +182,14 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:674 |
-| `QLabel` | 32 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:174 and 28 more |
-| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:866 |
-| `QListWidget` | 1 | History list | ui/correction_panel.py:894 |
-| `QMenu` | 2 | Tray menu | tray.py:109, ui/recent_errors.py:324 |
-| `QPushButton` | 47 | Button (grey, primary, basic) | evalset/ui.py:476, ui/api_account.py:201, ui/app_window.py:218, ui/app_window.py:222 and 43 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:298, ui/app_window.py:185, ui/review_dialog.py:157, ui/settings_window.py:408 |
+| `QLabel` | 34 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:186 and 30 more |
+| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:869 |
+| `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
+| `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |
+| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:476, ui/api_account.py:201, ui/app_window.py:230, ui/app_window.py:234 and 45 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:298, ui/app_window.py:197, ui/review_dialog.py:157, ui/settings_window.py:411 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:301, ui/app_window.py:348, ui/correction_panel.py:535 and 20 more |
+| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:313, ui/app_window.py:360, ui/correction_panel.py:630 and 21 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

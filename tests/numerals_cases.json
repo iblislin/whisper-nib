@@ -1,5 +1,5 @@
 [
-  {"name": "rule3_ten_and_above_with_a_measure_word", "input": "病房有十九床", "expected": "病房有19床"},
+  {"name": "rule3_ten_and_above_with_a_measure_word", "input": "宿舍有十九床", "expected": "宿舍有19床"},
   {"name": "rule2_two_to_nine_with_a_time_unit", "input": "請等五分鐘再試", "expected": "請等5分鐘再試"},
   {"name": "rule2_liang_with_a_page_unit", "input": "報告只有兩頁", "expected": "報告只有2頁"},
   {"name": "rule2_days", "input": "大概要三天", "expected": "大概要3天"},

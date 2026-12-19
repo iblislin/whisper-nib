@@ -88,6 +88,8 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:post_processing.input_method', 'How the text gets into the other application.\n• pynput: types it key by key.\n• ydotool and dotool (Linux): type it through the kernel and also work under Wayland.\n• clipboard: pastes it in one go.'),
     QT_TRANSLATE_NOOP('config:post_processing.writing_key_press_delay', 'Writing key press delay'),
     QT_TRANSLATE_NOOP('config:post_processing.writing_key_press_delay', 'Pause between two simulated key presses while the text is typed. Raise it if an application drops or reorders characters.'),
+    QT_TRANSLATE_NOOP('config:post_processing.paste_key_hold_ms', 'Paste key hold time'),
+    QT_TRANSLATE_NOOP('config:post_processing.paste_key_hold_ms', 'How long each key of the simulated paste shortcut (Ctrl+V) is held, in milliseconds. Ctrl goes down, then V, and each step waits this long before the next.\n\nSome programs, for example games, read the keyboard once per frame and miss very short key presses. If text does not reach such a program, raise this value.\n\nEvery paste takes three times this long (50 ms: 0.15 s). 0 sends the keys as fast as possible.'),
     QT_TRANSLATE_NOOP('config:post_processing.remove_trailing_period', 'Remove trailing period'),
     QT_TRANSLATE_NOOP('config:post_processing.remove_trailing_period', 'Drop the full stop at the very end of the text, if there is one.'),
     QT_TRANSLATE_NOOP('config:post_processing.add_trailing_space', 'Add trailing space'),

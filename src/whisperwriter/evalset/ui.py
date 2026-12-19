@@ -629,7 +629,7 @@ class ListenWindow(_EvalWindow):
             result = (store.listen_queue(rec_dir), None)
         except Exception as exc:  # reported in the window; the thread must not die silently
             result = (None, str(exc) or type(exc).__name__)
-        relay.ready.emit(result)  # dropped by Qt when the window was closed while loading
+        relay.deliver(result)  # dropped by Qt when the window was closed while loading
 
     def _on_queue_read(self, result):
         queue, problem = result

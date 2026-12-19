@@ -52,6 +52,10 @@ from logical size x devicePixelRatio and renders the SVG at that ratio; new code
 | `check-circle` (again) | 修正 page toolbar: the 完全正確 stat's icon, the list's accept icon in the same green (#105) |
 | `tag` | 修正 page toolbar: the 已標註 stat's icon, neutral grey (#105; `check` is the 標註 button and `check-circle` is 完全正確, so neither reads as "labelled") |
 | `clock` | 修正 page toolbar: the 錄音總長 stat's icon, neutral grey (#105) |
+| `microphone-slash` | correction view: a record's right-click menu 「這段沒有說話」, and the list's status of such a record (blue) (#186) |
+| `arrow-counter-clockwise` | correction view: a record's right-click menu, the undo entries 「取消「這段沒有說話」」 and 「用於訓練」 (#186) |
+| `x-circle` (again) | correction view: a record's right-click menu 「不要用於訓練」 (#186) |
+| `trash` (again) | correction view: a record's right-click menu 「刪除這筆的聲音與文字」 (#186) |
 
 (The indicator's Transcribing icon is the app logo's glyph from `assets/logo/logo.svg`,
 engraved into the label by `icons.engraved_logo_pixmap`, not a Phosphor icon.)
