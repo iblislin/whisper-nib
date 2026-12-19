@@ -1688,6 +1688,10 @@ class CiSteps(unittest.TestCase):
                 'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
                 'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,
                 'library_held': False,                             # #130
+                'training_skill_files': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),   # #68
+                'training_skill_export_ok': True, 'training_skill_export_error': None,
+                'training_skill_export_entries': self.ci.repo_skill_files(self.ci.TRAINING_SKILL),
+                'training_skill_export_cr': 0, 'training_skill_export_stamped': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}                  # #16 Task A1
         with open(base['server_log'], 'w', encoding='utf-8') as f:
