@@ -42,6 +42,7 @@ WIN = ENVIRONMENTS['win32']
 LINUX = ENVIRONMENTS['linux (all tools)']
 
 KEEPING = ('misc.save_recordings', 'misc.recordings_dir')
+COMPATIBILITY = ('post_processing.paste_key_hold_ms',)    # #184: the end of the Misc page
 FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator', 'misc.status_position',   # rc.8 item 4
             'misc.status_opacity',    # 0.2.2 #10
             'misc.transcript_font',    # #89
@@ -71,6 +72,12 @@ class Metadata(unittest.TestCase):
             self.assertEqual(meta['tab'], 'recording_options', path)
             self.assertEqual(meta['section'], 'Feedback', path)
 
+    def test_the_compatibility_settings_declare_the_misc_tab(self):
+        for path in COMPATIBILITY:
+            meta = schema_meta(path)
+            self.assertEqual(meta['tab'], 'misc', path)
+            self.assertEqual(meta['section'], 'Compatibility', path)
+
     def test_nothing_else_is_moved(self):
         moved = []
         for category, entries in config_models.ui_schema().items():
@@ -78,7 +85,7 @@ class Metadata(unittest.TestCase):
                 metas = [(f'{category}.{key}', node)] if 'value' in node else [
                     (f'{category}.{key}.{k}', m) for k, m in node.items()]
                 moved += [path for path, meta in metas if 'tab' in meta]
-        self.assertEqual(sorted(moved), sorted(KEEPING + FEEDBACK))
+        self.assertEqual(sorted(moved), sorted(KEEPING + FEEDBACK + COMPATIBILITY))
 
     def test_the_configuration_keys_stay_where_they_are(self):
         defaults = config_models.Config().model_dump()
@@ -123,8 +130,14 @@ class CorrectionTab(unittest.TestCase):
         order = tab_order(self.w, 'misc')
         fields = [path for kind, path in order if kind == 'field']
         self.assertEqual(fields, ['misc.print_to_terminal', 'misc.log_dir', 'misc.ui_language',
-                                  'misc.transcripts_low_priority'])    # #79
-        self.assertEqual([kind for kind, _ in order if kind == 'header'], [])
+                                  'misc.transcripts_low_priority',     # #79
+                                  'post_processing.paste_key_hold_ms'])   # #184, Windows
+        # the one header is the section 「相容性」, directly before that setting (the block of
+        # #159 follows it); a Linux window hides both (tests/test_run_as_admin_block.py)
+        self.assertEqual([(kind, name) for kind, name in order if kind == 'header'],
+                         [('header', '相容性')])
+        self.assertEqual(order[-2:], [('header', '相容性'),
+                                      ('field', 'post_processing.paste_key_hold_ms')])
 
     def test_the_setting_keeps_its_configuration_keys(self):
         setting = self.w.settings['misc.save_recordings']

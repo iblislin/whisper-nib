@@ -1381,6 +1381,25 @@ A built-in list of words OpenCC is known to damage even when they are right (是
     </message>
 </context>
 <context>
+    <name>config:post_processing.paste_key_hold_ms</name>
+    <message>
+        <source>Paste key hold time</source>
+        <translation>貼上按鍵的按住時間</translation>
+    </message>
+    <message>
+        <source>How long each key of the simulated paste shortcut (Ctrl+V) is held, in milliseconds. Ctrl goes down, then V, and each step waits this long before the next.
+
+Some programs, for example games, read the keyboard once per frame and miss very short key presses. If text does not reach such a program, raise this value.
+
+Every paste takes three times this long (50 ms: 0.15 s). 0 sends the keys as fast as possible.</source>
+        <translation>模擬貼上快捷鍵（Ctrl+V）的每個按鍵按住多久，單位是毫秒。先按下 Ctrl，再按下 V，每一步都等這麼久才做下一步。
+
+有些程式（例如遊戲）每個畫面影格只讀一次鍵盤，會漏掉太短的按鍵。文字貼不進這類程式時，請把這個值調高。
+
+每次貼上會多花這個時間的三倍（50 毫秒：0.15 秒）。0 是盡快送出按鍵。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.remove_capitalization</name>
     <message>
         <source>Remove capitalization</source>
@@ -1728,6 +1747,10 @@ Takes effect after the program restarts.</source>
         <translation>Flash attention 只在 GPU 上執行時有作用：請先把「運算裝置」設為 GPU。</translation>
     </message>
     <message>
+        <source>Only has an effect when the text is pasted: with any other Input method the keys of the paste shortcut are not sent.</source>
+        <translation>只在貼上文字時有作用：「輸入方式」是其他選項時，不會送出貼上快捷鍵的按鍵。</translation>
+    </message>
+    <message>
         <source>Text adjustments</source>
         <translation>文字調整</translation>
     </message>
@@ -1742,6 +1765,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Feedback</source>
         <translation>提示</translation>
+    </message>
+    <message>
+        <source>Compatibility</source>
+        <translation>相容性</translation>
     </message>
     <message>
         <source>Model</source>
@@ -3171,6 +3198,12 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Older</source>
         <translation>舊版</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n model(s), {downloaded} downloaded</source>
+        <translation>
+            <numerusform>%n 個模型，{downloaded} 個已下載</numerusform>
+        </translation>
     </message>
     <message>
         <source>WhisperNib</source>

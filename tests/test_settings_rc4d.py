@@ -246,7 +246,8 @@ class C4UnitFields(unittest.TestCase):
                                  'recording_options.min_duration': 'ms',
                                  'recording_options.max_duration': 'ms',     # 0.2.1 #60
                                  'misc.transcript_typing_ms': 'ms',    # 2026-12-14
-                                 'post_processing.writing_key_press_delay': 's'})
+                                 'post_processing.writing_key_press_delay': 's',
+                                 'post_processing.paste_key_hold_ms': 'ms'})     # #184
         s = w.settings['recording_options.min_duration']
         s.widget.setValue(250)
         self.assertEqual(s.value(), 250)

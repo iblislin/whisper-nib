@@ -220,9 +220,25 @@ class InTheSettingsWindow(unittest.TestCase):
         self.assertNotIn(win.run_as_admin_block,
                          [recording.itemAt(i).widget() for i in range(recording.count())])
         self.assertEqual(win.tabs.tabText(win.tabs.indexOf(win.tab_pages['misc'])), '其他')
-        self.assertEqual(win.run_as_admin_block.findChildren(DividingHeader)[0].text(), '相容性')
+        # one 「相容性」 header, the page's own section header above the paste key setting (#184);
+        # the block under it has none of its own
+        self.assertEqual(win.run_as_admin_block.findChildren(DividingHeader), [])
+        headers = [w for w in widgets if isinstance(w, DividingHeader)
+                   and w.objectName() == 'misc_Compatibility_header']
+        self.assertEqual([h.text() for h in headers], ['相容性'])
+        names = [w.objectName() for w in widgets]
+        self.assertEqual(names[-3:], ['misc_Compatibility_header',
+                                      'post_processing_paste_key_hold_ms_field',
+                                      'run_as_admin_block'])
         linux = env_window(self, ENVIRONMENTS['linux (all tools)'])
         self.assertIsNone(linux.run_as_admin_block)
+        # nothing of the section where it does not exist (#184)
+        linux_page = linux.tab_pages['misc'].widget().layout()
+        shown = [linux_page.itemAt(i).widget() for i in range(linux_page.count())]
+        self.assertNotIn('post_processing_paste_key_hold_ms_field',
+                         [w.objectName() for w in shown if w is not None and not w.isHidden()])
+        self.assertTrue(all(h.isHidden() for h, _ in linux.sections
+                            if h.objectName() == 'misc_Compatibility_header'))
 
     def test_restart_now_reaches_the_window_signal(self):
         win = env_window(self, ENVIRONMENTS['win32'])

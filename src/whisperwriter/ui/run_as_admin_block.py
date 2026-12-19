@@ -94,7 +94,8 @@ class RunAsAdminBlock(QWidget):
     calls (run_as_admin.default_system()); winreg, run, environ: passed on, for the tests."""
     restartRequested = Signal()
 
-    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None):
+    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None,
+                 header=True):
         super().__init__(parent)
         self.setObjectName('run_as_admin_block')
         self.exe, self.system, self.winreg, self.run, self.environ = exe, system, winreg, run, environ
@@ -106,7 +107,8 @@ class RunAsAdminBlock(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        layout.addWidget(DividingHeader(tr(HEADER)))
+        if header:      # the settings window omits it: the section's own header is above (#184)
+            layout.addWidget(DividingHeader(tr(HEADER)))
         self.layer_toggle, self.layer_note = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
         self.task_toggle, self.task_note = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
         self.layer_toggle.toggled.connect(self._layer_toggled)

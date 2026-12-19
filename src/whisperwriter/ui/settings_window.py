@@ -1719,7 +1719,8 @@ class SettingsWindow(Window):
         from whisperwriter.ui.run_as_admin_block import RunAsAdminBlock
         block = RunAsAdminBlock(run_as_admin.installed_exe() if exe is None else exe,
                                 run_as_admin.default_system() if system is None else system,
-                                winreg=winreg, run=run or subprocess.run)
+                                winreg=winreg, run=run or subprocess.run,
+                                header=False)     # 「相容性」 is the section header above (#184)
         block.restartRequested.connect(self.restart_requested)
         self.run_as_admin_block = block
         layout = page.widget().layout()
