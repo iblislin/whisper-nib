@@ -72,6 +72,11 @@ class FakeRoute:
     def paste_key(self, target):
         return 'some+key'
 
+    over = 0
+
+    def paste_over(self):               # counted apart, so the order of the steps stays readable
+        self.over += 1
+
     def __getattr__(self, name):        # prepare, activate, set_selections, settle, restore
         return lambda *args: self.events.append((name, *args))
 
@@ -96,6 +101,21 @@ class TheStepsOfAPaste(RouteCase):
         with self.assertRaises(PasteNotSent):
             self.simulator(FakeRoute(self.events)).typewrite('你好')
         self.assertEqual(self.events, ['blocked?', ('set_selections', '你好')])
+
+    def test_the_route_hears_when_a_paste_is_over_whatever_came_of_it(self):
+        route = FakeRoute(self.events)
+        typist = self.simulator(route)
+        self.assertTrue(typist.typewrite('你好').pasted)
+        self.assertEqual(route.over, 1)
+        self.assertFalse(typist.typewrite('  ').pasted)         # nothing was recognised
+        self.assertEqual(route.over, 2)
+        self.reasons = ['screen-locked']
+        with self.assertRaises(PasteNotSent):
+            typist.typewrite('你好')
+        self.assertEqual(route.over, 3)
+        self.reasons = [None]
+        typist.paste_into(None, '你好')                          # a continuous session's text
+        self.assertEqual(route.over, 4)
 
     def test_the_window_a_recording_starts_in_is_the_routes_answer(self):
         typist = self.simulator(FakeRoute(self.events, window='42'))
@@ -172,6 +192,11 @@ class FakeRemote:
 
     def recording_started(self):
         self.events.append(('portal session',))
+
+    over = 0
+
+    def paste_over(self):               # counted apart, like FakeRoute's
+        self.over += 1
 
 
 class WaylandCase(RouteCase):
@@ -356,6 +381,12 @@ class ThePortal(WaylandCase):
                 self.not_sent(self.start(portal='allowed'), reason)
                 self.assertNotIn(('portal', 'shift+Insert'), self.events)
                 self.events.clear()
+
+    def test_the_portal_hears_when_a_paste_is_over_even_without_a_key(self):
+        # GNOME 51 (tools/gnome-test): a dictation that sent no key left its session open
+        self.reasons = [None, 'screen-locked']
+        self.not_sent(self.start(portal='allowed'), 'screen-locked')
+        self.assertEqual(self.remote.over, 1)
 
 
 class TheWindowInFrontOnWayland(WaylandCase):
