@@ -15,9 +15,15 @@ whole clip.
        provisional = the head over the look-ahead frames of the newest block, which the encoder computes
        anyway and the app throws away. Last step: the head over every frame of the clip.
   bc1  the app's Piece.step (rule pad1-e); the time inside the decoder's greedy loop is measured apart.
+  u2   two-pass: the live steps are ctc's (the preview); the last step finishes the encoder and lets
+       blockcausal1's decoder decode the whole piece once, from no prefix (no local agreement). With
+       --short-last the decoder reads only up to one block past the clip, else the padded 30 s window as
+       the app's last step does. Its time is the wait from Stop to the final text.
 
 --long N: N inputs of 20-28 s, each the next CV clips of the manifest joined with 0.5 s of silence; the
 rows then carry where each joined clip starts (for the per-character delays in score_ctc.py).
+--trim S: every input cut to its first S seconds (timing of the last step by take length; the texts
+then no longer match the reference).
 Times are wall-clock with torch.cuda.synchronize() around each part. Rows hold transcripts: 0600.
 """
 import argparse
@@ -85,6 +91,24 @@ def clip_set(manifest, audio, limit, long_n):
     return out
 
 
+def u2_cap(seconds):
+    """Token cap of the one decode of a piece: Piece.step's 15 + 10 per second (nothing heard yet), kept
+    inside the decoder's 448 positions less the 4 prompt tokens."""
+    return min(444, int(15 + 10 * seconds))
+
+
+def u2_decode(m, memory, seconds):
+    """The second pass: greedy from no prefix over the piece's memory, rule `empty` as Piece.step applies it
+    (an empty piece may end at once)."""
+    usual = m.begin_suppress
+    m.begin_suppress = usual[usual != m.eot]
+    try:
+        toks, _ = m.greedy(memory, [], u2_cap(seconds), True, lambda: False)
+    finally:
+        m.begin_suppress = usual
+    return toks
+
+
 class Timer:
     def __init__(self, torch):
         self.torch, self.t = torch, {}
@@ -105,7 +129,7 @@ class Timer:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--engine', choices=('ctc', 'bc1'), required=True)
+    ap.add_argument('--engine', choices=('ctc', 'bc1', 'u2'), required=True)
     ap.add_argument('--base', required=True)
     ap.add_argument('--encoder', required=True)
     ap.add_argument('--head', default='')
@@ -116,7 +140,8 @@ def main():
     ap.add_argument('--long', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=3.5)
     ap.add_argument('--short-last', action='store_true',
-                    help='ctc: the last step encodes only up to one block past the clip, not the padded 30 s window')
+                    help='ctc, u2: the last step encodes only up to one block past the clip, not the padded 30 s window')
+    ap.add_argument('--trim', type=float, default=0.0, help='cut every input to its first S seconds')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     import torch
@@ -127,11 +152,12 @@ def main():
     m = wse.Model(a.base)
     m.load_encoder(a.encoder)
     timer = Timer(torch)
-    if a.engine == 'ctc':
+    if a.engine in ('ctc', 'u2'):
         head, vocab = cc.load_head(a.head, 'cuda'), cc.Vocab.load(a.vocab)
-        del m.model.model.decoder
-        torch.cuda.empty_cache()
-    else:
+        if a.engine == 'ctc':
+            del m.model.model.decoder
+            torch.cuda.empty_cache()
+    if a.engine == 'bc1':
         original = m.greedy
 
         def timed_greedy(*args, **kw):
@@ -162,13 +188,16 @@ def main():
             return out[:, :n], new
 
     items = clip_set(a.clips, a.audio, a.limit, a.long)
+    if a.trim:
+        items = [dict(it, x=it['x'][:int(a.trim * SR)]) for it in items if len(it['x']) >= a.trim * SR]
     fd = os.open(a.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     out = os.fdopen(fd, 'w', encoding='utf-8')
     warm = True
     for it in items + [items[0]]:          # the first item again at the end: its first pass warms the GPU up
         x = it['x']
         piece = wse.Piece(m, dict(RULE_DEFAULTS)) if a.engine == 'bc1' else None
-        blocks = EdgeBlocks(m.encoder) if a.engine == 'ctc' else None
+        blocks = EdgeBlocks(m.encoder) if a.engine != 'bc1' else None
+        tokens = None
         for k, upto, last in schedule(len(x)):
             timer.t = {}
             t0 = time.perf_counter()
@@ -189,6 +218,16 @@ def main():
                             n = k * wse.CHUNK
                             committed, _ = cc.greedy_ctc(ids[:n])
                             prov_ids, _ = cc.greedy_ctc(ids[n:], ids[n - 1] if n else 0)
+                    elif a.engine == 'u2':
+                        if a.short_last:
+                            frames = cc.frames_of(len(x) / SR)
+                            conv = conv[:, :min(cc.MAX_FRAMES, (-(-frames // cc.CHUNK) + 1) * cc.CHUNK)]
+                        with timer('encoder'):
+                            memory = torch.cat(blocks.states + blocks.ahead(conv), 1)
+                        with timer('decoder'):
+                            toks = u2_decode(m, memory, len(x) / SR)
+                        final, prov, tokens = m.text(toks), '', len(toks)
+                        committed = None
                     else:
                         frames = cc.frames_of(len(x) / SR)
                         if a.short_last:     # the training layout: up to one whole block past the clip's frames
@@ -199,14 +238,17 @@ def main():
                             logp = head(feats.float())[0]
                             committed, _ = cc.greedy_ctc(logp.argmax(-1).tolist())
                             prov_ids = []
-                    final, prov = vocab.decode(committed), vocab.decode(committed + prov_ids)
-                    prov = prov[len(final):] if prov.startswith(final) else prov
+                    if committed is not None:
+                        final, prov = vocab.decode(committed), vocab.decode(committed + prov_ids)
+                        prov = prov[len(final):] if prov.startswith(final) else prov
             sec = time.perf_counter() - t0
             if warm:
                 continue
             out.write(json.dumps(dict(clip=it['id'], k=k, last=last, t_audio=round(upto / SR, 3), final=final, prov=prov,
                                       sec=round(sec, 4), parts=dict((n_, round(v, 4)) for n_, v in timer.t.items()),
-                                      ref=it['text'], spans=it['parts'] if k == 1 else None), ensure_ascii=False) + '\n')
+                                      ref=it['text'], spans=it['parts'] if k == 1 else None,
+                                      **({'tokens': tokens} if last and tokens is not None else {})),
+                                 ensure_ascii=False) + '\n')
         if warm:
             warm = False
             items_done = 0

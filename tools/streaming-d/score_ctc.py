@@ -19,6 +19,9 @@ All texts are compared on letters and digits only (ctc_common.score_key).
                    less the time it was spoken (spread evenly over its joined clip's speech); the same for
                    the committed text. Without computing time, and with the step's measured time added.
   step             seconds per step, live and last, and the measured parts
+  versus_base      with --base RUN: the final-text CER of this run minus the base run's on the clips both
+                   have, with the paired bootstrap 95 % interval (clips resampled 10,000 times, seed 0, as
+                   tools/streaming-c/onnx/score.py), and how many clips differ in their error count
 """
 import json
 import os
@@ -118,6 +121,35 @@ def score(rows, audio_of=None):
                 step_live=stats(live_s), step_last=stats(last_s), parts={k: stats(v) for k, v in sorted(parts.items())})
 
 
+def final_errors(rows):
+    """{clip: (errors, reference length)} of the final text (the last step's final + provisional)."""
+    last = {}
+    for r in rows:
+        if r['clip'] not in last or r['k'] > last[r['clip']]['k']:
+            last[r['clip']] = r
+    out = {}
+    for clip, r in last.items():
+        ref = cc.score_key(r['ref'])
+        out[clip] = (min(cc.edit_distance(ref, cc.score_key(r['final'] + r['prov'])), len(ref)), len(ref))
+    return out
+
+
+def paired_interval(run, base, boot=10000, seed=0):
+    """run, base: {clip: (errors, length)}. CER difference run - base in percentage points over the common
+    clips, the 2.5 and 97.5 percentiles of that difference over clip resamples, and the clips whose error
+    count differs."""
+    clips = sorted(set(run) & set(base))
+    e = np.array([run[c][0] for c in clips], float)
+    eb = np.array([base[c][0] for c in clips], float)
+    n = np.array([base[c][1] for c in clips], float)
+    idx = np.random.default_rng(seed).integers(0, len(clips), (boot, len(clips)))
+    diff = (e[idx].sum(1) - eb[idx].sum(1)) / np.maximum(n[idx].sum(1), 1) * 100
+    lo, hi = np.percentile(diff, [2.5, 97.5])
+    return dict(clips=len(clips), cer=round(100 * e.sum() / n.sum(), 2), base_cer=round(100 * eb.sum() / n.sum(), 2),
+                diff=round(100 * (e.sum() - eb.sum()) / n.sum(), 2), lo=round(float(lo), 2), hi=round(float(hi), 2),
+                differing=int((e != eb).sum()))
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser()
@@ -128,6 +160,7 @@ def main():
     ap.add_argument('--s2twp', action='store_true',
                     help='convert every text, reference included, with OpenCC s2twp first (as #71 round 1 dev did): '
                          "Whisper's decoder sometimes writes Simplified characters, the CTC head cannot")
+    ap.add_argument('--base', default='', help='a run to compare the final-text CER with (paired bootstrap)')
     a = ap.parse_args()
     if a.s2twp:
         from opencc import OpenCC
@@ -141,7 +174,11 @@ def main():
         audio_of = items.__getitem__
     for path in a.runs:
         rows = [json.loads(line) for line in open(path, encoding='utf-8') if line.strip()]
-        print(json.dumps(dict(run=os.path.basename(path), **score(rows, audio_of))))
+        extra = {}
+        if a.base:
+            base = [json.loads(line) for line in open(a.base, encoding='utf-8') if line.strip()]
+            extra['versus_base'] = dict(base=os.path.basename(a.base), **paired_interval(final_errors(rows), final_errors(base)))
+        print(json.dumps(dict(run=os.path.basename(path), **score(rows, audio_of), **extra)))
 
 
 if __name__ == '__main__':
