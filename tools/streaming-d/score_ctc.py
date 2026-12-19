@@ -109,7 +109,8 @@ def score(rows, audio_of=None):
             if comm_at[i]:
                 d_comm.append(comm_at[i][0] - t)
                 d_comm_c.append(comm_at[i][0] + comm_at[i][1] - t)
-    pct = lambda b, n: round(100 * b / n, 2) if n else None
+    def pct(b, n):
+        return round(100 * b / n, 2) if n else None
     return dict(clips=len(clips), final_cer=pct(fin_bad, fin_len), shown_cer=pct(sh_bad, sh_len),
                 committed_cer=pct(co_bad, co_len), flicker=pct(fl_bad, sh_len), shown_chars=sh_len, retracted=retracted,
                 first_text=stats(first), char_delay_shown=stats(d_show), char_delay_shown_with_compute=stats(d_show_c),
@@ -124,7 +125,15 @@ def main():
     ap.add_argument('--clips', default='', help='the manifest of the run, to find speech in the audio')
     ap.add_argument('--audio', default='')
     ap.add_argument('--long', type=int, default=0)
+    ap.add_argument('--s2twp', action='store_true',
+                    help='convert every text, reference included, with OpenCC s2twp first (as #71 round 1 dev did): '
+                         "Whisper's decoder sometimes writes Simplified characters, the CTC head cannot")
     a = ap.parse_args()
+    if a.s2twp:
+        from opencc import OpenCC
+        conv = OpenCC('s2twp').convert
+        plain = cc.score_key
+        cc.score_key = lambda text: plain(conv(text or ''))
     audio_of = None
     if a.clips:
         import eval_ctc

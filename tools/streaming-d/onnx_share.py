@@ -56,7 +56,10 @@ def main():
             where[0] = 'add'
     osr.Blocks.ahead = ahead
 
-    r = osr.Runner(a.model, ep=a.ep)
+    # the runner as bench.py makes it (a plugin EP such as WebGPU is registered first)
+    import bench
+    r = bench.make_runner(argparse.Namespace(model=a.model, ep=a.ep, gpu_gb=4.0, threads=0, profile='', winml=False,
+                                             plugin_ep='', device_index=0, host_cache=False, inplace=False))
     rows = [json.loads(line) for line in open(a.clips, encoding='utf-8') if line.strip()]
     rows = rows[:a.limit] if a.limit else rows
     out = open(a.out, 'w', encoding='utf-8')

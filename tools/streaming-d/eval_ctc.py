@@ -115,6 +115,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--long', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=3.5)
+    ap.add_argument('--short-last', action='store_true',
+                    help='ctc: the last step encodes only up to one block past the clip, not the padded 30 s window')
     ap.add_argument('--out', required=True)
     a = ap.parse_args()
     import torch
@@ -188,8 +190,11 @@ def main():
                             committed, _ = cc.greedy_ctc(ids[:n])
                             prov_ids, _ = cc.greedy_ctc(ids[n:], ids[n - 1] if n else 0)
                     else:
+                        frames = cc.frames_of(len(x) / SR)
+                        if a.short_last:     # the training layout: up to one whole block past the clip's frames
+                            conv = conv[:, :min(cc.MAX_FRAMES, (-(-frames // cc.CHUNK) + 1) * cc.CHUNK)]
                         with timer('encoder'):
-                            feats = torch.cat(blocks.states + blocks.ahead(conv), 1)[:, :cc.frames_of(len(x) / SR)]
+                            feats = torch.cat(blocks.states + blocks.ahead(conv), 1)[:, :frames]
                         with timer('head'):
                             logp = head(feats.float())[0]
                             committed, _ = cc.greedy_ctc(logp.argmax(-1).tolist())

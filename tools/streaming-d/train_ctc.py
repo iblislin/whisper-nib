@@ -117,7 +117,8 @@ def main():
     a = ap.parse_args()
     from transformers import WhisperModel, WhisperTokenizer
     os.makedirs(a.out, exist_ok=True)
-    path = lambda name: os.path.join(a.out, name)
+    def path(name):
+        return os.path.join(a.out, name)
     if os.path.exists(path('DONE')):
         print('already done:', open(path('DONE'), encoding='utf-8').read().strip())
         return
@@ -126,7 +127,8 @@ def main():
     remap = ('/work/', a.root.rstrip('/') + '/')
 
     tok = WhisperTokenizer.from_pretrained(a.base)
-    pieces_of = lambda word: tok.tokenize(' ' + word)
+    def pieces_of(word):
+        return tok.tokenize(' ' + word)
     excluded = set()
     for m in a.exclude:
         excluded |= {cc.score_key(r['text']) for r in read_jsonl(m)}
@@ -173,7 +175,8 @@ def main():
     rng = random.Random(a.seed + 1000 * state['starts'])
     dev_rows = read_jsonl(a.dev)[:a.dev_limit]
     begun, before = time.time(), state['minutes']
-    minutes = lambda: before + (time.time() - begun) / 60
+    def minutes():
+        return before + (time.time() - begun) / 60
     log = open(path('dev.jsonl'), 'a', encoding='utf-8')
 
     def checkpoint():

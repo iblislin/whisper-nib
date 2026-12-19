@@ -222,7 +222,6 @@ def encoder_forward(enc, mel, frames):
 
     The layout reaches one whole block past the last one asked for, so the last block gets its full
     look-ahead (the padding after the sound), as in the app's last step, which encodes the padded mel."""
-    import torch
     import torch.nn.functional as F
     used = enc.layers[0].self_attn.config._attn_implementation
     if used != 'sdpa':
@@ -253,7 +252,6 @@ def head_mask(frames, valid=None, device=None):
 
 
 def make_head(d_in, vocab, layers=4, d=512, heads=8, ff=2048, dropout=0.1):
-    import torch
     import torch.nn as nn
     import torch.nn.functional as F
 
