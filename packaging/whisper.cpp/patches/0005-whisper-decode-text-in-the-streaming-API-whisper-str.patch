@@ -1,0 +1,807 @@
+From 1a70e512099a5b4d8f72f29f67444eb0e7c157e7 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 00:18:24 +0800
+Subject: [PATCH 5/7] whisper : decode text in the streaming API
+ (whisper-stream.h v2)
+
+With params.decode a stream also decodes text with the model's own
+decoder after every block (rule pad1-e: kept frames plus the look-ahead
+and decode_pad frames as memory), greedily from the piece's committed
+tokens as prefix, and commits by local agreement (tokens two steps in a
+row agree on); a cut or finish decodes the closed piece's frames once
+and commits everything. Suppression, the empty-output rule, the token
+cap from the last heard frame (alignment heads), the repetition cut and
+the tokenizer's text decoding follow the reference implementation.
+
+New: whisper_stream_get_text (committed / provisional text and the
+step's block / ahead / decode time), whisper_stream_get_tokens,
+params language / decode_pad / decode_empty / abort_callback, status
+ERR_ABORTED, info.decode_ms. API version 2.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/whisper-stream.h |  71 +++++-
+ src/whisper-stream.cpp   | 494 +++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 544 insertions(+), 21 deletions(-)
+
+diff --git a/include/whisper-stream.h b/include/whisper-stream.h
+index 6d08dcc..6148309 100644
+--- a/include/whisper-stream.h
++++ b/include/whisper-stream.h
+@@ -19,7 +19,12 @@
+ // silence to the end of the window) and starts a new piece with the sound after the cut; the new
+ // piece's positions start again at 0. Memory does not grow with the length of a take.
+ //
+-// The stream exposes the encoder output; it does not decode text.
++// The stream exposes the encoder output. With params.decode it also decodes text with the model's
++// own decoder (blockcausal1's decoder path, rule pad1-e): after every block, the kept frames plus
++// the look-ahead and decode_pad frames after it are the cross-attention memory; greedy decoding
++// starts from the piece's committed tokens as prefix, and local agreement commits the tokens on
++// which two steps in a row agree (the rest is provisional). When a piece closes (cut or finish),
++// its complete frames are decoded once more and everything is committed. See whisper_stream_text.
+ //
+ // A stream is not thread-safe; distinct streams may be used from distinct threads. Pointers
+ // returned by whisper_stream_get stay valid until the next call that takes the same stream
+@@ -33,7 +38,7 @@
+ extern "C" {
+ #endif
+ 
+-#define WHISPER_STREAM_API_VERSION 1
++#define WHISPER_STREAM_API_VERSION 2
+ 
+ // Return values. Every function that can fail returns one of these (0 or negative); none aborts.
+ enum whisper_stream_status {
+@@ -42,7 +47,9 @@ enum whisper_stream_status {
+     WHISPER_STREAM_ERR_STATE   = -2, // the call is not valid in the stream's current state
+     WHISPER_STREAM_ERR_MODEL   = -3, // the model does not have the layout the stream needs
+     WHISPER_STREAM_ERR_MEMORY  = -4, // host or device memory could not be allocated
+-    WHISPER_STREAM_ERR_COMPUTE = -5, // the backend failed to run the encoder
++    WHISPER_STREAM_ERR_COMPUTE = -5, // the backend failed to run the encoder or the decoder
++    WHISPER_STREAM_ERR_ABORTED = -6, // the abort callback stopped a decode; only reset or free are
++                                     // valid afterwards (anything else returns ERR_STATE)
+ };
+ 
+ // What whisper_stream_step did.
+@@ -73,6 +80,16 @@ struct whisper_stream_params {
+     double cut_after;   // seconds; see the cut above (default 24; 0 to 28)
+     int   auto_cut;     // nonzero: whisper_stream_step closes pieces by itself (default 1)
+     int   final_frames; // encoder frames a closed piece is encoded to (default 1500, the 30 s window)
++
++    // text decoding; the fields below are read only when decode is nonzero
++    int          decode;       // nonzero: every block step, cut and finish also decodes text (default 0)
++    const char * language;     // the decoder's language token, e.g. "zh" (default "zh")
++    int          decode_pad;   // frames after a block's look-ahead the decoder also reads (rule
++                               // pad1-e: 50, the default); -1: the kept frames only
++    int          decode_empty; // nonzero: the decoder may end at once and say nothing (default 1)
++    ggml_abort_callback abort_callback; // asked before every decoder pass; true stops the step
++                                        // with WHISPER_STREAM_ERR_ABORTED (default NULL)
++    void       * abort_callback_data;
+ };
+ 
+ struct whisper_stream_info {
+@@ -87,6 +104,29 @@ struct whisper_stream_info {
+     int     final_samples; // samples of the last closed piece (its sound before the cut)
+     double  mel_ms;        // time spent on the log-mel since init or reset (ms)
+     double  encode_ms;     // time spent in the encoder since init or reset (ms)
++    double  decode_ms;     // time spent in the decoder since init or reset (ms)
++};
++
++// The text after the last decode (params.decode). Strings are UTF-8, NUL-terminated, and valid
++// until the next call that takes the stream (other than the getters).
++struct whisper_stream_text {
++    const char * committed;   // the take's final text so far: every closed piece's text, then the
++                              // committed text of the current piece. It only grows.
++    const char * provisional; // the text after it that a later step may still change (empty after
++                              // a cut or finish)
++    int    piece;             // the piece of the last decode
++    int    step;              // its step k (the step that closed it for a cut or finish); 0: none yet
++    int    last;              // nonzero: the last decode was a piece's last step (cut or finish)
++    int    n_passes;          // decoder passes of the last decode (one per generated token, plus
++                              // the end of text)
++    double block_ms;          // the last step's log-mel + encoder time (ms)
++    double ahead_ms;          // the last step's extra look for the decoder (ms)
++    double decode_ms;         // the last step's decoder time: cross-attention memory + tokens (ms)
++};
++
++enum whisper_stream_tokens {
++    WHISPER_STREAM_TOKENS_COMMITTED   = 0, // the committed tokens of the piece of the last decode
++    WHISPER_STREAM_TOKENS_PROVISIONAL = 1, // its provisional tokens
+ };
+ 
+ struct whisper_stream;
+@@ -95,8 +135,11 @@ WHISPER_API struct whisper_stream_params whisper_stream_default_params(void);
+ 
+ // A stream over ctx, which must outlive it. The encoder weights stay in ctx; the stream allocates
+ // its own key/value cache (n_audio_layer x 1500 frames, about 250 MB for large-v3-turbo in f16) on
+-// ctx's first backend and a small compute buffer. Returns NULL on failure, with *status (if not
+-// NULL) set to the reason.
++// ctx's first backend and a small compute buffer. With params.decode it also allocates the decoder's
++// caches (cross-attention for 1500 frames and self-attention for n_text_ctx tokens, about 40 MB) and
++// compute buffers; decoding needs a multilingual model with large-v3-turbo's decoder layout (4
++// layers, 20 heads: the alignment heads are layer 2's heads 4 and 11), else ERR_MODEL. Returns NULL
++// on failure, with *status (if not NULL) set to the reason.
+ WHISPER_API struct whisper_stream * whisper_stream_init(
+         struct whisper_context      * ctx,
+         struct whisper_stream_params  params,
+@@ -112,6 +155,9 @@ WHISPER_API int whisper_stream_feed(struct whisper_stream * stream, const float
+ // WHISPER_STREAM_EVENT_NONE (or NEED_CUT) after each feed.
+ WHISPER_API int whisper_stream_step(struct whisper_stream * stream, int * event);
+ 
++// With params.decode, a BLOCK event has also run whisper_stream_ahead(decode_pad) and decoded the
++// step, and a CUT event has decoded the closed piece's last step (whisper_stream_get_text).
++
+ // The decoder's extra look (rule pad1-e): after a BLOCK event, encodes the frames after the kept
+ // ones up to the end of the look-ahead plus n_pad frames (50 = 1 s) of what follows, from the sound
+ // the step read (silence after it), without keeping them: OUT_AHEAD. Frames past the 30 s window
+@@ -121,17 +167,19 @@ WHISPER_API int whisper_stream_ahead(struct whisper_stream * stream, int n_pad);
+ // Closes the current piece at sample at_sample of the piece (0 < at_sample <= samples received,
+ // at most 30 s): encodes the rest of the piece up to final_frames from the sound before at_sample
+ // (OUT_FINAL) and starts a new piece with the sound from at_sample on. For a caller that chooses
+-// its own cut (auto_cut off), or to cut earlier than the rule.
++// its own cut (auto_cut off), or to cut earlier than the rule. With params.decode the closed piece is
++// decoded (its last step).
+ WHISPER_API int whisper_stream_cut(struct whisper_stream * stream, int at_sample);
+ 
+ // The end of the take (or of an utterance): closes the current piece as its last step, from the
+ // sound the next step would read (all of it when the take stopped between steps), encoding up to
+ // n_frames frames (<= 0: final_frames): OUT_FINAL. The stream then starts an empty piece.
+ // WHISPER_STREAM_ERR_STATE if a step is still due (call whisper_stream_step first). A piece without
+-// any sound is closed with no frames.
++// any sound is closed with no frames. With params.decode the closed piece is decoded (its last step;
++// a piece without frames keeps its committed text).
+ WHISPER_API int whisper_stream_finish(struct whisper_stream * stream, int n_frames);
+ 
+-// Drops all sound and frames and starts the take over (piece 0). The cache is kept for reuse.
++// Drops all sound, frames and text and starts the take over (piece 0). The caches are kept for reuse.
+ WHISPER_API int whisper_stream_reset(struct whisper_stream * stream);
+ 
+ // The frames of one output: a pointer to n_frames x n_state floats (frame-major) and the piece's
+@@ -144,6 +192,13 @@ WHISPER_API const float * whisper_stream_get(
+ 
+ WHISPER_API int whisper_stream_get_info(struct whisper_stream * stream, struct whisper_stream_info * info);
+ 
++// The text after the last decode. WHISPER_STREAM_ERR_STATE if params.decode is off.
++WHISPER_API int whisper_stream_get_text(struct whisper_stream * stream, struct whisper_stream_text * text);
++
++// The tokens of the piece of the last decode (enum whisper_stream_tokens), without the prompt.
++// NULL with *n_tokens 0 when there are none or params.decode is off.
++WHISPER_API const whisper_token * whisper_stream_get_tokens(struct whisper_stream * stream, int which, int * n_tokens);
++
+ // Debug and tests: the stream's log-mel of the current piece as the last encoder call saw it,
+ // laid out [n_mel][n_len]. NULL if no call has run.
+ WHISPER_API const float * whisper_stream_debug_mel(struct whisper_stream * stream, int * n_mel, int * n_len);
+diff --git a/src/whisper-stream.cpp b/src/whisper-stream.cpp
+index e1bad59..442819d 100644
+--- a/src/whisper-stream.cpp
++++ b/src/whisper-stream.cpp
+@@ -18,6 +18,7 @@
+ #include <complex>
+ #include <cstring>
+ #include <new>
++#include <string>
+ #include <vector>
+ 
+ namespace {
+@@ -108,6 +109,35 @@ struct whisper_stream {
+     std::vector<float> chain;
+     std::vector<std::complex<double>> fft_in, fft_out;
+     std::vector<float> frame_buf;
++
++    // decoding (params.decode)
++    whisper_block_decoder * bd = nullptr;
++    bool broken = false; // a decode was aborted: only reset or free
++    whisper_token tok_sot = 0, tok_lang = 0, tok_transcribe = 0, tok_not = 0, tok_eot = 0;
++    int n_vocab = 0;
++    int n_text_ctx = 0;
++    std::vector<char> suppressed;      // per token: never generated
++    std::vector<whisper_token> begin_suppressed; // not as the first token of a piece
++
++    // the current piece's decoder state (the reference's Piece)
++    std::vector<whisper_token> committed;
++    std::vector<whisper_token> previous;
++    double heard_to = 0.0; // s in the piece where the last committed token was heard
++
++    std::string done; // the text of the closed pieces of the take
++
++    // after the last decode
++    std::string text_committed, text_provisional;
++    std::vector<whisper_token> last_committed, last_provisional;
++    int text_piece = 0, text_step = 0, text_last = 0, text_passes = 0;
++    double t_block = 0.0, t_ahead = 0.0, t_decode = 0.0;
++    double decode_ms = 0.0;
++
++    // decoder scratch
++    std::vector<float> memory;
++    std::vector<float> logits;
++    std::vector<whisper_token> out, feed;
++    std::vector<int> frames;
+ };
+ 
+ namespace {
+@@ -365,6 +395,329 @@ int block_step(whisper_stream & s) {
+     return WHISPER_STREAM_OK;
+ }
+ 
++//
++// decoding: the reference's Model.greedy, Model.text and Piece.step
++//
++
++// The ordinary tokens of the multilingual vocabulary that are never generated: the
++// suppress_tokens of the models' generation config (OpenAI's non-speech symbols), below the end of
++// text. Every token after the end of text (start of transcript, languages, tasks, timestamps) is
++// suppressed as well.
++const whisper_token SUPPRESS[] = {
++    1, 2, 7, 8, 9, 10, 14, 25, 26, 27, 28, 29, 31, 58, 59, 60, 61, 62, 63, 90, 91, 92, 93, 359, 503,
++    522, 542, 873, 893, 902, 918, 922, 931, 1350, 1853, 1982, 2460, 2627, 3246, 3253, 3268, 3536, 3846,
++    3961, 4183, 4667, 6585, 6647, 7273, 9061, 9383, 10428, 10929, 11938, 12033, 12331, 12562, 13793,
++    14157, 14635, 15265, 15618, 16553, 16604, 18362, 18956, 20075, 21675, 22520, 26130, 26161, 26435,
++    28279, 29464, 31650, 32302, 32470, 36865, 42863, 47425, 49870, 50254,
++};
++constexpr whisper_token TOKEN_SPACE = 220; // " ": not the first token (with the end of text unless decode_empty)
++
++// large-v3-turbo's alignment heads of decoder layer 2 (the ones that follow the audio token by token)
++const int ALIGN_HEADS[] = { 2, 4, 2, 11 };
++constexpr int TURBO_TEXT_LAYERS = 4;
++constexpr int TURBO_TEXT_HEADS  = 20;
++
++// p when the tokens end in `repeats` equal runs of p tokens (one token alone: 2*repeats), else 0
++int loop_period(const std::vector<whisper_token> & t, int repeats = 4, int longest = 12) {
++    const int len = (int) t.size();
++    for (int p = 1; p <= longest; ++p) {
++        const int n = p*(p == 1 ? 2*repeats : repeats);
++        if (len < n) {
++            continue;
++        }
++        bool same = true;
++        for (int i = 0; i < n - p && same; ++i) {
++            same = t[len - n + i] == t[len - n + p + i];
++        }
++        if (same) {
++            return p;
++        }
++    }
++    return 0;
++}
++
++// UTF-8 bytes to code points; an invalid or incomplete sequence becomes U+FFFD (maximal subpart)
++void utf8_decode(const std::string & b, std::u32string & out) {
++    out.clear();
++    const size_t n = b.size();
++    size_t i = 0;
++    while (i < n) {
++        const unsigned c = (unsigned char) b[i];
++        int need = 0;
++        char32_t cp = 0;
++        unsigned lo = 0x80, hi = 0xBF;
++        if (c < 0x80) {
++            out.push_back(c);
++            i++;
++            continue;
++        } else if (c >= 0xC2 && c <= 0xDF) {
++            need = 1; cp = c & 0x1F;
++        } else if (c >= 0xE0 && c <= 0xEF) {
++            need = 2; cp = c & 0x0F;
++            if (c == 0xE0) lo = 0xA0;
++            if (c == 0xED) hi = 0x9F;
++        } else if (c >= 0xF0 && c <= 0xF4) {
++            need = 3; cp = c & 0x07;
++            if (c == 0xF0) lo = 0x90;
++            if (c == 0xF4) hi = 0x8F;
++        } else {
++            out.push_back(0xFFFD);
++            i++;
++            continue;
++        }
++        size_t j = i + 1;
++        bool ok = true;
++        for (int m = 0; m < need; ++m, ++j) {
++            const unsigned d = j < n ? (unsigned char) b[j] : 0;
++            if (j >= n || d < lo || d > hi) {
++                ok = false;
++                break;
++            }
++            cp = (cp << 6) | (d & 0x3F);
++            lo = 0x80;
++            hi = 0xBF;
++        }
++        out.push_back(ok ? cp : 0xFFFD);
++        i = j;
++    }
++}
++
++void utf8_encode(const std::u32string & s, size_t from, std::string & out) {
++    out.clear();
++    for (size_t i = from; i < s.size(); ++i) {
++        const char32_t c = s[i];
++        if (c < 0x80) {
++            out += (char) c;
++        } else if (c < 0x800) {
++            out += (char) (0xC0 | (c >> 6));
++            out += (char) (0x80 | (c & 0x3F));
++        } else if (c < 0x10000) {
++            out += (char) (0xE0 | (c >> 12));
++            out += (char) (0x80 | ((c >> 6) & 0x3F));
++            out += (char) (0x80 | (c & 0x3F));
++        } else {
++            out += (char) (0xF0 | (c >> 18));
++            out += (char) (0x80 | ((c >> 12) & 0x3F));
++            out += (char) (0x80 | ((c >> 6) & 0x3F));
++            out += (char) (0x80 | (c & 0x3F));
++        }
++    }
++}
++
++void replace_all(std::string & s, const char * from, const char * to) {
++    const size_t nf = strlen(from), nt = strlen(to);
++    for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + nt)) {
++        s.replace(at, nf, to);
++    }
++}
++
++// the reference's Model.text: the tokenizer's decoding (bytes with replacement, then its
++// clean_up_tokenization), without a trailing U+FFFD (a character whose bytes are not complete yet)
++std::u32string tokens_text(whisper_stream & s, const whisper_token * t, size_t n) {
++    std::string bytes;
++    for (size_t i = 0; i < n; ++i) {
++        if (t[i] < s.tok_eot) { // special tokens are skipped
++            bytes += whisper_token_to_str(s.ctx, t[i]);
++        }
++    }
++    std::u32string cps;
++    utf8_decode(bytes, cps);
++    std::string clean;
++    utf8_encode(cps, 0, clean);
++    static const char * const CLEANUP[][2] = {
++        { " .", "." }, { " ?", "?" }, { " !", "!" }, { " ,", "," }, { " ' ", "'" },
++        { " n't", "n't" }, { " 'm", "'m" }, { " 's", "'s" }, { " 've", "'ve" }, { " 're", "'re" },
++    };
++    for (const auto & r : CLEANUP) {
++        replace_all(clean, r[0], r[1]);
++    }
++    utf8_decode(clean, cps);
++    while (!cps.empty() && cps.back() == 0xFFFD) {
++        cps.pop_back();
++    }
++    return cps;
++}
++
++double seconds_read(int k, int n) {
++    return std::min(need_seconds(k), (double) n/SAMPLE_RATE);
++}
++
++// Model.greedy over the decoder's memory: the tokens after prompt + committed, and the memory frame
++// each was heard at
++int greedy(whisper_stream & s, int max_new, int & n_passes) {
++    s.out.clear();
++    s.frames.clear();
++    n_passes = 0;
++    if (max_new <= 0) {
++        return WHISPER_STREAM_OK;
++    }
++    s.feed = { s.tok_sot, s.tok_lang, s.tok_transcribe, s.tok_not };
++    s.feed.insert(s.feed.end(), s.committed.begin(), s.committed.end());
++    const bool fresh = s.committed.empty();
++    int n_past = 0;
++    for (int i = 0; i < max_new; ++i) {
++        if (n_past + (int) s.feed.size() > s.n_text_ctx) {
++            break; // the decoder has no more positions
++        }
++        if (s.params.abort_callback && s.params.abort_callback(s.params.abort_callback_data)) {
++            s.broken = true;
++            return WHISPER_STREAM_ERR_ABORTED;
++        }
++        const int rc = block_status(whisper_block_decode(s.bd, s.feed.data(), (int) s.feed.size(), n_past, s.params.n_threads));
++        if (rc != WHISPER_STREAM_OK) {
++            return rc;
++        }
++        n_past += (int) s.feed.size();
++        n_passes++;
++
++        const float * lg = whisper_block_decoder_logits(s.bd);
++        whisper_token token = -1;
++        float best = -INFINITY;
++        for (int v = 0; v < s.n_vocab; ++v) {
++            if (s.suppressed[v]) {
++                continue;
++            }
++            if (fresh && s.out.empty() &&
++                std::find(s.begin_suppressed.begin(), s.begin_suppressed.end(), v) != s.begin_suppressed.end()) {
++                continue;
++            }
++            if (token < 0 || lg[v] > best) {
++                best  = lg[v];
++                token = v;
++            }
++        }
++        int n_al = 0;
++        const float * al = whisper_block_decoder_align(s.bd, &n_al);
++        int frame = 0;
++        for (int f = 1; f < n_al; ++f) {
++            if (al[f] > al[frame]) {
++                frame = f;
++            }
++        }
++        if (token == s.tok_eot) {
++            break;
++        }
++        s.out.push_back(token);
++        s.frames.push_back(frame);
++        const int period = loop_period(s.out);
++        if (period) {
++            s.out.resize(s.out.size() - 3*period);
++            s.frames.resize(s.frames.size() - 3*period);
++            break;
++        }
++        s.feed.assign(1, token);
++    }
++    return WHISPER_STREAM_OK;
++}
++
++// Piece.step's decoding over n_frames of memory after the step k that read n samples of the piece;
++// last: the piece's last step (everything is committed)
++int decode_piece(whisper_stream & s, const float * memory, int n_frames, int piece, int k, int n, bool last) {
++    const auto t0 = std::chrono::steady_clock::now();
++    int n_passes = 0;
++    int rc = WHISPER_STREAM_OK;
++    s.out.clear();
++    s.frames.clear();
++    if (n_frames > 0) {
++        rc = block_status(whisper_block_decoder_set_memory(s.bd, memory, n_frames, s.params.n_threads));
++        if (rc == WHISPER_STREAM_OK) {
++            const double at = seconds_read(k, n);
++            const int cap = (int) (15 + 10*(at - s.heard_to));
++            rc = greedy(s, cap, n_passes);
++        }
++    }
++    if (rc != WHISPER_STREAM_OK) {
++        s.t_decode = ms_since(t0);
++        s.decode_ms += s.t_decode;
++        return rc;
++    }
++
++    // local agreement: commit what the previous step said too
++    size_t agree = s.out.size();
++    if (!last) {
++        agree = 0;
++        while (agree < std::min(s.out.size(), s.previous.size()) && s.out[agree] == s.previous[agree]) {
++            agree++;
++        }
++    }
++    if (last) {
++        s.previous.clear();
++    } else {
++        s.previous.assign(s.out.begin() + agree, s.out.end());
++    }
++    s.committed.insert(s.committed.end(), s.out.begin(), s.out.begin() + agree);
++    if (agree > 0) {
++        s.heard_to = (double) s.frames[agree - 1]/FPS;
++    }
++
++    const std::u32string fin = tokens_text(s, s.committed.data(), s.committed.size());
++    std::vector<whisper_token> all(s.committed);
++    all.insert(all.end(), s.previous.begin(), s.previous.end());
++    const std::u32string full = tokens_text(s, all.data(), all.size());
++    std::string fin8;
++    utf8_encode(fin, 0, fin8);
++
++    s.last_committed   = s.committed;
++    s.last_provisional = s.previous;
++    s.text_piece  = piece;
++    s.text_step   = k;
++    s.text_last   = last;
++    s.text_passes = n_passes;
++    if (last) {
++        s.done += fin8;
++        s.text_committed = s.done;
++        s.text_provisional.clear();
++        s.committed.clear();
++        s.previous.clear();
++        s.heard_to = 0.0;
++    } else {
++        s.text_committed = s.done + fin8;
++        utf8_encode(full, std::min(fin.size(), full.size()), s.text_provisional);
++    }
++    s.t_decode = ms_since(t0);
++    s.decode_ms += s.t_decode;
++    return WHISPER_STREAM_OK;
++}
++
++int ahead_impl(whisper_stream & s, int n_pad) {
++    const int upto = std::min(MAX_FRAMES, s.n_kept + LOOK + std::min(n_pad, MAX_FRAMES));
++    const int rc = encode_rest(s, s.last_read, upto, s.ahead, s.ahead_n);
++    s.ahead_first = s.n_kept;
++    return rc;
++}
++
++// a block step with params.decode: the extra look, then the decoder over kept + ahead frames
++int decode_block(whisper_stream & s, int k) {
++    s.t_ahead = 0.0;
++    s.ahead.clear();
++    s.ahead_n = 0;
++    if (s.params.decode_pad >= 0) {
++        const auto t0 = std::chrono::steady_clock::now();
++        const int rc = ahead_impl(s, s.params.decode_pad);
++        s.t_ahead = ms_since(t0);
++        if (rc != WHISPER_STREAM_OK) {
++            return rc;
++        }
++    }
++    s.memory.assign(s.kept.begin(), s.kept.end());
++    s.memory.insert(s.memory.end(), s.ahead.begin(), s.ahead.end());
++    return decode_piece(s, s.memory.data(), s.n_kept + s.ahead_n, s.piece, k, s.last_read, false);
++}
++
++// closes the piece (step k, from x[:n], the next piece from `drop`), then with params.decode
++// decodes its last step
++int close_and_decode(whisper_stream & s, int k, int n, int n_frames, int drop) {
++    const int piece = s.piece;
++    const auto t0 = std::chrono::steady_clock::now();
++    int rc = close_piece(s, n, n_frames, drop);
++    s.t_block = ms_since(t0);
++    s.t_ahead = 0.0;
++    if (rc == WHISPER_STREAM_OK && s.bd) {
++        rc = decode_piece(s, s.fin.data(), s.fin_n, piece, k, s.final_samples, true);
++    }
++    return rc;
++}
++
+ #define WHISPER_STREAM_GUARD_BEGIN try {
+ #define WHISPER_STREAM_GUARD_END \
+     } catch (const std::bad_alloc &) { \
+@@ -382,6 +735,12 @@ struct whisper_stream_params whisper_stream_default_params(void) {
+     p.cut_after    = 24.0;
+     p.auto_cut     = 1;
+     p.final_frames = MAX_FRAMES;
++    p.decode       = 0;
++    p.language     = "zh";
++    p.decode_pad   = 50;
++    p.decode_empty = 1;
++    p.abort_callback      = nullptr;
++    p.abort_callback_data = nullptr;
+     return p;
+ }
+ 
+@@ -396,10 +755,19 @@ struct whisper_stream * whisper_stream_init(
+     if (!ctx || params.n_threads <= 0 ||
+         (params.gelu != WHISPER_STREAM_GELU_ERF && params.gelu != WHISPER_STREAM_GELU_TANH) ||
+         !(params.cut_after >= 0.0 && params.cut_after <= 28.0) ||
+-        params.final_frames <= 0 || params.final_frames > MAX_FRAMES) {
++        params.final_frames <= 0 || params.final_frames > MAX_FRAMES ||
++        (params.decode && (!params.language || whisper_lang_id(params.language) < 0 ||
++                           params.decode_pad < -1 || params.decode_pad > MAX_FRAMES))) {
+         st = WHISPER_STREAM_ERR_ARG;
+         return nullptr;
+     }
++    if (params.decode && (!whisper_is_multilingual(ctx) ||
++                          whisper_model_n_text_layer(ctx) != TURBO_TEXT_LAYERS ||
++                          whisper_model_n_text_head(ctx) != TURBO_TEXT_HEADS ||
++                          whisper_model_n_text_state(ctx) != whisper_model_n_audio_state(ctx))) {
++        st = WHISPER_STREAM_ERR_MODEL;
++        return nullptr;
++    }
+ 
+     int n_mel = 0, n_bins = 0;
+     const float * filters = whisper_block_mel_filters(ctx, &n_mel, &n_bins);
+@@ -451,6 +819,45 @@ struct whisper_stream * whisper_stream_init(
+         st = WHISPER_STREAM_ERR_MEMORY;
+         return nullptr;
+     }
++
++    if (params.decode) {
++        try {
++            s->params.language = nullptr; // the caller's string is not kept
++            s->n_vocab        = whisper_n_vocab(ctx);
++            s->n_text_ctx     = whisper_model_n_text_ctx(ctx);
++            s->tok_sot        = whisper_token_sot(ctx);
++            s->tok_lang       = whisper_token_lang(ctx, whisper_lang_id(params.language));
++            s->tok_transcribe = whisper_token_transcribe(ctx);
++            s->tok_not        = whisper_token_not(ctx);
++            s->tok_eot        = whisper_token_eot(ctx);
++            s->suppressed.assign(s->n_vocab, 0);
++            for (const whisper_token t : SUPPRESS) {
++                if (t < s->n_vocab && t != s->tok_eot) {
++                    s->suppressed[t] = 1;
++                }
++            }
++            for (int t = s->tok_eot + 1; t < s->n_vocab; ++t) {
++                s->suppressed[t] = 1;
++            }
++            s->begin_suppressed = { TOKEN_SPACE };
++            if (!params.decode_empty) {
++                s->begin_suppressed.push_back(s->tok_eot);
++            }
++            s->logits.reserve(s->n_vocab);
++            s->memory.reserve((size_t) MAX_FRAMES*s->n_state);
++        } catch (const std::bad_alloc &) {
++            whisper_stream_free(s);
++            st = WHISPER_STREAM_ERR_MEMORY;
++            return nullptr;
++        }
++        s->bd = whisper_block_decoder_init(ctx, params.gelu == WHISPER_STREAM_GELU_ERF, ALIGN_HEADS,
++                                           (int) (sizeof(ALIGN_HEADS)/sizeof(ALIGN_HEADS[0])/2));
++        if (!s->bd) {
++            whisper_stream_free(s);
++            st = WHISPER_STREAM_ERR_MEMORY;
++            return nullptr;
++        }
++    }
+     return s;
+ }
+ 
+@@ -459,6 +866,7 @@ void whisper_stream_free(struct whisper_stream * s) {
+         return;
+     }
+     whisper_block_encoder_free(s->be);
++    whisper_block_decoder_free(s->bd);
+     delete s;
+ }
+ 
+@@ -485,6 +893,9 @@ int whisper_stream_step(struct whisper_stream * s, int * event) {
+         return WHISPER_STREAM_ERR_ARG;
+     }
+     *event = WHISPER_STREAM_EVENT_NONE;
++    if (s->broken) {
++        return WHISPER_STREAM_ERR_STATE;
++    }
+     WHISPER_STREAM_GUARD_BEGIN
+     const int len = (int) s->pcm.size();
+     if (!step_due(s->k, len)) {
+@@ -496,13 +907,19 @@ int whisper_stream_step(struct whisper_stream * s, int * event) {
+             return WHISPER_STREAM_OK;
+         }
+         const int cut = quiet_cut(*s, s->k);
+-        const int rc  = close_piece(*s, std::min(cut, len), s->params.final_frames, cut);
++        const int rc  = close_and_decode(*s, s->k, std::min(cut, len), s->params.final_frames, cut);
+         if (rc == WHISPER_STREAM_OK) {
+             *event = WHISPER_STREAM_EVENT_CUT;
+         }
+         return rc;
+     }
+-    const int rc = block_step(*s);
++    const int k = s->k;
++    const auto t0 = std::chrono::steady_clock::now();
++    int rc = block_step(*s);
++    s->t_block = ms_since(t0);
++    if (rc == WHISPER_STREAM_OK && s->bd) {
++        rc = decode_block(*s, k);
++    }
+     if (rc == WHISPER_STREAM_OK) {
+         *event = WHISPER_STREAM_EVENT_BLOCK;
+     }
+@@ -514,14 +931,11 @@ int whisper_stream_ahead(struct whisper_stream * s, int n_pad) {
+     if (!s || n_pad < 0) {
+         return WHISPER_STREAM_ERR_ARG;
+     }
+-    if (!s->have_block) {
++    if (!s->have_block || s->broken) {
+         return WHISPER_STREAM_ERR_STATE;
+     }
+     WHISPER_STREAM_GUARD_BEGIN
+-    const int upto = std::min(MAX_FRAMES, s->n_kept + LOOK + std::min(n_pad, MAX_FRAMES));
+-    const int rc = encode_rest(*s, s->last_read, upto, s->ahead, s->ahead_n);
+-    s->ahead_first = s->n_kept;
+-    return rc;
++    return ahead_impl(*s, n_pad);
+     WHISPER_STREAM_GUARD_END
+ }
+ 
+@@ -529,8 +943,11 @@ int whisper_stream_cut(struct whisper_stream * s, int at_sample) {
+     if (!s || at_sample <= 0 || at_sample > (int) s->pcm.size() || at_sample > WINDOW) {
+         return WHISPER_STREAM_ERR_ARG;
+     }
++    if (s->broken) {
++        return WHISPER_STREAM_ERR_STATE;
++    }
+     WHISPER_STREAM_GUARD_BEGIN
+-    return close_piece(*s, at_sample, s->params.final_frames, at_sample);
++    return close_and_decode(*s, s->k, at_sample, s->params.final_frames, at_sample);
+     WHISPER_STREAM_GUARD_END
+ }
+ 
+@@ -539,7 +956,7 @@ int whisper_stream_finish(struct whisper_stream * s, int n_frames) {
+         return WHISPER_STREAM_ERR_ARG;
+     }
+     const int len = (int) s->pcm.size();
+-    if (step_due(s->k, len)) {
++    if (s->broken || step_due(s->k, len)) {
+         return WHISPER_STREAM_ERR_STATE;
+     }
+     WHISPER_STREAM_GUARD_BEGIN
+@@ -547,15 +964,17 @@ int whisper_stream_finish(struct whisper_stream * s, int n_frames) {
+         n_frames = s->params.final_frames;
+     }
+     if (len == 0) {
++        const int piece = s->piece, k = s->k;
+         s->fin.assign(s->kept.begin(), s->kept.end());
+         s->fin_n         = s->n_kept;
+         s->final_piece   = s->piece;
+         s->final_samples = 0;
+         start_piece(*s, 0);
+-        return WHISPER_STREAM_OK;
++        s->t_block = s->t_ahead = 0.0;
++        return s->bd ? decode_piece(*s, s->fin.data(), s->fin_n, piece, k, 0, true) : WHISPER_STREAM_OK;
+     }
+     const int n = std::min(need_samples(s->k), len);
+-    return close_piece(*s, n, n_frames, len);
++    return close_and_decode(*s, s->k, n, n_frames, len);
+     WHISPER_STREAM_GUARD_END
+ }
+ 
+@@ -574,6 +993,18 @@ int whisper_stream_reset(struct whisper_stream * s) {
+     s->mel_len       = 0;
+     s->mel_ms        = 0.0;
+     s->encode_ms     = 0.0;
++    s->decode_ms     = 0.0;
++    s->broken        = false;
++    s->committed.clear();
++    s->previous.clear();
++    s->heard_to      = 0.0;
++    s->done.clear();
++    s->text_committed.clear();
++    s->text_provisional.clear();
++    s->last_committed.clear();
++    s->last_provisional.clear();
++    s->text_piece = s->text_step = s->text_last = s->text_passes = 0;
++    s->t_block = s->t_ahead = s->t_decode = 0.0;
+     return WHISPER_STREAM_OK;
+     WHISPER_STREAM_GUARD_END
+ }
+@@ -641,9 +1072,45 @@ int whisper_stream_get_info(struct whisper_stream * s, struct whisper_stream_inf
+     info->final_samples = s->final_samples;
+     info->mel_ms        = s->mel_ms;
+     info->encode_ms     = s->encode_ms;
++    info->decode_ms     = s->decode_ms;
++    return WHISPER_STREAM_OK;
++}
++
++int whisper_stream_get_text(struct whisper_stream * s, struct whisper_stream_text * text) {
++    if (!s || !text) {
++        return WHISPER_STREAM_ERR_ARG;
++    }
++    if (!s->bd) {
++        return WHISPER_STREAM_ERR_STATE;
++    }
++    text->committed   = s->text_committed.c_str();
++    text->provisional = s->text_provisional.c_str();
++    text->piece       = s->text_piece;
++    text->step        = s->text_step;
++    text->last        = s->text_last;
++    text->n_passes    = s->text_passes;
++    text->block_ms    = s->t_block;
++    text->ahead_ms    = s->t_ahead;
++    text->decode_ms   = s->t_decode;
+     return WHISPER_STREAM_OK;
+ }
+ 
++const whisper_token * whisper_stream_get_tokens(struct whisper_stream * s, int which, int * n_tokens) {
++    const std::vector<whisper_token> * v = nullptr;
++    if (s && s->bd) {
++        if (which == WHISPER_STREAM_TOKENS_COMMITTED) {
++            v = &s->last_committed;
++        } else if (which == WHISPER_STREAM_TOKENS_PROVISIONAL) {
++            v = &s->last_provisional;
++        }
++    }
++    const int n = v ? (int) v->size() : 0;
++    if (n_tokens) {
++        *n_tokens = n;
++    }
++    return n > 0 ? v->data() : nullptr;
++}
++
+ const float * whisper_stream_debug_mel(struct whisper_stream * s, int * n_mel, int * n_len) {
+     if (!s || s->mel_len == 0) {
+         if (n_mel) *n_mel = 0;
+@@ -662,7 +1129,8 @@ const char * whisper_stream_status_str(int status) {
+         case WHISPER_STREAM_ERR_STATE:   return "not valid in the current state";
+         case WHISPER_STREAM_ERR_MODEL:   return "model layout not supported";
+         case WHISPER_STREAM_ERR_MEMORY:  return "out of memory";
+-        case WHISPER_STREAM_ERR_COMPUTE: return "encoder computation failed";
++        case WHISPER_STREAM_ERR_COMPUTE: return "encoder or decoder computation failed";
++        case WHISPER_STREAM_ERR_ABORTED: return "decoding aborted";
+         default:                         return "unknown status";
+     }
+ }
+-- 
+2.56.1
+

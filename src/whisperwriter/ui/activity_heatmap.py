@@ -522,7 +522,7 @@ class ActivityHeatmap(QWidget):
         reading.release()
         if days is None:
             return
-        relay.ready.emit(days)
+        relay.deliver(days)
 
     def showEvent(self, event):
         super().showEvent(event)

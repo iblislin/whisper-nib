@@ -186,11 +186,11 @@ class RunAsAdminBlock(QWidget):
             result = ('read', read_state(exe, system, winreg, run, environ), None)
         except Exception as error:      # noqa: BLE001 -- shown as "not known"; printed below
             result = ('read', None, error)
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     @staticmethod
     def _task_work(relay, exe, system, on, environ):             # worker: holds no widget
-        relay.ready.emit(('task', change_task(exe, system, on, environ), None))
+        relay.deliver(('task', change_task(exe, system, on, environ), None))
 
     def _answered(self, message):
         kind, value, error = message
