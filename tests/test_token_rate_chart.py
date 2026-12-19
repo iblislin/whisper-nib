@@ -139,21 +139,16 @@ class Axes(unittest.TestCase):
         self.assertIn('0', y_labels)
 
 
-def is_orange(image, x, y):
-    """Is the pixel orange-ish (the median colour, antialiased onto white or the blue area): red
-    well above blue and not below green. Grey, the blue data line and the green trend are not."""
+def is_grey(image, x, y):
+    """Is the pixel the median line's grey (#767676, antialiased onto white or the pale area): dark
+    and without a hue. The blue data line, the pale blue area, the light grid and the axis are not."""
     pixel = image.pixelColor(int(round(x)), int(round(y)))
-    return pixel.red() - pixel.blue() >= 40 and pixel.red() >= pixel.green()
+    return (max(pixel.red(), pixel.green(), pixel.blue()) - min(pixel.red(), pixel.green(), pixel.blue()) <= 12
+            and pixel.red() <= 190)
 
 
-def is_green(image, x, y):
-    """Is the pixel green-ish (the trend colour, antialiased): green well above red, not below blue."""
-    pixel = image.pixelColor(int(round(x)), int(round(y)))
-    return pixel.green() - pixel.red() >= 40 and pixel.green() >= pixel.blue()
-
-
-class MedianAndTrendLines(unittest.TestCase):
-    """#95: the dashed median line and the rolling-median curve, where the data say."""
+class MedianLine(unittest.TestCase):
+    """#95: the dashed median line, where the data say (#193: grey; the rolling-median curve is gone)."""
 
     # a steady 30 with one slow take (the outlier) and a step up to 50 at the end
     RATES = [30.0, 31.0, 29.0, 30.0, 2.0, 30.0, 31.0, 29.0, 30.0, 30.0,
@@ -194,23 +189,6 @@ class MedianAndTrendLines(unittest.TestCase):
                          ((10.0, 55.0), (210.0, 55.0)))
         self.assertIsNone(trc.median_line([], plot, axis))
 
-    def test_the_trend_has_a_point_per_dictation_on_the_data_own_x(self):
-        canvas = self.canvas()
-        trend = canvas.trend_points()
-        data = trc.plot_points(canvas.rates(), canvas.plot_rect(), canvas.axis())
-        self.assertEqual(len(trend), len(self.RATES))
-        self.assertEqual([x for x, _y in trend], [x for x, _y in data])
-
-    def test_the_trend_y_is_the_rolling_median_and_ignores_the_outlier(self):
-        canvas = self.canvas()
-        plot, axis = canvas.plot_rect(), canvas.axis()
-        trend = canvas.trend_points()
-        rolling = token_rate.rolling_median(self.RATES)
-        for index in (0, 4, 9, 14, 19):
-            self.assertAlmostEqual(trend[index][1], trc.value_y(rolling[index], plot, axis), msg=index)
-        self.assertEqual(rolling[4], 30.0)             # the 2.0 is not followed
-        self.assertEqual(rolling[19], 50.0)            # the step is
-
     def paint(self, canvas):
         return canvas.grab().toImage()
 
@@ -219,21 +197,14 @@ class MedianAndTrendLines(unittest.TestCase):
         image = self.paint(canvas)
         (x1, y), (x2, _y) = canvas.median_line()
         row = round(y)
-        orange = [sum(is_orange(image, x, r) for x in range(int(x1), int(x2)))
-                  for r in range(image.height())]
-        self.assertGreater(orange[row] + orange[row - 1] + orange[row + 1], (x2 - x1) * 0.4)
-        busiest = max(range(len(orange)), key=orange.__getitem__)
+        grey = [sum(is_grey(image, x, r) for x in range(int(x1), int(x2)))
+                for r in range(image.height())]
+        self.assertGreater(grey[row] + grey[row - 1] + grey[row + 1], (x2 - x1) * 0.4)
+        busiest = max(range(len(grey)), key=grey.__getitem__)
         self.assertLessEqual(abs(busiest - row), 1)
-        far = [n for r, n in enumerate(orange) if abs(r - row) > 3 and r > canvas.plot_rect().top()]
+        far = [n for r, n in enumerate(grey) if abs(r - row) > 3 and r > canvas.plot_rect().top()
+               and r < canvas.plot_rect().bottom() - 2]
         self.assertLess(max(far), (x2 - x1) * 0.1)      # nothing else of that colour in the plot
-
-    def test_the_trend_is_painted_in_its_colour_on_every_point(self):
-        canvas = self.canvas()
-        image = self.paint(canvas)
-        for index in (2, 7, 12, 18):
-            x, y = canvas.trend_points()[index]
-            self.assertTrue(any(is_green(image, x, y + dy) for dy in (-1, 0, 1)), index)
-            self.assertFalse(is_green(image, x, y + 12), index)     # and not 12 px away
 
     def test_a_mean_in_place_of_a_median_would_move_the_line(self):
         canvas = self.canvas(self.RATES[:10])
@@ -244,15 +215,178 @@ class MedianAndTrendLines(unittest.TestCase):
     def test_nothing_is_drawn_for_a_line_without_data(self):
         canvas = self.canvas([])
         self.assertIsNone(canvas.median_line())
-        self.assertEqual(canvas.trend_points(), [])
+        self.assertEqual(canvas.curve_segments(), [])
         self.assertIsNone(canvas.median())
         self.paint(canvas)                              # and it paints
 
-    def test_one_dictation_draws_both_lines(self):
+    def test_one_dictation_draws_the_median_and_no_curve(self):
         canvas = self.canvas([33.0])
         self.assertEqual(canvas.median(), 33.0)
-        self.assertEqual(len(canvas.trend_points()), 1)
+        self.assertEqual(canvas.curve_segments(), [])
         self.paint(canvas)
+
+    def test_the_median_line_is_fomantic_grey_dashed_and_the_trend_is_gone(self):
+        from whisperwriter.ui import theme
+        self.assertEqual(theme.CHART_MEDIAN, theme.GREY)
+        self.assertEqual(theme.CHART_MEDIAN.upper(), '#767676')
+        self.assertTrue(theme.CHART_MEDIAN_DASH)
+        self.assertFalse(hasattr(theme, 'CHART_TREND'))
+        self.assertFalse(hasattr(theme, 'CHART_TREND_LINE_EM'))
+        canvas = self.canvas()
+        pen = canvas._pen(trc.MEDIAN, canvas._base())
+        self.assertEqual(pen.color().name().upper(), '#767676')
+        self.assertEqual(pen.style(), trc.Qt.PenStyle.CustomDashLine)
+
+    def test_nothing_of_the_rolling_median_is_left(self):
+        self.assertFalse(hasattr(trc, 'trend_points'))
+        self.assertFalse(hasattr(trc, 'TREND'))
+        self.assertFalse(hasattr(trc, 'TREND_TIP'))
+        self.assertFalse(hasattr(token_rate, 'rolling_median'))
+        canvas = self.canvas()
+        self.assertFalse(hasattr(canvas, 'trend'))
+        self.assertFalse(hasattr(canvas, 'trend_points'))
+
+
+def is_blue(image, x, y):
+    """Is the pixel the data line's blue (antialiased): blue well above red."""
+    pixel = image.pixelColor(int(round(x)), int(round(y)))
+    return pixel.blue() - pixel.red() >= 60
+
+
+class SmoothCurve(unittest.TestCase):
+    """#193: the data line is a monotone cubic (Fritsch-Carlson) through the points: it bends, and
+    it never leaves the band between two neighbouring rates (no invented peak, never below 0)."""
+
+    SERIES = {
+        'a spike': [40.0, 41.0, 39.0, 70.0, 40.0, 41.0],
+        'a deep dip to nearly nothing': [40.0, 41.0, 0.5, 0.0, 40.0, 41.0],
+        'a step then a plateau': [10.0, 10.0, 60.0, 61.0, 61.0, 60.5],
+        'a steep rise then a slow crawl': [0.0, 10.0, 10.5, 11.0, 11.2],
+        'a fall then a flat run': [50.0, 5.0, 4.0, 4.0, 4.0, 4.0],
+        'a zig-zag': [10.0, 50.0, 10.0, 50.0, 10.0],
+        'a straight ramp': [10.0, 20.0, 30.0, 40.0],
+        'noise': [20.0 + (i * 37) % 23 for i in range(60)],
+        'real-looking': synthetic(100),
+    }
+    PLOT = QRectF(10, 5, 400, 120)
+
+    def points(self, rates, length=None):
+        axis = trc.axis_for(rates, length or max(len(rates), 2))
+        return trc.plot_points(rates, self.PLOT, axis)
+
+    def samples(self, points, steps=40):
+        """[(segment index, t, x, y)] along every Bezier piece of the curve."""
+        out = []
+        for i, segment in enumerate(trc.smooth_segments(points)):
+            for step in range(steps + 1):
+                x, y = trc.bezier_point(points[i], segment, step / steps)
+                out.append((i, step / steps, x, y))
+        return out
+
+    def test_a_segment_never_leaves_the_band_between_its_two_end_values(self):
+        for name, rates in self.SERIES.items():
+            points = self.points(rates)
+            for i, t, x, y in self.samples(points):
+                low, high = sorted((points[i][1], points[i + 1][1]))
+                self.assertGreaterEqual(y, low - 1e-6, (name, i, t))
+                self.assertLessEqual(y, high + 1e-6, (name, i, t))
+
+    def test_the_curve_never_goes_below_zero_or_above_the_top_of_the_data(self):
+        for name, rates in self.SERIES.items():
+            axis = trc.axis_for(rates, max(len(rates), 2))
+            floor = trc.value_y(0.0, self.PLOT, axis)               # the bottom edge, in pixels
+            ceiling = trc.value_y(max(rates), self.PLOT, axis)      # the largest rate
+            for _i, _t, _x, y in self.samples(self.points(rates)):
+                self.assertLessEqual(y, floor + 1e-6, name)
+                self.assertGreaterEqual(y, ceiling - 1e-6, name)
+
+    def test_the_curve_runs_left_to_right_and_through_every_point(self):
+        for name, rates in self.SERIES.items():
+            points = self.points(rates)
+            segments = trc.smooth_segments(points)
+            self.assertEqual(len(segments), len(points) - 1, name)
+            for i, (c1, c2, end) in enumerate(segments):
+                self.assertEqual(end, points[i + 1], name)
+                self.assertLessEqual(points[i][0], c1[0], name)
+                self.assertLessEqual(c1[0], c2[0], name)
+                self.assertLessEqual(c2[0], end[0], name)
+            xs = [x for _i, _t, x, _y in self.samples(points)]
+            self.assertEqual(xs, sorted(xs), name)                  # a function of x: no loops
+
+    def test_a_flat_run_stays_exactly_flat(self):
+        points = self.points([30.0, 30.0, 30.0, 30.0, 55.0, 55.0, 55.0, 20.0])
+        segments = trc.smooth_segments(points)
+        for i in (0, 1, 2, 4, 5):                                   # 30 -> 30, 55 -> 55: flat
+            c1, c2, end = segments[i]
+            self.assertEqual({points[i][1], c1[1], c2[1], end[1]}, {points[i][1]}, i)
+        for i, t, _x, y in self.samples(points):
+            if i in (0, 1, 2, 4, 5):
+                self.assertAlmostEqual(y, points[i][1], places=9)
+
+    def test_a_turning_point_is_flat_there_so_a_peak_is_a_peak_not_an_overshoot(self):
+        points = self.points([20.0, 70.0, 20.0])
+        segments = trc.smooth_segments(points)
+        self.assertAlmostEqual(segments[0][1][1], points[1][1])     # the control before the peak: level
+        self.assertAlmostEqual(segments[1][0][1], points[1][1])     # and after it
+        self.assertEqual(min(y for _i, _t, _x, y in self.samples(points)), points[1][1])
+
+    def test_it_really_bends_it_is_not_the_straight_polyline(self):
+        points = self.points([10.0, 40.0, 45.0, 20.0, 25.0, 60.0])
+        deviation = 0.0
+        for i, t, x, y in self.samples(points):
+            (x0, y0), (x1, y1) = points[i], points[i + 1]
+            deviation = max(deviation, abs(y - (y0 + (y1 - y0) * (x - x0) / (x1 - x0))))
+        self.assertGreater(deviation, 2.0)          # pixels off the chord
+
+    def test_a_ramp_is_a_straight_line(self):
+        points = self.points([10.0, 20.0, 30.0, 40.0])
+        for i, t, x, y in self.samples(points):
+            (x0, y0), (x1, y1) = points[i], points[i + 1]
+            self.assertAlmostEqual(y, y0 + (y1 - y0) * (x - x0) / (x1 - x0), places=6)
+
+    def test_fewer_than_three_points_fall_back_to_the_straight_line(self):
+        self.assertEqual(trc.smooth_segments([]), [])
+        self.assertEqual(trc.smooth_segments([(5.0, 5.0)]), [])
+        (c1, c2, end), = trc.smooth_segments([(0.0, 10.0), (30.0, 40.0)])
+        self.assertEqual(end, (30.0, 40.0))
+        self.assertEqual((c1, c2), ((10.0, 20.0), (20.0, 30.0)))   # on the chord, a third apart
+
+    def test_the_canvas_curve_ends_on_the_plotted_points_so_the_hover_still_lands(self):
+        patched_config(self)
+        isolate_state(self)
+        canvas = trc.TokenRateCanvas()
+        self.addCleanup(dispose, canvas)
+        rates = synthetic(30)
+        canvas.set_rates(rates, 100)
+        canvas.resize(700, canvas.heightForWidth(700))
+        points = trc.plot_points(rates, canvas.plot_rect(), canvas.axis())
+        self.assertEqual([end for _c1, _c2, end in canvas.curve_segments()], points[1:])
+        text = canvas.tooltip_for(canvas._nearest(points[7][0]))
+        self.assertTrue(text.startswith('第 8 次口述'))
+
+    def test_the_painted_line_follows_the_curve_and_the_area_is_under_it(self):
+        patched_config(self)
+        isolate_state(self)
+        canvas = trc.TokenRateCanvas()
+        self.addCleanup(dispose, canvas)
+        rates = [10.0, 60.0, 62.0, 62.0, 61.0, 20.0, 22.0, 60.0]
+        canvas.set_rates(rates, len(rates))
+        canvas.resize(700, canvas.heightForWidth(700))
+        image = canvas.grab().toImage()
+        points = trc.plot_points(rates, canvas.plot_rect(), canvas.axis())
+        best = None
+        for i, t, x, y in self.samples(points, 20):
+            (x0, y0), (x1, y1) = points[i], points[i + 1]
+            off = abs(y - (y0 + (y1 - y0) * (x - x0) / (x1 - x0)))
+            if best is None or off > best[0]:
+                best = (off, x, y, y0 + (y1 - y0) * (x - x0) / (x1 - x0))
+        off, x, y, chord_y = best
+        self.assertGreater(off, 4.0)
+        self.assertTrue(any(is_blue(image, x, y + dy) for dy in (-1, 0, 1)))        # on the curve
+        self.assertFalse(any(is_blue(image, x, chord_y + dy) for dy in (-1, 0, 1)))  # not on the chord
+        floor = canvas.plot_rect().bottom()
+        self.assertGreater(image.pixelColor(int(x), int(floor) - 3).blue(),
+                           image.pixelColor(int(x), int(floor) - 3).red())          # the area fill
 
 
 class Legend(unittest.TestCase):
@@ -278,7 +412,8 @@ class Legend(unittest.TestCase):
         canvas = self.canvas([10.0, 40.0, 25.0])
         texts = [text for _kind, text in canvas.legend_entries()]
         self.assertIn('中位數 25.0 token/秒', texts)
-        self.assertIn('移動中位數（10 次）', texts)
+        self.assertEqual(len(texts), 2)
+        self.assertFalse([t for t in texts if '移動' in t])
         self.assertIn('每次口述', texts)
 
     def test_the_english_legend(self):
@@ -287,8 +422,7 @@ class Legend(unittest.TestCase):
         self.addCleanup(use_language, 'zh_TW')
         canvas = self.canvas([10.0, 40.0, 25.0])
         self.assertEqual([text for _kind, text in canvas.legend_entries()],
-                         ['Each dictation', 'Rolling median (10 dictations)',
-                          'Median 25.0 tokens/s'])
+                         ['Each dictation', 'Median 25.0 tokens/s'])
 
     def test_the_legend_is_painted_above_the_plot(self):
         canvas = self.canvas(synthetic(30))
@@ -300,7 +434,7 @@ class Legend(unittest.TestCase):
             self.assertLess(names[text].bottom(), plot_top)
 
     def test_a_narrow_chart_wraps_the_legend_and_grows_taller_instead_of_overlapping(self):
-        wide, narrow = self.canvas(synthetic(30), 900), self.canvas(synthetic(30), 260)
+        wide, narrow = self.canvas(synthetic(30), 900), self.canvas(synthetic(30), 200)
         self.assertGreater(narrow.height(), wide.height())
         for canvas in (wide, narrow):
             plot_top = canvas.plot_rect().top()
@@ -310,7 +444,7 @@ class Legend(unittest.TestCase):
         narrow.grab()
 
     def test_the_plot_keeps_the_same_height_whatever_the_legend_takes(self):
-        wide, narrow = self.canvas(synthetic(30), 900), self.canvas(synthetic(30), 260)
+        wide, narrow = self.canvas(synthetic(30), 900), self.canvas(synthetic(30), 200)
         self.assertAlmostEqual(wide.plot_rect().height(), narrow.plot_rect().height(), delta=1.5)
 
     def test_the_height_does_not_jump_when_the_first_data_arrive(self):
@@ -319,12 +453,13 @@ class Legend(unittest.TestCase):
         canvas.set_rates(synthetic(5), 100)
         self.assertEqual(canvas.heightForWidth(700), empty)
 
-    def test_the_tooltip_carries_the_rolling_median_the_median_and_the_mean(self):
+    def test_the_tooltip_carries_the_point_the_median_and_the_mean(self):
         canvas = self.canvas([10.0, 20.0, 60.0])
         text = canvas.tooltip_for(2)
         lines = text.split('\n')
         self.assertEqual(lines[0], '第 3 次口述：60.0 token/秒')
-        self.assertIn('移動中位數：20.0 token/秒', lines)          # median of 10, 20, 60
+        self.assertEqual(len(lines), 3)
+        self.assertFalse([line for line in lines if '移動' in line])
         self.assertIn('圖上各次的中位數：20.0 token/秒', lines)
         self.assertIn('圖上各次的平均值：30.0 token/秒', lines)
         self.assertNotIn('', lines)             # no blank line: it stays a plain, one-block tip

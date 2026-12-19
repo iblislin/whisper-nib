@@ -195,52 +195,6 @@ class Mean(unittest.TestCase):
         self.assertEqual(token_rate.mean([10.0, 20.0, 60.0]), 30.0)
 
 
-class RollingMedian(unittest.TestCase):
-    """The trend curve (#95): the median of the last `window` records at each record."""
-
-    def test_nothing_gives_nothing(self):
-        self.assertEqual(token_rate.rolling_median([]), [])
-
-    def test_the_default_window_is_about_ten(self):
-        self.assertEqual(token_rate.ROLLING_WINDOW, 10)
-
-    def test_one_value_per_record_so_the_curve_lines_up_with_the_points(self):
-        for count in (1, 2, 9, 10, 11, 60):
-            self.assertEqual(len(token_rate.rolling_median([float(i) for i in range(count)])),
-                             count)
-
-    def test_fewer_records_than_the_window_use_what_there_is(self):
-        # the window is only 3 records wide at the third record; it never waits to be full
-        self.assertEqual(token_rate.rolling_median([10.0, 30.0, 20.0], window=10),
-                         [10.0, 20.0, 20.0])
-
-    def test_a_full_window_slides_one_record_at_a_time(self):
-        rates = [1.0, 9.0, 5.0, 3.0, 7.0]
-        # windows: [1] [1 9] [1 9 5] [9 5 3] [5 3 7]
-        self.assertEqual(token_rate.rolling_median(rates, window=3), [1.0, 5.0, 5.0, 5.0, 5.0])
-
-    def test_all_values_equal(self):
-        self.assertEqual(token_rate.rolling_median([42.0] * 25), [42.0] * 25)
-
-    def test_an_extreme_value_is_not_followed(self):
-        rates = [40.0] * 5 + [1.0] + [40.0] * 5
-        self.assertEqual(token_rate.rolling_median(rates, window=5), [40.0] * 11)
-
-    def test_a_step_change_is_followed_after_half_a_window(self):
-        rates = [20.0] * 10 + [40.0] * 10
-        curve = token_rate.rolling_median(rates, window=5)
-        self.assertEqual(curve[9], 20.0)            # the last record before the step
-        self.assertEqual(curve[11], 20.0)           # 2 of 5 new: still the old level
-        self.assertEqual(curve[12], 40.0)           # 3 of 5 new: the jump, not a slope
-        self.assertEqual(curve[-1], 40.0)
-
-    def test_an_even_window_of_records_averages_the_middle_pair(self):
-        self.assertEqual(token_rate.rolling_median([10.0, 20.0, 30.0, 50.0], window=4)[-1], 25.0)
-
-    def test_a_window_below_one_is_one_record_so_the_curve_is_the_data(self):
-        self.assertEqual(token_rate.rolling_median([3.0, 1.0, 2.0], window=0), [3.0, 1.0, 2.0])
-
-
 class Location(unittest.TestCase):
     def test_the_file_lives_in_the_user_data_dir_next_to_the_other_state(self):
         path = app_paths.token_rate_path({'APPDATA': '/appdata'})

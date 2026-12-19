@@ -247,28 +247,36 @@ four short labels fit one row in both languages) is remembered in `ui-state.json
 
 | Part | Token(s) | Value | Source |
 |---|---|---|---|
-| line, area | `PRIMARY`, `CHART_LINE_EM`, `CHART_AREA_ALPHA` | `PRIMARY` line 0.16 em wide; the area under it `PRIMARY` at 20 % | the heatmap's blue; the alpha is ours |
+| line, area | `PRIMARY`, `CHART_LINE_EM`, `CHART_AREA_ALPHA` | `PRIMARY` line 0.06 em wide (a hairline, about 1 logical px at 13 pt; `px()` never gives less than 1; was 0.16 em, about 2 px, until #193); the area under it `PRIMARY` at 20 % | the heatmap's blue; the width and the alpha are ours (maintainer 2026-12-20, #193: thin, like the app's other strokes) |
 | grid lines | `CHART_GRID` (= `TABLE_ROW_BORDER`) | `rgba(34,36,38,.1)` | `table.css` row border |
 | axis lines | `CHART_AXIS` (= `BORDER_SEGMENT`) | `#D4D4D5` | `segment.css` border |
 | tick names | `CHART_LABEL_FONT_EM`, `CHART_LABEL_GAP_EM`, `HINT_TEXT` | `.85714286em`, 0.5 em | `.ui.sub.header` size, as the heatmap's names |
 | plot height | `CHART_HEIGHT_EM` | 12 em | ours |
 | hovered point | `CHART_POINT_EM`, `PRIMARY` | radius 0.3 em; the tooltip is a fomantic-qt `Popup` at the point (`show_tip`, #25) | `popup.css` |
 
-Two lines read the data (#95, maintainer 2026-12-13): a dashed horizontal **median** line across the
-plot and a **rolling-median** curve (the median of the last 10 dictations at each dictation; a window
-near the start uses the fewer there are). No regression line: the X axis counts dictations, not
-time, and the data mixes GPU, CPU retries and models, so a real change is a step. The mean is only
-in the tooltip text (one line each for the point, the rolling median, the median and the mean; plain
+The data line is a smooth curve (#193, maintainer 2026-12-20): a **monotone cubic Hermite spline**
+(Fritsch and Carlson) through the plotted points, drawn with `QPainterPath.cubicTo`, and the area
+fill follows the same curve. Monotone, so that it has tension without inventing anything: between
+two dictations the curve stays between their two rates (no fake peak, never below 0 or above the
+largest rate), a flat run stays flat and a turning point is level. With one point nothing is
+drawn but the dot; with two it is the straight line. The hover dot and the tooltip use the points
+themselves.
+
+One line reads the data (#95, maintainer 2026-12-13): a dashed horizontal **median** line across
+the plot. A rolling-median curve (the median of the last 10 dictations) was drawn beside it until
+#193 removed it (maintainer 2026-12-20: a quieter chart). No regression line: the X axis counts
+dictations, not time, and the data mixes GPU, CPU retries and models, so a real change is a step.
+The mean is only in the tooltip text (one line each for the point, the median and the mean; plain
 lines, no blank line or bullet, so the popup stays a plain label that is transparent for the
-mouse). A legend of three entries (a line sample and its name) sits above the plot, from the plot's
+mouse). A legend of two entries (a line sample and its name) sits above the plot, from the plot's
 left edge, and wraps onto more rows when the chart is narrow (`heightForWidth`; the plot keeps its
-height). Their colours are Fomantic's named colours, already tokens; the two lines differ in shape
-as well as colour (dashed and thin against solid and thick), so colour is not the only cue.
+height). The median is Fomantic's grey, not orange (#193: the dashed orange looked red; a softer
+colour); the two lines differ in shape as well as colour (dashed against solid), so colour is
+not the only cue.
 
 | Part | Token(s) | Value | Source |
 |---|---|---|---|
-| median line | `CHART_MEDIAN` (= `ORANGE`), `CHART_MEDIAN_LINE_EM`, `CHART_MEDIAN_DASH` | `#F2711C`, 0.12 em wide, dashes 4 : 3 line widths | `ORANGE` is `colors.css` `.orange` (the 「需要重新啟動」 badge's colour); width and dash are ours |
-| rolling-median curve | `CHART_TREND` (= `GREEN`), `CHART_TREND_LINE_EM` | `#21BA45`, 0.2 em wide (the data line is 0.16 em) | `GREEN` is `colors.css` `.green`; the width is ours |
+| median line | `CHART_MEDIAN` (= `GREY`), `CHART_MEDIAN_LINE_EM`, `CHART_MEDIAN_DASH` | `#767676`, 0.12 em wide (about 2 px at 13 pt, so the dashes read beside the hairline data; unchanged by #193), dashes 4 : 3 line widths | `GREY` is `colors.css` `.grey` (`@grey`, the basic loader's arc); width and dash are ours |
 | legend | `CHART_LEGEND_SWATCH_EM`, `CHART_LEGEND_GAP_EM`, `CHART_LABEL_GAP_EM`, `CHART_LABEL_FONT_EM`, `HINT_TEXT` | sample 1.6 em, 1 em between entries, 0.5 em between a sample and its name | ours; the type is the tick names' |
 
 ### 0.2.2 additions: the labeled button (#73, `src/whisperwriter/semantic_qt/labeled_buttons.py`)
