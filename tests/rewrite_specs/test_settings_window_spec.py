@@ -1220,8 +1220,10 @@ class Structure(Case):
         # headers sit in the backend's attached segment, not on the page)
         self.assertEqual([h.text() for h, _ in w.sections],
                          ['Model', 'Run', 'Decoding', 'Advanced', 'Feedback', 'Text adjustments',
-                          'OpenCC conversion', 'Keeping recordings'])
+                          'OpenCC conversion', 'Compatibility', 'Keeping recordings'])
+        # #184: 'Compatibility' is the end of the Misc page (Windows only, hidden elsewhere)
         tabs = {'Feedback': 'recording_options', 'Keeping recordings': 'correction_popup',
+                'Compatibility': 'misc',
                 'Text adjustments': 'post_processing', 'OpenCC conversion': 'post_processing',
                 'Model': 'model_options', 'Run': 'model_options', 'Decoding': 'model_options',
                 'Advanced': 'model_options'}
@@ -1245,7 +1247,7 @@ class Structure(Case):
         w = self.make(WIN)
         self.assertEqual([h.text() for h, _ in w.sections],
                          ['模型', '運算', '解碼', '進階', '提示', '文字調整', 'OpenCC 繁簡轉換',
-                          '錄音保存'])
+                          '相容性', '錄音保存'])
 
     def test_a_section_header_is_placed_once_even_for_a_setting_in_between(self):
         entries = {'a': {**KINDS['flag'], 'section': 'Group', 'title': 'A'},

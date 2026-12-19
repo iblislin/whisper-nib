@@ -166,18 +166,17 @@ HEATMAP_LABEL_GAP_EM = 0.5       # between the names and the grid
 # area fill in PRIMARY, grid lines in the table's row border, axis names like the heatmap's.
 CHART_HEIGHT_EM = 12             # the painted plot area, with its axis names
 CHART_AREA_ALPHA = 0.2           # of PRIMARY under the line
-CHART_LINE_EM = 0.16             # the line's width (about 2 px at 13 pt)
+CHART_LINE_EM = 0.06             # the line's width: a hairline, about 1 logical px at 13 pt, as thin as
+#                                  the app's other strokes (#193; `px()` never gives less than 1)
 CHART_POINT_EM = 0.3             # the hovered point's radius (a lone point's too)
 CHART_GRID = TABLE_ROW_BORDER    # the horizontal grid lines
 CHART_AXIS = BORDER_SEGMENT      # the two axis lines
 CHART_LABEL_FONT_EM = SESSION_HEADER_FONT_EM         # tick names, `.ui.sub.header`
 CHART_LABEL_GAP_EM = 0.5         # between the tick names and the plot
-# #95: the median line and the rolling-median curve, and the legend that names them
-CHART_MEDIAN = ORANGE            # the dashed horizontal median line (`.orange` of Fomantic)
-CHART_MEDIAN_LINE_EM = 0.12      # its width: thinner than the data, it is a reference
+# #95: the median line and the legend that names it (#193 took the rolling-median curve away)
+CHART_MEDIAN = GREY              # the dashed horizontal median line (`.grey` of Fomantic, #767676)
+CHART_MEDIAN_LINE_EM = 0.12      # its width: about 2 px at 13 pt, so the dashes read next to the hairline data
 CHART_MEDIAN_DASH = (4, 3)       # dash and gap, in line widths (Qt's custom dash pattern unit)
-CHART_TREND = GREEN              # the rolling-median curve (`.green` of Fomantic)
-CHART_TREND_LINE_EM = 0.2        # its width: above the data's 0.16, it is the reading
 CHART_LEGEND_SWATCH_EM = 1.6     # the line sample before a legend entry
 CHART_LEGEND_GAP_EM = 1.0        # between two legend entries
 

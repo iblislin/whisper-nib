@@ -298,11 +298,22 @@ NOT_OFFERED = when('model_options.local.device', [])
 CUDA_COMPUTE_TYPES = {'int8': 'int8_float16'}
 
 
+# input_simulation.py holds the paste keys only for the clipboard method (#184).
+CLIPBOARD_INPUT_METHOD = when(
+    'post_processing.input_method', ['clipboard'],
+    QT_TRANSLATE_NOOP(
+        'config_models',
+        'Only has an effect when the text is pasted: with any other Input method the keys of '
+        'the paste shortcut are not sent.'))
+
+
 # Titles of the settings window's `ui dividing header` sections (`section` metadata).
 TEXT_ADJUSTMENTS = QT_TRANSLATE_NOOP('config_models', 'Text adjustments')
 OPENCC_SECTION = QT_TRANSLATE_NOOP('config_models', 'OpenCC conversion')
 KEEPING_RECORDINGS = QT_TRANSLATE_NOOP('config_models', 'Keeping recordings')    # rc.6 item 12
 FEEDBACK = QT_TRANSLATE_NOOP('config_models', 'Feedback')                          # rc.6 item 13
+# #159, #184: the end of the Misc page (ui/run_as_admin_block.py follows its settings)
+COMPATIBILITY = QT_TRANSLATE_NOOP('config_models', 'Compatibility')
 # The local model's two backend segments (ctranslate2, whispercpp) use these four sections in
 # this order (#53, maintainer 2026-12-10): the same function sits at the same position in both,
 # and a setting one backend lacks is skipped. The order of first appearance in the models below
@@ -1445,6 +1456,20 @@ class PostProcessing(Section):
         description=(
             'Pause between two simulated key presses while the text is typed. Raise it if '
             'an application drops or reorders characters.'))
+    # #184. A file without it gets the default (no schema step: the default is valid).
+    paste_key_hold_ms: int = Field(
+        50, ge=0, le=200, title='Paste key hold time',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'], tab='misc',
+                             section=COMPATIBILITY, step=10, suffix=' ms',
+                             applies_when=[CLIPBOARD_INPUT_METHOD]),
+        description=(
+            'How long each key of the simulated paste shortcut (Ctrl+V) is held, in '
+            'milliseconds. Ctrl goes down, then V, and each step waits this long before the '
+            'next.\n\n'
+            'Some programs, for example games, read the keyboard once per frame and miss very '
+            'short key presses. If text does not reach such a program, raise this value.\n\n'
+            'Every paste takes three times this long (50 ms: 0.15 s). 0 sends the keys as fast '
+            'as possible.'))
     remove_trailing_period: bool = Field(
         False, title='Remove trailing period',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),

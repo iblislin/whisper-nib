@@ -176,6 +176,15 @@ def held_modifier_keycodes():
             pass
 
 
+def paste_key_hold_s():
+    """Seconds each step of the Windows Ctrl+V is held (`post_processing.paste_key_hold_ms`,
+    #184); 0 when the setting is missing or not a number, which is the old, instant chord."""
+    try:
+        return int(ConfigManager.get_config_value('post_processing', 'paste_key_hold_ms')) / 1000
+    except (TypeError, ValueError):
+        return 0
+
+
 def wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S):
     """Block until no modifier is held; True on success, False if `timeout` ran out first.
 
@@ -544,16 +553,40 @@ class WindowsRoute(X11Route):
                             time.sleep(BACKSPACE_DELAY_MS / 1000)
                         replaced = erase
 
+            # The sleeps of a held chord (#184) stay inside the bracket: the hook that reports
+            # the user's keys sees ours at every step, and the echo margin starts only when the
+            # last key (Ctrl up) has gone.
             with typist.last_paste.synthetic():
-                with typist.keyboard.pressed(Key.ctrl):
-                    typist.keyboard.press('v')
-                    typist.keyboard.release('v')
+                self._press_ctrl_v(typist.keyboard, paste_key_hold_s())
                 typist.last_paste.arm(text, target)
         except BaseException:
             # A key that would not send leaves the caret anywhere: nothing may stay armed.
             typist.last_paste.disarm('the paste did not go out cleanly')
             raise
         return True, replaced, note
+
+    @staticmethod
+    def _press_ctrl_v(keyboard, hold):
+        """Ctrl down, wait `hold`, V down, wait, V up, wait, Ctrl up (#184): a program that reads
+        the keyboard once per frame sees a chord that spans a frame. The keys themselves are
+        pynput's, as before (the virtual key plus the layout's scan code). `hold` 0 is the old
+        chord, sent without any pause."""
+        if hold <= 0:
+            with keyboard.pressed(Key.ctrl):
+                keyboard.press('v')
+                keyboard.release('v')
+            return
+        keyboard.press(Key.ctrl)
+        try:
+            time.sleep(hold)
+            keyboard.press('v')
+            try:
+                time.sleep(hold)
+            finally:
+                keyboard.release('v')
+            time.sleep(hold)
+        finally:
+            keyboard.release(Key.ctrl)
 
 
 class WaylandRoute(X11Route):

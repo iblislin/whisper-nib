@@ -12,15 +12,21 @@ ring of `token_rate.TokenRateStore`, handed over through `set_source(callable(n)
 read is a copy of at most 500 floats, so it happens on the GUI thread, but only while the page
 is visible. It is painted with QPainter, no QtCharts.
 
-Two lines read the data for the user (#95): a dashed horizontal MEDIAN line ("the usual speed",
-labelled with its value in the legend) and a rolling-median curve over the last
-`token_rate.ROLLING_WINDOW` dictations (the trend: a real change, such as a slower version, shows as
-a step). No regression line: the X axis is the count of dictations, not time, and the data mixes
-GPU, CPU retries and models. The mean is only in the tooltip text. The numbers come from
-`token_rate` (no Qt); a three-entry legend above the plot names the lines.
+The data line is a hairline (#193) drawn as a smooth curve: a monotone cubic Hermite spline
+(Fritsch-Carlson, `smooth_segments`) through the plotted points, handed to QPainterPath.cubicTo
+as Bezier control points. Monotone means it never overshoots: between two dictations the curve
+stays between their two rates, so there is no invented peak and it never dips below 0. The area
+fill follows the same curve; a hovered point and the tooltips still use the points themselves.
 
-The geometry (`axis_for`, `x_ticks`, `y_ticks`, `plot_points`, `value_y`, `median_line`,
-`legend_rows`) is plain functions, so the tests need no pixels.
+One line reads the data for the user (#95): a dashed grey horizontal MEDIAN line ("the usual
+speed", labelled with its value in the legend). A rolling-median curve was drawn too, until #193
+took it away to make the chart quieter. No regression line: the X axis is the count of
+dictations, not time, and the data mixes GPU, CPU retries and models. The mean is only in the
+tooltip text. The numbers come from `token_rate` (no Qt); a two-entry legend above the plot names
+the lines.
+
+The geometry (`axis_for`, `x_ticks`, `y_ticks`, `plot_points`, `smooth_segments`, `value_y`,
+`median_line`, `legend_rows`) is plain functions, so the tests need no pixels.
 """
 import json
 import math
@@ -48,11 +54,9 @@ SUBTITLE = QT_TRANSLATE_NOOP('token_rate_chart', 'Tokens per second, last {n} di
 LENGTH_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'How many recent dictations the chart shows')
 EMPTY = QT_TRANSLATE_NOOP('token_rate_chart', 'No dictation with a token count yet')
 POINT_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Dictation {index}: {rate} tokens/s')
-TREND_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Rolling median: {value} tokens/s')
 MEDIAN_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Median of those shown: {value} tokens/s')
 MEAN_TIP = QT_TRANSLATE_NOOP('token_rate_chart', 'Mean of those shown: {value} tokens/s')
 LEGEND_DATA = QT_TRANSLATE_NOOP('token_rate_chart', 'Each dictation')
-LEGEND_TREND = QT_TRANSLATE_NOOP('token_rate_chart', 'Rolling median ({n} dictations)')
 LEGEND_MEDIAN = QT_TRANSLATE_NOOP('token_rate_chart', 'Median {value} tokens/s')
 
 
@@ -169,6 +173,70 @@ def plot_points(rates, plot, axis):
             for i, rate in enumerate(rates)]
 
 
+def _monotone_tangents(points):
+    """The slope (pixels of y per pixel of x) the curve has at each of `points`, by Fritsch and
+    Carlson's method for a monotone cubic: the secant slope of each segment, the weighted mean of
+    the two neighbouring secants at an inner point (0 where the data turn round, so a peak stays
+    a peak and does not overshoot), then each segment's pair of tangents is pulled back inside
+    the circle of radius 3 (in units of that segment's secant) -- the clamp that keeps the curve
+    between its two end values. A segment of no width counts as flat."""
+    count = len(points)
+    widths = [points[i + 1][0] - points[i][0] for i in range(count - 1)]
+    secants = [((points[i + 1][1] - points[i][1]) / widths[i]) if widths[i] > 0 else 0.0
+               for i in range(count - 1)]
+    tangents = [0.0] * count
+    tangents[0], tangents[-1] = secants[0], secants[-1]
+    for i in range(1, count - 1):
+        before, after = secants[i - 1], secants[i]
+        if before * after > 0:
+            tangents[i] = ((widths[i] * before + widths[i - 1] * after)
+                           / (widths[i - 1] + widths[i]))
+    for i, secant in enumerate(secants):
+        if secant == 0:
+            tangents[i] = tangents[i + 1] = 0.0
+            continue
+        alpha, beta = tangents[i] / secant, tangents[i + 1] / secant
+        size = alpha * alpha + beta * beta
+        if size > 9:
+            scale = 3 / math.sqrt(size)
+            tangents[i], tangents[i + 1] = scale * alpha * secant, scale * beta * secant
+    return tangents
+
+
+def smooth_segments(points):
+    """[((x1, y1), (x2, y2), (x, y))] one cubic Bezier per gap between consecutive `points`
+    ([(x, y)] with x rising): the two control points and the end point, for QPainterPath.cubicTo
+    after a moveTo / lineTo of the first point. A monotone cubic Hermite spline (see
+    `_monotone_tangents`) written as Bezier: the controls are a third of the gap along x from each
+    end, up the tangent. Between two points the curve stays between their two y values. Fewer
+    than 2 points give no segment; 2 give the straight line."""
+    if len(points) < 2:
+        return []
+    tangents = _monotone_tangents(points)
+    segments = []
+    for i in range(len(points) - 1):
+        (x0, y0), (x1, y1) = points[i], points[i + 1]
+        third = (x1 - x0) / 3
+        segments.append(((x0 + third, y0 + tangents[i] * third),
+                         (x1 - third, y1 - tangents[i + 1] * third),
+                         (x1, y1)))
+    return segments
+
+
+def bezier_point(start, segment, t):
+    """The point at `t` (0..1) of the cubic that `smooth_segments` gives for the gap after `start`."""
+    (c1, c2, end), u = segment, 1 - t
+    return tuple(u ** 3 * start[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t ** 3 * end[k]
+                 for k in (0, 1))
+
+
+def add_curve(path, segments):
+    """Continue the QPainterPath `path` (its current point is the first point) along `segments`
+    of `smooth_segments`."""
+    for (x1, y1), (x2, y2), (x, y) in segments:
+        path.cubicTo(QPointF(x1, y1), QPointF(x2, y2), QPointF(x, y))
+
+
 def value_y(value, plot, axis):
     """The pixel row of the rate `value` in `plot` (the same scale as `plot_points`)."""
     width_y = (axis.y_max - axis.y_min) or 1
@@ -182,11 +250,6 @@ def median_line(rates, plot, axis):
         return None
     y = value_y(value, plot, axis)
     return (plot.left(), y), (plot.right(), y)
-
-
-def trend_points(rates, plot, axis, window=token_rate.ROLLING_WINDOW):
-    """[(x, y)] in pixels of the rolling median: one per dictation, on the data's own X."""
-    return plot_points(token_rate.rolling_median(rates, window), plot, axis)
 
 
 def legend_rows(widths, available, gap):
@@ -206,7 +269,7 @@ def legend_rows(widths, available, gap):
     return rows
 
 
-DATA, TREND, MEDIAN = 'data', 'trend', 'median'     # the three things a legend entry can name
+DATA, MEDIAN = 'data', 'median'     # the two things a legend entry can name
 
 
 # -- the canvas --------------------------------------------------------------------------------
@@ -218,7 +281,6 @@ class TokenRateCanvas(QWidget):
         super().__init__(parent)
         self._rates = []
         self._median = None           # the median of the shown rates (#95)
-        self._trend = []              # their rolling median, one per rate
         self._length = DEFAULT_LENGTH  # the chosen N: the X axis always runs to it
         self._hover = None            # index of the point under the pointer
         self.setMouseTracking(True)
@@ -232,7 +294,6 @@ class TokenRateCanvas(QWidget):
         if rates != self._rates or length != self._length:
             self._rates = rates
             self._median = token_rate.median(rates)
-            self._trend = token_rate.rolling_median(rates)
             self._length = length
             self._hover = None
             self.update()
@@ -243,10 +304,6 @@ class TokenRateCanvas(QWidget):
     def median(self):
         """The median of the shown rates; None without any."""
         return self._median
-
-    def trend(self):
-        """The rolling median of the shown rates, one value per rate."""
-        return list(self._trend)
 
     def axis(self):
         return axis_for(self._rates, self._length)
@@ -290,7 +347,6 @@ class TokenRateCanvas(QWidget):
         data the entries still exist (the space is kept, nothing is drawn)."""
         median = self._median if self._median is not None else 0.0
         return [(DATA, tr(LEGEND_DATA)),
-                (TREND, tr(LEGEND_TREND).format(n=token_rate.ROLLING_WINDOW)),
                 (MEDIAN, tr(LEGEND_MEDIAN).format(value=f'{median:.1f}'))]
 
     def _legend_widths(self, metrics):
@@ -329,9 +385,10 @@ class TokenRateCanvas(QWidget):
         """((x1, y), (x2, y)) of the median line, or None without data."""
         return median_line(self._rates, self.plot_rect(), self.axis())
 
-    def trend_points(self):
-        """[(x, y)] of the rolling-median curve, one per dictation."""
-        return trend_points(self._rates, self.plot_rect(), self.axis())
+    def curve_segments(self):
+        """[((x1, y1), (x2, y2), (x, y))] the Bezier pieces of the smooth data line, one per gap
+        between two dictations (what paintEvent hands to cubicTo; empty for 0 or 1 dictation)."""
+        return smooth_segments(plot_points(self._rates, self.plot_rect(), self.axis()))
 
     # -- text ------------------------------------------------------------------------------
     def _nearest(self, x):
@@ -341,13 +398,12 @@ class TokenRateCanvas(QWidget):
         return min(range(len(points)), key=lambda i: abs(points[i][0] - x))
 
     def tooltip_for(self, index):
-        """The point's rate, then the rolling median there, the median and the MEAN of the shown
-        rates, one per line -- the mean is only ever in this text (#95). Plain lines, no blank line
-        or bullet: that would make it a structured tip whose TipBody takes the mouse (the
-        popup must stay transparent for it, tests/test_tooltip_popup.py)."""
+        """The point's rate, then the median and the MEAN of the shown rates, one per line -- the
+        mean is only ever in this text (#95). Plain lines, no blank line or bullet: that would
+        make it a structured tip whose TipBody takes the mouse (the popup must stay transparent
+        for it, tests/test_tooltip_popup.py)."""
         return '\n'.join([
             tr(POINT_TIP).format(index=index + 1, rate=f'{self._rates[index]:.1f}'),
-            tr(TREND_TIP).format(value=f'{self._trend[index]:.1f}'),
             tr(MEDIAN_TIP).format(value=f'{self._median:.1f}'),
             tr(MEAN_TIP).format(value=f'{token_rate.mean(self._rates):.1f}')])
 
@@ -388,7 +444,7 @@ class TokenRateCanvas(QWidget):
         points = [QPointF(x, y) for x, y in plot_points(self._rates, plot, axis)]
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        hairline = max(1.0, theme.px(theme.CHART_LINE_EM, base) / 2)
+        hairline = 1.0              # the grid and the axes: one device pixel at the least
 
         painter.setPen(QPen(qcolor(theme.CHART_GRID), hairline))
         for tick in y_ticks(axis.y_max)[1:]:
@@ -396,9 +452,10 @@ class TokenRateCanvas(QWidget):
             painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
 
         if len(points) > 1:
+            segments = smooth_segments([(point.x(), point.y()) for point in points])
             area = QPainterPath(QPointF(points[0].x(), plot.bottom()))
-            for point in points:
-                area.lineTo(point)
+            area.lineTo(points[0])
+            add_curve(area, segments)
             area.lineTo(QPointF(points[-1].x(), plot.bottom()))
             area.closeSubpath()
             fill = qcolor(theme.PRIMARY)
@@ -407,8 +464,7 @@ class TokenRateCanvas(QWidget):
             painter.setBrush(fill)
             painter.drawPath(area)
             line = QPainterPath(points[0])
-            for point in points[1:]:
-                line.lineTo(point)
+            add_curve(line, segments)
             pen = QPen(qcolor(theme.PRIMARY), max(1.0, theme.px(theme.CHART_LINE_EM, base)))
             pen.setJoinStyle(Qt.RoundJoin)
             pen.setCapStyle(Qt.RoundCap)
@@ -418,7 +474,6 @@ class TokenRateCanvas(QWidget):
 
         if self._rates:
             self._paint_median(painter, base)
-            self._paint_trend(painter, base)
 
         painter.setPen(QPen(qcolor(theme.CHART_AXIS), hairline))
         painter.drawLine(plot.bottomLeft(), plot.bottomRight())
@@ -453,17 +508,13 @@ class TokenRateCanvas(QWidget):
 
     # -- the lines and their legend ----------------------------------------------------------
     def _pen(self, kind, base):
-        """The pen of a line: the data's, the trend's or the median's (dashed). One place, so
+        """The pen of a line: the data's or the median's (dashed). One place, so
         the legend's sample is the line itself."""
         if kind == MEDIAN:
             pen = QPen(qcolor(theme.CHART_MEDIAN),
                        max(1.0, theme.px(theme.CHART_MEDIAN_LINE_EM, base)))
             pen.setDashPattern(list(theme.CHART_MEDIAN_DASH))
             pen.setCapStyle(Qt.FlatCap)
-        elif kind == TREND:
-            pen = QPen(qcolor(theme.CHART_TREND),
-                       max(1.0, theme.px(theme.CHART_TREND_LINE_EM, base)))
-            pen.setCapStyle(Qt.RoundCap)
         else:
             pen = QPen(qcolor(theme.PRIMARY), max(1.0, theme.px(theme.CHART_LINE_EM, base)))
             pen.setCapStyle(Qt.RoundCap)
@@ -475,18 +526,6 @@ class TokenRateCanvas(QWidget):
         painter.setPen(self._pen(MEDIAN, base))
         painter.setBrush(Qt.NoBrush)
         painter.drawLine(QPointF(x1, y), QPointF(x2, y))
-
-    def _paint_trend(self, painter, base):
-        points = [QPointF(x, y) for x, y in self.trend_points()]
-        painter.setPen(self._pen(TREND, base))
-        painter.setBrush(Qt.NoBrush)
-        if len(points) == 1:
-            painter.drawPoint(points[0])
-        elif points:
-            curve = QPainterPath(points[0])
-            for point in points[1:]:
-                curve.lineTo(point)
-            painter.drawPath(curve)
 
     def _paint_legend(self, painter, metrics):
         """One sample of each line, then its name, in rows from the plot's left edge."""

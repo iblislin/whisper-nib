@@ -1,0 +1,194 @@
+From b9ce5de44b72af222c96eb22d9ee319d40b51f7a Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 01:56:11 +0800
+Subject: [PATCH 10/10] whisper : reuse the decoder's one-token graph from pass
+ to pass
+
+Every greedy pass built and allocated a new decoder graph, because the
+self-attention cache was written and read through views that depend on
+the token's position. The keys/values are now written with set_rows
+(row indices as inputs) and the attention reads all n_text_ctx cache
+entries under a mask, so a one-token graph has the same shape at every
+position: it is built and allocated once per memory and reused until
+the memory changes. Saves about 0.9 ms of graph building and
+allocation per pass on this workstation (Vulkan decoder 38 -> 33 ms a
+step); CUDA unchanged. Outputs: Vulkan 307/307 steps identical, CUDA
+306/307 (one provisional text).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 88 +++++++++++++++++++++++++++++++++++--------------
+ 1 file changed, 64 insertions(+), 24 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 3ad5712..e8e67d6 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -4507,6 +4507,12 @@ struct whisper_block_decoder {
+     std::vector<float> align;
+     std::vector<float> inp_mask;
+     std::vector<int32_t> inp_pos;
++    std::vector<int64_t> inp_kidx, inp_vidx;
++
++    // the allocated graph of the last one-token decode (its shape does not depend on n_past), kept
++    // for the next one-token decode over the same memory (-1: none)
++    ggml_cgraph * gf_one  = nullptr;
++    int           one_mem = -1;
+ };
+ 
+ // the cross-attention keys/values of memory frames [n_from, n_mem)
+@@ -4557,12 +4563,14 @@ static struct ggml_cgraph * whisper_build_graph_block_cross(whisper_block_decode
+     return gf;
+ }
+ 
+-// the decoder graph for tokens at [n_past, n_past + n_tokens) over n_mem memory frames; as
+-// whisper_build_graph_decoder without flash attention, logits of the last token only
++// the decoder graph for n_tokens tokens over n_mem memory frames; as whisper_build_graph_decoder
++// without flash attention, logits of the last token only. The tokens' positions, where their
++// keys/values go in the self-attention cache (bd_kidx, bd_vidx) and which cache entries each one
++// sees (bd_mask, over all n_ctx entries) are inputs, so the graph's shape does not depend on the
++// positions and one graph serves every one-token decode over the same memory.
+ static struct ggml_cgraph * whisper_build_graph_block_decoder(
+         whisper_block_decoder & bd,
+                           int   n_tokens,
+-                          int   n_past,
+                           int   n_mem) {
+     const auto & model   = bd.wctx->model;
+     const auto & hparams = model.hparams;
+@@ -4571,7 +4579,7 @@ static struct ggml_cgraph * whisper_build_graph_block_decoder(
+     const int n_head  = hparams.n_text_head;
+     const int n_layer = hparams.n_text_layer;
+     const int n_ctx   = bd.n_ctx;
+-    const int n_kv    = n_past + n_tokens;
++    const int n_kv    = n_ctx;
+ 
+     const int n_state_head = n_state/n_head;
+ 
+@@ -4597,6 +4605,15 @@ static struct ggml_cgraph * whisper_build_graph_block_decoder(
+     ggml_set_name(KQ_mask, "bd_mask");
+     ggml_set_input(KQ_mask);
+ 
++    // cache rows of the tokens' keys, and cache elements of their values (transposed cache)
++    struct ggml_tensor * kidx = ggml_new_tensor_1d(ctx0, GGML_TYPE_I64, n_tokens);
++    ggml_set_name(kidx, "bd_kidx");
++    ggml_set_input(kidx);
++
++    struct ggml_tensor * vidx = ggml_new_tensor_1d(ctx0, GGML_TYPE_I64, (int64_t) n_tokens*n_state);
++    ggml_set_name(vidx, "bd_vidx");
++    ggml_set_input(vidx);
++
+     const float KQscale = pow(float(n_state_head), -0.25);
+     const size_t es = ggml_element_size(bd.sk);
+     const size_t ec = ggml_element_size(bd.ck);
+@@ -4619,13 +4636,11 @@ static struct ggml_cgraph * whisper_build_graph_block_decoder(
+             struct ggml_tensor * Kcur = ggml_scale(ctx0, ggml_mul_mat(ctx0, layer.attn_k_w, cur), KQscale);
+             struct ggml_tensor * Vcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_v_w, cur), layer.attn_v_b);
+ 
+-            Vcur = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcur, n_state, n_tokens));
+-
+-            struct ggml_tensor * k = ggml_view_1d(ctx0, bd.sk, (int64_t) n_tokens*n_state, es*n_state*((size_t) il*n_ctx + n_past));
+-            struct ggml_tensor * v = ggml_view_2d(ctx0, bd.sv, n_tokens, n_state, es*n_ctx, es*n_state*((size_t) il*n_ctx) + es*n_past);
++            struct ggml_tensor * k = ggml_view_2d(ctx0, bd.sk, n_state, n_ctx, es*n_state, es*n_state*((size_t) il*n_ctx));
++            struct ggml_tensor * v = ggml_view_2d(ctx0, bd.sv, 1, (int64_t) n_ctx*n_state, es, es*n_state*((size_t) il*n_ctx));
+ 
+-            ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcur, k));
+-            ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcur, v));
++            ggml_build_forward_expand(gf, ggml_set_rows(ctx0, k, Kcur, kidx));
++            ggml_build_forward_expand(gf, ggml_set_rows(ctx0, v, ggml_reshape_2d(ctx0, Vcur, 1, (int64_t) n_state*n_tokens), vidx));
+ 
+             struct ggml_tensor * Q = ggml_permute(ctx0, ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_tokens), 0, 2, 1, 3);
+ 
+@@ -4784,7 +4799,7 @@ struct whisper_block_decoder * whisper_block_decoder_init(
+         return whisper_build_graph_block_cross(*bd, 0, n_audio);
+     });
+     ok = ok && whisper_sched_graph_init(bd->sched_decode, bd->backends, [&]() {
+-        return whisper_build_graph_block_decoder(*bd, bd->n_ctx, 0, n_audio);
++        return whisper_build_graph_block_decoder(*bd, bd->n_ctx, n_audio);
+     });
+     if (!ok) {
+         WHISPER_LOG_ERROR("%s: failed to init the decoder allocators\n", __func__);
+@@ -4875,35 +4890,55 @@ int whisper_block_decode(
+         }
+     }
+ 
+-    const int n_kv = n_past + n_tokens;
++    const int n_kv    = bd->n_ctx;
++    const int n_state = hparams.n_text_state;
+ 
+     auto & sched = bd->sched_decode.sched;
+ 
+-    ggml_cgraph * gf = whisper_build_graph_block_decoder(*bd, n_tokens, n_past, bd->n_mem);
++    ggml_cgraph * gf = nullptr;
++    if (n_tokens == 1 && bd->gf_one && bd->one_mem == bd->n_mem) {
++        gf = bd->gf_one; // still allocated
++    } else {
++        if (bd->gf_one) {
++            bd->gf_one  = nullptr;
++            bd->one_mem = -1;
++            ggml_backend_sched_reset(sched);
++        }
+ 
+-    if (!ggml_backend_sched_alloc_graph(sched, gf)) {
+-        ggml_backend_sched_reset(sched);
+-        return WHISPER_BLOCK_ERR_MEM;
++        gf = whisper_build_graph_block_decoder(*bd, n_tokens, bd->n_mem);
++
++        if (!ggml_backend_sched_alloc_graph(sched, gf)) {
++            ggml_backend_sched_reset(sched);
++            return WHISPER_BLOCK_ERR_MEM;
++        }
+     }
+ 
+     ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_embd"), tokens, 0, (size_t) n_tokens*sizeof(int32_t));
+ 
+     bd->inp_pos.resize(n_tokens);
+-    for (int i = 0; i < n_tokens; ++i) {
+-        bd->inp_pos[i] = n_past + i;
++    bd->inp_kidx.resize(n_tokens);
++    bd->inp_vidx.resize((size_t) n_tokens*n_state);
++    for (int j = 0; j < n_tokens; ++j) {
++        bd->inp_pos[j]  = n_past + j;
++        bd->inp_kidx[j] = n_past + j;
++        for (int c = 0; c < n_state; ++c) {
++            bd->inp_vidx[(size_t) j*n_state + c] = (int64_t) c*bd->n_ctx + n_past + j;
++        }
+     }
+     ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_position"), bd->inp_pos.data(), 0, (size_t) n_tokens*sizeof(int32_t));
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_kidx"), bd->inp_kidx.data(), 0, bd->inp_kidx.size()*sizeof(int64_t));
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_vidx"), bd->inp_vidx.data(), 0, bd->inp_vidx.size()*sizeof(int64_t));
+ 
+-    // causal: token j (position n_past + j) sees positions [0, n_past + j]
+-    bd->inp_mask.assign((size_t) n_kv*n_tokens, 0.0f);
++    // causal: token j (position n_past + j) sees cache entries [0, n_past + j]
++    bd->inp_mask.assign((size_t) n_kv*n_tokens, -INFINITY);
+     for (int j = 0; j < n_tokens; ++j) {
+-        for (int i = n_past + j + 1; i < n_kv; ++i) {
+-            bd->inp_mask[(size_t) j*n_kv + i] = -INFINITY;
+-        }
++        std::fill(bd->inp_mask.begin() + (size_t) j*n_kv, bd->inp_mask.begin() + (size_t) j*n_kv + n_past + j + 1, 0.0f);
+     }
+     ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_mask"), bd->inp_mask.data(), 0, bd->inp_mask.size()*sizeof(float));
+ 
+     if (!ggml_graph_compute_helper(sched, gf, n_threads, false)) {
++        bd->gf_one  = nullptr;
++        bd->one_mem = -1;
+         ggml_backend_sched_reset(sched);
+         return WHISPER_BLOCK_ERR_RUN;
+     }
+@@ -4919,7 +4954,12 @@ int whisper_block_decode(
+         bd->align.clear();
+     }
+ 
+-    ggml_backend_sched_reset(sched);
++    if (n_tokens == 1) {
++        bd->gf_one  = gf;
++        bd->one_mem = bd->n_mem;
++    } else {
++        ggml_backend_sched_reset(sched);
++    }
+ 
+     return WHISPER_BLOCK_OK;
+ }
+-- 
+2.56.1
+
