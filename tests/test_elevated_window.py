@@ -206,6 +206,45 @@ class AccessDeniedCountsAsElevated(Case):
         self.assertEqual(len(self.notices), 2)
 
 
+class TheNoticeOffersTheSwitch(unittest.TestCase):
+    """#159: in the installed program a click on the notice turns on 「以系統管理員身分執行」, so the
+    notice says that, and the click handler reaches notify()."""
+
+    def setUp(self):
+        self.windows = FakeWindows()
+        self.notices = []
+        self.offer = lambda: None
+
+    def watcher(self, offer):
+        return elevated_window.Watcher(lambda *args: self.notices.append(args),
+                                       system=self.windows, own_pid=OWN_PID, offer=offer)
+
+    def test_the_click_handler_goes_with_the_notice(self):
+        watcher = self.watcher(self.offer)
+        self.windows.show(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
+        watcher.poll()
+        title, message, on_click = self.notices[0]
+        self.assertIs(on_click, self.offer)
+        self.assertIn('按這則通知', message)
+        self.assertIn('以系統管理員身分執行', message)
+        self.assertNotIn('按右鍵', message)
+
+    def test_unnamed_program_too(self):
+        watcher = self.watcher(self.offer)
+        self.windows.show(100, FakeProcess(None, open_error=ACCESS_DENIED))
+        watcher.poll()
+        self.assertIn('按這則通知', self.notices[0][1])
+        self.assertEqual(len(self.notices[0]), 3)
+
+    def test_without_an_offer_the_notice_names_the_right_click(self):
+        """From source there is no installed program to switch: the old text, two arguments."""
+        watcher = self.watcher(None)
+        self.windows.show(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
+        watcher.poll()
+        self.assertEqual(len(self.notices[0]), 2)
+        self.assertIn('按右鍵', self.notices[0][1])
+
+
 class OffWindows(unittest.TestCase):
     def test_a_watcher_without_windows_does_nothing(self):
         notices = []

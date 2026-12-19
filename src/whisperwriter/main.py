@@ -175,6 +175,22 @@ TRANSCRIPT_EXIT_TEXT = QT_TRANSLATE_NOOP(
     'main', 'A transcript is still being made. Cancel it and exit?')
 TRANSCRIPT_EXIT_CANCEL = QT_TRANSLATE_NOOP('main', 'Cancel transcribing and exit')
 TRANSCRIPT_EXIT_KEEP = QT_TRANSLATE_NOOP('main', 'Keep transcribing')
+# #159: a click on the elevated-window notice (offer_run_as_admin).
+RUN_AS_ADMIN_TITLE = QT_TRANSLATE_NOOP('main', 'Run WhisperNib as administrator?')
+RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
+    'main', 'Then the hotkey works while a program that runs as administrator is in front.<br><br>'
+            'Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs '
+            'an administrator\'s password there. While WhisperNib runs as administrator, files '
+            'cannot be dragged from Explorer into it. You can turn it off in Settings › Recording '
+            'options.')
+RUN_AS_ADMIN_YES = QT_TRANSLATE_NOOP('main', 'Switch to run as administrator')
+RUN_AS_ADMIN_NO = QT_TRANSLATE_NOOP('main', 'Not now')
+RUN_AS_ADMIN_RESTART_TITLE = QT_TRANSLATE_NOOP('main', 'Takes effect at the next start')
+RUN_AS_ADMIN_RESTART_TEXT = QT_TRANSLATE_NOOP(
+    'main', 'WhisperNib runs as administrator from the next start; Windows asks UAC. Restart now?')
+RUN_AS_ADMIN_RESTART = QT_TRANSLATE_NOOP('main', 'Restart now')
+RUN_AS_ADMIN_LATER = QT_TRANSLATE_NOOP('main', 'Later')
+RUN_AS_ADMIN_FAILED = QT_TRANSLATE_NOOP('main', 'The setting could not be changed: {reason}')
 LOG_DIR_FAILED = QT_TRANSLATE_NOOP('main', 'Cannot create {path}: {error}')
 LOG_DIR_NOT_OPENED = QT_TRANSLATE_NOOP('main', 'Cannot open {path}')
 HOTKEY_NONE_TITLE = QT_TRANSLATE_NOOP('main', 'The correction popup has no hotkey')
@@ -551,6 +567,30 @@ def _run_logged(what, function):
         function()
     except Exception as error:  # noqa: BLE001 -- logged; start-up must go on
         print(f'Startup: {what} failed: {error!r}')
+
+
+def _relaunch_windows(args, exe=None, system=None, winreg=None, run=None):
+    """The installed Windows program starts itself again (#159): through the shell, so the
+    RUNASADMIN layer of 「以系統管理員身分執行」 applies; unelevated when this process is elevated
+    and nothing asks for it any more; without elevation when the UAC prompt is refused
+    (run_as_admin.relaunch). True when it started, False to fall back to a plain start."""
+    import subprocess
+    from whisperwriter import run_as_admin
+    exe = exe or sys.executable
+    system = system if system is not None else run_as_admin.default_system()
+    if system is None:
+        return False
+    try:
+        task_on = run_as_admin.task_exists(run_as_admin.task_name(), run or subprocess.run)
+    except OSError:
+        task_on = False
+    try:
+        how = run_as_admin.relaunch(exe, args, system, winreg=winreg, task_on=task_on)
+    except OSError as error:
+        print(f'Restart: starting through the shell failed: {error!r}')
+        return False
+    print(f'Restart: started again ({how})')
+    return True
 
 
 def _prepare_api_key():
@@ -1526,13 +1566,40 @@ class WhisperWriterApp(QObject):
         """Windows only (#159): Windows keeps the keys from the hotkey's hook while a program run
         as administrator is in front and this app is not; say so once per such program
         (elevated_window.Watcher, looked at every POLL_MS on the GUI thread)."""
-        from whisperwriter import elevated_window
-        watcher = elevated_window.Watcher(self.notify, system=elevated_window.default_system())
+        from whisperwriter import elevated_window, run_as_admin
+        offer = self.offer_run_as_admin if run_as_admin.installed_exe() else None
+        watcher = elevated_window.Watcher(self.notify, system=elevated_window.default_system(),
+                                          offer=offer)
         self.elevated_watcher = watcher
         self.elevated_timer = QTimer()
         self.elevated_timer.timeout.connect(
             lambda: _run_logged('the elevated-window check', watcher.poll))
         self.elevated_timer.start(elevated_window.POLL_MS)
+
+    def offer_run_as_admin(self, exe=None, winreg=None, ask=None):
+        """A click on the elevated-window notice (#159): ask, then turn 「以系統管理員身分執行」 on
+        (the same layer the settings toggle writes) and offer the restart. `exe`, `winreg` and `ask`
+        (Modal.confirm's signature) are the tests' stand-ins."""
+        from whisperwriter import run_as_admin
+        ask = ask or Modal.confirm
+        exe = exe or run_as_admin.installed_exe()
+        if not exe:
+            return False
+        if not ask(None, tr(RUN_AS_ADMIN_TITLE), tr(RUN_AS_ADMIN_TEXT),
+                   yes=tr(RUN_AS_ADMIN_YES), no=tr(RUN_AS_ADMIN_NO)):
+            return False
+        try:
+            run_as_admin.set_layer(exe, True, winreg)
+        except OSError as error:
+            Modal.message(None, tr(RUN_AS_ADMIN_TITLE), tr(RUN_AS_ADMIN_FAILED).format(reason=error))
+            return False
+        block = getattr(getattr(self, 'settings_window', None), 'run_as_admin_block', None)
+        if block is not None:
+            block.refresh()
+        if ask(None, tr(RUN_AS_ADMIN_RESTART_TITLE), tr(RUN_AS_ADMIN_RESTART_TEXT),
+               yes=tr(RUN_AS_ADMIN_RESTART), no=tr(RUN_AS_ADMIN_LATER)):
+            self.restart_app()
+        return True
 
     def setup_correction_hotkey(self):
         """Windows only: register the popup's global hotkey and announce a fallback or failure."""
@@ -2036,6 +2103,11 @@ class WhisperWriterApp(QObject):
                     sys.executable, args, os.environ)
                 os.environ.update(extra)
                 QProcess.startDetached(program, args, folder)
+                return
+        if getattr(sys, 'frozen', False) and sys.platform == 'win32':
+            # #159: through the shell, so 「以系統管理員身分執行」 (the RUNASADMIN layer) applies,
+            # and unelevated again when it was turned off (run_as_admin.relaunch).
+            if _relaunch_windows(args):
                 return
         QProcess.startDetached(sys.executable, args)
 

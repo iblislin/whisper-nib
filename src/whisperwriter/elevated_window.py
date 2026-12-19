@@ -52,6 +52,21 @@ UNNAMED_MESSAGE = QT_TRANSLATE_NOOP(
     '「Run as administrator」, or start that program without administrator rights if it does not '
     'need them.')
 
+# #159, the installed program: the notice itself is the way to 「以系統管理員身分執行」 in the settings
+# (a click opens the question; main.offer_run_as_admin), so it says so instead of the right-click.
+OFFER_MESSAGE = QT_TRANSLATE_NOOP(
+    'elevated_window',
+    '{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib '
+    'the keys pressed while {program} is in front. Click this notice to switch WhisperNib to '
+    '「Run as administrator」, or start {program} without administrator rights if it does not need '
+    'them.')
+UNNAMED_OFFER_MESSAGE = QT_TRANSLATE_NOOP(
+    'elevated_window',
+    'The program in front runs as administrator and WhisperNib does not, so Windows does not pass '
+    'WhisperNib the keys pressed while it is in front. Click this notice to switch WhisperNib to '
+    '「Run as administrator」, or start that program without administrator rights if it does not '
+    'need them.')
+
 Foreground = collections.namedtuple('Foreground', 'pid window_class')
 
 
@@ -81,10 +96,13 @@ def inspect(pid, system):
 class Watcher:
     """poll() looks at the window in front and tells notify(title, message) about an elevated
     program, once per program; it returns what identifies the program ('file:<name>' or
-    'class:<window class>') when it told, else None."""
+    'class:<window class>') when it told, else None. With `offer` (the installed program), the
+    notice says that a click switches to 「Run as administrator」 and notify gets `offer` as its
+    third argument, called when the notice is clicked."""
 
-    def __init__(self, notify, system=None, own_pid=None):
+    def __init__(self, notify, system=None, own_pid=None, offer=None):
         self._notify = notify
+        self._offer = offer
         self._system = system
         self._own_pid = os.getpid() if own_pid is None else own_pid
         self._own_elevated = None
@@ -116,12 +134,18 @@ class Watcher:
             return None
         self._told.add(key)
         _log.info('the program in front runs as administrator: %s', key)
+        offer = self._offer
         if program:
-            self._notify(translate('elevated_window', TITLE).format(program=program),
-                         translate('elevated_window', MESSAGE).format(program=program))
+            title = translate('elevated_window', TITLE).format(program=program)
+            message = translate('elevated_window', OFFER_MESSAGE if offer else MESSAGE).format(
+                program=program)
         else:
-            self._notify(translate('elevated_window', UNNAMED_TITLE),
-                         translate('elevated_window', UNNAMED_MESSAGE))
+            title = translate('elevated_window', UNNAMED_TITLE)
+            message = translate('elevated_window', UNNAMED_OFFER_MESSAGE if offer else UNNAMED_MESSAGE)
+        if offer is not None:
+            self._notify(title, message, offer)
+        else:
+            self._notify(title, message)
         return key
 
 
