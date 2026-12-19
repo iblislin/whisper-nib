@@ -21,6 +21,9 @@ program (a210aeb), so a failed test is never retried automatically.
 4. **Time itself under test:** the tolerance is one-sided (a stall only makes things longer).
 5. A thread the test started, or made the program start, is joined in a cleanup: a late one writes
    into the next test's state (#136).
+6. **A shard that stops answering is not "slow".** The runner ends a shard whose one test passes 300 s
+   (`WW_TEST_LIMIT_S`) and writes every thread's stack into `shard-NN.log` (#194): read that log for
+   the wait (a lock, a join, a Qt call that `assert_within` cannot reach) and bound or remove it.
 
 Check a changed module with `python tests/stall_helper.py --seed N --gap-min 0 --gap-max 0.25 --
 <test command>`: it stops the whole process tree for 150 to 400 ms at random moments, and prints
