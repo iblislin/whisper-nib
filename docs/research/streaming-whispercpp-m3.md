@@ -27,10 +27,13 @@ decoder 解碼，產生和 app 的 PyTorch 引擎（`whisper_stream_engine.py`�
 - **速度**（這台 RTX 5060 Ti，有其他工作）：每步中位數／p90 Vulkan f16 **98／122 ms**、CUDA f16 **60／76 ms**；PyTorch 引擎
   同樣的輸入 202／334 ms [M]。**GTX 1650（Vulkan）f16 481／517 ms**（block 202、ahead 172、decoder 102），q8_0 510／551 ms；
   ONNX blockcausal1 在同一張卡是 p90 約 1.37–1.49 s。#170 的「p90 < 0.5 s」**還差約 17 ms，沒有達到** [M]。
+  **M3b（§11）之後達到**：GTX 1650 f16 每步 **393／432 ms**、q8_0 416／453 ms（patch 0008–0010）[M]。
 - **GPU 記憶體**（整個 process，含模型）：Vulkan f16 2.09–2.32 GB、CUDA f16 2.31 GB、q8_0 1.35／1.59 GB；GTX 1650 整張卡
   增加 f16 2.02 GB、q8_0 1.30 GB [M]。decoder 自己的 cache 40 MB、compute buffer 約 170 MB [M]。
 - **patch**：fork branch `block-causal-m3` 在 M2 的 3 個 commit 之後加 4 個：內部 decoder、串流 API v2、測試程式、
   「最後一個 look-ahead 只算一次」（數學上相同，GTX 1650 每步省約 50 ms）。`git am` 7 個 patch 到 v1.9.6 得到的樹與 fork 相同 [M]。
+- **M3b（§11，2026-12-20）**：再加 3 個 patch（`block-causal-m3b`，共 10 個）：cross-attention 記憶只算新的 frame、block
+  與 decoder 的額外 look 合成一次 encoder pass、單 token decoder graph 重用。GTX 1650 f16 每步 469／517 → **393／432 ms**。
 
 ## 1. C API（版本 2）
 
@@ -176,7 +179,7 @@ GELU 和 encoder 一樣可選 erf（預設，同 PyTorch）[S]。whisper.cpp 原
 | f16（patch 0007 之前） | 529 / 578 | 197 / 212 | 225 / 239 | 102 / 143 | 725 | 2,683 | 2,085 MiB |
 
 - ONNX blockcausal1 在同一張卡的每步 p90 約 1.37–1.49 s（`streaming-d-ctc.md` 引用的 #71 量測）；whisper.cpp 約快 2.7–2.9 倍。
-- #170 的完成條件「p90 < 0.5 s」：f16 517 ms，**差約 17 ms 沒達到**。可以再省的地方見 §8 [G]。
+- #170 的完成條件「p90 < 0.5 s」：f16 517 ms，**差約 17 ms 沒達到**。M3b（§11）之後 f16 432 ms、q8_0 453 ms，已達到 [M]。
 - 結束時把剩下的 block 編到 1500 frame 在 GTX 1650 要 2.6 s；這是 app 的 `Piece.step` 最後一步的定義（M2 的 `final_frames`），
   M4 若只需要預覽可以縮短，但會和 PyTorch 的最後一步不同 [G]。
 
@@ -202,7 +205,7 @@ fork branch `block-causal-m3`（從 `block-causal-m2` 開出，以 v1.9.6 `96ec4
 ## 7. 重現
 
 ```bash
-git am packaging/whisper.cpp/patches/000*.patch                     # 在 whisper.cpp v1.9.6（96ec4d9）上
+git am packaging/whisper.cpp/patches/*.patch                        # 在 whisper.cpp v1.9.6（96ec4d9）上
 cmake -B build -DGGML_VULKAN=ON && cmake --build build --target whisper-stream-decode
 python tools/streaming-d/wcpp_stream_ref.py wav2f32 clip.wav clip.f32
 printf 'clip\tclip.f32\n' > takes.tsv                                # 一行一個 take：名稱<TAB>PCM
@@ -226,8 +229,8 @@ build/bin/whisper-stream-decode -m <model> --api-test
 - **慢步驟**：`get_text` 的三段時間相加就是一步的時間，可直接餵給 `_timed()`。
 - **模型載入**：用 `whisper_init_from_file_with_params_no_state`，不需要 whisper.cpp 自己的 state（省掉整個 encoder 的
   compute buffer）[M：測試程式就是這樣載入]。
-- **GTX 1650 的 0.5 s**：還差約 17 ms。可以試的 [G]：logits 的 suppress 與 argmax 放到 GPU（現在每個 pass 下載 51,866 個 float）；
-  decoder 的 cross-attention 記憶在保留的 frame 不變時只算新增的部分；block 與 ahead 的 log-mel 共用；q8_0 的 decoder 權重。
+- **GTX 1650 的 0.5 s**：M3b 已達到（§11）。這裡原本列的候選中，cross-attention 記憶只算新增部分、block 與 ahead 共用
+  log-mel 已做（patch 0008、0009）；suppress 與 argmax 放到 GPU 試過、在 Vulkan 反而變慢，沒有保留。
 - **Windows**：這次的 exe 是 zig 交叉編譯（靜態、只需系統 DLL 與 `vulkan-1.dll`）；MSVC 沒有編過（M1）。
 
 ## 9. 換成 r6-blockcausal1（#189）要什麼
@@ -250,3 +253,129 @@ large-v3-turbo 的形狀（n_audio_ctx 1500、128 mel、decoder 4 層 20 head、
 - PyTorch fp32 的參考只跑了 5 段（工作站 CPU 太忙），全部 5/5 與 fp16 相同；fp16 雜訊的判斷主要靠 C 的 CPU 子集 [M]。
 - Metal、MSVC 沒有建置或測試。
 - 速度數字都在有其他工作的機器上量；工作站有 7 次取樣時另一個 GPU 工作也在跑 [M]。
+
+## 11. M3b：GTX 1650 的每步 p90 壓到 0.5 s 以下（2026-12-20）
+
+目標：GTX 1650（Vulkan、f16）每步（block ＋ ahead ＋ decoder）p90 < 0.5 s，輸出只能有 fp16 雜訊等級的變化。fork branch
+`block-causal-m3b`（從 `block-causal-m3` 開出）加 3 個 patch；一個試過的作法沒有保留。
+
+### 11.1 結果
+
+**GTX 1650**（Vulkan、Windows、zig 交叉編譯的 exe；同一個量測時段、同樣 27 個 take，WhisperNib 關閉；毫秒，中位數／p90）[M]：
+
+| | 步驟 | block | ahead | decoder | 切段 encode／decode | 結束 encode | 卡上增加 |
+|---|---|---|---|---|---|---|---|
+| M3（patch 0001–0007）f16 | 469 / 517 | 197 / 209 | 166 / 175 | 102 / 152 | 597 / 89 | 2,538 | 1,995 MiB |
+| ＋0008 cross-attention 記憶只算新的 frame | 461 / 502 | 195 / 207 | 165 / 175 | 97 / 142 | 588 / 77 | 2,515 | 1,995 MiB |
+| ＋0009 block 與 ahead 一次 encoder pass | 405 / 460 | 304 / 322（含 ahead） | — | 98 / 146 | 590 / 77 | 2,518 | 2,005 MiB |
+| ＋0010 decoder graph 重用（**M3b**）f16 | **393 / 432** | 306 / 322（含 ahead） | — | 86 / 122 | 593 / 74 | 2,526 | 2,010 MiB |
+| M3 q8_0 | 499 / 562 | 219 / 238 | 182 / 200 | 99 / 137 | 651 / 87 | 2,851 | 1,398 MiB |
+| M3b q8_0 | **416 / 453** | 332 / 355（含 ahead） | — | 80 / 115 | 650 / 69 | 2,748 | 1,372 MiB |
+
+- 「卡上增加」是整張卡的峰值減開始前的值。程式自己多配置的：encoder 的 compute buffer 9.0 → 18.3 MB、decoder 的 decode
+  compute buffer 117.6 → 126.8 MB，合計約 +18.5 MB [M：init 的 log]。
+- f16 的每一個版本（包含 M3）在這個時段都有一步約 8 s 的離群值（第一個 take 的第一步），q8_0 沒有；§5 那次量的 M3
+  沒有。原因沒有查，推測是驅動的 shader 快取在 WhisperNib 重新啟動後失效 [G]。p90 不受影響。
+- 文字結果見 §11.3；api-test 在 GTX 1650 上 43/43 PASS [M]。
+
+**工作站**（RTX 5060 Ti；M2 的 636 s 錄音，281 步；每個 patch 與它前一版交替執行，ms 中位數／p90）[M]：
+
+| patch（與前一版比） | Vulkan f16 步驟 | Vulkan decoder | Vulkan block ＋ ahead | CUDA f16 步驟 | CUDA decoder | CUDA block ＋ ahead |
+|---|---|---|---|---|---|---|
+| 0008 | 100/151 → 96/128 | 44.7 → 42.4 | 55.9 → 54.9 | 55/69 → 58/71 | 23.8 → 24.7 | 30.9 → 33.3 |
+| （GPU argmax，退回） | 97/132 → 99/136 | 41.6 → 44.5 | 55.1 → 54.0 | 54/67 → 54/69 | 22.6 → 22.1 | 30.7 → 32.1 |
+| 0009 | 93/118 → **72/101** | 37.9 → 38.5 | 52.5 → **33.2** | 61/74 → **47/60** | 26.1 → 21.8 | 34.7 → **25.5** |
+| 0010 | 72/98 → 67/89 | 37.1 → **31.8** | 33.0 → 34.0 | 46/59 → 47/59 | 21.5 → 21.9 | 24.7 → 24.8 |
+
+- 每一列是一次交替量測（GPU argmax 與 0010 各兩輪取平均）。工作站同時有其他工作，同一個版本在不同列的數字會差幾 ms。
+- 模擬 GTX 1650（沒有 matrix core）的 `GGML_VK_DISABLE_COOPMAT=1 GGML_VK_DISABLE_COOPMAT2=1`：0009 的 block ＋ ahead
+  102.7 → 78.6 ms，0010 的 decoder 41.8 → 36.3 ms [M]。
+- M3 → M3b 一起量（另一個 CPU 重的工作在跑、load average 20–30，兩輪平均）：Vulkan f16 101/133 → 87/119、CUDA f16 63/79 →
+  55/68、Vulkan q8_0 108/144 → 76/103、CUDA q8_0 57/67 → 53/62。GPU（process 峰值）Vulkan f16 2.04–2.07 → 2.05–2.20 GB、
+  CUDA f16 2,312 → 2,326 MiB、q8_0 1,594 → 1,610 MiB（CUDA）[M]。
+
+### 11.2 每個作法
+
+先在工作站用 Vulkan 的 perf logger（`GGML_VK_PERF_LOGGER=1`，關掉 matrix core 模擬 GTX 1650）看每個 op 的時間 [M]：
+
+- **encoder pass 的時間幾乎不隨列數變**：200 列（block）一次 48 ms、150 列（ahead）一次 46 ms；1280×1280 的 matmul 兩者都約
+  123 µs。每一步跑兩次 pass，所以合成一次 pass 是最大的槓桿。flash attention 每次約 3 ms，不是瓶頸；不用 flash attention
+  （`-nfa`）也沒有比較快。
+- **decoder 每個 pass**：GPU 上約 1.9 ms，wall time 約 3.5 ms。暫時加計時：建 graph 0.06 ms、`ggml_backend_sched_alloc_graph`
+  0.8–0.9 ms、計算（含送出與等待）2.4 ms、讀回 logits 與 alignment 權重 0.2–0.3 ms。
+- cross-attention 記憶（每步一次）GPU 約 2.3 ms；log-mel 每次約 3 ms（M2 測試程式在 cat3：約 70 次共 227 ms）。
+
+**0008 cross-attention 記憶只算新的 frame**（保留，輸出不變）。cross-attention 的 key／value 改成每層固定 1500 frame 的
+間距，`whisper_block_decoder_set_memory` 多一個 `n_same`：前 `n_same` 個 frame 與目前的記憶相同，只算後面的。stream
+傳入這段已保留、decoder 記憶裡已經有的 frame（下一個 block 步驟、以及這段的最後一次解碼）[S]。每步從最多 1500 frame
+變成約 250 frame（新的 block ＋ look-ahead）。工作站 Vulkan 與 CUDA 的 307 步**完全相同**；GTX 1650 decoder 102 → 97 ms [M]。
+
+**GPU 上的 suppress ＋ argmax**（試過，**退回**）。logits 加上一個常駐的 bias（被抑制的 token 是 −∞）再在後端取 argmax，
+alignment 權重也在後端取 argmax，只讀回 2 個整數。輸出 307/307 相同，但 Vulkan 的 decoder 每步慢 3–5 ms，CUDA 不變 [M]。
+推測是 Vulkan 的 argmax 只用一個 workgroup 掃 51,866 個值，比讀回 200 KB 還慢 [G]。這個 patch 沒有進系列。
+
+**0009 block 與 decoder 的額外 look 一次 encoder pass**（保留，數學上相同）。原本每個 block 步驟跑兩次 encoder：block
+（保留的 frame 之後 200 frame，看保留的 frame 與自己）與 ahead（新保留的 100 frame 之後 150 frame，看保留的 frame、block
+保留的部分與自己）。新的 `whisper_block_encode2` 把兩組 query 接成 350 列：convolution 只算一次（兩組 frame 重疊，每個
+frame 的 convolution 輸出與位置編碼相同），attention 加 mask，讓每一列看到的 key 正好是它自己那次呼叫會看到的
+（ahead 的列看不到 block 的 look-ahead）[S]。log-mel 也只建一次（原本 block 與 ahead 各建一次，即候選 (c)）。
+只在額外 look 是單一呼叫、且兩組 key 放得進 30 s 的 cache 時使用；預設切段（24 s）時一定成立，否則照舊跑兩次 [S]。
+時間：block 的時間包含 ahead，`ahead_ms` 是 0。
+
+- 驗證邏輯：CPU 後端（fp32 計算）上，同一段錄音的 decode stream（合併）與不 decode 的 stream（兩次 pass，
+  `whisper_stream_ahead(50)`）的 frame：block 與 look-ahead **完全相同**，ahead 相對誤差中位數 8.7e-5、最大 2.2e-4（long_02，11 步）[M]。
+- GPU 上同樣的比較：ahead 相對誤差中位數 1.5–2.4 %（Vulkan、CUDA），CUDA 的 block 也有 1.5 %、關掉 matrix core 的 Vulkan
+  block 3.8 %（attention 多了被 mask 的 key，kernel 的加總順序不同；有 matrix core 的 Vulkan block 完全相同）[M]。這和 M2 §3 的 encoder 對 PyTorch 的 fp16 差（1–3 %）、以及 M2 的比對
+  （`whisper-stream-encode -r`，6/6 PASS）同一等級：32 層 fp16 會把很小的捨入差放大到這個程度，方向是隨機的。
+
+**0010 decoder graph 重用**（保留）。self-attention cache 的寫入改用 `ggml_set_rows`（位置當輸入），attention 讀全部 448 個
+cache 位置、用 mask 擋掉還沒寫的位置，所以單 token 的 graph 形狀和位置無關：同一個記憶上第一次建好、配置好之後，後面
+的 pass 只更新輸入就計算，省掉每個 pass 的建 graph 與 `sched_alloc` [S]。Vulkan decoder 每步少 5 ms（工作站）、GTX 1650
+少 12 ms；CUDA 不變 [M]。輸出：Vulkan 307/307 相同、CUDA 306/307（一個暫定文字）[M]。
+
+沒有做的：q8_0 只用在 decoder（會改變輸出，超出 fp16 雜訊）；encoder matmul 的 shader 本身。
+
+### 11.3 正確性
+
+357 個 take（§3 的同一批）對 PyTorch fp16 參考，以及對 M3 同一後端的結果 [M]：
+
+| C 後端 | 每步完全相同（對 PyTorch） | 定稿相同 | 最後文字相同 | 對 M3 同後端：每步／最後文字 |
+|---|---|---|---|---|
+| Vulkan f16 M3 → M3b | 1,290 → **1,339** | 1,325 → 1,373 | 345 → 347 | 1,417／355 |
+| CUDA f16 M3 → M3b | 1,326 → **1,228** | 1,359 → 1,269 | 348 → 342 | 1,334／346 |
+| Vulkan q8_0 M3 → M3b | 1,302 → 1,295 | 1,357 → 1,345 | 345 → 345 | 1,433／355 |
+| CUDA q8_0 M3 → M3b | 1,124 → 1,059 | 1,208 → 1,135 | 327 → 322 | 1,145／334 |
+| CUDA f16 不用 flash attention（`-nfa`）M3 → M3b | 1,351 → 1,284 | 1,388 → 1,322 | 350 → 347 | 1,351／351 |
+| CPU f16，68 take 子集 M3 → M3b | 225 → 225（/232） | 230 → 230 | 67 → 67（/68） | **232／68（全部相同）** |
+| GTX 1650 Vulkan f16，27 take M3 → M3b | 136 → **141**（/162） | 145 → 147 | 24 → 24 | 157／27 |
+| GTX 1650 Vulkan q8_0，27 take M3 → M3b | 108 → 109 | 116 → 118 | 23 → 23 | 143／26 |
+
+最後文字的 CER（#176 的 `score_ctc.py --s2twp`，配對 bootstrap 95 %；括號是對 PyTorch 的差與區間）[M]：
+
+| 集合 | PyTorch | Vulkan f16 M3 → M3b | CUDA f16 M3 → M3b | CUDA f16 `-nfa` M3 → M3b |
+|---|---|---|---|---|
+| CV300 | 6.08 | 6.08 → 6.08（0.00，[0.00, 0.00]） | 6.08 → 6.08（0.00，[0.00, 0.00]） | 6.12 → 6.12 |
+| 長輸入 | 6.55 | 6.50 → 6.55（0.00，[0.00, 0.00]） | 6.46 → **6.64**（+0.09，[−0.09, +0.31]） | 6.59 → 6.55 |
+| 串接 | 6.20 | 6.15 → 6.20（0.00，[−0.18, +0.18]） | 6.15 → 6.24（+0.05，[−0.09, +0.19]） | 6.20 → 6.20 |
+
+- **Vulkan f16**（GTX 1650 用的後端）：三個集合都落在 M3 的區間內，而且更接近 PyTorch（每步相同多 49 步）。q8_0 的 Vulkan
+  CER 與 M3 完全相同（三個集合都 0 個不同）；CUDA q8_0 6.04／6.50／6.33 → 5.87／6.50／6.20。
+- **CUDA f16 的長輸入與串接超出 M3 的區間**（M3 的上界是 0.00；M3b 是 +0.09、+0.05），配對比 M3 是 +0.18 [0.00, +0.48]、
+  +0.09 [0.00, +0.22]：下界剛好是 0。M3b 自己對 PyTorch 的區間包含 0。判斷為 fp16 雜訊的根據：同一份 M3 程式只換掉
+  flash attention（`-nfa`），長輸入就從 6.46 變成 6.59、每步相同從 1,326 變成 1,351；M3b 的 6.64 在這個範圍的邊上。
+  CUDA 的每步相同數兩種 attention 都比 M3 少（−98、−67），Vulkan 則多 49。長 take 裡第一個不同之後整個 take 都會不同，
+  每步相同數的變異很大。邏輯沒有改變結果的證據：計算最接近 fp32 的 CPU 後端上，M3b 與 M3 在 68 個 take 的 232 步
+  **全部相同** [M]；所以 GPU 上的差是 fp16 捨入換了一種實現，CUDA 上的減少是否系統性沒有定論 [G]。
+- 與 PyTorch 不同的最後文字（CUDA f16 15 段、Vulkan f16 10 段）逐段看過：多數是 1–2 個同音字（「服／迫」「臨／鈴」
+  「不可／補課」）或繁簡寫法（「台／臺」），兩段是整段 4–6 個逗號的有無，一段多一個字，與 §3 同類 [M]。
+
+### 11.4 patch 與重現
+
+- 系列變成 10 個（`packaging/whisper.cpp/patches/`，README 有行數）：0001–0007 內容不變（只有標題列的編號換行不同），
+  新增 0008–0010。`git am` 到 v1.9.6 的乾淨 checkout，樹與 fork `block-causal-m3b` 相同；0008–0010 各自以 `-Wall -Wextra`
+  建置（CPU）成功，0 個警告 [M]。
+- 只改 `src/whisper.cpp`、`src/whisper-block.h`、`src/whisper-stream.cpp`（內部 API）；`whisper-stream.h` 與 `whisper.h`、
+  ggml 都沒有改，C API 與 API 版本不變 [S]。api-test 43/43（工作站 Vulkan、CUDA、GTX 1650），M2 的 encoder 比對 6/6 PASS [M]。
+- 重現同 §7；GTX 1650 的量測用 `whisper-stream-decode -L`，27 個 take 與 §5 相同。
+- 注意：工作站上關掉 matrix core 的 Vulkan（只用來模擬）有兩次在程式結束、輸出都已寫完之後 segfault，M3 的程式
+  （加 `-nfa`）與 M3b 的檢查程式各一次；原因沒有查 [M]。

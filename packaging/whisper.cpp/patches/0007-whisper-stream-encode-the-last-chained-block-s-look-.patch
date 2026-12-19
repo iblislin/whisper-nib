@@ -1,7 +1,7 @@
 From c3f3d93280439d1eb807f5566596f9d6aa0b3aea Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sun, 20 Dec 2026 00:55:18 +0800
-Subject: [PATCH 7/7] whisper-stream : encode the last chained block's
+Subject: [PATCH 07/10] whisper-stream : encode the last chained block's
  look-ahead once
 
 When a chain of block calls (the decoder's extra look, a cut, the end

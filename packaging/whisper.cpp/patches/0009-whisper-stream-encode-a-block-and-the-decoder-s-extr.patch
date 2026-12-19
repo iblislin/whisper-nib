@@ -1,0 +1,465 @@
+From d4f19405403178d2a6258eb8aed07ada45b16d2c Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 01:48:49 +0800
+Subject: [PATCH 09/10] whisper-stream : encode a block and the decoder's extra
+ look in one pass
+
+With decoding on, each block step ran the encoder twice: the block
+(200 frames over the kept ones) and then the decoder's extra look (the
+150 frames after the new kept ones, over those). Both now run as one
+encoder pass of 350 rows. whisper_block_encode2 concatenates the two
+queries after one set of convolutions and masks the attention so that
+each row sees exactly the keys its own call would (the look rows: the
+kept frames, the block's kept part and themselves); the log-mel is
+built once for both.
+
+The same in exact arithmetic: on the CPU backend the look frames match
+the two-pass result to 1e-4 (relative). On the GPUs the change is fp16
+noise of the same size as between two backends. On this workstation a
+step's encoder time drops from 52 to 33 ms (Vulkan) and 35 to 26 ms
+(CUDA). The pass is used only when the extra look is one call that fits
+in the 30 s cache (always with the default cut); otherwise two passes
+as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper-block.h    |  18 +++++-
+ src/whisper-stream.cpp |  54 ++++++++++++----
+ src/whisper.cpp        | 141 +++++++++++++++++++++++++++++++----------
+ 3 files changed, 166 insertions(+), 47 deletions(-)
+
+diff --git a/src/whisper-block.h b/src/whisper-block.h
+index 8b0f5f0..9fb074b 100644
+--- a/src/whisper-block.h
++++ b/src/whisper-block.h
+@@ -20,12 +20,14 @@ enum whisper_block_status {
+     WHISPER_BLOCK_ERR_RUN = -3,
+ };
+ 
+-// max_query: the largest n_query a call will use (sizes the compute buffer).
++// max_query: the largest n_query a call will use; max_query2: the largest n_query2 of
++// whisper_block_encode2 (0: not used). Both size the compute buffer.
+ // gelu_erf: exact GELU (as PyTorch); false selects ggml's tanh approximation.
+ // Returns nullptr on failure (logged).
+ struct whisper_block_encoder * whisper_block_encoder_init(
+         struct whisper_context * ctx,
+                            int   max_query,
++                           int   max_query2,
+                           bool   gelu_erf);
+ 
+ void whisper_block_encoder_free(struct whisper_block_encoder * be);
+@@ -52,6 +54,20 @@ int whisper_block_encode(
+                                  int   n_keep,
+                                  int   n_threads);
+ 
++// whisper_block_encode, and in the same call what the next call would compute if it were
++// whisper_block_encode(n_query2, 0): the n_query2 frames after the n_keep kept ones, over the kept
++// frames (including this call's n_keep) and themselves. One encoder pass over n_query + n_query2
++// rows with a mask instead of two passes; the same in exact arithmetic. The output is the n_query
++// rows, then the n_query2 rows. Needs n_past + n_query + n_query2 <= n_audio_ctx (cache room).
++int whisper_block_encode2(
++        struct whisper_block_encoder * be,
++                         const float * mel,
++                                 int   n_len,
++                                 int   n_query,
++                                 int   n_keep,
++                                 int   n_query2,
++                                 int   n_threads);
++
+ const float * whisper_block_encoder_output(const struct whisper_block_encoder * be);
+ 
+ // The model's mel filter bank, laid out [n_mel][n_fft] (n_fft = 1 + WHISPER_N_FFT/2).
+diff --git a/src/whisper-stream.cpp b/src/whisper-stream.cpp
+index 5bbcb17..43cd595 100644
+--- a/src/whisper-stream.cpp
++++ b/src/whisper-stream.cpp
+@@ -96,6 +96,8 @@ struct whisper_stream {
+     std::vector<float> ahead;
+     int ahead_n     = 0;
+     int ahead_first = 0;
++    bool ahead_ready = false; // the block step already encoded the decoder's extra look
++    int max_ahead    = 0;     // the largest extra look the block step encodes with the block
+     std::vector<float> fin;
+     int fin_n         = 0;
+ 
+@@ -331,8 +333,9 @@ void start_piece(whisper_stream & s, int drop) {
+     s.look_n     = 0;
+     s.have_block = false;
+     s.ahead.clear();
+-    s.ahead_n    = 0;
+-    s.mem_kept   = 0;
++    s.ahead_n     = 0;
++    s.ahead_ready = false;
++    s.mem_kept    = 0;
+     whisper_block_encoder_reset(s.be);
+ }
+ 
+@@ -383,13 +386,32 @@ int quiet_cut(const whisper_stream & s, int k) {
+     return lo + best*QUIET_WIN + QUIET_WIN/2;
+ }
+ 
+-int block_step(whisper_stream & s) {
++// the block of step k; with pad >= 0 also the extra look that ahead_impl(pad) would encode next
++// (one encoder pass, whisper_block_encode2), when it is a single call that fits
++int block_step(whisper_stream & s, int pad) {
+     const int n       = need_samples(s.k);
+     const int a       = s.n_kept;
+     const int n_query = std::min(CHUNK + LOOK, MAX_FRAMES - a);
+     const int n_keep  = std::min(CHUNK, n_query);
+-    build_mel_timed(s, n, std::min(MEL_FRAMES, 2*(a + n_query) + 2));
+-    const int rc = encode_block(s, n_query, n_keep);
++    int n_query2 = 0;
++    if (pad >= 0) {
++        const int upto = std::min(MAX_FRAMES, a + n_keep + LOOK + std::min(pad, MAX_FRAMES));
++        n_query2 = upto - (a + n_keep);
++        if (n_query2 > s.max_ahead || a + n_query + n_query2 > MAX_FRAMES) {
++            n_query2 = 0;
++        }
++    }
++    const int n_conv = std::max(n_query, n_keep + n_query2);
++    build_mel_timed(s, n, std::min(MEL_FRAMES, 2*(a + n_conv) + 2));
++    int rc;
++    {
++        const auto t0 = std::chrono::steady_clock::now();
++        rc = n_query2 > 0 ?
++            whisper_block_encode2(s.be, s.mel.data(), s.mel_len, n_query, n_keep, n_query2, s.params.n_threads) :
++            whisper_block_encode (s.be, s.mel.data(), s.mel_len, n_query, n_keep,           s.params.n_threads);
++        s.encode_ms += ms_since(t0);
++        rc = block_status(rc);
++    }
+     if (rc != WHISPER_STREAM_OK) {
+         return rc;
+     }
+@@ -400,8 +422,10 @@ int block_step(whisper_stream & s) {
+     s.n_kept    += n_keep;
+     s.have_block = true;
+     s.last_read  = n;
+-    s.ahead.clear();
+-    s.ahead_n    = 0;
++    s.ahead.assign(o + (size_t) n_query*s.n_state, o + (size_t) (n_query + n_query2)*s.n_state);
++    s.ahead_n     = n_query2;
++    s.ahead_first = s.n_kept;
++    s.ahead_ready = n_query2 > 0;
+     s.k++;
+     return WHISPER_STREAM_OK;
+ }
+@@ -701,9 +725,13 @@ int ahead_impl(whisper_stream & s, int n_pad) {
+ // a block step with params.decode: the extra look, then the decoder over kept + ahead frames
+ int decode_block(whisper_stream & s, int k) {
+     s.t_ahead = 0.0;
+-    s.ahead.clear();
+-    s.ahead_n = 0;
+-    if (s.params.decode_pad >= 0) {
++    if (s.ahead_ready) {
++        s.ahead_ready = false; // encoded with the block (its time is in t_block)
++    } else {
++        s.ahead.clear();
++        s.ahead_n = 0;
++    }
++    if (s.params.decode_pad >= 0 && s.ahead_n == 0) {
+         const auto t0 = std::chrono::steady_clock::now();
+         const int rc = ahead_impl(s, s.params.decode_pad);
+         s.t_ahead = ms_since(t0);
+@@ -832,7 +860,9 @@ struct whisper_stream * whisper_stream_init(
+         return nullptr;
+     }
+ 
+-    s->be = whisper_block_encoder_init(ctx, CHUNK + LOOK, params.gelu == WHISPER_STREAM_GELU_ERF);
++    // with decoding, a block step also encodes the decoder's extra look (LOOK + decode_pad frames)
++    s->max_ahead = params.decode && params.decode_pad >= 0 ? std::min(CHUNK + LOOK, LOOK + params.decode_pad) : 0;
++    s->be = whisper_block_encoder_init(ctx, CHUNK + LOOK, s->max_ahead, params.gelu == WHISPER_STREAM_GELU_ERF);
+     if (!s->be) {
+         delete s;
+         st = WHISPER_STREAM_ERR_MEMORY;
+@@ -934,7 +964,7 @@ int whisper_stream_step(struct whisper_stream * s, int * event) {
+     }
+     const int k = s->k;
+     const auto t0 = std::chrono::steady_clock::now();
+-    int rc = block_step(*s);
++    int rc = block_step(*s, s->bd ? s->params.decode_pad : -1);
+     s->t_block = ms_since(t0);
+     if (rc == WHISPER_STREAM_OK && s->bd) {
+         rc = decode_block(*s, k);
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 738cd3e..3ad5712 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -4091,13 +4091,15 @@ struct whisper_block_encoder {
+     ggml_tensor         * v = nullptr;
+     ggml_backend_buffer_t cache_buf = nullptr;
+ 
+-    int n_ctx     = 0; // frames per layer in the cache (n_audio_ctx)
+-    int max_query = 0;
+-    int n_past    = 0;
++    int n_ctx      = 0; // frames per layer in the cache (n_audio_ctx)
++    int max_query  = 0;
++    int max_query2 = 0; // the largest second query of whisper_block_encode2 (0: none)
++    int n_past     = 0;
+ 
+     bool gelu_erf = true; // exact GELU (as PyTorch); ggml_gelu is the tanh approximation
+ 
+     std::vector<float> inp_mel;
++    std::vector<float> inp_mask;
+     std::vector<float> out;
+ };
+ 
+@@ -4109,10 +4111,16 @@ static void whisper_block_mel_window(int a, int n_query, int n_len, int & s, int
+     drop = a - s/2;
+ }
+ 
++// n_query2 = 0: frames [n_past, n_past + n_query) attend to the kept frames and to each other.
++// n_query2 > 0: in addition, frames [n_past + n_keep, n_past + n_keep + n_query2) as a second query
++// (rows n_query on) that attends to the kept frames, the first n_keep frames of the first query and
++// to itself, through a mask (input "blk_mask"); the convolutions run once over the frames of both.
+ static struct ggml_cgraph * whisper_build_graph_block(
+         whisper_block_encoder & be,
+                           int   n_past,
+                           int   n_query,
++                          int   n_keep,
++                          int   n_query2,
+                           int   n_mel_win,
+                           int   drop) {
+     const auto & wctx    = *be.wctx;
+@@ -4126,7 +4134,9 @@ static struct ggml_cgraph * whisper_build_graph_block(
+     const int n_ctx   = be.n_ctx;
+ 
+     const int n_state_head = n_state/n_head;
+-    const int n_kv         = n_past + n_query;
++    const int n_conv       = n_query2 > 0 ? std::max(n_query, n_keep + n_query2) : n_query; // frames from the convolutions
++    const int n_rows       = n_query + n_query2;
++    const int n_kv         = n_past + n_rows;
+ 
+     struct ggml_init_params params = {
+         /*.mem_size   =*/ be.sched.meta.size(),
+@@ -4150,15 +4160,31 @@ static struct ggml_cgraph * whisper_build_graph_block(
+     cur = ggml_add(ctx0, cur, model.e_conv_2_b);
+     cur = be.gelu_erf ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
+ 
+-    GGML_ASSERT(cur->ne[0] >= drop + n_query);
++    GGML_ASSERT(cur->ne[0] >= drop + n_conv);
+ 
+-    cur = ggml_view_2d(ctx0, cur, n_query, n_state, cur->nb[1], drop*cur->nb[0]);
++    cur = ggml_view_2d(ctx0, cur, n_conv, n_state, cur->nb[1], drop*cur->nb[0]);
+     cur = ggml_cont(ctx0, ggml_transpose(ctx0, cur));
+ 
+-    // absolute positions [n_past, n_past + n_query)
+-    struct ggml_tensor * e_pe = ggml_view_2d(ctx0, model.e_pe, n_state, n_query, model.e_pe->nb[1], n_past*model.e_pe->nb[1]);
++    // absolute positions [n_past, n_past + n_conv)
++    struct ggml_tensor * e_pe = ggml_view_2d(ctx0, model.e_pe, n_state, n_conv, model.e_pe->nb[1], n_past*model.e_pe->nb[1]);
+     cur = ggml_add(ctx0, cur, e_pe);
+ 
++    struct ggml_tensor * mask     = nullptr;
++    struct ggml_tensor * mask_f16 = nullptr;
++    if (n_query2 > 0) {
++        // rows: the first query's frames, then the second query's
++        cur = ggml_concat(ctx0,
++                ggml_view_2d(ctx0, cur, n_state, n_query,  cur->nb[1], 0),
++                ggml_view_2d(ctx0, cur, n_state, n_query2, cur->nb[1], n_keep*cur->nb[1]), 1);
++
++        mask = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_kv, n_rows);
++        ggml_set_name(mask, "blk_mask");
++        ggml_set_input(mask);
++        if (wctx.params.flash_attn) {
++            mask_f16 = ggml_cast(ctx0, mask, GGML_TYPE_F16);
++        }
++    }
++
+     const float KQscale = 1.0f/sqrtf(float(n_state_head));
+ 
+     struct ggml_tensor * inpL = cur;
+@@ -4178,11 +4204,11 @@ static struct ggml_cgraph * whisper_build_graph_block(
+             // overwritten by the next call
+             const size_t el = ggml_element_size(be.k);
+             ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcur,
+-                        ggml_view_1d(ctx0, be.k, n_query*n_state, el*n_state*((size_t) il*n_ctx + n_past))));
++                        ggml_view_1d(ctx0, be.k, n_rows*n_state, el*n_state*((size_t) il*n_ctx + n_past))));
+             ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcur,
+-                        ggml_view_1d(ctx0, be.v, n_query*n_state, el*n_state*((size_t) il*n_ctx + n_past))));
++                        ggml_view_1d(ctx0, be.v, n_rows*n_state, el*n_state*((size_t) il*n_ctx + n_past))));
+ 
+-            struct ggml_tensor * Q = ggml_permute(ctx0, ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_query), 0, 2, 1, 3);
++            struct ggml_tensor * Q = ggml_permute(ctx0, ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_rows), 0, 2, 1, 3);
+ 
+             struct ggml_tensor * K = ggml_view_3d(ctx0, be.k,
+                     n_state_head, n_kv, n_head,
+@@ -4193,14 +4219,14 @@ static struct ggml_cgraph * whisper_build_graph_block(
+                     el*n_state, el*n_state_head, el*n_state*(size_t) n_ctx*il);
+ 
+             if (wctx.params.flash_attn) {
+-                cur = ggml_flash_attn_ext(ctx0, Q, K, V, nullptr, KQscale, 0.0f, 0.0f);
+-                cur = ggml_reshape_2d(ctx0, cur, n_state, n_query);
++                cur = ggml_flash_attn_ext(ctx0, Q, K, V, mask_f16, KQscale, 0.0f, 0.0f);
++                cur = ggml_reshape_2d(ctx0, cur, n_state, n_rows);
+             } else {
+                 struct ggml_tensor * KQ = ggml_mul_mat(ctx0, K, Q);
+-                struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, nullptr, KQscale, 0.0f);
++                struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, mask, KQscale, 0.0f);
+                 struct ggml_tensor * Vt = ggml_cont(ctx0, ggml_permute(ctx0, V, 1, 0, 2, 3));
+                 struct ggml_tensor * KQV = ggml_mul_mat(ctx0, Vt, KQ_soft_max);
+-                cur = ggml_cont_2d(ctx0, ggml_permute(ctx0, KQV, 0, 2, 1, 3), n_state, n_query);
++                cur = ggml_cont_2d(ctx0, ggml_permute(ctx0, KQV, 0, 2, 1, 3), n_state, n_rows);
+             }
+         }
+ 
+@@ -4230,23 +4256,24 @@ static struct ggml_cgraph * whisper_build_graph_block(
+     return gf;
+ }
+ 
+-struct whisper_block_encoder * whisper_block_encoder_init(struct whisper_context * ctx, int max_query, bool gelu_erf) {
++struct whisper_block_encoder * whisper_block_encoder_init(struct whisper_context * ctx, int max_query, int max_query2, bool gelu_erf) {
+     if (!ctx) {
+         return nullptr;
+     }
+ 
+     const auto & hparams = ctx->model.hparams;
+ 
+-    if (max_query <= 0 || max_query > hparams.n_audio_ctx) {
+-        WHISPER_LOG_ERROR("%s: bad max_query %d\n", __func__, max_query);
++    if (max_query <= 0 || max_query2 < 0 || max_query + max_query2 > hparams.n_audio_ctx) {
++        WHISPER_LOG_ERROR("%s: bad max_query %d, max_query2 %d\n", __func__, max_query, max_query2);
+         return nullptr;
+     }
+ 
+     auto * be = new whisper_block_encoder;
+-    be->wctx      = ctx;
+-    be->n_ctx     = hparams.n_audio_ctx;
+-    be->max_query = max_query;
+-    be->gelu_erf  = gelu_erf;
++    be->wctx       = ctx;
++    be->n_ctx      = hparams.n_audio_ctx;
++    be->max_query  = max_query;
++    be->max_query2 = max_query2;
++    be->gelu_erf   = gelu_erf;
+ 
+     be->backends = whisper_backend_init(ctx->params);
+     if (be->backends.empty() || !whisper_backend_supports_buffers(be->backends, ctx->model.buffers)) {
+@@ -4277,13 +4304,14 @@ struct whisper_block_encoder * whisper_block_encoder_init(struct whisper_context
+         WHISPER_LOG_INFO("%s: block cache size = %7.2f MB\n", __func__, 2.0*ggml_nbytes(be->k)/1e6);
+     }
+ 
+-    // compute buffer: the worst case is a full query over the longest past
++    // compute buffer: the worst case is a full query (and second query) over the longest past
+     {
+-        const int n_past = be->n_ctx - max_query;
++        const int n_rows = max_query + max_query2;
++        const int n_past = be->n_ctx - n_rows;
+         int s, e, drop;
+-        whisper_block_mel_window(n_past, max_query, 2*be->n_ctx, s, e, drop);
++        whisper_block_mel_window(n_past, n_rows, 2*be->n_ctx, s, e, drop);
+         const bool ok = whisper_sched_graph_init(be->sched, be->backends, [&]() {
+-            return whisper_build_graph_block(*be, n_past, max_query, e - s, drop);
++            return whisper_build_graph_block(*be, n_past, max_query, max_query, max_query2, e - s, drop);
+         });
+         if (!ok) {
+             WHISPER_LOG_ERROR("%s: failed to init the block allocator\n", __func__);
+@@ -4328,32 +4356,37 @@ int whisper_block_encoder_set_n_past(struct whisper_block_encoder * be, int n_pa
+     return WHISPER_BLOCK_OK;
+ }
+ 
+-int whisper_block_encode(
++static int whisper_block_encode_impl(
+         struct whisper_block_encoder * be,
+                          const float * mel,
+                                  int   n_len,
+                                  int   n_query,
+                                  int   n_keep,
++                                 int   n_query2,
+                                  int   n_threads) {
+     const auto & hparams = be->wctx->model.hparams;
+     const int n_mels  = hparams.n_mels;
+     const int n_state = hparams.n_audio_state;
+     const int n_past  = be->n_past;
++    const int n_conv  = n_query2 > 0 ? std::max(n_query, n_keep + n_query2) : n_query;
++    const int n_rows  = n_query + n_query2;
+ 
+-    // the kept outputs read mel frames up to 2*(n_past + n_query); frames from n_len on are
+-    // the zero padding, which is right only at the end of the 30 s window
++    // the outputs read mel frames up to 2*(n_past + n_conv); frames from n_len on are the zero
++    // padding, which is right only at the end of the 30 s window
+     if (!mel || n_query <= 0 || n_query > be->max_query || n_keep < 0 || n_keep > n_query ||
+-        n_past + n_query > be->n_ctx || 2*(n_past + n_query) > n_len + 1 || n_len > 2*be->n_ctx) {
+-        WHISPER_LOG_ERROR("%s: bad call: n_past %d, n_query %d, n_keep %d, n_len %d\n", __func__, n_past, n_query, n_keep, n_len);
++        n_query2 < 0 || n_query2 > be->max_query2 || n_past + n_rows > be->n_ctx ||
++        2*(n_past + n_conv) > n_len + 1 || n_len > 2*be->n_ctx) {
++        WHISPER_LOG_ERROR("%s: bad call: n_past %d, n_query %d, n_keep %d, n_query2 %d, n_len %d\n", __func__,
++                n_past, n_query, n_keep, n_query2, n_len);
+         return WHISPER_BLOCK_ERR_ARG;
+     }
+ 
+     int s, e, drop;
+-    whisper_block_mel_window(n_past, n_query, n_len, s, e, drop);
++    whisper_block_mel_window(n_past, n_conv, n_len, s, e, drop);
+ 
+     auto & sched = be->sched.sched;
+ 
+-    ggml_cgraph * gf = whisper_build_graph_block(*be, n_past, n_query, e - s, drop);
++    ggml_cgraph * gf = whisper_build_graph_block(*be, n_past, n_query, n_keep, n_query2, e - s, drop);
+ 
+     if (!ggml_backend_sched_alloc_graph(sched, gf)) {
+         WHISPER_LOG_ERROR("%s: failed to allocate the graph\n", __func__);
+@@ -4371,6 +4404,22 @@ int whisper_block_encode(
+         ggml_backend_tensor_set(t, be->inp_mel.data(), 0, be->inp_mel.size()*sizeof(float));
+     }
+ 
++    if (n_query2 > 0) {
++        // keys [0, n_past) are the kept frames, then the rows of this call
++        const int n_kv = n_past + n_rows;
++        be->inp_mask.assign((size_t) n_kv*n_rows, -INFINITY);
++        for (int r = 0; r < n_rows; ++r) {
++            float * m = be->inp_mask.data() + (size_t) r*n_kv;
++            if (r < n_query) {
++                std::fill(m, m + n_past + n_query, 0.0f);
++            } else {
++                std::fill(m, m + n_past + n_keep, 0.0f);
++                std::fill(m + n_past + n_query, m + n_kv, 0.0f);
++            }
++        }
++        ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "blk_mask"), be->inp_mask.data(), 0, be->inp_mask.size()*sizeof(float));
++    }
++
+     if (!ggml_graph_compute_helper(sched, gf, n_threads, false)) {
+         ggml_backend_sched_reset(sched);
+         return WHISPER_BLOCK_ERR_RUN;
+@@ -4378,7 +4427,7 @@ int whisper_block_encode(
+ 
+     {
+         struct ggml_tensor * t = ggml_graph_get_tensor(gf, "blk_out");
+-        be->out.resize((size_t) n_query*n_state);
++        be->out.resize((size_t) n_rows*n_state);
+         ggml_backend_tensor_get(t, be->out.data(), 0, be->out.size()*sizeof(float));
+     }
+ 
+@@ -4389,6 +4438,30 @@ int whisper_block_encode(
+     return WHISPER_BLOCK_OK;
+ }
+ 
++int whisper_block_encode(
++        struct whisper_block_encoder * be,
++                         const float * mel,
++                                 int   n_len,
++                                 int   n_query,
++                                 int   n_keep,
++                                 int   n_threads) {
++    return whisper_block_encode_impl(be, mel, n_len, n_query, n_keep, 0, n_threads);
++}
++
++int whisper_block_encode2(
++        struct whisper_block_encoder * be,
++                         const float * mel,
++                                 int   n_len,
++                                 int   n_query,
++                                 int   n_keep,
++                                 int   n_query2,
++                                 int   n_threads) {
++    if (n_query2 <= 0) {
++        return WHISPER_BLOCK_ERR_ARG;
++    }
++    return whisper_block_encode_impl(be, mel, n_len, n_query, n_keep, n_query2, n_threads);
++}
++
+ const float * whisper_block_encoder_output(const struct whisper_block_encoder * be) {
+     return be->out.data();
+ }
+-- 
+2.56.1
+

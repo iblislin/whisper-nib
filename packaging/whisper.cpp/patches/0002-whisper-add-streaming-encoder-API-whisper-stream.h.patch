@@ -1,7 +1,7 @@
 From 16725001e3db18db86b79da38cc6683d289c7f45 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sat, 19 Dec 2026 22:45:46 +0800
-Subject: [PATCH 2/7] whisper : add streaming encoder API (whisper-stream.h)
+Subject: [PATCH 02/10] whisper : add streaming encoder API (whisper-stream.h)
 
 A stream takes 16 kHz PCM incrementally, computes the log-mel itself
 with a causal floor (loudest frame so far less 8), runs one 2 s block

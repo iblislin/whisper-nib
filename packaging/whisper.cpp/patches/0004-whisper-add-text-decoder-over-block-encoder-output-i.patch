@@ -1,7 +1,7 @@
 From ab3dcf26a72e82eb1c7ebd4a200b949efc75ad24 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sun, 20 Dec 2026 00:18:24 +0800
-Subject: [PATCH 4/7] whisper : add text decoder over block encoder output
+Subject: [PATCH 04/10] whisper : add text decoder over block encoder output
  (internal)
 
 A decoder for encoder frames computed outside whisper.cpp's encoder:

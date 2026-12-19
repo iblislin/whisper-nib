@@ -17,6 +17,9 @@ C API（`include/whisper-stream.h`）。設計、驗證與數字：`docs/researc
 | `0005-whisper-decode-text-in-the-streaming-API-whisper-str.patch` | 串流 API v2：`params.decode`、`whisper_stream_get_text`／`get_tokens`、`ERR_ABORTED` | `include/whisper-stream.h` +63 / −8、`src/whisper-stream.cpp` +481 / −13 |
 | `0006-examples-add-whisper-stream-decode-test-program.patch` | 測試程式 `whisper-stream-decode` | `examples/stream-decode/stream-decode.cpp` +416、`examples/stream-decode/CMakeLists.txt` +8、`examples/CMakeLists.txt` +1 |
 | `0007-whisper-stream-encode-the-last-chained-block-s-look-.patch` | 連續 block 呼叫的最後一個 look-ahead 只算一次（數學上相同） | `src/whisper-stream.cpp` +9 / −2 |
+| `0008-whisper-compute-only-the-new-frames-of-the-decoder-s.patch` | decoder 的 cross-attention 記憶只算新的 frame（輸出不變） | `src/whisper.cpp` +29 / −14、`src/whisper-stream.cpp` +19 / −6、`src/whisper-block.h` +4 / −1 |
+| `0009-whisper-stream-encode-a-block-and-the-decoder-s-extr.patch` | block 與 decoder 的額外 look 合成一次 encoder pass（mask，數學上相同） | `src/whisper.cpp` +107 / −34、`src/whisper-stream.cpp` +42 / −12、`src/whisper-block.h` +17 / −1 |
+| `0010-whisper-reuse-the-decoder-s-one-token-graph-from-pas.patch` | 單 token 的 decoder graph 在同一個記憶上重用（set_rows ＋ mask） | `src/whisper.cpp` +64 / −24 |
 
 合計 14 個檔；ggml 與 `include/whisper.h` 沒有改。
 
@@ -25,8 +28,8 @@ C API（`include/whisper-stream.h`）。設計、驗證與數字：`docs/researc
 ```bash
 git clone https://github.com/ggml-org/whisper.cpp && cd whisper.cpp
 git checkout v1.9.6                         # 96ec4d9
-git am <WhisperNib>/packaging/whisper.cpp/patches/000*.patch
-# 不要 commit 的話：git apply <WhisperNib>/packaging/whisper.cpp/patches/000*.patch
+git am <WhisperNib>/packaging/whisper.cpp/patches/*.patch
+# 不要 commit 的話：git apply <WhisperNib>/packaging/whisper.cpp/patches/*.patch
 cmake -B build -DGGML_VULKAN=ON             # 或 -DGGML_CUDA=ON；兩者都不加就是 CPU
 cmake --build build --config Release --target whisper whisper-stream-encode whisper-stream-decode
 ```
@@ -45,7 +48,7 @@ build/bin/whisper-stream-decode -m <large-v3-turbo 結構的 ggml 模型> --api-
 
 ## 更新 patch
 
-patch 由 fork 的 `block-causal-m3` branch 產生（`git format-patch 96ec4d9..block-causal-m3`）。改 patch 時整個系列一起換，
+patch 由 fork 的 `block-causal-m3b` branch 產生（`git format-patch 96ec4d9..block-causal-m3b`）。改 patch 時整個系列一起換，
 並在上面的表更新行數。
 
 ## 授權
