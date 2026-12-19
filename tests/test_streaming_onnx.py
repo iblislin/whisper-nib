@@ -108,5 +108,64 @@ class Features(unittest.TestCase):
                          'control: the whole-window floor does see the later sound')
 
 
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
+class Scoring(unittest.TestCase):
+    """score.py: the numbers the int8 / int4 comparison rests on."""
+
+    def rows(self, tmp, steps):
+        import json
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(dir=tmp), 'run.jsonl')
+        with open(path, 'w', encoding='utf-8') as f:
+            for k, (final, prov, last) in enumerate(steps, 1):
+                f.write(json.dumps({'clip': 'a', 'k': k, 'last': last, 'final': final, 'prov': prov,
+                                    'sec': 0.1}, ensure_ascii=False) + '\n')
+        return path
+
+    def test_committed_text_is_scored_against_the_start_of_the_reference(self):
+        import score
+        self.assertEqual(score.best_prefix_edits(list('今天天氣很好'), list('今天')), 0)
+        self.assertEqual(score.best_prefix_edits(list('今天天氣很好'), list('今大')), 1)
+        self.assertEqual(score.best_prefix_edits(list('今天'), list('今天天氣')), 2)
+
+    def test_flicker_and_retractions(self):
+        import shutil
+        import tempfile
+        import score
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        # step 1 shows 今天天汽 (committed 今天), step 2 shows 今天天氣很 -> 1 shown character withdrawn;
+        # the last step ends at 今天天氣很好 (6 characters)
+        path = self.rows(tmp, [('今天', '天汽', False), ('今天天氣', '很', False), ('今天天氣很好', '', True)])
+        d = score.per_clip(path, {'a': '今天天氣很好'})['a']
+        self.assertEqual((d['flicker'], d['retract'], d['final_chars'], d['e'], d['live']), (1, 0, 6, 0, 2))
+        self.assertEqual((d['ce'], d['cn']), (0, 4))
+        # control: a committed prefix that changes is counted
+        path = self.rows(tmp, [('今大', '', False), ('今天天氣很好', '', True)])
+        self.assertEqual(score.per_clip(path, {'a': '今天天氣很好'})['a']['retract'], 1)
+
+
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
+class Quantize(unittest.TestCase):
+    def test_refuses_a_folder_that_is_not_empty(self):
+        """onnx.save_model appends to an existing external-data file, so writing into an old folder
+        mixes old and new weights; quantize.py must stop before touching it."""
+        import shutil
+        import subprocess
+        import tempfile
+        out, src = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        self.addCleanup(shutil.rmtree, src)
+        with open(os.path.join(out, 'block.onnx.data'), 'wb') as f:
+            f.write(b'old')
+        r = subprocess.run([sys.executable, os.path.join(REPO, 'tools', 'streaming-c', 'onnx', 'quantize.py'),
+                            '--src', src, '--out', out, '--bits', '8'],
+                           capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('not empty', r.stderr)
+        with open(os.path.join(out, 'block.onnx.data'), 'rb') as f:
+            self.assertEqual(f.read(), b'old')
+
+
 if __name__ == '__main__':
     unittest.main()

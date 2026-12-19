@@ -11,6 +11,7 @@
 - **r6 對照組（同一批 300 片段，greedy）**：real-time factor（RTF）ONNX/CUDA 0.041、CTranslate2 0.050、whisper.cpp（CUDA）0.028、ONNX/WebGPU 0.080 [M]。ONNX 在 CUDA 上**不比 CT2 慢**，比 whisper.cpp 慢約 1.45 倍。
 - **GPU 記憶體是這台最緊的限制**：ONNX fp16 的 blockcausal1 峰值 3.7–4.0 GB（PyTorch app 引擎 2.6 GB），卡上只剩 4.3 GB 可用（聽寫服務與桌面已占 3.5 GB），完整跑 300 片段常常 OOM [M]。
 - **stage (b)**：補充留言列的工具能力大多是真的，但**對 block 式 encoder 大多用不上**，見 §3。fusion 沒有可量到的增益；int8 只對 CPU 有用，而 CPU 本來就跟不上。
+- **int8 / int4 權重（§8，2026-12-19 追加）**：WebGPU EP 能跑 4 與 8 位元的 MatMulNBits [M]。在 CUDA EP 上，int8 與 int4 對 r6 的 CER 都沒有可量到的損失；但在 WebGPU 上，r6 int8 有 4 段整段變成重複字或無關文字，CER +1.2 個百分點；blockcausal1 的 int4 在長輸入上 +1.6 個百分點 [M]。GPU 記憶體 int8 少約 0.7 GB、int4 少約 1.0–1.1 GB；在這張卡上沒有變快 [M]。Windows B 上**沒有量**。
 - **決策規則**：目標機器（Windows B、GTX 1650 級）**都還沒量**，所以規則還不能下結論；這台上的數字只能說「引擎本身不是瓶頸」（r6 上 ONNX ≈ CT2）。Windows B 的量測包已備好並在測試 VM 上跑過 CPU EP。見 §5、§6。
 
 ## 1. 設定
@@ -141,3 +142,83 @@ python tools/streaming-c/onnx/optimize.py fuse|int8 --src ... --out ...
 ```
 
 輸出的 `.jsonl` 含轉寫文字，不進 repository。
+
+## 8. int8 / int4 權重（2026-12-19 追加）
+
+問題：GPU 路徑上改用 int8 或 int4 權重，CER 會差多少（第一優先），速度與記憶體又如何。之前 ONNX 只在 GPU 上試過 fp16，int8 只在 CPU 上試過。
+
+### 8.1 做法
+
+- **量化方式**（`quantize.py`）：每個「權重是常數」的 MatMul 換成 `com.microsoft::MatMulNBits`（weight-only：activation 仍是 fp16，只有權重存成 8 或 4 位元，每 32 列一組 scale 與 zero point）。設定照抄 onnxruntime 自己的 Whisper 匯出工具（`onnxruntime/transformers/models/whisper/convert_to_onnx.py`：k_quant、block 32、非對稱、只處理 MatMul、位元數逐個 node 指定）[S]。attention 裡兩個 activation 相乘的 MatMul 與 `front` 的卷積不動。結果：blockcausal1 的 block 圖 256 個 MatMul 中 192 個換掉，decoder 49 個中 33 個（含輸出 logits 的投影），r6 encoder 同 block [M]。檔案大小（MiB，fp16 → int8 → int4）：block 1201 → 658 → 348，decoder 430 → 293 → 215，r6 encoder 1215 → 672 → 362 [M]。
+- **哪個 EP 真的跑得動**：用只有一個 MatMul 的小圖（fp16，K=256，N=384，M = 1、7、200），開 profiling 看每個 node 實際在哪個 provider 上執行 [M]：
+  - MatMulNBits 4 與 8 位元、block 16/32/64/128、對稱與非對稱、k_quant：**WebGPU EP（onnxruntime-ep-webgpu 0.6.0）與 CUDA EP 全部在 GPU 上執行**。
+  - 動態 int8（`quantize_dynamic`：DynamicQuantizeLinear + MatMulInteger）：這兩個 op 在 WebGPU 與 CUDA 下都**退回 CPU EP**，所以不做。
+  - weight-only QDQ int8（DequantizeLinear → MatMul）：WebGPU 兩個 node 都在 GPU 上但沒有合併；CUDA 會把它合成 MatMulNBits。沒有繼續做，因為 MatMulNBits 已經涵蓋。
+  - 同一張小圖上 WebGPU 的 fp16 MatMul 本身就比 CUDA 粗（與 fp32 的最大差 0.011 vs 0.0015，M=7）。
+- **CER**：在這台的 NVIDIA 卡上量，accuracy 與是哪張 GPU 無關（但與 EP 有關，見 8.3）。同一批 300 片段，greedy；fp16 對照組是同一天重跑的（與前一天存下的 fp16 結果逐段相同）。配對 bootstrap：片段重抽 10000 次，int − fp16 的 CER 差的 2.5 % 與 97.5 % 分位數。程式：`score.py`。
+- **長輸入**：§4 的 12 段長輸入沒有參考文字，所以另做一組：`longset.py` 把 300 片段依序接起來（片段間 0.3 s 靜音），到 24 s 以上就切一段、不超過 29 s，參考文字就是各片段文字相接。得到 43 段（1134.5 s，用到 300 段中的 283 段）。committed 文字的 CER 與 flicker 主要看這組，因為 3–4 s 的短片段最多只有一個 live step。
+- **committed CER**：每段最後一個 live step 時已 committed 的文字，與參考文字「最接近的開頭」比的編輯距離 ÷ committed 字數，也就是使用者還在說話時、畫面上已不會再改的字錯多少。**flicker**：每一步顯示的文字（committed + provisional）中，下一步不再出現在同一位置的字數（顯示長度 − 共同前綴），加總後 ÷ 該段最後文字的字數。這與 `streaming-integration.md` [V] 的「畫面上的錯字」定義不完全相同。
+- blockcausal1 在 WebGPU 上都用 `--inplace`（§3），因為 fp16 不用時峰值超過這次的 3 GB 上限；同一個 fp16 模型用與不用 `--inplace`，300 片段的文字逐步相同 [M]。
+
+### 8.2 CER（WebGPU，這台的 NVIDIA 卡，Vulkan）
+
+| 模型 | 精度 | CER | 與 fp16 的差 [95 % 區間] | 與 fp16 錯誤數不同的片段 | committed CER | flicker |
+|---|---|---|---|---|---|---|
+| r6 | fp16 | 5.71 % | — | — | — | — |
+| r6 | int8 | 6.91 % | **+1.21** [+0.08, +2.77] | 7 | — | — |
+| r6 | int4 | 6.58 % | +0.87 [−0.45, +2.47] | 28 | — | — |
+| blockcausal1，300 短片段 | fp16 | 7.21 % | — | — | 2.65 %（113 字） | 37.3 % |
+| blockcausal1，300 短片段 | int8 | 7.33 % | +0.12 [−0.38, +0.72] | 9 | 2.88 %（104 字） | 36.2 % |
+| blockcausal1，300 短片段 | int4 | 7.66 % | +0.46 [−0.35, +1.28] | 37 | 1.92 %（104 字） | 26.4 % |
+| blockcausal1，43 長輸入 | fp16 | 6.86 % | — | — | 6.65 %（1971 字） | 24.4 % |
+| blockcausal1，43 長輸入 | int8 | 6.68 % | −0.18 [−0.45, +0.04] | 5 | 6.49 % | 25.1 % |
+| blockcausal1，43 長輸入 | int4 | 8.50 % | **+1.64** [+0.26, +3.61] | 24 | 8.27 % | 24.6 % |
+
+所有 run 的 committed 文字都沒有被收回過（0 次）[M]。短片段的 committed CER 只有約 100 字，不足以比較。
+
+### 8.3 同一批權重在 CUDA EP 上
+
+| 模型 | 精度 | CER | 與 CUDA fp16 的差 [95 % 區間] |
+|---|---|---|---|
+| r6 | fp16 | 5.71 % | — |
+| r6 | int8 | 5.83 % | +0.12 [−0.20, +0.49] |
+| r6 | int4 | 5.54 % | −0.17 [−0.77, +0.42] |
+| blockcausal1，300 短片段 | fp16（fixed-mask 圖，§2） | 7.46 % | — |
+| blockcausal1，300 短片段 | int8 | 7.41 % | −0.04 [−0.30, +0.22] |
+| blockcausal1，300 短片段 | int4 | 7.83 % | +0.37 [−0.61, +1.37] |
+
+blockcausal1 的 CUDA fp16 對照組是 §2 那一輪（fixed-mask 圖；int 版本是 gather 圖，兩者在 CPU fp32 上逐步相同，§1）。
+
+**這是這一節最重要的結果**：r6 int8 在 WebGPU 上多出的錯誤，幾乎全部來自 4 段整段壞掉的輸出（重複同一個字，例如「真真真真真」，或與聲音無關的短句）；同一個 int8 模型在 CUDA 上沒有這種情形，CER 只差 +0.12 [M]。r6 int4 在 WebGPU 上的錯誤則多是提早結束（整段只輸出「不」），在 CUDA 上沒有可量到的差 [M]。所以 **r6 在 WebGPU 上的損失主要不是量化本身，而是 WebGPU 的 MatMulNBits 計算方式**造成的 [G：CUDA 與 WebGPU 用的是同一份權重檔，差別只在 EP；WebGPU 的累加精度較粗，見 8.1 的小圖，但沒有查到 kernel 層級的原因]。blockcausal1 的 int4 則在兩個 EP 上差不多（短片段 +0.37 與 +0.46，區間都含 0），比較像是量化本身的代價 [M]；長輸入只在 WebGPU 上量過。
+
+### 8.4 速度與記憶體（這台，WebGPU）
+
+| 模型 | 精度 | live step p90 | 最後一步 p90 | r6 RTF | GPU 記憶體（整個 process 的峰值） | RSS |
+|---|---|---|---|---|---|---|
+| r6 | fp16 / int8 / int4 | — | — | 0.086 / 0.058 / 0.056 | 2248 / 1577 / 1207 MiB | 1904 / 574 / 590 MiB |
+| blockcausal1，短片段 | fp16 / int8 / int4 | 0.912 / 0.857 / 0.727 s | 2.89 / 2.99 / 2.45 s | — | 2838 / 2127 / 1757 MiB | 2380 / 683 / 709 MiB |
+| blockcausal1，長輸入 | fp16 / int8 / int4 | 0.749 / 0.746 / 0.715 s | 0.92 / 0.91 / 0.86 s | — | 2887 / 2176 / 1806 MiB | 2355 / 679 / 676 MiB |
+
+- 記憶體：int8 少約 0.7 GB，int4 少約 1.0–1.1 GB [M]。
+- 速度：blockcausal1 的 live step 在這張卡上幾乎沒有變快（長輸入 p90 0.75 → 0.72 s）；r6 的 RTF 快約 1/3 [M]。這次的 blockcausal1 都開 `--inplace`，所以 fp16 的步時比 §4.1 慢（短片段 p90 0.91 vs 0.70 s）。
+- 量測時聽寫服務與其他程式也在用同一張卡，步時只能當作參考。GPU 記憶體是每 0.5 s 取樣一次 nvidia-smi 的單一 process 用量，可能漏掉很短的高峰。
+
+### 8.5 Windows B
+
+**沒有量**：量測當時連到 Windows B 的通道不通。GTX 1650 上 int8 / int4 的步時、最後一步、GPU 記憶體與 r6 RTF 都還缺。
+
+### 8.6 結論
+
+- **int8 值不值得**：在 CUDA 上幾乎沒有 CER 代價，GPU 記憶體少約 0.7 GB；但在 WebGPU（Windows B 唯一可用的 GPU 路徑）上 r6 會出現整段壞掉的輸出（+1.2 個百分點，區間不含 0），blockcausal1 則沒有可量到的差異。所以在 WebGPU 上，int8 只有在 Windows B 量到明顯的速度或記憶體好處、而且先查清楚壞掉的原因之後才值得。
+- **int4 的 CER 代價**：在 CUDA 上 r6 沒有可量到的代價，blockcausal1 短片段 +0.4（區間含 0）；在 WebGPU 上，blockcausal1 長輸入 +1.6 個百分點（區間 +0.3 到 +3.6，committed CER 6.7 → 8.3 %），短片段與 r6 約 +0.5 到 +0.9 但區間含 0；換來約 1 GB 的 GPU 記憶體。
+
+### 8.7 重現
+
+```bash
+python tools/streaming-c/onnx/quantize.py --src models/bc1-fp16 --out models/bc1-q8 --bits 8     # --bits 4 同理；--out 必須是新資料夾
+python tools/streaming-c/onnx/longset.py --clips cv300/manifest.jsonl --audio cv300/wav --out longref
+python tools/streaming-c/onnx/bench.py --model models/bc1-q8 --clips longref/manifest.jsonl --audio longref/wav --ep webgpu --inplace --out lr-q8.jsonl
+python tools/streaming-c/onnx/score.py --clips longref/manifest.jsonl --base lr-fp16.jsonl lr-q8.jsonl lr-q4.jsonl
+```
+
+`quantize.py` 拒絕寫進非空的資料夾：`onnx.save_model` 會**接在**既有的 external data 檔後面寫，寫進舊資料夾會把新舊權重混在一起（量測時發生過一次）。
