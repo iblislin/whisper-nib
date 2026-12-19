@@ -35,8 +35,23 @@ class Runner(osr.Runner):
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
-        self.edge, self.acc = None, {}
+        self.edge, self.acc, self._zeros = None, {}, {}
         self.vocab = cc.Vocab(self.meta['vocab'])
+
+    def zeros(self, which):
+        """The empty cache a piece's first block ('block') or head ('head') call reads, made on the
+        device once and shared by every piece. A call reads only its first past_len frames (none at
+        the start) and writes its present_* to new buffers, so the shared one is never changed.
+        Making it per piece uploads 245 MB (fp16 encoder cache) at every piece's first step."""
+        if which not in self._zeros:
+            if which == 'block':
+                shape, layers = (self.meta['heads'], cc.MAX_FRAMES, 64), self.meta['encoder_layers']
+            else:
+                h = self.meta['head']
+                shape, layers = (h['heads'], cc.MAX_FRAMES, h['d'] // h['heads']), h['layers']
+            z = self.ortvalue(np.zeros(shape, self.dtype))
+            self._zeros[which] = {f'past_{x}_{j}': z for j in range(layers) for x in 'kv'}
+        return self._zeros[which]
 
     def run(self, name, inputs, device_outputs=(), bound=None):
         t0 = time.perf_counter()
@@ -70,10 +85,15 @@ def short_frames(seconds):
 class Piece:
     """One piece of at most 30 s. step() returns (final text, provisional text)."""
 
-    def __init__(self, r, short=False):
+    def __init__(self, r, short=False, shared_zeros=True):
+        """shared_zeros=False makes the empty caches anew for this piece, as ortstream.Blocks does."""
         self.r, self.short = r, short
         self.enc = osr.Blocks(r)
         self.cache = None               # the head's past_k_j / past_v_j
+        if shared_zeros:
+            self.cache = r.zeros('head')
+            if not self.enc.inplace:    # the in-place scheme has its own buffers (Runner.kv_set)
+                self.enc.cache = r.zeros('block')
         self.done = 0                   # finished blocks the head has seen
         self.finished = []              # arg max of every finished frame
         self.tokens = None              # decoder tokens of the last step

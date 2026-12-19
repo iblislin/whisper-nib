@@ -72,6 +72,8 @@ def main():
     ap.add_argument('--short-last', action='store_true')
     ap.add_argument('--inplace', action='store_true', help='the in-place encoder cache (lost the device on D3D12)')
     ap.add_argument('--host-cache', action='store_true')
+    ap.add_argument('--fresh-zeros', action='store_true',
+                    help="make every piece's empty caches anew (ortstream.Blocks' way) instead of sharing them")
     ap.add_argument('--max-gpu-mib', type=int, default=0)
     ap.add_argument('--out', default='')
     a = ap.parse_args()
@@ -85,7 +87,7 @@ def main():
                                              plugin_ep='', device_index=0, host_cache=a.host_cache, inplace=a.inplace))
     load_s = time.perf_counter() - t
     silence = np.zeros(int(osr.need(2) * osr.SAMPLE_RATE), np.float32)
-    warm = u2stream.Piece(r, a.short_last)
+    warm = u2stream.Piece(r, a.short_last, not a.fresh_zeros)
     warm.step(silence[:int(osr.need(1) * osr.SAMPLE_RATE)], 1, False)
     warm.step(silence, 2, True)
     del warm
@@ -100,7 +102,7 @@ def main():
                 continue
             x = x[:int(a.trim * osr.SAMPLE_RATE)]
         sound += len(x) / osr.SAMPLE_RATE
-        piece = u2stream.Piece(r, a.short_last)
+        piece = u2stream.Piece(r, a.short_last, not a.fresh_zeros)
         for k, upto, is_last in osr.schedule(len(x)):
             r.acc = {}
             t = time.perf_counter()
@@ -121,7 +123,7 @@ def main():
     time.sleep(1.0)                 # one more sample after the last step
     sampler.stop_.set()
     summary = {'model': os.path.basename(os.path.normpath(a.model)), 'ep': a.ep, 'providers': r.active,
-               'short_last': a.short_last, 'trim': a.trim, 'inplace': a.inplace, 'clips': len(last),
+               'short_last': a.short_last, 'trim': a.trim, 'inplace': a.inplace, 'fresh_zeros': a.fresh_zeros, 'clips': len(last),
                'sound_s': round(sound, 1), 'load_s': round(load_s, 2), 'gpu_peak_mib': sampler.peak,
                'peak_rss_mib': bench.peak_rss_mib(), 'steps_live': stats(live), 'steps_last': stats(last),
                'parts_live': {n: stats(v) for n, v in sorted(parts_live.items())},

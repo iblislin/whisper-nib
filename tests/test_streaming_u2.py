@@ -64,6 +64,27 @@ class LiveTexts(unittest.TestCase):
             self.assertEqual(u2stream.short_frames(seconds), min(cc.MAX_FRAMES, (-(-frames // cc.CHUNK) + 1) * cc.CHUNK))
         self.assertEqual(eval_ctc.u2_cap(60.0), 444)
 
+    def test_pieces_share_the_empty_caches(self):
+        import u2stream
+
+        class FakeRunner:
+            inplace, meta = False, {'cache': 'fixed'}
+
+            def __init__(self):
+                self.made = {}
+
+            def zeros(self, which):
+                return self.made.setdefault(which, {'past_k_0': object()})
+        r = FakeRunner()
+        a, b = u2stream.Piece(r), u2stream.Piece(r)
+        self.assertIs(a.enc.cache, r.zeros('block'))
+        self.assertIs(b.enc.cache, r.zeros('block'))
+        self.assertIs(a.cache, r.zeros('head'))
+        self.assertIs(b.cache, r.zeros('head'))
+        fresh = u2stream.Piece(r, shared_zeros=False)
+        self.assertIsNone(fresh.enc.cache)
+        self.assertIsNone(fresh.cache)
+
 
 class Paired(unittest.TestCase):
     def test_same_run(self):
