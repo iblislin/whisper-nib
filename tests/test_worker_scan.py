@@ -724,7 +724,7 @@ class TheScanLeavesAlone(ScanCase):
                     self._executor.submit(self._work, self._read, self._relay)
                 @staticmethod
                 def _work(read, relay):
-                    relay.ready.emit(read())
+                    relay.deliver(read())
                 def _apply(self, result):
                     self.shown.emit(result)
             '''), [])
@@ -740,7 +740,7 @@ class TheScanLeavesAlone(ScanCase):
                     def work():
                         return client.read(progress=functools.partial(relay.send, 'progress'))
                     updater.Worker(work, functools.partial(relay.send, 'finished')).start()
-                    updater.Worker(work, lambda a, b: relay.ready.emit(a)).start()
+                    updater.Worker(work, lambda a, b: relay.deliver(a)).start()
             '''), [])
 
     def test_a_worker_of_a_class_that_is_no_qobject(self):

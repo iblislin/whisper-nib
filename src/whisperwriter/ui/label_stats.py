@@ -299,7 +299,7 @@ class LabelStats(QWidget):
         except Exception:
             log.exception('the label statistics could not be read')
             return
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     def _apply(self, result):
         self._show_counts(result)

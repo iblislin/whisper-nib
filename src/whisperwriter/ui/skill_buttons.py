@@ -199,7 +199,7 @@ class SkillButtons(Buttons):
             result = (reader(), None)
         except Exception as error:          # reported on stdout by _answered; the text stays plain
             result = (None, error)
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     def _answered(self, result):
         self._busy = False

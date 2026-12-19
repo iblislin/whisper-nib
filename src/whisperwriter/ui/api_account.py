@@ -421,7 +421,7 @@ class ApiAccountPanel(QWidget):
             result, error = work(), None
         except Exception as caught:           # reported as a fixed sentence by _on_done
             result, error = None, caught
-        relay.ready.emit((kind, result, error))
+        relay.deliver((kind, result, error))
 
     def _answered(self, answer):
         self._on_done(*answer)
