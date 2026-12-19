@@ -47,7 +47,9 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'misc.playful_status_text': True,   # 0.2.2 #70
                                'misc.status_opacity': 80,          # 0.2.2 #10
                                'post_processing.fullwidth_comma': True,   # postproc, 2026-12-10
+                               'post_processing.numerals_to_digits': True,   # #5, 2026-12-18
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
+                               'misc.whisper_stream_preview': False,   # #71, 2026-12-18
                                'misc.transcript_font': 'label',    # #89
                                'misc.transcript_typing_ms': 20,    # 2026-12-14
                                'recording_options.max_duration': 300000,   # 0.2.1 #60

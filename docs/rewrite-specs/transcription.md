@@ -83,7 +83,7 @@ rewrite should keep these names and the lazy imports patchable in the same way.
 | `model_options.common.{language, initial_prompt, temperature, hotwords}` | `transcribe_local`, `transcribe_api` |
 | `model_options.api.{model, base_url}` | `transcribe_api` |
 | the whole `model_options` section | handed to `whispercpp_backend.parse_options` |
-| `post_processing.{opencc_config, opencc_keep, replacements, fullwidth_comma, exclamation_to_period, collapse_punctuation, cjk_latin_spacing, remove_trailing_period, add_trailing_space, remove_capitalization}` | `post_process_transcription` |
+| `post_processing.{opencc_config, opencc_keep, replacements, fullwidth_comma, numerals_to_digits, exclamation_to_period, collapse_punctuation, cjk_latin_spacing, remove_trailing_period, add_trailing_space, remove_capitalization}` | `post_process_transcription` |
 
 `model_options.api.api_key` is **not** read here (it is never stored in the configuration, #48): the
 settings window puts the key into the credential store (`credentials.store`, one entry per server
@@ -216,6 +216,42 @@ removed (a newline stays). A comma with no CJK neighbour on either side stays: `
 `Docker, Kubernetes` inside a Chinese sentence, `OK,` at the end. `Docker, 然後` is `Docker，然後`;
 `然後,Docker` is `然後，Docker`; `好,,然` is `好，，然` (collapse then reduces the run).
 
+`numerals_to_digits(text, keep_spec)` (new 2026-12-18, #5 layer 3, setting
+`post_processing.numerals_to_digits`, default on; the rules live in `whisperwriter.numerals`) —
+writes Chinese numerals as Arabic digits by the maintainer's eight rules of 2026-12-18 (issue #5).
+A numeral is a maximal run of `零〇一二兩三四五六七八九十百千萬億`; a run that is not exactly one
+well-formed number (`兩三`, `三四十`, `十兩`) is left alone. Spaces are not added: `cjk_latin_spacing`
+does that later.
+
+1. `一` with a measure word stays (`一個`, `一次`, `一分鐘`, `一天`). Fixed words never change, and a
+   run that touches one is left whole: `五四三`, `七七八八`, `四周`, `十字`, `這兩天`, `那兩天`,
+   `前兩天`, `過兩天`, `這一`, `那一`, `哪一` (`numerals.NUMERAL_FIXED_WORDS`), and the words of the
+   user's `opencc_keep`.
+2. 2–9 and `兩` with a general measure word stay (`兩個`, `五條`, `三年級`); with a unit of time or
+   measurement they become digits (`五分鐘` → `5分鐘`, `三天`, `兩頁`, `三個月`, `八 GB` → `8 GB`).
+3. 10 and above with any measure word or unit become digits (`十九床` → `19床`, `一百二十頁` →
+   `120頁`); a round `萬` / `億` stays (`十五萬塊` → `15萬塊`; `三萬五千筆` → `35000筆`). Without a
+   measure word nothing changes (`十分重要`, `十萬火急`).
+4. After `第`: a place in a document (`頁章節行列欄段篇冊卷集版`) becomes digits (`第六頁` → `第6頁`,
+   `第七第八章` → `第7第8章`); any other ordinal stays (`第一個`, `第二點`, `第十二個`).
+5. A month (`十二月` → `12月`, 1–12, `一月` too), a day before `號` (1–31) or before `日` after a
+   month, and an hour before `點` (0–24) become digits. The hour needs a part of the day right before
+   it (`早上 上午 中午 下午 晚上 凌晨 傍晚 半夜 清晨 早晨 夜裡`), or `半` / `整` / `鐘` / minutes with
+   `分` after `點`, or to start or end a range of such times (`九點到九點半` → `9點到9點半`).
+   Minutes become digits with `分`, or without it after a part of the day when they have two digits
+   (`晚上八點二十` → `晚上8點20`; `下午三點一起` keeps `一起`). A run right after `拜 期 週 周` is a
+   weekday and stays whole (`禮拜五`, `下週二`, `週二十點半`).
+6. Approximations and ranges stay: a run with `幾 多 餘 來` after it or `幾 數` before it, a run
+   on either side of `到 至 ～ ~ 、` with another numeral on the other side, a list of counts of the
+   same measure word (`三週四週五週`), the sides of a decimal (`三點五`) and of a fraction (`三分之二`).
+7. Three or more of `零〇一二三四五六七八九`, nothing else, are digits read one by one
+   (`六三七` → `637`, `二〇二六年` → `2026年`), except counting up by one (`一二三`, `四五六`).
+8. `百分之` X becomes X% (`百分之五` → `5%`, `百分之百` → `100%`, `百分之三點五` → `3.5%`), unless X is
+   an approximation or a range.
+
+Each call that changes something logs one line, `numerals to digits: '五' -> '5' (rule 2), ...`.
+The step is linear in the text (the gateway runs it on a stranger's text).
+
 ### 5.6 `post_process_transcription(transcription) -> str`
 
 Reads the `post_processing` section, then applies, **in this order**:
@@ -224,6 +260,8 @@ Reads the `post_processing` section, then applies, **in this order**:
    in the pipeline;
 2. OpenCC: if `opencc_config` (missing → `'off'`) is truthy and not `'off'`,
    `convert_keeping(text, opencc_config, opencc_keep)`;
+2b. if `numerals_to_digits`: `numerals_to_digits(text, opencc_keep)` (after 2 because its rules
+   are written in Traditional characters, before 3 so a replacement's output is never changed);
 3. `apply_replacements(text, replacements)` — so rules see the converted (e.g. Traditional) text;
 3b. if `fullwidth_comma`: that pass (after 3 so a rule sees the model's own `,`, before 4 and 5 so a
    run it makes, `，,`, is collapsed);

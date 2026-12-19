@@ -4,7 +4,8 @@
 The content steps of the post-processing pipeline, as pure functions of (text, options).
 
 Content steps are the ones that depend on the language and not on how the text is inserted:
-drop U+FFFD and strip, OpenCC conversion with a keep list, replacements, exclamation-to-period,
+drop U+FFFD and strip, OpenCC conversion with a keep list, numerals to digits (its rules live
+in whisperwriter.numerals, as pure as this module), replacements, exclamation-to-period,
 punctuation collapse, CJK-Latin spacing. The typing steps (remove the trailing period, add a
 trailing space, lower case) depend on the insertion target and stay in
 whisperwriter.transcription.
@@ -30,6 +31,8 @@ import shutil
 import subprocess
 import sys
 import threading
+
+from whisperwriter import numerals
 
 REPLACEMENT_MALFORMED = 'malformed'
 REPLACEMENT_LOOSE_NON_ASCII = 'loose_non_ascii'
@@ -477,6 +480,26 @@ def apply_replacements(text, spec, max_chars=None):
 
 
 # ---------------------------------------------------------------------------------------------
+# Chinese numerals to Arabic digits (#5 layer 3; the rules are in numerals.py)
+# ---------------------------------------------------------------------------------------------
+
+
+def numerals_to_digits(text, keep_spec=None):
+    """Write Chinese numerals as Arabic digits where the maintainer's rules (#5, 2026-12-18)
+    say so; everything else stays as it is (docs/rewrite-specs/transcription.md has the rules).
+
+    keep_spec is the user's OpenCC keep list (a list, a legacy comma-separated string, or
+    None): a numeral inside one of its words is not touched. The changes are logged in one line.
+    """
+    converted, changes = numerals.apply(text, _list_items(keep_spec))
+    if changes:
+        _say('numerals to digits: ' + ', '.join(
+            f'{text[start:end]!r} -> {digits!r} (rule {rule[4:]})'
+            for start, end, digits, rule in changes))
+    return converted
+
+
+# ---------------------------------------------------------------------------------------------
 # The content steps together
 # ---------------------------------------------------------------------------------------------
 
@@ -487,16 +510,20 @@ def content_steps(text, options, max_chars=None):
     grow to: a rule that would take it past the limit raises PostProcessTooLong before it runs.
 
     Order: drop U+FFFD and strip (the only strip), OpenCC with the keep list (the user's and
-    the built-in one), replacements, full-width comma, exclamation-to-period, collapse,
-    CJK-Latin spacing. The comma comes after the replacements so a rule sees the model's own
-    ',' and before collapse so a run of marks it makes is reduced to one; spacing is last so
-    it finds the final marks. A missing option leaves its step off.
+    the built-in one), numerals to digits, replacements, full-width comma,
+    exclamation-to-period, collapse, CJK-Latin spacing. Numerals come after OpenCC because their
+    rules are written in Traditional characters, and before the replacements so that a
+    replacement's output is never changed. The comma comes after the replacements so a rule
+    sees the model's own ',' and before collapse so a run of marks it makes is reduced to one;
+    spacing is last so it finds the final marks. A missing option leaves its step off.
     """
     text = text.replace('�', '').strip()
 
     opencc_config = options.get('opencc_config', 'off')
     if opencc_config and opencc_config != 'off':
         text = convert_keeping(text, opencc_config, options.get('opencc_keep'))
+    if options.get('numerals_to_digits'):
+        text = numerals_to_digits(text, options.get('opencc_keep'))
     text = apply_replacements(text, options.get('replacements'), max_chars=max_chars)
     if options.get('fullwidth_comma'):
         text = fullwidth_comma(text)

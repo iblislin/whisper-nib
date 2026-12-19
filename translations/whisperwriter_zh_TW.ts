@@ -364,6 +364,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>正在載入模型…</translation>
     </message>
     <message>
+        <source>New version {version}</source>
+        <translation>有新版本 {version}</translation>
+    </message>
+    <message>
+        <source>New model {name}</source>
+        <translation>有新的模型 {name}</translation>
+    </message>
+    <message>
         <source>{seconds} s elapsed</source>
         <translation>已經過 {seconds} 秒</translation>
     </message>
@@ -573,10 +581,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>快捷鍵</translation>
     </message>
     <message>
-        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or F1-F24, such as Win+Q or Ctrl+Alt+Q.
+        <source>The key combination that opens and closes the correction popup from anywhere. Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit, punctuation key or F1-F24, such as Win+Q, Ctrl+Alt+Q or Ctrl+/.
+
+Left and right Ctrl, Alt, Shift and Win cannot be told apart: Windows takes either side, so Right Ctrl+/ and Left Ctrl+/ are the same hotkey.
 
 If another program already holds it, Ctrl+Alt+Q is used and the message below says why.</source>
-        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字或 F1～F24，例如 Win+Q 或 Ctrl+Alt+Q。
+        <translation>在任何地方開啟和關閉修正視窗的組合鍵。按「錄製」再按下按鍵：Ctrl、Alt、Shift 或 Win 加上一個字母、數字、標點符號鍵或 F1～F24，例如 Win+Q、Ctrl+Alt+Q 或 Ctrl+/。
+
+Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受，所以右 Ctrl+/ 和左 Ctrl+/ 是同一個快捷鍵。
 
 如果已被其他程式佔用，會改用 Ctrl+Alt+Q，並在下方說明原因。</translation>
     </message>
@@ -825,6 +837,25 @@ Takes effect after the program restarts.</source>
 • en：英文。
 
 程式重新啟動後生效。</translation>
+    </message>
+</context>
+<context>
+    <name>config:misc.whisper_stream_preview</name>
+    <message>
+        <source>Live Whisper preview while recording</source>
+        <translation>錄音時即時預覽（Whisper）</translation>
+    </message>
+    <message>
+        <source>While you speak, the box beside the recording label shows what a streaming Whisper model has heard so far: settled text in the normal colour, text that may still change in grey.
+
+It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
+
+Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses the new choice.</source>
+        <translation>說話時，錄音標籤旁的文字框會顯示串流 Whisper 模型目前聽到的內容：已確定的文字用一般顏色，可能還會改的文字用灰色。
+
+這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
+
+在顯示卡（GPU）上執行，最多占用 3 GB 顯示卡記憶體。下一次錄音就會採用新的選擇。</translation>
     </message>
 </context>
 <context>
@@ -1284,6 +1315,31 @@ Commas between Latin letters and digits stay (a, b and 1,000), also inside a Chi
 • pynput：逐鍵打字。
 • ydotool 和 dotool（Linux）：透過核心打字，在 Wayland 下也能用。
 • clipboard：一次貼上。</translation>
+    </message>
+</context>
+<context>
+    <name>config:post_processing.numerals_to_digits</name>
+    <message>
+        <source>Numbers as digits</source>
+        <translation>數字寫成阿拉伯數字</translation>
+    </message>
+    <message>
+        <source>Write Chinese numerals as Arabic digits where a number is meant, and leave words and counting in Chinese:
+• 10 and above with a measure word: 十九床 becomes 19床, 一百二十頁 becomes 120頁.
+• 2 to 9 with a unit of time or measure: 五分鐘 becomes 5分鐘, 兩頁 becomes 2頁; with other measure words they stay (兩個, 五條).
+• Dates and times: 十二月五號 becomes 12月5號, 早上十點 becomes 早上10點; weekdays stay (禮拜五, 週二).
+• Places in a document: 第六頁 becomes 第6頁; list ordinals stay (第一個, 第二點).
+• Digits read one by one: 六三七 becomes 637. 百分之五 becomes 5%.
+
+Stays: 一 with a measure word (一個, 一分鐘), set words (一下, 一些, 一樣, 這一段, 四周), approximations and ranges (兩三秒, 十幾萬, 二到三個), decimals and fractions, and the words of the OpenCC keep list. Runs after the OpenCC conversion and before the replacements.</source>
+        <translation>指數量的中文數字寫成阿拉伯數字，詞語和口語的數法維持中文：
+• 10 以上接量詞：十九床 變成 19床，一百二十頁 變成 120頁。
+• 2 到 9 接時間或計量單位：五分鐘 變成 5分鐘，兩頁 變成 2頁；接其他量詞維持中文（兩個、五條）。
+• 日期與時間：十二月五號 變成 12月5號，早上十點 變成 早上10點；星期維持中文（禮拜五、週二）。
+• 文件裡的位置：第六頁 變成 第6頁；列點的序數維持中文（第一個、第二點）。
+• 逐字念的數字：六三七 變成 637。百分之五 變成 5%。
+
+維持中文的有：一接量詞（一個、一分鐘）、固定詞（一下、一些、一樣、這一段、四周）、概數與範圍（兩三秒、十幾萬、二到三個）、小數與分數，以及 OpenCC 保留詞清單裡的詞。在 OpenCC 轉換之後、固定替換之前執行。</translation>
     </message>
 </context>
 <context>
@@ -1765,6 +1821,10 @@ Takes effect after the program restarts.</source>
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
     </message>
     <message>
+        <source>Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models folder.</source>
+        <translation>需要 PyTorch、NVIDIA 顯示卡，以及模型資料夾裡的串流 Whisper 模型。</translation>
+    </message>
+    <message>
         <source>Only has an effect on {platforms}.</source>
         <translation>只在 {platforms} 上有作用。</translation>
     </message>
@@ -2239,6 +2299,25 @@ Takes effect after the program restarts.</source>
     <message>
         <source>This can take a minute or more right after the computer has started. The window opens by itself when it is ready.</source>
         <translation>電腦剛開機時可能要一分多鐘，好了會自動打開視窗。</translation>
+    </message>
+</context>
+<context>
+    <name>elevated_window</name>
+    <message>
+        <source>The hotkey does not work in {program}</source>
+        <translation>快捷鍵在 {program} 裡沒有作用</translation>
+    </message>
+    <message>
+        <source>{program} runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while {program} is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start {program} without administrator rights if it does not need them.</source>
+        <translation>{program} 以系統管理員權限執行，WhisperNib 沒有，所以 {program} 在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，{program} 若不需要系統管理員權限，就以一般方式啟動它。</translation>
+    </message>
+    <message>
+        <source>The hotkey does not work in the program in front</source>
+        <translation>快捷鍵在前面的程式裡沒有作用</translation>
+    </message>
+    <message>
+        <source>The program in front runs as administrator and WhisperNib does not, so Windows does not pass WhisperNib the keys pressed while it is in front. To dictate into it, start WhisperNib with 「Run as administrator」, or start that program without administrator rights if it does not need them.</source>
+        <translation>前面的程式以系統管理員權限執行，WhisperNib 沒有，所以它在前面時，Windows 不把按鍵交給 WhisperNib。要在它裡面聽寫：在 WhisperNib 上按右鍵，選「以系統管理員身分執行」；或者，那個程式若不需要系統管理員權限，就以一般方式啟動它。</translation>
     </message>
 </context>
 <context>
@@ -5239,6 +5318,61 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>Update error ({error})</source>
         <translation>更新發生錯誤（{error}）</translation>
+    </message>
+</context>
+<context>
+    <name>wayland_block</name>
+    <message>
+        <source>Wayland</source>
+        <translation>Wayland</translation>
+    </message>
+    <message>
+        <source>Paste into other programs: {state}</source>
+        <translation>貼到其他程式：{state}</translation>
+    </message>
+    <message>
+        <source>not set up.</source>
+        <translation>尚未設定。</translation>
+    </message>
+    <message>
+        <source>answer the window the desktop has opened.</source>
+        <translation>請回應桌面開啟的視窗。</translation>
+    </message>
+    <message>
+        <source>ready.</source>
+        <translation>可以使用。</translation>
+    </message>
+    <message>
+        <source>ready until WhisperNib ends: the desktop was told not to remember it.</source>
+        <translation>可以使用到 WhisperNib 結束為止：桌面沒有記住這次的允許。</translation>
+    </message>
+    <message>
+        <source>not allowed. Dictated text stays on the clipboard.</source>
+        <translation>未允許。口述的文字會留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The desktop no longer knew the permission it gave, so it asks again.</source>
+        <translation>桌面已不記得先前給的權限，所以再問一次。</translation>
+    </message>
+    <message>
+        <source>The desktop ended the permission it gave for this run only.</source>
+        <translation>桌面結束了只限這次執行的權限。</translation>
+    </message>
+    <message>
+        <source>GNOME opens a window titled 「Remote Desktop」, which may not name WhisperNib. Turn on 「Allow Remote Interaction」, keep 「Remember This Selection」 ticked and choose 「Share」: GNOME then does not ask again. While a dictation is pasted, the top bar shows a sharing indicator for a moment.</source>
+        <translation>GNOME 會開啟標題為「遠端桌面」的視窗，裡面可能不會寫出 WhisperNib。打開「允許遠端互動」，保留「記住此選擇」的勾選，再按「分享」，之後 GNOME 就不會再問。貼上口述文字時，頂列會短暫出現分享指示。</translation>
+    </message>
+    <message>
+        <source>The desktop asks once whether WhisperNib may press keys. Allow it, and let the desktop remember the choice.</source>
+        <translation>桌面會詢問一次是否允許 WhisperNib 按鍵。請允許，並讓桌面記住這個選擇。</translation>
+    </message>
+    <message>
+        <source>Set up</source>
+        <translation>設定</translation>
+    </message>
+    <message>
+        <source>Ask again</source>
+        <translation>再問一次</translation>
     </message>
 </context>
 <context>

@@ -66,8 +66,8 @@ _FALSE = frozenset({'false', '0', 'no', 'off'})
 _TEMPERATURES = re.compile(r'^\s*\d+(\.\d+)?(\s*,\s*\d+(\.\d+)?)*\s*$')
 # An OpenCC configuration is a name (s2twp, tw2sp, ...), never a path.
 _OPENCC_NAME = re.compile(r'^[A-Za-z0-9_]{1,32}$')
-_PP_BOOLS = ('fullwidth_comma', 'exclamation_to_period', 'collapse_punctuation',
-             'cjk_latin_spacing')
+_PP_BOOLS = ('fullwidth_comma', 'numerals_to_digits', 'exclamation_to_period',
+             'collapse_punctuation', 'cjk_latin_spacing')
 _PP_LISTS = ('opencc_keep', 'replacements')
 # Limits on the post-processing settings a request may carry (docs/api/openapi.yaml, schema
 # PostProcessing): each list has at most PP_MAX_ITEMS items of at most PP_MAX_ITEM_CHARS

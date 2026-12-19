@@ -37,6 +37,7 @@ from whisperwriter import error_log
 from whisperwriter import simulate
 from whisperwriter import streaming_partials
 from whisperwriter import transcription_timing
+from whisperwriter import whisper_stream
 from whisperwriter.config_models import SAMPLE_RATE
 from whisperwriter.sound_devices import resolve_input_device
 from whisperwriter.transcribe_progress import Progress
@@ -124,6 +125,19 @@ def max_duration_frames(options):
     return -(-int(max_ms) // FRAME_MS)
 
 
+def start_preview(recorder):
+    """The take's preview, or None: #71's live Whisper preview (whisper_stream) when its setting is
+    on and its model is in place, else #66's partials (streaming_partials). Both take the kept
+    frames through feed(), reset() and close(), and close() never waits. The lambdas hold the
+    recorder while a worker that close() does not wait for emits (#134)."""
+    preview = whisper_stream.start_for_take(
+        lambda take, final, provisional: recorder.previewSignal.emit(take, final, provisional))
+    if preview is not None:
+        return preview
+    return streaming_partials.start_for_take(
+        lambda take, text: recorder.partialSignal.emit(take, text))
+
+
 def peak_level(block):
     """The loudest sample of a block's first channel as 0..1 (int16 full scale = 1.0).
 
@@ -146,6 +160,9 @@ class ResultThread(QThread):
     # text; only with misc.streaming_partials on (streaming_partials.py), never typed. The int is
     # the take's id (streaming_partials.begin_take): the label drops a partial of an older take
     partialSignal = Signal(int, str)
+    # #71: the live Whisper preview (whisper_stream.py), only with misc.whisper_stream_preview on,
+    # never typed: (take id as above, final text, provisional text after it)
+    previewSignal = Signal(int, str, str)
     # How far a long transcription has got, a float 0..1, and None when the bar goes away; only a
     # take longer than one Whisper window emits it (0.3.0, transcribe_progress.py)
     progressSignal = Signal(object)
@@ -287,11 +304,9 @@ class ResultThread(QThread):
             wake.set()
 
         frames = []
-        # #66 option B (M0): None unless misc.streaming_partials is on and a model is in place;
-        # it gets each kept frame as well, the take itself is unchanged. (A lambda: the worker,
-        # which close() does not wait for, holds this recorder while it emits, #134.)
-        partials = streaming_partials.start_for_take(
-            lambda take, text: self.partialSignal.emit(take, text))
+        # #66 option B (M0) / #71: None unless a preview setting is on and its model is in place;
+        # it gets each kept frame as well, the take itself is unchanged.
+        partials = start_preview(self)
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
@@ -300,40 +315,47 @@ class ResultThread(QThread):
                 # #76: the wait times out, so a device that delivers nothing cannot hold
                 # stop_recording() / stop() up (the flags are re-read after every timeout), and
                 # one that never delivers at all is given up on after NO_AUDIO_TIMEOUT_S.
-                while self.is_running and self.is_recording:
+                ended = False
+                while not ended and self.is_running and self.is_recording:
                     woke = wake.wait(timeout=self.LISTEN_TIMEOUT_S)
                     wake.clear()
                     if not woke and self.is_running and self.is_recording and watch.idle():
                         raise NoAudioError(_device_name(device))
-                    frame = pending.take_frame()
-                    if frame is None:
-                        continue
-                    frames.append(frame)
-                    if partials is not None:
-                        partials.feed(frame)
-                    if max_frames and len(frames) >= max_frames:
-                        ConfigManager.console_print('Maximum duration reached.')
-                        break
-                    if hidden_frames > 0:
-                        hidden_frames -= 1
-                        continue
-                    if detector is None:
-                        continue
-                    if detector.is_speech(frame.tobytes(), self.sample_rate):
-                        silent_run = 0
-                        if not heard_speech:
-                            heard_speech = True
-                            ConfigManager.console_print('Speech detected.')
-                    else:
-                        # Counted before any speech too; it just cannot end the take until
-                        # speech has been heard.
-                        silent_run += 1
-                    if heard_speech and silent_run > silence_frames:
-                        break
+                    # #71: every whole frame that is waiting, not just one: after a stall the
+                    # device delivers several blocks before the loop wakes
+                    while True:
+                        frame = pending.take_frame()
+                        if frame is None:
+                            break
+                        frames.append(frame)
+                        if partials is not None:
+                            partials.feed(frame)
+                        if max_frames and len(frames) >= max_frames:
+                            ConfigManager.console_print('Maximum duration reached.')
+                            ended = True
+                            break
+                        if hidden_frames > 0:
+                            hidden_frames -= 1
+                            continue
+                        if detector is None:
+                            continue
+                        if detector.is_speech(frame.tobytes(), self.sample_rate):
+                            silent_run = 0
+                            if not heard_speech:
+                                heard_speech = True
+                                ConfigManager.console_print('Speech detected.')
+                        else:
+                            # Counted before any speech too; it just cannot end the take until
+                            # speech has been heard.
+                            silent_run += 1
+                        if heard_speech and silent_run > silence_frames:
+                            ended = True
+                            break
         finally:
             if partials is not None:
                 partials.close()
-        # Whatever partial frame is still pending is dropped with `pending`.
+        # Whatever is still pending (a partial frame, or frames after the one that ended the take)
+        # is dropped with `pending`.
 
         audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.int16)
         n = audio.size
@@ -447,6 +469,7 @@ class ContinuousRecorder(QThread):
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
     partialSignal = Signal(int, str)    # #66 (M0): (take id, the segment so far), as ResultThread's
+    previewSignal = Signal(int, str, str)   # #71: (take id, final, provisional), as ResultThread's
     # #75: the session is over (True: it ended on a failure, False: the user stopped it). Emitted
     # once, after the last `resultSignal`, so the receiver has every segment when it arrives;
     # never for a cancelled session (`stop()`), which delivers nothing.
@@ -561,10 +584,8 @@ class ContinuousRecorder(QThread):
             self._blocks.put(np.array(indata[:, 0], dtype=np.int16))
 
         leftover = np.zeros(0, dtype=np.int16)
-        # #66 option B (M0): partial text of the segment being recorded; starts over at each cut.
-        # A lambda as in ResultThread: the worker holds this recorder while it emits (#134).
-        partials = streaming_partials.start_for_take(
-            lambda take, text: self.partialSignal.emit(take, text))
+        # #66 option B (M0) / #71: preview of the segment being recorded; starts over at each cut.
+        partials = start_preview(self)
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
@@ -679,10 +700,12 @@ class ContinuousRecorder(QThread):
 
 
 class _FrameBuffer:
-    """Samples waiting to become a frame, filled by the audio callback.
+    """Samples waiting to become frames, filled by the audio callback.
 
-    (spec quirk, kept) It holds at most one frame: when more samples arrive than fit, the oldest
-    are dropped and only the newest `frame_len` survive.
+    It keeps every sample until the loop takes it, in order (#71; it used to hold at most one
+    frame, a spec quirk). When the process stalls (a garbage collection, an import holding the
+    GIL), the device hands over the blocks it buffered meanwhile back to back, before the loop
+    wakes; a one-frame buffer kept only the newest of them and the take lost the rest.
     """
 
     def __init__(self, frame_len):
@@ -692,14 +715,14 @@ class _FrameBuffer:
 
     def push(self, block):
         with self.lock:
-            joined = np.concatenate((self.samples, np.asarray(block, dtype=np.int16)))
-            self.samples = joined[-self.frame_len:]
+            # concatenate copies: the callback's buffer is reused by the device
+            self.samples = np.concatenate((self.samples, np.asarray(block, dtype=np.int16)))
 
     def take_frame(self):
-        """Return a full frame and empty the buffer, or None while it is still partial."""
+        """Return the oldest full frame and remove it, or None while less than a frame waits."""
         with self.lock:
             if self.samples.size < self.frame_len:
                 return None
-            frame = self.samples.copy()
-            self.samples = np.zeros(0, dtype=np.int16)
+            frame = self.samples[:self.frame_len].copy()
+            self.samples = self.samples[self.frame_len:]
             return frame

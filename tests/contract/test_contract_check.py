@@ -227,6 +227,14 @@ class RightServer(ContractCheckCase):
                      'test_partial_post_processing', 'test_full_post_processing'):
             self.assertIn('PASS ' + case, out)
 
+    def test_a_release_and_a_release_candidate_version_both_pass(self):
+        for version in ('0.3.0', '10.20.30', '0.3.0-rc.1', '0.3.0-rc.12'):
+            with self.subTest(version=version):
+                with Fake(version=version) as fake:
+                    code, out, _ = self.run_check(fake)
+                self.assertEqual(code, 0, out)
+                self.assertIn('PASS test_health_public_and_versioned', out)
+
     def test_json_report_lists_every_case_without_the_url(self):
         with Fake() as fake:
             self.run_check(fake)
@@ -263,6 +271,15 @@ class WrongServers(ContractCheckCase):
             code, out, _ = self.run_check(fake)
         self.assertEqual(code, 1, out)
         self.assertFails(out, 'test_health_public_and_versioned', 'version')
+
+    def test_health_version_that_is_a_prefix_match_only(self):
+        # #31: X.Y.Z followed by anything used to pass; only X.Y.Z and X.Y.Z-rc.N are release forms
+        for version in ('0.3.0-beta', '0.3.0-rc', '0.3.0-rc.', '0.3.0-rc.1x', '0.3.0.1', '0.3.0 '):
+            with self.subTest(version=version):
+                with Fake(version=version) as fake:
+                    code, out, _ = self.run_check(fake)
+                self.assertEqual(code, 1, out)
+                self.assertFails(out, 'test_health_public_and_versioned', 'version')
 
     def test_server_that_answers_without_a_key(self):
         with Fake(open_auth=True) as fake:

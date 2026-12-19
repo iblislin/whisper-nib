@@ -42,11 +42,18 @@ ct2-transformers-converter \
 echo "== verifying CT2 model loads with faster-whisper =="
 python3 - "$CT2_DIR" <<'PYEOF'
 import sys
+import ctranslate2
 from faster_whisper import WhisperModel
 
 ct2_dir = sys.argv[1]
-model = WhisperModel(ct2_dir, device="cuda", compute_type="float16")
-print("CT2 model loaded OK from", ct2_dir)
+# Without a GPU the check runs on the CPU (#74: convert on a CPU runtime, keep the GPU quota for training).
+# CTranslate2 has no float16 on the CPU; int8 is supported there and needs the least RAM.
+if ctranslate2.get_cuda_device_count() > 0:
+    device, compute_type = "cuda", "float16"
+else:
+    device, compute_type = "cpu", "int8"
+model = WhisperModel(ct2_dir, device=device, compute_type=compute_type)
+print(f"CT2 model loaded OK from {ct2_dir} (device {device}, {compute_type})")
 PYEOF
 
 echo "== DONE: $CT2_DIR is ready for faster-whisper =="

@@ -75,6 +75,7 @@ TABLE = {
     'post_processing.collapse_punctuation': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.exclamation_to_period': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.fullwidth_comma': (LIVE, 'post_process_transcription per dictation'),
+    'post_processing.numerals_to_digits': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.cjk_latin_spacing': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.remove_capitalization': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.replacements': (LIVE, 'post_process_transcription per dictation'),
@@ -88,6 +89,7 @@ TABLE = {
     'misc.transcript_font': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.transcript_typing_ms': (LIVE, 'RecIndicator reads it every time the transcript box is placed'),
     'misc.streaming_partials': (LIVE, 'streaming_partials.start_for_take reads it per recording'),
+    'misc.whisper_stream_preview': (LIVE, 'whisper_stream.start_for_take reads it per recording'),
     'misc.noise_on_completion': (LIVE, 'main.on_transcription_complete per dictation'),
     'misc.save_recordings': (LIVE, 'transcription.transcribe per dictation'),
     'misc.recordings_dir': (RESTART, 'app_paths.configure at start-up'),
@@ -115,7 +117,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 64)     # control: the review covers all 64 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1)
+        self.assertEqual(len(TABLE), 66)     # control: the review covers all 66 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -182,7 +184,7 @@ PROOFS = {
     **{f'post_processing.{name}': (POST,) for name in (
         'remove_trailing_period', 'add_trailing_space', 'collapse_punctuation',
         'exclamation_to_period', 'cjk_latin_spacing', 'remove_capitalization', 'replacements',
-        'opencc_config', 'fullwidth_comma')},
+        'opencc_config', 'fullwidth_comma', 'numerals_to_digits')},
     'post_processing.opencc_keep': (KEEP,),
     'misc.print_to_terminal': ('test_apply_metadata:Misc.test_console_output_follows_the_setting',),
     'misc.status_indicator':
@@ -199,6 +201,8 @@ PROOFS = {
         ('test_transcript_box:N_TypingSetting.test_a_change_applies_to_the_next_text_without_a_restart',),
     'misc.streaming_partials':
         ('test_streaming_partials:StartForTake.test_each_take_reads_the_setting_again',),
+    'misc.whisper_stream_preview':
+        ('test_whisper_stream:StartForTake.test_each_take_reads_the_setting_again',),
     'misc.noise_on_completion': ('test_apply_metadata:Misc.test_the_beep_follows_the_setting',),
     'misc.save_recordings':
         ('test_apply_metadata:Misc.test_saving_recordings_follows_the_setting',),
@@ -428,6 +432,7 @@ SAMPLES = {
     'exclamation_to_period': (True, 'ok!', 'ok! ', 'ok. '),
     # on by default: here the "off" column is the default and the changed value turns it off
     'fullwidth_comma': (False, 'Docker, 然後', 'Docker，然後 ', 'Docker, 然後 '),
+    'numerals_to_digits': (False, '等五分鐘', '等5分鐘 ', '等五分鐘 '),     # on by default too
     'cjk_latin_spacing': (True, '固定式IP', '固定式IP ', '固定式 IP '),
     'remove_capitalization': (True, 'OK', 'OK ', 'ok '),
     'replacements': ('Darker=>Docker', 'Darker', 'Darker ', 'Docker '),

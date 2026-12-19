@@ -701,10 +701,15 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
+    'whisper_stream': QT_TRANSLATE_NOOP(
+        'config_models',
+        'Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models '
+        'folder.'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
-# (#66 M0: the streaming partials are an experiment that most installations cannot run).
-HIDDEN_WITHOUT = frozenset({'streaming_partials'})
+# (#66 M0: the streaming partials are an experiment that most installations cannot run; #71: the
+# live Whisper preview is one too).
+HIDDEN_WITHOUT = frozenset({'streaming_partials', 'whisper_stream'})
 
 
 class Environment(typing.NamedTuple):
@@ -728,6 +733,9 @@ def detect_capabilities():
     from whisperwriter import streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
+    from whisperwriter import whisper_stream
+    if whisper_stream.available():          # find_spec, /proc and a few stat calls, no import
+        found.add('whisper_stream')
     return frozenset(found)
 
 
@@ -1464,6 +1472,24 @@ class PostProcessing(Section):
             'mark.\n\n'
             'Commas between Latin letters and digits stay (a, b and 1,000), also inside a '
             'Chinese sentence. The spaces around a changed comma are removed.'))
+    numerals_to_digits: bool = Field(
+        True, title='Numbers as digits',
+        json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS,
+                             applies_when=[HAN_LANGUAGES]),
+        description=(
+            'Write Chinese numerals as Arabic digits where a number is meant, and leave words '
+            'and counting in Chinese:\n'
+            '• 10 and above with a measure word: 十九床 becomes 19床, 一百二十頁 becomes 120頁.\n'
+            '• 2 to 9 with a unit of time or measure: 五分鐘 becomes 5分鐘, 兩頁 becomes 2頁; '
+            'with other measure words they stay (兩個, 五條).\n'
+            '• Dates and times: 十二月五號 becomes 12月5號, 早上十點 becomes 早上10點; weekdays '
+            'stay (禮拜五, 週二).\n'
+            '• Places in a document: 第六頁 becomes 第6頁; list ordinals stay (第一個, 第二點).\n'
+            '• Digits read one by one: 六三七 becomes 637. 百分之五 becomes 5%.\n\n'
+            'Stays: 一 with a measure word (一個, 一分鐘), set words (一下, 一些, 一樣, 這一段, '
+            '四周), approximations and ranges (兩三秒, 十幾萬, 二到三個), '
+            'decimals and fractions, and the words of the OpenCC keep list. Runs after the '
+            'OpenCC conversion and before the replacements.'))
     exclamation_to_period: bool = Field(
         False, title='Exclamation to period',
         json_schema_extra=ui(apply='live', portability=PORTABLE, section=TEXT_ADJUSTMENTS),
@@ -1579,6 +1605,23 @@ class Misc(Section):
             'heard so far. It is only a preview: the text that is typed still comes from the '
             'full transcription when the recording ends.\n\n'
             'Runs on the processor. The next recording uses the new choice.'))
+    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper on an NVIDIA GPU
+    # (whisper_stream.py). Off by default and hidden unless PyTorch, the GPU and the model are
+    # present; with it on it replaces the small model above for the take. MACHINE: it depends on
+    # this computer's graphics card. A new key with a default needs no schema step.
+    whisper_stream_preview: bool = Field(
+        False, title='Live Whisper preview while recording',
+        json_schema_extra=ui(
+            apply='live', portability=MACHINE, tab='recording_options', section=FEEDBACK,
+            display_after='misc.streaming_partials', applies_when=[STATUS_WINDOW_ON],
+            platforms=['linux'], requires=['whisper_stream']),
+        description=(
+            'While you speak, the box beside the recording label shows what a streaming Whisper '
+            'model has heard so far: settled text in the normal colour, text that may still change '
+            'in grey.\n\nIt is only a preview: the text that is typed still comes from the full '
+            'transcription when the recording ends.\n\n'
+            'Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses '
+            'the new choice.'))
     # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
     # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
     # slider's hard bounds. A new key with a default needs no schema step (like status_position).
@@ -1689,8 +1732,10 @@ class CorrectionPopup(Section):
         json_schema_extra=ui(apply='live', portability=PORTABLE, hotkey='windows', platforms=['win32']),
         description=(
             'The key combination that opens and closes the correction popup from anywhere. '
-            'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit or '
-            'F1-F24, such as Win+Q or Ctrl+Alt+Q.\n\n'
+            'Press Record and then the keys: Ctrl, Alt, Shift or Win with one letter, digit, '
+            'punctuation key or F1-F24, such as Win+Q, Ctrl+Alt+Q or Ctrl+/.\n\n'
+            'Left and right Ctrl, Alt, Shift and Win cannot be told apart: Windows takes either '
+            'side, so Right Ctrl+/ and Left Ctrl+/ are the same hotkey.\n\n'
             'If another program already holds it, Ctrl+Alt+Q is used and the message below '
             'says why.'))
     # rc.5 item 25: was the constant MAX_ENTRIES (100) in ui/correction_panel.py.

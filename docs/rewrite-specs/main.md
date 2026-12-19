@@ -142,7 +142,7 @@ Methods (all take only `self` unless a parameter is shown), grouped as the secti
 - facts: `runtime_facts`, `status_facts`, `note_status(status)`,
   `note_transcription_timing(timing)`;
 - hotkeys: `attach_key_capture`, `suspend_correction_hotkey`, `resume_correction_hotkey`,
-  `setup_correction_hotkey`;
+  `setup_correction_hotkey`, `watch_elevated_windows`;
 - updater/models: `setup_updater`, `preserve_model`, `setup_model_download`,
   `on_model_installed(path)`, `attach_backend_notices`;
 - misc UI: `open_log_folder`, `open_correction_popup(prev=None)`,
@@ -400,8 +400,9 @@ is built last, on a worker thread (§9.1).
 10. In this order: `setup_updater()`, `setup_model_download()`, `create_tray_icon()`,
     `update_tray_status('loading')` (tooltip 「WhisperWriter — 載入模型中…」, the idle logo),
     then the timing line `tray shown` (§9.2).
-11. On `sys.platform == 'win32'` only: `setup_correction_hotkey()` (after the tray, so a fallback
-    can be announced as a notice; it does not need the engine). Its hotkey calls
+11. On `sys.platform == 'win32'` only: `watch_elevated_windows()` (#159), then
+    `setup_correction_hotkey()` (after the tray, so what they find can be announced as a notice;
+    neither needs the engine). Its hotkey calls
     `toggle_correction_popup`, which builds the popup when it is not there yet.
 12. `_components_ready = True`; when a window already exists (handed in), `_attach_built_window()`
     at once (§8.1); `_deferred_build_pending = True` (`_engine_loaded` queues the build).
@@ -682,6 +683,12 @@ offered to the status page as the fact `last_api_timing`.
   exists and a spec is registered, `hotkey.unregister()`.
 - `resume_correction_hotkey()`: take `_suspended_hotkey` (missing → none) and reset it to none;
   if a hotkey object exists and a spec was remembered, `hotkey.register(self.app, spec)`.
+- `watch_elevated_windows()` (Windows only, #159; imports `elevated_window` inside):
+  `elevated_watcher = elevated_window.Watcher(self.notify, system=elevated_window.default_system())`;
+  `elevated_timer = QTimer()` whose `timeout` calls `watcher.poll` through `_run_logged('the
+  elevated-window check', ...)` (a failure is printed, the timer goes on), started at
+  `elevated_window.POLL_MS` (1000 ms). The watcher tells, once per program in a run, that a program
+  run as administrator keeps the hotkey from this app when this app is not elevated.
 - `setup_correction_hotkey()` (Windows only; imports `win_hotkey` and
   `ui.correction_popup.set_active_hotkey` inside): `win_hotkey = WinHotkey(correction_popup.toggle)`;
   `hotkey_controller = HotkeyController(win_hotkey, app=self.app, parent=self)`; connect the
@@ -851,7 +858,9 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
   `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
   `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
-  emits only with `misc.streaming_partials` on); `resultSignal` →
+  emits only with `misc.streaming_partials` on) and `previewSignal` → `rec_indicator.set_preview` (#71: the live
+  Whisper preview, `(take id, final, provisional)`; both recorders have the signal, it emits only with
+  `misc.whisper_stream_preview` on); `resultSignal` →
   `on_transcription_complete`; **continuous mode only** (0.3.0, #75): `sessionEndedSignal` →
   `on_session_ended`, and a new `SessionBuffer` (`continuous_session.py`) is made as `_session`,
   holding the paste target (`input_simulator.target_window_id`, which `on_activation` has just

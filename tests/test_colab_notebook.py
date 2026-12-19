@@ -228,6 +228,89 @@ class NotebookStructure(unittest.TestCase):
         self.assertNotIn('os.remove', text)
 
 
+class ConversionWithoutGpu(unittest.TestCase):
+    """Steps 9 to 11 run without a GPU once training has finished, so the free GPU quota goes to training only (#74)."""
+
+    def setUp(self):
+        self.code = {}
+        for c in notebook()['cells']:
+            m = re.match(r'#@title (\d+)\.', source(c)) if c['cell_type'] == 'code' else None
+            if m:
+                self.code[int(m.group(1))] = source(c)
+
+    def test_step_1_tells_and_goes_on_instead_of_refusing(self):
+        self.assertNotIn('raise', self.code[1])
+        self.assertIn('ch.judge_gpu', self.code[1])
+
+    def test_steps_3_and_8_stop_an_unfinished_training_without_a_gpu(self):
+        for step in (3, 8):
+            body = self.code[step]
+            self.assertIn('ch.no_gpu_gate(', body, step)
+            self.assertRegex(body, r'if blocked:[^\n]*\n\s+raise RuntimeError', step)
+
+    def test_the_cpu_conversion_and_its_ram_are_explained(self):
+        text = read(NOTEBOOK)
+        self.assertIn('沒有 GPU 也可以', text)
+        self.assertIn('Google 不公佈免費執行階段有多少 RAM', text)
+        self.assertIn('does not publish how much RAM', text)
+
+    def test_the_notebook_asks_for_a_t4_so_the_text_says_how_to_switch_to_cpu(self):
+        """The metadata requests a T4, so "the default CPU runtime" would be wrong; the switch is spelled out (zh and en)."""
+        text = read(NOTEBOOK)
+        self.assertNotIn('預設的 CPU', text)
+        self.assertNotIn('default CPU runtime', text)
+        self.assertEqual(text.count('硬體加速器選 **「CPU」**'), 2)  # step 1 note and step 9 note
+        self.assertGreaterEqual(text.count('Hardware accelerator → CPU'), 2)
+        faq = read(os.path.join(REPO, 'docs', 'colab-training.md'))
+        self.assertIn('硬體加速器選「CPU」', faq)
+
+
+class LoadCheckDevice(unittest.TestCase):
+    """merge_and_convert.sh checks the converted model on the CPU when there is no GPU (#74). The real Python runs
+    the check, against fake ctranslate2 / faster_whisper modules that record how the model was loaded."""
+
+    def setUp(self):
+        import shutil
+        import stat
+        import tempfile
+        self.tmp = tempfile.mkdtemp(prefix='merge-check-')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.bin, self.mods = os.path.join(self.tmp, 'bin'), os.path.join(self.tmp, 'mods')
+        os.makedirs(self.bin)
+        os.makedirs(self.mods)
+        self.log = os.path.join(self.tmp, 'loads.txt')
+        # python3: the merge step does nothing; the heredoc check ("python3 - <dir>") runs for real
+        with open(os.path.join(self.bin, 'python3'), 'w') as f:
+            f.write(f'#!/bin/sh\nif [ "$1" = "-" ]; then exec "{sys.executable}" "$@"; fi\n')
+        with open(os.path.join(self.bin, 'ct2-transformers-converter'), 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        for name in ('python3', 'ct2-transformers-converter'):
+            path = os.path.join(self.bin, name)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+        with open(os.path.join(self.mods, 'ctranslate2.py'), 'w') as f:
+            f.write("import os\ndef get_cuda_device_count():\n    return int(os.environ['FAKE_CUDA_COUNT'])\n")
+        with open(os.path.join(self.mods, 'faster_whisper.py'), 'w') as f:
+            f.write("import os\nclass WhisperModel:\n    def __init__(self, path, device, compute_type):\n"
+                    "        with open(os.environ['FAKE_LOAD_LOG'], 'a') as f:\n"
+                    "            f.write(f'{device} {compute_type}\\n')\n")
+
+    def check(self, cuda_count):
+        import subprocess
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ['PATH'], PYTHONPATH=self.mods,
+                   FAKE_CUDA_COUNT=str(cuda_count), FAKE_LOAD_LOG=self.log)
+        out = subprocess.run(['bash', os.path.join(TOOLS, 'merge_and_convert.sh'), '/ad', '/merged', '/ct2'],
+                             env=env, check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+        self.assertIn('CT2 model loaded OK', out)       # the line step 9 of the notebook looks for
+        with open(self.log) as f:
+            return f.read().split()
+
+    def test_no_gpu_loads_on_the_cpu_as_int8(self):
+        self.assertEqual(self.check(0), ['cpu', 'int8'])
+
+    def test_a_gpu_still_loads_on_cuda_as_float16(self):
+        self.assertEqual(self.check(1), ['cuda', 'float16'])
+
+
 class AcceptanceList(unittest.TestCase):
     """The first-time-user list of issue #74 (maintainer, 2026-12-12), item by item."""
 

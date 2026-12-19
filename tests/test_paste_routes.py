@@ -101,6 +101,7 @@ class TheStepsOfAPaste(RouteCase):
         typist = self.simulator(FakeRoute(self.events, window='42'))
         typist.remember_target_window()
         self.assertEqual(typist.target_window_id, '42')
+        self.assertEqual(self.events, ['target', ('recording_started',)])
 
 
 class TheRouteOfASession(unittest.TestCase):
@@ -110,6 +111,7 @@ class TheRouteOfASession(unittest.TestCase):
                 ('linux', True, sim_mod.WaylandRoute)):
             with mock.patch.object(sim_mod.sys, 'platform', platform), \
                     mock.patch.object(sim_mod, 'Compositor'), \
+                    mock.patch.object(sim_mod.remote_keys, 'shared'), \
                     mock.patch.object(sim_mod.wayland_session, 'is_wayland', lambda: wayland):
                 self.assertIs(type(sim_mod.route_for_session()), route)
 
@@ -156,11 +158,31 @@ class FakeDesk:
                  {which: content['STRING'].decode() for which, content in saved.items()})
 
 
-class WaylandCase(RouteCase):
-    """The program in a Wayland session; `broken` are the parts this compositor does not have."""
+class FakeRemote:
+    """remote_keys.RemoteKeys as the route sees it: a state, and press() that says whether it did."""
 
-    def start(self, *broken, window=None, xdotool=0, tools=('xsel',), keys=None):
+    def __init__(self, events, state=None, pressed=True):
+        self.events, self.state, self.pressed = events, state, pressed
+
+    def press(self, chord):
+        self.events.append(('portal', chord))
+        if isinstance(self.pressed, Exception):
+            raise self.pressed
+        return self.pressed
+
+    def recording_started(self):
+        self.events.append(('portal session',))
+
+
+class WaylandCase(RouteCase):
+    """The program in a Wayland session; `broken` are the parts this compositor does not have.
+    `portal` is the state of the RemoteDesktop permission (None: not known yet)."""
+
+    def start(self, *broken, window=None, xdotool=0, tools=('xsel',), keys=None, portal=None,
+              pressed=True):
         self.desk = FakeDesk(self.events, broken, keys)
+        self.remote = FakeRemote(self.events, portal, pressed)
+        self.patch(sim_mod.remote_keys, 'shared', lambda: self.remote)
         self.returncode = xdotool
 
         def run(argv, **kwargs):
@@ -280,6 +302,60 @@ class TheVirtualKeyboard(WaylandCase):
         self.not_sent(self.start(keys='broken', window=None), 'no-paste-key')
         self.assertNotIn(XDOTOOL, self.events)
         self.assertEqual(self.events[-1], ('set', '你好'))
+
+
+class ThePortal(WaylandCase):
+    """The RemoteDesktop portal (#49 steps 6-7): first in the order once the user set it up; while
+    its dialog is open or after a no, no other way of pressing keys (docs/wayland-design.md
+    section 8); not set up, today's ways."""
+
+    def test_set_up_it_presses_the_key_instead_of_the_others(self):
+        for state in ('allowed', 'allowed_once'):
+            with self.subTest(state=state):
+                self.assertTrue(self.start('clipboard', keys='ready', window='7',
+                                           portal=state).typewrite('你好').pasted)
+                presses = [e for e in self.events if e[0] in ('portal', 'virtual', 'xdotool')]
+                self.assertEqual(presses, [('portal', 'shift+Insert')])
+                self.assertIn(('xsel', '--clipboard', '--input', '你好'), self.events)
+                self.events.clear()
+
+    def test_asking_or_refused_leaves_the_text_and_tries_no_other_key(self):
+        for state in ('asking', 'refused'):
+            with self.subTest(state=state):
+                self.not_sent(self.start(keys='ready', window='7', portal=state), 'no-paste-key')
+                self.assertFalse([e for e in self.events if e[0] in ('portal', 'virtual', 'xdotool')])
+                self.assertEqual(self.events[-1], ('set', '你好'))
+                self.events.clear()
+
+    def test_not_set_up_it_is_todays_way(self):
+        for state in (None, 'unsupported', 'not_asked'):
+            with self.subTest(state=state):
+                self.assertTrue(self.start(window='7', portal=state).typewrite('你好').pasted)
+                self.assertIn(XDOTOOL, self.events)
+                self.assertNotIn(('portal', 'shift+Insert'), self.events)
+                self.events.clear()
+
+    def test_a_portal_key_that_did_not_go_out_is_not_sent_another_way(self):
+        for pressed in (False, ConnectionError('gone')):
+            with self.subTest(pressed=pressed):
+                self.not_sent(self.start(keys='ready', window='7', portal='allowed', pressed=pressed),
+                              'no-paste-key')
+                self.assertNotIn(XDOTOOL, self.events)
+                self.assertFalse([e for e in self.events if e[0] == 'virtual'])
+                self.events.clear()
+
+    def test_a_recording_opens_the_session(self):
+        typist = self.start(portal='allowed')
+        typist.remember_target_window()
+        self.assertIn(('portal session',), self.events)
+
+    def test_no_key_through_it_while_locked_or_into_our_own_window(self):
+        for reason in ('screen-locked', 'own-window'):
+            with self.subTest(reason=reason):
+                self.reasons = [None, reason]
+                self.not_sent(self.start(portal='allowed'), reason)
+                self.assertNotIn(('portal', 'shift+Insert'), self.events)
+                self.events.clear()
 
 
 class TheWindowInFrontOnWayland(WaylandCase):

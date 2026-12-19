@@ -21,6 +21,7 @@ APP_LOGGERS = (
     'rec_indicator',
     'icons',
     'streaming_partials',
+    'whisper_stream',
     'label_stats',
     'whisperwriter.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.
@@ -28,6 +29,7 @@ APP_LOGGERS = (
     'whisperwriter.credentials',
     'whisperwriter.key_health',
     'whisperwriter.mic_noise',     # #150: one traceback, once
+    'whisperwriter.elevated_window',   # #159: a file name or a window class, never a title
 )
 
 # The one handler configure() attaches; calling configure() again reuses it.

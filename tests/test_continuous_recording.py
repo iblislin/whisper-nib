@@ -928,6 +928,7 @@ class FakeThread:
         self.recognisingSignal = mock.MagicMock()       # #108 (the continuous recorder's only)
         self.levelSignal = mock.MagicMock()             # (wired when there is a REC label)
         self.partialSignal = mock.MagicMock()
+        self.previewSignal = mock.MagicMock()           # #71
         self.is_running = True
         self.finished = mock.MagicMock()
         FakeThread.instances.append(self)

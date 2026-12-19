@@ -69,7 +69,7 @@ class PostProcessingOrder(unittest.TestCase):
         # after them, then the OpenCC header, then opencc_keep and opencc_config in that order
         toggles = [p.replace(pp, '') for p, s in window.settings.items()
                    if p.startswith(pp) and isinstance(s.widget, Toggle)]
-        self.assertEqual(len(toggles), 7)      # control: remove_trailing_period ... remove_capitalization, fullwidth_comma
+        self.assertEqual(len(toggles), 8)      # control: remove_trailing_period ... remove_capitalization, fullwidth_comma, numerals_to_digits
         first, last = kinds.index(('header', adjustments)), kinds.index(('header', opencc))
         between = [name for kind, name in kinds[first:last] if kind == 'field']
         self.assertEqual(sorted(between[:-1]), sorted(toggles))

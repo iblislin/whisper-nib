@@ -656,19 +656,37 @@ def judge_gpu(gpus, platform="colab"):
             how_zh = "這台電腦沒有可用的 NVIDIA GPU（nvidia-smi 沒有回應）。"
             how_en = "This machine has no usable NVIDIA GPU (nvidia-smi did not answer)."
         return ("none",
-                "沒有偵測到 GPU，這個 notebook 在 CPU 上跑不完。" + how_zh +
+                "沒有 GPU：無法訓練，但訓練完成後的轉檔步驟（第 9 到 11 步）仍可以執行。"
+                "若還要訓練：" + how_zh +
                 "若選單裡的 GPU 是灰色的，代表目前免費額度用完了：請等一天，或見 docs/colab-training.md 的「常見問題」。",
-                "No GPU detected; training cannot finish on a CPU. " + how_en +
+                "No GPU: training is not possible, the conversion steps (9 to 11) still are, once training has finished. "
+                "To train: " + how_en +
                 " If the GPU options are greyed out, the free quota is used up for now: wait a day, "
                 "or see the FAQ in docs/colab-training.md.")
     best = max(gpus, key=lambda g: g["mib"])
     names = ", ".join(f"{g['name']} ({g['mib'] / 1024:.0f} GB)" for g in gpus)
     if best["mib"] < MIN_GPU_MIB:
         return ("low_memory",
-                f"偵測到 {names}，但記憶體不足（至少需要約 15 GB）：large-v3 放不下。請改用 T4 或更大的 GPU。",
-                f"Found {names}, but the memory is too small (about 15 GB needed): large-v3 will not fit. "
-                "Use a T4 or a larger GPU.")
+                f"偵測到 {names}，但記憶體不足（至少需要約 15 GB）：large-v3 放不下，無法訓練；"
+                "訓練完成後的轉檔步驟（第 9 到 11 步）仍可以執行。若還要訓練，請改用 T4 或更大的 GPU。",
+                f"Found {names}, but the memory is too small (about 15 GB needed): large-v3 will not fit, so training "
+                "is not possible; the conversion steps (9 to 11) still are, once training has finished. "
+                "To train, use a T4 or a larger GPU.")
     return ("ok", f"已取得 GPU：{names}。可以繼續。", f"GPU found: {names}. You can continue.")
+
+
+def no_gpu_gate(verdict, status_kind):
+    """Whether the notebook may go on without a usable GPU (#74). The free GPU quota is for training only:
+    merging and converting (steps 9 to 11) run on the CPU, so a runtime without a GPU may go on once the
+    training has finished. `verdict` is judge_gpu's, `status_kind` resume_status's.
+    -> None to go on, or (zh, en): why to stop."""
+    if verdict == "ok" or status_kind == "finished":
+        return None
+    return ("這個執行階段沒有可用的 GPU，而訓練還沒完成：無法在這裡訓練。請照第 1 步的說明切換到 T4 GPU，"
+            "再從第 1 步重新執行；訓練完成後，轉檔（第 9 到 11 步）就可以在沒有 GPU 的執行階段做。",
+            "No usable GPU on this runtime and the training has not finished: it cannot train here. Switch to a T4 GPU "
+            "as step 1 explains and run again from step 1; once training has finished, the conversion (steps 9 to 11) "
+            "can run on a runtime without a GPU.")
 
 
 # ---------------------------------------------------------------------------------------------

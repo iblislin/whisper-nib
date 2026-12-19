@@ -59,6 +59,9 @@ TRANSCRIPTS_TAB = QT_TRANSLATE_NOOP('app_window', 'Transcripts')
 RELOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Reloading the engine…')
 # #51: the same overlay during the run's first load, which is not a reload
 LOADING_TEXT = QT_TRANSLATE_NOOP('app_window', 'Loading the model…')
+# #156: the blue dots' tooltip and accessible text on 「更新」 and 「模型」
+NEW_VERSION = QT_TRANSLATE_NOOP('app_window', 'New version {version}')
+NEW_MODEL = QT_TRANSLATE_NOOP('app_window', 'New model {name}')
 RELOAD_ELAPSED = QT_TRANSLATE_NOOP('app_window', '{seconds} s elapsed')
 RELOAD_LAST = QT_TRANSLATE_NOOP('app_window', 'Last time about {seconds} s')
 
@@ -725,6 +728,28 @@ class AppWindow(SettingsWindow):
         """The update_ui.UpdateController the Updates tab reads and drives; None (with the
         reason) for a build that cannot update itself."""
         self.updates_block.set_controller(controller, reason)
+        if controller is not None:
+            # #156: the blue dot on 「更新」 follows the last check (none without an updater)
+            controller.stateChanged.connect(lambda: self.show_update_news(controller))
+            self.show_update_news(controller)
+
+    def show_update_news(self, controller):
+        """A blue dot on 「更新」 while the last check found a newer version (#156); a failed
+        check or the latest version shows none. The channel set decides what is newer."""
+        last = getattr(controller, 'last_check', None)
+        if last and last[0] == 'available':
+            version = last[1].version
+            self.set_news('updates', version, tr(NEW_VERSION).format(version=version))
+        else:
+            self.set_news('updates', None)
+
+    def show_model_news(self, rnd):
+        """A blue dot on 「模型」 while round `rnd` (model_notice.newer_round, or None) is newer
+        than the model in use and not on this computer (#156)."""
+        if rnd is None:
+            self.set_news('model_options', None)
+        else:
+            self.set_news('model_options', rnd.key, tr(NEW_MODEL).format(name=rnd.name))
 
     def show_model_settings(self):
         """Switch to the model's settings tab, at the model list (0.2.1 #65), and bring the

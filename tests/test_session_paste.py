@@ -206,7 +206,7 @@ class FakeRecorder:
     def __init__(self, *args, **kwargs):
         self.running = False
         for name in ('statusSignal', 'resultSignal', 'levelSignal', 'partialSignal', 'timingSignal',
-                     'sessionEndedSignal', 'finished'):
+                     'sessionEndedSignal', 'finished', 'previewSignal'):
             setattr(self, name, mock.MagicMock())
 
     def start(self):

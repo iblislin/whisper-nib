@@ -511,6 +511,12 @@ def _offer_new_model(host):
         return
     from whisperwriter import model_notice
     from whisperwriter import update_ui
+    # #156: the 「模型」 tab's blue dot, on every start; the notice below stays once per round
+    # (kept on the host for a window built later: _ensure_settings_window)
+    host.model_news = model_notice.newer_round(_model_options())
+    window = getattr(host, 'settings_window', None)
+    if window is not None and hasattr(window, 'show_model_news'):
+        window.show_model_news(host.model_news)
     rnd = model_notice.pending(_model_options())
     if rnd is None:
         return
@@ -596,6 +602,15 @@ def _prefetch_server_version():
     function, so the stub hosts that borrow _engine_loaded need nothing new."""
     if ConfigManager.get_config_value('model_options', 'use_api'):
         server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
+
+
+def _preload_whisper_stream():
+    """#71: load the live preview's model on its own thread when misc.whisper_stream_preview is on
+    and the capability is present, so the first take does not wait for it. Called once the first
+    engine has loaded: the two loads would compete for the disk and the GPU. A failed load only
+    means no preview (whisper_stream logs it)."""
+    from whisperwriter import whisper_stream
+    whisper_stream.preload()
 
 
 def _remind_key_expiry():
@@ -789,6 +804,8 @@ class WhisperWriterApp(QObject):
         self.client_cursor = win_cursor.install(window, getattr(self, 'app', None))
         steps.mark('settings window')
         self.connect_window()
+        if getattr(self, 'model_news', None) is not None:
+            window.show_model_news(self.model_news)     # #156
         if getattr(self, '_components_ready', False):
             self._attach_built_window()
         steps.mark('wiring')
@@ -1038,7 +1055,8 @@ class WhisperWriterApp(QObject):
         log_startup_phase('tray shown', steps.detail())
 
         if sys.platform == 'win32':
-            # After the tray, so that a fallback hotkey can be announced as a notice.
+            # After the tray, so that what they find can be announced as a notice.
+            self.watch_elevated_windows()
             self.setup_correction_hotkey()
         # #69: the window and the popup come after the tray and the first engine (a window
         # handed in beforehand, as the tests do, is wired at once).
@@ -1111,6 +1129,8 @@ class WhisperWriterApp(QObject):
             self.attach_backend_notices()
             _run_logged('the server version probe', _prefetch_server_version)
             _run_logged('the key expiry reminder', _remind_key_expiry)
+            # #71: after the engine, never during its load; nothing unless the setting is on
+            _run_logged('the live preview model', _preload_whisper_stream)
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         _run_logged('the model review notice', self.refresh_model_review)
@@ -1504,6 +1524,18 @@ class WhisperWriterApp(QObject):
         hotkey = getattr(self, 'win_hotkey', None)
         if hotkey is not None and spec:
             hotkey.register(self.app, spec)
+
+    def watch_elevated_windows(self):
+        """Windows only (#159): Windows keeps the keys from the hotkey's hook while a program run
+        as administrator is in front and this app is not; say so once per such program
+        (elevated_window.Watcher, looked at every POLL_MS on the GUI thread)."""
+        from whisperwriter import elevated_window
+        watcher = elevated_window.Watcher(self.notify, system=elevated_window.default_system())
+        self.elevated_watcher = watcher
+        self.elevated_timer = QTimer()
+        self.elevated_timer.timeout.connect(
+            lambda: _run_logged('the elevated-window check', watcher.poll))
+        self.elevated_timer.start(elevated_window.POLL_MS)
 
     def setup_correction_hotkey(self):
         """Windows only: register the popup's global hotkey and announce a fallback or failure."""
@@ -2129,6 +2161,9 @@ class WhisperWriterApp(QObject):
             thread.levelSignal.connect(self.rec_indicator.push_level)
             # #66 option B (M0): grey partial text; emitted only with misc.streaming_partials on
             thread.partialSignal.connect(self.rec_indicator.set_partial)
+            # #71: the live Whisper preview in the transcript box; only with
+            # misc.whisper_stream_preview on
+            thread.previewSignal.connect(self.rec_indicator.set_preview)
             # a long take's progress bar (0.3.0); the continuous recorder transcribes segments
             # side by side and has no single progress to show
             if hasattr(thread, 'progressSignal'):
