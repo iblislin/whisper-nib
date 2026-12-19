@@ -63,7 +63,9 @@ on `end_session_text()`, after the session's one paste.
 
 While the box is shown it touches the label with no gap, and the two meet as one shape (#93): the
 corners on the shared edge are square where they join (ui/joined_shape.py), and REC's shared edge
-fades from the box's colour into REC's red over about 25 % of its height (JOIN_GRADIENT_FRACTION).
+fades from the box's colour into REC's red along a slowly drifting, water-like edge (#192,
+ui/water_edge.py). The edge is repainted from the label's own repaint timer, only while the box is
+shown and the label visible, and stands still when less motion is asked for.
 Closing the box gives REC its four rounded corners back.
 
 From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `record` icon is
@@ -82,8 +84,8 @@ from PySide6.QtCore import (
     QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
 )
 from PySide6.QtGui import (
-    QBrush, QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
-    QGuiApplication, QImage, QLinearGradient, QPainter,
+    QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
+    QGuiApplication, QImage, QPainter,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 import shiboken6
@@ -101,9 +103,10 @@ from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines  # noqa: F401 (re-exported)
+from whisperwriter.ui.water_edge import WaterEdge
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
-    BUTTON_TEXT_INVERTED, ENGRAVE_INK, JOIN_GRADIENT_FRACTION, LABEL_BACKGROUND,
+    BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND,
     LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM, LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS,
     PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
     PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
@@ -210,9 +213,9 @@ def transcript_font(choice, point_size=BASE_FONT_PT * FONT_SCALE):
     return font
 
 
-# The fade of REC's shared edge into the transcript box (#93): the box's colour at that edge, REC's
-# own colour where the fade ends `band` px in, on `edge` ('top' or 'bottom').
-JoinGradient = namedtuple('JoinGradient', 'edge box label band')
+# The fade of REC's shared edge into the transcript box (#93, water-like since #192): the box's
+# colour at that edge, REC's own colour (`label`) where the fade ends, on `edge` ('top' or 'bottom').
+JoinEdge = namedtuple('JoinEdge', 'edge box label')
 
 # The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
 # the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
@@ -420,6 +423,8 @@ class RecIndicator(QWidget):
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
         self._level_timer.timeout.connect(self._repaint_levels)
+        self._water = WaterEdge()                    # the drifting join edge (#192): caches only
+        self._water_origin = None                    # clock seconds the box was shown; None: no box
         # The font is registered and applied now, before any label or box can be shown, so the very
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
@@ -685,6 +690,8 @@ class RecIndicator(QWidget):
         their own."""
         self._tick_hover()
         self._tick_progress()
+        if self.water_animating():      # the drifting join edge (#192): a frame a tick, no timer of its own
+            self._levels_dirty = True
         if self._levels_dirty:
             self._levels_dirty = False
             self.update()
@@ -979,16 +986,24 @@ class RecIndicator(QWidget):
             fill.setAlphaF(fill.alphaF() * self.background_opacity())
         return fill
 
-    def _join_brush(self, gradient):
+    def _join_brush(self, join):
         """The label's brush while the box is shown: the box's colour on the shared edge, fading
-        into the label's own colour over `gradient.band` px (#93)."""
-        top = gradient.edge == 'top'
-        start = 0 if top else self.height()
-        end = gradient.band if top else self.height() - gradient.band
-        fade = QLinearGradient(QPointF(0, start), QPointF(0, end))
-        fade.setColorAt(0, gradient.box)
-        fade.setColorAt(1, gradient.label)
-        return QBrush(fade)
+        into the label's own colour along the drifting edge of ui/water_edge.py (#93, #192), as it
+        is at `water_time()`."""
+        return self._water.brush(self.water_time(), self.width(), self.height(),
+                                 self.devicePixelRatioF(), join.edge, join.box, join.label)
+
+    def water_animating(self):
+        """Whether the join edge is drifting now (#192): the box is shown, the label is visible and
+        less motion has not been asked for. Only then does the repaint timer repaint for it."""
+        return self.isVisible() and self.shared_edge() is not None and not motion.motion_reduced()
+
+    def water_time(self):
+        """The time, in seconds, the join edge is drawn at: how long the box has been shown, 0 (a
+        still edge) when less motion is asked for or no box is shown."""
+        if self._water_origin is None or motion.motion_reduced():
+            return 0.0
+        return self._clock() - self._water_origin
 
     def _paint_label(self, painter):
         """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
@@ -1001,8 +1016,8 @@ class RecIndicator(QWidget):
         # The label shape is all that is painted (solid labels have no border); outside its
         # rounded corners the translucent window stays fully transparent.
         painter.setPen(Qt.NoPen)
-        gradient = self.join_gradient()
-        painter.setBrush(self._label_fill() if gradient is None else self._join_brush(gradient))
+        join = self.join_edge()
+        painter.setBrush(self._label_fill() if join is None else self._join_brush(join))
         painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(),
                                       self.square_corners()))
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1057,15 +1072,14 @@ class RecIndicator(QWidget):
         edge = self.shared_edge()
         return set(EDGE_CORNERS[edge]) if edge else set()
 
-    def join_gradient(self):
-        """The fade of REC's shared edge into the box (#93, item 4): a JoinGradient while the
+    def join_edge(self):
+        """The fade of REC's shared edge into the box (#93, item 4): a JoinEdge while the
         transcript box is shown, else None. The label colour is the one it is painted in now, so
         while Transcribing the fade runs from the transcribing label's own grey."""
         edge = self.shared_edge()
         if edge is None:
             return None
-        return JoinGradient(edge, self._box.fill_color(), self._label_fill(),
-                            round(JOIN_GRADIENT_FRACTION * self.height()))
+        return JoinEdge(edge, self._box.fill_color(), self._label_fill())
 
     def label_region(self):
         """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
@@ -1075,6 +1089,10 @@ class RecIndicator(QWidget):
         """Repaint, and re-cut the window to the current shape when there is no compositor."""
         if self.masked:
             self.setMask(self.label_region())
+        if self.shared_edge() is None:
+            self._water_origin = None           # the next box starts its edge from t = 0
+        elif self._water_origin is None:
+            self._water_origin = self._clock()
         self.update()
 
     def resizeEvent(self, event):

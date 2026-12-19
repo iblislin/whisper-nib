@@ -48,9 +48,8 @@ from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui import transcript_box  # noqa: E402
 from whisperwriter.ui.transcript_box import TranscriptBox  # noqa: E402
 from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
-from whisperwriter.ui.tokens import (  # noqa: E402
-    JOIN_GRADIENT_FRACTION, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
-)
+from whisperwriter.ui.tokens import TYPING_CATCH_UP_MS, TYPING_CHAR_MS  # noqa: E402
+from whisperwriter.ui.water_edge import Geometry  # noqa: E402
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
@@ -622,34 +621,32 @@ class F_Joined(Case):
         self.badge.end_session_text()
         self.assertEqual(self.badge.square_corners(), set())
 
-    def test_the_gradient_is_there_only_while_the_box_is_shown(self):
+    def test_the_join_edge_is_there_only_while_the_box_is_shown(self):
         self.position = 'bottom'
         self.recording()
-        self.assertIsNone(self.badge.join_gradient())
+        self.assertIsNone(self.badge.join_edge())
         self.badge.set_session_text(SHORT)
-        self.assertIsNotNone(self.badge.join_gradient())
+        self.assertIsNotNone(self.badge.join_edge())
         self.badge.end_session_text()
-        self.assertIsNone(self.badge.join_gradient())
+        self.assertIsNone(self.badge.join_edge())
 
-    def test_the_gradient_is_a_quarter_of_the_label_from_the_box_colour_to_red(self):
-        # The maintainer asked for 25 % after trying 12 % (2026-12-13).
-        self.assertEqual(JOIN_GRADIENT_FRACTION, 0.25)
+    def test_the_join_edge_runs_from_the_box_colour_to_red(self):
         self.position = 'bottom'
         self.open(HAN)
-        gradient = self.badge.join_gradient()
-        self.assertEqual(gradient.edge, 'top')
-        self.assertEqual(gradient.band, round(0.25 * self.badge.height()))
-        self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
-        self.assertTrue(near(gradient.label, qcolor(RED)))
+        join = self.badge.join_edge()
+        self.assertEqual(join.edge, 'top')
+        self.assertTrue(near(join.box, qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(join.label, qcolor(RED)))
 
-    def test_the_gradient_is_drawn_into_rec_from_the_box_edge(self):
+    def test_the_fade_is_drawn_into_rec_from_the_box_edge(self):
+        # still at t = 0 (the drifting edge itself is tests/test_water_edge.py)
         self.position = 'bottom'
         self.open(HAN)
         image = self.badge.grab().toImage()
-        band = self.badge.join_gradient().band
+        reach = Geometry(self.badge.height(), self.badge.devicePixelRatioF()).rows
         middle = image.width() // 2
         self.assertTrue(near(image.pixelColor(middle, 0), qcolor(LABEL_BACKGROUND)))
-        self.assertTrue(near(image.pixelColor(middle, band + 2), qcolor(RED)))
+        self.assertTrue(near(image.pixelColor(middle, reach + 2), qcolor(RED)))
 
     def test_without_the_box_rec_is_plain_red_at_its_edge(self):
         self.position = 'bottom'
@@ -657,17 +654,17 @@ class F_Joined(Case):
         image = self.badge.grab().toImage()
         self.assertTrue(near(image.pixelColor(image.width() // 2, 0), qcolor(RED)))
 
-    def test_in_transcribing_the_gradient_runs_from_the_labels_own_grey_to_the_box(self):
+    def test_in_transcribing_the_join_edge_runs_from_the_labels_own_grey_to_the_box(self):
         self.position = 'bottom'
         self.open('a')
         self.badge.updateStatus('transcribing')
         self.finish_morph()
-        gradient = self.badge.join_gradient()
-        self.assertIsNotNone(gradient)
-        self.assertTrue(near(gradient.label, qcolor(LABEL_BACKGROUND)))
-        self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
+        join = self.badge.join_edge()
+        self.assertIsNotNone(join)
+        self.assertTrue(near(join.label, qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(join.box, qcolor(LABEL_BACKGROUND)))
         self.badge.end_session_text()
-        self.assertIsNone(self.badge.join_gradient())
+        self.assertIsNone(self.badge.join_edge())
 
 
 class H_Masked(Case):
