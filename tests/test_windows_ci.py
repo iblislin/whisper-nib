@@ -489,6 +489,11 @@ class PydanticInTheFrozenApp(unittest.TestCase):
                 'skill_files': ci.repo_skill_files(), 'skill_export_ok': True,
                 'skill_export_error': None, 'skill_export_entries': ci.repo_skill_files(),
                 'skill_export_cr': 0, 'skill_export_stamped': True, 'library_held': False,
+                # #68: the personal model training skill
+                'training_skill_files': ci.repo_skill_files(ci.TRAINING_SKILL),
+                'training_skill_export_ok': True, 'training_skill_export_error': None,
+                'training_skill_export_entries': ci.repo_skill_files(ci.TRAINING_SKILL),
+                'training_skill_export_cr': 0, 'training_skill_export_stamped': True,
                 'fomantic_qt': {'fonts': 3, 'checkbox_font': True, 'divider_image': True,
                                 'icons': 37, 'noto_flags': 10}}
 
@@ -671,18 +676,21 @@ class ServerSkillInTheFrozenApp(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'),
                   encoding='utf-8') as f:
             spec = f.read()
-        start = spec.index('SKILL_SRC = ')
+        start = spec.index('SKILL_FOLDERS = ')
         fragment = spec[start:spec.index("# OpenCC's dictionaries", start)]
         scope = {'os': os, 'ROOT': REPO, 'datas': []}
         exec(compile(fragment, 'whisperwriter.spec (skill datas)', 'exec'), scope)   # noqa: S102
         sys.path.insert(0, os.path.join(REPO, 'src'))
         from whisperwriter import skill_export
-        # where the bundle puts each file is where skill_export.skill_dir() reads it, file for file
+        # where the bundle puts each file is where skill_export.skill_dir() reads it, file for file:
+        # the server setup skill and (#68) the personal model training skill
         placed = sorted(os.path.join(dest, os.path.basename(src)).replace(os.sep, '/')
                         for src, dest in scope['datas'])
-        wanted = sorted('/'.join(skill_export.SKILL_RELATIVE) + '/' + name
-                        for name in skill_export.skill_files())
-        self.assertGreater(len(wanted), 3)                       # control: there are files to place
+        wanted = sorted('/'.join(skill.relative) + '/' + name
+                        for skill in skill_export.SKILLS
+                        for name in skill_export.skill_files(skill=skill))
+        self.assertGreater(len(skill_export.skill_files()), 3)  # control: there are files to place
+        self.assertGreater(len(skill_export.skill_files(skill=skill_export.TRAINING)), 3)
         self.assertEqual(placed, wanted)
         self.assertTrue(all(os.path.isfile(src) for src, _dest in scope['datas']))
 

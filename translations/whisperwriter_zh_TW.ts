@@ -352,6 +352,18 @@ The third-party components shipped with the program and the full texts of their 
         <translation>修正</translation>
     </message>
     <message>
+        <source>Floating window</source>
+        <translation>浮動視窗</translation>
+    </message>
+    <message>
+        <source>Open this view as a floating window. The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
+        <translation>以浮動視窗開啟這個畫面。浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
+    </message>
+    <message>
+        <source>A correction saved here does not change the current model right away: it is kept as a label. Once you have enough of them, the training skill (the buttons above) can train a personal model from them.</source>
+        <translation>在這裡存下的修正不會馬上改變目前的模型，而是留作標註。累積足夠的標註後，可以用上方按鈕取得的訓練 skill，拿這些標註訓練你自己的模型。</translation>
+    </message>
+    <message>
         <source>Transcripts</source>
         <translation>逐字稿</translation>
     </message>
@@ -518,14 +530,6 @@ The third-party components shipped with the program and the full texts of their 
     <message>
         <source>Open log folder</source>
         <translation>開啟 log 資料夾</translation>
-    </message>
-    <message>
-        <source>Open as a floating window</source>
-        <translation>以浮動視窗開啟</translation>
-    </message>
-    <message>
-        <source>The floating window pastes the corrected text into the window you were dictating into; this page only records the label.</source>
-        <translation>浮動視窗會把修正後的文字貼到你原本口述的視窗；這個頁面只記錄標註。</translation>
     </message>
 </context>
 <context>
@@ -3892,6 +3896,59 @@ Claude Code stops offering the skill in a new session.</source>
     <message>
         <source>Show the status window at the selected position for 3 seconds</source>
         <translation>以目前選擇的位置顯示狀態視窗 3 秒</translation>
+    </message>
+</context>
+<context>
+    <name>setting_actions:training_skill</name>
+    <message>
+        <source>Download the training skill</source>
+        <translation>下載訓練 skill</translation>
+    </message>
+    <message>
+        <source>Save the agent skill that trains a personal model from your corrections as a zip file. No network is needed.</source>
+        <translation>把「用你的修正訓練個人模型」的 agent skill 存成 zip 檔，不需要網路。</translation>
+    </message>
+    <message>
+        <source>Save the training skill</source>
+        <translation>儲存訓練 skill</translation>
+    </message>
+    <message>
+        <source>Put the unzipped whisper-personal-training folder in your coding agent&apos;s skills folder (for Claude Code: ~/.claude/skills/), then ask it to &quot;train a personal model from my corrections&quot;.</source>
+        <translation>把解壓後的 whisper-personal-training 資料夾放到你的 coding agent 的 skills 資料夾（例如 Claude Code 是 ~/.claude/skills/），再請它『用我的修正訓練個人模型』。</translation>
+    </message>
+    <message>
+        <source>Copy the personal model training skill into Claude Code&apos;s skills folder. Then you can ask Claude Code to train a model on your own corrections; it checks your data and your GPU first and asks you where to train.</source>
+        <translation>把個人模型訓練 skill 直接複製到 Claude Code 的 skills 資料夾，之後就能請 Claude Code 用你自己的修正訓練模型；它會先檢查你的資料與 GPU，再問你要在哪裡訓練。</translation>
+    </message>
+    <message>
+        <source>Replace the training skill in Claude Code with the one this app comes with. A model you trained before is not changed by this.</source>
+        <translation>用這個程式內附的訓練 skill 取代 Claude Code 裡的那份。之前訓練好的模型不會因此改變。</translation>
+    </message>
+    <message>
+        <source>Installed to {path}.
+
+Start a new Claude Code session: it loads the skill when it starts. Then ask it to &quot;train a personal model from my corrections&quot;.</source>
+        <translation>已安裝到 {path}。
+
+開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill；再請它「用我的修正訓練個人模型」。</translation>
+    </message>
+    <message>
+        <source>Updated {path}.
+
+Start a new Claude Code session: it loads the skill when it starts.</source>
+        <translation>已更新 {path}。
+
+開一個新的 Claude Code 工作階段，它啟動時就會載入這個 skill。</translation>
+    </message>
+    <message>
+        <source>Remove the personal model training skill from Claude Code?
+{path}</source>
+        <translation>要把個人模型訓練 skill 從 Claude Code 移除嗎？
+{path}</translation>
+    </message>
+    <message>
+        <source>Only this folder is touched. Your recordings, your corrections and any model you trained stay as they are.</source>
+        <translation>只會動到這個資料夾。你的錄音、修正與訓練好的模型都不受影響。</translation>
     </message>
 </context>
 <context>
