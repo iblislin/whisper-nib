@@ -442,6 +442,9 @@ class X11Route:
     def prepare(self):
         """Before anything else of a paste."""
 
+    def paste_over(self):
+        """After a paste, whatever came of it (nothing to paste, refused, sent, failed)."""
+
     def target(self):
         """The window in front, or None when the desktop does not say."""
         return active_window_id()
@@ -572,6 +575,9 @@ class WaylandRoute(X11Route):
 
     def recording_started(self):
         self.remote.recording_started()         # GNOME: the session opens while the user speaks
+
+    def paste_over(self):
+        self.remote.paste_over()                # GNOME: and ends with the paste, key or no key
 
     def prepare(self):
         state = self.remote.state
@@ -748,7 +754,10 @@ class InputSimulator:
         Raises PasteNotSent, with the text on the clipboard, when blocked_reason() forbids keys.
         """
         with _TYPING_LOCK:
-            return self._typewrite(text, replace)
+            try:
+                return self._typewrite(text, replace)
+            finally:
+                self.route.paste_over()
 
     def paste_into(self, target, text):
         """Insert a whole continuous session's `text` into `target`, the window that had the focus
@@ -760,12 +769,16 @@ class InputSimulator:
         every dictation was before.
         """
         with _TYPING_LOCK:
-            # (--simulate-error target-gone spends its kind here: a live window counts as closed)
-            if target and (simulate.take('target-gone') or not window_exists(target)):
-                self.route.set_selections(text)
-                raise TargetWindowGone(target)
-            self.target_window_id = target
-            return self._typewrite(text, None)
+            try:
+                # (--simulate-error target-gone spends its kind here: a live window counts as
+                # closed)
+                if target and (simulate.take('target-gone') or not window_exists(target)):
+                    self.route.set_selections(text)
+                    raise TargetWindowGone(target)
+                self.target_window_id = target
+                return self._typewrite(text, None)
+            finally:
+                self.route.paste_over()
 
     def _typewrite(self, text, replace):
         if not text or not text.strip():
