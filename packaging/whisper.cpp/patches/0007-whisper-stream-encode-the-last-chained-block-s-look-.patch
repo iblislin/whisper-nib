@@ -1,0 +1,45 @@
+From c3f3d93280439d1eb807f5566596f9d6aa0b3aea Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 00:55:18 +0800
+Subject: [PATCH 7/7] whisper-stream : encode the last chained block's
+ look-ahead once
+
+When a chain of block calls (the decoder's extra look, a cut, the end
+of a take) reaches its end inside a call's look-ahead, that call has
+already encoded the look-ahead frames over the same keys the next call
+would use (the kept frames, the call's block and the frames
+themselves), so its output for them is taken and the next call is
+skipped. Same result in exact arithmetic; the extra look is one
+encoder call instead of two.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper-stream.cpp | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/whisper-stream.cpp b/src/whisper-stream.cpp
+index 442819d..e11f4f9 100644
+--- a/src/whisper-stream.cpp
++++ b/src/whisper-stream.cpp
+@@ -295,9 +295,16 @@ int encode_rest(whisper_stream & s, int n, int upto, std::vector<float> & out, i
+         if (rc != WHISPER_STREAM_OK) {
+             break;
+         }
++        // A call that reaches upto has encoded its look-ahead frames over exactly the keys the
++        // next call would give them (the kept frames, this block and themselves), so its
++        // look-ahead output is what the chain's next call would compute: take it and stop.
++        const int n_take = a + n_query >= upto ? n_query : n_keep;
+         const float * o = whisper_block_encoder_output(s.be);
+-        out.insert(out.end(), o, o + (size_t) n_keep*s.n_state);
+-        n_out += n_keep;
++        out.insert(out.end(), o, o + (size_t) n_take*s.n_state);
++        n_out += n_take;
++        if (n_take == n_query) {
++            break;
++        }
+     }
+     whisper_block_encoder_set_n_past(s.be, s.n_kept);
+     if (rc != WHISPER_STREAM_OK) {
+-- 
+2.56.1
+
