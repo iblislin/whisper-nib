@@ -874,13 +874,47 @@ def installer_present(argv):
     return os.path.isfile(argv[0])
 
 
-def launch_installer(argv, popen=None):
+def installer_needs_elevation(frozen=None, platform=None, executable=None, system=None,
+                              winreg=None):
+    """#159: 「以系統管理員身分執行」 is on (the RUNASADMIN layer on this exe) but this process is
+    not elevated (turned on since the start, or the UAC prompt was refused). msiexec started from
+    here would be unelevated, and its relaunch of the program (a CreateProcess) then fails with
+    ERROR_ELEVATION_REQUIRED (740, measured on the Windows test machine): the update would end with
+    no program running. Then msiexec itself is started elevated, which the next start would ask
+    for anyway."""
+    if (platform or sys.platform) != 'win32' or not (getattr(sys, 'frozen', False) if frozen is None else frozen):
+        return False
+    from whisperwriter import run_as_admin
+    system = system if system is not None else run_as_admin.default_system()
+    if system is None:
+        return False
+    try:
+        return (run_as_admin.layer_set(executable or sys.executable, winreg)
+                and not system.own_elevated())
+    except OSError:
+        return False
+
+
+class _ShellStarted:
+    """What launch_installer returns for a start through the shell: no Popen, no pid."""
+    pid = '?'
+
+
+def launch_installer(argv, popen=None, elevate=False, system=None):
     """Start msiexec detached from this process (which ends right after). Returns the Popen.
 
     #100: msiexec starts at normal priority whatever class this process has; the program its MSI
     custom action relaunches inherits msiexec's class, so it starts at normal too.
+
+    elevate (#159, installer_needs_elevation): through ShellExecuteEx with the `runas` verb (one UAC
+    prompt); a refused prompt raises OSError like a failed start.
     """
     import subprocess
+    if elevate:
+        from whisperwriter import run_as_admin
+        system = system if system is not None else run_as_admin.default_system()
+        system.shell_execute(argv[0], subprocess.list2cmdline(argv[1:]), None, verb='runas')
+        return _ShellStarted()
     from whisperwriter.process_priority import NORMAL_PRIORITY_CLASS
     base = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | NORMAL_PRIORITY_CLASS
     breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: survive a job the app may sit in
@@ -1048,7 +1082,7 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
 
 def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_exit=None,
                      on_launch_failed=None, popen=None, exit_=hard_exit, log=print,
-                     install_dir=None):
+                     install_dir=None, elevate=None):
     """
     The in-app update's last step, shared by the tray (update_ui.UpdateController.install) and
     the CI arm (cli_install_main): record pending-update.json, release everything that holds a
@@ -1062,6 +1096,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     With `install_dir`, msiexec is not started while another program, or a child of this one that
     outlived the release, still uses a file there (check_files_free, #130): its UpdateError goes
     to on_launch_failed as well.
+
+    `elevate`: start msiexec elevated (#159); None asks installer_needs_elevation().
     """
     from whisperwriter import app_paths
     log_dir = log_dir or app_paths.log_dir()
@@ -1080,7 +1116,9 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     try:
         if install_dir:
             check_files_free(install_dir)
-        proc = launch_installer(argv, popen=popen)
+        if elevate is None:
+            elevate = installer_needs_elevation()
+        proc = launch_installer(argv, popen=popen, elevate=elevate)
     except (OSError, UpdateError) as e:
         drop_pending(dest_dir)
         log(f'updater: could not start msiexec: {e}')

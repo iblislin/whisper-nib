@@ -130,6 +130,8 @@ SCOPE_PROFILE_TIP = QT_TRANSLATE_NOOP(
     'settings_window', 'The profile {profile} sets this value; it wins over every other.')
 # #49: the paste permission of a Wayland session (ui/wayland_block.py)
 WAYLAND_TAB = 'recording_options'
+# #159: running as administrator on Windows (ui/run_as_admin_block.py)
+RUN_AS_ADMIN_TAB = 'recording_options'
 # 0.2.1 #14: configuration export / import
 TRANSFER_TAB = 'misc'
 TRANSFER_HEADER = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
@@ -1085,6 +1087,7 @@ class SettingsWindow(Window):
         self.wire_validation()
         self.build_transfer_block()
         self.build_wayland_block()
+        self.build_run_as_admin_block()
         self.fit_to_screen()
         self.mark_clean()
         self.refresh_scopes()
@@ -1701,6 +1704,24 @@ class SettingsWindow(Window):
         from whisperwriter.wayland import remote_keys
         self.wayland_block = WaylandBlock(remote_keys.shared())
         page.widget().layout().insertWidget(0, self.wayland_block)
+
+    def build_run_as_admin_block(self, exe=None, system=None, winreg=None, run=None):
+        """「系統管理員權限」 at the top of Recording options (#159): Windows only. The arguments
+        are the tests' stand-ins; by default the installed exe (None from source: the toggles are
+        greyed with the reason) and the real Win32 calls."""
+        self.run_as_admin_block = None
+        page = self.tab_pages.get(RUN_AS_ADMIN_TAB)
+        if page is None or self.environment.platform != 'win32':
+            return
+        import subprocess
+        from whisperwriter import run_as_admin
+        from whisperwriter.ui.run_as_admin_block import RunAsAdminBlock
+        block = RunAsAdminBlock(run_as_admin.installed_exe() if exe is None else exe,
+                                run_as_admin.default_system() if system is None else system,
+                                winreg=winreg, run=run or subprocess.run)
+        block.restartRequested.connect(self.restart_requested)
+        self.run_as_admin_block = block
+        page.widget().layout().insertWidget(0, block)
 
     def export_settings(self):
         from whisperwriter import config_transfer
