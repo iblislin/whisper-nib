@@ -295,6 +295,45 @@ class Dictation(RemoteKeysCase):
         self.assertEqual(desktop.closed, {'/session/1'})
         self.assertIsNone(keys._session)
 
+    def test_a_dictation_that_pastes_nothing_closes_the_session_it_opened(self):
+        # Found on GNOME 51 (tools/gnome-test): nothing recognised, the screen locked, our own
+        # window in front: no key, so press() never closed it and the sharing indicator stayed.
+        # Not settled first: the paste can be over before the session has opened.
+        desktop = FakeDesktop(answers=['new'])
+        keys = self.make(desktop, kept={'token': 'old'})
+        keys.recording_started()
+        keys.paste_over()
+        self.assertEqual(desktop.closed, {'/session/1'})
+        self.assertIsNone(keys._session)
+        self.assertEqual(desktop.keys, [])
+        self.assertEqual((keys.state, self.kept()), (ALLOWED, {'token': 'new'}))
+
+    def test_after_a_paste_that_went_out_nothing_more_is_closed(self):
+        desktop = FakeDesktop(answers=['new'])
+        keys = self.make(desktop, kept={'token': 'old'})
+        keys.recording_started()
+        self.assertTrue(keys.press())
+        keys.paste_over()
+        self.assertEqual((desktop.sessions, desktop.closed), (1, {'/session/1'}))
+
+    def test_a_session_kept_where_the_desktop_asks_at_every_start_stays(self):
+        desktop = FakeDesktop(answers=['new'])
+        keys = self.make(desktop, keep_open=True, kept={'token': 'old'})
+        keys.recording_started()
+        self.settled(keys)
+        keys.paste_over()
+        self.assertEqual(desktop.closed, set())
+        self.assertIsNotNone(keys._session)
+
+    def test_a_session_for_this_run_only_stays_when_the_paste_is_over(self):
+        desktop = FakeDesktop(answers=[''])
+        keys = self.make(desktop)
+        keys.set_up()
+        self.settled(keys)
+        keys.paste_over()
+        self.assertEqual((keys.state, desktop.closed), (ALLOWED_ONCE, set()))
+        self.assertIsNotNone(keys._session)
+
     def test_kept_open_where_the_desktop_asks_at_every_start(self):
         desktop = FakeDesktop(answers=['new'])
         keys = self.make(desktop, keep_open=True, kept={'token': 'old'})
