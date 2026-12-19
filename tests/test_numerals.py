@@ -89,8 +89,13 @@ class Parser(unittest.TestCase):
 
 class LinearTime(unittest.TestCase):
     """The gateway runs the step on a stranger's text: 400k characters must take a linear pass
-    (well under a second here), never a quadratic one (minutes)."""
-    BOUND_S = 3.0
+    (well under a second here), never a quadratic one (minutes).
+
+    The bound only has to separate those two. The quadratic forms it guards against took 14 s and
+    17 s on an idle machine; a stall can only make the linear pass longer (tests-waiting rule 4),
+    and 3 s was exceeded twice (3.01 s, 3.02 s) by the linear pass on a machine at load ~35. So the
+    bound sits halfway between."""
+    BOUND_S = 8.0
 
     def assert_fast(self, text, keep=None):
         started = time.monotonic()

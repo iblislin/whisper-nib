@@ -169,6 +169,12 @@ def cer(a):
             e += edits(gold, norm(r['text']))
             n += len(gold)
         print(f'{os.path.basename(path)}: clips {len(rows)}, CER {100 * e / max(1, n):.2f}%')
+        if a.mer:     # #176: the same rows through the shared MER module; the CER line above is unchanged
+            sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'src'))
+            from whisperwriter.evalset import mixed_errors
+            rep = mixed_errors.report([(ref[r['clip']], r['text']) for r in rows], lambda t: ''.join(norm(t)))
+            for line in mixed_errors.describe(rep):
+                print('  ' + line)
 
 
 def main():
@@ -186,6 +192,7 @@ def main():
         s.add_argument('--threads', type=int, default=4)
     c = sub.add_parser('cer')
     c.add_argument('--clips', required=True)
+    c.add_argument('--mer', action='store_true', help='also print the mixed error rate and the per-script CER (#176)')
     c.add_argument('runs', nargs='+')
     a = ap.parse_args()
     if a.cmd == 'cer':

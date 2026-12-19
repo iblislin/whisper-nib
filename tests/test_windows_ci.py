@@ -1128,6 +1128,13 @@ class RenameShimSource(unittest.TestCase):
         for word in ('WaitForExit', 'Mutex', 'NamedPipe', 'whisperwriter-'):
             self.assertNotIn(word, self.text)
 
+    def test_a_program_set_to_run_as_administrator_is_started_through_the_shell(self):
+        # #159: CreateProcess of a program with the RUNASADMIN layer fails with 740 from an
+        # unelevated process (measured on the Windows test machine); the shell asks UAC instead.
+        self.assertIn('ErrorElevationRequired = 740', self.text)
+        self.assertIn('e.NativeErrorCode != ErrorElevationRequired', self.text)
+        self.assertIn('info.UseShellExecute = true;', self.text)
+
     def test_the_source_stays_csharp_5(self):
         code = '\n'.join(l for l in self.text.splitlines() if not l.strip().startswith('//'))
         self.assertNotRegex(code, r'\$"')            # string interpolation (C# 6)
