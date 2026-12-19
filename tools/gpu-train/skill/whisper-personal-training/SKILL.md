@@ -81,10 +81,12 @@ python3 scripts/check_data.py --recordings "$REC"            # add --evalset-dir
 ```
 
 It prints counts and a verdict per measure: the labelled clips and minutes usable for training
-(and how many were left out and why: excluded, not a label, in the evaluation set, audio missing,
-longer than 30 s, empty), the share of clips with English letters in training and evaluation, the
-evaluation set's size, the overlap between training and evaluation **by file name and by audio
-content** (sha256 of every WAV), and the audio formats. Exit code 2 means a `[block]` line: stop
+(and how many were left out and why: excluded, silence, not a label, in the evaluation set, audio
+missing, longer than 30 s, empty), the share of clips with English letters in training and
+evaluation, the evaluation set's size, the overlap between training and evaluation **by file name and
+by audio content** (sha256 of every WAV), and the audio formats. A clip the user labelled as no speech
+is counted as `silence`: an empty-target example, not training text, so it is in neither the minutes
+nor the English share. Exit code 2 means a `[block]` line: stop
 and tell the user what to do (record an evaluation set in the app, correct more dictations, or
 remove the overlapping clips). Do not work around a block.
 

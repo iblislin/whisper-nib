@@ -1,0 +1,531 @@
+From ab3dcf26a72e82eb1c7ebd4a200b949efc75ad24 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 00:18:24 +0800
+Subject: [PATCH 4/7] whisper : add text decoder over block encoder output
+ (internal)
+
+A decoder for encoder frames computed outside whisper.cpp's encoder:
+set_memory recomputes the cross-attention keys/values for a memory of
+up to n_audio_ctx frames; decode runs a token batch at positions
+[n_past, n_past + n) over its own self-attention cache and returns the
+logits of the last token and the summed cross-attention weights of
+chosen alignment heads (plain soft_max, no flash attention, so the
+weights can be read). GELU selectable as in the block encoder.
+
+Internal API in src/whisper-block.h, driven by whisper-stream.cpp.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper-block.h |  40 ++++
+ src/whisper.cpp     | 447 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 487 insertions(+)
+
+diff --git a/src/whisper-block.h b/src/whisper-block.h
+index 0ec10dc..f32047d 100644
+--- a/src/whisper-block.h
++++ b/src/whisper-block.h
+@@ -56,3 +56,43 @@ const float * whisper_block_encoder_output(const struct whisper_block_encoder *
+ 
+ // The model's mel filter bank, laid out [n_mel][n_fft] (n_fft = 1 + WHISPER_N_FFT/2).
+ const float * whisper_block_mel_filters(struct whisper_context * ctx, int * n_mel, int * n_fft);
++
++// The text decoder over encoder output computed outside whisper.cpp's encoder (the block
++// encoder's frames). One decoder holds the cross-attention keys/values of one memory (at most
++// n_audio_ctx frames, recomputed by set_memory) and a self-attention cache of n_text_ctx tokens.
++// Attention is plain soft_max (no flash attention) so that the cross-attention weights of the
++// alignment heads can be read.
++struct whisper_block_decoder;
++
++// heads: n_heads pairs (decoder layer, head) whose cross-attention weights of the last token are
++// summed into whisper_block_decoder_align. gelu_erf as for the encoder. nullptr on failure.
++struct whisper_block_decoder * whisper_block_decoder_init(
++        struct whisper_context * ctx,
++                          bool   gelu_erf,
++                     const int * heads,
++                           int   n_heads);
++
++void whisper_block_decoder_free(struct whisper_block_decoder * bd);
++
++// The cross-attention memory: n_frames x n_audio_state floats, frame-major (1 <= n_frames <=
++// n_audio_ctx). Returns a whisper_block_status.
++int whisper_block_decoder_set_memory(
++        struct whisper_block_decoder * bd,
++                         const float * memory,
++                                 int   n_frames,
++                                 int   n_threads);
++
++// Runs n_tokens tokens at positions [n_past, n_past + n_tokens); the self-attention cache must
++// hold positions [0, n_past) from earlier calls since the last set_memory (n_past = 0 starts
++// over). n_past + n_tokens <= n_text_ctx. Afterwards whisper_block_decoder_logits holds the
++// n_vocab logits after the last token and whisper_block_decoder_align the summed alignment-head
++// weights of the last token over the memory frames. Returns a whisper_block_status.
++int whisper_block_decode(
++        struct whisper_block_decoder * bd,
++                 const whisper_token * tokens,
++                                 int   n_tokens,
++                                 int   n_past,
++                                 int   n_threads);
++
++const float * whisper_block_decoder_logits(const struct whisper_block_decoder * bd);
++const float * whisper_block_decoder_align(const struct whisper_block_decoder * bd, int * n_frames);
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index cef3b1c..6480c4f 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -4400,6 +4400,453 @@ const float * whisper_block_mel_filters(struct whisper_context * ctx, int * n_me
+     return filters.data.data();
+ }
+ 
++//
++// text decoder over external encoder output (internal, see whisper-block.h)
++//
++
++struct whisper_block_decoder {
++    whisper_context * wctx = nullptr;
++
++    std::vector<ggml_backend_t> backends;
++
++    whisper_sched sched_cross;
++    whisper_sched sched_decode;
++
++    // cross-attention keys [n_state x n_mem] and values [n_mem x n_state] (transposed) per layer,
++    // packed for the current memory length; self-attention keys [n_state x n_ctx] and values
++    // [n_ctx x n_state] (transposed) per layer
++    std::vector<uint8_t>  cache_ctx_buf;
++    ggml_tensor         * ck = nullptr;
++    ggml_tensor         * cv = nullptr;
++    ggml_tensor         * sk = nullptr;
++    ggml_tensor         * sv = nullptr;
++    ggml_backend_buffer_t cache_buf = nullptr;
++
++    int n_mem = 0; // frames of the current memory (0: none yet)
++    int n_ctx = 0; // self-attention cache size (n_text_ctx)
++
++    bool gelu_erf = true;
++
++    std::vector<std::pair<int, int>> heads; // (layer, head)
++
++    std::vector<float> logits;
++    std::vector<float> align;
++    std::vector<float> inp_mask;
++    std::vector<int32_t> inp_pos;
++};
++
++static struct ggml_cgraph * whisper_build_graph_block_cross(whisper_block_decoder & bd, int n_mem) {
++    const auto & model   = bd.wctx->model;
++    const auto & hparams = model.hparams;
++
++    const int n_state      = hparams.n_audio_state;
++    const int n_state_head = n_state/hparams.n_text_head;
++
++    struct ggml_init_params params = {
++        /*.mem_size   =*/ bd.sched_cross.meta.size(),
++        /*.mem_buffer =*/ bd.sched_cross.meta.data(),
++        /*.no_alloc   =*/ true,
++    };
++
++    struct ggml_context * ctx0 = ggml_init(params);
++
++    ggml_cgraph * gf = ggml_new_graph(ctx0);
++
++    struct ggml_tensor * mem = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_state, n_mem);
++    ggml_set_name(mem, "bd_mem");
++    ggml_set_input(mem);
++
++    const float Kscale = pow(float(n_state_head), -0.25);
++    const size_t el = ggml_element_size(bd.ck);
++
++    for (int il = 0; il < hparams.n_text_layer; ++il) {
++        const auto & layer = model.layers_decoder[il];
++
++        struct ggml_tensor * Kcross = ggml_scale(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_k_w, mem), Kscale);
++        struct ggml_tensor * Vcross = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_v_w, mem), layer.cross_attn_v_b);
++
++        Vcross = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcross, n_state, n_mem));
++
++        struct ggml_tensor * k = ggml_view_1d(ctx0, bd.ck, (int64_t) n_state*n_mem, el*n_state*((size_t) il*n_mem));
++        struct ggml_tensor * v = ggml_view_2d(ctx0, bd.cv, n_mem, n_state, el*n_mem, el*n_state*((size_t) il*n_mem));
++
++        ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcross, k));
++        ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcross, v));
++    }
++
++    ggml_free(ctx0);
++
++    return gf;
++}
++
++// the decoder graph for tokens at [n_past, n_past + n_tokens) over n_mem memory frames; as
++// whisper_build_graph_decoder without flash attention, logits of the last token only
++static struct ggml_cgraph * whisper_build_graph_block_decoder(
++        whisper_block_decoder & bd,
++                          int   n_tokens,
++                          int   n_past,
++                          int   n_mem) {
++    const auto & model   = bd.wctx->model;
++    const auto & hparams = model.hparams;
++
++    const int n_state = hparams.n_text_state;
++    const int n_head  = hparams.n_text_head;
++    const int n_layer = hparams.n_text_layer;
++    const int n_ctx   = bd.n_ctx;
++    const int n_kv    = n_past + n_tokens;
++
++    const int n_state_head = n_state/n_head;
++
++    struct ggml_init_params params = {
++        /*.mem_size   =*/ bd.sched_decode.meta.size(),
++        /*.mem_buffer =*/ bd.sched_decode.meta.data(),
++        /*.no_alloc   =*/ true,
++    };
++
++    struct ggml_context * ctx0 = ggml_init(params);
++
++    ggml_cgraph * gf = ggml_new_graph_custom(ctx0, WHISPER_MAX_NODES, false);
++
++    struct ggml_tensor * embd = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
++    ggml_set_name(embd, "bd_embd");
++    ggml_set_input(embd);
++
++    struct ggml_tensor * position = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
++    ggml_set_name(position, "bd_position");
++    ggml_set_input(position);
++
++    struct ggml_tensor * KQ_mask = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, n_kv, n_tokens, 1);
++    ggml_set_name(KQ_mask, "bd_mask");
++    ggml_set_input(KQ_mask);
++
++    const float KQscale = pow(float(n_state_head), -0.25);
++    const size_t es = ggml_element_size(bd.sk);
++    const size_t ec = ggml_element_size(bd.ck);
++
++    struct ggml_tensor * cur = ggml_add(ctx0,
++            ggml_get_rows(ctx0, model.d_te, embd),
++            ggml_get_rows(ctx0, model.d_pe, position));
++
++    struct ggml_tensor * inpL  = cur;
++    struct ggml_tensor * align = nullptr;
++
++    for (int il = 0; il < n_layer; ++il) {
++        const auto & layer = model.layers_decoder[il];
++
++        // self-attention
++        cur = ggml_norm(ctx0, inpL, hparams.eps);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.attn_ln_0_w), layer.attn_ln_0_b);
++        {
++            struct ggml_tensor * Qcur = ggml_scale(ctx0, ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_q_w, cur), layer.attn_q_b), KQscale);
++            struct ggml_tensor * Kcur = ggml_scale(ctx0, ggml_mul_mat(ctx0, layer.attn_k_w, cur), KQscale);
++            struct ggml_tensor * Vcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_v_w, cur), layer.attn_v_b);
++
++            Vcur = ggml_transpose(ctx0, ggml_reshape_2d(ctx0, Vcur, n_state, n_tokens));
++
++            struct ggml_tensor * k = ggml_view_1d(ctx0, bd.sk, (int64_t) n_tokens*n_state, es*n_state*((size_t) il*n_ctx + n_past));
++            struct ggml_tensor * v = ggml_view_2d(ctx0, bd.sv, n_tokens, n_state, es*n_ctx, es*n_state*((size_t) il*n_ctx) + es*n_past);
++
++            ggml_build_forward_expand(gf, ggml_cpy(ctx0, Kcur, k));
++            ggml_build_forward_expand(gf, ggml_cpy(ctx0, Vcur, v));
++
++            struct ggml_tensor * Q = ggml_permute(ctx0, ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_tokens), 0, 2, 1, 3);
++
++            struct ggml_tensor * K = ggml_view_3d(ctx0, bd.sk,
++                    n_state_head, n_kv, n_head,
++                    es*n_state, es*n_state_head, es*n_state*(size_t) n_ctx*il);
++
++            struct ggml_tensor * V = ggml_view_3d(ctx0, bd.sv,
++                    n_kv, n_state_head, n_head,
++                    es*n_ctx, es*n_ctx*n_state_head, es*n_ctx*(size_t) n_state*il);
++
++            struct ggml_tensor * KQ          = ggml_mul_mat(ctx0, K, Q);
++            struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, KQ_mask, 1.0f, 0.0f);
++            struct ggml_tensor * KQV         = ggml_mul_mat(ctx0, V, KQ_soft_max);
++
++            cur = ggml_cont_2d(ctx0, ggml_permute(ctx0, KQV, 0, 2, 1, 3), n_state, n_tokens);
++        }
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_ln_1_w, cur), layer.attn_ln_1_b);
++
++        struct ggml_tensor * inpCA = ggml_add(ctx0, cur, inpL);
++
++        // cross-attention
++        cur = ggml_norm(ctx0, inpCA, hparams.eps);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.cross_attn_ln_0_w), layer.cross_attn_ln_0_b);
++        {
++            struct ggml_tensor * Qcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_q_w, cur), layer.cross_attn_q_b);
++            struct ggml_tensor * Q    = ggml_permute(ctx0, ggml_reshape_3d(ctx0, Qcur, n_state_head, n_head, n_tokens), 0, 2, 1, 3);
++
++            struct ggml_tensor * K = ggml_view_3d(ctx0, bd.ck,
++                    n_state_head, n_mem, n_head,
++                    ec*n_state, ec*n_state_head, ec*n_state*(size_t) n_mem*il);
++
++            struct ggml_tensor * V = ggml_view_3d(ctx0, bd.cv,
++                    n_mem, n_state_head, n_head,
++                    ec*n_mem, ec*n_mem*n_state_head, ec*n_mem*(size_t) n_state*il);
++
++            struct ggml_tensor * KQ          = ggml_mul_mat(ctx0, K, Q);
++            struct ggml_tensor * KQ_soft_max = ggml_soft_max_ext(ctx0, KQ, nullptr, KQscale, 0.0f);
++
++            // the alignment heads' weights of the last token: [n_mem] rows of KQ_soft_max
++            for (const auto & h : bd.heads) {
++                if (h.first != il) {
++                    continue;
++                }
++                struct ggml_tensor * w = ggml_view_1d(ctx0, KQ_soft_max, n_mem,
++                        (size_t) (n_tokens - 1)*KQ_soft_max->nb[1] + (size_t) h.second*KQ_soft_max->nb[2]);
++                align = align ? ggml_add(ctx0, align, w) : ggml_cont(ctx0, w);
++            }
++
++            struct ggml_tensor * KQV = ggml_mul_mat(ctx0, V, KQ_soft_max);
++
++            cur = ggml_cont_2d(ctx0, ggml_permute(ctx0, KQV, 0, 2, 1, 3), n_state, n_tokens);
++        }
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.cross_attn_ln_1_w, cur), layer.cross_attn_ln_1_b);
++        cur = ggml_add(ctx0, cur, inpCA);
++
++        struct ggml_tensor * inpFF = cur;
++
++        // feed-forward
++        cur = ggml_norm(ctx0, inpFF, hparams.eps);
++        cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.mlp_ln_w), layer.mlp_ln_b);
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.mlp_0_w, cur), layer.mlp_0_b);
++        cur = bd.gelu_erf ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
++        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.mlp_1_w, cur), layer.mlp_1_b);
++
++        inpL = ggml_add(ctx0, cur, inpFF);
++    }
++
++    // the last token only
++    cur = ggml_view_2d(ctx0, inpL, n_state, 1, inpL->nb[1], (size_t) (n_tokens - 1)*inpL->nb[1]);
++    cur = ggml_norm(ctx0, cur, hparams.eps);
++    cur = ggml_add(ctx0, ggml_mul(ctx0, cur, model.d_ln_w), model.d_ln_b);
++
++    struct ggml_tensor * logits = ggml_mul_mat(ctx0, model.d_te, cur);
++    ggml_set_name(logits, "bd_logits");
++    ggml_set_output(logits);
++    ggml_build_forward_expand(gf, logits);
++
++    if (align) {
++        ggml_set_name(align, "bd_align");
++        ggml_set_output(align);
++        ggml_build_forward_expand(gf, align);
++    }
++
++    ggml_free(ctx0);
++
++    return gf;
++}
++
++struct whisper_block_decoder * whisper_block_decoder_init(
++        struct whisper_context * ctx,
++                          bool   gelu_erf,
++                     const int * heads,
++                           int   n_heads) {
++    if (!ctx || n_heads < 0 || (n_heads > 0 && !heads)) {
++        return nullptr;
++    }
++
++    const auto & hparams = ctx->model.hparams;
++
++    if (hparams.n_text_state != hparams.n_audio_state) {
++        WHISPER_LOG_ERROR("%s: text and audio state differ\n", __func__);
++        return nullptr;
++    }
++
++    auto * bd = new whisper_block_decoder;
++    bd->wctx     = ctx;
++    bd->n_ctx    = hparams.n_text_ctx;
++    bd->gelu_erf = gelu_erf;
++    for (int i = 0; i < n_heads; ++i) {
++        const int l = heads[2*i], h = heads[2*i + 1];
++        if (l < 0 || l >= hparams.n_text_layer || h < 0 || h >= hparams.n_text_head) {
++            WHISPER_LOG_ERROR("%s: bad alignment head (%d, %d)\n", __func__, l, h);
++            whisper_block_decoder_free(bd);
++            return nullptr;
++        }
++        bd->heads.emplace_back(l, h);
++    }
++
++    bd->backends = whisper_backend_init(ctx->params);
++    if (bd->backends.empty() || !whisper_backend_supports_buffers(bd->backends, ctx->model.buffers)) {
++        whisper_block_decoder_free(bd);
++        return nullptr;
++    }
++
++    const int n_state = hparams.n_text_state;
++    const int n_layer = hparams.n_text_layer;
++    const int n_audio = hparams.n_audio_ctx;
++
++    {
++        bd->cache_ctx_buf.resize(4*ggml_tensor_overhead());
++        struct ggml_init_params params = {
++            /*.mem_size   =*/ bd->cache_ctx_buf.size(),
++            /*.mem_buffer =*/ bd->cache_ctx_buf.data(),
++            /*.no_alloc   =*/ true,
++        };
++        struct ggml_context * cctx = ggml_init(params);
++        bd->ck = ggml_new_tensor_1d(cctx, ctx->itype, (int64_t) n_state*n_audio*n_layer);
++        bd->cv = ggml_new_tensor_1d(cctx, ctx->itype, (int64_t) n_state*n_audio*n_layer);
++        bd->sk = ggml_new_tensor_1d(cctx, ctx->itype, (int64_t) n_state*bd->n_ctx*n_layer);
++        bd->sv = ggml_new_tensor_1d(cctx, ctx->itype, (int64_t) n_state*bd->n_ctx*n_layer);
++        bd->cache_buf = ggml_backend_alloc_ctx_tensors(cctx, bd->backends[0]);
++        ggml_free(cctx);
++        if (!bd->cache_buf) {
++            WHISPER_LOG_ERROR("%s: failed to allocate the decoder caches\n", __func__);
++            whisper_block_decoder_free(bd);
++            return nullptr;
++        }
++        ggml_backend_buffer_clear(bd->cache_buf, 0);
++        WHISPER_LOG_INFO("%s: decoder cache size = %7.2f MB\n", __func__, ggml_backend_buffer_get_size(bd->cache_buf)/1e6);
++    }
++
++    // compute buffers: the full memory, and the longest token batch over it
++    bool ok = whisper_sched_graph_init(bd->sched_cross, bd->backends, [&]() {
++        return whisper_build_graph_block_cross(*bd, n_audio);
++    });
++    ok = ok && whisper_sched_graph_init(bd->sched_decode, bd->backends, [&]() {
++        return whisper_build_graph_block_decoder(*bd, bd->n_ctx, 0, n_audio);
++    });
++    if (!ok) {
++        WHISPER_LOG_ERROR("%s: failed to init the decoder allocators\n", __func__);
++        whisper_block_decoder_free(bd);
++        return nullptr;
++    }
++    WHISPER_LOG_INFO("%s: compute buffer (cross) = %7.2f MB, (decode) = %7.2f MB\n", __func__,
++            whisper_sched_size(bd->sched_cross)/1e6, whisper_sched_size(bd->sched_decode)/1e6);
++
++    return bd;
++}
++
++void whisper_block_decoder_free(struct whisper_block_decoder * bd) {
++    if (!bd) {
++        return;
++    }
++    if (bd->sched_cross.sched) {
++        ggml_backend_sched_free(bd->sched_cross.sched);
++    }
++    if (bd->sched_decode.sched) {
++        ggml_backend_sched_free(bd->sched_decode.sched);
++    }
++    if (bd->cache_buf) {
++        ggml_backend_buffer_free(bd->cache_buf);
++    }
++    for (auto & backend : bd->backends) {
++        ggml_backend_free(backend);
++    }
++    delete bd;
++}
++
++int whisper_block_decoder_set_memory(
++        struct whisper_block_decoder * bd,
++                         const float * memory,
++                                 int   n_frames,
++                                 int   n_threads) {
++    const auto & hparams = bd->wctx->model.hparams;
++    if (!memory || n_frames <= 0 || n_frames > hparams.n_audio_ctx) {
++        WHISPER_LOG_ERROR("%s: bad call: n_frames %d\n", __func__, n_frames);
++        return WHISPER_BLOCK_ERR_ARG;
++    }
++
++    auto & sched = bd->sched_cross.sched;
++
++    ggml_cgraph * gf = whisper_build_graph_block_cross(*bd, n_frames);
++
++    if (!ggml_backend_sched_alloc_graph(sched, gf)) {
++        ggml_backend_sched_reset(sched);
++        bd->n_mem = 0;
++        return WHISPER_BLOCK_ERR_MEM;
++    }
++
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_mem"), memory, 0, (size_t) n_frames*hparams.n_audio_state*sizeof(float));
++
++    if (!ggml_graph_compute_helper(sched, gf, n_threads)) {
++        bd->n_mem = 0;
++        return WHISPER_BLOCK_ERR_RUN;
++    }
++
++    bd->n_mem = n_frames;
++
++    return WHISPER_BLOCK_OK;
++}
++
++int whisper_block_decode(
++        struct whisper_block_decoder * bd,
++                 const whisper_token * tokens,
++                                 int   n_tokens,
++                                 int   n_past,
++                                 int   n_threads) {
++    const auto & hparams = bd->wctx->model.hparams;
++    if (!tokens || n_tokens <= 0 || n_past < 0 || n_past + n_tokens > bd->n_ctx || bd->n_mem <= 0) {
++        WHISPER_LOG_ERROR("%s: bad call: n_tokens %d, n_past %d, n_mem %d\n", __func__, n_tokens, n_past, bd->n_mem);
++        return WHISPER_BLOCK_ERR_ARG;
++    }
++    for (int i = 0; i < n_tokens; ++i) {
++        if (tokens[i] < 0 || tokens[i] >= hparams.n_vocab) {
++            return WHISPER_BLOCK_ERR_ARG;
++        }
++    }
++
++    const int n_kv = n_past + n_tokens;
++
++    auto & sched = bd->sched_decode.sched;
++
++    ggml_cgraph * gf = whisper_build_graph_block_decoder(*bd, n_tokens, n_past, bd->n_mem);
++
++    if (!ggml_backend_sched_alloc_graph(sched, gf)) {
++        ggml_backend_sched_reset(sched);
++        return WHISPER_BLOCK_ERR_MEM;
++    }
++
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_embd"), tokens, 0, (size_t) n_tokens*sizeof(int32_t));
++
++    bd->inp_pos.resize(n_tokens);
++    for (int i = 0; i < n_tokens; ++i) {
++        bd->inp_pos[i] = n_past + i;
++    }
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_position"), bd->inp_pos.data(), 0, (size_t) n_tokens*sizeof(int32_t));
++
++    // causal: token j (position n_past + j) sees positions [0, n_past + j]
++    bd->inp_mask.assign((size_t) n_kv*n_tokens, 0.0f);
++    for (int j = 0; j < n_tokens; ++j) {
++        for (int i = n_past + j + 1; i < n_kv; ++i) {
++            bd->inp_mask[(size_t) j*n_kv + i] = -INFINITY;
++        }
++    }
++    ggml_backend_tensor_set(ggml_graph_get_tensor(gf, "bd_mask"), bd->inp_mask.data(), 0, bd->inp_mask.size()*sizeof(float));
++
++    if (!ggml_graph_compute_helper(sched, gf, n_threads, false)) {
++        ggml_backend_sched_reset(sched);
++        return WHISPER_BLOCK_ERR_RUN;
++    }
++
++    bd->logits.resize(hparams.n_vocab);
++    ggml_backend_tensor_get(ggml_graph_get_tensor(gf, "bd_logits"), bd->logits.data(), 0, bd->logits.size()*sizeof(float));
++
++    struct ggml_tensor * align = ggml_graph_get_tensor(gf, "bd_align");
++    if (align) {
++        bd->align.resize(bd->n_mem);
++        ggml_backend_tensor_get(align, bd->align.data(), 0, bd->align.size()*sizeof(float));
++    } else {
++        bd->align.clear();
++    }
++
++    ggml_backend_sched_reset(sched);
++
++    return WHISPER_BLOCK_OK;
++}
++
++const float * whisper_block_decoder_logits(const struct whisper_block_decoder * bd) {
++    return bd->logits.data();
++}
++
++const float * whisper_block_decoder_align(const struct whisper_block_decoder * bd, int * n_frames) {
++    if (n_frames) {
++        *n_frames = (int) bd->align.size();
++    }
++    return bd->align.empty() ? nullptr : bd->align.data();
++}
++
+ int whisper_decode_with_state(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, int n_tokens, int n_past, int n_threads) {
+     whisper_batch_prep_legacy(state->batch, tokens, n_tokens, n_past, 0);
+ 
+-- 
+2.56.1
+
