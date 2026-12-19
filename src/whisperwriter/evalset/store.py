@@ -29,6 +29,8 @@ import time
 import numpy as np
 import soundfile as sf
 
+from whisperwriter import training_exclusion
+
 EVAL_SUBDIR = 'evalset'
 QUOTA = {'short': 15, 'mid': 12, 'long': 8}
 
@@ -122,9 +124,15 @@ def _latest_rows(rec_dir):
 
 def saved_clips(rec_dir, kind=None):
     """Latest version of every clip that is in the eval set (withdrawn clips left out), in
-    the order they were first saved; ``kind`` ('free' or 'read') narrows it."""
+    the order they were first saved; ``kind`` ('free' or 'read') narrows it.
+
+    A clip cut from a recording the user excluded from training (#186,
+    ``training_exclusion``) is left out too, so no eval tool scores, lists or exports its text.
+    ``eval_wavs`` still counts it: it must stay out of the training set all the same."""
+    excluded = training_exclusion.excluded_wavs(rec_dir)
     return [r for r in _latest_rows(rec_dir)
-            if not is_withdrawn(r) and (kind is None or r.get('kind') == kind)]
+            if not is_withdrawn(r) and (kind is None or r.get('kind') == kind)
+            and r.get('source_wav') not in excluded]
 
 
 def get_clip(rec_dir, clip_id):
@@ -254,7 +262,8 @@ def listen_queue(rec_dir, seed=20261126):
     ``progress()[bucket] >= QUOTA[bucket]``.
     """
     excluded = (labelled_wavs(rec_dir) | eval_wavs(rec_dir, active_only=True)
-                | _skipped_wavs(rec_dir))
+                | _skipped_wavs(rec_dir)
+                | training_exclusion.excluded_wavs(rec_dir))     # #186: never offered
     cands = {b: [] for b in _BUCKETS}
     seen = set()
     for wav in _index_wavs(rec_dir):
