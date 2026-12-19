@@ -1926,6 +1926,46 @@ Takes effect after the program restarts.</source>
         <translation>標註</translation>
     </message>
     <message>
+        <source>No speech in this segment</source>
+        <translation>這段沒有說話</translation>
+    </message>
+    <message>
+        <source>Undo &quot;No speech in this segment&quot;</source>
+        <translation>取消「這段沒有說話」</translation>
+    </message>
+    <message>
+        <source>Exclude from training</source>
+        <translation>不要用於訓練</translation>
+    </message>
+    <message>
+        <source>Use for training</source>
+        <translation>用於訓練</translation>
+    </message>
+    <message>
+        <source>Delete the audio and text of this record</source>
+        <translation>刪除這筆的聲音與文字</translation>
+    </message>
+    <message>
+        <source>Delete this record</source>
+        <translation>刪除這筆紀錄</translation>
+    </message>
+    <message>
+        <source>This record&apos;s audio and every copy of its text that WhisperNib keeps (the history, the corrections and labels, the review and evaluation files) are deleted from this computer.
+
+This cannot be undone.</source>
+        <translation>這筆紀錄的聲音，以及 WhisperNib 保存的每一份文字（歷史紀錄、修正與標註、檢閱與評估檔案），都會從這台電腦刪除。
+
+這個動作無法復原。</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>
@@ -2908,8 +2948,8 @@ Takes effect after the program restarts.</source>
         <translation>要以系統管理員身分執行 WhisperNib 嗎？</translation>
     </message>
     <message>
-        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Recording options.</source>
-        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 錄音」關掉。</translation>
+        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › Compatibility.</source>
+        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 其他 › 相容性」關掉。</translation>
     </message>
     <message>
         <source>Switch to run as administrator</source>
@@ -3471,8 +3511,8 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
 <context>
     <name>run_as_admin_block</name>
     <message>
-        <source>Administrator rights</source>
-        <translation>系統管理員權限</translation>
+        <source>Compatibility</source>
+        <translation>相容性</translation>
     </message>
     <message>
         <source>Run as administrator</source>

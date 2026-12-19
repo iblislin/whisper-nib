@@ -183,8 +183,8 @@ RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
     'main', 'Then the hotkey works while a program that runs as administrator is in front.<br><br>'
             'Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs '
             'an administrator\'s password there. While WhisperNib runs as administrator, files '
-            'cannot be dragged from Explorer into it. You can turn it off in Settings › Recording '
-            'options.')
+            'cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › '
+            'Compatibility.')
 RUN_AS_ADMIN_YES = QT_TRANSLATE_NOOP('main', 'Switch to run as administrator')
 RUN_AS_ADMIN_NO = QT_TRANSLATE_NOOP('main', 'Not now')
 RUN_AS_ADMIN_RESTART_TITLE = QT_TRANSLATE_NOOP('main', 'Takes effect at the next start')
