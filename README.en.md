@@ -218,7 +218,7 @@ When you report a problem, attach "Copy diagnostics" from the Diagnostics page a
 
 ### The hotkey does nothing while a program run as administrator is in front
 
-**What the notice means**: "The hotkey does not work in HisMain.exe" says that the program in front (some hospital information systems, for example) runs as administrator and WhisperNib does not. Windows does not pass keys to a program with fewer rights, so while that program is in front the recording hotkey does nothing at all; in other windows it works as usual. The notice comes once per program in each run.
+**What the notice means**: "The hotkey does not work in LegacyApp.exe" says that the program in front (some programs that run as administrator, for example in-house business systems) runs as administrator and WhisperNib does not. Windows does not pass keys to a program with fewer rights, so while that program is in front the recording hotkey does nothing at all; in other windows it works as usual. The notice comes once per program in each run.
 
 There are two interim fixes, and both need administrator rights:
 
@@ -232,7 +232,7 @@ There are two interim fixes, and both need administrator rights:
    6. "Settings" tab: clear "Stop the task if it runs longer than", or it is stopped after the default 3 days.
    7. Press OK. If you put a WhisperNib shortcut in the Startup folder, remove it, so that logging on does not also start a copy without administrator rights.
 
-**The cost**: run as administrator, WhisperNib and everything it starts have the rights of the whole computer. Both fixes need administrator rights to set up; on computers managed by an IT department, such as in a hospital, users usually do not have them, so IT has to do it, and IT may not agree to run a dictation program as administrator.
+**The cost**: run as administrator, WhisperNib and everything it starts have the rights of the whole computer. Both fixes need administrator rights to set up; on computers managed by an IT department, users usually do not have them, so IT has to do it, and IT may not agree to run a dictation program as administrator.
 
 **Later**: a digitally signed WhisperNib build that declares uiAccess receives these keys without administrator rights. We measured it on a test machine with a standard account and keys sent by a program: no UAC prompt, and right Ctrl arrives while a window run as administrator is in front. That build is **not shipped yet** (#159).
 

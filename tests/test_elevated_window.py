@@ -101,23 +101,23 @@ class Case(unittest.TestCase):
 
 class AProgramRunAsAdministrator(Case):
     def test_is_named_in_one_notice_with_the_way_out(self):
-        self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', elevated=True))
+        self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
         self.assertEqual(len(self.notices), 1)
         title, message = self.notices[0]
-        self.assertIn('HisMain.exe', title + message)
+        self.assertIn('LegacyApp.exe', title + message)
         self.assertIn('系統管理員', message)
         self.assertIn('以系統管理員身分執行', message)       # the way out, in Windows' own words
 
     def test_is_told_once_however_often_it_comes_back(self):
-        his = FakeProcess(r'C:\HIS\HisMain.exe', elevated=True)
-        self.bring(100, his)
+        legacy = FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True)
+        self.bring(100, legacy)
         self.bring(200, FakeProcess(r'C:\Windows\notepad.exe'))
         self.bring(100)
-        self.bring(101, FakeProcess(r'C:\HIS\HISMAIN.EXE', elevated=True))   # started again
+        self.bring(101, FakeProcess(r'C:\LEGACYAPP\LEGACYAPP.EXE', elevated=True))   # started again
         self.assertEqual(len(self.notices), 1)
 
     def test_a_second_such_program_gets_its_own_notice(self):
-        self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', elevated=True))
+        self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
         self.bring(300, FakeProcess(r'C:\Tools\Other.exe', elevated=True))
         self.assertEqual(len(self.notices), 2)
         self.assertIn('Other.exe', ''.join(self.notices[1]))
@@ -127,11 +127,11 @@ class AProgramRunAsAdministrator(Case):
             raise WinError(ACCESS_DENIED)
         self.windows.own_elevated = fail
         with self.assertLogs('whisperwriter.elevated_window', 'WARNING'):
-            self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', elevated=True))
+            self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
         self.assertEqual(len(self.notices), 1)
 
     def test_the_handles_it_opened_are_closed(self):
-        self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', elevated=True))
+        self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
         self.bring(200, FakeProcess(r'C:\Windows\notepad.exe'))
         self.assertEqual(sorted(self.windows.opened), [100, 200])
         self.assertEqual(sorted(self.windows.closed), [100, 200])
@@ -145,7 +145,7 @@ class NothingToSay(Case):
 
     def test_when_whisper_nib_itself_runs_as_administrator(self):
         self.windows.own = True
-        self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', elevated=True))
+        self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', elevated=True))
         self.assertEqual(self.notices, [])
 
     def test_its_own_elevation_is_looked_at_once(self):
@@ -172,7 +172,7 @@ class NothingToSay(Case):
         self.assertEqual(self.windows.opened, [200])
 
     def test_a_process_that_is_gone_is_not_called_elevated(self):
-        self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', open_error=INVALID_PARAMETER))
+        self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', open_error=INVALID_PARAMETER))
         self.assertEqual(self.notices, [])
 
 
@@ -189,13 +189,13 @@ class AccessDeniedCountsAsElevated(Case):
         self.assertIn('class:ThunderRT6FormDC', ''.join(logged.output))
 
     def test_the_window_title_is_never_read(self):
-        """A hospital program's title may carry a patient's name, and notify() prints its text."""
+        """A window title may carry personal data, and notify() prints its text."""
         self.assertEqual(elevated_window.Foreground._fields, ('pid', 'window_class'))
 
     def test_its_token_cannot_be_read(self):
-        self.bring(100, FakeProcess(r'C:\HIS\HisMain.exe', token_error=ACCESS_DENIED))
+        self.bring(100, FakeProcess(r'C:\LegacyApp\LegacyApp.exe', token_error=ACCESS_DENIED))
         self.assertEqual(len(self.notices), 1)
-        self.assertIn('HisMain.exe', ''.join(self.notices[0]))
+        self.assertIn('LegacyApp.exe', ''.join(self.notices[0]))
 
     def test_once_per_window_class_when_the_file_is_unknown(self):
         denied = FakeProcess(None, open_error=ACCESS_DENIED)
