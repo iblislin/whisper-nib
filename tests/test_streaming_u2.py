@@ -45,6 +45,25 @@ class HeadStep(unittest.TestCase):
                 want = head(torch.cat(blocks[:k + 1] + [edge], 1))[:, k * cc.CHUNK:]
                 self.assertTrue(torch.allclose(got, want, atol=1e-4), (k, float((got - want).abs().max())))
 
+    def test_one_call_over_several_blocks_matches_the_whole_head(self):
+        """The CTC-only last step: one call over the rest of the piece (several blocks, split anywhere
+        between block and look) gives what the whole head gives those frames."""
+        import torch
+        import export_u2
+        import u2stream
+        torch.manual_seed(1)
+        head = cc.make_head(16, 9, layers=2, d=32, heads=4, ff=64).eval()
+        step = export_u2.HeadStep(head, frames=600, logits=True).eval()
+        feats = torch.randn(1, 437, 16)
+        with torch.no_grad():
+            cache = export_u2.empty_cache(head, frames=600)
+            _, *cache = step(feats[:, :cc.CHUNK], feats[:, cc.CHUNK:2 * cc.CHUNK], torch.tensor(0), *cache)
+            block, look = u2stream.last_head_input(feats[:, cc.CHUNK:].numpy())
+            self.assertEqual((block.shape[1], look.shape[1]), (336, 1))
+            got, *_ = step(torch.from_numpy(block), torch.from_numpy(look), torch.tensor(cc.CHUNK), *cache)
+            want = head(feats)[:, cc.CHUNK:]
+        self.assertTrue(torch.allclose(got, want, atol=1e-4), float((got - want).abs().max()))
+
 
 @unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
 class LiveTexts(unittest.TestCase):
@@ -84,6 +103,82 @@ class LiveTexts(unittest.TestCase):
         fresh = u2stream.Piece(r, shared_zeros=False)
         self.assertIsNone(fresh.enc.cache)
         self.assertIsNone(fresh.cache)
+
+
+@unittest.skipUnless(HAVE_ORT, 'onnxruntime is not installed')
+class CtcOnly(unittest.TestCase):
+    """u2stream.Piece(ctc_only=True): the text at the end of a piece is the greedy CTC over every
+    frame up to cc.frames_of(seconds), as eval_ctc.py --engine ctc's last step. The fake encoder's
+    frame f carries f + 1 and the fake head's id of a frame is that value, so the text spells out
+    exactly which frames were read, once each."""
+
+    def run_clip(self, seconds, short=True):
+        from unittest import mock
+        import numpy as np
+        import u2stream             # puts tools/streaming-c/onnx on the path
+        import ortstream as osr
+        frames = np.arange(1, cc.MAX_FRAMES + 1, dtype=np.float32).reshape(1, -1, 1)
+
+        class FakeRunner:
+            inplace, meta, filters = False, {'cache': 'fixed'}, None
+            vocab = cc.Vocab([chr(0x4e00 + i) for i in range(cc.MAX_FRAMES)])
+
+            def __init__(self):
+                self.calls, self.edge = [], None
+
+            def zeros(self, which):
+                return {}
+
+            def run(self, name, inputs, device_outputs=()):
+                assert name == 'head', name
+                self.calls.append((int(inputs['past_len']), inputs['block'].shape[1], inputs['look'].shape[1]))
+                both = np.concatenate([inputs['block'], inputs['look']], 1)
+                return {'ids': both[:, :, 0].astype(np.int64)}
+
+        class FakeBlocks:
+            inplace = False
+
+            def __init__(self, r):
+                self.r, self.states = r, []
+
+            def front(self, mel):
+                return frames
+
+            def add(self, conv, upto):
+                while len(self.states) * cc.CHUNK < upto:
+                    i = len(self.states)
+                    self.states.append(conv[:, i * cc.CHUNK:(i + 1) * cc.CHUNK])
+                    self.r.edge = conv[:, (i + 1) * cc.CHUNK:(i + 2) * cc.CHUNK]
+
+            def ahead(self, conv):
+                return [conv[:, i * cc.CHUNK:(i + 1) * cc.CHUNK]
+                        for i in range(len(self.states), -(-conv.shape[1] // cc.CHUNK))]
+        r = FakeRunner()
+        with mock.patch.object(osr, 'Blocks', FakeBlocks), mock.patch.object(osr, 'log_mel', return_value=None):
+            piece = u2stream.Piece(r, short=short, ctc_only=True)
+            x = np.zeros(int(seconds * osr.SAMPLE_RATE), np.float32)
+            out = [piece.step(x[:upto] if not last else x, k, last) for k, upto, last in osr.schedule(len(x))]
+        return r, out
+
+    def test_the_last_step_reads_every_frame_once(self):
+        for seconds in (7.3, 2.5, 25.9):
+            r, out = self.run_clip(seconds)
+            want = r.vocab.decode(list(range(1, cc.frames_of(seconds) + 1)))
+            self.assertEqual(out[-1], (want, ''), seconds)
+            done = (len(out) - 1) * cc.CHUNK
+            self.assertEqual(r.calls[-1], (done, cc.frames_of(seconds) - done - 1, 1), seconds)
+
+    def test_live_steps_commit_finished_frames_and_show_the_edge_grey(self):
+        r, out = self.run_clip(7.3)
+        dec = r.vocab.decode
+        self.assertEqual(out[0], (dec(list(range(1, 101))), dec(list(range(101, 201)))))
+        self.assertEqual(out[1], (dec(list(range(1, 201))), dec(list(range(201, 301)))))
+
+    def test_the_whole_window_gives_the_same_frames(self):
+        """Without short, the rest of the 30 s window is encoded but the head still reads only up to
+        frames_of (eval_ctc.py without --short-last: the same text, docs section 4.1)."""
+        for seconds in (7.3, 25.9):
+            self.assertEqual(self.run_clip(seconds, short=False)[1][-1], self.run_clip(seconds)[1][-1])
 
 
 class Paired(unittest.TestCase):

@@ -91,6 +91,7 @@ from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
+from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -799,6 +800,8 @@ class WhisperWriterApp(QObject):
             return window
         steps = StartupSteps(min_s=0)
         window = self.settings_window = AppWindow()
+        # #120: Windows only, a no-op elsewhere; the host keeps the filter alive.
+        self.client_cursor = win_cursor.install(window, getattr(self, 'app', None))
         steps.mark('settings window')
         self.connect_window()
         if getattr(self, 'model_news', None) is not None:

@@ -13,6 +13,10 @@ the rest of the encoder, then blockcausal1's decoder decodes the whole piece onc
   short=False  the decoder reads the padded 30 s window, as the app's last step does
   short=True   only up to one whole block past the clip (cc.frames_of), as the CTC head was trained
 
+CTC only (Piece(ctc_only=True), the preview without any decoder): the last step instead runs the CTC
+head over the rest of the piece, as eval_ctc.py --engine ctc does, and the runner needs only the
+sessions in CTC_FILES (Runner(..., names=CTC_FILES)): no decoder is loaded at all.
+
 Needs numpy, onnxruntime and tokenizers (ortstream.py) and ctc_common.py (its numpy parts only).
 """
 import os
@@ -26,6 +30,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'streaming-c', 'onnx'))
 import ctc_common as cc  # noqa: E402
 import ortstream as osr  # noqa: E402
+
+CTC_FILES = ('front', 'block', 'head')      # the sessions of the CTC-only preview: no cross, no decoder
 
 
 class Runner(osr.Runner):
@@ -82,12 +88,24 @@ def short_frames(seconds):
     return min(cc.MAX_FRAMES, (-(-frames // cc.CHUNK) + 1) * cc.CHUNK)
 
 
+def last_head_input(feats):
+    """(block, look) of the CTC-only last step's one head call over the frames the head has not seen.
+    The head's mask depends only on the frames' positions, so where block ends and look starts
+    changes nothing in its output; look is kept non-empty (the last frame) because a zero-length
+    input is not something every EP takes. Only block's frames go into the cache, which no later
+    step of the piece reads."""
+    n = feats.shape[1]
+    cut = max(1, n - 1)
+    return feats[:, :cut], feats[:, cut:]
+
+
 class Piece:
     """One piece of at most 30 s. step() returns (final text, provisional text)."""
 
-    def __init__(self, r, short=False, shared_zeros=True):
-        """shared_zeros=False makes the empty caches anew for this piece, as ortstream.Blocks does."""
-        self.r, self.short = r, short
+    def __init__(self, r, short=False, shared_zeros=True, ctc_only=False):
+        """shared_zeros=False makes the empty caches anew for this piece, as ortstream.Blocks does.
+        ctc_only: the last step is the CTC head's text too (no decoder; see the module text)."""
+        self.r, self.short, self.ctc_only = r, short, ctc_only
         self.enc = osr.Blocks(r)
         self.cache = None               # the head's past_k_j / past_v_j
         if shared_zeros:
@@ -105,6 +123,16 @@ class Piece:
             self.cache = {f'past_{x}_{j}': self.r.ortvalue(z) for j in range(h['layers']) for x in 'kv'}
         return self.cache
 
+    def head(self, block, look):
+        """One head call over block and look after the frames already cached: the arg max per frame
+        (a list of len(block) + len(look) ids). Only block's frames are added to the cache."""
+        cache = self.head_cache()
+        names = tuple(n.replace('past', 'present') for n in cache)
+        out = self.r.run('head', {'block': block, 'look': look, 'past_len': np.array(self.done * osr.CHUNK, np.int64),
+                                  **cache}, names)
+        self.cache = {n.replace('present', 'past'): out[n] for n in names}
+        return out['ids'][0].tolist()
+
     def step(self, x, k, last):
         r = self.r
         at = min(osr.need(k), len(x) / osr.SAMPLE_RATE)
@@ -112,18 +140,19 @@ class Piece:
         if not last:
             self.enc.add(conv, k * osr.CHUNK)
             new = np.concatenate(self.enc.states[self.done:], 1)
-            cache = self.head_cache()
-            names = tuple(n.replace('past', 'present') for n in cache)
-            out = r.run('head', {'block': new, 'look': r.edge, 'past_len': np.array(self.done * osr.CHUNK, np.int64),
-                                 **cache}, names)
-            self.cache = {n.replace('present', 'past'): out[n] for n in names}
+            ids = self.head(new, r.edge)
             self.done = len(self.enc.states)
-            ids = out['ids'][0].tolist()
             self.finished += ids[:new.shape[1]]
             return ctc_texts(r.vocab, self.finished, ids[new.shape[1]:])
         seconds = len(x) / osr.SAMPLE_RATE
         if self.short:
             conv = conv[:, :short_frames(seconds)]
+        if self.ctc_only:
+            # eval_ctc.py --engine ctc's last step: the head over every frame up to cc.frames_of
+            rest = np.concatenate(self.enc.states[self.done:] + self.enc.ahead(conv), 1)
+            ids = self.head(*last_head_input(rest[:, :cc.frames_of(seconds) - self.done * osr.CHUNK]))
+            committed, _ = cc.greedy_ctc(self.finished + ids)
+            return r.vocab.decode(committed), ''
         memory = np.concatenate(self.enc.states + self.enc.ahead(conv), 1)
         toks, _ = r.greedy(memory, [], decode_cap(seconds), fresh_rule_empty=True)
         self.tokens = len(toks)
