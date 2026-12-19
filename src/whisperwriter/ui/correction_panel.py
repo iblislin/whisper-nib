@@ -106,8 +106,11 @@ FONT_POINT_SIZE = theme.BASE_FONT_PT
 # until the list is full (read_recent); it is never read whole.
 READ_CHUNK_BYTES = 64 * 1024
 LABEL_CHARS = 30
-# Enter on the list fires submit twice (itemActivated + the propagated key); a second
-# submit inside this window is that echo, not a new request.
+# A second submit inside this window (a held-down Enter, a double tap) is an echo, not a new
+# request. It is NOT what makes one Enter on the list submit once: that is the list's event
+# filter (CorrectionPanel.eventFilter, #187), because the window is measured from the START of
+# the first submit, and a first submit that took longer than this (a slow label write) let the
+# echo through.
 SUBMIT_DEBOUNCE_S = 0.4
 # A source hands the panel raw audio at this rate (16-bit mono), the engines' input format.
 PCM_RATE = 16000
@@ -988,7 +991,10 @@ class CorrectionPanel(QWidget):
         self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
+        # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
+        # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
+        self.list.installEventFilter(self)
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
         self.edit.textChanged.connect(self._text_typed)
@@ -1365,11 +1371,22 @@ class CorrectionPanel(QWidget):
         item.setIcon(status_icon(action, self._icon_px, ratio))
         item.setData(Qt.UserRole, action)
 
+    def eventFilter(self, watched, event):
+        """Enter on the list submits once (#187). QListWidget answers the key by emitting
+        `itemActivated` and then IGNORING it, so it propagated to keyPressEvent: two submits for
+        one key. Only a debounce kept the second out, and a first submit that took longer than
+        the debounce (a slow label write, a stalled GUI thread) let it through: two weak labels
+        and two pastes for one Enter. The key is taken here instead, so it is one event with
+        one handler."""
+        if (watched is self.list and event.type() == QEvent.KeyPress
+                and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
+            self.submit()
+            return True
+        return super().eventFilter(watched, event)
+
     def submit(self, verified=False):
-        # Enter on the list reaches here twice: QListWidget emits itemActivated and then
-        # lets the key propagate to keyPressEvent. The popup used to close on submit, which
-        # made the second call a no-op; it now stays open (user, 2026-10-23), so a short
-        # debounce is what stops the same text being pasted twice.
+        # The debounce below is for a key held down or tapped twice; one Enter on the list is
+        # kept to one submit by eventFilter (#187).
         if not self.isVisible():
             return
         now = time.monotonic()
