@@ -63,7 +63,7 @@ cp "/next/$(name "$next")" "/tmp/$(name "$next")"; echo x >> "/tmp/$(name "$next
 [ "$(update "/tmp/$(name "$next")" "$next" bad-sum.json)" = 2 ] || die 'a wrong checksum was accepted'
 [ "$(version)" = "$first" ] && alone && none_runs || die 'a refused update changed something'
 
-# 2. the new version starts, reports, and the old file goes. Meanwhile an impatient user clicks: as
+# 2. the new version starts, reports, and the old file goes. Meanwhile a user in a hurry clicks: as
 # soon as the file is the new one, while nothing is up yet
 click() {
     until [ "$(version)" = "$next" ]; do sleep 0.1; done

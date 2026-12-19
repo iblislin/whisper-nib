@@ -14,6 +14,8 @@ config.yaml.bak*
 /ios-settings.json
 recordings/
 last_recording.wav
+# The streaming try-out's opt-in saved takes (the maintainer's own voice, for analysis only)
+tools/streaming-c/onnx/takes/
 
 # Reports that the tools in tools/ and packaging/ write into the checkout
 .dsl-report.md
