@@ -163,7 +163,8 @@ class Desktop:
 class Base(unittest.TestCase):
     """Common fakes: config, console, sleep, Qt clipboard (not owned), Xlib (nothing held)."""
 
-    config = {'input_method': 'clipboard', 'writing_key_press_delay': 0.005}
+    config = {'input_method': 'clipboard', 'writing_key_press_delay': 0.005,
+              'paste_key_hold_ms': 0}       # 0: the chord these specs pin (#184: tests/test_paste_hold.py)
 
     def setUp(self):
         self.events = []
