@@ -95,6 +95,7 @@ import best_dev            # noqa: E402  (--keep-best-dev: the lowest-dev-loss a
 import ctc_aux             # noqa: E402  (CTC auxiliary loss, #91)
 import distill             # noqa: E402  (--distill-teacher: online logit distillation, #111)
 import spec_augment        # noqa: E402  (--spec-augment: SpecAugment on the training features)
+import noise_mix           # noqa: E402  (--noise-pool: background-noise augmentation, #177)
 import resumable_train as rt   # noqa: E402  (checkpoint / resume machinery, next to this script)
 
 
@@ -206,12 +207,14 @@ def make_term_list_text(vocab, audio_key, seed, min_terms=5, max_terms=60, live_
 
 def pick_prev_index(idx, rows, seed):
     """Deterministic index of ANOTHER row whose text becomes this row's prompt
-    (never the row itself, never a row with identical text)."""
+    (never the row itself, never a row with identical text, never a row with an empty text: a
+    non-speech row of #177 would give an empty prompt). A mix without empty rows picks what it
+    always picked."""
     n = len(rows)
     key = rows[idx]["audio"]
     j = _md5_int("r32-prev", seed, key) % n
     for _ in range(n):
-        if j != idx and rows[j]["text"].strip() != rows[idx]["text"].strip():
+        if j != idx and rows[j]["text"].strip() and rows[j]["text"].strip() != rows[idx]["text"].strip():
             return j
         j = (j + 1) % n
     return (idx + 1) % n
@@ -295,8 +298,13 @@ def build_label_ids(tokenizer, text, duration_s, use_timestamps, max_label_len=4
 class WhisperASRDataset(Dataset):
     def __init__(self, rows, processor, max_label_len=448, timestamp_fraction=0.0, label_seed=0,
                  prompt_fraction=0.0, term_vocab=None, live_text=None, charset=None,
-                 with_valid_frames=False):
+                 with_valid_frames=False, noise=None, epoch_of=None):
         self.rows = rows
+        # --noise-pool (#177): a noise_mix.NoiseMixer and a callable giving the sampler's current
+        # pass (the loader runs in this process, num_workers=0, so it is read at fetch time)
+        self.noise = noise
+        self.epoch_of = epoch_of
+        assert noise is None or epoch_of is not None, "noise mixing needs the pass number"
         self.charset = charset      # ctc_aux.Charset when the CTC auxiliary loss is on, else None
         self.with_valid_frames = with_valid_frames   # SpecAugment on: each item says how many frames are audio
         self.processor = processor
@@ -360,6 +368,9 @@ class WhisperASRDataset(Dataset):
             audio = audio.mean(axis=-1)
         if sr != 16000:
             audio = librosa.resample(audio, orig_sr=sr, target_sr=16000)
+        if self.noise is not None:
+            # the key holds the row index: the user's copies of one clip get noise of their own
+            audio = self.noise(audio, f"{idx}|{row['audio']}", self.epoch_of(), row["text"])
         input_features = self.processor.feature_extractor(
             audio, sampling_rate=16000
         ).input_features[0]
@@ -533,6 +544,13 @@ def main():
     ap.add_argument("--distill-teacher-input", choices=distill.TEACHER_INPUTS, default="clean",
                      help="what the teacher hears when --spec-augment is on: clean (default) = the "
                           "batch before masking, augmented = the student's own masked features")
+    ap.add_argument("--noise-pool", default=None,
+                    help="#177: manifest.jsonl of a noise pool (noise_mix.py); training rows with a text "
+                         "get background noise mixed in (dev rows never do)")
+    ap.add_argument("--noise-prob", type=float, default=0.5,
+                    help="share of (row, pass) that gets noise (needs --noise-pool)")
+    ap.add_argument("--noise-snr-min", type=float, default=0.0, help="lowest SNR in dB (uniform in dB)")
+    ap.add_argument("--noise-snr-max", type=float, default=30.0, help="highest SNR in dB")
     ap.add_argument("--stop-at-step", type=int, default=None,
                      help="stop, with a final checkpoint, once this many steps are done, without "
                           "touching --max-steps (which fixes the LR curve): for a pilot that must see "
@@ -578,6 +596,17 @@ def main():
         ap.error("--distill-weight needs --distill-teacher")
     if args.distill_teacher and not os.path.isdir(args.distill_teacher):
         ap.error(f"--distill-teacher: no such directory: {args.distill_teacher}")
+    noise_given = [f for f, v, d in (("--noise-prob", args.noise_prob, 0.5),
+                                     ("--noise-snr-min", args.noise_snr_min, 0.0),
+                                     ("--noise-snr-max", args.noise_snr_max, 30.0)) if v != d]
+    if noise_given and not args.noise_pool:
+        ap.error(f"{', '.join(noise_given)} given without --noise-pool (they would do nothing)")
+    if args.noise_pool and not os.path.isfile(args.noise_pool):
+        ap.error(f"--noise-pool: no such file: {args.noise_pool}")
+    if args.noise_pool and not 0.0 < args.noise_prob <= 1.0:
+        ap.error(f"--noise-prob must be in (0, 1], got {args.noise_prob}")
+    if args.noise_pool and not args.noise_snr_min <= args.noise_snr_max:
+        ap.error(f"--noise-snr-min {args.noise_snr_min} is above --noise-snr-max {args.noise_snr_max}")
     if args.stop_at_step is not None and args.stop_at_step < 1:
         ap.error(f"--stop-at-step must be at least 1, got {args.stop_at_step}")
     if args.keep_best_dev and not args.dev_manifest:
@@ -793,10 +822,23 @@ def main():
     live_text = load_live_text(args.hotwords_file)
     log(f"prompt term vocabulary: {len(term_vocab)} terms "
         f"(hotwords file {args.hotwords_file}, terms file {args.terms_file})")
+    # --noise-pool (#177): the sampler is made first so the dataset can read its pass number
+    sampler = rt.EpochSampler(len(rows), seed=args.seed, rank=RANK, world=WORLD_SIZE)
+    mixer = None
+    if args.noise_pool:
+        mixer = noise_mix.NoiseMixer(args.noise_pool, args.seed, args.noise_prob,
+                                     args.noise_snr_min, args.noise_snr_max)
+        # added only when on: a run without it keeps the fingerprint it always had
+        fingerprint["noise"] = mixer.fingerprint()
+        log(f"noise mixing: pool {args.noise_pool} ({len(mixer.rows)} clips, sha256 "
+            f"{mixer.manifest_sha256[:16]}) prob={args.noise_prob} SNR U({args.noise_snr_min}, "
+            f"{args.noise_snr_max}) dB; {sum(not r['text'].strip() for r in rows)} empty-text rows "
+            f"are never mixed; dev rows are never mixed")
     dataset = WhisperASRDataset(rows, processor, timestamp_fraction=args.timestamp_fraction,
                                 label_seed=args.seed, prompt_fraction=args.prompt_fraction,
                                 term_vocab=term_vocab, live_text=live_text, charset=charset,
-                                with_valid_frames=spec_cfg is not None)
+                                with_valid_frames=spec_cfg is not None, noise=mixer,
+                                epoch_of=lambda: sampler.epoch)
     log(f"timestamp-label rows: {dataset.n_timestamp_rows()}/{len(rows)} "
         f"(fraction requested {args.timestamp_fraction})")
     log(f"prompt rows: {dataset.prompt_kind_counts()} (fraction requested {args.prompt_fraction}); "
@@ -810,7 +852,7 @@ def main():
     # The sampler (one per rank, a pure function of seed/epoch/rank) and a DataLoader with its own
     # generator make "epoch + batches consumed" a complete description of the data position, which
     # is what lets a resumed run see exactly the batches the uninterrupted run would have.
-    sampler = rt.EpochSampler(len(dataset), seed=args.seed, rank=RANK, world=WORLD_SIZE)
+    assert sampler.n == len(dataset)
     loader = rt.make_loader(dataset, sampler, args.batch_size, collate)
 
     # weight_decay is passed only when --weight-decay is given: otherwise AdamW applies its own
