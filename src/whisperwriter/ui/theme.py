@@ -233,7 +233,7 @@ def build_stylesheet(base_px):
         caret_up_url=asset_url(CARET_UP_IMAGE))
 
 
-def configure_fomantic(app):
+def configure_fomantic(app, font=None):
     """Give fomantic-qt the application's em size and font families (#16, Task A2).
 
     fomantic-qt resolves every em/rem length against one process-wide root (14 px by default)
@@ -242,10 +242,14 @@ def configure_fomantic(app):
     fallbacks of `app_font_families` included (since fomantic-qt 0.4.0 it takes the whole list; with
     the first one alone Chinese text got whatever face the system picked). The call has to
     come before the first fomantic_qt widget exists (the configuration is frozen by it);
-    apply_theme calls it right after the font is set, and no widget is built here.
+    apply_theme calls it with the font it is about to set, before it changes anything on the
+    application: a window that is already alive (a test's, never the program's) re-lays itself
+    out on a style, palette or font change, and a fomantic-qt widget doing so freezes the
+    configuration. No widget is built here.
+    `font`: the font to read the size and families from (default: the application's).
     """
     import fomantic_qt
-    font = app.font()
+    font = app.font() if font is None else font
     fomantic_qt.configure(em_px=QFontInfo(font).pixelSize(), families=font.families())
 
 
@@ -257,7 +261,15 @@ def apply_theme(app):
     stylesheet would look different per platform. Semantic UI is a light theme, so the
     colour scheme is pinned to light; otherwise a dark Windows setting would give the
     palette's light text on the stylesheet's white inputs.
+
+    fomantic-qt is configured FIRST (the font is only computed here, set below): every
+    application-wide change after it (style, palette, font) re-lays out the windows that are
+    already alive, and a fomantic-qt widget doing so freezes the configuration.
     """
+    font = app.font()
+    font.setFamilies(app_font_families())
+    font.setPointSize(BASE_FONT_PT)
+    configure_fomantic(app, font=font)
     set_style(app, 'Fusion')
     hints = app.styleHints()
     if hasattr(hints, 'setColorScheme'):
@@ -279,12 +291,8 @@ def apply_theme(app):
     palette.setColor(QPalette.ToolTipBase, QColor(POPUP_BACKGROUND))
     palette.setColor(QPalette.ToolTipText, QColor(0, 0, 0, round(0.87 * 255)))
     app.setPalette(palette)
-    font = app.font()
-    font.setFamilies(app_font_families())
-    font.setPointSize(BASE_FONT_PT)
     app.setFont(font)
     base_px = QFontInfo(font).pixelSize()
-    configure_fomantic(app)
     set_style_sheet(app, build_stylesheet(base_px))
     # Tooltip font, the scroll bars' fade, plain tooltips wrapped (ui/widgets/theme_helpers.py).
     install_theme_helpers(app)

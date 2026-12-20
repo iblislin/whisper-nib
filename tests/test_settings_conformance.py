@@ -75,9 +75,9 @@ def themed(testcase):
     # keep the configuration in force then, so a module passes in any shard order.
     real_configure = theme.configure_fomantic
 
-    def configure_if_open(app):
+    def configure_if_open(app, font=None):
         try:
-            real_configure(app)
+            real_configure(app, font=font)
         except RuntimeError:
             pass
 

@@ -133,6 +133,37 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
         self.assertIn(',', app_families, 'control: the app has a CJK fallback')
         self.assertEqual(configured, app_families)
 
+    def test_fomantic_is_configured_before_the_application_changes(self):
+        """A style, palette or font change of the application re-lays out every window that is
+        already alive; when one holds a fomantic-qt widget (the settings window's slider and
+        download rows) it reads the em and freezes the configuration, so a later `configure`
+        raised (test_settings_rc4d after #16 F9). apply_theme therefore configures first: at
+        each of those events the root em is already the app's and the configuration is open."""
+        out = run_probe('''
+            from PySide6.QtCore import QEvent, QObject
+            from whisperwriter.ui import theme
+            import fomantic_qt.config as cfg
+            seen = []
+            watched = (QEvent.Type.ApplicationFontChange, QEvent.Type.ApplicationPaletteChange,
+                       QEvent.Type.StyleChange)
+
+            class Watch(QObject):
+                def eventFilter(self, obj, event):
+                    if event.type() in watched:
+                        seen.append((event.type().name, cfg._em_px > 14, cfg._frozen))
+                    return False
+
+            watch = Watch()
+            app.installEventFilter(watch)
+            theme.apply_theme(app)
+            kinds = {kind for kind, _big, _frozen in seen}
+            print(sorted(kinds))
+            print(all(big and not frozen for _kind, big, frozen in seen))
+        ''')
+        self.assertIn('ApplicationFontChange', out[0], 'control: the font change was seen')
+        self.assertIn('ApplicationPaletteChange', out[0], 'control: the palette change was seen')
+        self.assertEqual(out[1], 'True')
+
     def test_configure_fomantic_is_a_function_of_the_application(self):
         out = run_probe('''
             from whisperwriter.ui import theme

@@ -269,9 +269,9 @@ class StatsWidget(StatsCase):
         self.assertEqual(len(reads), 1)
 
 
-def _configure_if_open(app, _real=theme.configure_fomantic):
+def _configure_if_open(app, font=None, _real=theme.configure_fomantic):
     try:
-        _real(app)
+        _real(app, font=font)
     except RuntimeError:
         pass        # already frozen by an earlier module's widget: keep its configuration
 
