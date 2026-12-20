@@ -26,7 +26,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style, set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import Buttons, Field, Toggle, build_stylesheet, stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt import Buttons, Field, build_stylesheet, stylesheet, tokens  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 
 
 def themed():

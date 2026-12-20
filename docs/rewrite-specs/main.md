@@ -75,7 +75,7 @@ at module level and be the object actually used at call time):
 | `ipc_name` | `correction_ipc.ipc_name` | the socket name |
 | `app_paths`, `i18n`, `load_times`, `models` | modules | see per function |
 | `single_instance` | module (0.2.1) | `claim`, `release`, the `show` request and its answer; tests patch `single_instance.claim` / `.release` on that module |
-| `Modal` | `semantic_qt.Modal` | the not-responding report (§18) |
+| `Modal` | `ui.widgets.modal.Modal` | the not-responding report (§18) |
 | `report_not_responding`, `report_cannot_wake` | module functions | §18 |
 | `translate`, `QT_TRANSLATE_NOOP` | `i18n` functions | texts |
 
@@ -966,7 +966,7 @@ nothing (pinned by `tests/test_tls.py`).
     owns. Then `sys.exit(single_instance.EXIT_NOT_RESPONDING)` (3). The other process is
     never killed. On Windows every report through `report_not_responding` asks for the
     foreground once its dialog is shown (a 0 ms timer: `single_instance.allow_foreground(os.getpid())`,
-    `raise_()` and `activateWindow()`, #137).
+    `raise_()` and `activateWindow()` of the window the running `Modal` is in, #137).
   - `WAITING` (#137): the holder says it is still starting and another second launch waits for
     it (an earlier one; on Windows a newer one), so `sys.exit(0)` at the top of the module like `WOKE`, nothing shown.
     The prologue is `if _CLAIM in (WOKE, WAITING): sys.exit(0)`.

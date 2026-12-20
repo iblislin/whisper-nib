@@ -1607,7 +1607,7 @@ class CorrectionPanel(QWidget):
 
     def ask_delete(self):
         """The confirmation before a delete; True to go on. A themed Modal (ui-design.md)."""
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         return Modal.confirm(self.window(), tr(DELETE_TITLE), tr(DELETE_TEXT),
                              yes=tr(DELETE_YES), no=tr(DELETE_NO))
 

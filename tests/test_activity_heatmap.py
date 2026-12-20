@@ -38,7 +38,8 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, DividingHeader  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -732,7 +733,7 @@ class OnTheStatusPage(unittest.TestCase):
         self.assertEqual([type(w).__name__ for w in shown], ['LogoBanner'])
 
     def test_the_page_has_no_dictation_activity_heading_any_more(self):
-        from whisperwriter.semantic_qt import DividingHeader
+        from whisperwriter.ui.widgets.header import DividingHeader
         self.assertEqual([h.text() for h in self.page.findChildren(DividingHeader)
                           if '口述' in h.text()], [])
 

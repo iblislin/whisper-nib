@@ -93,7 +93,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QWidget
 
 from whisperwriter import connection_file, error_log, icons, skill_export, skill_install
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal
+from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, px
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.flow_layout import FlowLayout

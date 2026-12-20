@@ -58,6 +58,13 @@ def model_rows():
 
 
 class TheDialog(unittest.TestCase):
+    def setUp(self):
+        # the box scales in over 500 ms: a test that looks inside it does not wait for that
+        from fomantic_qt import modal as fomantic_modal
+        patch = mock.patch.dict(fomantic_modal.SETTINGS, {'duration': 0})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def make(self, rows=None, kind=MODEL):
         dialog = ReviewDialog(model_rows() if rows is None else rows, kind, R32)
         self.addCleanup(dialog.deleteLater)
@@ -65,6 +72,7 @@ class TheDialog(unittest.TestCase):
 
     def test_the_folded_rows_are_one_ticked_summary_line_shown_on_demand(self):
         d = self.make()
+        d.show_modal()          # a modal that is not open has nothing visible in it
         self.assertIn('2', d.summary_text.text())
         self.assertTrue(d.summary_box.isChecked())
         self.assertFalse(d.items.isVisibleTo(d))
@@ -99,7 +107,7 @@ class TheDialog(unittest.TestCase):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtTest import QTest
         d = self.make()
-        d.show()
+        d.show_modal()
         label = d.summary_text
         QTest.mouseClick(label, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2))
         self.assertFalse(d.summary_box.isChecked())
@@ -110,11 +118,11 @@ class TheDialog(unittest.TestCase):
         rows = [Row(PROMPT, None, long, None, expanded=False, checked=True, model=R32)]
         d = self.make(rows)
         d.toggle_items()
-        d.show()
+        d.show_modal()
         APP.processEvents()
-        viewport = d.scroll.viewport().width()
-        self.assertLessEqual(d.body.minimumSizeHint().width(), viewport)
-        self.assertLessEqual(d.body.width(), viewport)
+        room = d.box_geometry().width()
+        self.assertLessEqual(d.body.minimumSizeHint().width(), room)
+        self.assertLessEqual(d.body.width(), room)
 
     def test_a_laid_out_row_can_be_ticked(self):
         d = self.make()
@@ -429,7 +437,7 @@ class TheAppWiring(TheSettingsWindow):
         window.set_model_review = mock.Mock()
         self.cm.read_only = True
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted) as review, \
-                mock.patch('whisperwriter.semantic_qt.Modal.message') as message:
+                mock.patch('whisperwriter.ui.widgets.modal.Modal.message') as message:
             self.app(window).open_model_review()
         review.assert_not_called()
         message.assert_called_once()

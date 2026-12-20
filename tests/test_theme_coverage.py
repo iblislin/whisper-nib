@@ -54,12 +54,12 @@ CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea
 NATIVE = {'QFileDialog': 'the OS file picker, native on purpose'}
 
 # Named only inside the semantic_qt component that themes it.
-REPLACED = {'QDialog': {'semantic_qt/modal.py'}}
+REPLACED = {}
 
 # Still unstyled, each with the wave that removes it. The test fails when an entry is no
 # longer used, so the list cannot go stale.
 PENDING = {
-    # (empty since rc.4 wave E: QMessageBox call sites use semantic_qt.Modal, the updater
+    # (empty since rc.4 wave E: QMessageBox call sites use the themed Modal, the updater
     # download a semantic_qt.Progress inside a Modal)
 }
 
@@ -158,6 +158,12 @@ def qt_classes(widget):
     return [n for n in class_chain(widget) if hasattr(QtWidgets, n)]
 
 
+def is_fomantic(widget):
+    """A fomantic_qt widget (or the app's adapter over one) paints itself and takes no QSS, even
+    when its Qt base is a button (#198: the toggle is a `QAbstractButton`)."""
+    return any(c.__module__.startswith('fomantic_qt.') for c in type(widget).__mro__)
+
+
 def unstyled(windows, app_rules):
     """{qt class: [example object paths]} of widgets in windows that no rule reaches."""
     found = {}
@@ -165,6 +171,8 @@ def unstyled(windows, app_rules):
         for widget in [window] + window.findChildren(QWidget):
             classes = qt_classes(widget)
             if not classes or classes[0] in CONTAINERS or is_styled(widget, app_rules):
+                continue
+            if is_fomantic(widget):
                 continue
             found.setdefault(classes[0], []).append(
                 f'{name}: {widget.metaObject().className()} {widget.objectName()!r}')
@@ -262,6 +270,7 @@ class Live(unittest.TestCase):
     @classmethod
     def build_windows(cls):
         from whisperwriter import semantic_qt as sq
+        from PySide6.QtWidgets import QVBoxLayout
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter.evalset import ui as eval_ui
         from whisperwriter.ui.app_window import AppWindow
@@ -280,19 +289,19 @@ class Live(unittest.TestCase):
             'eval listen': eval_ui.ListenWindow(rec_dir),
             'eval read': eval_ui.ReadWindow(rec_dir, script),
         }
-        modal = sq.Modal('標題', '內容')
+        modal = QWidget()          # what a modal's content holds (the modal itself is fomantic-qt's)
+        column = QVBoxLayout(modal)
         progress = sq.Progress()
         progress.set_percent(40)
-        modal.content_layout.addWidget(progress)
+        column.addWidget(progress)
         chips = sq.ChipEditor()
         chips.set_text('a, b')
-        modal.content_layout.addWidget(chips)
+        column.addWidget(chips)
         keys = sq.ChipEditor(keycap=True, adder=False, add_widget=QPushButton('錄製'))
         keys.set_text('ctrl+shift+space')
-        modal.content_layout.addWidget(keys)
-        modal.content_layout.addWidget(sq.PathField(default_text=lambda: '/tmp'))
-        modal.content_layout.addWidget(sq.number_with_unit(0, 10, 1, 5, '秒'))
-        modal.add_action('確定', 'accept', primary=True)
+        column.addWidget(keys)
+        column.addWidget(sq.PathField(default_text=lambda: '/tmp'))
+        column.addWidget(sq.number_with_unit(0, 10, 1, 5, '秒'))
         windows['semantic_qt components'] = modal
         return windows
 
@@ -301,6 +310,20 @@ class Live(unittest.TestCase):
         self.assertTrue(is_styled(QPushButton('x'), self.app_rules))
         self.assertFalse(is_styled(QtWidgets.QCalendarWidget(), self.app_rules))
         self.assertGreater(sum(len(w.findChildren(QWidget)) for w in self.windows.values()), 100)
+
+    def test_a_fomantic_widget_needs_no_rule_but_a_plain_button_base_does(self):
+        # stand-ins with the modules of the real classes (a real fomantic_qt widget would freeze
+        # the process-wide fomantic-qt configuration); #198: the toggle is a QAbstractButton
+        base = type('Checkbox', (QtWidgets.QAbstractButton,), {'__module__': 'fomantic_qt.checkbox'})
+        adapter = type('Toggle', (base,), {'__module__': 'whisperwriter.ui.widgets.toggle'})
+        plain = type('Custom', (QtWidgets.QAbstractButton,), {'__module__': 'whisperwriter.x'})
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        adapter(host), plain(host)
+        found = unstyled({'host': host}, self.app_rules)
+        self.assertEqual(list(found), ['QAbstractButton'])
+        self.assertEqual(len(found['QAbstractButton']), 1, found)
+        self.assertIn('Custom', found['QAbstractButton'][0])
 
     def test_every_widget_of_every_window_is_themed(self):
         self.assertEqual(unstyled(self.windows, self.app_rules), {})

@@ -98,18 +98,23 @@ ELEMENTS = [
     element('Vertical tab item', ['semantic_qt._TabButton[vtab]', 'semantic_qt._Highlight'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F7 (fomantic-qt row `menu`); the active item\'s box is one '
-                  'widget that glides from item to item (#147), drawn by the same qss'),
+            notes='stays app-side after #16 F7: fomantic-qt 0.8.0\'s `Menu` has no icon items in '
+                  'a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden '
+                  'items, dot marks, keyboard focus or moving highlight; the active item\'s box '
+                  'is one widget that glides from item to item (#147), drawn by the same qss'),
     element('Chip delete icon', ['semantic_qt._DeleteButton[chip-delete]'],
             'elements/label: .delete.icon', STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '
                   'is the keyboard stop'),
     # -- toggles and inputs ----------------------------------------------------------------------
-    element('Toggle', ['semantic_qt.Toggle'], 'modules/checkbox: ui toggle checkbox', STYLED,
-            None, S(Y, Y, Y, Y, NA), 'painted',
-            notes='harness after #16 F1 (fomantic-qt row `checkbox`). '
-                  'painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, '
-                  'and the label text .95 black while pressed or on (`Toggle.text_color`)',
+    element('Toggle', ['fomantic_qt.checkbox.Checkbox'], 'modules/checkbox: ui toggle checkbox',
+            HARNESS, 'checkbox', S(Y, Y, Y, Y, NA), 'painted',
+            notes='#198 (fomantic-qt row `checkbox`, 0.8.1): `ui/widgets/toggle.py` is a `Toggle(Checkbox)` '
+                  'adapter that keeps `Toggle(text, checked)`; the list editor\'s toggle cells are '
+                  '`checkbox.paint_toggle`. The label text .95 black while pressed or on '
+                  '(checkbox.css `input:active ~ label`) is the module\'s own. One deviation in the '
+                  'adapter: Enter is not taken (the window\'s default button gets it; the module '
+                  'toggles on it)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
     element('Text input', ['QLineEdit'], 'elements/input: ui input', STYLED, None,
@@ -191,9 +196,9 @@ ELEMENTS = [
             notes='the harness has no delete icon yet; a chip has no hover look in Fomantic (only a '
                   'link label has)'),
     # -- tables and lists ------------------------------------------------------------------------
-    element('Table', ['semantic_qt.Table', 'fomantic_qt.table._GroupClip'],
+    element('Table', ['fomantic_qt.table.Table', 'fomantic_qt.table._GroupClip'],
             'collections/table: ui compact celled striped selectable table, with collapsible '
-            'group rows', STYLED, None, S(hover=Y, active=Y, focus=Y), 'painted',
+            'group rows', HARNESS, 'table', S(hover=Y, active=Y, focus=Y), 'painted',
             notes='#205 (#16 F8): ui/widgets/table.py over fomantic-qt\'s `Table`, every cell '
                   'painted by it; every table of the app but the recent errors (an item view, '
                   'below). The `active` row is the open transcript (`tr.active`). A group title '
@@ -201,7 +206,7 @@ ELEMENTS = [
                   '(the whisper.cpp list\'s 「舊版」, #188): the accordion\'s chevron, summary, '
                   'slide and focusable row (Tab, Enter / Space), an extension (deviation '
                   '`table-collapsible-rows`); `_GroupClip` holds the widgets of a group\'s rows. '
-                  'harness after #205 (the walked class is the app\'s subclass)'),
+                  '`harness` since #198: the walk reports the app\'s subclass as the fomantic_qt class it is'),
     element('Table as an item view', ['ErrorTable[table]', 'ErrorListView[error-list]', 'ErrorHeader'],
             'collections/table: ui compact celled striped selectable table', STYLED, None,
             S(Y, NA, Y, NA, NA), 'painted',
@@ -230,14 +235,28 @@ ELEMENTS = [
                         'QLabel[message-text]'],
             'collections/message: ui info / warning / positive message', STYLED, None, S(), 'none',
             notes='collections/message is pending in the harness'),
-    element('Modal', ['semantic_qt.Modal[modal]', 'QLabel[modal-header]',
-                      'QLabel[modal-text]', 'QWidget[modal-actions]', 'QWidget[modal-content]'],
+    element('Modal', ['fomantic_qt.modal.Modal', 'fomantic_qt.modal._Box'], 'modules/modal: ui tiny modal', HARNESS, 'modal',
+            S(), 'painted',
+            notes='#16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt\'s '
+                  '`Modal` (0.9.0, public API only): the dimmer and the box scaling in over the '
+                  'parent\'s window, the title painted by the box, the text and the content widget '
+                  'in its content area (a `QLabel`, so it is selectable and may have links), the '
+                  'actions fomantic-qt `Button`s (their own row)'),
+    element('Modal adapter (window and plumbing)',
+            ['semantic_qt.StandaloneHost'],
             'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
-            notes='harness after #16 F6 (fomantic-qt row `modal`). the actions are Buttons'),
+            notes='ui/widgets/modal.py: the program\'s `Modal` is a subclass of fomantic-qt\'s that adds '
+                  '`exec()`, the roles, `confirm` / `message` and the choice of options (not '
+                  'dimmer-closable, selectable text, width at the configured em). With no window to be '
+                  'in it sits in a frameless translucent top-level (`StandaloneHost`) as wide as '
+                  'modal.css\'s computer tier needs and cut to the box with `setMask`; no styling of '
+                  'its own. ChoiceModal (ui/widgets/choice_modal.py) is its rows of button groups',
+            deferred='fomantic-qt has no mode for a modal in a window of its own, so the host is the '
+                     'program\'s'),
     element('Modal dimmer', ['semantic_qt.Dimmer'], 'modules/dimmer: ui page dimmer', STYLED, None,
             S(), 'painted',
-            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal '
-                  'that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)',
+            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear; the reload overlay\'s dimmer. Modals use '
+                  'fomantic-qt\'s own (dimmer.css; `dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),
     element('Text loader', ['semantic_qt.Loader', 'semantic_qt.LoaderRing'],
@@ -277,10 +296,11 @@ ELEMENTS = [
             notes='a fomantic-qt `Popup` since #25 (F10), created on demand by '
                   'ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip'),
     # -- structure -------------------------------------------------------------------------------
-    element('Dividing header', ['QLabel[dividing-header]', 'semantic_qt.DividingHeader',
-                                'semantic_qt._Header'],
-            'elements/header: ui dividing header', STYLED, None, S(), 'none',
-            notes='elements/header is pending in the harness'),
+    element('Dividing header', ['fomantic_qt.header.Header'],
+            'elements/header: ui dividing header', HARNESS, 'header', S(), 'none',
+            notes='fomantic-qt\'s `Header(dividing=True, width=None)` inside the margins '
+                  'header.css gives a header (ui/widgets/header.py, #16 F7); the settings '
+                  'sections, the status page, the vertical tabs\' group titles'),
     element('Vertical tabs pane', ['QFrame[vtabs-pane]'],
             'elements/segment: ui attached segment', STYLED, None, S(), 'none',
             notes='the harness has default, basic, raised, stacked and padded segments'),
@@ -348,7 +368,7 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
-             'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
+             'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],

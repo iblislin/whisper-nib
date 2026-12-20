@@ -29,7 +29,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QRect, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QCheckBox, QLineEdit, QPushButton, QScrollArea, QSystemTrayIcon)
+    QApplication, QLineEdit, QPushButton, QScrollArea, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -43,6 +43,7 @@ def dispose(widget):
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 from whisperwriter import main  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 
@@ -310,7 +311,7 @@ class SettingsClose(unittest.TestCase):
     def checkbox(self):
         # a toggle the default (local, ctranslate2) mode shows; use_api is a mode switch's
         # buttons since 0.2.1 #59
-        return self.w.findChild(QCheckBox, 'model_options_local_vad_filter_input')
+        return self.w.findChild(Toggle, 'model_options_local_vad_filter_input')
 
     def edit_something(self):
         box = self.checkbox()

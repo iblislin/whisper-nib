@@ -157,15 +157,15 @@ hiddenimports = [
     # the Semantic UI component package the settings window is built from
     'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.tokens',
     'whisperwriter.semantic_qt.stylesheet', 'whisperwriter.semantic_qt.form',
-    'whisperwriter.semantic_qt.inputs', 'whisperwriter.semantic_qt.toggle',
+    'whisperwriter.semantic_qt.inputs',
     'whisperwriter.semantic_qt.button_group', 'whisperwriter.semantic_qt.buttons',
     'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
     'whisperwriter.semantic_qt.chip_editor',
     'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
-    'whisperwriter.semantic_qt.message', 'whisperwriter.semantic_qt.modal',
+    'whisperwriter.semantic_qt.message',
     'whisperwriter.semantic_qt.path_field', 'whisperwriter.semantic_qt.progress',
     'whisperwriter.semantic_qt.scrollbar',
-    'whisperwriter.semantic_qt.waveform', 'whisperwriter.semantic_qt.vertical_tabs',
+    'whisperwriter.semantic_qt.waveform',
     'whisperwriter.ui.widgets.table',      # #205: the app's table over fomantic-qt's
     # #16 A2: the app-owned widgets and helpers that moved out of semantic_qt (the old module
     # names above are aliases of these)
@@ -175,7 +175,10 @@ hiddenimports = [
     'whisperwriter.ui.widgets.scrollbar', 'whisperwriter.ui.widgets.icons',
     'whisperwriter.ui.widgets.flow_layout', 'whisperwriter.ui.widgets.waveform',
     'whisperwriter.ui.widgets.list_editor', 'whisperwriter.ui.widgets.chip_editor',
-    'whisperwriter.ui.widgets.path_field',
+    'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
+    'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
+    # #16 F6: every modal (fomantic-qt's Modal) and the rows of the settings upgrade
+    'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.choice_modal',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function

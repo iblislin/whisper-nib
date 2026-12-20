@@ -379,14 +379,14 @@ class WhatIsUnapplied(Base):
             answer = sw.ask_unapplied(self.w)
         self.assertEqual(answer, 'keep')                         # Esc is the safe answer
         modal = shown[0]
-        self.assertEqual(modal.header.text(), '有尚未套用的修改')
-        self.assertEqual([b.text() for b in modal.buttons()], ['放棄修改', '繼續編輯', '套用並關閉'])
+        self.assertEqual(modal.title(), '有尚未套用的修改')
+        self.assertEqual([b.text() for b in modal.actions()], ['放棄修改', '繼續編輯', '套用並關閉'])
         self.assertEqual(modal.primary_button().text(), '套用並關閉')
 
     def test_each_modal_button_gives_its_answer(self):
         for index, expected in ((0, 'discard'), (1, 'keep'), (2, 'apply')):
             def click(modal, index=index):
-                modal.buttons()[index].click()
+                modal.actions()[index].click()
             with mock.patch.object(sw.Modal, 'exec', click):
                 self.assertEqual(sw.ask_unapplied(self.w), expected)
 
