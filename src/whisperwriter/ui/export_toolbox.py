@@ -44,7 +44,8 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_paths, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Modal, Progress, Toggle
+from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Modal, Toggle
+from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.transcripts import audio_export, subtitles
 from whisperwriter.transcripts.subtitles import Style
 from whisperwriter.ui import tokens
@@ -492,7 +493,7 @@ class ExportToolbox(QFrame):
         progress_row = QHBoxLayout(self.audio_progress_box)
         progress_row.setContentsMargins(0, 0, 0, 0)
         progress_row.setSpacing(gap)
-        self.audio_progress = Progress()
+        self.audio_progress = LabelledProgress()
         self.audio_cancel_button = QPushButton(tr(AUDIO_CANCEL))
         self.audio_cancel_button.setObjectName('transcripts_export_audio_cancel')
         self.audio_cancel_button.clicked.connect(lambda _=False: self.audioCancelRequested.emit())

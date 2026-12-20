@@ -403,7 +403,22 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   while running, `success` green when done, `error` red. **A download is fomantic-qt's
   `DownloadRow`** (#143): "已下載 X / Y MB" under the bar and the percentage in the middle of it,
   its `compact` form in the model lists; every size through its `format_size` /
-  `format_progress` (1 MB = 1,000,000 bytes). Any other progress is `semantic_qt.Progress`.
+  `format_progress` (1 MB = 1,000,000 bytes). **The transcripts queue and the audio export row are
+  `ui/widgets/labelled_progress.py`'s `LabelledProgress`** (fomantic-qt's `CenteredProgress`: the
+  percentage in the middle of the bar, the other words, such as 「解碼中」 or 「匯出 3 / 12」, as the
+  centred line under it; maintainer 2026-12-20, which replaces the #10 rule "no text in the bar" for
+  these two). A tiny bar (a table cell's share, `semantic_qt.Progress(tiny=True)`) has no text.
+- **Progress text is regular weight** (maintainer 2026-12-20): the line under a bar and the
+  percentage in it, in every display, although Fomantic's `.label` and `.bar > .progress` are bold.
+  It is the one token `PROGRESS_FONT_WEIGHT` (`'normal'`); `theme.configure_fomantic` hands it to
+  fomantic-qt's theme variables `progress.labelFontWeight` and `progress.progressFontWeight`
+  (`fomantic_qt.configure(variables=...)`), and `semantic_qt.Progress` reads it for its label. Do
+  not set a progress text bold in a widget; change the token.
+- **A Cancel button beside a bar is the default grey button** (the app's plain `QPushButton`, and
+  fomantic-qt's `DownloadRow` default; maintainer 2026-12-20), not `basic` and not primary. Retry is
+  primary.
+- **The tiny bar is the CSS height**: `0.5em` of the `0.857rem` tiny font, the font not rounded to a
+  whole pixel first (0.5 * 0.857 * 17 px = 7.29, drawn 7 px, the same as fomantic-qt's).
 - **The one exception to "progress uses the `ui progress` look" is the floating label's progress
   bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the

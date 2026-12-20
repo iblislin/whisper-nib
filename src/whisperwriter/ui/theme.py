@@ -241,12 +241,17 @@ def configure_fomantic(app):
     96 dpi), so the root is the app font's pixel size and the families are the app font's, the CJK
     fallbacks of `app_font_families` included (since fomantic-qt 0.4.0 it takes the whole list; with
     the first one alone Chinese text got whatever face the system picked). The call has to
-    come before the first fomantic_qt widget exists (the configuration is frozen by it);
+    come before the first fomantic_qt widget exists (the configuration is frozen by it). The
+    progress text is regular weight, not Fomantic's bold (`PROGRESS_FONT_WEIGHT`, maintainer
+    2026-12-20), through fomantic-qt's theme variables;
     apply_theme calls it right after the font is set, and no widget is built here.
     """
     import fomantic_qt
     font = app.font()
-    fomantic_qt.configure(em_px=QFontInfo(font).pixelSize(), families=font.families())
+    fomantic_qt.configure(
+        em_px=QFontInfo(font).pixelSize(), families=font.families(),
+        variables={'progress.labelFontWeight': PROGRESS_FONT_WEIGHT,
+                   'progress.progressFontWeight': PROGRESS_FONT_WEIGHT})
 
 
 def apply_theme(app):

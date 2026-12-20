@@ -249,7 +249,11 @@ PROGRESS_RADIUS_PX = 4                   # 0.28571429rem
 PROGRESS_BAR_HEIGHT_EM = 1.75            # .ui.progress .bar { height: 1.75em }
 PROGRESS_BAR_MIN_WIDTH_EM = 2.5          # .ui.progress .bar:not(:empty) { min-width: 2.5em }
 PROGRESS_BAR = PRIMARY                   # .ui.primary.progress .bar
-PROGRESS_LABEL_TEXT = TEXT               # .ui.progress > .label (bold, centred)
+PROGRESS_LABEL_TEXT = TEXT               # .ui.progress > .label (centred)
+# The weight of every progress text: the label and the percentage in the bar. Fomantic's is `bold`
+# (`@labelFontWeight`, `@progressFontWeight`); the maintainer chose regular (2026-12-20).
+# `theme.configure_fomantic` passes it to fomantic-qt's variables of the same names.
+PROGRESS_FONT_WEIGHT = 'normal'
 PROGRESS_LABEL_GAP_EM = 0.2              # .ui.progress > .label { margin-top: .2em }
 PROGRESS_SUCCESS = '#21BA45'             # .ui.progress.success .bar
 PROGRESS_SUCCESS_TEXT = '#1A531B'        # .ui.progress.success > .label

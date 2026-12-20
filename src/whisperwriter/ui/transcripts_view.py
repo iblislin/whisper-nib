@@ -54,8 +54,9 @@ from PySide6.QtWidgets import (
 from whisperwriter import error_log, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import (
-    Buttons, DividingHeader, FieldRow, Message, Modal, Progress, Table,
+    Buttons, DividingHeader, FieldRow, Message, Modal, Table,
 )
+from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.stylesheet import (
     BASIC_VARIANT, ICON_ONLY, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
@@ -248,7 +249,7 @@ class QueueItem(QFrame):
         layout.addWidget(self.name_label)
         row = QHBoxLayout()
         row.setSpacing(pad_h)
-        self.progress = Progress()
+        self.progress = LabelledProgress()
         row.addWidget(self.progress, 1)
         self.eta_label = QLabel()
         self.eta_label.setProperty(ROLE, 'field-hint')

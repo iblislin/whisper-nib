@@ -921,7 +921,7 @@ class AudioExport(Case):
         self.assertTrue(box.export_button.isEnabled(), 'a subtitle export is not held up')
         box.set_audio_progress(3, 12)
         self.assertEqual(box.audio_progress.percent(), 25)
-        self.assertIn('3 / 12', box.audio_progress.label_text())
+        self.assertIn('3 / 12', box.audio_progress.line())
         cancelled = []
         box.audioCancelRequested.connect(lambda: cancelled.append(1))
         box.audio_cancel_button.click()

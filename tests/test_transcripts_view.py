@@ -618,7 +618,7 @@ class Lists(Case):
         item = window.queue_item(running.id)
         self.assertEqual(item.progress.percent(), 50)
         self.assertIn('0:00:30', item.eta_label.text())
-        self.assertEqual(window.queue_item(waiting.id).progress.label_text(), '排隊中')
+        self.assertEqual(window.queue_item(waiting.id).progress.line(), '排隊中')
         self.assertEqual(window.queue_item(waiting.id).eta_label.text(), '')
         window.queue_item(waiting.id).cancel_button.click()
         self.assertEqual(self.queue.cancelled, [waiting.id])

@@ -189,7 +189,8 @@ def _module_skip(seconds, reason):
 
 
 def reset_fomantic_config():
-    """Put fomantic-qt's process-wide root em and font family back to its defaults, unfrozen.
+    """Put fomantic-qt's process-wide root em, font family and theme variables back to its
+    defaults, unfrozen.
 
     fomantic-qt freezes that configuration at the first widget and then refuses a different
     `configure()`; the application theme configures it (the app font's size and family), so a
@@ -204,6 +205,9 @@ def reset_fomantic_config():
         config._em_px = config.FOMANTIC_EM_PX
         config._families = None
         config._frozen = False
+        apply_variables = getattr(config, '_apply_variables', None)   # fomantic-qt with variables
+        if apply_variables is not None:
+            apply_variables({})         # the app's regular progress weight (theme.configure_fomantic)
 
 
 def flush_deferred_deletes():

@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 `ui primary progress` (Fomantic 2.9.4 progress.css): a rounded rgba(0,0,0,.1) track 1.75em
-tall, a PRIMARY bar at least 2.5em wide once it has started, and below the track the bold label
-(`.ui.progress > .label`, progress.css:95-108, 2.9.4) centred on the WHOLE track, 0.2em under
-it. The label carries the percentage, then the caller's text (「25% · 正在匯出」); no text is drawn
-inside the bar (issue #10, user decision 2026-12-06). A download is fomantic-qt's DownloadRow, not
-this (#143). While running the `active`
+tall, a PRIMARY bar at least 2.5em wide once it has started, and below the track the label
+(`.ui.progress > .label`, progress.css:95-108, 2.9.4) centred on the WHOLE track, 0.2em under it, in
+regular weight (`PROGRESS_FONT_WEIGHT`, maintainer 2026-12-20). The label carries the percentage,
+then the caller's text (「25% · 正在匯出」); no text is drawn inside the bar (issue #10, user decision
+2026-12-06). A download is fomantic-qt's DownloadRow, not this (#143), and the transcripts queue
+and the audio export row, which show the percentage in the bar, are `LabelledProgress`
+(`ui/widgets/labelled_progress.py`, 2026-12-20): in the app this class is now the tiny bar only.
+While running the `active`
 sheen (a white overlay that grows from the left as it fades, 2 s, repeating); `success` turns
 the bar #21BA45, `error` #DB2828 with the reason in the label.
 
@@ -126,12 +129,18 @@ class Progress(QWidget):
 
     def _label_font(self):
         font = self.font()
-        font.setBold(True)
+        font.setBold(tokens.PROGRESS_FONT_WEIGHT == 'bold')    # regular, maintainer 2026-12-20
         return font
 
     def bar_rect(self):
-        height_em = tokens.PROGRESS_TINY_BAR_HEIGHT_EM if self.tiny else tokens.PROGRESS_BAR_HEIGHT_EM
-        return QRect(0, 0, self.width(), tokens.px(height_em, self._base()))
+        if self.tiny:
+            # `.ui.tiny.progress .bar { height: 0.5em }` in the tiny font, which is 0.857rem and
+            # is NOT rounded to a whole px first (a browser keeps the fraction and snaps the box
+            # once): 0.5 * 0.857 * 17 = 7.29 -> 7 px, where rounding the font to 15 first gave 8
+            # (the same value as fomantic-qt's tiny bar)
+            em = tokens.PROGRESS_TINY_BAR_HEIGHT_EM * tokens.PROGRESS_TINY_FONT_EM
+            return QRect(0, 0, self.width(), tokens.px(em, max(1, self.fontInfo().pixelSize())))
+        return QRect(0, 0, self.width(), tokens.px(tokens.PROGRESS_BAR_HEIGHT_EM, self._base()))
 
     def filled_width(self):
         if self._percent <= 0:

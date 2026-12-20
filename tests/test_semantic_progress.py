@@ -197,8 +197,10 @@ class Tiny(Base):
     def test_the_bar_is_half_an_em_of_the_tiny_font_and_thinner_than_the_standard_one(self):
         tiny, standard = self.progress(tiny=True), self.progress()
         base = tiny.fontInfo().pixelSize()
-        em = max(1, round(base * tokens.PROGRESS_TINY_FONT_EM))
-        self.assertEqual(tiny.bar_rect().height(), tokens.px(tokens.PROGRESS_TINY_BAR_HEIGHT_EM, em))
+        # CSS: 0.5em of the 0.857rem tiny font, the font NOT rounded to a whole px first (a browser
+        # keeps the fraction and snaps the box once; test_progress_look pins it at the app's em)
+        css = tokens.PROGRESS_TINY_BAR_HEIGHT_EM * tokens.PROGRESS_TINY_FONT_EM * base
+        self.assertEqual(tiny.bar_rect().height(), max(1, round(css)))
         self.assertLess(tiny.bar_rect().height(), standard.bar_rect().height() / 3)
 
     def test_it_is_as_tall_as_its_bar_because_it_has_no_label(self):
