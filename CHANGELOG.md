@@ -7,6 +7,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
+- **Windows 程式內更新：系統原則禁止安裝時，不再把程式關掉就不開了，改成先說明原因**：以前如果這台電腦的 Windows Installer 被原則擋下（錯誤 1625，「這項安裝被系統原則禁止」），WhisperNib 已經結束、msiexec 一開始就失敗，沒有任何東西會再開啟舊版，要到你自己再啟動時才看到失敗訊息。現在下載更新之前、以及安裝之前，會先讀 `HKLM\Software\Policies\Microsoft\Windows\Installer`：`DisableMSI` 是 2、`DisableUserInstalls` 是 1，或 `DisableMSI` 是 1 而 msiexec 不是以提升權限執行（沒有以系統管理員執行、也沒有 `AlwaysInstallElevated`），就不下載、不結束程式，「更新」頁顯示「這台電腦的 Windows 原則禁止安裝程式（DisableMSI=2）。請洽管理這台電腦的人，請他允許安裝，再更新一次」，目前的版本繼續使用。判斷依 Microsoft 文件；讀不到或不認得的設定都照舊讓 msiexec 試。這只涵蓋原則擋下的情況，msiexec 其他原因失敗後自動重新開啟舊版留到 0.4.0。只能用假的登錄檔在單元測試驗證，還沒有在 Windows 上實測（#164）
 - **伺服器映像檔的版本檢查：accounts、cuda、vulkan 也只接受 `X.Y.Z` 和 `X.Y.Z-rc.N`**：這三個映像檔建置時檢查 `WHISPERNIB_VERSION` 用的是 shell 的萬用字元，連 `0.3.0-beta` 也放行；現在和 gateway 映像檔一樣，改用 `grep -Eqx` 整串比對，與 `server/gateway/version.py` 和 release tag 允許的格式一致。測試改成對 `deploy/images/` 底下每一個映像檔的 Dockerfile 執行同一組好壞版本（#162）
 
 ## 0.3.5

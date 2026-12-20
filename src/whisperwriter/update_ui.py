@@ -629,6 +629,7 @@ class UpdateController(QObject):
         upd, updates_dir, checks = self.updater, self.updates_dir, self._last_checks()
 
         def work():
+            updater.check_installer_allowed()               # #164: a policy forbids it: no download
             if folder:
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = upd.download(update, updates_dir, cancel=event,
@@ -645,6 +646,7 @@ class UpdateController(QObject):
         folder, before_install = self.install_dir, self.before_install
 
         def checks():
+            updater.check_installer_allowed()               # #164: a policy may have come since
             if folder:
                 updater.check_nothing_queued(folder)
             if before_install is not None:

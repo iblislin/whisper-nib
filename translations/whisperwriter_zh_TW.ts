@@ -5501,6 +5501,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>Windows 還有先前安裝的檔案要等重新開機才能處理，請先重新開機再更新</translation>
     </message>
     <message>
+        <source>Windows policy on this computer forbids installing programs ({policy}). Ask whoever manages it to allow the installation, then update again</source>
+        <translation>這台電腦的 Windows 原則禁止安裝程式（{policy}）。請洽管理這台電腦的人，請他允許安裝，再更新一次</translation>
+    </message>
+    <message>
         <source>Other programs still use files of WhisperNib: {programs}. Close them, then update again</source>
         <translation>還有其他程式正在使用 WhisperNib 的檔案：{programs}。請先關閉它們，再更新一次</translation>
     </message>

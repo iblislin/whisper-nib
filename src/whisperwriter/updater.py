@@ -895,6 +895,94 @@ def installer_needs_elevation(frozen=None, platform=None, executable=None, syste
         return False
 
 
+# --- #164: refuse an update that Windows Installer is set up to refuse -------------------------
+#
+# Windows Installer ends such an install at once with error 1625 (ERROR_INSTALL_PACKAGE_REJECTED,
+# "This installation is forbidden by system policy"), before anything of the package runs. By then
+# this program has released everything and ended (install_and_exit), the MSI's relaunch action
+# never runs, and nothing starts the old version again. So the policies that cause it are read
+# BEFORE anything is downloaded or released, and the update is refused with the reason while the
+# program keeps running. Only what Microsoft documents as blocking this installation is refused;
+# anything unreadable or unknown lets the update go on as before.
+#
+# All keys are REG_DWORD under HKLM\Software\Policies\Microsoft\Windows\Installer
+# (https://learn.microsoft.com/en-us/windows/win32/msi/disablemsi,
+#  https://learn.microsoft.com/en-us/windows/win32/msi/disableuserinstalls,
+#  https://learn.microsoft.com/en-us/windows/win32/msi/alwaysinstallelevated;
+#  error 1625: https://learn.microsoft.com/en-us/windows/win32/msi/error-codes):
+#   DisableMSI = 2          the installer is always disabled: "No installs are allowed".
+#   DisableMSI = 1          disabled for unmanaged applications: "Non-elevated per-user
+#                           installations are blocked. Per-user elevated and per-machine installs
+#                           are allowed". Our MSI is per-user (Scope="perUser"), so this blocks it
+#                           unless msiexec runs elevated: this process is elevated, msiexec is
+#                           started elevated (installer_needs_elevation), or AlwaysInstallElevated
+#                           is 1 under both HKLM and HKCU (then every install is elevated).
+#   DisableUserInstalls = 1 "An attempt to perform an installation in the per-user installation
+#                           context causes the installer to display an error message and stops the
+#                           installation": elevated or not.
+# DisableMSI's documented default (a missing value) is "all install operations are allowed" on
+# every Windows this program runs on (the value's other default is for Windows Server before 2012).
+INSTALLER_POLICY_KEY = r'Software\Policies\Microsoft\Windows\Installer'
+
+
+def read_installer_policy(hive, name, winreg=None):
+    """The REG_DWORD policy `name` of `hive` ('HKLM' or 'HKCU') under INSTALLER_POLICY_KEY, or
+    None when it is absent, not a DWORD or cannot be read."""
+    if winreg is None:
+        import winreg  # noqa: PLC0415 - Windows-only module
+    root = winreg.HKEY_LOCAL_MACHINE if hive == 'HKLM' else winreg.HKEY_CURRENT_USER
+    try:
+        with winreg.OpenKey(root, INSTALLER_POLICY_KEY, 0, winreg.KEY_READ) as key:
+            value, kind = winreg.QueryValueEx(key, name)
+    except OSError:
+        return None
+    return value if kind == winreg.REG_DWORD and isinstance(value, int) else None
+
+
+def installer_policy_block(read, elevated):
+    """The policy that makes Windows Installer refuse our per-user MSI ('DisableMSI=2' ...), or
+    None. `read(hive, name)` gives a policy value or None; `elevated`: whether msiexec runs
+    elevated (see above)."""
+    if read('HKLM', 'DisableMSI') == 2:
+        return 'DisableMSI=2'
+    if read('HKLM', 'DisableUserInstalls') == 1:
+        return 'DisableUserInstalls=1'
+    if read('HKLM', 'DisableMSI') == 1 and not elevated:
+        if not (read('HKLM', 'AlwaysInstallElevated') == 1
+                and read('HKCU', 'AlwaysInstallElevated') == 1):
+            return 'DisableMSI=1'
+    return None
+
+
+def check_installer_allowed(elevated=None, platform=None, winreg=None, frozen=None, system=None):
+    """Raise UpdateError naming the policy when Windows Installer would refuse the update (#164).
+    Windows only, and only for the frozen program (the one that updates itself). `elevated` is
+    whether msiexec will run elevated; None works it out: this process is elevated, or msiexec
+    will be started elevated (installer_needs_elevation). When that cannot be told, the update
+    is not refused."""
+    if (platform or sys.platform) != 'win32':
+        return
+    if not (getattr(sys, 'frozen', False) if frozen is None else frozen):
+        return
+    if elevated is None:
+        try:
+            from whisperwriter import run_as_admin
+            system = system if system is not None else run_as_admin.default_system()
+            elevated = (system is None or bool(system.own_elevated())
+                        or installer_needs_elevation(frozen=True, platform='win32',
+                                                     system=system, winreg=winreg))
+        except Exception:   # noqa: BLE001 -- unknown: do not refuse what may work
+            elevated = True
+    blocked = installer_policy_block(lambda hive, name: read_installer_policy(hive, name, winreg),
+                                     elevated)
+    if blocked:
+        print(f'updater: Windows Installer is forbidden by policy ({blocked}); no update')
+        raise UpdateError(translate(
+            'updater', 'Windows policy on this computer forbids installing programs ({policy}). '
+                       'Ask whoever manages it to allow the installation, then update again'
+        ).format(policy=blocked))
+
+
 class _ShellStarted:
     """What launch_installer returns for a start through the shell: no Popen, no pid."""
     pid = '?'
@@ -1088,8 +1176,9 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     the CI arm (cli_install_main): record pending-update.json, release everything that holds a
     file of the install dir (`prepare_exit`), start msiexec, end the process (`exit_`).
 
-    Raises UpdateError, with nothing released, when msiexec.exe is missing or the pending file
-    cannot be written: the program keeps running. When starting msiexec fails AFTER the
+    Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
+    the installation (check_installer_allowed, #164) or the pending file cannot be written: the
+    program keeps running. When starting msiexec fails AFTER the
     release, the pending file is removed and `on_launch_failed(error)` decides (the program is
     already half shut down; the tray quits normally). Never returns otherwise.
 
@@ -1106,6 +1195,9 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     if not installer_present(argv):
         # the caller words it ("Could not start the installer (<this>)")
         raise UpdateError(f'{argv[0]} not found')
+    if elevate is None:
+        elevate = installer_needs_elevation()
+    check_installer_allowed(elevated=True if elevate else None)     # #164: nothing released yet
     try:
         os.makedirs(log_dir, exist_ok=True)
         write_pending(dest_dir, version, installed, msi, msi_log)
@@ -1116,8 +1208,6 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     try:
         if install_dir:
             check_files_free(install_dir)
-        if elevate is None:
-            elevate = installer_needs_elevation()
         proc = launch_installer(argv, popen=popen, elevate=elevate)
     except (OSError, UpdateError) as e:
         drop_pending(dest_dir)
