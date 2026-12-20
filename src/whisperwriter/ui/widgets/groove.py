@@ -5,12 +5,12 @@ A groove carved into a surface and lit from above: the logo's engraving (assets/
 "The engraving"; make_logo.py, icons._logo_image) drawn for a bar, at device-pixel resolution
 (0.3.0 #60, the floating label's progress bar).
 
-With M the groove's mask (a rounded bar) and S the same mask shifted DOWN by d = half the groove's
-height, the engraving is three layers over the surface:
+With M the groove's mask (a rounded bar) and S the same mask shifted DOWN by d = a quarter of the
+groove's height (DEPTH_FRACTION, rounded up), the engraving is three layers over the surface:
 
     rim    S                 white      drawn first; what shows below the groove is S and not M
     floor  M                 the filled part's colour
-    wall   M and not S       the upper inner wall: the groove's upper half, d tall
+    wall   M and not S       the upper inner wall: the groove's top d rows
 
 so a vertical line through the groove reads, top to bottom: wall (d), floor (height - d) and rim
 (d). The unfilled part of the bar is the same groove in ONE engraved grey (the label's own
@@ -22,13 +22,21 @@ the depth is a whole number too) so that every row is one layer's colour and not
 the picture is crisp at device pixel ratios 1.0, 1.5 and 2.0. Only the rounded ends are
 antialiased. Pinned by tests/test_groove.py.
 """
+import math
+from fractions import Fraction
+
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
+# The groove's depth as a share of its height, rounded up to whole device pixels (#225). It was
+# one half (0.3.0 #60); a Fraction keeps the rounding exact.
+DEPTH_FRACTION = Fraction(1, 4)
+
 
 def depth_for(height):
-    """How far the light shifts the groove: half its height (rounded up), at least one pixel."""
-    return max(1, (height + 1) // 2)
+    """How far the light shifts the groove: DEPTH_FRACTION of its height, rounded up, and at
+    least one pixel."""
+    return max(1, math.ceil(height * DEPTH_FRACTION))
 
 
 def _blank(width, height):
