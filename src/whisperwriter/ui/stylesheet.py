@@ -841,6 +841,12 @@ QFrame[{ROLE}="table"] {{
     border: 1px solid {BORDER};
     border-radius: {RADIUS_PX}px;
 }}
+/* a table that is part of another one (Table(framed=False), the model list's folded rows, #188):
+   the outer table's frame is its frame */
+QFrame[{ROLE}="table"][semanticFramed="false"] {{
+    border: none;
+    border-radius: 0px;
+}}
 QLabel[{ROLE}="table-cell"], QLabel[{ROLE}="table-header"] {{
     background: transparent;
     color: {TEXT};

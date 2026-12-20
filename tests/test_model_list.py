@@ -511,11 +511,14 @@ class States(ListCase):
         self.assertTrue(all(self.list.table_of[k] is self.list.table for k in ('r6-q8_0', 'r6-f16')))
         self.assertTrue(all(self.list.table_of[k] is self.list.fold_table
                             for k in self.list.fold_keys))
-        # the folded rows sit under the newest ones, in the layout
+        # the folded rows sit under the newest ones, inside the table's frame (#188: the fold row
+        # is a row of the table), and the table comes before the message under it
+        inner = self.list.table.layout()
+        self.assertGreaterEqual(inner.indexOf(self.list.fold_layout), 0)
+        self.assertEqual(self.list.fold_layout.indexOf(self.list.accordion), 0)
+        self.assertIs(self.list.accordion.parentWidget(), self.list.table)
         layout = self.list.layout()
-        self.assertGreaterEqual(layout.indexOf(self.list.fold_layout), 0)
-        self.assertLess(layout.indexOf(self.list.table), layout.indexOf(self.list.fold_layout))
-        self.assertLess(layout.indexOf(self.list.fold_layout), layout.indexOf(self.list.message))
+        self.assertLess(layout.indexOf(self.list.table), layout.indexOf(self.list.message))
 
     def test_a_group_title_is_one_bold_left_aligned_cell_across_every_column(self):
         self.show_list()
@@ -857,6 +860,88 @@ class FoldedOlder(ControllerCase):
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
         self.assertFalse(panel.fold_table.isVisible())
+
+
+class FoldRowInTheTable(ListCase):
+    """#188, maintainer 2026-12-20 on 0.3.5: the 「舊版」 fold is a row of the table (in its frame,
+    right under the newest rows, as tall as the 「最新」 row), and its slide never changes the size
+    of the rows above it. In the settings window, whose page is several widgets deep in a scroll
+    area: that depth is what made the rows above give way while the page caught up."""
+
+    def setUp(self):
+        super().setUp()
+        self.show_list()
+        self.accordion = self.list.accordion
+        if self.accordion.phase(0) != 'closed':         # the fold starts closed in these tests
+            self.accordion.close(0)
+            slide = self.accordion.animations()[0]
+            slide.setCurrentTime(slide.duration())
+        assert_within(self, lambda: self.accordion.phase(0) == 'closed', 'the fold closed')
+        for _ in range(5):
+            APP.processEvents()
+
+    def rect_in_panel(self, widget, rect=None):
+        rect = widget.rect() if rect is None else rect
+        return rect.translated(widget.mapTo(self.list, rect.topLeft()) - rect.topLeft())
+
+    def newest_cells(self):
+        """The first cell of the 「最新」 title row and of each newest model's row."""
+        table = self.list.table
+        return [table.cell(r, 0) for r in range(table.row_count())]
+
+    def test_the_fold_row_is_a_row_of_the_table_under_its_last_row(self):
+        table, accordion = self.list.table, self.accordion
+        self.assertIs(accordion.parentWidget(), table, 'inside the table, not under it')
+        box = self.rect_in_panel(accordion, accordion.box_rect().toAlignedRect())
+        frame = self.rect_in_panel(table, table.contentsRect())
+        last = table.row_count() - 1
+        first_cell = self.rect_in_panel(table.cell(last, 0))
+        last_cell = self.rect_in_panel(table.cell(last, table.column_count() - 1))
+        self.assertTrue(first_cell.isValid() and box.isValid())       # control: laid out
+        # the row spans the table's inner width exactly, as a row of cells does
+        self.assertEqual((box.left(), box.right()), (first_cell.left(), last_cell.right()))
+        self.assertEqual((box.left(), box.right()), (frame.left(), frame.right()))
+        # right under the last newest row, with no gap; and inside the frame's border
+        self.assertEqual(box.top(), first_cell.bottom() + 1)
+        self.assertTrue(frame.contains(box), f'{box} inside {frame}')
+        # the fold row is as tall as the 「最新」 group row
+        title = table.cell(self.list.group_rows[0], 0)
+        self.assertEqual(accordion.layout().items[0].title.height(), title.height())
+        # closed, it is the table's last row: the frame ends under it
+        self.assertEqual(box.bottom(), frame.bottom())
+
+    def test_the_rows_above_never_change_size_while_the_fold_opens(self):
+        from PySide6.QtCore import QEvent, QObject
+        cells = self.newest_cells()
+        resized = []
+
+        class Watch(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Resize:
+                    resized.append((cells.index(obj), event.oldSize().height(),
+                                    event.size().height()))
+                return False
+        watch = Watch()
+        for cell in cells:
+            cell.installEventFilter(watch)
+        self.addCleanup(lambda: [cell.removeEventFilter(watch) for cell in cells])
+        before = [self.rect_in_panel(c) for c in cells]
+        start_height = self.list.height()
+        self.accordion.open(0)                              # the user's click: a slide
+        slide = self.accordion.animations()[0]
+        slide.pause()                                       # stepped by hand, frame by frame
+        heights = []
+        for t in range(0, slide.duration() + 1, 25):
+            slide.setCurrentTime(t)
+            APP.processEvents()                             # one pass of the event loop
+            heights.append(self.list.height())
+            self.assertEqual([self.rect_in_panel(c) for c in cells], before, f'at {t} ms')
+        slide.setCurrentTime(slide.duration())
+        slide.stop()
+        # control: the slide ran and the list grew with it, step by step
+        self.assertGreater(heights[-1], start_height)
+        self.assertGreater(len(set(heights)), 5, heights)
+        self.assertEqual(resized, [], 'a row above the fold changed height during the slide')
 
 
 class Use(ListCase):

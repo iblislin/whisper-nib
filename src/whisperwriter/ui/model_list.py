@@ -28,13 +28,25 @@ action. The states, strongest first:
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
 undone by 還原. The list follows the field, not the stored value.
 
-The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows are the table above, the
-older rounds are one fomantic-qt Accordion item under it, closed at first, whose content is a second
-table with the same columns (the header above serves both) and whose title carries the summary
-「N 個模型，M 個已下載」. It opens by itself, with no slide while the list is built and with one
-after that, when a row the user works with comes into it (the model in use, which is also what a
-row picked with 「使用」 or a path typed into the field becomes, or a download in progress); nothing
-closes it but the user, and a row that stays under work does not reopen what the user closed.
+The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows come first, and the older
+rounds are one fomantic-qt Accordion item (FoldRow) that is itself the table's last row, inside its
+frame, right under the newest rows and looking like the 「最新」 group row (bold, the cells' padding
+and top border, the stripe and the hover), with the accordion's chevron and the summary
+「N 個模型，M 個已下載」. Its content is a second table with the same columns and no frame of its
+own (the header above serves both, the widths are shared, the striping continues), so the rows it
+opens and closes line up with the columns above, in the same frame:
+
+     最新
+     r6 q8_0 ...
+     > 舊版  4 個模型，1 個已下載
+       r4 q8_0 ...        (while open)
+
+It opens by itself, with no slide while the list is built and with one after that, when a row the
+user works with comes into it (the model in use, which is also what a row picked with 「使用」 or a
+path typed into the field becomes, or a download in progress); nothing closes it but the user, a
+row that stays under work does not reopen what the user closed, and its title takes the keyboard
+focus (Tab; Enter or Space toggles it). While it slides, the page around the table grows or shrinks
+with it in the same pass (grow_at_once), so the rows above it never change size.
 
 The rows read update_ui.ModelController, which does every slow thing on a worker thread (the
 listing, hashing, the download); the list only looks at the disk with cheap stat calls.
@@ -42,14 +54,15 @@ listing, hashing, the download); the list only looks at the disk with cheap stat
 A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); the settings
 window never names the setting.
 """
+import dataclasses
 import os
 import re
 
-from fomantic_qt.accordion import Accordion
+from fomantic_qt.accordion import Accordion, content_padding
 from fomantic_qt.contrib.download import DownloadRow, format_size
-from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton,
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from whisperwriter import ct2_models
@@ -195,10 +208,10 @@ class FlushLayout(QLayout):
     """One fomantic-qt widget laid out flush with its neighbours.
 
     A `BoxWidget` (the Accordion) keeps `margins` free on every side of its box for the shadow of
-    a variant that has one; this one does not, so its title would sit 4 px inside the table above
-    and the rows in it 4 px off their columns. Qt's own layouts take no negative margins (measured:
-    ignored), so this layout gives the widget a rectangle larger than its own by `margins` on
-    each side, and reports the sizes less them."""
+    a variant that has one; this one does not, so its fold row would sit 4 px inside the table's
+    frame and the rows in it 4 px off their columns. Qt's own layouts take no negative margins
+    (measured: ignored), so this layout gives the widget a rectangle larger than its own by
+    `margins` on each side, and reports the sizes less them."""
 
     def __init__(self, widget, parent=None):
         super().__init__(parent)
@@ -254,6 +267,136 @@ class FlushLayout(QLayout):
         return max(0, self._items[0].heightForWidth(width + left + right) - top - bottom)
 
 
+class FoldRow(Accordion):
+    """The folded group (#188) as a row of the table above it: fomantic-qt's Accordion (its
+    behaviour, chevron, slide, fade, summary and focusable title unchanged) whose title is laid out
+    and painted as that table's group title row, and whose content has no padding, so the rows it
+    opens follow the title row with no gap.
+
+    The title row is `row_height()` tall (the 「最新」 row's height), its text bold and its chevron
+    and text `CELL_PADDING_EM` in from the frame, as a cell's; the row has the cells' top border
+    and the stripe (`stripe`) or the hover tint of the table. The title box the Accordion paints
+    its text, summary and focus ring in is the row less that padding, so the ring stays inside the
+    table's border and the summary elides before the right padding; a click anywhere on the row
+    toggles it.
+
+    The look is set by overriding the Accordion's `_layout_at` and `_title_style`: fomantic-qt has
+    no option for a title's padding and weight or a content with no padding (see the report on
+    #188 for the option proposed upstream)."""
+
+    _row_height = None              # set before the first layout that needs it (see __init__)
+    hint_changed = None             # called after every updateGeometry (the slide's steps)
+
+    def __init__(self, title, content, row_height, stripe, base):
+        self._pad = theme.px(theme.CELL_PADDING_EM[1], base)
+        self._stripe = stripe
+        super().__init__([(title, content, '')], width=None, exclusive=False,
+                         focusable_titles=True)
+        self._row_height = row_height
+        self._relayout()
+
+    def updateGeometry(self):
+        # the Accordion calls this on every step of its slide, from the animation's tick: the
+        # owner brings the page to the new height before Qt's posted LayoutRequests run, the
+        # first of which would fit the taller fold into the table's old height. A LayoutRequest
+        # cannot be caught first: QApplication hands it to the widget's layout before any event
+        # filter of the widget sees it.
+        super().updateGeometry()
+        if self.hint_changed is not None:
+            self.hint_changed()
+
+    def _title_style(self, i):
+        # the group title row's text is bold (Span(bold=True)); the plain accordion's is not
+        return dataclasses.replace(super()._title_style(i), weight=700)
+
+    def _layout_at(self, width):
+        g = super()._layout_at(width)
+        if self._row_height is None:
+            return g
+        row, pad = float(self._row_height()), self._pad
+        last = len(g.items) - 1
+        grow = 0.0                  # how much lower everything under the last rect is now
+        for i, it in enumerate(g.items):
+            for rect in (it.title, it.icon):
+                rect.translate(0, grow)
+            it.text_baseline += grow
+            extra = row - it.title.height()
+            it.title.setHeight(row)
+            it.title.adjust(pad, 0, -pad, 0)
+            it.icon.translate(pad, extra / 2)       # centred in the taller row, as a cell's text
+            it.text_x += pad
+            it.text_baseline += extra / 2
+            grow += extra
+            if it.content is not None:
+                # no content padding: the rows open right under the title row; the slide's share
+                # of the height (the content box over its natural height) is kept
+                top_pad, _, bottom_pad, _ = content_padding(self.variant, i == last)
+                line = it.paragraph.height()
+                natural = top_pad + line + bottom_pad
+                shown = it.content.height() / natural * line if natural else 0.0
+                top = it.content.y() + grow
+                grow += shown - it.content.height()
+                it.content = QRectF(it.content.x(), top, it.content.width(), shown)
+                it.paragraph = QRectF(it.content.x(), top, it.content.width(), line)
+        g.box.setHeight(g.box.height() + grow)
+        return g
+
+    def row_rect(self, i=0):
+        """The whole row of title `i` (the title box plus the cell padding on both sides)."""
+        return self.layout().items[i].title.adjusted(-self._pad, 0, self._pad, 0)
+
+    def title_at(self, pos):
+        for i in range(self.count()):
+            if self.row_rect(i).contains(QPointF(pos)):
+                return i
+        return -1
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        for i in range(self.count()):
+            rect = self.row_rect(i)
+            if self.hover_index() == i:
+                p.fillRect(rect, qcolor(theme.ROW_HOVER))
+            elif self._stripe:
+                p.fillRect(rect, qcolor(theme.TABLE_STRIPE))
+            p.fillRect(QRectF(rect.x(), rect.y(), rect.width(), 1), qcolor(theme.TABLE_ROW_BORDER))
+        p.end()
+        super().paintEvent(event)
+
+
+def grow_at_once(widget):
+    """Size every widget from `widget` up to the scroll area's content to what `widget` asks for
+    now, from the top down, before any layout on the way runs (#188: called by the fold row on
+    every step of its slide, `ModelList._fold_hint_changed`).
+
+    Qt itself climbs one level per pass of the event loop: each layout fits its content into the
+    size it still has, then asks its parent. The settings page is six widgets deep, so for several
+    frames of the fold's 350 ms slide the table fitted the taller fold into its old height by
+    squeezing every row above it, which then sprang back. Without a scroll area above (a window
+    of its own) nothing is done and Qt's own passes stand."""
+    chain, w = [], widget
+    while True:
+        parent = w.parentWidget()
+        if parent is None or w.isWindow():
+            return
+        chain.append(w)
+        area = parent.parentWidget()
+        if isinstance(area, QScrollArea) and area.widget() is w:
+            break
+        w = parent
+    for w in chain:             # every layout on the way forgets the size it had cached
+        w.updateGeometry()
+    # the scroll area sizes its content from its height for width ...
+    QCoreApplication.sendEvent(area, QEvent(QEvent.LayoutRequest))
+    # ... and each layout, from the top down, lays its children out at their new size (an
+    # invalidated layout ignores its widget's resize and waits for its own LayoutRequest; the one
+    # of `widget` would fit the taller content into the old height first)
+    for w in reversed(chain):
+        layout = w.layout()
+        if isinstance(layout, QLayout):
+            layout.activate()
+
+
 class ModelList(QWidget):
     """The block itself. `path_value()` is the model path field's current value (None when
     unset); `useRequested(path)` asks the owner to put `path` into that field."""
@@ -296,7 +439,8 @@ class ModelList(QWidget):
         # accordion's content; the other groups stay in `table`
         self.fold_table = None
         if self.fold_title is not None:
-            self.fold_table = Table(headers, stretch=(0, 0, 1, 0))
+            # part of `table`: inside its frame, with no border of its own
+            self.fold_table = Table(headers, stretch=(0, 0, 1, 0), framed=False)
             self.fold_table.setObjectName('model_list_fold_table')
             for column in range(self.fold_table.column_count()):
                 self.fold_table.header_cell(column).hide()
@@ -322,7 +466,8 @@ class ModelList(QWidget):
                 target.append([self.row_name(spec), DASH, cell, button])
         self.table.set_rows(rows)
         if self.fold_table is not None:
-            self.fold_table.set_rows(fold_rows)
+            # the fold row is row len(rows) of the table, its rows the ones after it
+            self.fold_table.set_rows(fold_rows, stripe_from=len(rows) + 1)
         for table in self.tables():
             if self.compact:            # a header never wraps (it keeps its left padding, see
                 for column in range(table.column_count()):          # _fit_columns)
@@ -330,18 +475,25 @@ class ModelList(QWidget):
         for spec in self.specs:
             self.cell(spec.key, 0).setToolTip(self.row_tip(spec))
         layout.addWidget(self.table)
-        # the folded group (#188): one accordion item, closed until something the user works with
-        # is inside (_open_for_work). The accordion owns the table from here on.
+        # the folded group (#188): one accordion item, a row of the table under its other rows,
+        # closed until something the user works with is inside (_show_fold). The accordion owns
+        # the folded table from here on.
         self.accordion = self.fold_layout = None
         self._working = set()       # the folded keys the user was working with at the last refresh
         self._settled = False       # False until the first refresh has run (it opens with no slide)
         if self.fold_table is not None:
-            self.accordion = Accordion(
-                [(self.fold_title, self.fold_table, '')], width=None, exclusive=False,
-                focusable_titles=True)
+            reference = self.table.cell(self.group_rows[0], 0) if self.group_rows else None
+            self.accordion = FoldRow(
+                self.fold_title, self.fold_table,
+                row_height=(lambda: reference.sizeHint().height()) if reference is not None
+                else None,
+                stripe=self.table.striped(len(rows)), base=base)
             self.accordion.setObjectName('model_list_fold')
             self.fold_layout = FlushLayout(self.accordion)
-            layout.addLayout(self.fold_layout)
+            self.table.add_block(self.fold_layout)
+            # the slide grows the table: the page grows with it in the same pass, so the rows
+            # above the fold never give up height for a frame (#188)
+            self.accordion.hint_changed = self._fold_hint_changed
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
@@ -588,11 +740,19 @@ class ModelList(QWidget):
         if arrived and not self.folded_open():
             accordion.open(0, animate=self._settled)
 
+    def _fold_hint_changed(self):
+        """The fold row asks for another height (a step of its slide): the table, and the page
+        around it, take it at once (grow_at_once)."""
+        table = self.table
+        if table.isVisible() and table.hasHeightForWidth() \
+                and table.heightForWidth(table.width()) != table.height():
+            grow_at_once(table)
+
     def _fit_columns(self):
         """The name and size columns as wide as their widest cell unwrapped (as the 狀態 page's
         item column, #53): a column of Ignored-policy cells otherwise shrinks until a short
         name like 「r3.2 q8_0」 breaks in two. Follows the font, the scale and the language."""
-        grids = [table.findChild(QGridLayout) for table in self.tables()]
+        grids = [table.grid_layout() for table in self.tables()]
         # the folded rows are a second table: its columns get the same widths, so the rows under
         # the accordion line up with the ones above it (only `table` has a title row or a header)
         body = [(self.table, r) for r in range(self.table.row_count())

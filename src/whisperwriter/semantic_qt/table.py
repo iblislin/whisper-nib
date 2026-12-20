@@ -18,6 +18,11 @@ on any cell but the inert ones (the tick box's column), and Up / Down / Enter / 
 table has the focus, emit `rowActivated(row)`; the caller opens what the row stands for and calls
 `set_active_row(row)` (`ui table tr.active`, apart from the hover), and the table moves the
 highlight itself on Up / Down. The cells' own widgets (a check box, a button) keep their clicks.
+
+A table that is a PART of another one (#188: the model list's folded rows, under a fold row of the
+table above) is `Table(..., framed=False)`: no border and no corners of its own, the rows the same;
+the outer table puts it inside its frame with `add_block`, and `set_rows(..., stripe_from=n)`
+continues the outer table's zebra striping from its row n.
 """
 import re
 
@@ -75,9 +80,10 @@ class Span:
 class Table(QFrame):
     rowActivated = Signal(int)      # a row was clicked or chosen with the keys (row index)
 
-    def __init__(self, headers, stretch=None, parent=None):
+    def __init__(self, headers, stretch=None, parent=None, framed=True):
         super().__init__(parent)
         self.setProperty(ROLE, 'table')
+        self.setProperty('semanticFramed', bool(framed))
         self._activatable = False
         self._inert = ()            # columns whose cells do not activate their row
         self._active = None         # the row shown as `tr.active`, or None
@@ -88,6 +94,7 @@ class Table(QFrame):
         self._detail_frames = {}    # row index -> the frame holding its expanded detail
         self._detail_values = {}    # row index -> the widget the caller gave
         self._filter = _HoverFilter(self)
+        self._stripe_from = 0       # the row number of the first row, for the striping only
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -136,7 +143,7 @@ class Table(QFrame):
                 given.append(None)
             if column == 0 and indents is not None and r < len(indents) and indents[r]:
                 cell.setProperty('semanticIndent', int(indents[r]))
-            cell.setProperty('semanticStripe', r % 2 == 1)
+            cell.setProperty('semanticStripe', self.striped(r))
             cell.setProperty('semanticHover', False)
             cell.setProperty('semanticActive', False)
             cell.installEventFilter(self._filter)
@@ -153,21 +160,23 @@ class Table(QFrame):
             font = label.font()
             font.setBold(True)
             label.setFont(font)
-        label.setProperty('semanticStripe', r % 2 == 1)
+        label.setProperty('semanticStripe', self.striped(r))
         label.setProperty('semanticHover', False)
         label.installEventFilter(self._filter)
         self._row_of[label] = r
         self._grid.addWidget(label, grid_row, 0, 1, self._columns)
         return [label] * self._columns, [None] * self._columns
 
-    def set_rows(self, rows, indents=None, details=None):
+    def set_rows(self, rows, indents=None, details=None, stripe_from=0):
         """Replace the body. A row is a sequence of one value per column: a string, or a QWidget
         shown as it is in a cell of the same look; or a `Span`, one cell across all the columns
         (a group's title). `indents` (optional): one level per row,
         0 = none; the first cell of a row at level n starts n * TABLE_INDENT_EM further in
         (a process listed under its total). `details` (optional, 0.3.0): {row index: QWidget},
         the row expanded in place: the widget fills one cell across all the columns right under
-        its row, in that row's stripe, and the row's hover covers it (`detail_widget`)."""
+        its row, in that row's stripe, and the row's hover covers it (`detail_widget`).
+        `stripe_from` (optional): the first row is striped as row `stripe_from` of a longer table
+        (a table that continues another one, see the module docstring)."""
         for cells in self._rows:        # a row's detail frame is one of its cells
             for cell in set(cells):     # a span row's cell is listed once per column
                 self._grid.removeWidget(cell)
@@ -176,6 +185,7 @@ class Table(QFrame):
                 # on Windows) for a frame, once per cell, on every rebuild (#14)
                 detach(cell, delete=True)
         self._rows, self._values, self._row_of = [], [], {}
+        self._stripe_from = stripe_from
         self._active = None
         self._detail_frames, self._detail_values = {}, {}
         grid_row = 1                    # the header is grid row 0
@@ -192,7 +202,7 @@ class Table(QFrame):
                 frame = QFrame()
                 frame.setProperty(ROLE, 'table-cell')
                 frame.setProperty('semanticFirst', True)
-                frame.setProperty('semanticStripe', r % 2 == 1)
+                frame.setProperty('semanticStripe', self.striped(r))
                 frame.setProperty('semanticHover', False)
                 layout = QVBoxLayout(frame)
                 layout.setContentsMargins(0, 0, 0, 0)
@@ -203,6 +213,19 @@ class Table(QFrame):
                 self._detail_frames[r], self._detail_values[r] = frame, detail
                 cells.append(frame)         # hovered with its row
                 grid_row += 1
+
+    def add_block(self, layout):
+        """Put `layout` inside the table's frame, under the rows (the model list's fold row and
+        the rows it opens, #188)."""
+        self.layout().addLayout(layout)
+
+    def striped(self, row):
+        """Whether `row` is a tinted (`striped`) one."""
+        return (row + self._stripe_from) % 2 == 1
+
+    def grid_layout(self):
+        """The grid the header and the rows are laid out on (the columns' widths are set here)."""
+        return self._grid
 
     def set_text(self, row, column, text):
         """Change a text cell in place (a refresh keeps the hover state of the row)."""
