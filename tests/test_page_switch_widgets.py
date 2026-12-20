@@ -37,6 +37,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import tab_switch_probe as probe  # noqa: E402  (build_window; probe.shared is readme_screenshot)
 from shown_windows_support import ShownWindows  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 
 from PySide6.QtCore import QEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -63,7 +64,7 @@ class PagesAreBuiltOnce(unittest.TestCase):
         cls.saved_app = (cls.app.font(), cls.app.palette(), cls.app.styleSheet(),
                          cls.app.style().objectName())
         i18n.install('zh_TW', cls.app, [os.path.join(REPO, 'translations')])
-        theme.apply_theme(cls.app)
+        apply_theme_fresh(cls.app)
         cls.scenes = gap.Scenes()
         # the 診斷 page lists the process-wide error log; an earlier module's reports would make
         # it a different page from the one the test describes. It is a FULL list (50 entries, the

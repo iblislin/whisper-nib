@@ -3359,18 +3359,23 @@ class NotRespondingReportSpec(Base):
             def __init__(self, *args):
                 super().__init__(*args)
                 shown.append(self)
+                # what is asked of the window system is asked of the dialog's window (the Modal
+                # is a widget in it: its own raise_ is fomantic-qt's, inside the window)
+                window = self.window()
+                raised, activated = window.raise_, window.activateWindow
 
-            def raise_(self):
-                asked.append(('raise', self.isVisible()))
-                super().raise_()
+                def raise_():
+                    asked.append(('raise', window.isVisible()))
+                    raised()
 
-            def activateWindow(self):
-                asked.append(('activate', self.isVisible()))
-                super().activateWindow()
-                self.accept()
+                def activate():
+                    asked.append(('activate', window.isVisible()))
+                    activated()
+                    self.accept()
+                window.raise_, window.activateWindow = raise_, activate
 
-            def showEvent(self, event):
-                super().showEvent(event)
+            def show_modal(self):
+                super().show_modal()
                 # nobody asked: the dialog ends by itself, well after the request was due (0 ms)
                 QTimer.singleShot(300, self, self.accept)
         with mock.patch.object(main, 'Modal', Dialog), mock.patch.object(main, 'apply_theme'), \

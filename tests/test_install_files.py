@@ -601,6 +601,13 @@ class TheUpdater(unittest.TestCase):
 
 
 class TheTray(unittest.TestCase):
+    def setUp(self):
+        # the warning is a modal of fomantic-qt whose box scales in and out over 500 ms
+        from fomantic_qt import modal as fomantic_modal
+        patch = mock.patch.dict(fomantic_modal.SETTINGS, {'duration': 0})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def controller(self, install_dir=FOLDER):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -622,9 +629,9 @@ class TheTray(unittest.TestCase):
                 modal.warn(False)
                 self.assertEqual(modal.windowTitle(), title)
                 self.assertTrue(modal.repair_button.isHidden(), 'nothing is offered that cannot be done')
-                self.assertTrue(modal.close_button.isDefault())
+                self.assertIs(modal.primary_button(), modal.close_button)      # what Enter chooses
                 for word in (*words, update_ui.DOWNLOAD_PAGE):
-                    self.assertIn(word, modal.text_label.text())
+                    self.assertIn(word, modal.text())
                 self.assertFalse(modal.isModal(), 'it does not block the program')
 
     def test_it_is_shown_once_and_only_when_something_breaks(self):
@@ -679,8 +686,8 @@ class TheTray(unittest.TestCase):
         ctl = self.warned(rig)
         modal, threads = ctl.restart_modal, []
         self.assertEqual(modal.repair_button.text(), '立即修復')
-        self.assertIn('不需要系統管理員權限', modal.text_label.text())
-        self.assertNotIn('再安裝一次', modal.text_label.text())
+        self.assertIn('不需要系統管理員權限', modal.text())
+        self.assertNotIn('再安裝一次', modal.text())
         real = files.repair
 
         def repair(folder):
@@ -689,14 +696,14 @@ class TheTray(unittest.TestCase):
         with mock.patch.object(files, 'repair', repair):
             modal.repair_button.click()
             self.assertTrue(modal.isVisible(), 'it stays open while the repair runs')
-            self.assertTrue(update_ui.is_loading(modal.repair_button))
+            self.assertTrue(modal.repair_button.is_loading())
             modal.repair_button.click()                  # a second click does nothing
-            assert_within(self, lambda: not update_ui.is_loading(modal.repair_button), 'the repair')
+            assert_within(self, lambda: not modal.repair_button.is_loading(), 'the repair')
         self.assertEqual(len(threads), 1)
         self.assertIsNot(threads[0], threading.main_thread())
         self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
-        self.assertEqual(modal.header.text(), modal.windowTitle())
-        self.assertIn('照常啟動', modal.text_label.text())
+        self.assertEqual(modal.title(), modal.windowTitle())
+        self.assertIn('照常啟動', modal.text())
         self.assertFalse(modal.repair_button.isVisible())
         self.assertEqual(rig.bytes(TEMP_NAME), rig.good)
         modal.close_button.click()
@@ -709,8 +716,8 @@ class TheTray(unittest.TestCase):
             with self.subTest(failure=failure), mock.patch.object(files, 'repair', **failure), \
                     contextlib.redirect_stderr(io.StringIO()):
                 modal.repair_button.click()
-                assert_within(self, lambda: not update_ui.is_loading(modal.repair_button), 'the repair')
-                text = modal.text_label.text()
+                assert_within(self, lambda: not modal.repair_button.is_loading(), 'the repair')
+                text = modal.text()
                 for words in ('修復沒有成功', '再安裝一次 <b>0.3.0</b>', update_ui.DOWNLOAD_PAGE):
                     self.assertIn(words, text)
                 self.assertEqual(modal.windowTitle(), '下次重新開機後，WhisperNib 會打不開')
@@ -721,7 +728,7 @@ class TheTray(unittest.TestCase):
         go = threading.Event()
         with mock.patch.object(files, 'repair', lambda folder: go.wait(10)):
             modal.repair_button.click()
-            modal.close()
+            modal.close_button.click()
             self.assertFalse(modal.isVisible())
             go.set()
             assert_within(self, modal.isVisible, 'the dialog with the result')
@@ -730,7 +737,7 @@ class TheTray(unittest.TestCase):
     def test_nothing_is_offered_for_a_mere_deletion(self):
         ctl = self.warned(Rig(self, queue=[('base_library.zip', '')]))
         self.assertTrue(ctl.restart_modal.repair_button.isHidden())
-        self.assertIn('再安裝一次', ctl.restart_modal.text_label.text())
+        self.assertIn('再安裝一次', ctl.restart_modal.text())
 
     # an update refused because something of ours is queued (#133)
 
@@ -783,13 +790,14 @@ class TheTray(unittest.TestCase):
 
     def test_a_refusal_with_nothing_to_repair_gives_the_advice(self):
         ctl = self.assertWarnedInstead(self.refuse(Rig(self, queue=[('base_library.zip', '')])), button=False)
-        self.assertIn('再安裝一次 <b>0.3.0</b>', ctl.restart_modal.text_label.text())
+        self.assertIn('再安裝一次 <b>0.3.0</b>', ctl.restart_modal.text())
 
     def test_every_refusal_brings_the_one_warning_back(self):
         rig = Rig(self)
         ctl = self.warned(rig)
         modal = ctl.restart_modal
-        with mock.patch.object(modal, 'raise_') as front, mock.patch.object(modal, 'activateWindow') as active:
+        with mock.patch.object(modal.window(), 'raise_') as front, \
+                mock.patch.object(modal.window(), 'activateWindow') as active:
             self.assertWarnedInstead(self.refuse(rig, ctl), button=True)            # it was open
             self.assertEqual((front.call_count, active.call_count), (1, 1))
             for _ in range(2):
@@ -806,8 +814,8 @@ class TheTray(unittest.TestCase):
             modal.repair_button.click()
             assert_within(self, modal.repair_button.isHidden, 'the failed repair')
         self.assertWarnedInstead(self.refuse(rig, ctl), button=True)
-        self.assertNotIn('修復沒有成功', modal.text_label.text())
-        self.assertTrue(modal.repair_button.isDefault())
+        self.assertNotIn('修復沒有成功', modal.text())
+        self.assertIs(modal.primary_button(), modal.repair_button)
 
     def test_after_the_repair_a_refusal_asks_for_the_restart_again(self):
         rig = Rig(self)
@@ -817,7 +825,7 @@ class TheTray(unittest.TestCase):
             modal.repair_button.click()
             assert_within(self, modal.repair_button.isHidden, 'the repair')
         self.assertEqual(modal.windowTitle(), '已修復，現在可以放心重新開機')
-        self.assertIn('下一次更新要等 Windows 重新開機之後才能安裝', modal.text_label.text())
+        self.assertIn('下一次更新要等 Windows 重新開機之後才能安裝', modal.text())
         modal.close_button.click()
         _ctl, notices, _reason = self.refuse(rig, ctl)
         self.assertIn(self.RESTART_FIRST, notices[0])
@@ -832,7 +840,7 @@ class TheTray(unittest.TestCase):
             modal.repair_button.click()
             self.refuse(rig, ctl)
             modal.warn(False)           # an answer taken in the middle of the repair
-            self.assertTrue(update_ui.is_loading(modal.repair_button))
+            self.assertTrue(modal.repair_button.is_loading())
             self.assertTrue(modal.repair_button.isVisible())
             go.set()
             assert_within(self, modal.repair_button.isHidden, 'the repair')

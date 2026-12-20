@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from run_tests_parallel import reset_fomantic_config  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -39,9 +39,6 @@ def themed(testcase):
     """Apply the theme to the shared QApplication and undo it after the test, so the other
     test modules in the same run keep Qt's defaults."""
     font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-    # The settings window holds fomantic-qt widgets since #144 (the download rows), and the first
-    # one freezes that library's font: a test before this one may have built an unthemed window.
-    reset_fomantic_config()
 
     def restore():
         # The helpers' application event filter would otherwise stay on for every later
@@ -52,7 +49,10 @@ def themed(testcase):
         APP.setFont(font)
 
     testcase.addCleanup(restore)
-    return theme.apply_theme(APP)
+    # The settings window holds fomantic-qt widgets since #144 and #198, and the first one freezes
+    # that library's configuration: apply_theme_fresh deletes what an earlier test left to
+    # `deleteLater` and resets the configuration first (tests/theme_support.py).
+    return apply_theme_fresh(APP)
 
 
 def dispose(widget):

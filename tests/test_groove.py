@@ -4,9 +4,10 @@
 ui.widgets.groove (0.3.0 #60): a groove carved into a surface and lit from above, the logo's
 engraving (assets/logo/README.md, "The engraving") drawn at device-pixel resolution.
 
-With M the groove's mask and S the same mask shifted DOWN by d = half the groove's height, a
-vertical line through the middle of the groove reads, top to bottom: the upper inner wall (M and
-not S, d tall), the floor (the rest of M) and a white rim (S and not M, d tall). The unfilled
+With M the groove's mask and S the same mask shifted DOWN by d = a quarter of the groove's height
+(rounded up), a vertical line through the middle of the groove reads, top to bottom: the upper
+inner wall (M and not S, d tall), the floor (the rest of M) and a white rim (S and not M,
+d tall). The unfilled
 track is the same groove in one engraved grey: the rim under the grey, no wall.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_groove
@@ -47,28 +48,28 @@ def column(image, x):
 
 
 class Depth(unittest.TestCase):
-    def test_the_depth_is_half_the_height_and_at_least_one_pixel(self):
+    def test_the_depth_is_a_quarter_of_the_height_rounded_up_and_at_least_one_pixel(self):
         self.assertEqual([groove.depth_for(h) for h in (1, 2, 3, 7, 8, 11, 12)],
-                         [1, 1, 2, 4, 4, 6, 6])
+                         [1, 1, 1, 2, 2, 3, 3])
 
 
 class TheStack(unittest.TestCase):
     def test_the_picture_is_the_groove_and_its_rim(self):
         image = make(width=60, height=8)
-        self.assertEqual((image.width(), image.height()), (60, 8 + 4))
+        self.assertEqual((image.width(), image.height()), (60, 8 + 2))
 
     def test_a_filled_column_reads_wall_floor_rim(self):
         image = make(height=8, fill=30)
         self.assertEqual(column(image, 15),
-                         [WALL] * 4 + [FLOOR] * 4 + [RIM] * 4)
+                         [WALL] * 2 + [FLOOR] * 6 + [RIM] * 2)
 
     def test_an_unfilled_column_is_the_grey_over_its_rim(self):
         image = make(height=8, fill=30)
-        self.assertEqual(column(image, 45), [INK] * 8 + [RIM] * 4)
+        self.assertEqual(column(image, 45), [INK] * 8 + [RIM] * 2)
 
     def test_an_odd_height_still_has_a_whole_number_of_rows_in_each_layer(self):
         image = make(height=7, fill=30)
-        self.assertEqual(column(image, 15), [WALL] * 4 + [FLOOR] * 3 + [RIM] * 4)
+        self.assertEqual(column(image, 15), [WALL] * 2 + [FLOOR] * 5 + [RIM] * 2)
 
     def test_the_fill_ends_at_the_pixel_it_says(self):
         image = make(height=8, fill=30)

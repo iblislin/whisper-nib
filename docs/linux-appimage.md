@@ -64,6 +64,8 @@
 
 和 Windows 同一個 commit、同樣的 cmake 選項：`GGML_BACKEND_DL`、`GGML_CPU_ALL_VARIANTS`、`GGML_VULKAN`。Linux 上 GCC 編得出 14 個 CPU 變體，全部保留（每個約 1.2 MB）。
 
+編的是 fork（#168、#208）：v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，`build-native.sh` 用 `git am` 套用，並要求結果的 tree hash 等於 `pins.env` 的 `WHISPER_CPP_PATCHED_TREE`。patch 檔進了 `build.sh` 的快取 key 與 workflow 的 cache key，換 patch 會重建。`whisper-server` 旁的 `fork.txt` 記錄用了哪些 patch。AppImage 只帶 `whisper-server` 與函式庫；patch 的測試程式（`whisper-stream-*`，`--api-test` 用）只在 `WCPP_TEST_PROGRAMS=1` 時建、不進 AppImage。從原始碼執行的人用 `tools/build-whispercpp-fork.sh`（只跑這一步，見 [`whispercpp-backend.md`](whispercpp-backend.md)）。
+
 - **沒有 `libvulkan.so.1` 或沒有 Vulkan 驅動**：`libggml-vulkan.so` 載入失敗，whisper-server 改用 CPU，照常啟動。實測四個容器都是這個情況，記錄寫 `whisper.cpp: device CPU`。不會有錯誤訊息，「狀態」頁的運算裝置會顯示 CPU。
 - 函式庫用 `$ORIGIN` 的 RPATH 找彼此，不靠 `LD_LIBRARY_PATH`。
 

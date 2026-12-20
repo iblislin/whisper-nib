@@ -41,7 +41,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_app_window import build  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import error_log, skill_export, skill_install  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 
 TOP = 'whisper-personal-training'

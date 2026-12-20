@@ -41,10 +41,13 @@ from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, LabeledSlider, ListEditor,
-    NumberInput, PathField, TextArea, Toggle,
+    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor,
+    NumberInput, PathField, TextArea,
 )
+from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -70,19 +73,10 @@ def themed(testcase):
         APP.setFont(font)
 
     testcase.addCleanup(restore)
-    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
-    # the same process may have built one (test_gui_thread_routing before test_max_duration):
-    # keep the configuration in force then, so a module passes in any shard order.
-    real_configure = theme.configure_fomantic
-
-    def configure_if_open(app):
-        try:
-            real_configure(app)
-        except RuntimeError:
-            pass
-
-    with mock.patch.object(theme, 'configure_fomantic', side_effect=configure_if_open):
-        return theme.apply_theme(APP)
+    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier test in the
+    # same process may have built one (test_gui_thread_routing before test_max_duration): the
+    # configuration is reset first (tests/theme_support.py), so a module passes in any order.
+    return apply_theme_fresh(APP)
 
 
 def dispose(widget):

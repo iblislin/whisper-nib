@@ -105,39 +105,7 @@ CHECKBOX_LABEL_GAP_EM = 1.85714 - 17 / 14   # padding-left minus the box itself
 # `.ui.input > input { line-height: 1.21428571em }`: the text line of a single-line input.
 INPUT_LINE_HEIGHT_EM = 1.21428571
 
-# -- checkbox.css: .ui.toggle.checkbox --------------------------------------------------------
-TOGGLE_TRACK_REM = (3.5, 1.5)            # label:before width, height
-TOGGLE_KNOB_REM = 1.5                    # label:after width = height
-TOGGLE_KNOB_ON_LEFT_REM = 2.15           # input:checked ~ label:after { left: 2.15rem }
-TOGGLE_LABEL_PADDING_REM = 4.5           # label { padding-left: 4.5rem }
-TOGGLE_TRACK_OFF = 'rgba(0, 0, 0, 0.05)'
-TOGGLE_TRACK_HOVER = 'rgba(0, 0, 0, 0.15)'   # :hover and :focus
-TOGGLE_TRACK_ON = PRIMARY
-TOGGLE_TRACK_ON_FOCUS = PRIMARY_FOCUS
-TOGGLE_KNOB = '#FFFFFF'
-TOGGLE_KNOB_EDGE = 'rgba(34, 36, 38, 0.15)'  # its 1px inset shadow and 1px drop shadow
-TOGGLE_SLIDE_MS = 300                    # transition: left 0.3s ease
-
-# -- slider.css / slider.variables (Fomantic-UI 2.9.4): .ui.slider ------------------------------
-# `@height` 21px = 1.5rem (the thumb is `@thumbHeight`, the same), `@trackHeight` 5.6px = 0.4rem,
-# `@trackPositionTop` 7.7px = 0.55rem (the track's top inside the 1.5rem line, so the thumb and
-# the track share a centre).
-SLIDER_THUMB_REM = 1.5
-SLIDER_TRACK_HEIGHT_REM = 0.4
-SLIDER_TRACK_TOP_REM = 0.55
-SLIDER_TRACK = 'rgba(0, 0, 0, 0.05)'     # @trackColor
-SLIDER_TRACK_RADIUS_PX = 4               # @trackBorderRadius, at the 14 px rem (scaled)
-SLIDER_FILL = '#1B1C1D'                  # @trackFillColor
-SLIDER_FILL_DISABLED = '#CCCCCC'         # @disabledTrackFillColor
-SLIDER_THUMB = '#FFFFFF'                 # @white: the thumb at rest
-SLIDER_THUMB_HOVER = '#F2F2F2'           # @whiteHover: `.thumb:hover` and the slider's `:focus`
-# @thumbShadow: `0 1px 2px 0 rgba(34,36,38,.15), 0 0 0 1px rgba(34,36,38,.15) inset`; the
-# thumb's `background-image: linear-gradient(transparent, rgba(0,0,0,.05))`.
-SLIDER_THUMB_EDGE = 'rgba(34, 36, 38, 0.15)'
-SLIDER_THUMB_SHADE = 0.05
-SLIDER_THUMB_FADE_MS = 300               # @thumbTransitionDuration: `background 0.3s ease`
-# The slider module's `pageMultiplier` default: PageUp / PageDown move this many steps.
-SLIDER_PAGE_STEPS = 2
+# -- slider (#16 F9): the look and the input rules are fomantic-qt's `slider` module ----------
 # Not Fomantic (a `.ui.slider` is as wide as its container): the width a slider asks for where
 # a form hands a widget only its size hint, and the least it can be squeezed to.
 SLIDER_WIDTH_EM = 18
@@ -162,14 +130,11 @@ PROMPT_PADDING_EM = (0.5833, 0.833)
 PROMPT_FONT_REM = 0.85714286
 PROMPT_ARROW_EM = 0.6666
 
-# -- header.css: .ui.dividing.header (rc.5: a settings section) ---------------------------------
-# `.ui.header` { font-size: 1.28571429rem; font-weight: 700; margin: calc(2rem - .14285714em) 0
-# 1rem }, `.ui.dividing.header` { border-bottom: 1px solid rgba(34, 36, 38, .15); padding-bottom:
-# .21428571rem }. The top margin is 2rem - .14285714em of the header's own font size.
-DIVIDING_HEADER_FONT_REM = 1.28571429
-DIVIDING_HEADER_BORDER = 'rgba(34, 36, 38, 0.15)'
-DIVIDING_HEADER_PADDING_BOTTOM_REM = 0.21428571
-DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * DIVIDING_HEADER_FONT_REM, 1.0)   # (top, bottom)
+# -- header.css: .ui.dividing.header (#16 F7: drawn by fomantic-qt's Header) ----------------------
+# `.ui.header` { margin: calc(2rem - .14285714em) 0 1rem } at the header's font size 1.28571429rem:
+# the margin belongs to the container, fomantic-qt's Header is the border box only, so
+# ui/widgets/header.py lays it out. (top, bottom) in rem.
+DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * 1.28571429, 1.0)
 
 # -- site.variables: @mutedTextColor (the help line under a field) -------------------------------
 HINT_TEXT = 'rgba(0, 0, 0, 0.6)'
@@ -275,17 +240,7 @@ PROGRESS_ACTIVE_MS = 2000                # .ui.active.progress .bar::after: prog
 PROGRESS_SHEEN = '#FFFFFF'
 PROGRESS_SHEEN_OPACITY = 0.3             # @keyframes progress-active 0% { opacity: .3 }
 
-# -- modal.css: .ui.tiny.modal -------------------------------------------------------------------
-MODAL_BACKGROUND = '#FFFFFF'
-MODAL_WIDTH_PX = 510                     # .ui.tiny.modal at >= 992px, at 1rem = 14 px (scaled)
-MODAL_HEADER_TEXT = 'rgba(0, 0, 0, 0.85)'
-MODAL_HEADER_PADDING_REM = (1.25, 1.5)
-MODAL_HEADER_FONT_EM = 1.3               # .ui.tiny.modal > .header:not(.ui)
-MODAL_DIVIDER = 'rgba(34, 36, 38, 0.15)'  # header border-bottom, actions border-top
-MODAL_CONTENT_PADDING_REM = 1.5
-MODAL_CONTENT_LINE_HEIGHT = 1.4
-MODAL_ACTIONS_BACKGROUND = '#F9FAFB'
-MODAL_ACTIONS_PADDING_REM = 1.0
+# -- modal.css, what a message's actions still take from it (the modal itself is fomantic-qt's)
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
 # -- dimmer.css: .ui.dimmer (the page dimmer behind a modal, Fomantic 2.9.4) --------------------
@@ -376,7 +331,7 @@ PROGRESS_GROOVE_TRACK_INK = ENGRAVE_INK              # the unfilled track: the l
 LOGO_REFERENCE_BASE_PX = 17
 LOGO_SIZE_EM = 96 / LOGO_REFERENCE_BASE_PX
 # Duration scale: WhisperWriter's own, for animations Fomantic does not define (rc.5 item 18).
-# A duration that a Fomantic CSS rule defines (TOGGLE_SLIDE_MS, FOCUS_FADE_MS, ...) is copied
+# A duration that a Fomantic CSS rule defines (FOCUS_FADE_MS, SCROLLBAR_FADE_MS, ...; the toggle's slide is fomantic-qt's) is copied
 # one-to-one from that rule and is not on this scale.
 DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600

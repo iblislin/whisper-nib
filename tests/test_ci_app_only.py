@@ -42,9 +42,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import fake_wcpp_fork  # noqa: E402
 from whisperwriter import models  # noqa: E402
 
 # #78: the full MSI bundles the NEWEST round of the model (r6); r4 and r3.2 are still listed in
@@ -77,6 +79,7 @@ class Staging(unittest.TestCase):
         write(os.path.join(t, 'app', '_internal', 'default-config.yaml'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
+        fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
         for name in (Q8, F16, models.VAD_FILE):
             write(os.path.join(t, 'models', name), name.encode())
 
@@ -644,8 +647,11 @@ class Workflow(unittest.TestCase):
     def test_the_yaml_parses_with_one_job(self):
         # one Windows job builds and tests every MSI; #14 added the Linux job that cross-builds
         # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); #32 added the Linux job that
-        # mirrors a v release as win-v until 0.4.0 (tests/test_win_v_mirror.py)
-        self.assertEqual(list(self.doc['jobs']), ['ffmpeg', 'msi', 'win-v-mirror'])
+        # mirrors a v release as win-v until 0.4.0 (tests/test_win_v_mirror.py); the first and the
+        # last job are the milestone gate and the job that closes the milestone
+        # (tests/test_release_milestone.py)
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'win-v-mirror',
+                                                  'milestone-close'])
         self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')], ['msi'])
         # PyYAML reads the bare key `on` as True
         self.assertIn('workflow_dispatch', self.doc.get('on', self.doc.get(True)))

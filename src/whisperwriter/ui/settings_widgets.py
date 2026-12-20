@@ -467,7 +467,7 @@ class WinHotkeyPanel(QWidget):
         self.restore_button.setVisible(bool(letter) and c.letter_freed())
 
     def free(self):
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         letter = self.controller.win_letter()
         title = translate('settings_widgets', 'Make Win+{letter} available').format(letter=letter)
         text = (win_letter_explanation(letter) + '\n\n'
@@ -482,7 +482,7 @@ class WinHotkeyPanel(QWidget):
                           translate('settings_widgets', 'Could not finish: {error}').format(error=e))
 
     def restore(self):
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         letter = self.controller.win_letter()
         title = translate('settings_widgets', 'Restore Win+{letter}').format(letter=letter)
         text = translate('settings_widgets', RESTORE_TEXT).format(letter=letter)

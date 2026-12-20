@@ -101,7 +101,7 @@ from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
@@ -139,6 +139,8 @@ TRANSCRIPT_STOP_WAIT_S = 10.0
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
 
 NO_UPDATER_REASON = 'not a frozen build'
+# #209: the settings the update controller follows while the program runs
+UPDATE_SETTINGS = frozenset({'updates.auto_check', 'updates.channel'})
 
 TRAY_HINT_TITLE = 'WhisperNib'
 
@@ -559,7 +561,7 @@ def _show_wayland_notice(host):
         return
     wayland_notice.dismiss()
     host.wayland_notice = wayland_notice.modal()
-    host.wayland_notice.show()
+    host.wayland_notice.show_modal()
 
 
 def _run_logged(what, function):
@@ -744,10 +746,11 @@ def _window_handle(window):
 def _bring_dialog_to_front():
     """SetForegroundWindow, through Qt. Windows refuses when the user has gone on to work in
     another window meanwhile, and that is right."""
-    dialog = QApplication.activeModalWidget()
+    dialog = Modal.running() or QApplication.activeModalWidget()
     if dialog is not None:
-        dialog.raise_()
-        dialog.activateWindow()
+        window = dialog.window()        # a Modal is in a window of its own or in the program's
+        window.raise_()
+        window.activateWindow()
 
 
 def report_still_starting():
@@ -1271,10 +1274,21 @@ class WhisperWriterApp(QObject):
             self.settings_window.show_activation_keys()
         if 'misc.status_indicator' in changed:
             self.apply_status_indicator()
+        if changed & UPDATE_SETTINGS:
+            _run_logged('the update settings', self.apply_update_settings)
         if level == 'reload_backend':
             self.reload_backend()
         # API mode or the device may have changed before the engine is rebuilt
         _refresh_transcripts_engine(self)
+
+    def apply_update_settings(self):
+        """#209: the Updates settings take effect at once; the controller (the AppImage's too)
+        starts or stops its checks and switches the channel."""
+        controller = getattr(self, 'update_controller', None)
+        if controller is not None:
+            controller.apply_settings(
+                ConfigManager.get_config_value('updates', 'auto_check'),
+                ConfigManager.get_config_value('updates', 'channel'))
 
     def apply_status_indicator(self):
         gui_thread.assert_gui_thread('WhisperWriterApp.apply_status_indicator')
@@ -1392,7 +1406,7 @@ class WhisperWriterApp(QObject):
         override and saves, Later records nothing."""
         from whisperwriter import config_review
         from whisperwriter.ui.review_dialog import MODEL, ReviewDialog
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         from whisperwriter.ui.review_dialog import MODEL_TITLE
         from whisperwriter.i18n import translate as _translate
         manager = ConfigManager._require()
@@ -1414,7 +1428,7 @@ class WhisperWriterApp(QObject):
             window = self.settings_window
             if hasattr(window, 'show_model_scoped_values'):
                 window.show_model_scoped_values()
-        dialog.deleteLater()
+        dialog.dispose()
         self.refresh_model_review()
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
@@ -2224,7 +2238,11 @@ class WhisperWriterApp(QObject):
     def start_result_thread(self):
         """Make and start the recorder. Called on the key listener's thread (on_activation) and
         on the GUI thread (nothing else); it touches no widget itself: the recorder's signals
-        reach the tray and the REC label as queued connections."""
+        reach the tray and the REC label as queued connections, and whatever else the label
+        needs is posted with _run_on_gui. On Windows the key listener's thread is the low-level
+        keyboard hook: a widget call there (hiding the transcript box) waits for the GUI thread,
+        and with a paste in progress that deadlocked the program (#197). Pinned by
+        tests/test_gui_thread_routing.py and tests/test_key_listener_scan.py."""
         if _thread_running(self.result_thread):
             return
         if _recording_mode() == 'continuous':
@@ -2234,8 +2252,11 @@ class WhisperWriterApp(QObject):
             # the focus NOW (on_activation remembered it before calling this), when it ends
             simulator = getattr(self, 'input_simulator', None)
             self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
-            if self.rec_indicator:
-                self.rec_indicator.set_session_text('')
+            indicator = self.rec_indicator
+            if indicator:
+                # Queued before thread.start(), so it reaches the label before the session's
+                # 'recording' does.
+                _run_on_gui(self, lambda: indicator.set_session_text(''))
         else:
             thread = ResultThread(self.local_model)
             self._session = None

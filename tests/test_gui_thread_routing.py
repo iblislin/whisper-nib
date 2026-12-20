@@ -113,6 +113,18 @@ class FakeIndicator(QObject):
     def set_preview(self, take, final, provisional):     # #71
         pass
 
+    # A continuous session's transcript box (#75, #89, #108): the real methods reach
+    # TranscriptBox.place, which shows or hides a window (#197).
+    def set_session_text(self, text):
+        gui_thread.assert_gui_thread('RecIndicator.set_session_text')
+        self.statuses.append(('session_text', text))
+
+    def end_session_text(self):
+        gui_thread.assert_gui_thread('RecIndicator.end_session_text')
+
+    def set_recognising(self, recognising):
+        gui_thread.assert_gui_thread('RecIndicator.set_recognising')
+
 
 class FakeResultThread(QThread):
     """Stands for ResultThread: a real QThread with its three signals, which says 'recording'
@@ -151,6 +163,13 @@ class FakeResultThread(QThread):
     def end(self):
         self._stop.set()
         self.wait(5000)
+
+
+class FakeContinuousRecorder(FakeResultThread):
+    """Stands for ContinuousRecorder: FakeResultThread's signals and the session's own."""
+    sessionEndedSignal = Signal(bool)
+    recognisingSignal = Signal(int)
+    takeSignal = Signal(object)
 
 
 class Base(unittest.TestCase):
@@ -338,6 +357,52 @@ class RecordingFromTheListenerThread(Base):
         self.press_on_listener_thread()                  # a bounce: inside the grace window
         self.assertEqual(len(FakeResultThread.instances), 1)
         self.assertEqual(FakeResultThread.instances[0].calls, [])
+
+
+class ContinuousSessionFromTheListenerThread(Base):
+    """#197: in continuous mode the press that starts a session cleared the transcript box from
+    the key listener's thread (RecIndicator.set_session_text -> TranscriptBox.place -> hide()).
+    On Windows that thread is the low-level keyboard hook, and hiding a window from it waits for
+    the GUI thread: with the previous session's paste in progress the program deadlocked. The
+    press must start the session without touching the label, and the label hears of it on the
+    GUI thread."""
+    LISTENER = 'fake-key-listener'
+
+    def setUp(self):
+        super().setUp()
+        self.set_mode('continuous')
+        patcher = mock.patch.object(main, 'ContinuousRecorder', FakeContinuousRecorder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ('set_session_text', 'end_session_text', 'set_recognising'):
+            self.guard.watch(self.host.rec_indicator, name, f'indicator.{name}')
+
+    def test_a_session_starts_without_touching_the_label_on_the_listener_thread(self):
+        self.press_on_listener_thread()
+        recorder, = FakeResultThread.instances
+        self.assertIsInstance(recorder, FakeContinuousRecorder)
+        self.assertEqual(recorder.started_on, self.LISTENER)
+        self.assertEqual(self.guard.calls, [])           # nothing Qt ran yet, on any thread
+        self.guard.assert_clean(self)
+
+    def test_the_box_is_cleared_on_the_gui_thread_before_the_session_says_recording(self):
+        self.press_on_listener_thread()
+        self.assertTrue(self.settle(lambda: 'recording' in self.host.rec_indicator.statuses))
+        self.assertEqual(self.host.rec_indicator.statuses, [('session_text', ''), 'recording'])
+        self.assertEqual({c[2] for c in self.guard.called('indicator.set_session_text')}, {True})
+        self.guard.assert_clean(self)
+
+    def test_a_new_session_while_the_last_one_is_still_being_pasted(self):
+        # The reported case: the previous session is over (its recorder returned) and its paste
+        # is still on the typing worker when the hotkey goes down again.
+        self.press_on_listener_thread()
+        FakeResultThread.instances[0].end()
+        self.host._last_activation = float('-inf')       # past the grace window
+        self.press_on_listener_thread()
+        self.assertEqual(len(FakeResultThread.instances), 2)
+        self.assertEqual(self.guard.calls, [])
+        self.assertTrue(self.settle(lambda: self.host.rec_indicator.statuses.count('recording') == 2))
+        self.guard.assert_clean(self)
 
 
 class WorkersReachTheGuiThroughTheSameMechanism(Base):

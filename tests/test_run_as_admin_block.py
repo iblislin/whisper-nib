@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -39,8 +39,9 @@ from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E40
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import run_as_admin as ra  # noqa: E402
-from whisperwriter.semantic_qt import DividingHeader  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui import run_as_admin_block as rab  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 
@@ -124,9 +125,37 @@ class ReadingTheState(BlockCase):
         self.assertEqual(block.layer_toggle.text(), '以系統管理員身分執行')
         self.assertEqual(block.task_toggle.text(), '登入時以最高權限自動啟動（不再詢問）')
         for text in ('UAC', '系統管理員的密碼', '拖進'):
-            self.assertIn(text, block.layer_note.text())
             self.assertIn(text, block.layer_toggle.toolTip())
-        self.assertIn('只對系統管理員帳號有用', block.task_note.text())
+        self.assertIn('只對系統管理員帳號有用', block.task_toggle.toolTip())
+
+
+class TheNotesAreTheTooltips(BlockCase):
+    """#210: each toggle's note is its tooltip; the block shows no note label of its own."""
+
+    def test_no_note_label_in_the_block(self):
+        block = self.block()
+        labels = block.findChildren(QLabel)
+        self.assertEqual([label for label in labels if label.property(ROLE) == 'field-hint'], [])
+        texts = [label.text() for label in labels]
+        for note in (rab.RUN_AS_NOTE, rab.LOGON_NOTE):
+            folded = rab.tr(note).replace('\n\n', '\n')
+            self.assertFalse(any(folded in text for text in texts))
+
+    def test_each_toggle_tooltip_is_its_note(self):
+        block = self.shown(self.block(layer=True, task=True))
+        self.assertEqual(block.layer_toggle.toolTip(), rab.tr(rab.RUN_AS_NOTE))
+        self.assertEqual(block.task_toggle.toolTip(), rab.tr(rab.LOGON_NOTE))
+
+    def test_not_installed_reason_comes_first(self):
+        block = self.block(exe=None)
+        reason = rab.tr(rab.NOT_INSTALLED)
+        self.assertEqual(block.layer_toggle.toolTip(), f'{reason}\n\n{rab.tr(rab.RUN_AS_NOTE)}')
+        self.assertEqual(block.task_toggle.toolTip(), f'{reason}\n\n{rab.tr(rab.LOGON_NOTE)}')
+
+    def test_not_admin_reason_comes_first(self):
+        block = self.shown(self.block(admin=False))
+        self.assertEqual(block.task_toggle.toolTip(),
+                         f'{rab.tr(rab.NOT_ADMIN)}\n\n{rab.tr(rab.LOGON_NOTE)}')
 
 
 class TheLayerToggle(BlockCase):

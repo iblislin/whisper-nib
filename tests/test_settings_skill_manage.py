@@ -46,7 +46,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from whisperwriter import error_log, simulate, skill_export, skill_install  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui import setting_actions, skill_buttons  # noqa: E402
 from whisperwriter.ui.stylesheet import ICON_ONLY, RED_VARIANT, VARIANT  # noqa: E402
 

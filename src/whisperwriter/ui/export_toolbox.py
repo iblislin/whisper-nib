@@ -44,8 +44,9 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_paths, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Modal, Toggle
+from whisperwriter.semantic_qt import ButtonGroup, Buttons
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
+from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.transcripts import audio_export, subtitles
 from whisperwriter.transcripts.subtitles import Style
 from whisperwriter.ui import tokens
@@ -53,6 +54,8 @@ from whisperwriter.ui.stylesheet import ICON_ONLY, PRIMARY_VARIANT, ROLE, VARIAN
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.colour_swatches import ColourSwatches
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.slider import LabeledSlider
+from whisperwriter.ui.widgets.toggle import Toggle
 
 CONTEXT = 'transcripts'
 

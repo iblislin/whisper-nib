@@ -38,8 +38,10 @@ from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, DecimalInput, Dropdown, LabeledSlider, ListEditor, NumberInput, TextArea, Toggle,
+    ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea,
 )
+from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402

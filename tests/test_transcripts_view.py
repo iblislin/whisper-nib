@@ -580,7 +580,9 @@ class AddAndDeleteGroup(Case):
         self.queue.queued = [self.transcript(name='w.mp4', status=tstore.QUEUED, n=0).id]
         self.transcript(name='old.mp4')
         window = self.window(None)
+        from whisperwriter.ui.widgets.header import DividingHeader
         texts = [w.text() for w in window.findChildren(QLabel)]
+        texts += [w.text() for w in window.findChildren(DividingHeader)]     # drawn, not a QLabel
         self.assertIn('佇列', texts, 'control: the labels of the page were read')
         self.assertNotIn('逐字稿', texts, 'the tab in the left column says it')
         self.assertFalse(hasattr(window, 'past_header'))
@@ -592,10 +594,10 @@ class Lists(Case):
         window = self.window(None)
         table = window.past_table
         self.assertEqual(table.row_count(), 1)
-        self.assertEqual(table.cell(0, 1).toolTip(), SOURCE_NAME)
-        self.assertEqual(table.cell(0, 3).toolTip(), '1:02:05')
-        self.assertEqual(table.cell(0, 4).toolTip(), '4')
-        self.assertEqual(table.cell(0, 2).toolTip()[:4], time.strftime('%Y', time.localtime(
+        self.assertEqual(table.tooltip(0, 1), SOURCE_NAME)
+        self.assertEqual(table.tooltip(0, 3), '1:02:05')
+        self.assertEqual(table.tooltip(0, 4), '4')
+        self.assertEqual(table.tooltip(0, 2)[:4], time.strftime('%Y', time.localtime(
             record.created)))
         self.assertFalse(window.empty_hint.isVisible())
 
@@ -626,7 +628,7 @@ class Lists(Case):
     def test_interrupted_row_offers_resume_when_start_is_possible(self):
         record = self.transcript(status=tstore.INTERRUPTED)
         window = self.window(None)
-        self.assertIn('已中斷', window.past_table.cell(0, 1).toolTip())
+        self.assertIn('已中斷', window.past_table.tooltip(0, 1))
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertTrue(resume.isEnabled())
         resume.click()
@@ -681,16 +683,16 @@ class OpeningFromTheList(Case):
         order = [window._past_ids.index(r.id) for r in records]
         return window, dict(zip((r.id for r in records), order))
 
-    def row_cells(self, window, row):
-        table = window.past_table
-        return [table.cell(row, column) for column in range(table.column_count())]
-
     def active_rows(self, window):
+        # #205: the rows of fomantic-qt's table carry their state (`tr.active`)
         table = window.past_table
-        return [row for row in range(table.row_count())
-                if all(c.property('semanticActive') for c in self.row_cells(window, row))
-                and not any(c.property('semanticActive') for r in range(table.row_count())
-                            if r != row for c in self.row_cells(window, r))]
+        return [row for row in range(table.row_count()) if table.rows[row].state == 'active']
+
+    def click_cell(self, window, row, column, at=None):
+        table = window.past_table
+        rect = table.cell_rect(row, column)
+        point = rect.center().toPoint() if at is None else (rect.topLeft() + at).toPoint()
+        QTest.mouseClick(table, Qt.LeftButton, Qt.NoModifier, point)
 
     def test_there_is_no_eye_button_and_an_interrupted_row_keeps_only_resume(self):
         self.transcript(name='done.mp4')
@@ -712,8 +714,7 @@ class OpeningFromTheList(Case):
         for column in range(1, window.past_table.column_count()):
             window._show_review(None)
             self.assertIsNone(window.source)
-            cell = window.past_table.cell(row, column)
-            QTest.mouseClick(cell, Qt.LeftButton)
+            self.click_cell(window, row, column)
             with self.subTest(column=column):
                 self.assertIsNotNone(window.source, f'column {column}')
                 self.assertEqual(window.source.tid, target)
@@ -721,8 +722,7 @@ class OpeningFromTheList(Case):
 
     def test_a_click_on_the_tick_box_cell_does_not_open_it_and_the_box_keeps_its_job(self):
         window, _rows = self.three()
-        cell = window.past_table.cell(0, 0)
-        QTest.mouseClick(cell, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2))      # its padding
+        self.click_cell(window, 0, 0, QPointF(2, 2))                         # its padding
         self.assertIsNone(window.source)
         box = window.past_table.cell_widget(0, 0)
         self.assertIsInstance(box, QCheckBox)
@@ -747,8 +747,9 @@ class OpeningFromTheList(Case):
         tid = next(iter(rows))
         window.open_transcript(tid)
         APP.processEvents()
-        cell = window.past_table.cell(rows[tid], 1)
-        colour = cell.grab().toImage().pixelColor(2, cell.height() // 2)
+        table = window.past_table
+        rect = table.cell_rect(rows[tid], 1).toRect()
+        colour = table.grab(rect).toImage().pixelColor(2, rect.height() // 2)
         self.assertEqual(colour.name().upper(), tokens.ROW_ACTIVE)
         self.assertNotEqual(tokens.ROW_ACTIVE, tokens.ROW_HOVER)
 

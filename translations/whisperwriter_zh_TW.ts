@@ -1667,14 +1667,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Which versions are offered.
 • stable: released versions only.
-• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.
-
-Takes effect after the program restarts.</source>
+• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.</source>
         <translation>提供哪些版本。
 • stable：只提供正式版本。
-• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。
-
-程式重新啟動後生效。</translation>
+• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。</translation>
     </message>
 </context>
 <context>
@@ -5503,6 +5499,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>
         <translation>Windows 還有先前安裝的檔案要等重新開機才能處理，請先重新開機再更新</translation>
+    </message>
+    <message>
+        <source>Windows policy on this computer forbids installing programs ({policy}). Ask whoever manages it to allow the installation, then update again</source>
+        <translation>這台電腦的 Windows 原則禁止安裝程式（{policy}）。請洽管理這台電腦的人，請他允許安裝，再更新一次</translation>
     </message>
     <message>
         <source>Other programs still use files of WhisperNib: {programs}. Close them, then update again</source>

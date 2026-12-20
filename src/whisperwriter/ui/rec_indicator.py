@@ -40,8 +40,9 @@ label's height is the same with and without it. The bar is NOT Fomantic's `ui pr
 keep that one) but is carved into the label like the logo (#60, ui/widgets/groove.py): a groove
 lit from above, the filled part in the logo's floor colour with the dark upper wall, the unfilled
 track in the label's own engraved grey (ENGRAVE_INK over the label, like the Transcribing logo
-glyph), a white rim under both, offset by half the groove's height, all composited in device
-pixels so it is crisp at any device pixel ratio. The value (0..1, or None for no bar) is computed
+glyph), a white rim under both, offset by a quarter of the groove's height, rounded up, all
+composited in device pixels so it is crisp at any device pixel ratio. The value (0..1, or None
+for no bar) is computed
 off the GUI thread (transcribe_progress.py) and only stored by `set_progress`; the fill eases to it
 on the repaint timer's tick like the fade under the pointer (`.bar { transition: width .1s ease }`,
 unchanged), with no timer of its own, and the bar is part of the label's paint, so the background
@@ -738,8 +739,9 @@ class RecIndicator(QWidget):
         of the engraving (0.3.0 #60), 0.5em of a `ui tiny progress`'s 12/14 font (both of the BASE
         font like the corner radius) tall, as wide as the label's inside. It is placed on whole
         DEVICE pixels, so the engraving is composited without resampling at any ratio; its rim
-        (half as tall again, below it) is not part of this rectangle, but the groove and its rim
-        together are centred in the bottom padding, so the label's height does not change."""
+        (a quarter of the groove's height, rounded up, below it) is not part of this rectangle,
+        but the groove and its rim together are centred in the bottom padding, so the label's height
+        does not change."""
         if self._progress is None:
             return None
         base = QFont()

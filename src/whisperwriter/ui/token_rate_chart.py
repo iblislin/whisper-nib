@@ -40,7 +40,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolTip, QVBoxL
 from whisperwriter import app_paths
 from whisperwriter import token_rate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, DividingHeader
+from whisperwriter.semantic_qt import ButtonGroup
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
 from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
 from whisperwriter.ui import theme

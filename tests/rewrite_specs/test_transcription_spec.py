@@ -653,7 +653,12 @@ class LocalBackendSpec(Base):
 
     def test_transcribe_creates_a_model_when_none_is_given(self):
         rec = {}
-        with mock.patch.dict(sys.modules, {'faster_whisper': fake_faster_whisper(rec)}):
+        # _cuda_device_count is faked as in create_ct2: with the device left on 'auto' it would
+        # import the real ctranslate2, which imports torch where torch is installed, and
+        # patch.dict(sys.modules) drops that half-registered import on exit; the next import of
+        # torch in the same process then dies with "already has a docstring" (#166)
+        with mock.patch.dict(sys.modules, {'faster_whisper': fake_faster_whisper(rec)}), \
+                mock.patch.object(tr, '_cuda_device_count', return_value=0):
             self.assertEqual(tr.transcribe_local(AUDIO), ' 你好，世界')
         self.assertEqual(len(rec['init']), 1)
 

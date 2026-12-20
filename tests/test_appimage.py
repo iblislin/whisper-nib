@@ -419,7 +419,7 @@ class WaylandNotice(unittest.TestCase):
         shown = []
         with mock.patch.dict(os.environ, self.environ(XDG_SESSION_TYPE='wayland')), \
                 mock.patch.object(wayland_notice, 'modal', lambda: SimpleNamespace(
-                    show=lambda: shown.append(1))):
+                    show_modal=lambda: shown.append(1))):
             main._show_wayland_notice(SimpleNamespace())
             self.assertEqual(shown, [])
             with mock.patch.object(app_paths, 'is_appimage_build', return_value=True):
@@ -428,24 +428,23 @@ class WaylandNotice(unittest.TestCase):
         self.assertEqual(shown, [1])
 
     def test_the_whole_text_is_visible_in_both_languages(self):
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QLabel
         app = QApplication.instance() or QApplication([])
         from whisperwriter import i18n, wayland_notice
-        from whisperwriter.ui.theme import apply_theme
-        apply_theme(app)
+        from theme_support import apply_theme_fresh
+        apply_theme_fresh(app)
         self.addCleanup(i18n.apply, 'en', app)
         # (the dialogs' buttons are quoted as the desktop shows them in that language)
         for language, button in (('en', '「Allow Remote Interaction」'), ('zh_TW', '「允許遠端互動」')):
             self.assertEqual(i18n.apply(language, app), language)
             modal = wayland_notice.modal()
-            modal.show()
+            modal.show_modal()
             app.processEvents()
-            label = modal.text_label
+            label = modal.findChildren(QLabel)[0]
             for part in ('KDE Plasma', 'GNOME', 'Sway', 'X11', button):
                 self.assertIn(part, label.text(), language)
             self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), language)
             self.assertFalse(modal.isModal())
-            modal.close()
             modal.deleteLater()
 
 

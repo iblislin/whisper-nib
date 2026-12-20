@@ -38,7 +38,31 @@ permissions:
   contents: read
 
 jobs:
+  # The milestone gate (see windows-msi.yml): a tag whose milestone has an open issue fails here,
+  # before the build. It is a job of its own in each release workflow, so the build of this one
+  # does not start when the gate fails, and no `release` job waits four hours for a release that
+  # the other workflows never create. A manual run checks nothing.
+  milestone-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The milestone of the version has no open issue
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_milestone.py check "$TAG"
+
   build:
+    needs: milestone-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -73,7 +97,7 @@ jobs:
           path: |
             appimage-cache/native-*
             appimage-cache/build-image.tar.zst
-          key: appimage-native-${{ hashFiles('packaging/linux/Dockerfile', 'packaging/linux/pins.env', 'packaging/linux/common.sh', 'packaging/linux/build-native.sh', 'packaging/linux/build.sh') }}
+          key: appimage-native-${{ hashFiles('packaging/linux/Dockerfile', 'packaging/linux/pins.env', 'packaging/linux/common.sh', 'packaging/linux/build-native.sh', 'packaging/linux/build.sh', 'packaging/whisper.cpp/patches/*.patch') }}
 
       - name: Load the cached build image
         if: steps.native.outputs.cache-hit == 'true'
@@ -175,3 +199,28 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "$image"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber SHA256SUMS-linux.txt
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name, .size] | @tsv'
+
+  # The last job: close the milestone of the version once the AppImage is attached. Closing is a
+  # no-op for a closed or missing milestone, so the other release workflows may do it too.
+  milestone-close:
+    needs: [milestone-gate, build, release]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
+      && needs.release.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Close the milestone of the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_milestone.py close "$TAG"

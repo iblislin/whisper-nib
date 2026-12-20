@@ -58,6 +58,7 @@ def expected_stems():
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
     from whisperwriter import i18n
+    from theme_support import apply_theme_fresh
     from whisperwriter.ui import theme
     from whisperwriter.ui.widgets.widget_lists import set_style_sheet   # GC-safe (#119)
     import semantic_gap as gap
@@ -67,7 +68,7 @@ def expected_stems():
     # widget rules and the heatmap column widths then differ by a pixel)
     saved = app.font(), app.palette(), app.styleSheet()
     i18n.install('zh_TW', app, [os.path.join(REPO, 'translations')])
-    theme.apply_theme(app)
+    apply_theme_fresh(app)
     scenes = gap.Scenes()
     patches = scenes.patches()
     for patch in patches:

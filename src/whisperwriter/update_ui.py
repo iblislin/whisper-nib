@@ -49,8 +49,7 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, is_loading, set_loading
-from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # English source texts (context 'update_ui'), translated where they are shown.
@@ -77,7 +76,7 @@ def new_model_modal(rnd, parent=None):
     text = translate('update_ui', NEW_MODEL_TEXT).format(name=html.escape(rnd.name))
     text += '<br><br><a href="{url}">{label}</a>'.format(
         url=html.escape(rnd.card, quote=True), label=translate('update_ui', NEW_MODEL_CARD))
-    modal = Modal(tr(NEW_MODEL_TITLE), text, parent)
+    modal = Modal(tr(NEW_MODEL_TITLE), text, parent, rich=True)
     modal.add_action(translate('update_ui', 'Later'), REJECT)
     modal.add_action(translate('update_ui', 'Download'), ACCEPT, primary=True)
     return modal
@@ -90,7 +89,7 @@ def ask_new_model(rnd, parent=None):
     try:
         return modal.exec() == Modal.Accepted
     finally:
-        modal.deleteLater()
+        modal.dispose()
 
 
 def update_label(version):
@@ -147,14 +146,15 @@ class RestartWarning(Modal):
     does not block the program. warn(True) offers 「立即修復」 (#133), which keeps the dialog open,
     emits repairRequested and waits for show_result(); with False, and after a repair that failed,
     the advice is to install again after the restart. One dialog serves the whole run: an update
-    refused for the same reason calls warn() again.
+    refused for the same reason calls warn() again. It has no parent, so it is a window of its own
+    (a modal of fomantic-qt that does not block, `blocking=False`).
     """
     repairRequested = Signal()
 
     def __init__(self, installed, parent=None):
         super().__init__(translate('update_ui', 'WhisperNib will not start after the next restart'),
-                         parent=parent)
-        self.title = self.windowTitle()
+                         '', parent, rich=True, blocking=False)
+        self.first_title = self.title()
         self.advice = translate(
             'update_ui',
             'An earlier update could not replace a file that was in use, so Windows will put an '
@@ -170,54 +170,55 @@ class RestartWarning(Modal):
             '<br><br>「Repair now」 replaces that waiting old file with a copy of the one in use, '
             'so the restart changes nothing. It takes a moment, needs no administrator rights, '
             'and your settings are kept.')
-        self.setModal(False)
+        self.repairable = False
         self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
         self.repair_button = self.add_action(
             translate('update_ui', 'Repair now'), ACCEPT, primary=True)
 
     def warn(self, repairable):
         """Show the warning, in front; a repair that is running goes on and keeps its text."""
-        if not is_loading(self.repair_button):
-            self._say(self.title, self.offer if repairable else self.advice, repairable)
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        if not self.repair_button.is_loading():
+            self._say(self.first_title, self.offer if repairable else self.advice, repairable)
+        self.show_modal()
+        window = self.window()
+        window.raise_()
+        window.activateWindow()
 
-    def _finish(self, role):
+    def finish_with(self, role):
         if role != ACCEPT:
-            super()._finish(role)
-        elif not is_loading(self.repair_button):
-            set_loading(self.repair_button, True)
+            super().finish_with(role)
+        elif not self.repair_button.is_loading():
+            self.repair_button.set_loading(True)
             self.repairRequested.emit()
 
     def show_result(self, repaired):
         """Say how the repair ended, also when the dialog was closed meanwhile."""
-        set_loading(self.repair_button, False)
+        self.repair_button.set_loading(False)
         if repaired:
             self._say(translate('update_ui', 'Repaired: restarting Windows is safe now'), translate(
                 'update_ui',
                 'WhisperNib will start as usual after the restart. The next update can be '
                 'installed once Windows has restarted.'))
         else:
-            self._say(self.title, translate('update_ui', 'The repair did not succeed.')
+            self._say(self.first_title, translate('update_ui', 'The repair did not succeed.')
                       + '<br><br>' + self.advice)
-        self.show()
+        self.show_modal()
 
     def _say(self, title, text, repairable=False):
-        self.setWindowTitle(title)
-        self.header.setText(title)
-        self.text_label.setText(text)
-        self.text_label.show()
-        self.repair_button.setVisible(repairable)
-        self._main_button().setDefault(True)        # Qt takes it from the other one
-        self._main_button().setFocus()
-        self.adjustSize()
+        self.repairable = repairable
+        self.set_title(title)
+        self.set_text(text)
+        self.set_button_visible(self.repair_button, repairable)
+        main = self._main_button()
+        self.set_default_button(main)
+        if self.phase() == 'shown':
+            main.setFocus()
 
     def _main_button(self):
-        return self.close_button if self.repair_button.isHidden() else self.repair_button
+        return self.repair_button if self.repairable else self.close_button
 
     def primary_button(self):
-        return self._main_button()                  # what Modal gives the keyboard when shown
+        return self._main_button()
 
 
 class UpdateController(QObject):
@@ -292,7 +293,10 @@ class UpdateController(QObject):
         app = QCoreApplication.instance()
         if app is not None:         # 「結束」 while an update waits: its file is of no use any more
             app.aboutToQuit.connect(self.cancel)
-        self.timer = None
+        self.timer = None            # the daily check (_schedule_checks)
+        self._first_check = None     # the check soon after start
+        self._started = False        # start() has run
+        self._recheck = False        # the channel changed while a check ran: ask again
         self.check_action = None
         self.update_action = None
         self.checkFinished.connect(self.on_check_finished)
@@ -354,15 +358,88 @@ class UpdateController(QObject):
         self.report_last_result()
         if self.install_dir and sys.platform == 'win32':
             QTimer.singleShot(RESTART_CHECK_DELAY_S * 1000, self, self.check_restart)
-        if self.updater is None or not self.auto_check:
-            if self.updater is not None:
-                print('updater: automatic checks off (updates.auto_check: false)')
+        self._started = True
+        if self.updater is None:
             return
-        QTimer.singleShot(updater.FIRST_CHECK_DELAY_S * 1000, lambda: self.check(manual=False))
-        self.timer = QTimer(self)
-        self.timer.setInterval(updater.CHECK_INTERVAL_S * 1000)
-        self.timer.timeout.connect(lambda: self.check(manual=False))
-        self.timer.start()
+        if self.auto_check:
+            self._schedule_checks()
+        else:
+            print('updater: automatic checks off (updates.auto_check: false)')
+
+    def _schedule_checks(self):
+        """The first check soon, then one every CHECK_INTERVAL_S: both are timers of this
+        object, so turning the setting off can stop them (#209). Idempotent."""
+        if self._first_check is None:
+            self._first_check = QTimer(self)
+            self._first_check.setSingleShot(True)
+            self._first_check.setInterval(updater.FIRST_CHECK_DELAY_S * 1000)
+            self._first_check.timeout.connect(lambda: self.check(manual=False))
+        if self.timer is None:
+            self.timer = QTimer(self)
+            self.timer.setInterval(updater.CHECK_INTERVAL_S * 1000)
+            self.timer.timeout.connect(lambda: self.check(manual=False))
+        if not self.timer.isActive():
+            self._first_check.start()
+            self.timer.start()
+
+    def _stop_checks(self):
+        for timer in (self._first_check, self.timer):
+            if timer is not None:
+                timer.stop()
+
+    # -- the settings, applied live (#209) -----------------------------------------------------
+
+    def apply_settings(self, auto_check, channel):
+        """`updates.auto_check` and `updates.channel` changed (main.on_settings_applied).
+
+        auto_check: turned on, the first check and the daily timer start as they do at start-up;
+        turned off, both stop (a check that is running ends and reports as usual). channel: the
+        next check uses it; a version announced on the old channel that the new one does not
+        offer is withdrawn, and one check runs at once."""
+        auto_check = auto_check is not False
+        if auto_check != self.auto_check:
+            self.auto_check = auto_check
+            if self._started and self.updater is not None:
+                if auto_check:
+                    print('updater: automatic checks on')
+                    self._schedule_checks()
+                else:
+                    print('updater: automatic checks off')
+                    self._stop_checks()
+        if self.updater is None:
+            return
+        channel = updater.normalize_channel(channel)
+        if channel == self.updater.channel:
+            return
+        print(f'updater: channel {self.updater.channel} -> {channel}')
+        self.updater.channel = channel
+        self._withdraw_unoffered(channel)
+        if not self._started:
+            return                  # start() has not run: the first check is still to come
+        if self.checking:
+            self._recheck = True    # the running check asked the old channel: its answer is dropped
+        else:
+            self.check(manual=False)
+
+    def _withdraw_unoffered(self, channel):
+        """The announced version is gone when `channel` does not offer its tag (an -rc after the
+        switch back to stable): the tray item, the page's state and its news dot, and the note that
+        it was announced. A download under way is not touched: it is the user's decision."""
+        pending = self.pending
+        if pending is None or updater.tag_version(pending.tag, channel) is not None:
+            return
+        if self.state in UNDER_WAY:
+            return
+        print(f'updater: {pending.version} is not offered on the {channel} channel any more')
+        self.announced.discard(pending.version)
+        self.pending = None
+        self._confirmed = False
+        self._phase = None
+        if self.last_check and self.last_check[0] == 'available':
+            self.last_check = None
+        if self.update_action is not None:
+            self.update_action.setVisible(False)
+        self.stateChanged.emit()
 
     def report_last_result(self):
         installed = getattr(self.updater, 'installed', None) or self.installed
@@ -435,6 +512,12 @@ class UpdateController(QObject):
             self.check_action.setEnabled(True)
         if self.state in UNDER_WAY:
             # confirmed while this check ran: `pending` is what is being installed
+            return
+        if self._recheck:
+            # the channel changed while it ran (#209): this answer is for the old one
+            self._recheck = False
+            self.stateChanged.emit()
+            self.check(manual=False)
             return
         if error is not None:
             self.last_check = ('error', str(error))
@@ -547,6 +630,7 @@ class UpdateController(QObject):
         upd, updates_dir, checks = self.updater, self.updates_dir, self._last_checks()
 
         def work():
+            updater.check_installer_allowed()               # #164: a policy forbids it: no download
             if folder:
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = upd.download(update, updates_dir, cancel=event,
@@ -563,6 +647,7 @@ class UpdateController(QObject):
         folder, before_install = self.install_dir, self.before_install
 
         def checks():
+            updater.check_installer_allowed()               # #164: a policy may have come since
             if folder:
                 updater.check_nothing_queued(folder)
             if before_install is not None:

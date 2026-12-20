@@ -37,6 +37,13 @@ cmake -B build -DGGML_VULKAN=ON             # 或 -DGGML_CUDA=ON；兩者都不�
 cmake --build build --config Release --target whisper whisper-stream-encode whisper-stream-decode
 ```
 
+**CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
+（`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
+這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
+`fe9bd16678ab4f07415ef5a73045abf6df8d33cd`，13 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
+（`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
+
 `whisper-stream.h` 會和 `whisper.h` 一起安裝。新的程式碼只用 C++11 與標準函式庫。
 
 ## 檢查
@@ -58,7 +65,8 @@ adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `ad
 
 patch 由 fork 的 `block-causal-189` branch 產生（`git format-patch 96ec4d9..block-causal-189`；先前的系列在
 `block-causal-m3b`，是它的前 10 個 commit）。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
-上 `git am` 一次，確認 tree hash 與 fork branch 的相同。
+上 `git am` 一次，確認 tree hash 與 fork branch 的相同，再把新的 tree hash 寫進 `pins.env` 與 `windows-msi.yml` 的
+`WHISPER_CPP_PATCHED_TREE`（建置會檢查它；兩個 workflow 的快取 key 含 patch 檔，所以換 patch 會自動重建）。
 
 ## 授權
 

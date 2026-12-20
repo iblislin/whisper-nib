@@ -33,6 +33,7 @@ from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402 
 from whisperwriter.semantic_qt import build_stylesheet, tokens  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 
 SCALES = (1.0, 1.25, 1.5, 2.0)
 LONG_CHORD = 'ctrl+alt+shift+scroll_lock'
@@ -107,7 +108,7 @@ class KeycapFit(unittest.TestCase):
         # test_label_font and test_rec_indicator pass or fail with the order of the modules.
         self.before = (APP.font(), APP.palette(), APP.styleSheet())
         self.addCleanup(self.restore)
-        theme.apply_theme(APP)        # the real base font and stylesheet
+        apply_theme_fresh(APP)        # the real base font and stylesheet
         self.font = APP.font()
 
     def restore(self):

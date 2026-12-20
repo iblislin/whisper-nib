@@ -43,10 +43,11 @@ from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
-from whisperwriter.semantic_qt import Table  # noqa: E402
+from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.tray import Tray  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
+from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
 from whisperwriter.ui.updates_block import UpdatesBlock  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
@@ -180,7 +181,7 @@ class TheTab(Case):
 
     def test_it_shows_the_version_and_the_channel(self):
         table = self.block.findChild(Table)
-        self.assertEqual([table.cell(r, 0).text() for r in range(table.row_count())],
+        self.assertEqual([table.cell(r, 0) for r in range(table.row_count())],
                          ['版本', '更新管道'])
 
     def test_without_an_updater_it_says_why_and_offers_nothing(self):
@@ -696,6 +697,162 @@ class WhatCountsAsBusy(Case):
         self.assertEqual(set(update_ui.BLOCKERS), names)
         for name in names:
             self.assertNotEqual(update_ui.blocker_text(name), update_ui.BLOCKERS[name], 'translated')
+
+
+class AppliedLive(Case):
+    """#209: updates.auto_check and updates.channel follow Apply, with no restart."""
+
+    def setUp(self):
+        super().setUp()
+        self.upd.channel = 'stable'
+        self.ctl.start()
+
+    def checks(self):
+        """(the first check is waiting, the daily timer is running)"""
+        return (self.ctl._first_check is not None and self.ctl._first_check.isActive(),
+                self.ctl.timer is not None and self.ctl.timer.isActive())
+
+    def announce(self, version):
+        """An update announced on the channel the updater has, with its tray item."""
+        self.ctl.add_actions(QMenu(), None)
+        self.ctl.on_check_finished(offer(version), None, False)
+
+    # -- auto_check -----------------------------------------------------------------------
+
+    def test_turning_it_on_starts_the_first_check_and_the_daily_timer(self):
+        self.assertEqual(self.checks(), (False, False), 'control: it was off at the start')
+        self.ctl.apply_settings(True, 'stable')
+        self.assertEqual(self.checks(), (True, True))
+        self.assertEqual(self.ctl._first_check.interval(), updater.FIRST_CHECK_DELAY_S * 1000)
+        self.assertTrue(self.ctl._first_check.isSingleShot())
+        self.assertEqual(self.ctl.timer.interval(), updater.CHECK_INTERVAL_S * 1000)
+
+    def test_the_first_check_asks_for_an_automatic_check(self):
+        self.ctl.apply_settings(True, 'stable')
+        with mock.patch.object(self.ctl, 'check') as check:
+            self.ctl._first_check.timeout.emit()
+            self.ctl.timer.timeout.emit()
+        self.assertEqual([c.kwargs for c in check.call_args_list], [{'manual': False}] * 2)
+
+    def test_turning_it_off_stops_both(self):
+        self.ctl.apply_settings(True, 'stable')
+        self.ctl.apply_settings(False, 'stable')
+        self.assertEqual(self.checks(), (False, False))
+        self.assertFalse(self.ctl.auto_check)
+
+    def test_turning_it_on_again_starts_them_again_and_twice_changes_nothing(self):
+        self.ctl.apply_settings(True, 'stable')
+        self.ctl.apply_settings(False, 'stable')
+        self.ctl.apply_settings(True, 'stable')
+        timers = (self.ctl._first_check, self.ctl.timer)
+        self.ctl.apply_settings(True, 'stable')
+        self.assertEqual(self.checks(), (True, True))
+        self.assertEqual((self.ctl._first_check, self.ctl.timer), timers, 'no second timer')
+
+    def test_a_change_before_the_start_is_left_to_the_start(self):
+        ctl = update_ui.UpdateController(
+            lambda _t, _m: None, lambda: None, auto_check=False, upd=self.upd,
+            updates_dir=self.upd.folder)
+        self.addCleanup(ctl.deleteLater)
+        with mock.patch('whisperwriter.updater.Worker') as worker:
+            ctl.apply_settings(True, 'beta')
+        worker.assert_not_called()
+        self.assertIsNone(ctl.timer)
+        self.assertEqual(self.upd.channel, 'beta')
+        ctl.start()
+        self.assertTrue(ctl.timer.isActive() and ctl._first_check.isActive())
+
+    def test_without_an_updater_nothing_is_scheduled(self):
+        self.ctl.updater = None
+        self.ctl.apply_settings(True, 'beta')
+        self.assertEqual(self.checks(), (False, False))
+
+    # -- channel --------------------------------------------------------------------------
+
+    def switch(self, channel, auto_check=False):
+        with mock.patch('whisperwriter.updater.Worker') as worker:
+            self.ctl.apply_settings(auto_check, channel)
+        return worker
+
+    def test_the_next_check_uses_the_new_channel(self):
+        worker = self.switch('beta')
+        self.assertEqual(self.upd.channel, 'beta')
+        worker.assert_called_once()
+
+    def test_an_unknown_channel_is_the_stable_one(self):
+        self.upd.channel = 'beta'
+        self.switch('nightly')
+        self.assertEqual(self.upd.channel, 'stable')
+
+    def test_the_same_channel_checks_nothing(self):
+        worker = self.switch('stable')
+        worker.assert_not_called()
+
+    def test_an_rc_announced_on_beta_is_withdrawn_when_stable_is_chosen(self):
+        self.upd.channel = 'beta'
+        window = self.build()
+        self.announce('0.3.4-rc.1')
+        self.assertEqual((self.ctl.state, self.ctl.pending.version), ('available', '0.3.4-rc.1'))
+        self.assertIn('0.3.4-rc.1', self.ctl.announced)
+        self.assertTrue(self.ctl.update_action.isVisible(), 'control: the tray item is on')
+        self.assertEqual(window.tabs.tab_mark(window.tabs.indexOf(window.tab_pages['updates'])),
+                         theme.BLUE, 'control: the dot is on')
+        self.assertIn('0.3.4-rc.1', window.updates_block.message.text(), 'control: the page says so')
+        changed = mock.Mock()
+        self.ctl.stateChanged.connect(changed)
+        worker = self.switch('stable')
+        self.assertIsNone(self.ctl.pending)
+        self.assertNotIn('0.3.4-rc.1', self.ctl.announced)
+        self.assertIsNone(self.ctl.last_check)
+        self.assertEqual(self.ctl.state, 'checking', 'nothing on offer, the check at once runs')
+        self.assertFalse(self.ctl.update_action.isVisible())
+        changed.assert_called()
+        self.assertIsNone(window.tabs.tab_mark(window.tabs.indexOf(window.tab_pages['updates'])))
+        self.assertNotIn('0.3.4-rc.1', window.updates_block.message.text())
+        worker.assert_called_once()           # and one check runs at once
+
+    def test_a_question_about_the_withdrawn_version_goes_away_with_it(self):
+        self.upd.channel = 'beta'
+        self.announce('0.3.4-rc.1')
+        self.ctl.start_update()
+        self.assertEqual(self.ctl.state, 'asking')
+        self.switch('stable')
+        self.assertNotEqual(self.ctl.state, 'asking')
+        self.assertIsNone(self.ctl._phase)
+        self.assertIsNone(self.ctl.pending)
+
+    def test_a_version_the_new_channel_offers_too_stays(self):
+        self.announce('0.3.4')
+        self.switch('beta')
+        self.assertEqual(self.ctl.pending.version, '0.3.4')
+        self.assertEqual(self.ctl.last_check[0], 'available')
+        self.assertIn('0.3.4', self.ctl.announced)
+
+    def test_a_download_under_way_is_not_withdrawn(self):
+        self.upd.channel = 'beta'
+        self.upd.steps = [self.gate]
+        self.announce('0.3.4-rc.1')
+        self.ctl.start_update()
+        self.ctl.confirm()
+        self.reach('downloading')
+        self.switch('stable')
+        self.assertEqual(self.ctl.state, 'downloading')
+        self.assertEqual(self.ctl.pending.version, '0.3.4-rc.1')
+
+    def test_a_check_running_for_the_old_channel_is_asked_again(self):
+        self.upd.channel = 'beta'
+        with mock.patch('whisperwriter.updater.Worker') as worker:
+            self.ctl.check(manual=False)
+            self.ctl.apply_settings(False, 'stable')
+            worker.assert_called_once()                   # not a second one beside it
+            self.ctl.on_check_finished(offer('0.3.4-rc.1'), None, False)   # the old channel's answer
+            self.assertEqual(worker.call_count, 2)        # asked again
+        self.assertIsNone(self.ctl.pending, 'the old answer was dropped')
+        self.assertEqual(self.ctl.state, 'checking')
+
+    def test_it_checks_at_once_also_with_the_automatic_checks_off(self):
+        self.assertFalse(self.ctl.auto_check)
+        self.switch('beta').assert_called_once()
 
 
 class InTheApplication(unittest.TestCase):

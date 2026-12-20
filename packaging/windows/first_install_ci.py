@@ -353,19 +353,47 @@ def has_progress(seen):
     return any(cls == PROGRESS_BAR for _, _, texts in seen for cls, _ in texts)
 
 
+CLOSING_SAMPLES = 3     # a dialog is torn down within a few samples (50 ms apart, plus the reading)
+
+
+def closing_dialogs(timeline):
+    """#227: the windows of `timeline` (msi_ui.watch's [state, samples] runs, the last one taken
+    after msiexec ended) that were a dialog of the package caught while it was torn down.
+
+    A dialog with no control at all is being built or destroyed, so one sample of it says nothing.
+    It is dropped only when the sample after it has no such window or shows it with the progress
+    bar, and it lasted at most CLOSING_SAMPLES samples. One that stays (it is still bare in the next
+    sample, or msiexec ended with it on screen, or it lasted longer) is reported like any other."""
+    dropped, kept = set(), set()
+    for i, (state, samples) in enumerate(timeline):
+        after = timeline[i + 1][0] if i + 1 < len(timeline) else None
+        for window in state:
+            if window[1] != MSI_DIALOG or window[2]:
+                continue
+            same = [w for w in after or () if w[:2] == window[:2]]
+            going = after is not None and all(has_progress([w]) for w in same)
+            (dropped if going and samples <= CLOSING_SAMPLES else kept).add(window)
+    return dropped - kept
+
+
 def run_by_hand(msi, label, shots, driver, *options):
     """msiexec /i <msi> with the full interface, which is what a double click runs (the log is the
-    only extra): (exit code, every window seen). `options`: /passive, to see what that shows."""
+    only extra): (exit code, every window seen, except a dialog caught while it closed).
+    `options`: /passive, to see what that shows."""
     cmd = ['msiexec', '/i', os.path.abspath(msi), *options,
            '/l*v', os.path.join(os.path.abspath(shots), f'{label}.log')]
     print('$', ' '.join(cmd), flush=True)
     proc = subprocess.Popen(cmd)
+    timeline = []
     try:
-        seen = msi_ui.watch(proc, driver, shots, label)
+        seen = msi_ui.watch(proc, driver, shots, label, timeline=timeline)
     except TimeoutError as e:
         fail(str(e))
     print(f'msiexec exit {proc.returncode}')
-    return proc.returncode, seen
+    closing = closing_dialogs(timeline)
+    if closing:
+        print(f'  not counted, a dialog seen while it closed: {sorted(closing)}', flush=True)
+    return proc.returncode, [w for w in seen if w not in closing]
 
 
 def only_progress_problem(seen, text):

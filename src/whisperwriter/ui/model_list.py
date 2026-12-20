@@ -11,8 +11,10 @@ tab, where the download used to be the 狀態 page's button and dialog.
      r3.2 q5_0     ...  ██░ 42%       [取消]
     下載位置：%LOCALAPPDATA%\\WhisperWriter\\models  [開啟資料夾]
 
-One row per models.MODEL_ASSETS entry (a semantic_qt Table): its name, size and state, and one
-action. The states, strongest first:
+One row per models.MODEL_ASSETS entry (the app's fomantic-qt Table, ui/widgets/table.py, #16 F8):
+its name, size and state, and one action. The name, the size and the action are `collapsing`
+columns (their text on one line, never wrapped); the state takes the rest. The states, strongest
+first:
 
     downloading  fomantic-qt's compact DownloadRow: a bar and 「N%」, the megabytes in its
                  tooltip; 「檢查中…」 while its checksum is verified   「取消」
@@ -28,13 +30,24 @@ action. The states, strongest first:
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
 undone by 還原. The list follows the field, not the stored value.
 
-The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows are the table above, the
-older rounds are one fomantic-qt Accordion item under it, closed at first, whose content is a second
-table with the same columns (the header above serves both) and whose title carries the summary
-「N 個模型，M 個已下載」. It opens by itself, with no slide while the list is built and with one
-after that, when a row the user works with comes into it (the model in use, which is also what a
-row picked with 「使用」 or a path typed into the field becomes, or a download in progress); nothing
-closes it but the user, and a row that stays under work does not reopen what the user closed.
+The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows come first under the
+「最新」 group row, and the older rounds are under 「舊版」, a collapsible group row of the same table
+(fomantic-qt's: the accordion's chevron, the summary 「N 個模型，M 個已下載」, its slide). Its rows
+stay in the same table, so they line up with the columns above, and a closed row still counts for
+the column widths:
+
+     最新
+     r6 q8_0 ...
+     > 舊版  4 個模型，1 個已下載
+     r4 q8_0 ...          (while open)
+
+It opens by itself, with no slide while the list is built and with one after that, when a row the
+user works with comes into it (the model in use, which is also what a row picked with 「使用」 or a
+path typed into the field becomes, or a download in progress); nothing closes it but the user, a
+row that stays under work does not reopen what the user closed, and its row takes the keyboard
+focus (Tab; Enter or Space toggles it). While it slides, the rows above it never move (one painted
+table), and the page around the table grows or shrinks with it in the same pass
+(`Table.grow_with_page`), so nothing above the table moves either.
 
 The rows read update_ui.ModelController, which does every slow thing on a worker thread (the
 listing, hashing, the download); the list only looks at the disk with cheap stat calls.
@@ -43,22 +56,21 @@ A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); 
 window never names the setting.
 """
 import os
-import re
 
-from fomantic_qt.accordion import Accordion
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton,
-                               QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+                               QWidget)
 
 from whisperwriter import ct2_models
 from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Span, Table
+from whisperwriter.semantic_qt import Message
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.table import Block, Table, group
 from whisperwriter.ui import theme
 
 CONTEXT = 'model_list'
@@ -191,69 +203,6 @@ class StateCell(QWidget):
             row.set_bytes(done, total)
 
 
-class FlushLayout(QLayout):
-    """One fomantic-qt widget laid out flush with its neighbours.
-
-    A `BoxWidget` (the Accordion) keeps `margins` free on every side of its box for the shadow of
-    a variant that has one; this one does not, so its title would sit 4 px inside the table above
-    and the rows in it 4 px off their columns. Qt's own layouts take no negative margins (measured:
-    ignored), so this layout gives the widget a rectangle larger than its own by `margins` on
-    each side, and reports the sizes less them."""
-
-    def __init__(self, widget, parent=None):
-        super().__init__(parent)
-        self._items = []
-        self._widget = widget
-        self.setContentsMargins(0, 0, 0, 0)
-        self.addWidget(widget)
-
-    def _grow(self):
-        top, right, bottom, left = (round(m) for m in self._widget.margins)
-        return top, right, bottom, left
-
-    def addItem(self, item):
-        self._items.append(item)
-
-    def count(self):
-        return len(self._items)
-
-    def itemAt(self, index):
-        return self._items[index] if 0 <= index < len(self._items) else None
-
-    def takeAt(self, index):
-        return self._items.pop(index) if 0 <= index < len(self._items) else None
-
-    def setGeometry(self, rect):
-        super().setGeometry(rect)
-        top, right, bottom, left = self._grow()
-        grown = rect.adjusted(-left, -top, right, bottom)
-        item = self._items[0]
-        # as tall as its content needs at that width, never as tall as the room (a layout item
-        # would do this itself)
-        grown.setHeight(min(grown.height(), item.heightForWidth(grown.width())
-                            if item.hasHeightForWidth() else item.sizeHint().height()))
-        # the widget itself, not its layout item: the item keeps a widget inside the rectangle
-        # its size policy allows and would pull the grown one back in by 4 px
-        self._widget.setGeometry(grown)
-
-    def _less(self, size):
-        top, right, bottom, left = self._grow()
-        return QSize(max(0, size.width() - left - right), max(0, size.height() - top - bottom))
-
-    def sizeHint(self):
-        return self._less(self._items[0].sizeHint())
-
-    def minimumSize(self):
-        return self._less(self._items[0].minimumSize())
-
-    def hasHeightForWidth(self):
-        return self._items[0].hasHeightForWidth()
-
-    def heightForWidth(self, width):
-        top, right, bottom, left = self._grow()
-        return max(0, self._items[0].heightForWidth(width + left + right) - top - bottom)
-
-
 class ModelList(QWidget):
     """The block itself. `path_value()` is the model path field's current value (None when
     unset); `useRequested(path)` asks the owner to put `path` into that field."""
@@ -275,41 +224,33 @@ class ModelList(QWidget):
         self.title.setObjectName('model_list_title')
         self.title.setProperty(ROLE, 'field-label')
         layout.addWidget(self.title)
-        # the name and the size never wrap (_fit_columns); the state takes the rest
+        # the name, the size and the action never wrap (`collapsing`); the state takes the rest
         headers = [tr(HEADER_MODEL), tr(HEADER_SIZE), tr(HEADER_STATE), tr(HEADER_ACTION)]
-        self.table = Table(headers, stretch=(0, 0, 1, 0))
+        self.table = Table(headers, collapsing=self.collapsing_columns())
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
         self._buttons = {}          # key -> QPushButton
         self._states = {}           # key -> the state shown
         rows = []
-        fold_rows = []              # the rows of the folded group (#188), a table of their own
-        self.row_of = {}            # key -> its row of ITS table (a group's title takes a row)
-        self.table_of = {}          # key -> the table the row is in
-        self.group_rows = []        # the rows of `table` that only name a group
-        self.group_members = {}     # a group's title row -> the keys under it
-        self.fold_keys = []         # the keys under the accordion's title
+        self.row_of = {}            # key -> its row of the table (a group's title takes a row)
+        self.group_rows = []        # the rows that only name a group (the folded one's apart)
+        self.group_members = {}     # a group's title row (the folded one's too) -> its keys
+        self.fold_keys = []         # the keys under the collapsible title row
+        self.fold_row = None        # the collapsible title row (#188), None when nothing folds
         folded_titles = {tr(g) for g in self.folded_groups}
         groups = self.groups()
         self.fold_title = next((t for t, _ in groups if t and t in folded_titles), None)
-        # the folded group's rows are a table of their own (same columns, no header) in the
-        # accordion's content; the other groups stay in `table`
-        self.fold_table = None
-        if self.fold_title is not None:
-            self.fold_table = Table(headers, stretch=(0, 0, 1, 0))
-            self.fold_table.setObjectName('model_list_fold_table')
-            for column in range(self.fold_table.column_count()):
-                self.fold_table.header_cell(column).hide()
-        for title, group in groups:
+        for title, members in groups:
             folded = title is not None and title == self.fold_title
             if folded:
-                self.fold_keys = [s.key for s in group]     # its title is the accordion's
+                self.fold_row = len(rows)
+                self.fold_keys = [s.key for s in members]
             elif title:
                 self.group_rows.append(len(rows))
-                self.group_members[len(rows)] = [s.key for s in group]
-                rows.append(Span(title, bold=True))
-            target = fold_rows if folded else rows
-            for spec in group:
+            if title:
+                self.group_members[len(rows)] = [s.key for s in members]
+                rows.append(group(title, collapsible=folded))
+            for spec in members:
                 cell = StateCell(wrap=self.compact)
                 button = QPushButton()
                 button.setObjectName(f'model_list_{spec.key}_button')
@@ -317,31 +258,22 @@ class ModelList(QWidget):
                 button.clicked.connect(lambda _checked=False, key=spec.key: self.act(key))
                 self._cells[spec.key] = cell
                 self._buttons[spec.key] = button
-                self.row_of[spec.key] = len(target)
-                self.table_of[spec.key] = self.fold_table if folded else self.table
-                target.append([self.row_name(spec), DASH, cell, button])
+                self.row_of[spec.key] = len(rows)
+                # the state fills its cell and wraps at a space in a narrow window (a block)
+                rows.append([self.row_name(spec), DASH, Block(cell), button])
         self.table.set_rows(rows)
-        if self.fold_table is not None:
-            self.fold_table.set_rows(fold_rows)
-        for table in self.tables():
-            if self.compact:            # a header never wraps (it keeps its left padding, see
-                for column in range(table.column_count()):          # _fit_columns)
-                    table.header_cell(column).setWordWrap(False)
+        for column in self.narrow_columns():
+            # a width of 1 px: the column is its longest word wide, and gets none of the rest
+            self.table.set_column_width(column, 1)
         for spec in self.specs:
-            self.cell(spec.key, 0).setToolTip(self.row_tip(spec))
+            self.table.set_tooltip(self.row_of[spec.key], 0, self.row_tip(spec))
         layout.addWidget(self.table)
-        # the folded group (#188): one accordion item, closed until something the user works with
-        # is inside (_open_for_work). The accordion owns the table from here on.
-        self.accordion = self.fold_layout = None
+        # the folded group (#188): closed until something the user works with is inside
+        # (_show_fold); while it slides the page grows with the table in the same pass
         self._working = set()       # the folded keys the user was working with at the last refresh
         self._settled = False       # False until the first refresh has run (it opens with no slide)
-        if self.fold_table is not None:
-            self.accordion = Accordion(
-                [(self.fold_title, self.fold_table, '')], width=None, exclusive=False,
-                focusable_titles=True)
-            self.accordion.setObjectName('model_list_fold')
-            self.fold_layout = FlushLayout(self.accordion)
-            layout.addLayout(self.fold_layout)
+        if self.fold_row is not None:
+            self.table.grow_with_page()
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
@@ -378,13 +310,15 @@ class ModelList(QWidget):
         """The rows, in order."""
         return list(models.MODEL_ASSETS)
 
-    def no_wrap_columns(self):
-        """The columns whose cells never wrap (their width is the widest cell unwrapped)."""
-        return (1,)             # the size; the others give way in the narrowest window
+    def collapsing_columns(self):
+        """The columns whose cells never wrap and that take no extra width: the size and the
+        action (as wide as the widest button)."""
+        return (1, 3)
 
-    def breaking_columns(self):
-        """The columns that may break at a space or a hyphen when the window is narrow (their
-        minimum is the longest piece); the others keep `no_wrap_columns`."""
+    def narrow_columns(self):
+        """The columns as narrow as their longest word (a name breaks at a space): the name. The
+        state takes all the width left (#53's rule: a short name like 「r3.2 q8_0」 is never cut
+        inside a word)."""
         return (0,)
 
     def groups(self):
@@ -459,27 +393,42 @@ class ModelList(QWidget):
     def keys(self):
         return [spec.key for spec in self.specs]
 
-    def tables(self):
-        """The tables of rows: `table`, then the accordion's content when a group is folded."""
-        return [self.table] if self.fold_table is None else [self.table, self.fold_table]
-
     def cell(self, key, column):
-        """The cell of `key`'s row in `column` (a QLabel, or the frame around a widget)."""
-        return self.table_of[key].cell(self.row_of[key], column)
+        """The cell of `key`'s row in `column`: its text, or its widget."""
+        return self.table.cell(self.row_of[key], column)
+
+    def cell_tooltip(self, key, column):
+        return self.table.tooltip(self.row_of[key], column)
 
     def set_cell_text(self, key, column, text):
-        self.table_of[key].set_text(self.row_of[key], column, text)
+        self.table.set_text(self.row_of[key], column, text)
 
     def summary_text(self):
-        """「N 個模型，M 個已下載」 for the folded group, from the states last shown."""
-        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE)
+        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row in use
+        counts only with a copy on this computer: a CT2 stock size named by the settings file is
+        in use before it is downloaded (#205)."""
+        specs = {s.key: s for s in self.specs}
+        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE
+                   and (self._states.get(key) != 'in_use' or self.local_files(specs[key])))
         # a literal context and text, with a count: that is what lupdate reads as a plural text
         return translate('model_list', '%n model(s), {downloaded} downloaded', '',
                          len(self.fold_keys)).format(downloaded=have)
 
+    @property
+    def title_rows(self):
+        """Every group's title row, the collapsible one included, top to bottom."""
+        return sorted(self.group_members)
+
+    def fold_phase(self):
+        """'closed', 'opening', 'open' or 'closing' (None when no group is folded)."""
+        return None if self.fold_row is None else self.table.group_phase(self.fold_row)
+
+    def fold_summary(self):
+        return '' if self.fold_row is None else self.table.summary(self.fold_row)
+
     def folded_open(self):
         """Whether the folded group's rows are open (False when no group is folded)."""
-        return self.accordion is not None and self.accordion.phase(0) in ('open', 'opening')
+        return self.fold_row is not None and self.table.group_open(self.fold_row)
 
     def working_keys(self):
         """The folded rows the user is working with: the model in use (the list follows the
@@ -560,86 +509,28 @@ class ModelList(QWidget):
         folder = self.folder()
         self.folder_label.set_full_text(tr(FOLDER).format(folder=folder))
         self.folder_label.setToolTip(folder)
-        self._fit_columns()
 
     def _show_rows(self):
         """Leave out the rows `row_hidden` names, and a group none of whose rows is shown."""
         hidden = {spec.key: self.row_hidden(spec) for spec in self.specs}
         self.hidden_keys = {key for key, gone in hidden.items() if gone}
         for key, gone in hidden.items():
-            for column in range(self.table.column_count()):
-                self.cell(key, column).setVisible(not gone)
+            self.table.set_row_hidden(self.row_of[key], gone)
         for row, keys in self.group_members.items():
-            shown = any(not hidden[key] for key in keys)
-            for column in range(self.table.column_count()):
-                self.table.cell(row, column).setVisible(shown)
+            self.table.set_row_hidden(row, all(hidden[key] for key in keys))
 
     def _show_fold(self):
-        """The accordion's summary, and it opens when a row the user works with has come into the
-        folded group (#188): no slide while the list is being built, a slide after. Nothing here
-        ever closes it, and a row that stays under work does not reopen what the user closed."""
-        accordion = self.accordion
-        if accordion is None:
+        """The folded group's summary, and it opens when a row the user works with has come into
+        it (#188): no slide while the list is being built, a slide after. Nothing here ever
+        closes it, and a row that stays under work does not reopen what the user closed."""
+        if self.fold_row is None:
             return
-        accordion.set_summary(0, self.summary_text())
+        self.table.set_summary(self.fold_row, self.summary_text())
         working = self.working_keys()
         arrived = working - self._working
         self._working = working
         if arrived and not self.folded_open():
-            accordion.open(0, animate=self._settled)
-
-    def _fit_columns(self):
-        """The name and size columns as wide as their widest cell unwrapped (as the 狀態 page's
-        item column, #53): a column of Ignored-policy cells otherwise shrinks until a short
-        name like 「r3.2 q8_0」 breaks in two. Follows the font, the scale and the language."""
-        grids = [table.findChild(QGridLayout) for table in self.tables()]
-        # the folded rows are a second table: its columns get the same widths, so the rows under
-        # the accordion line up with the ones above it (only `table` has a title row or a header)
-        body = [(self.table, r) for r in range(self.table.row_count())
-                if r not in self.group_rows]      # a group's title row is no name: it spans the
-        if self.fold_table is not None:           # row and takes no width
-            body += [(self.fold_table, r) for r in range(self.fold_table.row_count())]
-        for column in self.no_wrap_columns():
-            width = 0
-            for cell in [self.table.header_cell(column)] + [t.cell(r, column) for t, r in body]:
-                wrapped = cell.wordWrap()
-                cell.setWordWrap(False)
-                need = cell.sizeHint().width()
-                cell.setWordWrap(wrapped)
-                if self.compact and cell is self.table.header_cell(column):
-                    # a compact list's header may lose half of its right padding (table.css:
-                    # .7em, so .35em) rather than widen the column: the narrowest window must
-                    # still fit, and the text itself is never cut
-                    need -= theme.px(theme.TABLE_HEADER_PADDING_EM[1] / 2, _base(cell))
-                width = max(width, need)
-            for grid in grids:
-                grid.setColumnMinimumWidth(column, width)
-        for column in self.breaking_columns():
-            # as wide as its longest piece between break points (a space or a hyphen) plus the
-            # cell's padding: a name only breaks in the narrowest window, where the page must fit
-            width = 0
-            for t, r in body:
-                cell = t.cell(r, column)
-                wrapped = cell.wordWrap()
-                cell.setWordWrap(False)
-                text = cell.text().replace(chr(0x200b), '')
-                padding = cell.sizeHint().width() - cell.fontMetrics().horizontalAdvance(text)
-                cell.setWordWrap(wrapped)
-                piece = max((cell.fontMetrics().horizontalAdvance(p)
-                             for p in re.split(r'(?<=[- ])', text)), default=0)
-                width = max(width, padding + piece)
-            header = self.table.header_cell(column)      # the header text is never cut either
-            width = max(width, header.sizeHint().width()
-                        - theme.px(theme.TABLE_HEADER_PADDING_EM[1] / 2, _base(header)))
-            for grid in grids:
-                grid.setColumnMinimumWidth(column, width)
-        if self.fold_table is not None:
-            # the action column is as wide as its widest button, which differs between the two
-            # tables (「使用」 against the download icon): make it the same in both
-            last = self.table.column_count() - 1
-            width = max(t.cell(r, last).sizeHint().width() for t, r in body)
-            for grid in grids:
-                grid.setColumnMinimumWidth(last, width)
+            self.table.open_group(self.fold_row, animate=self._settled)
 
     def size_text(self, spec):
         remote = self.controller.remote(spec.key) if self.controller is not None else None
@@ -746,9 +637,13 @@ class Ct2ModelList(ModelList):
     name, size, state and action; the model path is a FOLDER, so 「使用」 puts the downloaded
     folder into it. With no path the row 「使用中」 is the stock size the settings file names
     (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
-    still loads. `name_value()` is that stored name."""
+    still loads. `name_value()` is that stored name.
 
-    folded_groups = ()          # every group is in view (its own 「WhisperNib, older」 included)
+    The original OpenAI sizes fold as the whisper.cpp list's older rounds do (#205, maintainer
+    2026-12-20): a collapsible row, closed at first, that opens by itself when the model in use or
+    a download is among them; our own groups stay in view."""
+
+    folded_groups = (GROUP_OPENAI,)
 
     def __init__(self, path_value=None, name_value=None, parent=None):
         self.name_value = name_value or (lambda: None)
@@ -769,9 +664,7 @@ class Ct2ModelList(ModelList):
         return groups + [(tr(GROUP_OPENAI), stock)]
 
     def row_name(self, spec):
-        # a size such as medium.en may break after its dot in the narrowest window (a zero-width
-        # space; the text a person reads is spec.name)
-        return re.sub(r'\.(?=[a-z])', lambda m: '.' + chr(0x200b), spec.name)
+        return spec.name
 
     def row_tip(self, spec):
         return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)

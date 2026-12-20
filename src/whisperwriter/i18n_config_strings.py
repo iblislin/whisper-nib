@@ -149,5 +149,5 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:updates.auto_check', 'Auto check'),
     QT_TRANSLATE_NOOP('config:updates.auto_check', "Look for a new version soon after start and then once a day.\n\nA new version is only announced (a notification and a tray menu item); nothing is downloaded until you choose it and confirm. The tray item 'Check for updates' checks at any time."),
     QT_TRANSLATE_NOOP('config:updates.channel', 'Channel'),
-    QT_TRANSLATE_NOOP('config:updates.channel', 'Which versions are offered.\n• stable: released versions only.\n• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.\n\nTakes effect after the program restarts.'),
+    QT_TRANSLATE_NOOP('config:updates.channel', 'Which versions are offered.\n• stable: released versions only.\n• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.'),
 )
