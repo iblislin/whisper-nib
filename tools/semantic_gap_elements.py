@@ -110,9 +110,9 @@ ELEMENTS = [
             notes='#198 (fomantic-qt row `checkbox`, 0.8.1): `ui/widgets/toggle.py` is a `Toggle(Checkbox)` '
                   'adapter that keeps `Toggle(text, checked)`; the list editor\'s toggle cells are '
                   '`checkbox.paint_toggle`. The label text .95 black while pressed or on '
-                  '(checkbox.css `input:active ~ label`) is the module\'s own. Two deviations in the '
+                  '(checkbox.css `input:active ~ label`) is the module\'s own. One deviation in the '
                   'adapter: Enter is not taken (the window\'s default button gets it; the module '
-                  'toggles on it), and `sizeHint` is as wide as the drawn text (temporary)',
+                  'toggles on it)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
     element('Text input', ['QLineEdit'], 'elements/input: ui input', STYLED, None,
@@ -194,9 +194,9 @@ ELEMENTS = [
             notes='the harness has no delete icon yet; a chip has no hover look in Fomantic (only a '
                   'link label has)'),
     # -- tables and lists ------------------------------------------------------------------------
-    element('Table', ['semantic_qt.Table', 'fomantic_qt.table._GroupClip'],
+    element('Table', ['fomantic_qt.table.Table', 'fomantic_qt.table._GroupClip'],
             'collections/table: ui compact celled striped selectable table, with collapsible '
-            'group rows', STYLED, None, S(hover=Y, active=Y, focus=Y), 'painted',
+            'group rows', HARNESS, 'table', S(hover=Y, active=Y, focus=Y), 'painted',
             notes='#205 (#16 F8): ui/widgets/table.py over fomantic-qt\'s `Table`, every cell '
                   'painted by it; every table of the app but the recent errors (an item view, '
                   'below). The `active` row is the open transcript (`tr.active`). A group title '
@@ -204,7 +204,7 @@ ELEMENTS = [
                   '(the whisper.cpp list\'s 「舊版」, #188): the accordion\'s chevron, summary, '
                   'slide and focusable row (Tab, Enter / Space), an extension (deviation '
                   '`table-collapsible-rows`); `_GroupClip` holds the widgets of a group\'s rows. '
-                  'harness after #205 (the walked class is the app\'s subclass)'),
+                  '`harness` since #198: the walk reports the app\'s subclass as the fomantic_qt class it is'),
     element('Table as an item view', ['ErrorTable[table]', 'ErrorListView[error-list]', 'ErrorHeader'],
             'collections/table: ui compact celled striped selectable table', STYLED, None,
             S(Y, NA, Y, NA, NA), 'painted',

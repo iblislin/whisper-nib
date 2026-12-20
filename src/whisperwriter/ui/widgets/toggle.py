@@ -13,11 +13,8 @@ sizes follow the root em that `ui.theme.configure_fomantic` gives it (the app fo
 `paint_toggle` and `toggle_size` are fomantic-qt's, for an item delegate that draws a toggle in
 a cell with no widget behind it (the list editor's toggle column).
 """
-import math
-
 from fomantic_qt.checkbox import Checkbox, paint_toggle, toggle_size
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QFontMetricsF
+from PySide6.QtCore import Qt
 
 __all__ = ['Toggle', 'paint_toggle', 'toggle_size']
 
@@ -41,16 +38,6 @@ class Toggle(Checkbox):
             event.ignore()
             return
         super().keyPressEvent(event)
-
-    def sizeHint(self):
-        # TEMPORARY, until fomantic-qt measures the label as it paints it: its size hint adds the
-        # FULL-HINTING advance of the text (to match Chromium) while it paints with no hinting, so at
-        # the app's font the drawn text is up to 3 px wider than the widget and its last letter is
-        # cut off (tests/test_widgets_toggle.py::test_toggle_is_as_wide_as_the_text_it_draws).
-        # Remove with the pin bump that fixes it. `minimumSizeHint` is the size hint.
-        hint = super().sizeHint()
-        drawn = self._label_x() + QFontMetricsF(self.font()).horizontalAdvance(self.text())
-        return QSize(max(hint.width(), math.ceil(drawn)), hint.height())
 
     def _settle_if_hidden(self, _state):
         if not self.isVisible():

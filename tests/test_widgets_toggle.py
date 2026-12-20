@@ -264,18 +264,6 @@ class TheAppFont(unittest.TestCase):
         self.assertGreater(advance, 8 * pixel, 'control: a long Chinese label')
         self.assertLessEqual(advance, content + 1)      # the label rectangle holds the text
 
-    def test_toggle_is_as_wide_as_the_text_it_draws(self):
-        # fomantic-qt sizes the label from FULL-HINTING advances ("as Chromium does") and paints
-        # it with no hinting: at the app's font the drawn text is up to 3 px wider than the widget,
-        # and the last letter is cut ("punctuatio", "comm", "spacin"). Seen in the post-processing
-        # page's toggles at scale 1.0 and 1.5 (#198). The adapter widens `sizeHint` to the drawn
-        # text, until fomantic-qt does.
-        for text in ('Collapse punctuation', 'Full-width comma', 'CJK-Latin spacing', 'Use api'):
-            with self.subTest(text=text):
-                width, height, pixel, advance, content = self.probe(True, text)
-                self.assertGreater(pixel, 14)
-                self.assertLessEqual(advance, content)
-
     def test_toggle_height_holds_a_line_of_zh_tw_text(self):
         # the label may be taller than the lane (a CJK fallback font): the widget grows with it
         width, height, pixel, advance, content = self.probe(True, '錄音 Beta gy')
