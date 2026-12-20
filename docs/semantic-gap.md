@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 0 | 51 | 7 | 58 |
-| after rc.5 | 0 | 54 | 4 | 58 |
+| start of rc.5 | 0 | 52 | 7 | 59 |
+| after rc.5 | 0 | 55 | 4 | 59 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -55,7 +55,8 @@ States still **missing** where Fomantic defines them and the application can rea
 | Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
 | Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
-| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 10 scenes |  |
+| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 9 scenes |  |
+| Table (fomantic-qt) | collections/table: ui compact celled striped selectable table, with collapsible group rows | styled |  | yes | yes | yes | n/a | n/a | seen in 1 scene |  |
 | Table as an item view | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | yes | n/a | n/a | seen in 1 scene |  |
 | List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
@@ -65,7 +66,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
 | Progress | modules/progress: ui primary progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 5 scenes |  |
-| Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | seen in 1 scene |  |
+| Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
 | Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
@@ -108,7 +109,8 @@ Notes per element:
 - **Restart badge**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
 - **Keycap**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
 - **Chip**: the harness has no delete icon yet; a chip has no hover look in Fomantic (only a link label has)
-- **Table**: row hover is the `semanticHover` property set on every cell of the row (semantic_qt/table.py)
+- **Table**: row hover is the `semanticHover` property set on every cell of the row (semantic_qt/table.py); being replaced by the fomantic-qt table below (#205)
+- **Table (fomantic-qt)**: #205 (#16 F8): ui/widgets/table.py over fomantic-qt's `Table`, every cell painted by it; the model lists so far. A group title row may be collapsible (the whisper.cpp list's 「舊版」, #188): the accordion's chevron, summary, slide and focusable row (Tab, Enter / Space), an extension (deviation `table-collapsible-rows`); `_GroupClip` holds the widgets of a group's rows. harness after #205 (the walked class is the app's subclass)
 - **Table as an item view**: ui/error_list.py (#110): the recent errors as a QListView with a delegate that paints the rows from the same tokens as `Table` (stripe, hover over the whole row, dividers, `.ui.compact.table td` padding), under a painted header; only the rows on screen are painted and no widget is made per row. Hover is the delegate's row under the pointer, focus a 1 px outline on the current row, and the 「詳細」「複製」 cells are painted `ui button`s (hover and pressed looks)
 - **History list**: row hover and selection are now also in the application stylesheet (`QListWidget::item:hover` / `:selected`), the same values as the panel's own
 - **Message**: collections/message is pending in the harness
@@ -155,7 +157,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
-- **main window / 模型**: Accordion, Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table (fomantic-qt), Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider (with value read-out), Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Right labeled number input, Scroll bar, Toggle

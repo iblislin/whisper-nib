@@ -196,7 +196,16 @@ ELEMENTS = [
             'collections/table: ui compact celled striped selectable table', STYLED, None,
             S(Y, NA, NA, NA, NA), 'painted',
             notes='row hover is the `semanticHover` property set on every cell of the row '
-                  '(semantic_qt/table.py)'),
+                  '(semantic_qt/table.py); being replaced by the fomantic-qt table below (#205)'),
+    element('Table (fomantic-qt)', ['semantic_qt.Table', 'fomantic_qt.table._GroupClip'],
+            'collections/table: ui compact celled striped selectable table, with collapsible '
+            'group rows', STYLED, None, S(hover=Y, active=Y, focus=Y), 'painted',
+            notes='#205 (#16 F8): ui/widgets/table.py over fomantic-qt\'s `Table`, every cell '
+                  'painted by it; the model lists so far. A group title row may be collapsible '
+                  '(the whisper.cpp list\'s 「舊版」, #188): the accordion\'s chevron, summary, '
+                  'slide and focusable row (Tab, Enter / Space), an extension (deviation '
+                  '`table-collapsible-rows`); `_GroupClip` holds the widgets of a group\'s rows. '
+                  'harness after #205 (the walked class is the app\'s subclass)'),
     element('Table as an item view', ['ErrorTable[table]', 'ErrorListView[error-list]', 'ErrorHeader'],
             'collections/table: ui compact celled striped selectable table', STYLED, None,
             S(Y, NA, Y, NA, NA), 'painted',
