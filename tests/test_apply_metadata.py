@@ -99,8 +99,8 @@ TABLE = {
     'misc.transcripts_low_priority': (LIVE, 'TranscriptQueue asks it when a job starts (#79)'),
     'correction_popup.hotkey': (LIVE, 'the hotkey controller re-registers it'),
     'correction_popup.history_length': (LIVE, 'CorrectionState.reload reads it per reload'),
-    'updates.auto_check': (RESTART, 'UpdateController is built once'),
-    'updates.channel': (RESTART, 'the updater is built once for a channel'),
+    'updates.auto_check': (LIVE, 'UpdateController.apply_settings starts / stops its timers (#209)'),
+    'updates.channel': (LIVE, 'UpdateController.apply_settings switches the updater (#209)'),
 }
 
 
@@ -214,6 +214,14 @@ PROOFS = {
     'correction_popup.hotkey': ('test_winq_settings:Panel.test_a_hotkey_edit_re_registers_live',),
     'correction_popup.history_length':
         ('test_correction_history:LimitFromTheSetting.test_the_setting_is_read_again_on_every_reload',),
+    'updates.auto_check':
+        ('test_updates_tab:AppliedLive.test_turning_it_off_stops_both',
+         'test_updates_tab:AppliedLive.test_turning_it_on_starts_the_first_check_and_the_daily_timer',
+         'test_apply_dispatch:Dispatch.test_an_update_setting_reaches_the_update_controller'),
+    'updates.channel':
+        ('test_updates_tab:AppliedLive.test_an_rc_announced_on_beta_is_withdrawn_when_stable_is_chosen',
+         'test_updates_tab:AppliedLive.test_the_next_check_uses_the_new_channel',
+         'test_apply_dispatch:Dispatch.test_an_update_setting_reaches_the_update_controller'),
 }
 
 

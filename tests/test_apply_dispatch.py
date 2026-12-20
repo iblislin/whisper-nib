@@ -46,6 +46,7 @@ class Host:
     _engine_rebuilt = main.WhisperWriterApp._engine_rebuilt
     _show_reloading = main.WhisperWriterApp._show_reloading
     start_result_thread = main.WhisperWriterApp.start_result_thread
+    apply_update_settings = main.WhisperWriterApp.apply_update_settings
 
     def _run_off_gui(self, work, done):
         """The worker thread and the queued signal are tests/test_status_wiring.py's subject;
@@ -58,6 +59,7 @@ class Host:
 
     def __init__(self):
         self.key_listener = mock.Mock()
+        self.update_controller = mock.Mock()
         self.settings_window = mock.Mock()
         self.apply_status_indicator = mock.Mock()
         self.attach_backend_notices = mock.Mock()
@@ -133,6 +135,20 @@ class Dispatch(Base):
     def test_the_status_indicator_is_created_or_removed(self):
         self.host.on_settings_applied('live', ['misc.status_indicator'])
         self.host.apply_status_indicator.assert_called_once_with()
+
+    def test_an_update_setting_reaches_the_update_controller(self):
+        self.cm.config['updates']['auto_check'] = False
+        self.cm.config['updates']['channel'] = 'beta'
+        self.host.on_settings_applied('live', ['updates.channel'])
+        self.host.update_controller.apply_settings.assert_called_once_with(False, 'beta')
+
+    def test_other_settings_leave_the_update_controller_alone(self):
+        self.host.on_settings_applied('live', ['misc.print_to_terminal'])
+        self.host.update_controller.apply_settings.assert_not_called()
+
+    def test_a_build_without_an_update_controller_ignores_an_update_setting(self):
+        self.host.update_controller = None
+        self.host.on_settings_applied('live', ['updates.auto_check'])
 
     def test_reload_backend_rebuilds_once(self):
         self.host.on_settings_applied('reload_backend', ['model_options.local.model',
