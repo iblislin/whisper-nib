@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# 模型系譜（2026-12-12；2026-12-17 補上 r6）
+# 模型系譜（2026-12-12；2026-12-17 補上 r6；2026-12-20 補上串流模型與 RoPE 計畫）
 
 WhisperNib 用過與正在訓練的每個模型：它的基底、訓練資料（**有沒有維護者本人的聲音**）、
 decoder 層數、在哪裡發佈，以及主要的評估數字。每一輪都是**從基底模型重新訓練一個 LoRA**
@@ -11,7 +11,11 @@ decoder 層數、在哪裡發佈，以及主要的評估數字。每一輪都是
 r4 與 r5t 見 [`r4-results.md`](r4-results.md)，已發佈模型的 model card 在 [`models/`](models/)
 （r6 的資料授權見 [`train-data-licences.md`](train-data-licences.md)）。
 相關 issue：#63（teacher／decoder 深度）、#66（串流與減少錯字的總目標）、#70（方案 B）、
-#74（Colab 訓練與 large-v3 teacher）、#111（r6）。
+#74（Colab 訓練與 large-v3 teacher）、#111（r6）、#71／#72（串流）、#177（r7）、#189（共用權重）、
+#195（RoPE 滑動視窗）。各模型的網路架構圖見 [`research/streaming-architecture.md`](research/streaming-architecture.md)。
+
+**串流模型的命名**（2026-12-20 維護者決定）：`whisper-turbo-zhtw-<出發的模型>-<架構全名><版本>`，不用縮寫。
+名字裡的 `r6` 表示「從 r6 合併後的權重出發、沿用 r6 的訓練資料」；只動 encoder 的模型，decoder 就是 r6 的。
 
 ## 系譜圖
 
@@ -35,13 +39,24 @@ flowchart TD
 
     R5T -. "自動標註真人語音（#70 M1）" .-> ZS["串流 Zipformer 學生（#70）<br/>從頭訓練，約 35M 參數"]
 
+    T --> BC1["blockcausal1（#71）<br/>encoder 改 block causal＋LoRA，decoder 為原版 turbo<br/>串流備案"]
+    BC1 --> CTC["CTC 預覽頭（#72）<br/>接在 blockcausal1 encoder 後，4 層<br/>英文會漏，備案"]
+    R6 --> R6BC["r6-blockcausal1（#71、#189）<br/>r6 ＋ 可開關的 block-causal LoRA（encoder）<br/>關掉＝r6，0.4.0 串流預覽"]
+    R6 -. "計畫中（#195）" .-> R6RO["r6-rope1<br/>encoder 位置編碼換成 RoPE，離線、雙向"]
+    R6RO -. "計畫中（#195）" .-> R6RS["r6-rope1-slidingwindow1<br/>block causal＋最近 30 秒的滑動視窗<br/>串流長度不受限"]
+    T -. "計畫中（#177）" .-> R7["r7 ／ r7-noaug<br/>r6 資料＋背景雜訊增強＋同音字合成資料"]
+
     classDef live fill:#d9f2d9,stroke:#2e7d32
     classDef plan fill:#fff4d6,stroke:#b7791f,stroke-dasharray: 4 3
-    class R4 live
-    class V3T,V3TU,ZS,R6 plan
+    classDef wip fill:#dbe7ff,stroke:#2f5bd3
+    classDef old fill:#eeeeee,stroke:#9e9e9e
+    class R6 live
+    class R6BC wip
+    class R4,BC1,CTC old
+    class V3T,V3TU,ZS,R6RO,R6RS,R7 plan
 ```
 
-綠色是目前日常聽寫使用的模型；虛線框是計畫中或進行中的模型。
+綠色是目前日常聽寫使用的模型（r6）；藍色是正在整合進 app 的模型；灰色是舊版或備案；虛線框是計畫中的模型。
 
 ## 每個模型
 
@@ -56,6 +71,12 @@ flowchart TD
 | large-v3 teacher | large-v3 | 32 | **只用真人語音**：Common Voice zh-TW train 7,113 段＋NTUML2021 抽 3,000 段（r3.2 的真人部分，無合成語音） | 無 | 計畫中（#74），由維護者在 Colab 實測；可公開 |
 | large-v3 teacher（含本人） | large-v3 | 32 | 上列＋本人錄音（無合成語音） | 有 | 視 #74 結果 |
 | 串流 Zipformer M0 | 無（從頭訓練） | transducer | 合成 28 h（BreezyVoice）＋NTUML 10.8 h＋CV zh-TW 6.5 h | 無 | 訓練中（V100，#70 M0） |
+| **blockcausal1**（#71） | large-v3-turbo | 4（原版 turbo） | r6 的混合資料去掉本人聲音（68.1 小時）；encoder 改成 block causal（每 block 2 秒）＋LoRA | 無 | 串流備案；聽寫集 3.81、CV300 6.12（串流最後文字 CER）；未公開（#182） |
+| CTC 預覽頭（#72） | blockcausal1 encoder（凍結） | 無（CTC，4 層 head） | 同上 | 無 | 備案：每步快 4.5 倍，但英文會漏（訓練資料中英夾雜少、英文詞表小、評估集沒有英文）；下一輪改用 CTC＋decoder 一起訓練 |
+| **r6-blockcausal1**（#71、#189） | r6（合併後的權重） | 4（r6） | 與 blockcausal1 相同的資料與配方，只換起點；不合併的 LoRA adapter（23.6M 參數，45 MiB fp16） | 有（r6 本身） | **0.4.0 串流預覽**：adapter 關掉時輸出與 r6 逐字相同；聽寫集 3.87、CV300 5.33、formosa 10.81；whisper.cpp fork 上 GTX 1650 每步 p90 432 ms（M3b）；放開按鍵後由 r6 重算最終文字（#189 方案 A） |
+| r6-rope1（#195） | r6（合併後的權重） | 4（r6，盡量凍結） | r6 的資料；encoder 輸入的 sinusoid 位置編碼換成每層 self-attention 的 RoPE，雙向、30 秒 | 有 | 計畫中，0.4.0 之後；驗收：不比 r6 差 |
+| r6-rope1-slidingwindow1（#195） | r6-rope1 | 4（r6） | 數分鐘的長串錄音；block causal＋最多 30 秒左側視野 | 有 | 計畫中；目標：串流長度不受限，每步時間與記憶體不隨錄音長度增加 |
+| r7、r7-noaug（#177） | large-v3-turbo | 4 | r6 的資料＋0～30 dB 背景雜訊增強＋針對同音字的合成資料；r7-noaug 是不加雜訊的對照 | 有 | 計畫已核准、準備中；驗收條件見 #177 |
 
 所有基底權重都不是中國製的（OpenAI：美國，large-v3 與 large-v2 的 Hugging Face 模型卡是 **Apache-2.0**、turbo 是 MIT；MediaTek：台灣，Apache-2.0）。
 （更正 2026-12-12：這份文件與 #74 的留言先前把 large-v3 寫成 MIT；模型卡 metadata 是 `license: apache-2.0`，GitHub 的 `openai/whisper` 程式碼庫才是 MIT。）
