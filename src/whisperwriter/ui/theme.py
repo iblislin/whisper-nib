@@ -242,11 +242,10 @@ def configure_fomantic(app, font=None):
     fallbacks of `app_font_families` included (since fomantic-qt 0.4.0 it takes the whole list; with
     the first one alone Chinese text got whatever face the system picked). The call has to
     come before the first fomantic_qt widget exists (the configuration is frozen by it);
-    apply_theme calls it with the font it is about to set (`font`; default: the application's
-    own), BEFORE it changes the style or the font: a fomantic widget that already exists lays
-    itself out in answer to either and reads the root em while doing so, which would freeze the
-    old one (#16 F7: a dividing header left alive by an earlier test did exactly that). No
-    widget is built here.
+    apply_theme calls it first, with the font it is about to set (`font`; the app's own when
+    None), before the style, the palette or the font change: each of those makes every live
+    widget lay itself out again, and a fomantic-qt table that does so freezes the configuration
+    (#205: a test that themed the app after another had left a settings window alive).
     """
     import fomantic_qt
     font = app.font() if font is None else font
@@ -269,7 +268,7 @@ def apply_theme(app):
     font = app.font()
     font.setFamilies(app_font_families())
     font.setPointSize(BASE_FONT_PT)
-    configure_fomantic(app, font)
+    configure_fomantic(app, font)       # first: see configure_fomantic
     set_style(app, 'Fusion')
     hints = app.styleHints()
     if hasattr(hints, 'setColorScheme'):

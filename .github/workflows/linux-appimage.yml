@@ -97,7 +97,7 @@ jobs:
           path: |
             appimage-cache/native-*
             appimage-cache/build-image.tar.zst
-          key: appimage-native-${{ hashFiles('packaging/linux/Dockerfile', 'packaging/linux/pins.env', 'packaging/linux/common.sh', 'packaging/linux/build-native.sh', 'packaging/linux/build.sh') }}
+          key: appimage-native-${{ hashFiles('packaging/linux/Dockerfile', 'packaging/linux/pins.env', 'packaging/linux/common.sh', 'packaging/linux/build-native.sh', 'packaging/linux/build.sh', 'packaging/whisper.cpp/patches/*.patch') }}
 
       - name: Load the cached build image
         if: steps.native.outputs.cache-hit == 'true'

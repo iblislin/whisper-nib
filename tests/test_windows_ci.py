@@ -25,9 +25,11 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import fake_wcpp_fork  # noqa: E402
 
 
 def write(path, data=b'x'):
@@ -73,6 +75,7 @@ class Staging(unittest.TestCase):
         write(os.path.join(t, 'app', 'WhisperNib.exe'))
         write(os.path.join(t, 'app', '_internal', 'default-config.yaml'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
+        fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
         write(os.path.join(t, 'wcpp', 'ggml-vulkan.dll'))
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
         write(os.path.join(t, 'wcpp', 'samples', 'jfk.wav'))
@@ -130,6 +133,53 @@ class Staging(unittest.TestCase):
         out = self.stage('q8_0')
         with open(os.path.join(out, 'models', 'variant.txt'), encoding='utf-8') as f:
             self.assertEqual(f.read().strip(), 'q8_0')
+
+    # --- #168: the whisper.cpp folder is the fork's build ----------------------------------------
+
+    def wcpp(self, *parts):
+        return os.path.join(self.tmp.name, 'wcpp', *parts)
+
+    def stage_fails(self, **env):
+        with mock.patch.dict(os.environ, env), self.assertRaises(SystemExit):
+            self.stage('app')
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, 'stage')), 'nothing staged')
+
+    def test_the_fixture_marker_is_a_build_of_the_patches_in_the_checkout(self):
+        names = fake_wcpp_fork.patch_names()
+        self.assertGreaterEqual(len(names), 13)                  # control: the patch folder was read
+        self.assertEqual(ci.fork_patch_names(), names)
+        with mock.patch.dict(os.environ, {'WHISPER_CPP_PATCHED_TREE': fake_wcpp_fork.pinned_tree()}):
+            self.assertEqual(ci.check_fork_build(self.wcpp()), fake_wcpp_fork.pinned_tree())
+
+    def test_a_folder_of_the_stock_server_is_not_staged(self):
+        os.remove(self.wcpp(fake_wcpp_fork.MARKER))
+        self.stage_fails()
+
+    def test_a_build_of_an_older_patch_series_is_not_staged(self):
+        names = fake_wcpp_fork.patch_names()
+        fake_wcpp_fork.write_marker(self.wcpp(), patches=names[:-1])
+        self.stage_fails()
+        fake_wcpp_fork.write_marker(self.wcpp(), patches=names + ['9999-one-more.patch'])
+        self.stage_fails()
+
+    def test_the_patches_in_another_order_are_not_staged(self):
+        fake_wcpp_fork.write_marker(self.wcpp(), patches=list(reversed(fake_wcpp_fork.patch_names())))
+        self.stage_fails()
+
+    def test_a_tree_other_than_the_pinned_one_is_not_staged(self):
+        # the marker says one tree, the workflow's WHISPER_CPP_PATCHED_TREE another
+        self.stage_fails(WHISPER_CPP_PATCHED_TREE='0' * 40)
+        fake_wcpp_fork.write_marker(self.wcpp(), tree='not-a-tree')
+        self.stage_fails()
+
+    def test_the_server_ships_and_the_test_programs_and_the_marker_do_not(self):
+        for name in ('whisper-stream-encode.exe', 'whisper-stream-decode.exe'):
+            write(self.wcpp(name))
+            write(self.wcpp('test-programs', name))
+        write(self.wcpp('test-programs', 'ggml-vulkan.dll'))
+        out = self.stage('app')
+        shipped = sorted(os.listdir(os.path.join(out, 'whisper.cpp')))
+        self.assertEqual(shipped, ['ggml-vulkan.dll', 'whisper-server.exe'])
 
 
 MSI_023_FILES = os.path.join(REPO, 'tests', 'fixtures', 'msi-0.2.3-app-files.tsv')
@@ -249,6 +299,7 @@ class Licences(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             write(os.path.join(t, 'app', 'WhisperNib.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
+            fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
             for name in ('ggml-whisper-turbo-zhtw-r6-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
                 write(os.path.join(t, 'models', name))
             write(os.path.join(t, 'NOTICES.txt'), b'third party')
@@ -321,7 +372,7 @@ class Licences(unittest.TestCase):
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
         for name in ("'whisperwriter.ui.status_page'", "'whisperwriter.resources'", "'psutil'", "'whisperwriter.ui.widgets.vertical_tabs'",
-                     "'whisperwriter.semantic_qt.table'"):
+                     "'whisperwriter.ui.widgets.table'"):
             self.assertTrue(name in spec, f'{name} missing from the spec')
 
     def test_psutil_is_locked_with_hashes_for_the_msi(self):
@@ -1641,6 +1692,7 @@ class FFmpegInTheBuild(unittest.TestCase):
         t = self.tmp.name
         write(os.path.join(t, 'app', 'WhisperNib.exe'))
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
+        fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
         write(os.path.join(t, 'models', 'ggml-silero-v6.2.0.bin'))
         ff = fake_ffmpeg_dir(os.path.join(t, 'ffmpeg-out'))
         out = os.path.join(t, 'stage')

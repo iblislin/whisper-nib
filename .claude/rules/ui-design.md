@@ -464,7 +464,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
   way turns it round from where it is, and at rest it is pixel for pixel the stylesheet's
   `:checked` item. Guarded by `tests/test_vertical_tabs.py` (`LooksAsBefore`, `Glide`).
-- A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
+- A page that shows facts rather than settings (狀態, 診斷) is a table (`ui/widgets/table.py`, over fomantic-qt's `Table` since #205), never plain
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
@@ -489,7 +489,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
   **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
   click on any cell of a row but the first (the tick box's cell, which keeps its own job:
-  selection for 「刪除選取」) opens it in the sentences area (`semantic_qt.Table.
+  selection for 「刪除選取」) opens it in the sentences area (`ui/widgets/table.Table.
   enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
   open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
   `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it

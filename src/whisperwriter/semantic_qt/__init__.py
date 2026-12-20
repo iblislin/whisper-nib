@@ -36,14 +36,13 @@ from .scrollbar import ScrollbarFade
 from .segment import AttachedSegment
 from .slider import LabeledSlider, Slider
 from .stylesheet import build_stylesheet
-from .table import Span, Table
 from .toggle import Toggle, paint_toggle
 
 __all__ = [
     'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
     'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'LabeledSlider', 'Slider', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
-    'Span', 'Table', 'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
     'theme_helpers',
 ]

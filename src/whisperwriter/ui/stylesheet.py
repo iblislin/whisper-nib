@@ -30,9 +30,6 @@ from .tokens import (
     BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
     BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE, RED,
 )
-from .tokens import ROW_ACTIVE, ROW_ACTIVE_TEXT
-from .tokens import (CELL_PADDING_EM, TABLE_HEADER_PADDING_EM, TABLE_INDENT_EM, TABLE_ROW_BORDER,
-                     TABLE_STRIPE)
 from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
     MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
@@ -83,13 +80,6 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     """
     def pad(values):
         return ' '.join(f'{px(v, base_px)}px' for v in values)
-
-    # a child row's first cell starts TABLE_INDENT_EM further in per level (Table.set_rows indents)
-    table_indents = '\n'.join(
-        f'QLabel[{ROLE}="table-cell"][semanticIndent="{level}"], '
-        f'QFrame[{ROLE}="table-cell"][semanticIndent="{level}"] {{ '
-        f'padding-left: {px(CELL_PADDING_EM[1] + level * TABLE_INDENT_EM, base_px)}px; }}'
-        for level in (1, 2, 3))
 
     box = px(CHECKBOX_BOX_PX / SEMANTIC_REM_PX, base_px)
     gap = px(CHECKBOX_LABEL_GAP_EM, base_px)
@@ -142,7 +132,7 @@ QFrame[{ROLE}="message"][semanticMessage="{variant}"] QLabel[{ROLE}="message-hea
 
 def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, caret_up_url,
                 pad, box, gap, arrow, dropdown_arrow_box, edge, check, caret, caret_up,
-                tooltip_pad, thumb_min, menu_icon_left, menu_text_left, table_indents, **_unused):
+                tooltip_pad, thumb_min, menu_icon_left, menu_text_left, **_unused):
     return f"""
 /* --- button.css: .ui.button (no border, no bottom edge: Fomantic's inset shadow has a 0 offset) --- */
 QPushButton {{
@@ -821,36 +811,12 @@ QFrame[{ROLE}="vtabs-pane"] QScrollArea > #qt_scrollarea_viewport > QWidget {{
     background: {PAGE_BACKGROUND};
 }}
 
-/* --- table.css: ui compact celled striped selectable table (Table) ------------------- */
+/* --- table.css: the recent-errors table's frame (ui/error_list.py) ------------------- */
+/* Every other table is fomantic-qt's, painted by itself (issue 205, ui/widgets/table.py). */
 QFrame[{ROLE}="table"] {{
     background: {PAGE_BACKGROUND};
     border: 1px solid {BORDER};
     border-radius: {RADIUS_PX}px;
-}}
-QLabel[{ROLE}="table-cell"], QLabel[{ROLE}="table-header"] {{
-    background: transparent;
-    color: {TEXT};
-    border: none;
-    border-top: 1px solid {TABLE_ROW_BORDER};
-    border-left: 1px solid {TABLE_ROW_BORDER};
-    padding: {pad(CELL_PADDING_EM)};
-}}
-QLabel[{ROLE}="table-header"] {{
-    background: {TABLE_HEADER_BACKGROUND};
-    font-weight: bold;
-    border-top: none;
-    padding: {pad(TABLE_HEADER_PADDING_EM)};
-}}
-QFrame[{ROLE}="table-cell"] {{
-    background: transparent;
-    border: none;
-    border-top: 1px solid {TABLE_ROW_BORDER};
-    border-left: 1px solid {TABLE_ROW_BORDER};
-    padding: {pad(CELL_PADDING_EM)};
-}}
-QFrame[{ROLE}="table-cell"] QLabel {{ background: transparent; }}
-*[{ROLE}="table-cell"][semanticFirst="true"], *[{ROLE}="table-header"][semanticFirst="true"] {{
-    border-left: none;
 }}
 /* The recent-errors table is an item view (ui/error_list.py): its delegate paints the rows
    with the same tokens (stripe, hover, dividers, padding), so only the list's own box is here. */
@@ -858,18 +824,6 @@ QListView[{ROLE}="error-list"] {{
     background: {PAGE_BACKGROUND};
     border: none;
     outline: 0;
-}}
-{table_indents}
-*[{ROLE}="table-cell"][semanticStripe="true"] {{ background: {TABLE_STRIPE}; }}
-*[{ROLE}="table-cell"][semanticHover="true"] {{
-    background: {ROW_HOVER};
-    color: {ROW_HOVER_TEXT};
-}}
-/* table.css `.ui.table tr.active`: the open row, after the hover so it keeps its colour under the
-   pointer (`.ui.selectable.table tr.active:hover` has the same values) */
-*[{ROLE}="table-cell"][semanticActive="true"] {{
-    background: {ROW_ACTIVE};
-    color: {ROW_ACTIVE_TEXT};
 }}
 
 /* --- site.variables (Fomantic): custom scrollbars ---------------------------------- */
