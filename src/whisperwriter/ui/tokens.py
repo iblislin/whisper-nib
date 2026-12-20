@@ -149,14 +149,11 @@ PROMPT_PADDING_EM = (0.5833, 0.833)
 PROMPT_FONT_REM = 0.85714286
 PROMPT_ARROW_EM = 0.6666
 
-# -- header.css: .ui.dividing.header (rc.5: a settings section) ---------------------------------
-# `.ui.header` { font-size: 1.28571429rem; font-weight: 700; margin: calc(2rem - .14285714em) 0
-# 1rem }, `.ui.dividing.header` { border-bottom: 1px solid rgba(34, 36, 38, .15); padding-bottom:
-# .21428571rem }. The top margin is 2rem - .14285714em of the header's own font size.
-DIVIDING_HEADER_FONT_REM = 1.28571429
-DIVIDING_HEADER_BORDER = 'rgba(34, 36, 38, 0.15)'
-DIVIDING_HEADER_PADDING_BOTTOM_REM = 0.21428571
-DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * DIVIDING_HEADER_FONT_REM, 1.0)   # (top, bottom)
+# -- header.css: .ui.dividing.header (#16 F7: drawn by fomantic-qt's Header) ----------------------
+# `.ui.header` { margin: calc(2rem - .14285714em) 0 1rem } at the header's font size 1.28571429rem:
+# the margin belongs to the container, fomantic-qt's Header is the border box only, so
+# ui/widgets/header.py lays it out. (top, bottom) in rem.
+DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * 1.28571429, 1.0)
 
 # -- site.variables: @mutedTextColor (the help line under a field) -------------------------------
 HINT_TEXT = 'rgba(0, 0, 0, 0.6)'

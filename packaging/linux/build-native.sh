@@ -7,15 +7,24 @@
 #   DOWNLOADS=/cache/downloads WORK=/tmp/native packaging/linux/build-native.sh OUT
 #
 #   OUT/whisper.cpp/  whisper-server, libwhisper, libggml*, one libggml-cpu-<variant>.so per
-#                     instruction set, libggml-vulkan.so, libgomp, samples/jfk.wav, LICENSE
+#                     instruction set, libggml-vulkan.so, libgomp, samples/jfk.wav, LICENSE.
+#                     It is the FORK: whisper.cpp $WHISPER_CPP_TAG plus packaging/whisper.cpp/patches
+#                     (#168, #208), checked against WHISPER_CPP_PATCHED_TREE of pins.env; fork.txt
+#                     says which. The patches' test programs (`--api-test`, run by hand before a
+#                     release) are built only when WCPP_TEST_PROGRAMS=1, into whisper.cpp/test-programs/
+#                     with their own libraries: they do not call ggml_backend_load_all(), so they
+#                     need a build with the backends linked in. Never part of the AppImage
 #   OUT/ffmpeg/       the decode-only LGPL FFmpeg, as packaging/windows/build-ffmpeg.sh builds it
 #                     for Windows (same components; tests/test_linux_packaging.py compares them)
 #   OUT/tools/        xdotool and xsel with the X libraries a desktop may lack
 #   OUT/lib/          libportaudio.so.2 (ALSA only)
 #   OUT/licenses/     the licence texts of the above, for notices.py
 #
+# NATIVE_STEPS (default: every step) names the steps to run, e.g. NATIVE_STEPS=whispercpp for
+# tools/build-whispercpp-fork.sh.
+#
 # Nothing here reads the Python side, so CI caches OUT by the hash of this file, common.sh,
-# Dockerfile and pins.env.
+# Dockerfile, pins.env and the patch series.
 . "$(dirname "$0")/common.sh"
 
 OUT="${1:?usage: build-native.sh OUT}"
@@ -28,7 +37,7 @@ unpack() { mkdir -p "$2"; tar -C "$2" --strip-components=1 -xf "$1"; }
 
 build_whispercpp() {
     step "Vulkan SDK $VULKAN_SDK_VERSION"
-    local sdk src build out="$OUT/whisper.cpp"
+    local sdk src build fork out="$OUT/whisper.cpp"
     sdk="$WORK/vulkan-sdk"
     [ -x "$sdk/x86_64/bin/glslc" ] || unpack "$(fetch "$VULKAN_SDK_URL" "$VULKAN_SDK_SHA256")" "$sdk"
     export VULKAN_SDK="$sdk/x86_64"
@@ -37,11 +46,16 @@ build_whispercpp() {
     src="$WORK/whisper.cpp"
     build="$src/build"
     if [ ! -d "$src/.git" ]; then
-        git -c advice.detachedHead=false clone --depth 1 --branch "$WHISPER_CPP_TAG" \
-            https://github.com/ggml-org/whisper.cpp "$src"
+        git -c advice.detachedHead=false -c core.autocrlf=false clone --depth 1 \
+            --branch "$WHISPER_CPP_TAG" https://github.com/ggml-org/whisper.cpp "$src"
     fi
-    [ "$(git -C "$src" rev-parse HEAD)" = "$WHISPER_CPP_SHA" ] \
+    # the tag must still be the pinned commit (an existing checkout may be patched already:
+    # apply_wcpp_patches starts from the commit itself)
+    [ "$(git -C "$src" rev-parse "$WHISPER_CPP_SHA^{commit}")" = "$WHISPER_CPP_SHA" ] \
         || die "whisper.cpp $WHISPER_CPP_TAG is not commit $WHISPER_CPP_SHA"
+    step "the fork's patch series"
+    fork="$(apply_wcpp_patches "$src")"
+    printf '%s\n' "$fork"
 
     # The options of packaging/windows/build-whispercpp.ps1: loadable backends and every CPU
     # variant, so the build machine's CPU never leaks in and a host without libvulkan.so.1
@@ -64,6 +78,7 @@ build_whispercpp() {
 
     rm -rf "$out"; mkdir -p "$out/samples"
     cp "$build/bin/whisper-server" "$out/"
+    printf '%s\n' "$fork" > "$out/fork.txt"
     # the real files under their SONAMEs: no symlink chains in the image
     local lib soname
     for lib in $(find "$build" -name 'lib*.so*' -type f); do
@@ -80,7 +95,37 @@ build_whispercpp() {
     done
     [ -f "$out/libggml-cpu-x64.so" ] || die 'no baseline libggml-cpu-x64.so'
     [ -f "$out/libggml-vulkan.so" ] || die 'no libggml-vulkan.so'
+    [ -z "${WCPP_TEST_PROGRAMS:-}" ] || build_wcpp_test_programs "$src" "$out/test-programs"
     ls -l "$out"
+}
+
+# build_wcpp_test_programs SRC DEST: whisper-stream-encode and whisper-stream-decode of the patches,
+# in a second build whose backends are linked in (GGML_BACKEND_DL=OFF; the CPU code is the baseline,
+# the Vulkan backend does the work). With the loadable backends of the first build they abort at the
+# first model load: "devices = 0".
+build_wcpp_test_programs() {
+    local src="$1" dest="$2" build="$1/build-test" lib
+    step 'test programs (backends linked in)'
+    cmake -S "$src" -B "$build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=ON \
+        -DGGML_NATIVE=OFF \
+        -DGGML_VULKAN=ON \
+        -DWHISPER_BUILD_TESTS=OFF \
+        -DWHISPER_SDL2=OFF \
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+        -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+        -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath-link,$VULKAN_SDK/lib" \
+        -DCMAKE_PREFIX_PATH="$VULKAN_SDK"
+    cmake --build "$build" --config Release -j "$JOBS" --target whisper-stream-encode whisper-stream-decode
+    rm -rf "$dest"; mkdir -p "$dest"
+    cp "$build"/bin/whisper-stream-{encode,decode} "$dest/"
+    for lib in $(find "$build" -name 'lib*.so*' -type f); do
+        cp "$lib" "$dest/$(patchelf --print-soname "$lib")"
+    done
+    cp -L "$(gcc -print-file-name=libgomp.so.1)" "$dest/libgomp.so.1"
+    strip --strip-unneeded "$dest"/*
+    for lib in "$dest"/*; do patchelf --set-rpath '$ORIGIN' "$lib"; done
 }
 
 build_ffmpeg() {
@@ -165,8 +210,13 @@ build_tools() {
 }
 
 cat /etc/whispernib-apt-base > "$OUT/apt-base.txt"
-build_portaudio
-build_tools
-build_ffmpeg
-build_whispercpp
+for name in ${NATIVE_STEPS:-portaudio tools ffmpeg whispercpp}; do
+    case "$name" in
+        portaudio) build_portaudio ;;
+        tools) build_tools ;;
+        ffmpeg) build_ffmpeg ;;
+        whispercpp) build_whispercpp ;;
+        *) die "unknown step $name in NATIVE_STEPS" ;;
+    esac
+done
 step "newest glibc symbol: $(max_glibc "$OUT")"

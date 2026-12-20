@@ -348,12 +348,55 @@ FFMPEG_CLIP_LENGTH_S = 2.0
 FFMPEG_CLIP_TOLERANCE_S = 0.05
 
 
+# #168, #208: the whisper.cpp folder is the FORK (v1.9.6 + packaging/whisper.cpp/patches), built by
+# build-whispercpp.ps1, which writes this marker beside the files. `stage` reads it, so a cached or
+# hand-made folder of the stock server cannot be staged by accident.
+FORK_MARKER = 'whisper.cpp-fork.txt'
+FORK_PATCH_DIR = os.path.join(REPO, 'packaging', 'whisper.cpp', 'patches')
+# the programs the patches add for their `--api-test` runs (whisper-stream-encode.exe, -decode.exe),
+# with DLLs of their own: built into <build>\test-programs when asked for (build-whispercpp.ps1
+# -TestPrograms), never installed. The first name also drops a copy of them beside the server.
+FORK_TEST_PROGRAMS = ('test-programs', 'whisper-stream-*')
+
+
+def fork_patch_names():
+    return sorted(n for n in os.listdir(FORK_PATCH_DIR) if n.startswith('0') and n.endswith('.patch'))
+
+
+def check_fork_build(whispercpp, expected_tree=None):
+    """
+    Fail unless `whispercpp` was built from the patch series of this checkout: its marker lists
+    exactly the patches of packaging/whisper.cpp/patches, in order, and (when `expected_tree`, by
+    default the WHISPER_CPP_PATCHED_TREE of the workflow) names the tree they must produce.
+    """
+    marker = os.path.join(whispercpp, FORK_MARKER)
+    if not os.path.isfile(marker):
+        fail(f'{whispercpp} has no {FORK_MARKER}: it is not a build of the patched whisper.cpp '
+             '(packaging/windows/build-whispercpp.ps1)')
+    with open(marker, encoding='utf-8') as f:
+        lines = [line.strip() for line in f if line.strip()]
+    trees = [line[len('tree: '):] for line in lines if line.startswith('tree: ')]
+    patches = [line[len('patch: '):] for line in lines if line.startswith('patch: ')]
+    want = fork_patch_names()
+    if not want:
+        fail(f'no patches in {FORK_PATCH_DIR}')
+    if patches != want:
+        fail(f'{marker} lists patches {patches}, the checkout has {want}: the whisper.cpp build is stale')
+    if len(trees) != 1 or not re.fullmatch(r'[0-9a-f]{40}', trees[0]):
+        fail(f'{marker} has no single "tree: <sha>" line')
+    expected_tree = expected_tree or os.environ.get('WHISPER_CPP_PATCHED_TREE')
+    if expected_tree and trees[0] != expected_tree:
+        fail(f'{marker}: tree {trees[0]}, WHISPER_CPP_PATCHED_TREE says {expected_tree}')
+    return trees[0]
+
+
 def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     """
     The folder the MSI installs:
 
         WhisperNib.exe, _internal\\             PyInstaller one-folder bundle (#44)
-        whisper.cpp\\                           whisper-server.exe, ggml/whisper DLLs, CRT
+        whisper.cpp\\                           whisper-server.exe of the fork (#168; not its test
+                                                programs), ggml/whisper DLLs, CRT
         models\\ggml-whisper-turbo-zhtw.bin     the variant's model under a neutral name
                                                 (NOT in the app-only package, variant 'app')
         models\\ggml-silero-v6.2.0.bin
@@ -367,11 +410,12 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     """
     if variant != APP_VARIANT and variant not in MODEL_NAME:
         fail(f'unknown variant {variant!r}')
+    check_fork_build(whispercpp)
     if os.path.exists(out):
         shutil.rmtree(out)
     shutil.copytree(app, out)
     shutil.copytree(whispercpp, os.path.join(out, 'whisper.cpp'),
-                    ignore=shutil.ignore_patterns('samples', 'LICENSE*',
+                    ignore=shutil.ignore_patterns('samples', 'LICENSE*', FORK_MARKER, *FORK_TEST_PROGRAMS,
                                                   *STAGE_DROPPED_CPU_VARIANTS))
     # the fallback every CPU can run must be there whenever any CPU variant is
     wdir = os.path.join(out, 'whisper.cpp')

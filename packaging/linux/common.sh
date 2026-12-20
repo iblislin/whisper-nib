@@ -32,6 +32,30 @@ fetch() {
     printf '%s\n' "$file"
 }
 
+# apply_wcpp_patches SRC: the fork's patch series (packaging/whisper.cpp/patches, #168; the
+# environment variable WCPP_PATCH_DIR names another folder, for the test) on the pinned
+# whisper.cpp checkout SRC, then the check that the result is the tree pins.env names.
+# A checkout left by an earlier run is put back on the pinned commit first (untracked files, the
+# build folder among them, are kept). Prints the fork's description on stdout (the tag and commit,
+# the tree, one line per patch), which build-native.sh stores beside the server as fork.txt.
+apply_wcpp_patches() {
+    local src="$1" dir="${WCPP_PATCH_DIR:-$REPO/packaging/whisper.cpp/patches}" tree patch
+    local patches=("$dir"/0*.patch)
+    [ -e "${patches[0]}" ] || die "no patches in $dir"
+    git -C "$src" -c core.autocrlf=false reset -q --hard "$WHISPER_CPP_SHA"
+    local ident=(-c user.name=whispernib-build -c user.email=build@invalid -c core.autocrlf=false)
+    if ! git -C "$src" "${ident[@]}" am --quiet "${patches[@]}"; then
+        git -C "$src" "${ident[@]}" am --abort || true
+        die "the patch series does not apply on whisper.cpp $WHISPER_CPP_TAG"
+    fi
+    tree="$(git -C "$src" rev-parse 'HEAD^{tree}')"
+    [ "$tree" = "$WHISPER_CPP_PATCHED_TREE" ] \
+        || die "the patched whisper.cpp tree is $tree, pins.env says $WHISPER_CPP_PATCHED_TREE: " \
+               "change WHISPER_CPP_PATCHED_TREE here, in windows-msi.yml and in the patches' README together"
+    printf 'whisper.cpp %s %s\ntree: %s\n' "$WHISPER_CPP_TAG" "$WHISPER_CPP_SHA" "$tree"
+    for patch in "${patches[@]}"; do printf 'patch: %s\n' "$(basename "$patch")"; done
+}
+
 # max_glibc DIR...: the newest GLIBC_ symbol version any ELF file below the folders asks for
 max_glibc() {
     find "$@" -type f -print0 | xargs -0 -r file -N --mime-type 2>/dev/null \

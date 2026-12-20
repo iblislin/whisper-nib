@@ -28,7 +28,9 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, DividingHeader, FieldRow  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, FieldRow  # noqa: E402
+from fomantic_qt.header import Header as FomanticHeader  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed, width_of  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -91,7 +93,7 @@ class PostProcessingOrder(unittest.TestCase):
             w = env_window(self, environment)
             self.check(w, ('文字調整', 'OpenCC 繁簡轉換'))
 
-    def test_the_headers_are_dividing_headers_of_the_theme(self):
+    def test_the_headers_are_fomantic_dividing_headers(self):
         themed(self)
         w = env_window(self, WIN)
         headers = [h for h, _ in w.sections]
@@ -99,13 +101,10 @@ class PostProcessingOrder(unittest.TestCase):
         # two, and #53 added the four sections of the local model (Model, Run, Decoding, Advanced)
         self.assertEqual(len(headers), 9)      # #184: + 'Compatibility' (the Misc page)
         for header in headers:
-            self.assertEqual(header.label.property('semanticRole'), 'dividing-header')
-        sheet = APP.styleSheet()
-        self.assertIn('QLabel[semanticRole="dividing-header"]', sheet)
-        block = sheet[sheet.index('QLabel[semanticRole="dividing-header"]'):]
-        block = block[:block.index('}')]
-        self.assertIn('border-bottom: 1px solid rgba(34, 36, 38, 0.15)', block)    # header.css
-        self.assertIn('font-weight: bold', block)
+            self.assertIsInstance(header, DividingHeader)
+            self.assertIsInstance(header.header, FomanticHeader)      # drawn by fomantic-qt
+            self.assertTrue(header.header.variant['dividing'])
+            self.assertEqual(header.header.text(), header.text())
 
     def test_a_header_with_no_visible_setting_is_hidden(self):
         w = env_window(self, WIN)

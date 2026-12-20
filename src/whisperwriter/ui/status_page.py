@@ -34,7 +34,8 @@ from whisperwriter import resources
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
-from whisperwriter.semantic_qt import DividingHeader, Message, Progress
+from whisperwriter.semantic_qt import Message, Progress
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE

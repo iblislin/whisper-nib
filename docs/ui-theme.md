@@ -237,7 +237,7 @@ base font, converted by `px()`; the grid takes the page's width: a week column (
 
 A line chart with area fill of tokens per second for each dictation, painted with `QPainter`
 (no QtCharts), on the 「狀態」 page between the facts table and the memory section, under its own
-`DividingHeader`. Fomantic has no chart, so these are WhisperNib's own, taken from tokens above
+`DividingHeader` (fomantic-qt's `Header`, #16 F7). Fomantic has no chart, so these are WhisperNib's own, taken from tokens above
 where possible. Lengths are em of the base font. The Y axis starts at exactly 0, the X axis
 counts dictations from 1 (maintainer, #27). The length (50 / 100 / 200 / 500, a `ButtonGroup`:
 four short labels fit one row in both languages) is remembered in `ui-state.json`.
@@ -324,8 +324,9 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
   painted heights of an enabled and a disabled button. The basic button's inset ring is a
   1 px border, so its padding gives up that pixel on every side to keep the grey button's box.
 - **No opacity.** `.ui.button:disabled { opacity: .45 }` becomes a lighter text colour.
-- **Vertical tabs (rc.5 item 16).** The main window's tabs are `semantic_qt.VerticalTabs`: a
-  `ui vertical tabular menu` column (icon + text items drawn by the stylesheet's
+- **Vertical tabs (rc.5 item 16).** The main window's tabs are `ui.widgets.vertical_tabs.VerticalTabs`
+  (moved out of `semantic_qt` in #16 F7; fomantic-qt 0.8.0's `Menu` cannot carry it, see
+  `docs/semantic-gap.md`): a `ui vertical tabular menu` column (icon + text items drawn by the stylesheet's
   `QPushButton[semanticRole="vtab"]` rules) beside a `ui attached segment` pane without its
   left border. The column scrolls with the Qt default scroll bar when the items do not fit.
   The selected item's box is the column's one highlight, drawn with the same `:checked` rule

@@ -51,8 +51,8 @@ class Pins(unittest.TestCase):
     def test_the_engine_and_python_are_the_windows_builds(self):
         env = yaml.safe_load(read('.github', 'workflows', 'windows-msi.yml'))['env']
         pins = linux_notices.pins()
-        for name in ('WHISPER_CPP_TAG', 'WHISPER_CPP_SHA', 'VULKAN_SDK_VERSION', 'PYTHON_VERSION',
-                     'FFMPEG_VERSION', 'FFMPEG_SHA256'):
+        for name in ('WHISPER_CPP_TAG', 'WHISPER_CPP_SHA', 'WHISPER_CPP_PATCHED_TREE',
+                     'VULKAN_SDK_VERSION', 'PYTHON_VERSION', 'FFMPEG_VERSION', 'FFMPEG_SHA256'):
             self.assertEqual(pins[name], str(env[name]), name)
 
     def test_the_urls_name_the_pinned_versions_and_have_a_digest(self):
@@ -276,6 +276,134 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(uses), self.text.count('uses:'))
         others = read('.github', 'workflows', 'windows-msi.yml')
         self.assertEqual([u for u in set(uses) if u not in others], [])
+
+
+class ForkPatches(unittest.TestCase):
+    """#168, #208: every build of whisper.cpp applies packaging/whisper.cpp/patches and asserts the tree."""
+
+    def test_the_pin_is_a_tree_and_the_series_has_no_gap(self):
+        self.assertRegex(linux_notices.pins()['WHISPER_CPP_PATCHED_TREE'], r'^[0-9a-f]{40}$')
+        names = sorted(n for n in os.listdir(os.path.join(REPO, 'packaging', 'whisper.cpp', 'patches'))
+                       if n.endswith('.patch'))
+        self.assertGreaterEqual(len(names), 13)                          # control: the folder was read
+        self.assertEqual([n[:4] for n in names], ['%04d' % i for i in range(1, len(names) + 1)])
+
+    def test_every_build_applies_the_series_and_the_cache_keys_follow_it(self):
+        common, native = read('packaging', 'linux', 'common.sh'), read('packaging', 'linux', 'build-native.sh')
+        self.assertIn('apply_wcpp_patches "$src"', native)
+        self.assertIn('am --quiet', common)
+        self.assertIn('"$WHISPER_CPP_PATCHED_TREE"', common)
+        # a changed patch must rebuild: the container build's key, and both workflows' cache keys
+        self.assertIn('packaging/whisper.cpp/patches/0*.patch', read('packaging', 'linux', 'build.sh'))
+        for workflow, script in (('linux-appimage.yml', 'build-native.sh'), ('windows-msi.yml', 'build-whispercpp.ps1')):
+            self.assertIn("'packaging/whisper.cpp/patches/*.patch'", read('.github', 'workflows', workflow), workflow)
+        ps1 = read('packaging', 'windows', 'build-whispercpp.ps1')
+        for needle in (' am --quiet', 'WHISPER_CPP_PATCHED_TREE', 'core.autocrlf=false', '-TestPrograms',
+                       'whisper.cpp-fork.txt'):
+            self.assertIn(needle, ps1)
+
+    def test_the_patches_are_checked_out_with_lf_on_every_platform(self):
+        self.assertRegex(read('.gitattributes'), r'(?m)^packaging/whisper\.cpp/patches/\*\.patch text eol=lf$')
+
+    def test_the_test_programs_never_reach_the_appimage(self):
+        native = read('packaging', 'linux', 'build-native.sh')
+        self.assertIn('WCPP_TEST_PROGRAMS', native)
+        app = read('packaging', 'linux', 'build-app.sh')
+        self.assertIn('cp "$NATIVE"/whisper.cpp/whisper-server', app)
+        self.assertNotIn('whisper-stream', app)
+        # and the container run of the AppImage build does not even pass the variable on
+        build = read('packaging', 'linux', 'build.sh')
+        self.assertEqual(build.count('WCPP_TEST_PROGRAMS="${WCPP_TEST_PROGRAMS:-}"'), 1)
+        self.assertLess(build.index('if [ -n "$wcpp_only" ]; then\n    mkdir'),
+                        build.index('WCPP_TEST_PROGRAMS="${WCPP_TEST_PROGRAMS:-}"'))
+
+    def test_the_from_source_script_runs_the_appimage_step_and_is_documented(self):
+        script = os.path.join(REPO, 'tools', 'build-whispercpp-fork.sh')
+        self.assertTrue(os.access(script, os.X_OK))
+        self.assertEqual(subprocess.run(['bash', '-n', script], capture_output=True).returncode, 0)
+        text = read('tools', 'build-whispercpp-fork.sh')
+        self.assertIn('packaging/linux/build.sh" --whispercpp-only', text)
+        self.assertIn('NATIVE_STEPS=whispercpp', read('packaging', 'linux', 'build.sh'))
+        doc = read('docs', 'whispercpp-backend.md')
+        self.assertIn('tools/build-whispercpp-fork.sh', doc)
+        self.assertIn('server_path', doc)
+
+    # --- apply_wcpp_patches itself, on a throwaway repository ------------------------------------
+
+    GIT = ['git', '-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false']
+
+    def git(self, cwd, *args):
+        done = subprocess.run(self.GIT + list(args), cwd=cwd, capture_output=True, text=True,
+                              env=dict(os.environ, HOME=self.tmp.name, GIT_CONFIG_NOSYSTEM='1'))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.src = os.path.join(self.tmp.name, 'src')
+        self.patches = os.path.join(self.tmp.name, 'patches')
+        os.makedirs(self.src)
+        os.makedirs(self.patches)
+        self.git(self.src, 'init', '-q')
+        with open(os.path.join(self.src, 'a.txt'), 'w') as f:
+            f.write('one\ntwo\nthree\n')
+        self.git(self.src, 'add', 'a.txt')
+        self.git(self.src, 'commit', '-q', '-m', 'base')
+        self.base = self.git(self.src, 'rev-parse', 'HEAD')
+        for i, line in enumerate(('one\nTWO\nthree\n', 'one\nTWO\nthree\nfour\n'), 1):
+            with open(os.path.join(self.src, 'a.txt'), 'w') as f:
+                f.write(line)
+            self.git(self.src, 'commit', '-q', '-am', f'change {i}')
+        self.tree = self.git(self.src, 'rev-parse', 'HEAD^{tree}')
+        self.git(self.src, 'format-patch', '-q', '-2', '-o', self.patches)
+        self.git(self.src, 'reset', '-q', '--hard', self.base)
+
+    def apply(self, tree=None):
+        script = (f'. "{LINUX}/common.sh"; WHISPER_CPP_TAG=v0 WHISPER_CPP_SHA={self.base} '
+                  f'WHISPER_CPP_PATCHED_TREE={tree or self.tree}; apply_wcpp_patches "{self.src}"')
+        return subprocess.run(['bash', '-c', script], capture_output=True, text=True,
+                              env=dict(os.environ, DOWNLOADS=self.tmp.name, WCPP_PATCH_DIR=self.patches,
+                                       HOME=self.tmp.name, GIT_CONFIG_NOSYSTEM='1'))
+
+    def test_the_series_is_applied_and_described(self):
+        done = self.apply()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(),
+                         [f'whisper.cpp v0 {self.base}', f'tree: {self.tree}',
+                          'patch: 0001-change-1.patch', 'patch: 0002-change-2.patch'])
+        with open(os.path.join(self.src, 'a.txt')) as f:
+            self.assertEqual(f.read(), 'one\nTWO\nthree\nfour\n')
+
+    def test_a_checkout_left_by_an_earlier_run_is_patched_again_from_the_commit(self):
+        self.assertEqual(self.apply().returncode, 0)
+        done = self.apply()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.git(self.src, 'rev-parse', 'HEAD~2'), self.base)
+
+    def test_another_tree_stops_the_build_and_names_both(self):
+        done = self.apply(tree='0' * 40)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(self.tree, done.stderr)
+        self.assertIn('WHISPER_CPP_PATCHED_TREE', done.stderr)
+
+    def test_a_patch_that_does_not_apply_stops_the_build_and_leaves_no_half_applied_series(self):
+        second = os.path.join(self.patches, '0002-change-2.patch')
+        with open(second) as f:
+            text = f.read()
+        with open(second, 'w') as f:
+            f.write(text.replace(' three\n+four', ' nothing\n+four'))
+        done = self.apply()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('does not apply', done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.src, '.git', 'rebase-apply')))
+
+    def test_an_empty_patch_folder_is_an_error_not_an_unpatched_build(self):
+        os.remove(os.path.join(self.patches, '0001-change-1.patch'))
+        os.remove(os.path.join(self.patches, '0002-change-2.patch'))
+        done = self.apply()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('no patches', done.stderr)
 
 
 class SmokeReport(unittest.TestCase):

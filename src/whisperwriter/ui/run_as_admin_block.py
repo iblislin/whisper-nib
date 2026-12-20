@@ -28,7 +28,8 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from whisperwriter import run_as_admin
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import DividingHeader, Message
+from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT
 from whisperwriter.ui.widgets.toggle import Toggle
