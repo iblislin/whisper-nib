@@ -65,7 +65,7 @@ Whisper large-v3-turbo 的 encoder：d = 1280、MLP 1280 → 5120 → 1280、32 
 | 每層合計 | | | 737,280 |
 
 32 層 × 737,280 ＝ **23,592,960（約 23.6 M）**，與 GGUF 內的張量總數逐位相同。f16 每個 2 bytes ＝ 47,185,920 bytes（45.0 MiB）；
-加上檔頭與中繼資料，檔案是 47,217,376 bytes（§2 的「47 MB」）。對照：整個 encoder 約 635 M 個參數，adapter 約佔 3.7 %
+加上檔頭與中繼資料，檔案是 47,217,376 bytes（§2 的「47 MB」）。與量到的相符：載入時的 log 寫 adapter 在裝置上 47.19 MB（GTX 1650，§4.1），＝ 47,185,920 bytes，一個位元組都不差 [M]。對照：整個 encoder 約 635 M 個參數，adapter 約佔 3.7 %
 [G：encoder 參數量是依 d、層數估的，沒有在這個專案裡量]。decoder 沒有任何 LoRA（`adapter.pt` 只有 encoder 的張量）。
 
 ### 為什麼需要它：block causal mask 與 r6
@@ -99,7 +99,14 @@ flowchart TB
     S --> F["聲音特徵"]
     F -- "cross-attention 讀取" --> D["Decoder × 4 層<br/>r6 的，完全不動"]
     D --> T["文字"]
+    classDef live fill:#d9f2d9,stroke:#2e7d32
+    classDef wip fill:#dbe7ff,stroke:#2f5bd3
+    classDef old fill:#eeeeee,stroke:#9e9e9e
+    class W,D live
+    class BA,MK wip
 ```
+
+圖例：綠色是 r6 原本的、不動的部分（encoder 的 `W`、decoder）；藍色是 adapter 與 mask，兩者一起開、一起關。
 
 | 狀態 | attention mask | adapter 分支 | 等於哪個模型 | 輸出 |
 |---|---|---|---|---|
