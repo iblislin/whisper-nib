@@ -191,17 +191,13 @@ ELEMENTS = [
             notes='the harness has no delete icon yet; a chip has no hover look in Fomantic (only a '
                   'link label has)'),
     # -- tables and lists ------------------------------------------------------------------------
-    element('Table', ['semantic_qt.Table[table]', 'QLabel[table-cell]', 'QLabel[table-header]',
-                      'QFrame[table-cell]'],
-            'collections/table: ui compact celled striped selectable table', STYLED, None,
-            S(Y, NA, NA, NA, NA), 'painted',
-            notes='row hover is the `semanticHover` property set on every cell of the row '
-                  '(semantic_qt/table.py); being replaced by the fomantic-qt table below (#205)'),
-    element('Table (fomantic-qt)', ['semantic_qt.Table', 'fomantic_qt.table._GroupClip'],
+    element('Table', ['semantic_qt.Table', 'fomantic_qt.table._GroupClip'],
             'collections/table: ui compact celled striped selectable table, with collapsible '
             'group rows', STYLED, None, S(hover=Y, active=Y, focus=Y), 'painted',
             notes='#205 (#16 F8): ui/widgets/table.py over fomantic-qt\'s `Table`, every cell '
-                  'painted by it; the model lists so far. A group title row may be collapsible '
+                  'painted by it; every table of the app but the recent errors (an item view, '
+                  'below). The `active` row is the open transcript (`tr.active`). A group title '
+                  'row may be collapsible '
                   '(the whisper.cpp list\'s 「舊版」, #188): the accordion\'s chevron, summary, '
                   'slide and focusable row (Tab, Enter / Space), an extension (deviation '
                   '`table-collapsible-rows`); `_GroupClip` holds the widgets of a group\'s rows. '
@@ -341,8 +337,8 @@ ELEMENTS = [
             notes='item hover is `QMenu::item:selected`'),
     element('Shortcut key table', ['_ShortcutTable'], 'collections/table: ui table', STYLED, None,
             S(), 'none',
-            deferred='ui/correction_panel.py builds this table by hand; semantic_qt.Table would '
-                     'give it the header, stripes and hover'),
+            deferred='ui/correction_panel.py builds this table by hand; the app table '
+                     '(ui/widgets/table.py) would give it the header, stripes and hover'),
     element('Popup title strip', ['_TitleStrip'], 'elements/header: ui top attached primary header',
             STYLED, None, S(), 'none',
             deferred='ui/correction_popup.py styles it with its own stylesheet'),

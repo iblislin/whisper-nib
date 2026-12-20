@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 0 | 52 | 7 | 59 |
-| after rc.5 | 0 | 55 | 4 | 59 |
+| start of rc.5 | 0 | 51 | 7 | 58 |
+| after rc.5 | 0 | 54 | 4 | 58 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -55,8 +55,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 4 scenes |  |
 | Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
-| Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 9 scenes |  |
-| Table (fomantic-qt) | collections/table: ui compact celled striped selectable table, with collapsible group rows | styled |  | yes | yes | yes | n/a | n/a | seen in 1 scene |  |
+| Table | collections/table: ui compact celled striped selectable table, with collapsible group rows | styled |  | yes | yes | yes | n/a | n/a | seen in 10 scenes |  |
 | Table as an item view | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | yes | n/a | n/a | seen in 1 scene |  |
 | List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
@@ -109,8 +108,7 @@ Notes per element:
 - **Restart badge**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
 - **Keycap**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
 - **Chip**: the harness has no delete icon yet; a chip has no hover look in Fomantic (only a link label has)
-- **Table**: row hover is the `semanticHover` property set on every cell of the row (semantic_qt/table.py); being replaced by the fomantic-qt table below (#205)
-- **Table (fomantic-qt)**: #205 (#16 F8): ui/widgets/table.py over fomantic-qt's `Table`, every cell painted by it; the model lists so far. A group title row may be collapsible (the whisper.cpp list's 「舊版」, #188): the accordion's chevron, summary, slide and focusable row (Tab, Enter / Space), an extension (deviation `table-collapsible-rows`); `_GroupClip` holds the widgets of a group's rows. harness after #205 (the walked class is the app's subclass)
+- **Table**: #205 (#16 F8): ui/widgets/table.py over fomantic-qt's `Table`, every cell painted by it; every table of the app but the recent errors (an item view, below). The `active` row is the open transcript (`tr.active`). A group title row may be collapsible (the whisper.cpp list's 「舊版」, #188): the accordion's chevron, summary, slide and focusable row (Tab, Enter / Space), an extension (deviation `table-collapsible-rows`); `_GroupClip` holds the widgets of a group's rows. harness after #205 (the walked class is the app's subclass)
 - **Table as an item view**: ui/error_list.py (#110): the recent errors as a QListView with a delegate that paints the rows from the same tokens as `Table` (stripe, hover over the whole row, dividers, `.ui.compact.table td` padding), under a painted header; only the rows on screen are painted and no widget is made per row. Hover is the delegate's row under the pointer, focus a 1 px outline on the current row, and the 「詳細」「複製」 cells are painted `ui button`s (hover and pressed looks)
 - **History list**: row hover and selection are now also in the application stylesheet (`QListWidget::item:hover` / `:selected`), the same values as the panel's own
 - **Message**: collections/message is pending in the harness
@@ -157,7 +155,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table (fomantic-qt), Text input, Textarea, Toggle
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider (with value read-out), Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Right labeled number input, Scroll bar, Toggle
@@ -183,15 +181,15 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:674 |
-| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:186 and 29 more |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:654 |
+| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:187 and 29 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:869 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |
-| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:476, ui/api_account.py:201, ui/app_window.py:230, ui/app_window.py:234 and 45 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:298, ui/app_window.py:197, ui/review_dialog.py:157, ui/settings_window.py:411 |
+| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:201, ui/app_window.py:231, ui/app_window.py:235 and 45 more |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:198, ui/review_dialog.py:158, ui/settings_window.py:411 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:313, ui/app_window.py:360, ui/correction_panel.py:630 and 21 more |
+| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:314, ui/app_window.py:361, ui/correction_panel.py:630 and 21 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
@@ -201,6 +199,6 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Table as an item view | the two buttons are painted, not `QPushButton`s: they answer the mouse and, through the row, the keyboard (Enter, Space, Ctrl+C), but are not separate stops in the tab order |
 | History list | ui/correction_panel.py still gives the list and its text boxes a widget-level stylesheet (the same values); it can be deleted |
 | Plain text | ui/correction_panel.py and evalset/ui.py give their labels and text boxes local stylesheets with their own `color` rules (theme tokens, but set per window instead of coming from the application sheet) |
-| Shortcut key table | ui/correction_panel.py builds this table by hand; semantic_qt.Table would give it the header, stripes and hover |
+| Shortcut key table | ui/correction_panel.py builds this table by hand; the app table (ui/widgets/table.py) would give it the header, stripes and hover |
 | Popup title strip | ui/correction_popup.py styles it with its own stylesheet |
 

@@ -163,7 +163,7 @@ hiddenimports = [
     'whisperwriter.semantic_qt.path_field', 'whisperwriter.semantic_qt.progress',
     'whisperwriter.semantic_qt.scrollbar',
     'whisperwriter.semantic_qt.waveform', 'whisperwriter.semantic_qt.vertical_tabs',
-    'whisperwriter.semantic_qt.table',
+    'whisperwriter.ui.widgets.table',      # #205: the app's table over fomantic-qt's
     # #16 A2: the app-owned widgets and helpers that moved out of semantic_qt (the old module
     # names above are aliases of these)
     'whisperwriter.ui.tokens', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.motion',
