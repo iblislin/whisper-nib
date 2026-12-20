@@ -225,13 +225,34 @@ ELEMENTS = [
                         'QLabel[message-text]'],
             'collections/message: ui info / warning / positive message', STYLED, None, S(), 'none',
             notes='collections/message is pending in the harness'),
-    element('Modal', ['semantic_qt.Modal[modal]', 'QLabel[modal-header]',
-                      'QLabel[modal-text]', 'QWidget[modal-actions]', 'QWidget[modal-content]'],
+    element('Modal', ['fomantic_qt.modal._Box'], 'modules/modal: ui tiny modal', HARNESS, 'modal',
+            S(), 'painted',
+            notes='#16 F6 (#203): the confirmation and the message (ui/widgets/modal.py) are fomantic-qt\'s '
+                  '`Modal`: the dimmer and the box scaling in over the parent\'s window, the title and '
+                  'text painted by the box, the actions fomantic-qt `Button`s (their own row). Plain '
+                  'text only: no links, no bold, not selectable'),
+    element('Modal adapter (window and plumbing)', ['semantic_qt.Modal', 'semantic_qt.StandaloneHost'],
             'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
-            notes='harness after #16 F6 (fomantic-qt row `modal`). the actions are Buttons'),
+            notes='ui/widgets/modal.py: the program\'s `Modal` is a subclass of fomantic-qt\'s that adds '
+                  '`exec()`, the roles, `confirm` / `message` and the width at the configured em. With '
+                  'no window to be in it sits in a frameless translucent top-level (`StandaloneHost`) '
+                  'that is as big as the box and its shadow and has no dimmer; no styling of its own',
+            deferred='fomantic-qt\'s `Modal` has no frame-less window mode, so the host is the '
+                     'program\'s'),
+    element('Modal with content', ['semantic_qt.ContentModal[modal]', 'semantic_qt.ChoiceModal[modal]',
+                                   'QLabel[modal-header]', 'QLabel[modal-text]',
+                                   'QWidget[modal-actions]', 'QWidget[modal-content]'],
+            'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
+            notes='ui/widgets/content_modal.py (#16 F6): still a QDialog under the stylesheet, for the '
+                  'modals that hold widgets (the review list, the sign-out toggle, the questions of '
+                  'ChoiceModal), a text with links or bold, a title and text that change while it '
+                  'is up, or a window that does not block. The actions are QPushButtons',
+            deferred='fomantic-qt\'s `Modal` takes a title, a plain text and buttons only: it has no '
+                     'slot for a widget, no rich text and no way to change its text, and it does '
+                     'not scroll a box taller than the window'),
     element('Modal dimmer', ['semantic_qt.Dimmer'], 'modules/dimmer: ui page dimmer', STYLED, None,
             S(), 'painted',
-            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a modal '
+            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a ContentModal '
                   'that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),

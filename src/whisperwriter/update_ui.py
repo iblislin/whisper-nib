@@ -49,8 +49,9 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, is_loading, set_loading
-from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.semantic_qt import is_loading, set_loading
+from whisperwriter.ui.widgets.content_modal import ContentModal
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # English source texts (context 'update_ui'), translated where they are shown.
@@ -77,7 +78,7 @@ def new_model_modal(rnd, parent=None):
     text = translate('update_ui', NEW_MODEL_TEXT).format(name=html.escape(rnd.name))
     text += '<br><br><a href="{url}">{label}</a>'.format(
         url=html.escape(rnd.card, quote=True), label=translate('update_ui', NEW_MODEL_CARD))
-    modal = Modal(tr(NEW_MODEL_TITLE), text, parent)
+    modal = ContentModal(tr(NEW_MODEL_TITLE), text, parent)
     modal.add_action(translate('update_ui', 'Later'), REJECT)
     modal.add_action(translate('update_ui', 'Download'), ACCEPT, primary=True)
     return modal
@@ -88,7 +89,7 @@ def ask_new_model(rnd, parent=None):
     closed window."""
     modal = new_model_modal(rnd, parent)
     try:
-        return modal.exec() == Modal.Accepted
+        return modal.exec() == ContentModal.Accepted
     finally:
         modal.deleteLater()
 
@@ -141,7 +142,7 @@ RESTART_CHECK_DELAY_S = 20
 DOWNLOAD_PAGE = 'https://github.com/iblislin/whisper-nib/releases'
 
 
-class RestartWarning(Modal):
+class RestartWarning(ContentModal):
     """
     The warning that the next restart of Windows stops this installation from starting (#130); it
     does not block the program. warn(True) offers 「立即修復」 (#133), which keeps the dialog open,
@@ -217,7 +218,7 @@ class RestartWarning(Modal):
         return self.close_button if self.repair_button.isHidden() else self.repair_button
 
     def primary_button(self):
-        return self._main_button()                  # what Modal gives the keyboard when shown
+        return self._main_button()                  # what ContentModal gives the keyboard when shown
 
 
 class UpdateController(QObject):

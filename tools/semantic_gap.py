@@ -331,6 +331,8 @@ class Scenes:
         from whisperwriter.ui.app_window import AppWindow
         from whisperwriter.ui.rec_indicator import RecIndicator
         from whisperwriter.ui.updates_block import UpdatesBlock
+        from whisperwriter.ui.widgets.choice_modal import ChoiceModal
+        from whisperwriter.ui.widgets.modal import Modal
 
         rec, script = self.recordings()
 
@@ -355,11 +357,50 @@ class Scenes:
         yield 'correction popup', popup, (), ()
 
         # -- modals
-        modal = sq.Modal('標題', '內容')
+        # the plain ones are fomantic-qt's Modal in a window of its own (no window to be in); a
+        # modal is shown first and its window is the scene
+        modal = Modal('標題', '內容')
         modal.add_action('取消', 'reject')
         modal.add_action('確定', 'accept', primary=True)
+        modal.show_modal()
         self.keep.append(modal)
-        yield 'modal / confirm', modal, (), ()
+        yield 'modal / confirm', modal.window(), (), ()
+
+        # the other shapes of the same family (#203): three actions, one action with a long
+        # text, the several-questions modal, and the notice with a link
+        from whisperwriter.i18n import translate
+        from whisperwriter.ui import settings_window as sw
+        three = Modal(translate('settings_window', sw.UNAPPLIED_TITLE),
+                         translate('settings_window', sw.UNAPPLIED_QUESTION))
+        three.add_action(translate('settings_window', 'Discard changes'), 'discard')
+        three.add_action(translate('settings_window', 'Keep editing'), 'reject')
+        three.add_action(translate('settings_window', 'Apply and close'), 'apply', primary=True)
+        three.show_modal()
+        self.keep.append(three)
+        yield 'modal / unapplied changes', three.window(), (), ()
+
+        told = Modal('匯入失敗', '無法讀取這個檔案。\n\n第 3 行：缺少「language」欄位，'
+                        '請確認檔案是由 WhisperNib 匯出的設定。')
+        told.add_action('確定', 'accept', primary=True)
+        told.show_modal()
+        self.keep.append(told)
+        yield 'modal / message', told.window(), (), ()
+
+        choice = ChoiceModal('設定需要你的選擇', '新版本改了兩個設定，請選擇舊設定要怎麼處理。')
+        choice.add_choice('speed', '速度', '舊的設定要換成哪一個？',
+                          [('fast', '快'), ('slow', '慢（建議）')], value='slow')
+        choice.add_choice('punct', '標點', '要不要自動加標點？',
+                          [('on', '要'), ('off', '不要')], value='on')
+        choice.add_action('稍後決定', 'reject')
+        choice.add_action('套用', 'accept', primary=True)
+        self.keep.append(choice)
+        yield 'modal / settings upgrade (choices)', choice, (), ()
+
+        from whisperwriter import models
+        prompt = update_ui.new_model_modal(
+            models.ModelRound('r9', 'whisper-turbo-zhtw r9', 'models-r9', 'https://example.invalid/card'))
+        self.keep.append(prompt)
+        yield 'modal / update prompt (new model)', prompt, (), ()
 
         # -- the Updates page with an update under way (#144)
         for name, show in (('updates page / question', lambda c: c.start_update()),
@@ -382,11 +423,9 @@ class Scenes:
         host.setWindowTitle('host')
         host.resize(400, 300)
         host.show()
-        over = sq.Modal('標題', '內容', host)
+        over = Modal('標題', '內容', host)
         over.add_action('確定', 'accept', primary=True)
-        over.show()
-        for dimmer in host.findChildren(sq.Dimmer):
-            dimmer.finish()
+        over.show_modal()
         self.keep += [over, host]
         yield 'modal over a window (dimmer)', host, (), ()
 

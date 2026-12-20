@@ -54,12 +54,12 @@ CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea
 NATIVE = {'QFileDialog': 'the OS file picker, native on purpose'}
 
 # Named only inside the semantic_qt component that themes it.
-REPLACED = {'QDialog': {'semantic_qt/modal.py'}}
+REPLACED = {'QDialog': {'ui/widgets/content_modal.py'}}
 
 # Still unstyled, each with the wave that removes it. The test fails when an entry is no
 # longer used, so the list cannot go stale.
 PENDING = {
-    # (empty since rc.4 wave E: QMessageBox call sites use semantic_qt.Modal, the updater
+    # (empty since rc.4 wave E: QMessageBox call sites use the themed Modal, the updater
     # download a semantic_qt.Progress inside a Modal)
 }
 
@@ -262,6 +262,7 @@ class Live(unittest.TestCase):
     @classmethod
     def build_windows(cls):
         from whisperwriter import semantic_qt as sq
+        from whisperwriter.ui.widgets.content_modal import ContentModal
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter.evalset import ui as eval_ui
         from whisperwriter.ui.app_window import AppWindow
@@ -280,7 +281,7 @@ class Live(unittest.TestCase):
             'eval listen': eval_ui.ListenWindow(rec_dir),
             'eval read': eval_ui.ReadWindow(rec_dir, script),
         }
-        modal = sq.Modal('標題', '內容')
+        modal = ContentModal('標題', '內容')
         progress = sq.Progress()
         progress.set_percent(40)
         modal.content_layout.addWidget(progress)

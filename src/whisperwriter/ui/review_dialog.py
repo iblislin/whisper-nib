@@ -22,7 +22,8 @@ from whisperwriter import config_models
 from whisperwriter import config_review
 from whisperwriter import model_recommendations
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, Table
+from whisperwriter.semantic_qt import Table
+from whisperwriter.ui.widgets.content_modal import ContentModal
 from whisperwriter.ui.stylesheet import BASIC_VARIANT, ROLE, VARIANT
 from whisperwriter.ui import theme
 
@@ -126,7 +127,7 @@ class WrappedCheck(QWidget):
         return self.label.text()
 
 
-class ReviewDialog(Modal):
+class ReviewDialog(ContentModal):
     """`rows`: config_review rows; `kind`: MODEL or IMPORT; `subject`: the model id or the file
     name the title names."""
 

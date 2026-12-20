@@ -77,7 +77,7 @@ texts are English sources marked `QT_TRANSLATE_NOOP('config_upgrade', ...)`). No
 asks anything yet; the mechanism is tested with steps defined in the tests.
 
 * The settings window collects **all** questions of the chain and shows them in **one** themed
-  modal (`semantic_qt.ChoiceModal`: one row per question, a button group per choice, the
+  modal (`ChoiceModal`, ui/widgets/choice_modal.py: one row per question, a button group per choice, the
   recommended option preselected and labelled), the first time the window is shown. 「套用」
   saves the answers through `ConfigManager.answer_upgrade` (the file is written in the new
   version, with its backup), so **nobody is asked again**; 「稍後再決定」 keeps the recommended

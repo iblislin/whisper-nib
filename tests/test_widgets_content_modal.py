@@ -1,10 +1,12 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The themed modal dialog (Fomantic `ui tiny modal`): header, content, actions; the primary
-action is a primary button and the default; Esc closes; it replaces raw QMessageBox.
+The QDialog modal that holds widgets, rich text or text that changes (ContentModal; #16 F6, #203
+kept it app-side because fomantic-qt's Modal paints plain text and takes only buttons): header,
+content, actions; the primary action is a primary button and the default; Esc closes. The plain
+confirmation and message are tests/test_widgets_modal.py.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_modal
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_content_modal
 """
 import os
 import sys
@@ -21,7 +23,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QFontInfo  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
@@ -29,9 +31,9 @@ from PySide6.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import Modal, Progress, build_stylesheet, tokens  # noqa: E402
+from whisperwriter.semantic_qt import Progress, build_stylesheet, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT  # noqa: E402
-from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
+from whisperwriter.ui.widgets.content_modal import ContentModal as Modal  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -109,33 +111,6 @@ class Behaviour(Base):
         self.assertFalse(m.isVisible())
         self.assertEqual(m.result(), QDialog.Rejected)
         self.assertIsNone(m.clicked_role())
-
-    def test_confirm_helper(self):
-        def click_primary():
-            for w in top_level_widgets():
-                if isinstance(w, Modal) and w.isVisible():
-                    w.primary_button().click()
-        QTimer.singleShot(0, click_primary)
-        self.assertTrue(Modal.confirm(None, '刪除？', '確定要刪除嗎？', yes='刪除', no='取消'))
-
-        def reject():
-            for w in top_level_widgets():
-                if isinstance(w, Modal) and w.isVisible():
-                    w.reject()
-        QTimer.singleShot(0, reject)
-        self.assertFalse(Modal.confirm(None, '刪除？', '確定要刪除嗎？'))
-
-    def test_message_helper(self):
-        seen = []
-
-        def close():
-            for w in top_level_widgets():
-                if isinstance(w, Modal) and w.isVisible():
-                    seen.append((w.header.text(), [b.text() for b in w.buttons()]))
-                    w.primary_button().click()
-        QTimer.singleShot(0, close)
-        Modal.message(None, '更新失敗', '連線逾時')
-        self.assertEqual(seen, [('更新失敗', ['確定'])])
 
 
 class Look(Base):

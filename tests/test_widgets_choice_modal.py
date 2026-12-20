@@ -1,11 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-semantic_qt.ChoiceModal (rc.7 item 1): one themed modal holding one row per question -- a bold
+ChoiceModal (rc.7 item 1; ui/widgets/choice_modal.py, a ContentModal since #16 F6): one themed modal holding one row per question -- a bold
 title, an explanation and a ButtonGroup of the options, the recommended one preselected -- so
 several choices are made in a single dialog.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_choice_modal
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_choice_modal
 """
 import os
 import sys
@@ -23,8 +23,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import ButtonGroup, ChoiceModal, Modal, tokens  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whisperwriter.ui.widgets.content_modal import ContentModal as Modal  # noqa: E402
 
 
 class Base(unittest.TestCase):

@@ -264,7 +264,7 @@ class Dialog(unittest.TestCase):
 
     def test_the_download_answer_is_true_and_every_other_way_out_is_false(self):
         from whisperwriter import update_ui
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.content_modal import ContentModal as Modal
         for result, expected in ((Modal.Accepted, True), (Modal.Rejected, False)):
             with self.subTest(result=result), mock.patch.object(Modal, 'exec', return_value=result):
                 self.assertIs(update_ui.ask_new_model(models.NEWEST), expected)

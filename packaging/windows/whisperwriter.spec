@@ -159,7 +159,7 @@ hiddenimports = [
     'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
     'whisperwriter.semantic_qt.chip_editor',
     'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
-    'whisperwriter.semantic_qt.message', 'whisperwriter.semantic_qt.modal',
+    'whisperwriter.semantic_qt.message',
     'whisperwriter.semantic_qt.path_field', 'whisperwriter.semantic_qt.progress',
     'whisperwriter.semantic_qt.scrollbar',
     'whisperwriter.semantic_qt.waveform', 'whisperwriter.semantic_qt.vertical_tabs',
@@ -173,6 +173,9 @@ hiddenimports = [
     'whisperwriter.ui.widgets.flow_layout', 'whisperwriter.ui.widgets.waveform',
     'whisperwriter.ui.widgets.list_editor', 'whisperwriter.ui.widgets.chip_editor',
     'whisperwriter.ui.widgets.path_field',
+    # #16 F6: the confirmation (fomantic-qt's Modal) and the QDialog modals that hold content
+    'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.content_modal',
+    'whisperwriter.ui.widgets.choice_modal',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function

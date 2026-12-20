@@ -1,31 +1,34 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-`ui tiny modal` (Fomantic 2.9.4 modal.css) as a QDialog, for messages and confirmations in
-place of a platform QMessageBox: a bold header over a divider, the content, and an actions bar
+The `ui tiny modal` (Fomantic 2.9.4 modal.css) as a QDialog, for the modals that hold more than a
+title, a plain text and actions (#16 F6, #203): widgets in the content (`content_layout`: a
+scrolling list of rows, a toggle, the questions of ChoiceModal), a text with links or bold, a
+title and text that change while it is up, a non-blocking window (`setModal(False)`).
+fomantic-qt's `Modal` paints its title and text and takes only buttons, so these stay here
+(ui/widgets/modal.py is the adapter over fomantic-qt's for the plain ones, and is what a new
+confirmation or message uses). A bold header over a divider, the content, and an actions bar
 (#F9FAFB, divider above, buttons on the right .75em apart). The primary action is a primary
 button and the dialog's default (Enter); Esc closes it (reject).
 
-    m = Modal('有新版本', '要現在下載嗎？', parent)
+    m = ContentModal('有新版本', '要現在下載嗎？', parent)
     m.add_action('稍後', 'reject')
     m.add_action('下載', 'accept', primary=True)
     if m.exec() == QDialog.Accepted: ...
 
-`Modal.confirm(...)` and `Modal.message(...)` cover the common cases. The width is the tiny
-modal's 510 px (at a 14 px rem, scaled to the base font), never wider than the screen.
+The width is the tiny modal's 510 px (at a 14 px rem, scaled to the base font), never wider than
+the screen.
 """
-from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from . import tokens
-from .dimmer import dim
-from .stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
-
-ACCEPT = 'accept'
-REJECT = 'reject'
+from whisperwriter.semantic_qt.dimmer import dim
+from whisperwriter.ui import tokens
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT
 
 
-class Modal(QDialog):
+class ContentModal(QDialog):
     def __init__(self, title, text='', parent=None):
         super().__init__(parent)
         self.setProperty(ROLE, 'modal')
@@ -131,28 +134,3 @@ class Modal(QDialog):
         if dimmer is not None:
             dimmer.remove()
         super().hideEvent(event)
-
-    # helpers -------------------------------------------------------------------------------
-    @classmethod
-    def confirm(cls, parent, title, text, yes=None, no=None):
-        """Ask; True when the primary action (`yes`, default OK) was chosen."""
-        yes = yes if yes is not None else QCoreApplication.translate('semantic_qt', 'OK')
-        no = no if no is not None else QCoreApplication.translate('semantic_qt', 'Cancel')
-        m = cls(title, text, parent)
-        m.add_action(no, REJECT)
-        m.add_action(yes, ACCEPT, primary=True)
-        try:
-            return m.exec() == QDialog.Accepted
-        finally:
-            m.deleteLater()
-
-    @classmethod
-    def message(cls, parent, title, text, ok=None):
-        """Tell; one primary action (default OK) closes it."""
-        ok = ok if ok is not None else QCoreApplication.translate('semantic_qt', 'OK')
-        m = cls(title, text, parent)
-        m.add_action(ok, ACCEPT, primary=True)
-        try:
-            m.exec()
-        finally:
-            m.deleteLater()

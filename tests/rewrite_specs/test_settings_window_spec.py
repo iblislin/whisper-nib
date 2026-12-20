@@ -2576,16 +2576,19 @@ class HotkeyController(Case):
 
 
 class AskUnapplied(Case):
-    def run_question(self, click=None):
+    def run_question(self, click=None, on_screen=False):
         shown = []
 
         def fake_exec(modal):
             shown.append(modal)
             if click is not None:
-                modal.buttons()[click].click()
+                modal.actions()[click].click()
             return 0
 
         w = self.make()
+        if on_screen:           # a window that is not on screen has no place for a modal (#203)
+            w.show()
+            self.addCleanup(w.hide)
         with mock.patch.object(sw.Modal, 'exec', fake_exec):
             answer = sw.ask_unapplied(w)
         return answer, shown[0], w
@@ -2593,14 +2596,14 @@ class AskUnapplied(Case):
     def test_the_question_has_three_actions_and_apply_is_the_primary_one(self):
         answer, modal, _w = self.run_question()
         self.assertEqual(answer, 'keep')                      # closing without a choice keeps
-        self.assertEqual(modal.header.text(), 'Unapplied changes')
-        self.assertEqual(modal.text_label.text(),
+        self.assertEqual(modal.title(), 'Unapplied changes')
+        self.assertEqual(modal.text(),
                          'Some changes have not been applied yet. What should happen to them?')
-        self.assertEqual([b.text() for b in modal.buttons()],
+        self.assertEqual([b.text() for b in modal.actions()],
                          ['Discard changes', 'Keep editing', 'Apply and close'])
         self.assertEqual(modal.primary_button().text(), 'Apply and close')
-        self.assertEqual([b.property(VARIANT) for b in modal.buttons()],
-                         [None, None, PRIMARY_VARIANT])           # only the last is primary
+        self.assertEqual([b.variant for b in modal.actions()],
+                         ['default', 'default', 'primary'])           # only the last is primary
         self.assertEqual(modal.windowTitle(), 'Unapplied changes')
 
     def test_each_button_gives_its_answer(self):
@@ -2609,8 +2612,8 @@ class AskUnapplied(Case):
             self.assertEqual(answer, expected)
 
     def test_the_modal_belongs_to_the_window_and_is_cleaned_up(self):
-        _answer, modal, w = self.run_question()
-        self.assertIs(modal.parent(), w)
+        _answer, modal, w = self.run_question(on_screen=True)
+        self.assertIs(modal.parentWidget(), w)
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.assertEqual(w.findChildren(type(modal)), [])
 
@@ -2618,9 +2621,9 @@ class AskUnapplied(Case):
         use_language('zh_TW')
         self.addCleanup(back_to_source)
         _answer, modal, _w = self.run_question()
-        self.assertEqual(modal.header.text(), '有尚未套用的修改')
-        self.assertEqual(modal.text_label.text(), '有些修改還沒有套用，要怎麼處理？')
-        self.assertEqual([b.text() for b in modal.buttons()], ['放棄修改', '繼續編輯', '套用並關閉'])
+        self.assertEqual(modal.title(), '有尚未套用的修改')
+        self.assertEqual(modal.text(), '有些修改還沒有套用，要怎麼處理？')
+        self.assertEqual([b.text() for b in modal.actions()], ['放棄修改', '繼續編輯', '套用並關閉'])
 
 
 # ============================================================================================

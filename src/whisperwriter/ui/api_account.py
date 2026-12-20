@@ -43,8 +43,9 @@ from whisperwriter import icons
 from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Modal, Toggle
-from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.semantic_qt import Message, Toggle
+from whisperwriter.ui.widgets.content_modal import ContentModal
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
@@ -110,7 +111,7 @@ def tr(text):
     return translate(CONTEXT, text)
 
 
-class SignOutModal(Modal):
+class SignOutModal(ContentModal):
     """「要登出嗎？」 with the revoke choice, checked by default (decision 4)."""
 
     def __init__(self, parent=None):

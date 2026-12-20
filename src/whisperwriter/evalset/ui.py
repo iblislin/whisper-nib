@@ -51,7 +51,8 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.evalset import metrics, store
-from whisperwriter.semantic_qt import Modal, Table
+from whisperwriter.semantic_qt import Table
+from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.tokens import (
     BODY_BACKGROUND, ERROR_TEXT, LABEL_TEXT, PAGE_BACKGROUND, TEXT, px,
 )

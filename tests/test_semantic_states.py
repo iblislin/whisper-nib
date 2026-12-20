@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.ui.widgets.content_modal import ContentModal  # noqa: E402
 from whisperwriter.semantic_qt.waveform import Waveform  # noqa: E402
 from whisperwriter.semantic_qt import tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
@@ -335,7 +336,7 @@ class ModalDimmer(Themed):
 
     def test_a_modal_dims_its_parent_window_and_removes_the_dimmer_on_close(self):
         w = self.window()
-        m = sq.Modal('標題', '內容', w)
+        m = ContentModal('標題', '內容', w)
         self.addCleanup(m.deleteLater)
         m.add_action('OK', 'accept', primary=True)
         self.assertEqual(self.dimmers(w), [])
@@ -351,7 +352,7 @@ class ModalDimmer(Themed):
         self.assertEqual(tokens.DIMMER_FADE_MS, 500)
         self.assertEqual(tokens.DIMMER_BACKGROUND, 'rgba(0, 0, 0, 0.85)')
         w = self.window()
-        m = sq.Modal('標題', '', w)
+        m = ContentModal('標題', '', w)
         self.addCleanup(m.deleteLater)
         m.show()
         [dimmer] = self.dimmers(w)
@@ -363,7 +364,7 @@ class ModalDimmer(Themed):
 
     def test_the_dimmer_follows_the_window_size(self):
         w = self.window()
-        m = sq.Modal('標題', '', w)
+        m = ContentModal('標題', '', w)
         self.addCleanup(m.deleteLater)
         m.show()
         w.resize(500, 350)
@@ -373,7 +374,7 @@ class ModalDimmer(Themed):
         m.close()
 
     def test_a_modal_without_a_parent_has_no_dimmer_and_no_error(self):
-        m = sq.Modal('標題', '')
+        m = ContentModal('標題', '')
         self.addCleanup(m.deleteLater)
         m.show()
         APP.processEvents()
@@ -382,7 +383,7 @@ class ModalDimmer(Themed):
     def test_a_modal_over_a_hidden_window_does_not_dim_it(self):
         w = QWidget()
         self.addCleanup(w.deleteLater)
-        m = sq.Modal('標題', '', w)
+        m = ContentModal('標題', '', w)
         self.addCleanup(m.deleteLater)
         m.show()
         self.assertEqual(self.dimmers(w), [])

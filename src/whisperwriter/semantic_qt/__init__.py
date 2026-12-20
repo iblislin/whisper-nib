@@ -17,7 +17,6 @@ other when the moved module is the first one imported.
 from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
 from .button_group import ButtonGroup
 from .buttons import Buttons
-from .choice_modal import ChoiceModal
 from .dimmer import Dimmer
 from .field_row import FieldRow, RowLayout
 from .fonts import base_font, pin_base_font
@@ -31,7 +30,6 @@ from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_wi
 from .loader import Loader, LoaderRing
 from .loading import LoadingSpinner, is_loading, set_loading
 from .message import Message
-from .modal import Modal
 from .progress import Progress
 from .scrollbar import ScrollbarFade
 from .segment import AttachedSegment
@@ -42,8 +40,8 @@ from .toggle import Toggle, paint_toggle
 from .vertical_tabs import VerticalTabs
 
 __all__ = [
-    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
-    'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'LabeledSlider', 'Slider', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
+    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
+    'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'LabeledSlider', 'Slider', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
     'Span', 'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',

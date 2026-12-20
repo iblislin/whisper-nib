@@ -1,9 +1,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-A `ui tiny modal` that asks several multiple-choice questions at once: one row per question,
+A `ContentModal` that asks several multiple-choice questions at once: one row per question,
 a bold title (`field-label`), a muted explanation (`field-hint`) and a ButtonGroup of the
-options with one preselected. The actions bar is the caller's (`add_action`), as for Modal.
+options with one preselected. The actions bar is the caller's (`add_action`), as for ContentModal.
 
     m = ChoiceModal('Settings need your choice', 'Choose how ...', parent)
     m.add_choice('speed', 'Speed', 'Where does the old setting go?',
@@ -16,13 +16,13 @@ options with one preselected. The actions bar is the caller's (`add_action`), as
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from . import tokens
-from .button_group import ButtonGroup
-from .modal import Modal
-from .stylesheet import ROLE
+from whisperwriter.semantic_qt.button_group import ButtonGroup
+from whisperwriter.ui import tokens
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.content_modal import ContentModal
 
 
-class ChoiceModal(Modal):
+class ChoiceModal(ContentModal):
     def __init__(self, title, text='', parent=None):
         super().__init__(title, text, parent)
         self._groups = {}

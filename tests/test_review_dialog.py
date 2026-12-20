@@ -425,7 +425,7 @@ class TheAppWiring(TheSettingsWindow):
         window.set_model_review = mock.Mock()
         self.cm.read_only = True
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted) as review, \
-                mock.patch('whisperwriter.semantic_qt.Modal.message') as message:
+                mock.patch('whisperwriter.ui.widgets.modal.Modal.message') as message:
             self.app(window).open_model_review()
         review.assert_not_called()
         message.assert_called_once()
