@@ -66,7 +66,7 @@ if (-not $PatchedTree) { throw 'WHISPER_CPP_PATCHED_TREE is not set' }
 git -C $src -c user.name=whispernib-build -c user.email=build@invalid -c core.autocrlf=false am --quiet ($patches | ForEach-Object { $_.FullName })
 $tree = (git -C $src rev-parse 'HEAD^{tree}').Trim()
 if ($tree -ne $PatchedTree) {
-    throw "the patched whisper.cpp tree is $tree, WHISPER_CPP_PATCHED_TREE says $PatchedTree: change it in windows-msi.yml, packaging/linux/pins.env and the patches' README together"
+    throw "the patched whisper.cpp tree is $tree, WHISPER_CPP_PATCHED_TREE says ${PatchedTree}: change it in windows-msi.yml, packaging/linux/pins.env and the patches' README together"
 }
 Write-Host "patched tree $tree"
 
