@@ -43,7 +43,7 @@ import time
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
@@ -51,8 +51,8 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.evalset import metrics, store
-from whisperwriter.semantic_qt import Table
 from whisperwriter.ui.widgets.modal import Modal
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.tokens import (
     BODY_BACKGROUND, ERROR_TEXT, LABEL_TEXT, PAGE_BACKGROUND, TEXT, px,
 )
@@ -76,7 +76,7 @@ NEAR_DRAFT_EDITS = 2
 SAVE_TEXT = '儲存'
 UPDATE_TEXT = '更新'
 DONE_COLUMNS = ('編號', '類型', '長度', '內容')
-DONE_STRETCH = (2, 3, 3, 10)
+DONE_COLLAPSING = (0, 1, 2)     # number, kind, length: one line each; the text takes the rest
 DONE_SNIPPET_CHARS = 20
 KIND_BLIND = '盲聽'
 KIND_ASSISTED = '有草稿'
@@ -295,7 +295,10 @@ class _EvalWindow(QWidget):
 
     def _build_done_list(self):
         self.done_title = self._plain_label('')
-        self.done_table = Table(list(DONE_COLUMNS), stretch=DONE_STRETCH)
+        self.done_table = Table(list(DONE_COLUMNS), collapsing=DONE_COLLAPSING)
+        # a click on a saved clip's row (or Up / Down, Enter) opens it
+        self.done_table.enable_row_activation()
+        self.done_table.rowActivated.connect(self._done_row_activated)
         self._done_scroll = QScrollArea()
         self._done_scroll.setWidgetResizable(True)
         self._done_scroll.setFrameShape(QFrame.NoFrame)
@@ -332,22 +335,13 @@ class _EvalWindow(QWidget):
             return           # Table.set_rows reparents every old cell: do not pay for no change
         self._done_shown = shown
         self.done_table.set_rows(rows)
-        for r in range(self.done_table.row_count()):
-            for c in range(self.done_table.column_count()):
-                cell = self.done_table.cell(r, c)
-                cell.setProperty('evalRow', r)
-                cell.installEventFilter(self)
-                if self._done_ids[r]:
-                    cell.setCursor(Qt.PointingHandCursor)
+        self.done_table.setCursor(Qt.PointingHandCursor if any(self._done_ids)
+                                  else Qt.ArrowCursor)
         self._done_scroll.setVisible(bool(rows))
 
-    def eventFilter(self, obj, event):
-        if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
-            row = obj.property('evalRow')
-            if isinstance(row, int) and 0 <= row < len(self._done_ids) and self._done_ids[row]:
-                self.open_done(self._done_ids[row])
-                return True
-        return super().eventFilter(obj, event)
+    def _done_row_activated(self, row):
+        if 0 <= row < len(self._done_ids) and self._done_ids[row]:
+            self.open_done(self._done_ids[row])
 
     def _can_open(self):
         """Whether a saved clip may be opened right now (the subclass says no while it is

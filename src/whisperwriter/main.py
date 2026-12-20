@@ -561,7 +561,7 @@ def _show_wayland_notice(host):
         return
     wayland_notice.dismiss()
     host.wayland_notice = wayland_notice.modal()
-    host.wayland_notice.show()
+    host.wayland_notice.show_modal()
 
 
 def _run_logged(what, function):
@@ -1428,7 +1428,7 @@ class WhisperWriterApp(QObject):
             window = self.settings_window
             if hasattr(window, 'show_model_scoped_values'):
                 window.show_model_scoped_values()
-        dialog.deleteLater()
+        dialog.dispose()
         self.refresh_model_review()
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
@@ -2238,7 +2238,11 @@ class WhisperWriterApp(QObject):
     def start_result_thread(self):
         """Make and start the recorder. Called on the key listener's thread (on_activation) and
         on the GUI thread (nothing else); it touches no widget itself: the recorder's signals
-        reach the tray and the REC label as queued connections."""
+        reach the tray and the REC label as queued connections, and whatever else the label
+        needs is posted with _run_on_gui. On Windows the key listener's thread is the low-level
+        keyboard hook: a widget call there (hiding the transcript box) waits for the GUI thread,
+        and with a paste in progress that deadlocked the program (#197). Pinned by
+        tests/test_gui_thread_routing.py and tests/test_key_listener_scan.py."""
         if _thread_running(self.result_thread):
             return
         if _recording_mode() == 'continuous':
@@ -2248,8 +2252,11 @@ class WhisperWriterApp(QObject):
             # the focus NOW (on_activation remembered it before calling this), when it ends
             simulator = getattr(self, 'input_simulator', None)
             self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
-            if self.rec_indicator:
-                self.rec_indicator.set_session_text('')
+            indicator = self.rec_indicator
+            if indicator:
+                # Queued before thread.start(), so it reaches the label before the session's
+                # 'recording' does.
+                _run_on_gui(self, lambda: indicator.set_session_text(''))
         else:
             thread = ResultThread(self.local_model)
             self._session = None

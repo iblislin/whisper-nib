@@ -436,7 +436,7 @@ def ask_unapplied(parent):
         modal.exec()
         role = modal.clicked_role()
     finally:
-        modal.deleteLater()
+        modal.dispose()
     return role if role in ('apply', 'discard') else 'keep'
 
 
@@ -1272,7 +1272,7 @@ class SettingsWindow(Window):
             modal.exec()
             role, answers = modal.clicked_role(), modal.choices()
         finally:
-            modal.deleteLater()
+            modal.dispose()
         if role == 'accept':
             try:
                 ConfigManager.answer_upgrade(answers)

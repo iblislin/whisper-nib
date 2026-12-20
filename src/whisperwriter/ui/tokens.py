@@ -271,17 +271,7 @@ PROGRESS_ACTIVE_MS = 2000                # .ui.active.progress .bar::after: prog
 PROGRESS_SHEEN = '#FFFFFF'
 PROGRESS_SHEEN_OPACITY = 0.3             # @keyframes progress-active 0% { opacity: .3 }
 
-# -- modal.css: .ui.tiny.modal -------------------------------------------------------------------
-MODAL_BACKGROUND = '#FFFFFF'
-MODAL_WIDTH_PX = 510                     # .ui.tiny.modal at >= 992px, at 1rem = 14 px (scaled)
-MODAL_HEADER_TEXT = 'rgba(0, 0, 0, 0.85)'
-MODAL_HEADER_PADDING_REM = (1.25, 1.5)
-MODAL_HEADER_FONT_EM = 1.3               # .ui.tiny.modal > .header:not(.ui)
-MODAL_DIVIDER = 'rgba(34, 36, 38, 0.15)'  # header border-bottom, actions border-top
-MODAL_CONTENT_PADDING_REM = 1.5
-MODAL_CONTENT_LINE_HEIGHT = 1.4
-MODAL_ACTIONS_BACKGROUND = '#F9FAFB'
-MODAL_ACTIONS_PADDING_REM = 1.0
+# -- modal.css, what a message's actions still take from it (the modal itself is fomantic-qt's)
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
 # -- dimmer.css: .ui.dimmer (the page dimmer behind a modal, Fomantic 2.9.4) --------------------

@@ -54,7 +54,7 @@ CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea
 NATIVE = {'QFileDialog': 'the OS file picker, native on purpose'}
 
 # Named only inside the semantic_qt component that themes it.
-REPLACED = {'QDialog': {'ui/widgets/content_modal.py'}}
+REPLACED = {}
 
 # Still unstyled, each with the wave that removes it. The test fails when an entry is no
 # longer used, so the list cannot go stale.
@@ -262,7 +262,7 @@ class Live(unittest.TestCase):
     @classmethod
     def build_windows(cls):
         from whisperwriter import semantic_qt as sq
-        from whisperwriter.ui.widgets.content_modal import ContentModal
+        from PySide6.QtWidgets import QVBoxLayout
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter.evalset import ui as eval_ui
         from whisperwriter.ui.app_window import AppWindow
@@ -281,19 +281,19 @@ class Live(unittest.TestCase):
             'eval listen': eval_ui.ListenWindow(rec_dir),
             'eval read': eval_ui.ReadWindow(rec_dir, script),
         }
-        modal = ContentModal('標題', '內容')
+        modal = QWidget()          # what a modal's content holds (the modal itself is fomantic-qt's)
+        column = QVBoxLayout(modal)
         progress = sq.Progress()
         progress.set_percent(40)
-        modal.content_layout.addWidget(progress)
+        column.addWidget(progress)
         chips = sq.ChipEditor()
         chips.set_text('a, b')
-        modal.content_layout.addWidget(chips)
+        column.addWidget(chips)
         keys = sq.ChipEditor(keycap=True, adder=False, add_widget=QPushButton('錄製'))
         keys.set_text('ctrl+shift+space')
-        modal.content_layout.addWidget(keys)
-        modal.content_layout.addWidget(sq.PathField(default_text=lambda: '/tmp'))
-        modal.content_layout.addWidget(sq.number_with_unit(0, 10, 1, 5, '秒'))
-        modal.add_action('確定', 'accept', primary=True)
+        column.addWidget(keys)
+        column.addWidget(sq.PathField(default_text=lambda: '/tmp'))
+        column.addWidget(sq.number_with_unit(0, 10, 1, 5, '秒'))
         windows['semantic_qt components'] = modal
         return windows
 

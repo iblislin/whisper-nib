@@ -29,7 +29,8 @@ from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Dimmer, Loader, Message, Table
+from whisperwriter.semantic_qt import Dimmer, Loader, Message
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
@@ -221,8 +222,8 @@ class AboutPage(QWidget):
 
         layout.addWidget(_label(app_info.TITLE, 'field-label'))
         # #9: facts are a `ui compact celled striped selectable table` (ui-design.md), the same
-        # semantic_qt.Table as the updates tab, the status and the diagnostics pages
-        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], stretch=(2, 7))
+        # app table (fomantic-qt's, #205) as the updates tab, the status and the diagnostics pages
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], overflow_wrap='anywhere')
         self.table.set_rows([(name, str(value)) for name, value in self.facts])
         layout.addWidget(self.table)
 
@@ -366,7 +367,7 @@ class DiagnosticsPage(QWidget):
             # the page never scrolls sideways.
             with_source = any(len(row) == 3 for row in rows)
             headers = [tr(NAME_HEADER), tr(VALUE_HEADER)] + ([tr(SOURCE_HEADER)] if with_source else [])
-            table = Table(headers, stretch=(2, 5, 2) if with_source else (2, 7))
+            table = Table(headers, overflow_wrap='anywhere')     # a path breaks in its cell
             table.set_rows(rows)
             block_layout.addWidget(table)
             self.body_layout.addWidget(block)

@@ -437,7 +437,7 @@ class StatusRowSpec(unittest.TestCase):
         self.assertEqual(percent, 45)
         self.assertIn('載入模型中：讀取模型 45%', tsp.rows(page)['模型'])
         bar = tsp.bar_of(page.table, next(i for i in range(page.table.row_count())
-                                          if page.table.cell(i, 0).text() == '模型'))
+                                          if page.table.cell(i, 0) == '模型'))
         self.assertTrue(bar.tiny)
 
     def test_later_stages_show_the_text_and_no_bar(self):

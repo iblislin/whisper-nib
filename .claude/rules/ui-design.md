@@ -409,8 +409,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
   label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
   `ui progress`; do not give a window a groove or the label a blue bar.
-- Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
-  content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
+- **Every modal is `ui/widgets/modal.Modal`** (#16 F6, #203), a subclass of fomantic-qt's `Modal`
+  (`ui modal`: header, content, actions with the primary action as the primary button) instead of a
+  raw `QMessageBox` or a `QDialog`: `Modal.confirm` / `Modal.message` / `Modal(title, text, parent)`
+  with `exec()`, `content=` for a widget, `rich=True` for links, `blocking=False` and `show_modal()`
+  for a notice that stops nothing. It reads fomantic-qt's public API only (`tests/test_widgets_modal.py`
+  scans for a private name). The program chose: a click beside the box does not close it, every text
+  is selectable, the box takes 500 ms in and out (0 when the system's animations are off), `exec()`
+  returns as the box starts to go, the width follows the program's text size, a parent that is not on
+  screen (or no parent) gives a frameless window of its own without a dimmer.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets
   `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless one is set (user 2026-12-09), because without a
   desktop environment Qt otherwise falls back to its own unthemed dialog.
@@ -464,7 +471,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
   way turns it round from where it is, and at rest it is pixel for pixel the stylesheet's
   `:checked` item. Guarded by `tests/test_vertical_tabs.py` (`LooksAsBefore`, `Glide`).
-- A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
+- A page that shows facts rather than settings (狀態, 診斷) is a table (`ui/widgets/table.py`, over fomantic-qt's `Table` since #205), never plain
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
@@ -489,7 +496,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
   **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
   click on any cell of a row but the first (the tick box's cell, which keeps its own job:
-  selection for 「刪除選取」) opens it in the sentences area (`semantic_qt.Table.
+  selection for 「刪除選取」) opens it in the sentences area (`ui/widgets/table.Table.
   enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
   open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
   `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it

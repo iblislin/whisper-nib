@@ -393,14 +393,16 @@ class Scenes:
                           [('on', '要'), ('off', '不要')], value='on')
         choice.add_action('稍後決定', 'reject')
         choice.add_action('套用', 'accept', primary=True)
+        choice.show_modal()
         self.keep.append(choice)
-        yield 'modal / settings upgrade (choices)', choice, (), ()
+        yield 'modal / settings upgrade (choices)', choice.window(), (), ()
 
         from whisperwriter import models
         prompt = update_ui.new_model_modal(
             models.ModelRound('r9', 'whisper-turbo-zhtw r9', 'models-r9', 'https://example.invalid/card'))
+        prompt.show_modal()
         self.keep.append(prompt)
-        yield 'modal / update prompt (new model)', prompt, (), ()
+        yield 'modal / update prompt (new model)', prompt.window(), (), ()
 
         # -- the Updates page with an update under way (#144)
         for name, show in (('updates page / question', lambda c: c.start_update()),

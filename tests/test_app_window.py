@@ -60,7 +60,13 @@ def tab_titles(w):
 
 
 def texts(widget):
-    return '\n'.join(label.text() for label in widget.findChildren(QLabel))
+    """Every label's text and every table cell's text under `widget` (#205: a table paints its
+    cells, so they are no QLabels)."""
+    from whisperwriter.ui.widgets.table import Table
+    cells = [str(t.cell(r, c)) for t in widget.findChildren(Table)
+             for r in range(t.row_count()) for c in range(t.column_count())
+             if isinstance(t.cell(r, c), str)]
+    return '\n'.join([label.text() for label in widget.findChildren(QLabel)] + cells)
 
 
 class StatusGroup(unittest.TestCase):
@@ -430,8 +436,8 @@ class Sections(unittest.TestCase):
 
     def test_the_about_facts_are_a_ui_table(self):
         # #9 (ui-design.md: tabular data is a `ui table`, never label lines): the same
-        # semantic_qt.Table as the diagnostics and status pages, one row per fact
-        from whisperwriter.semantic_qt import Table
+        # app table (fomantic-qt's, #205) as the diagnostics and status pages, one row per fact
+        from whisperwriter.ui.widgets.table import Table
         about = self.w.about_page
         tables = about.findChildren(Table)
         self.assertEqual(len(tables), 1)
@@ -440,8 +446,8 @@ class Sections(unittest.TestCase):
         self.assertEqual(table.row_count(), len(about.facts))
         self.assertGreater(table.row_count(), 5)        # control: the facts really are there
         for row, (name, value) in enumerate(about.facts):
-            self.assertEqual(table.cell(row, 0).toolTip(), str(name))
-            self.assertEqual(table.cell(row, 1).toolTip(), str(value))
+            self.assertEqual(table.tooltip(row, 0), str(name))
+            self.assertEqual(table.tooltip(row, 1), str(value))
         # none of the facts is left as a bare label outside the table
         outside = [label for label in about.findChildren(QLabel)
                    if label.text() in {str(v) for _n, v in about.facts if len(str(v)) > 3}
@@ -449,7 +455,7 @@ class Sections(unittest.TestCase):
         self.assertEqual([label.text() for label in outside], [])
 
     def test_the_updates_tab_version_block_is_a_ui_table(self):
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         block = self.w.updates_block
         self.assertIsInstance(block.table, Table)
         self.assertEqual(block.table.column_count(), 2)
@@ -502,14 +508,14 @@ class Diagnostics(unittest.TestCase):
 
     def table_rows(self, w):
         """[(title, [(name, value, source)])] of the tables on the page."""
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         out = []
         for table in w.diagnostics_page.findChildren(Table):
             if table is w.diagnostics_page.errors.table:
                 continue        # 0.3.0 #69: 「最近的錯誤」 is the page's own, not a section
             rows = []
             for r in range(table.row_count()):
-                rows.append(tuple(table.cell(r, c).toolTip() for c in range(table.column_count())))
+                rows.append(tuple(table.tooltip(r, c) for c in range(table.column_count())))
             out.append((table, rows))
         return out
 
@@ -519,7 +525,7 @@ class Diagnostics(unittest.TestCase):
         w.diagnostics_page.refresh()
         tables = self.table_rows(w)
         self.assertEqual(len(tables), len(w.diagnostics_page.sections))
-        headers = [[table.header_cell(c).text() for c in range(table.column_count())] for table, _ in tables]
+        headers = [[table.headers[c] for c in range(table.column_count())] for table, _ in tables]
         self.assertIn(['名稱', '值', '來源'], headers)
         flat = [row for _, rows in tables for row in rows]
         self.assertTrue(any('PynputBackend' in row for row in flat), 'control: the runtime row is there')
@@ -531,8 +537,8 @@ class Diagnostics(unittest.TestCase):
         scroll = w.tabs.widget(w.diagnostics_index)
         self.assertEqual(scroll.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
         for table, rows in self.table_rows(w):
-            for r in range(len(rows)):
-                self.assertTrue(table.cell(r, 1).wordWrap())
+            # (#205: a painted table wraps every text; a long path may break in its cell)
+            self.assertEqual(table.overflow_wrap, 'anywhere')
 
     def test_rc5_item_6_the_copied_text_is_the_raw_values_not_the_wrapped_ones(self):
         w = build(self)
@@ -552,12 +558,12 @@ class Diagnostics(unittest.TestCase):
             w.diagnostics_page.refresh()
 
     def test_88_an_unchanged_refresh_keeps_every_widget_and_rewrites_nothing(self):
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         w = build(self)
         page = w.diagnostics_page
         self.refresh_with(w, self.sections())
         before = [t for _, t in self.sections_tables(page)]
-        cells = [t.cell(0, 1) for t in before]
+        cells = [t.tooltip(0, 1) for t in before]
         with mock.patch.object(Table, 'set_rows', autospec=True) as set_rows, \
                 mock.patch.object(Table, 'set_text', autospec=True) as set_text:
             self.refresh_with(w, self.sections())
@@ -566,10 +572,10 @@ class Diagnostics(unittest.TestCase):
                           if c.args[0] is not page.errors.table], [])
         set_text.assert_not_called()
         self.assertEqual([t for _, t in self.sections_tables(page)], before)
-        self.assertEqual([t.cell(0, 1) for t in before], cells)
+        self.assertEqual([t.tooltip(0, 1) for t in before], cells)
 
     def sections_tables(self, page):
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         return [(None, t) for t in page.findChildren(Table) if t is not page.errors.table]
 
     def test_88_a_changed_value_updates_the_cell_in_place(self):
@@ -577,12 +583,12 @@ class Diagnostics(unittest.TestCase):
         page = w.diagnostics_page
         self.refresh_with(w, self.sections('1'))
         table = self.sections_tables(page)[0][1]
-        cell = table.cell(0, 1)
+        rows = table.rows
         self.refresh_with(w, self.sections('2'))
         self.assertIs(self.sections_tables(page)[0][1], table)
-        self.assertIs(table.cell(0, 1), cell)
-        self.assertEqual(cell.toolTip(), '2')
-        self.assertEqual(table.cell(1, 1).toolTip(), 'fixed')
+        self.assertEqual(len(table.rows), len(rows))           # in place: the same rows
+        self.assertEqual(table.tooltip(0, 1), '2')
+        self.assertEqual(table.tooltip(1, 1), 'fixed')
         self.assertEqual(page.sections, self.sections('2'))
 
     def test_88_a_changed_row_count_or_title_rebuilds_to_the_new_shape(self):
@@ -592,7 +598,7 @@ class Diagnostics(unittest.TestCase):
         self.refresh_with(w, self.sections(extra_row=True))
         table = self.sections_tables(page)[0][1]
         self.assertEqual(table.row_count(), 3)
-        self.assertEqual(table.cell(2, 0).toolTip(), 'name c')
+        self.assertEqual(table.tooltip(2, 0), 'name c')
         self.refresh_with(w, self.sections(title='Gamma'))
         self.assertEqual(len(self.sections_tables(page)), 2)
         self.assertEqual(self.sections_tables(page)[0][1].row_count(), 2)

@@ -191,12 +191,17 @@ ELEMENTS = [
             notes='the harness has no delete icon yet; a chip has no hover look in Fomantic (only a '
                   'link label has)'),
     # -- tables and lists ------------------------------------------------------------------------
-    element('Table', ['semantic_qt.Table[table]', 'QLabel[table-cell]', 'QLabel[table-header]',
-                      'QFrame[table-cell]'],
-            'collections/table: ui compact celled striped selectable table', STYLED, None,
-            S(Y, NA, NA, NA, NA), 'painted',
-            notes='row hover is the `semanticHover` property set on every cell of the row '
-                  '(semantic_qt/table.py)'),
+    element('Table', ['semantic_qt.Table', 'fomantic_qt.table._GroupClip'],
+            'collections/table: ui compact celled striped selectable table, with collapsible '
+            'group rows', STYLED, None, S(hover=Y, active=Y, focus=Y), 'painted',
+            notes='#205 (#16 F8): ui/widgets/table.py over fomantic-qt\'s `Table`, every cell '
+                  'painted by it; every table of the app but the recent errors (an item view, '
+                  'below). The `active` row is the open transcript (`tr.active`). A group title '
+                  'row may be collapsible '
+                  '(the whisper.cpp list\'s 「舊版」, #188): the accordion\'s chevron, summary, '
+                  'slide and focusable row (Tab, Enter / Space), an extension (deviation '
+                  '`table-collapsible-rows`); `_GroupClip` holds the widgets of a group\'s rows. '
+                  'harness after #205 (the walked class is the app\'s subclass)'),
     element('Table as an item view', ['ErrorTable[table]', 'ErrorListView[error-list]', 'ErrorHeader'],
             'collections/table: ui compact celled striped selectable table', STYLED, None,
             S(Y, NA, Y, NA, NA), 'painted',
@@ -227,33 +232,26 @@ ELEMENTS = [
             notes='collections/message is pending in the harness'),
     element('Modal', ['fomantic_qt.modal._Box'], 'modules/modal: ui tiny modal', HARNESS, 'modal',
             S(), 'painted',
-            notes='#16 F6 (#203): the confirmation and the message (ui/widgets/modal.py) are fomantic-qt\'s '
-                  '`Modal`: the dimmer and the box scaling in over the parent\'s window, the title and '
-                  'text painted by the box, the actions fomantic-qt `Button`s (their own row). Plain '
-                  'text only: no links, no bold, not selectable'),
-    element('Modal adapter (window and plumbing)', ['semantic_qt.Modal', 'semantic_qt.StandaloneHost'],
+            notes='#16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt\'s '
+                  '`Modal` (0.9.0, public API only): the dimmer and the box scaling in over the '
+                  'parent\'s window, the title painted by the box, the text and the content widget '
+                  'in its content area (a `QLabel`, so it is selectable and may have links), the '
+                  'actions fomantic-qt `Button`s (their own row)'),
+    element('Modal adapter (window and plumbing)',
+            ['semantic_qt.Modal', 'semantic_qt.ChoiceModal', 'semantic_qt.StandaloneHost'],
             'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
             notes='ui/widgets/modal.py: the program\'s `Modal` is a subclass of fomantic-qt\'s that adds '
-                  '`exec()`, the roles, `confirm` / `message` and the width at the configured em. With '
-                  'no window to be in it sits in a frameless translucent top-level (`StandaloneHost`) '
-                  'that is as big as the box and its shadow and has no dimmer; no styling of its own',
-            deferred='fomantic-qt\'s `Modal` has no frame-less window mode, so the host is the '
+                  '`exec()`, the roles, `confirm` / `message` and the choice of options (not '
+                  'dimmer-closable, selectable text, width at the configured em). With no window to be '
+                  'in it sits in a frameless translucent top-level (`StandaloneHost`) as wide as '
+                  'modal.css\'s computer tier needs and cut to the box with `setMask`; no styling of '
+                  'its own. ChoiceModal (ui/widgets/choice_modal.py) is its rows of button groups',
+            deferred='fomantic-qt has no mode for a modal in a window of its own, so the host is the '
                      'program\'s'),
-    element('Modal with content', ['semantic_qt.ContentModal[modal]', 'semantic_qt.ChoiceModal[modal]',
-                                   'QLabel[modal-header]', 'QLabel[modal-text]',
-                                   'QWidget[modal-actions]', 'QWidget[modal-content]'],
-            'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
-            notes='ui/widgets/content_modal.py (#16 F6): still a QDialog under the stylesheet, for the '
-                  'modals that hold widgets (the review list, the sign-out toggle, the questions of '
-                  'ChoiceModal), a text with links or bold, a title and text that change while it '
-                  'is up, or a window that does not block. The actions are QPushButtons',
-            deferred='fomantic-qt\'s `Modal` takes a title, a plain text and buttons only: it has no '
-                     'slot for a widget, no rich text and no way to change its text, and it does '
-                     'not scroll a box taller than the window'),
     element('Modal dimmer', ['semantic_qt.Dimmer'], 'modules/dimmer: ui page dimmer', STYLED, None,
             S(), 'painted',
-            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear behind a ContentModal '
-                  'that has a visible parent window (dimmer.css; `dimmer` is pending in the harness)',
+            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear; the reload overlay\'s dimmer. Modals use '
+                  'fomantic-qt\'s own (dimmer.css; `dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),
     element('Text loader', ['semantic_qt.Loader', 'semantic_qt.LoaderRing'],
@@ -353,8 +351,8 @@ ELEMENTS = [
             notes='item hover is `QMenu::item:selected`'),
     element('Shortcut key table', ['_ShortcutTable'], 'collections/table: ui table', STYLED, None,
             S(), 'none',
-            deferred='ui/correction_panel.py builds this table by hand; semantic_qt.Table would '
-                     'give it the header, stripes and hover'),
+            deferred='ui/correction_panel.py builds this table by hand; the app table '
+                     '(ui/widgets/table.py) would give it the header, stripes and hover'),
     element('Popup title strip', ['_TitleStrip'], 'elements/header: ui top attached primary header',
             STYLED, None, S(), 'none',
             deferred='ui/correction_popup.py styles it with its own stylesheet'),

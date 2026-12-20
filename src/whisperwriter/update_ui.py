@@ -49,8 +49,6 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import is_loading, set_loading
-from whisperwriter.ui.widgets.content_modal import ContentModal
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
@@ -78,7 +76,7 @@ def new_model_modal(rnd, parent=None):
     text = translate('update_ui', NEW_MODEL_TEXT).format(name=html.escape(rnd.name))
     text += '<br><br><a href="{url}">{label}</a>'.format(
         url=html.escape(rnd.card, quote=True), label=translate('update_ui', NEW_MODEL_CARD))
-    modal = ContentModal(tr(NEW_MODEL_TITLE), text, parent)
+    modal = Modal(tr(NEW_MODEL_TITLE), text, parent, rich=True)
     modal.add_action(translate('update_ui', 'Later'), REJECT)
     modal.add_action(translate('update_ui', 'Download'), ACCEPT, primary=True)
     return modal
@@ -89,9 +87,9 @@ def ask_new_model(rnd, parent=None):
     closed window."""
     modal = new_model_modal(rnd, parent)
     try:
-        return modal.exec() == ContentModal.Accepted
+        return modal.exec() == Modal.Accepted
     finally:
-        modal.deleteLater()
+        modal.dispose()
 
 
 def update_label(version):
@@ -142,20 +140,21 @@ RESTART_CHECK_DELAY_S = 20
 DOWNLOAD_PAGE = 'https://github.com/iblislin/whisper-nib/releases'
 
 
-class RestartWarning(ContentModal):
+class RestartWarning(Modal):
     """
     The warning that the next restart of Windows stops this installation from starting (#130); it
     does not block the program. warn(True) offers 「立即修復」 (#133), which keeps the dialog open,
     emits repairRequested and waits for show_result(); with False, and after a repair that failed,
     the advice is to install again after the restart. One dialog serves the whole run: an update
-    refused for the same reason calls warn() again.
+    refused for the same reason calls warn() again. It has no parent, so it is a window of its own
+    (a modal of fomantic-qt that does not block, `blocking=False`).
     """
     repairRequested = Signal()
 
     def __init__(self, installed, parent=None):
         super().__init__(translate('update_ui', 'WhisperNib will not start after the next restart'),
-                         parent=parent)
-        self.title = self.windowTitle()
+                         '', parent, rich=True, blocking=False)
+        self.first_title = self.title()
         self.advice = translate(
             'update_ui',
             'An earlier update could not replace a file that was in use, so Windows will put an '
@@ -171,54 +170,55 @@ class RestartWarning(ContentModal):
             '<br><br>「Repair now」 replaces that waiting old file with a copy of the one in use, '
             'so the restart changes nothing. It takes a moment, needs no administrator rights, '
             'and your settings are kept.')
-        self.setModal(False)
+        self.repairable = False
         self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
         self.repair_button = self.add_action(
             translate('update_ui', 'Repair now'), ACCEPT, primary=True)
 
     def warn(self, repairable):
         """Show the warning, in front; a repair that is running goes on and keeps its text."""
-        if not is_loading(self.repair_button):
-            self._say(self.title, self.offer if repairable else self.advice, repairable)
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        if not self.repair_button.is_loading():
+            self._say(self.first_title, self.offer if repairable else self.advice, repairable)
+        self.show_modal()
+        window = self.window()
+        window.raise_()
+        window.activateWindow()
 
-    def _finish(self, role):
+    def finish_with(self, role):
         if role != ACCEPT:
-            super()._finish(role)
-        elif not is_loading(self.repair_button):
-            set_loading(self.repair_button, True)
+            super().finish_with(role)
+        elif not self.repair_button.is_loading():
+            self.repair_button.set_loading(True)
             self.repairRequested.emit()
 
     def show_result(self, repaired):
         """Say how the repair ended, also when the dialog was closed meanwhile."""
-        set_loading(self.repair_button, False)
+        self.repair_button.set_loading(False)
         if repaired:
             self._say(translate('update_ui', 'Repaired: restarting Windows is safe now'), translate(
                 'update_ui',
                 'WhisperNib will start as usual after the restart. The next update can be '
                 'installed once Windows has restarted.'))
         else:
-            self._say(self.title, translate('update_ui', 'The repair did not succeed.')
+            self._say(self.first_title, translate('update_ui', 'The repair did not succeed.')
                       + '<br><br>' + self.advice)
-        self.show()
+        self.show_modal()
 
     def _say(self, title, text, repairable=False):
-        self.setWindowTitle(title)
-        self.header.setText(title)
-        self.text_label.setText(text)
-        self.text_label.show()
-        self.repair_button.setVisible(repairable)
-        self._main_button().setDefault(True)        # Qt takes it from the other one
-        self._main_button().setFocus()
-        self.adjustSize()
+        self.repairable = repairable
+        self.set_title(title)
+        self.set_text(text)
+        self.set_button_visible(self.repair_button, repairable)
+        main = self._main_button()
+        self.set_default_button(main)
+        if self.phase() == 'shown':
+            main.setFocus()
 
     def _main_button(self):
-        return self.close_button if self.repair_button.isHidden() else self.repair_button
+        return self.repair_button if self.repairable else self.close_button
 
     def primary_button(self):
-        return self._main_button()                  # what ContentModal gives the keyboard when shown
+        return self._main_button()
 
 
 class UpdateController(QObject):

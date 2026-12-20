@@ -30,7 +30,7 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter.config_upgrade import Option, Question  # noqa: E402
 from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
-from whisperwriter.ui.widgets.content_modal import ContentModal as Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -103,7 +103,7 @@ class OneModalForAllQuestions(Case):
         w = self.window()
         w.ask_upgrade_questions()
         modal = self.shown[0][2]
-        texts = {l.property(ROLE): l.text() for l in modal.content.findChildren(QLabel)
+        texts = {l.property(ROLE): l.text() for l in modal.rows.findChildren(QLabel)
                  if l.property(ROLE) in ('field-label', 'field-hint')}
         self.assertEqual(texts, {'field-label': 'Speed', 'field-hint': 'Where does the old speed go?'})
         group = modal.group('v5.speed')
@@ -116,7 +116,7 @@ class OneModalForAllQuestions(Case):
         w = self.window()
         w.ask_upgrade_questions()
         modal = self.shown[0][2]
-        self.assertEqual([b.text() for b in modal.buttons()], ['Decide later', 'Apply'])
+        self.assertEqual([b.text() for b in modal.actions()], ['Decide later', 'Apply'])
         self.assertEqual(modal.primary_button().text(), 'Apply')
 
     def test_it_is_asked_when_the_window_is_first_shown(self):

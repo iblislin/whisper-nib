@@ -1,9 +1,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The confirmation and the message of the program as a Fomantic `ui tiny modal` (#16 F6, #203):
-fomantic-qt's `Modal` (a dimmer over the window and the box scaling in) behind the call shape
-the program has always used.
+Every modal of the program as a Fomantic `ui tiny modal` (#16 F6, #203): fomantic-qt's `Modal`
+(a dimmer over the window and the box scaling in) behind the call shape the program has always
+used. It takes fomantic-qt's public API only (0.9.0): no private name of the library is read.
 
     if Modal.confirm(parent, '刪除？', '確定要刪除嗎？', yes='刪除', no='取消'): ...
     Modal.message(parent, '更新失敗', '連線逾時')
@@ -13,37 +13,40 @@ the program has always used.
     m.add_action('繼續編輯', REJECT)
     m.add_action('套用並關閉', 'apply', primary=True)
     m.exec()                     # Modal.Accepted / Modal.Rejected, blocks in a local event loop
-    m.clicked_role()             # 'apply'; None after Esc or a click on the dimmer
+    m.clicked_role()             # 'apply'; None after Esc
+
+A modal with widgets, links or a text that changes is the same class: `content=` takes a widget,
+`rich=True` allows links and bold (a text that looks like HTML is rich anyway, as a QLabel's
+auto text was), `set_text` / `set_title` change what it says, and
+`blocking=False` makes one that does not stop the program (`show_modal()` instead of `exec()`).
 
 Where it is shown
 - Over the window `parent` belongs to, when that window is on screen: the dimmer covers it, the
   box is centred in it and the other windows of the program stay usable (a QDialog blocked all of
   them). Closing that window ends `exec()`.
 - With no parent, or when the window is not on screen (hidden to the tray, not shown yet), in a
-  frameless window of its own around the box, centred on the primary screen (the early start-up
-  message of main.py). There is no page to dim then, so only the box is drawn: a Fomantic modal
-  without a dimmer, and its window is no bigger than the box and its shadow.
+  frameless window of its own, centred on the primary screen (the early start-up message of
+  main.py). There is no page to dim then, so only the box is drawn (`dimmer=False`). The window is
+  as wide as modal.css's computer width needs and cut to the box and its shadow (`setMask`).
 
-What it takes and does not
-- Title and text are painted plain text (newlines break lines): no links, no bold, not
-  selectable. A modal that needs those, a widget in its content, a title or text that change while
-  it is up, or a window that does not block, is a `ContentModal` (content_modal.py): fomantic-qt's
-  `Modal` has no slot for a widget and no rich text.
-- The actions are fomantic-qt `Button`s (`add_action` returns one); the primary action takes the
-  keyboard when the box has scaled in, so Enter chooses it, Tab stays inside the modal, Esc
-  rejects.
-- `exec()` waits for the box to scale out (500 ms), and with the system's animations off the box
-  appears and goes at once.
+The options the program chose (the defaults of fomantic-qt are Fomantic's)
+- `closable=False`: a click beside the box does nothing, as the program's dimmer always did. Esc
+  closes.
+- `blocking=True` (the default) for what blocked before; `blocking=False` for the two notices
+  that never blocked (the restart warning and the Wayland notice).
+- `duration` stays 500 ms, the dimmer's fade time of the program and Fomantic's; with the system's
+  animations off it is 0. `exec()` returns when the box starts to scale OUT, so the answer does not
+  wait 500 ms; `confirm` and `message` delete the modal when it has gone (`dispose()`).
+- `selectable=True`: every text can be selected and copied (an error message), as before.
+- `width_follows_em=True`: the box grows with the program's larger text (3 actions fit).
+- The primary action takes the keyboard (`default_button`), so Enter chooses it.
 """
-import dataclasses
 import math
 
 from fomantic_qt import modal as fomantic_modal
-from fomantic_qt._textflow import lu_floor, wrap
-from fomantic_qt.button import Button
-from fomantic_qt.config import css_px
-from PySide6.QtCore import QCoreApplication, QEventLoop, QPointF, Qt
-from PySide6.QtGui import QGuiApplication, QPainter, QRegion
+from PySide6.QtCore import QCoreApplication, QEventLoop, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QRegion
+from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in this one
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
@@ -53,19 +56,14 @@ from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
 ACCEPT = 'accept'
 REJECT = 'reject'
 
-# The window width the box is sized for when it has no window to measure: modal.css picks the tiny
-# modal's width from the window's (a tablet and a phone get a share of it), and 1000 is a
-# desktop's, where the width is the tiny modal's own 510 px.
+# A window of its own is as wide as modal.css's `computer` tier (from 992 px the box has a px
+# width, not a share of the window) and as tall as the box and its shadow.
 STANDALONE_WINDOW_WIDTH = 1000
-DESKTOP_WINDOW_WIDTH = 992          # modal.css: from here the width is a px token, not a share
-TABLET_WINDOW_WIDTH = 800           # a width inside modal.css's tablet tier (768-991)
-TINY_RATIO = 0.6                    # the tiny modal's share of a full-size one (modal.py _RATIOS)
-MOBILE_SHARE = 0.95                 # the most of the window a box may take
 
 
 class StandaloneHost(QWidget):
-    """The window of a modal that has no window to be in: transparent, as big as the box and its
-    shadow, and cut to the box where the desktop cannot blend (X11 without a compositor)."""
+    """The window of a modal that has no window to be in: transparent, cut to the box, and cut to
+    the box without its shadow where the desktop cannot blend (X11 without a compositor)."""
 
     def __init__(self):
         super().__init__(None)
@@ -82,44 +80,38 @@ class Modal(fomantic_modal.Modal):
     Rejected = 0
     _running = []       # the modals whose exec() is waiting, the newest last
 
-    def __init__(self, title, text='', parent=None):
+    def __init__(self, title, text='', parent=None, *, content=None, rich=False, blocking=True):
         window = parent.window() if parent is not None else None
         if window is not None and not (window.isVisible() and not window.isMinimized()):
             window = None
         self._standalone = StandaloneHost() if window is None else None
-        super().__init__(self._standalone or window, title, text, (), 'tiny')
+        if self._standalone is not None:
+            self._standalone.resize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
+        super().__init__(
+            self._standalone or window, title, text, (), 'tiny', content=content,
+            text_format='rich' if rich or QtGuiNamespace.mightBeRichText(text) else 'plain', selectable=True, open_links=True,
+            closable=False, duration=0 if motion.motion_reduced() else None,
+            dimmer=self._standalone is None, blocking=blocking,
+            scrolling=self._standalone is None, width_follows_em=True)
         if self._standalone is not None:
             self._standalone.setWindowTitle(title)
         self._role = None
         self._result = self.Rejected
         self._primary = None
         self.phaseChanged.connect(self._phase_changed)
-        if motion.motion_reduced():
-            for animation in self.animations():
-                animation.setDuration(0)
 
     # actions -------------------------------------------------------------------------------
     def add_action(self, text, role=REJECT, primary=False):
         """A button in the actions bar; clicking it closes the modal with `role` ('accept'
-        accepts, anything else rejects; `clicked_role()` says which)."""
-        button = Button(text, 'primary' if primary else 'default', self._box)
-        button.clicked.connect(lambda _checked=False, r=role: self._choose(r))
-        self.buttons.append(button)
+        accepts, anything else rejects; `clicked_role()` says which). The primary one is a
+        primary button and takes the keyboard."""
+        button = self.add_button(text, 'primary' if primary else 'default')
+        button.clicked.connect(lambda _checked=False, r=role: self.finish_with(r))
         if primary:
             self._primary = button
-        if self.phase() != 'hidden':
-            self.relayout()
-            button.show()
+            self.set_default_button(button)
+        self._refit()
         return button
-
-    def text(self):
-        return self._text
-
-    def title(self):
-        return self._title
-
-    def windowTitle(self):
-        return self._title        # a widget in a window: the name of what it asks, for tests and tools
 
     def actions(self):
         return list(self.buttons)
@@ -130,14 +122,14 @@ class Modal(fomantic_modal.Modal):
         return self.buttons[-1] if self.buttons else None
 
     def clicked_role(self):
-        """The role of the action that closed the modal; None after Esc or a click on the
-        dimmer."""
+        """The role of the action that closed the modal; None after Esc."""
         return self._role
 
     def result(self):
         return self._result
 
-    def _choose(self, role):
+    def finish_with(self, role):
+        """Close as if the action of `role` was clicked."""
         self._role = role
         self._result = self.Accepted if role == ACCEPT else self.Rejected
         self.hide_modal()
@@ -150,12 +142,33 @@ class Modal(fomantic_modal.Modal):
         self._result = self.Rejected
         self.hide_modal()
 
+    def windowTitle(self):
+        return self.title()         # a widget in a window: the name of what it asks
+
+    # what the modal says and holds change the size of its window ------------------------------
+    def set_title(self, title):
+        super().set_title(title)
+        self._refit()
+
+    def set_text(self, text):
+        super().set_text(text)
+        self._refit()
+
+    def set_content(self, widget):
+        super().set_content(widget)
+        self._refit()
+
+    def set_button_visible(self, button, visible):
+        super().set_button_visible(button, visible)
+        self._refit()
+
     # showing -------------------------------------------------------------------------------
     def show_modal(self):
         if self._standalone is not None:
             self._place_standalone()
             self._standalone.show()    # a shown window is activated by the window system
         super().show_modal()
+        self._cut_standalone()
 
     @classmethod
     def running(cls):
@@ -174,7 +187,7 @@ class Modal(fomantic_modal.Modal):
                 loop.quit()
 
         def phase(name):
-            if name == 'hidden':
+            if name in ('out', 'hidden'):       # the answer is in: do not wait for the fade
                 quit_loop()
 
         self.phaseChanged.connect(phase)
@@ -183,7 +196,7 @@ class Modal(fomantic_modal.Modal):
         host.destroyed.connect(quit_loop)
         Modal._running.append(self)
         self.show_modal()
-        if self.phase() != 'hidden':
+        if self.phase() not in ('out', 'hidden'):
             loop.exec()
         waiting[0] = False
         if self in Modal._running:
@@ -193,80 +206,42 @@ class Modal(fomantic_modal.Modal):
         return self._result
 
     def _phase_changed(self, name):
-        if name == 'shown':
-            primary = self.primary_button()
-            if primary is not None:
-                primary.setFocus(Qt.TabFocusReason)     # the main action takes the keyboard
-        elif name == 'hidden' and self._standalone is not None:
+        if name == 'hidden' and self._standalone is not None:
             self._standalone.hide()
 
-    def _compute_layout(self):
-        """fomantic-qt's layout with the three things the program's texts need and its
-        `layout()` does not do: the width follows the configured em like the text does (its px
-        widths are the design's, 510 px for the tiny modal at a 14 px root, and three buttons of
-        the program's 17 px text do not fit that), a newline ends a line (an error text and
-        paragraphs), and a word wider than a line (a path) is broken instead of painted past
-        the box."""
-        if self._standalone is None:
-            window, container = self.window().width(), self.parentWidget().width()
-        else:
-            window = container = STANDALONE_WINDOW_WIDTH
-        width = fomantic_modal.modal_width(self._size, window, container)
-        if window >= DESKTOP_WINDOW_WIDTH:
-            width = min(css_px(width), MOBILE_SHARE * container)
-        sizes = [b.sizeHint() for b in self.buttons]
-        # `layout()` takes the width from the window's tier: the tablet tier is a share of the
-        # container, which is how `width` is passed in
-        share = fomantic_modal.TABLET_WIDTH * TINY_RATIO
-        base = fomantic_modal.layout(self._size, TABLET_WINDOW_WIDTH, width / share, self._title,
-                                     '', sizes)
-        style = fomantic_modal.resolve(self._size)
-        lines = wrap(self._text, base.width - 2 * style.content_pad, style.content_px, 400,
-                     hard_breaks=True, overflow_wrap='anywhere')
-        content_h = 2 * style.content_pad + len(lines) * lu_floor(style.content_line_height)
-        moved = content_h - base.content_h
-        return dataclasses.replace(
-            base, content_lines=lines, content_h=content_h,
-            buttons=[rect.translated(0, moved) for rect in base.buttons])
+    def _context(self):
+        return QSize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
 
     def _place_standalone(self):
         """Size the window to the box and its shadow and centre it on the primary screen."""
         host = self._standalone
-        layout = self._compute_layout()
-        outset = fomantic_modal.OUTSET
-        host.resize(math.ceil(layout.width) + 2 * outset, math.ceil(layout.height) + 2 * outset)
+        size = self.box_size(self._context())
+        host.resize(STANDALONE_WINDOW_WIDTH,
+                    math.ceil(size.height()) + 2 * fomantic_modal.OUTSET)
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
-            area = screen.availableGeometry()
-            host.move(area.center() - host.rect().center())
-        if host.masked:
-            host.setMask(QRegion(outset, outset, math.ceil(layout.width), math.ceil(layout.height)))
+            host.move(screen.availableGeometry().center() - host.rect().center())
 
-    # painting and mouse ---------------------------------------------------------------------
-    def paintEvent(self, event):
-        if self._standalone is None:
-            super().paintEvent(event)
+    def _cut_standalone(self):
+        """The window is the box and its shadow: the rest of it is transparent and takes no click."""
+        if self._standalone is None or self.phase() == 'hidden':
             return
-        # nothing to dim: only the box while it scales and fades in and out (at rest it paints itself)
-        if self.phase() == 'hidden' or self._snapshot is None:
-            return
-        painter = QPainter(self)
-        painter.setOpacity(self._opacity)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        ox, oy = fomantic_modal.SETTINGS['origin']
-        box = self.box_geometry()
-        origin = QPointF(box.x() + box.width() * ox, box.y() + box.height() * oy)
-        painter.translate(origin)
-        painter.scale(self._scale, self._scale)
-        painter.translate(-origin)
-        painter.drawImage(self._box.geometry().topLeft(), self._snapshot)
-        painter.end()
+        outset = fomantic_modal.OUTSET
+        box = self.box_geometry().toAlignedRect()
+        if not self._standalone.masked:
+            box = box.adjusted(-outset, -outset, outset, outset)
+        self._standalone.setMask(QRegion(box))
 
-    def mouseReleaseEvent(self, event):
-        if self._standalone is None:
-            super().mouseReleaseEvent(event)
-        else:
-            event.accept()      # the margin round the box is its shadow, not a dimmer to click
+    def _refit(self):
+        """The text, the title or the actions changed in a modal that is open: the window follows."""
+        if self._standalone is not None and self.phase() != 'hidden':
+            centre = self._standalone.geometry().center()
+            size = self.box_size(self._context())
+            self._standalone.resize(STANDALONE_WINDOW_WIDTH,
+                                    math.ceil(size.height()) + 2 * fomantic_modal.OUTSET)
+            self._standalone.move(centre - self._standalone.rect().center())
+            self.relayout()
+            self._cut_standalone()
 
     def deleteLater(self):
         standalone, self._standalone = self._standalone, None
@@ -274,6 +249,17 @@ class Modal(fomantic_modal.Modal):
         if standalone is not None:
             standalone.hide()
             standalone.deleteLater()
+
+    def dispose(self):
+        """Delete the modal when it has gone: `exec()` returns as the box starts to scale out."""
+        if self.phase() == 'hidden':
+            self.deleteLater()
+            return
+
+        def gone(name):
+            if name == 'hidden':
+                self.deleteLater()
+        self.phaseChanged.connect(gone)
 
     # helpers -------------------------------------------------------------------------------
     @classmethod
@@ -287,7 +273,7 @@ class Modal(fomantic_modal.Modal):
         try:
             return m.exec() == cls.Accepted
         finally:
-            m.deleteLater()
+            m.dispose()
 
     @classmethod
     def message(cls, parent, title, text, ok=None):
@@ -298,4 +284,4 @@ class Modal(fomantic_modal.Modal):
         try:
             m.exec()
         finally:
-            m.deleteLater()
+            m.dispose()

@@ -15,15 +15,15 @@ The dialog only edits the rows' `checked`; applying them is the caller's
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
 from whisperwriter import config_models
 from whisperwriter import config_review
 from whisperwriter import model_recommendations
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Table
-from whisperwriter.ui.widgets.content_modal import ContentModal
+from whisperwriter.ui.widgets.modal import Modal
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.stylesheet import BASIC_VARIANT, ROLE, VARIANT
 from whisperwriter.ui import theme
 
@@ -51,7 +51,6 @@ OFF = QT_TRANSLATE_NOOP('review_dialog', 'Off')
 ITEM_LINE = QT_TRANSLATE_NOOP('review_dialog', '{setting}: {current} → {proposed}')
 
 MODEL, IMPORT = 'model', 'import'
-MAX_SCREEN_SHARE = 0.6     # of the screen's available height, for the rows
 
 
 def tr(text, n=-1):
@@ -127,16 +126,16 @@ class WrappedCheck(QWidget):
         return self.label.text()
 
 
-class ReviewDialog(ContentModal):
+class ReviewDialog(Modal):
     """`rows`: config_review rows; `kind`: MODEL or IMPORT; `subject`: the model id or the file
     name the title names."""
 
     def __init__(self, rows, kind, subject, parent=None):
         title = tr(MODEL_TITLE if kind == MODEL else IMPORT_TITLE).format(
             model=subject, file=subject)
+        # the title is painted text, never markup: a file name or a model id stays what it is
         super().__init__(title, '', parent)
         self.setObjectName('review_dialog')
-        self.header.setTextFormat(Qt.PlainText)     # a file name or a model id
         self.kind = kind
         self.rows = list(rows)
         base = max(1, self.fontInfo().pixelSize())
@@ -155,19 +154,9 @@ class ReviewDialog(ContentModal):
             layout.addWidget(self.build_laid_out(row, base))
         layout.addStretch(1)
 
-        scroll = QScrollArea()
-        scroll.setObjectName('review_scroll')
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setWidget(body)
-        # the page shows through: the rows sit on the modal's own content background
-        scroll.viewport().setAutoFillBackground(False)
-        body.setAutoFillBackground(False)
+        # the modal scrolls a content area taller than its window and keeps the actions in view
         self.body = body
-        self.content_layout.addWidget(scroll)
-        self.scroll = scroll
-        self.fit_rows()
+        self.set_content(body)
 
         self.later_button = self.add_action(tr(LATER), 'reject')
         self.later_button.setObjectName('review_later_button')
@@ -227,32 +216,15 @@ class ReviewDialog(ContentModal):
         return box
 
     def toggle_items(self):
-        shown = not self.items.isVisibleTo(self)
+        shown = self.items.isHidden()       # the row of items is hidden or shown, by this alone
         self.items.setVisible(shown)
         self.expand_button.setText(tr(HIDE if shown else SHOW))
         self.fit_rows()
 
     def fit_rows(self):
-        """The rows' area as tall as the rows, up to most of the screen; beyond that they
-        scroll and the actions stay visible (ui-design.md: size against availableGeometry)."""
-        margins = self.content_layout.contentsMargins()
-        width = self.width() - margins.left() - margins.right()
-        if self.scroll.isVisible():
-            width = self.scroll.viewport().width()
-        layout = self.body.layout()
-        wanted = (layout.heightForWidth(width) if layout.hasHeightForWidth()
-                  else layout.sizeHint().height())
-        screen = self.screen()
-        cap = int(screen.availableGeometry().height() * MAX_SCREEN_SHARE) if screen else wanted
-        # fixed: a QScrollArea's own size hint is its widget's unwrapped height
-        self.scroll.setFixedHeight(min(wanted, cap))
-        # the height for the dialog's fixed width (its size hint is for a narrower one, where
-        # the title wraps)
-        outer = self.layout()
-        outer.activate()
-        height = (outer.totalHeightForWidth(self.width()) if outer.hasHeightForWidth()
-                  else self.sizeHint().height())
-        self.resize(self.width(), max(height, self.minimumSizeHint().height()))
+        """The rows changed height: the open modal measures its content again."""
+        if self.phase() != 'hidden':
+            self.relayout()
 
     def summary_toggled(self, on):
         for row in self.folded:
@@ -284,7 +256,10 @@ class ReviewDialog(ContentModal):
         hint = QLabel(tr(YOU_CHANGED))
         hint.setProperty(ROLE, 'field-hint')
         layout.addWidget(hint)
-        table = Table([tr(HEADER_WHAT), tr(HEADER_VALUE)], stretch=(1, 4))
+        # the label column as narrow as its text; a long value (a prompt, a path) breaks in its
+        # cell
+        table = Table([tr(HEADER_WHAT), tr(HEADER_VALUE)], collapsing=(0,),
+                      overflow_wrap='anywhere')
         lines = []
         if row.base is not config_review.MISSING:
             lines.append((tr(ROW_DEFAULT), value_text(row.keys, row.base)))
@@ -297,10 +272,6 @@ class ReviewDialog(ContentModal):
         table.set_rows(lines)
         layout.addWidget(table)
         return box
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.fit_rows()     # again, with the stylesheet's fonts and paddings in place
 
     # results --------------------------------------------------------------------------------
     def checked_rows(self):

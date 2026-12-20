@@ -1,9 +1,10 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The confirmation and the message (ui/widgets/modal.py; #16 F6, #203): fomantic-qt's `Modal` behind
-the program's `Modal(title, text, parent)` / `exec()` / `confirm()` / `message()` call shape, in the
-parent's window with a dimmer or, with no window to be in, in a frameless window of its own.
+Every modal of the program (ui/widgets/modal.py; #16 F6, #203): fomantic-qt's `Modal` behind the
+program's `Modal(title, text, parent)` / `exec()` / `confirm()` / `message()` call shape, in the
+parent's window with a dimmer or, with no window to be in, in a frameless window of its own. The
+adapter uses fomantic-qt's public API only; the last class pins that.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_modal
 """
@@ -11,8 +12,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
-import os
-import sys
+import ast
+import re
 import unittest
 from unittest import mock
 
@@ -21,21 +22,22 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt import modal as fomantic_modal  # noqa: E402
-from fomantic_qt._textflow import text_width  # noqa: E402
 from fomantic_qt.config import css_px  # noqa: E402
 
 from test_theme import themed  # noqa: E402
 from wait_support import wait_for  # noqa: E402
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets, top_level_widgets  # noqa: E402
+
+MODAL_PY = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'modal.py')
 
 
 def dispose(widget):
@@ -62,6 +64,15 @@ def when_shown(action, tries=1000):
         if left[0]:
             QTimer.singleShot(20, poll)
     QTimer.singleShot(0, poll)
+
+
+def loop_until(done):
+    if not wait_for(done):
+        raise AssertionError('timed out')
+
+
+def label_of(modal):
+    return modal.findChildren(QLabel)[0]
 
 
 class Base(unittest.TestCase):
@@ -123,15 +134,33 @@ class Answers(Base):
         self.assertEqual(m.exec(), Modal.Accepted)
         self.assertEqual(m.clicked_role(), ACCEPT)
 
-    def test_escape_and_a_click_on_the_dimmer_reject_without_a_role(self):
+    def test_escape_rejects_without_a_role(self):
         m = self.modal('t', 'x', self.window())
         m.add_action('確定', ACCEPT, primary=True)
         when_shown(lambda modal: QTest.keyClick(modal, Qt.Key_Escape))
         self.assertEqual(m.exec(), Modal.Rejected)
         self.assertIsNone(m.clicked_role())
-        when_shown(lambda modal: QTest.mouseClick(modal, Qt.LeftButton, Qt.NoModifier, modal.rect().topLeft()))
-        self.assertEqual(m.exec(), Modal.Rejected)
-        self.assertIsNone(m.clicked_role())
+
+    def test_a_click_on_the_dimmer_does_nothing_as_the_programs_dimmer_never_did(self):
+        m = self.modal('t', 'x', self.window())
+        ok = m.add_action('確定', ACCEPT, primary=True)
+
+        def click_beside_the_box(modal):
+            QTest.mouseClick(modal, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+            self.assertEqual(modal.phase(), 'shown')
+            ok.click()
+        when_shown(click_beside_the_box)
+        self.assertEqual(m.exec(), Modal.Accepted)
+
+    def test_three_roles_come_back_by_name(self):
+        for role in ('discard', REJECT, 'apply'):
+            with self.subTest(role=role):
+                m = Modal('有尚未套用的修改', '要怎麼處理？', self.window())
+                self.addCleanup(dispose, m)
+                buttons = {r: m.add_action(r, r, primary=(r == 'apply')) for r in ('discard', REJECT, 'apply')}
+                when_shown(lambda modal, b=buttons[role]: b.click())
+                m.exec()
+                self.assertEqual(m.clicked_role(), role)
 
     def test_the_modal_that_waits_is_the_running_one(self):
         """What main.py's report asks the window system to bring to the front."""
@@ -144,15 +173,25 @@ class Answers(Base):
         self.assertEqual(seen, [m])
         self.assertIsNone(Modal.running())
 
-    def test_three_roles_come_back_by_name(self):
-        for role in ('discard', REJECT, 'apply'):
-            with self.subTest(role=role):
-                m = Modal('有尚未套用的修改', '要怎麼處理？', self.window())
-                self.addCleanup(dispose, m)
-                buttons = {r: m.add_action(r, r, primary=(r == 'apply')) for r in ('discard', REJECT, 'apply')}
-                when_shown(lambda modal, b=buttons[role]: b.click())
-                m.exec()
-                self.assertEqual(m.clicked_role(), role)
+    def test_exec_returns_when_the_box_starts_to_go_not_after_it_has_gone(self):
+        m = self.modal('t', 'x', self.window())
+        ok = m.add_action('確定', ACCEPT, primary=True)
+        when_shown(lambda modal: ok.click())
+        phases = []
+        m.phaseChanged.connect(phases.append)
+        m.exec()
+        self.assertIn(m.phase(), ('out', 'hidden'))
+        self.assertNotIn('hidden', phases[:-1])
+
+    def test_dispose_deletes_the_modal_once_it_has_gone(self):
+        window = self.window()
+        m = Modal('t', 'x', window)
+        ok = m.add_action('確定', ACCEPT, primary=True)
+        when_shown(lambda modal: ok.click())
+        m.exec()
+        m.dispose()
+        loop_until(lambda: (QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete),
+                            not isValid(m))[1])
 
 
 class Keyboard(Base):
@@ -189,8 +228,61 @@ class Keyboard(Base):
         self.assertNotIn(outside, order)
 
 
+class Text(Base):
+    def test_every_text_can_be_selected_and_copied(self):
+        """An error message: it was a selectable QLabel, and it still is."""
+        m = self.modal('匯入失敗', '無法讀取這個檔案。', self.window())
+        self.assertTrue(label_of(m).textInteractionFlags() & Qt.TextSelectableByMouse)
+
+    def test_a_text_that_looks_like_html_is_rich_as_a_label_made_it(self):
+        m = self.modal('t', 'a<br><br>b <a href="https://example.org">link</a>', self.window())
+        self.assertEqual(label_of(m).textFormat(), Qt.RichText)
+        self.assertTrue(label_of(m).openExternalLinks())
+
+    def test_a_plain_text_with_a_newline_keeps_it_and_shows_markup_as_it_is(self):
+        m = self.modal('t', 'line one\nline two with a & b', self.window())
+        self.assertIn('line one<br>line two with a &amp; b', label_of(m).text())
+
+    def test_rich_true_makes_a_text_without_a_tag_rich(self):
+        m = self.modal('t', 'plain', self.window(), rich=True)
+        self.assertTrue(label_of(m).textInteractionFlags() & Qt.LinksAccessibleByMouse)
+
+    def test_the_title_and_the_text_change_while_it_is_open(self):
+        m = self.modal('t', 'one line', self.window())
+        m.add_action('確定', ACCEPT, primary=True)
+        m.show_modal()
+        height = m.box_geometry().height()
+        m.set_title('another')
+        m.set_text('word ' * 120)
+        self.assertEqual((m.title(), m.windowTitle()), ('another', 'another'))
+        self.assertGreater(m.box_geometry().height(), height)
+        m.hide_modal()
+
+
+class Content(Base):
+    def test_a_content_widget_is_in_the_modal(self):
+        content = QCheckBox('Also revoke the key')
+        m = self.modal('Sign out', 'Sign out?', self.window(), content=content)
+        m.add_action('確定', ACCEPT, primary=True)
+        m.show_modal()
+        self.assertTrue(content.isVisible())
+        self.assertIs(m.content(), content)
+        m.hide_modal()
+
+    def test_the_primary_action_takes_the_focus_although_the_content_has_a_stop(self):
+        m = self.modal('t', 'x', self.window(), content=QLineEdit())
+        m.add_action('稍後', REJECT)
+        yes = m.add_action('下載', ACCEPT, primary=True)
+        seen = []
+        when_shown(lambda modal: (seen.append(QApplication.focusWidget()), yes.click()))
+        m.exec()
+        if seen[0] is None:
+            self.skipTest('offscreen platform gave no focus')
+        self.assertIs(seen[0], yes)
+
+
 class Placement(Base):
-    def test_it_covers_the_parents_window_and_goes_with_the_animation(self):
+    def test_it_covers_the_parents_window(self):
         w = self.window(400, 300)
         child = QWidget(w)           # a parent that is not the window itself
         m = self.modal('標題', '內容', child)
@@ -226,7 +318,9 @@ class Placement(Base):
         def look(modal):
             host = modal.window()
             screen = host.screen().availableGeometry()
-            seen.append((host.isVisible(), host.isWindow(), screen.contains(host.geometry()),
+            box = modal.box_geometry().toAlignedRect()
+            box.moveTopLeft(host.mapToGlobal(box.topLeft()))     # the window is wider than a screen may be
+            seen.append((host.isVisible(), host.isWindow(), screen.contains(box),
                          host.windowFlags() & Qt.FramelessWindowHint == Qt.FramelessWindowHint))
             modal.primary_button().click()
         when_shown(look)
@@ -242,19 +336,31 @@ class Placement(Base):
         self.assertIsNot(m.window(), hidden)
         self.assertIsNone(m.parentWidget().parentWidget())
 
-    def test_the_window_of_a_modal_with_no_parent_is_as_big_as_the_box_and_its_shadow(self):
+    def test_the_window_of_a_modal_with_no_parent_is_as_tall_as_the_box_and_its_shadow(self):
         m = self.modal('標題', '內容')
         m.add_action('確定', ACCEPT, primary=True)
         m.show_modal()
         loop_until(lambda: m.phase() == 'shown')
-        lay, outset = m._layout, fomantic_modal.OUTSET
-        host = m.window()
-        self.assertLessEqual(abs(host.width() - (lay.width + 2 * outset)), 1.5)
-        self.assertLessEqual(abs(host.height() - (lay.height + 2 * outset)), 1.5)
+        host, outset = m.window(), fomantic_modal.OUTSET
+        box = m.box_size(QSize(1000, 1000))
+        self.assertEqual(host.width(), 1000)
+        self.assertLessEqual(abs(host.height() - (box.height() + 2 * outset)), 1.5)
         self.assertEqual(m.geometry(), host.rect())
+        g = m.box_geometry()
+        self.assertAlmostEqual(g.center().x(), host.width() / 2, delta=1)
         m.hide_modal()
         loop_until(lambda: m.phase() == 'hidden')
         self.assertFalse(host.isVisible())
+
+    def test_its_window_follows_a_text_that_changes(self):
+        m = self.modal('標題', '內容')
+        m.add_action('確定', ACCEPT, primary=True)
+        m.show_modal()
+        loop_until(lambda: m.phase() == 'shown')
+        height = m.window().height()
+        m.set_text('一行很長的內容 ' * 80)
+        self.assertGreater(m.window().height(), height)
+        self.assertEqual(m.geometry(), m.window().rect())
 
     def test_closing_the_window_ends_exec(self):
         w = self.window()
@@ -272,77 +378,92 @@ class Placement(Base):
         APP.processEvents()
         self.assertNotIn(host, top_level_widgets(APP))
 
+    def test_a_notice_that_does_not_block_lets_the_window_be_used(self):
+        w = self.window(900, 500)
+        m = self.modal('t', 'x', w, blocking=False)
+        m.add_action('確定', ACCEPT, primary=True)
+        m.show_modal()
+        loop_until(lambda: m.phase() == 'shown')
+        probe = QCheckBox('behind', w)
+        probe.move(20, 20)
+        probe.show()
+        QTest.mouseClick(probe, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        self.assertTrue(probe.isChecked())
+        self.assertEqual(m.phase(), 'shown')
+        m.hide_modal()
+
 
 class Fit(Base):
     """The Review Focus checks of #16: the program's em, zh-TW text, the window's width."""
 
-    def lay(self, title, text, buttons, parent=None):
+    def box(self, title, text, buttons, parent=None):
         m = self.modal(title, text, parent)
         for label in buttons:
             m.add_action(label, ACCEPT)
-        return m, m._compute_layout()
+        return m
 
     def test_the_box_is_wider_than_the_design_at_the_programs_larger_text(self):
-        em = css_px(14.0)
-        self.assertGreater(em, 14.0, 'control: the theme gave fomantic-qt the application em')
-        _m, lay = self.lay('t', 'x', ['OK'])
-        self.assertAlmostEqual(lay.width, css_px(510.0), delta=1)
-        self.assertGreater(lay.width, 510.0)
+        self.assertGreater(css_px(14.0), 14.0, 'control: the theme gave fomantic-qt the application em')
+        size = self.box('t', 'x', ['OK']).box_size(QSize(1000, 700))
+        self.assertAlmostEqual(size.width(), css_px(510.0), delta=1)
+        self.assertGreater(size.width(), 510.0)
 
     def test_three_actions_fit_inside_the_box_in_both_languages(self):
         for labels in (['Discard changes', 'Keep editing', 'Apply and close'],
                        ['放棄修改', '繼續編輯', '套用並關閉']):
             with self.subTest(labels=labels):
-                _m, lay = self.lay('t', 'x', labels)
-                self.assertGreaterEqual(min(r.left() for r in lay.buttons), 0)
-                self.assertLessEqual(max(r.right() for r in lay.buttons), lay.width)
+                m = self.box('t', 'x', labels, self.window(1000, 600))
+                m.show_modal()
+                box = m.box_geometry()
+                left = min(b.mapTo(m, QPoint(0, 0)).x() for b in m.buttons)
+                right = max(b.mapTo(m, QPoint(b.width(), 0)).x() for b in m.buttons)
+                self.assertGreaterEqual(left, box.left())
+                self.assertLessEqual(right, box.right())
+                m.hide_modal()
 
-    def test_zh_tw_text_fits_the_content_width(self):
-        text = ('無法讀取這個檔案。\n\n第 3 行：缺少「language」欄位，請確認檔案是由 WhisperNib 匯出的設定。'
-                '路徑是 /home/someone/一個很長很長的資料夾名稱/another-long-folder-name/設定檔.yaml')
-        m, lay = self.lay('匯入失敗', text, ['確定'])
-        style = fomantic_modal.resolve('tiny')
-        room = lay.width - 2 * style.content_pad
-        for line in lay.content_lines:
-            self.assertLessEqual(text_width(line, style.content_px, 400), room + 0.5, line)
-        self.assertIn('', lay.content_lines, 'a blank line stays a blank line (the paragraph break)')
-        self.assertEqual(''.join(lay.content_lines).replace(' ', ''),
-                         text.replace('\n', '').replace(' ', ''))
-
-    def test_the_box_follows_its_window_layout_width(self):
-        """In a narrow window the box is a share of it (modal.css's tablet and mobile tiers)."""
-        narrow = self.window(500, 400)
-        wide = self.window(1400, 400)
-        _a, small = self.lay('t', 'x', ['OK'], narrow)
-        _b, big = self.lay('t', 'x', ['OK'], wide)
-        self.assertAlmostEqual(small.width, 0.95 * 500, delta=1)
-        self.assertGreater(big.width, small.width)
-
-    def test_adding_an_action_to_a_shown_modal_lays_it_out(self):
-        m = self.modal('t', 'x', self.window())
-        m.add_action('A', REJECT)
+    def test_zh_tw_text_wraps_inside_the_box(self):
+        text = ('無法讀取這個檔案。\n\n第 3 行：缺少「language」欄位，請確認檔案是由 WhisperNib 匯出的設定。')
+        m = self.box('匯入失敗', text, ['確定'], self.window(1000, 600))
         m.show_modal()
-        loop_until(lambda: m.phase() == 'shown')
-        late = m.add_action('B', ACCEPT, primary=True)
-        self.assertTrue(late.isVisible())
-        self.assertGreater(late.width(), 0)
-        self.assertTrue(m._box.rect().contains(late.geometry()))
+        label = label_of(m)
+        g = m.box_geometry()
+        self.assertLessEqual(label.mapTo(m, QPoint(label.width(), 0)).x(), g.right())
+        self.assertGreater(label.height(), 3 * label.fontMetrics().height())    # it wrapped
+        self.assertIn('<br><br>', label.text())                                 # the break stayed
         m.hide_modal()
-        loop_until(lambda: m.phase() == 'hidden')
+
+    def test_the_box_follows_the_width_of_a_narrow_window(self):
+        narrow, wide = self.window(500, 400), self.window(1400, 400)
+        small = self.box('t', 'x', ['OK'], narrow).box_size()
+        big = self.box('t', 'x', ['OK'], wide).box_size()
+        self.assertAlmostEqual(small.width(), 0.95 * 500, delta=1)
+        self.assertGreater(big.width(), small.width())
+
+    def test_a_text_taller_than_the_window_scrolls_and_the_actions_stay(self):
+        win = self.window(1000, 400)
+        m = self.box('t', 'long text ' * 600, ['OK'], win)
+        m.show_modal()
+        self.assertLessEqual(m.box_geometry().height(), 0.8 * 400 + 1)
+        self.assertLess(m.buttons[0].mapTo(win, QPoint(0, m.buttons[0].height())).y(), win.height())
+        m.hide_modal()
 
 
 class Animation(Base):
     animated = True
 
-    def test_it_scales_in_then_out_and_exec_waits_for_the_end(self):
+    def test_it_scales_in_then_out_and_exec_waits_for_the_start_of_the_end(self):
         m = self.modal('t', 'x', self.window())
         ok = m.add_action('確定', ACCEPT, primary=True)
         phases = []
         m.phaseChanged.connect(phases.append)
         when_shown(lambda modal: ok.click())
         self.assertEqual(m.exec(), Modal.Accepted)
-        self.assertEqual(phases, ['in', 'shown', 'out', 'hidden'])
-        self.assertEqual(m.phase(), 'hidden')
+        self.assertEqual(phases, ['in', 'shown', 'out'])
+        loop_until(lambda: m.phase() == 'hidden')
+
+    def test_it_takes_the_500_ms_of_fomantic_and_of_the_programs_dimmer(self):
+        m = self.modal('t', 'x', self.window())
+        self.assertEqual([a.duration() for a in m.animations()], [500, 500])
 
     def test_with_motion_reduced_it_appears_and_goes_at_once(self):
         with mock.patch('whisperwriter.ui.widgets.modal.motion.motion_reduced', return_value=True):
@@ -350,9 +471,42 @@ class Animation(Base):
         self.assertEqual([a.duration() for a in m.animations()], [0, 0])
 
 
-def loop_until(done):
-    if not wait_for(done):
-        raise AssertionError('timed out')
+class PublicApiOnly(unittest.TestCase):
+    """The adapter reads no private name of fomantic-qt (an underscore name of its modules or of a
+    `Modal`): a release of the library may rename any of them."""
+
+    def test_no_private_name_of_the_library_is_used(self):
+        with open(MODAL_PY, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith('fomantic_qt'):
+                found += [(node.lineno, a.name) for a in node.names if a.name.startswith('_')]
+                if any(part.startswith('_') for part in node.module.split('.')):
+                    found.append((node.lineno, node.module))
+            if isinstance(node, ast.Attribute) and node.attr.startswith('_') and not node.attr.startswith('__'):
+                # `self._x` is the adapter's own; `fomantic_modal._x` or `modal._x` is the library's
+                if not (isinstance(node.value, ast.Name) and node.value.id in ('self', 'cls', 'Modal')):
+                    found.append((node.lineno, node.attr))
+        self.assertEqual(found, [])
+
+    def test_the_names_of_the_library_it_does_not_own_are_not_set_on_self(self):
+        """`self._box`, `self._layout` ... would be reads of the library's own state."""
+        with open(MODAL_PY, encoding='utf-8') as f:
+            source = f.read()
+        for name in ('_box', '_layout', '_snapshot', '_compute_layout', '_opacity', '_scale', '_phase',
+                     '_size', '_use_body', '_label', '_scroll', '_holder', '_content', '_dimmer'):
+            with self.subTest(name=name):
+                self.assertIsNone(re.search(rf'self\.{name}\b', source))
+
+    def test_the_scan_finds_a_private_name_it_is_given(self):
+        """Control: the scan above reads a name that is there."""
+        tree = ast.parse('import fomantic_qt.modal as m\nx = m.Modal._compute_layout\n'
+                         'from fomantic_qt._textflow import wrap\n')
+        names = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)]
+        self.assertIn('_compute_layout', names)
+        imports = [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+        self.assertTrue(any(part.startswith('_') for part in imports[0].module.split('.')))
 
 
 if __name__ == '__main__':

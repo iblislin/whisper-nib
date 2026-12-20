@@ -36,7 +36,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -254,17 +254,18 @@ class Dialog(unittest.TestCase):
 
     def test_it_names_the_round_links_the_model_card_and_offers_later_and_download(self):
         modal = self.modal()
-        text = modal.text_label.text()
+        label = modal.findChildren(QLabel)[0]
+        text = label.text()
         self.assertIn('whisper-turbo-zhtw r6', text)
         self.assertIn(f'href="{models.NEWEST.card}"', text)
         self.assertIn('模型說明', text)
-        self.assertEqual([b.text() for b in modal.buttons()], ['稍後', '下載'])
+        self.assertEqual([b.text() for b in modal.actions()], ['稍後', '下載'])
         self.assertEqual(modal.primary_button().text(), '下載')       # Enter downloads
-        self.assertTrue(modal.text_label.openExternalLinks())
+        self.assertTrue(label.openExternalLinks())
 
     def test_the_download_answer_is_true_and_every_other_way_out_is_false(self):
         from whisperwriter import update_ui
-        from whisperwriter.ui.widgets.content_modal import ContentModal as Modal
+        from whisperwriter.ui.widgets.modal import Modal
         for result, expected in ((Modal.Accepted, True), (Modal.Rejected, False)):
             with self.subTest(result=result), mock.patch.object(Modal, 'exec', return_value=result):
                 self.assertIs(update_ui.ask_new_model(models.NEWEST), expected)

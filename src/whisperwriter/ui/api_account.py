@@ -44,8 +44,7 @@ from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Message, Toggle
-from whisperwriter.ui.widgets.content_modal import ContentModal
-from whisperwriter.ui.widgets.modal import ACCEPT, REJECT
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
@@ -111,19 +110,18 @@ def tr(text):
     return translate(CONTEXT, text)
 
 
-class SignOutModal(ContentModal):
+class SignOutModal(Modal):
     """「要登出嗎？」 with the revoke choice, checked by default (decision 4)."""
 
     def __init__(self, parent=None):
-        super().__init__(tr(MODAL_TITLE), tr(MODAL_TEXT), parent)
         self.revoke_toggle = Toggle(tr(MODAL_REVOKE), checked=True)
         self.revoke_toggle.setObjectName('api_account_revoke_toggle')
-        self.content_layout.addWidget(self.revoke_toggle)
+        super().__init__(tr(MODAL_TITLE), tr(MODAL_TEXT), parent, content=self.revoke_toggle)
         self.add_action(tr(CANCEL), REJECT)
         self.confirm_button = self.add_action(tr(MODAL_TITLE), ACCEPT, primary=True)
 
     def accept_sign_out(self):
-        self._finish(ACCEPT)
+        self.finish_with(ACCEPT)
 
     def confirmed(self):
         return self.clicked_role() == ACCEPT
@@ -381,7 +379,7 @@ class ApiAccountPanel(QWidget):
         modal = SignOutModal(self)
         modal.exec()
         confirmed, revoke = modal.confirmed(), modal.revoke()
-        modal.deleteLater()
+        modal.dispose()
         if not confirmed:
             return
         base_url = self.base_url()

@@ -52,13 +52,9 @@ def dismiss(environ=None):
 
 def modal(parent=None):
     """The notice: it does not block the program, and 「OK」, Esc or closing it end it."""
-    from whisperwriter.ui.widgets.content_modal import ContentModal
-    notice = ContentModal(translate('wayland_notice', TITLE),
-                   translate('wayland_notice', TEXT).format(url=MORE_URL), parent)
-    notice.setModal(False)
+    from whisperwriter.ui.widgets.modal import Modal
+    notice = Modal(translate('wayland_notice', TITLE),
+                   translate('wayland_notice', TEXT).format(url=MORE_URL), parent,
+                   rich=True, blocking=False)
     notice.add_action(translate('wayland_notice', 'OK'), 'accept', primary=True)
-    # ContentModal takes its height from a size hint a little wider than it is, one line short for a text
-    # this long
-    notice.ensurePolished()
-    notice.resize(notice.width(), notice.heightForWidth(notice.width()))
     return notice
