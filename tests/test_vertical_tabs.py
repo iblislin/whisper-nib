@@ -277,6 +277,114 @@ class TabMarks(unittest.TestCase):
         self.assertEqual(orange_pixels(self.tabs.tab_button(0)), 0)
 
 
+class TabMarkFade(unittest.TestCase):
+    """A removed dot fades out over DURATION_FAST_MS instead of vanishing. The clock is the
+    test's: the fade is paused and put at a time (as `Glide` does for the highlight)."""
+    MS = tokens.DURATION_FAST_MS
+
+    def setUp(self):
+        self.base = themed(self)
+        patcher = mock.patch.object(motion, 'motion_reduced', return_value=False)
+        self.reduced = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.tabs = VerticalTabs()
+        self.addCleanup(dispose, self.tabs)
+        for name in ('one', 'two'):
+            self.tabs.addTab(QLabel(name), name.capitalize(), an_icon())
+        self.tabs.resize(300, 200)
+        self.tabs.show()
+        APP.processEvents()
+        self.button = self.tabs.tab_button(1)
+        self.blank = self.button.grab().toImage()
+
+    def strength(self):
+        """How much opaque ink the dot adds in the item's right quarter: the largest alpha
+        there beyond the unmarked item's (an unselected item paints no background, so the
+        grab is clear around the dot and the dot's alpha is its opacity; 0 = no dot)."""
+        image = self.button.grab().toImage()
+        return max(max(0, image.pixelColor(x, y).alpha() - self.blank.pixelColor(x, y).alpha())
+                   for x in range(image.width() * 3 // 4, image.width())
+                   for y in range(image.height()))
+
+    def at(self, ms):
+        self.button._fade.pause()
+        self.button._fade.setCurrentTime(ms)
+        return self.button.fade_opacity()
+
+    def mark_then_remove(self):
+        self.tabs.set_tab_mark(1, tokens.ORANGE, 'x')
+        full = self.strength()
+        self.tabs.set_tab_mark(1, None)
+        return full
+
+    def test_the_dot_fades_along_the_curve_and_is_then_gone(self):
+        full = self.mark_then_remove()
+        self.assertGreater(full, 100, 'control: the dot is painted while marked')
+        self.assertIsNone(self.tabs.tab_mark(1))
+        self.assertEqual(self.button.fading_mark(), tokens.ORANGE)
+        self.assertEqual(self.strength(), full, 'it starts at full opacity')
+        seen = []
+        for ms in (60, 150, 240):
+            want = 1.0 - reference_bezier(*tokens.EASE_IN_OUT, ms / self.MS)
+            self.assertAlmostEqual(self.at(ms), want, delta=0.02, msg=ms)
+            seen.append(self.strength())
+            self.assertTrue(0 < seen[-1] < full, (ms, seen[-1], full))
+        self.assertGreater(seen[0], seen[1])
+        self.assertGreater(seen[1], seen[2])
+        self.at(self.MS)
+        self.assertIsNone(self.button.fading_mark())
+        self.assertEqual(self.strength(), 0)
+
+    def test_it_really_runs_by_itself(self):
+        self.mark_then_remove()
+        self.assertEqual(self.button._fade.state(), self.button._fade.State.Running)
+        assert_within(self, lambda: self.button.fading_mark() is None, 'the fade to end')
+        self.assertEqual(self.strength(), 0)
+
+    def test_the_tooltip_and_the_description_go_at_once(self):
+        self.mark_then_remove()
+        self.assertEqual(self.button.toolTip(), '')
+        self.assertEqual(self.button.accessibleDescription(), '')
+        self.assertIsNotNone(self.button.fading_mark(), 'control: the picture still lingers')
+
+    def test_a_new_colour_during_the_fade_shows_at_once_in_full(self):
+        full = self.mark_then_remove()
+        self.at(150)
+        self.assertLess(self.strength(), full)
+        self.tabs.set_tab_mark(1, tokens.BLUE, 'y')
+        self.assertEqual(self.tabs.tab_mark(1), tokens.BLUE)
+        self.assertIsNone(self.button.fading_mark())
+        self.assertNotEqual(self.button._fade.state(), self.button._fade.State.Running)
+        self.assertGreaterEqual(self.strength(), full * 0.9)
+        self.assertEqual(self.button.toolTip(), 'y')
+
+    def test_a_change_between_two_colours_is_immediate(self):
+        self.tabs.set_tab_mark(1, tokens.BLUE, 'x')
+        self.tabs.set_tab_mark(1, tokens.ORANGE, 'y')
+        self.assertEqual(self.tabs.tab_mark(1), tokens.ORANGE)
+        self.assertIsNone(self.button.fading_mark())
+
+    def test_with_less_motion_it_goes_at_once(self):
+        self.reduced.return_value = True
+        self.mark_then_remove()
+        self.assertIsNone(self.button.fading_mark())
+        self.assertEqual(self.strength(), 0)
+
+    def test_removing_what_is_not_there_starts_nothing(self):
+        self.tabs.set_tab_mark(1, None)
+        self.assertIsNone(self.button.fading_mark())
+        self.mark_then_remove()
+        self.at(100)
+        self.tabs.set_tab_mark(1, None)         # again, during the fade: it goes on, unchanged
+        self.assertEqual(self.button.fading_mark(), tokens.ORANGE)
+
+    def test_a_hidden_item_has_nothing_to_fade(self):
+        self.tabs.set_tab_mark(1, tokens.ORANGE, 'x')
+        self.tabs.setTabVisible(1, False)
+        self.tabs.set_tab_mark(1, None)
+        self.assertIsNone(self.button.fading_mark())
+
+
 class LooksAsBefore(unittest.TestCase):
     """#147: at rest the column is, pixel for pixel, what the items painted by themselves."""
 
