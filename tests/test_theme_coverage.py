@@ -158,6 +158,12 @@ def qt_classes(widget):
     return [n for n in class_chain(widget) if hasattr(QtWidgets, n)]
 
 
+def is_fomantic(widget):
+    """A fomantic_qt widget (or the app's adapter over one) paints itself and takes no QSS, even
+    when its Qt base is a button (#198: the toggle is a `QAbstractButton`)."""
+    return any(c.__module__.startswith('fomantic_qt.') for c in type(widget).__mro__)
+
+
 def unstyled(windows, app_rules):
     """{qt class: [example object paths]} of widgets in windows that no rule reaches."""
     found = {}
@@ -165,6 +171,8 @@ def unstyled(windows, app_rules):
         for widget in [window] + window.findChildren(QWidget):
             classes = qt_classes(widget)
             if not classes or classes[0] in CONTAINERS or is_styled(widget, app_rules):
+                continue
+            if is_fomantic(widget):
                 continue
             found.setdefault(classes[0], []).append(
                 f'{name}: {widget.metaObject().className()} {widget.objectName()!r}')
@@ -301,6 +309,20 @@ class Live(unittest.TestCase):
         self.assertTrue(is_styled(QPushButton('x'), self.app_rules))
         self.assertFalse(is_styled(QtWidgets.QCalendarWidget(), self.app_rules))
         self.assertGreater(sum(len(w.findChildren(QWidget)) for w in self.windows.values()), 100)
+
+    def test_a_fomantic_widget_needs_no_rule_but_a_plain_button_base_does(self):
+        # stand-ins with the modules of the real classes (a real fomantic_qt widget would freeze
+        # the process-wide fomantic-qt configuration); #198: the toggle is a QAbstractButton
+        base = type('Checkbox', (QtWidgets.QAbstractButton,), {'__module__': 'fomantic_qt.checkbox'})
+        adapter = type('Toggle', (base,), {'__module__': 'whisperwriter.ui.widgets.toggle'})
+        plain = type('Custom', (QtWidgets.QAbstractButton,), {'__module__': 'whisperwriter.x'})
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        adapter(host), plain(host)
+        found = unstyled({'host': host}, self.app_rules)
+        self.assertEqual(list(found), ['QAbstractButton'])
+        self.assertEqual(len(found['QAbstractButton']), 1, found)
+        self.assertIn('Custom', found['QAbstractButton'][0])
 
     def test_every_widget_of_every_window_is_themed(self):
         self.assertEqual(unstyled(self.windows, self.app_rules), {})
