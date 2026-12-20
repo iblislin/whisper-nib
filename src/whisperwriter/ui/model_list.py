@@ -404,11 +404,20 @@ class ModelList(QWidget):
         self.table.set_text(self.row_of[key], column, text)
 
     def summary_text(self):
-        """「N 個模型，M 個已下載」 for the folded group, from the states last shown."""
-        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE)
+        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row in use
+        counts only with a copy on this computer: a CT2 stock size named by the settings file is
+        in use before it is downloaded (#205)."""
+        specs = {s.key: s for s in self.specs}
+        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE
+                   and (self._states.get(key) != 'in_use' or self.local_files(specs[key])))
         # a literal context and text, with a count: that is what lupdate reads as a plural text
         return translate('model_list', '%n model(s), {downloaded} downloaded', '',
                          len(self.fold_keys)).format(downloaded=have)
+
+    @property
+    def title_rows(self):
+        """Every group's title row, the collapsible one included, top to bottom."""
+        return sorted(self.group_members)
 
     def fold_phase(self):
         """'closed', 'opening', 'open' or 'closing' (None when no group is folded)."""
@@ -628,9 +637,13 @@ class Ct2ModelList(ModelList):
     name, size, state and action; the model path is a FOLDER, so 「使用」 puts the downloaded
     folder into it. With no path the row 「使用中」 is the stock size the settings file names
     (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
-    still loads. `name_value()` is that stored name."""
+    still loads. `name_value()` is that stored name.
 
-    folded_groups = ()          # every group is in view (its own 「WhisperNib, older」 included)
+    The original OpenAI sizes fold as the whisper.cpp list's older rounds do (#205, maintainer
+    2026-12-20): a collapsible row, closed at first, that opens by itself when the model in use or
+    a download is among them; our own groups stay in view."""
+
+    folded_groups = (GROUP_OPENAI,)
 
     def __init__(self, path_value=None, name_value=None, parent=None):
         self.name_value = name_value or (lambda: None)

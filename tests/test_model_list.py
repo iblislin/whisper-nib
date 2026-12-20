@@ -725,13 +725,13 @@ class FoldedOlder(ControllerCase):
             self.assertEqual(panel.table.cell_rect(panel.row_of['r6-f16'], column).left(),
                              panel.table.cell_rect(panel.row_of['q8_0'], column).left())
 
-    def test_the_ct2_list_has_no_collapsible_row(self):
+    def test_the_ct2_list_folds_its_openai_sizes_only(self):
+        # #205: the CT2 list folds its 「OpenAI 原版」 group the same way (tests/test_ct2_model_list)
         from whisperwriter.ui.model_list import Ct2ModelList
         panel = Ct2ModelList()
         self.addCleanup(panel.deleteLater)
-        self.assertIsNone(panel.fold_row)
-        self.assertEqual(panel.table.groups(), [])
-        self.assertIsNone(panel.fold_phase())
+        self.assertEqual(panel.table.groups(), [panel.fold_row])
+        self.assertEqual(panel.fold_title, 'OpenAI 原版')
 
     # -- opening by itself ---------------------------------------------------------------
     def test_the_model_in_use_opens_it_at_once_with_no_slide(self):

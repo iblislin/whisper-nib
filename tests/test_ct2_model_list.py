@@ -207,10 +207,10 @@ class Placement(Case):
         table = panel.table
         keys = panel.keys()
         self.assertEqual(keys, [self.own.key, self.older.key, 'tiny', 'base'])
-        titles = [table.cell(r, 0) for r in panel.group_rows]
+        titles = [table.cell(r, 0) for r in panel.title_rows]
         self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
-        self.assertEqual(panel.group_rows, [0, 2, 4])
-        for r in panel.group_rows:      # each title is one bold cell across the whole row
+        self.assertEqual(panel.title_rows, [0, 2, 4])
+        for r in panel.title_rows:      # each title is one bold cell across the whole row
             self.assertTrue(table.is_group(r))
             self.assertTrue(table.rows[r].cells[0].bold)
         self.assertEqual(table.row_count(), 7)
@@ -232,6 +232,30 @@ class WhatIsInUse(Case):
         self.assertEqual(panel.row_state('base'), 'in_use')
         self.assertEqual(panel.row_state('tiny'), 'absent')
         self.assertTrue(panel.button('base').isHidden())
+
+    def test_the_openai_sizes_fold_and_open_at_once_when_one_of_them_is_in_use(self):
+        # #205 (maintainer 2026-12-20): 「OpenAI 原版」 folds as the whisper.cpp 「舊版」 does (#188)
+        _w, _setting, panel = self.window(**{'model_options.local.model': 'base'})
+        self.assertEqual(panel.fold_title, 'OpenAI 原版')
+        self.assertTrue(panel.table.rows[panel.fold_row].collapsible)
+        self.assertEqual([panel.row_of[k] for k in ('tiny', 'base')],
+                         panel.table.group_rows(panel.fold_row))
+        self.assertEqual(panel.fold_phase(), 'open', 'built open, with no slide')
+        self.assertEqual(panel.fold_summary(), '2 個模型，0 個已下載')
+
+    def test_the_openai_sizes_stay_folded_while_our_own_model_is_in_use(self):
+        folder = self.put_model(self.own.key, b'own')
+        _w, _setting, panel = self.window(**{'model_options.local.model': 'base',
+                                             MODEL_PATH: folder})
+        self.assertEqual(panel.row_state(self.own.key), 'in_use')
+        self.assertEqual(panel.fold_phase(), 'closed')
+        self.assertFalse(panel.button('tiny').isVisible())
+        # a stock size picked later (a path into its folder) opens it with a slide
+        tiny = self.put_model('tiny', TINY['model.bin'])
+        panel.path_value = lambda: tiny
+        panel.refresh()
+        self.assertEqual(panel.row_state('tiny'), 'in_use')
+        self.assertEqual(panel.fold_phase(), 'opening')
 
     def test_an_alias_names_its_row(self):
         # the stock catalogue of this test has no turbo row: the real one does
@@ -382,7 +406,7 @@ class OurOwnModelRow(Case):
         return panel.table.rows[panel.row_of[key]].hidden
 
     def title_hidden(self, panel, index=0):
-        return panel.table.rows[panel.group_rows[index]].hidden
+        return panel.table.rows[panel.title_rows[index]].hidden
 
     def test_it_asks_for_every_release_the_catalogue_names(self):
         self.shown()
@@ -489,15 +513,15 @@ class OurOwnModelRow(Case):
         self.publish_older()
         _w, _setting, panel = self.shown()
         self.assertEqual(panel.keys()[:2], [self.own.key, self.older.key])
-        self.assertEqual([panel.table.cell(r, 0) for r in panel.group_rows],
+        self.assertEqual([panel.table.cell(r, 0) for r in panel.title_rows],
                          ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
         self.assertTrue(self.own.recommended)
         self.assertFalse(self.older.recommended)
         self.assertEqual(panel.button(self.own.key).property(theme.VARIANT), PRIMARY_VARIANT)
         self.assertNotEqual(panel.button(self.older.key).property(theme.VARIANT), PRIMARY_VARIANT)
         # r4 sits between the older group's title and the originals' title
-        self.assertTrue(panel.group_rows[1] < panel.row_of[self.older.key] < panel.group_rows[2])
-        self.assertTrue(panel.row_of[self.own.key] < panel.group_rows[1])
+        self.assertTrue(panel.title_rows[1] < panel.row_of[self.older.key] < panel.title_rows[2])
+        self.assertTrue(panel.row_of[self.own.key] < panel.title_rows[1])
         for spec in (self.own, self.older):
             self.assertFalse(self.hidden(panel, spec.key))
 
@@ -634,10 +658,10 @@ class SourceInstall(Case):
         _w, _setting, panel = self.shown()
         self.assertIsNone(self.ctl.list_error)
         self.assertEqual(panel.keys()[:2], ['whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
-        titles = [panel.table.cell(r, 0) for r in panel.group_rows]
+        titles = [panel.table.cell(r, 0) for r in panel.title_rows]
         self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
-        self.assertTrue(panel.group_rows[1] < panel.row_of['whisper-turbo-zhtw-r4']
-                        < panel.group_rows[2])
+        self.assertTrue(panel.title_rows[1] < panel.row_of['whisper-turbo-zhtw-r4']
+                        < panel.title_rows[2])
         self.assertEqual(panel.button('whisper-turbo-zhtw-r6').property(theme.VARIANT),
                          PRIMARY_VARIANT)
         self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').property(theme.VARIANT),
