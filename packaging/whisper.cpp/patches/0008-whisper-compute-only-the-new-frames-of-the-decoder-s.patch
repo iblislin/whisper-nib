@@ -1,7 +1,7 @@
 From 44b8a604682e80d69cea6310e032df428f4eb105 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sun, 20 Dec 2026 01:30:55 +0800
-Subject: [PATCH 08/10] whisper : compute only the new frames of the decoder's
+Subject: [PATCH 08/13] whisper : compute only the new frames of the decoder's
  cross-attention memory
 
 The cross-attention keys/values are now laid out with a fixed stride of

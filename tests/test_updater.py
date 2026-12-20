@@ -1412,6 +1412,141 @@ class InstallAndExit(unittest.TestCase):
         self.assertFalse(single_instance.guarded([updater.CLI_INSTALL_FLAG, MSI]))
 
 
+class FakePolicyRegistry:
+    """The Windows Installer policy keys in memory: {(hive, value name): (data, kind)}."""
+    HKEY_LOCAL_MACHINE = 'HKLM'
+    HKEY_CURRENT_USER = 'HKCU'
+    KEY_READ = 1
+    REG_SZ = 1
+    REG_DWORD = 4
+
+    class Key:
+        def __init__(self, hive):
+            self.hive = hive
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def __init__(self, values=None, key_hives=('HKLM', 'HKCU')):
+        self.values, self.key_hives = dict(values or {}), key_hives
+
+    def OpenKey(self, root, path, reserved, access):
+        assert path == r'Software\Policies\Microsoft\Windows\Installer', path
+        if root not in self.key_hives:
+            raise FileNotFoundError(path)
+        return self.Key(root)
+
+    def QueryValueEx(self, key, name):
+        if (key.hive, name) not in self.values:
+            raise FileNotFoundError(name)
+        return self.values[(key.hive, name)]
+
+
+def dword(hive, name, value):
+    return {(hive, name): (value, FakePolicyRegistry.REG_DWORD)}
+
+
+class PolicyForbidsTheInstaller(unittest.TestCase):
+    """#164: the policies behind msiexec's error 1625 are read before anything is released."""
+
+    def blocked(self, values, elevated, **kw):
+        reg = FakePolicyRegistry(values)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                updater.check_installer_allowed(elevated=elevated, platform='win32', frozen=True,
+                                                winreg=reg, **kw)
+        except updater.UpdateError as e:
+            return str(e)
+        return None
+
+    def test_documented_blocks(self):
+        # DisableMSI=2: no installs at all; DisableUserInstalls=1: no per-user installs, elevated
+        # or not; DisableMSI=1: non-elevated per-user installs (ours) only
+        for elevated in (False, True):
+            self.assertIn('DisableMSI=2', self.blocked(dword('HKLM', 'DisableMSI', 2), elevated))
+            self.assertIn('DisableUserInstalls=1',
+                          self.blocked(dword('HKLM', 'DisableUserInstalls', 1), elevated))
+        self.assertIn('DisableMSI=1', self.blocked(dword('HKLM', 'DisableMSI', 1), False))
+
+    def test_what_is_not_blocked_goes_on(self):
+        self.assertIsNone(self.blocked({}, False), 'no policy keys at all')
+        self.assertIsNone(self.blocked(dword('HKLM', 'DisableMSI', 0), False))
+        self.assertIsNone(self.blocked(dword('HKLM', 'DisableUserInstalls', 0), False))
+        self.assertIsNone(self.blocked(dword('HKLM', 'DisableMSI', 1), True),
+                          'DisableMSI=1 allows per-user elevated installs')
+        both = {**dword('HKLM', 'AlwaysInstallElevated', 1), **dword('HKCU', 'AlwaysInstallElevated', 1)}
+        self.assertIsNone(self.blocked({**dword('HKLM', 'DisableMSI', 1), **both}, False))
+        one = {**dword('HKLM', 'DisableMSI', 1), **dword('HKLM', 'AlwaysInstallElevated', 1)}
+        self.assertIn('DisableMSI=1', self.blocked(one, False), 'AlwaysInstallElevated needs both hives')
+        # the per-user hive is not where DisableMSI / DisableUserInstalls are read from
+        self.assertIsNone(self.blocked(dword('HKCU', 'DisableMSI', 2), False))
+        self.assertIsNone(self.blocked(dword('HKCU', 'DisableUserInstalls', 1), False))
+
+    def test_unreadable_values_do_not_refuse(self):
+        text = {('HKLM', 'DisableMSI'): ('2', FakePolicyRegistry.REG_SZ)}
+        self.assertIsNone(self.blocked(text, False), 'a string is not a DWORD')
+        reg = FakePolicyRegistry(dword('HKLM', 'DisableMSI', 2), key_hives=())
+        self.assertIsNone(updater.read_installer_policy('HKLM', 'DisableMSI', reg), 'no key')
+        reg.OpenKey = mock.Mock(side_effect=PermissionError('denied'))
+        self.assertIsNone(updater.read_installer_policy('HKLM', 'DisableMSI', reg), 'unreadable')
+        # the control: the same fake answers when the key is there
+        reg = FakePolicyRegistry(dword('HKLM', 'DisableMSI', 2))
+        self.assertEqual(updater.read_installer_policy('HKLM', 'DisableMSI', reg), 2)
+
+    def test_only_windows_and_only_the_frozen_program(self):
+        reg = FakePolicyRegistry(dword('HKLM', 'DisableMSI', 2))
+        updater.check_installer_allowed(elevated=False, platform='linux', frozen=True, winreg=reg)
+        updater.check_installer_allowed(elevated=False, platform='win32', frozen=False, winreg=reg)
+        with self.assertRaises(updater.UpdateError), contextlib.redirect_stdout(io.StringIO()):
+            updater.check_installer_allowed(                            # the control
+                elevated=False, platform='win32', frozen=True, winreg=reg)
+
+    def test_elevation_is_worked_out_when_not_given(self):
+        from test_run_as_admin import FakeSystem
+        reg = FakePolicyRegistry(dword('HKLM', 'DisableMSI', 1))
+
+        def check(elevated_process, needs_elevation=False, system=None):
+            system = system or FakeSystem(elevated=elevated_process)
+            with mock.patch.object(updater, 'installer_needs_elevation', return_value=needs_elevation), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                updater.check_installer_allowed(platform='win32', frozen=True, winreg=reg, system=system)
+        with self.assertRaises(updater.UpdateError):
+            check(elevated_process=False)
+        check(elevated_process=True)
+        check(elevated_process=False, needs_elevation=True)     # msiexec is started elevated
+
+        class Broken(FakeSystem):
+            def own_elevated(self):
+                raise OSError('cannot tell')
+        check(elevated_process=False, system=Broken())          # unknown: not refused
+
+    def test_the_message_says_what_and_what_to_do(self):
+        text = self.blocked(dword('HKLM', 'DisableMSI', 2), False)
+        # this module runs under zh-TW: the translation, not the English source
+        self.assertEqual(text, '這台電腦的 Windows 原則禁止安裝程式（DisableMSI=2）。'
+                               '請洽管理這台電腦的人，請他允許安裝，再更新一次')
+
+    def test_install_and_exit_releases_nothing_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, order = os.path.join(tmp, 'updates'), []
+            blocked = updater.UpdateError('policy forbids it (DisableMSI=2)')
+            with mock.patch.object(updater, 'installer_present', return_value=True), \
+                    mock.patch.object(updater, 'installer_needs_elevation', return_value=False), \
+                    mock.patch.object(updater, 'check_installer_allowed', side_effect=blocked):
+                with self.assertRaises(updater.UpdateError) as caught:
+                    updater.install_and_exit(
+                        MSI, '0.2.2', '0.2.1', dest, log_dir=os.path.join(tmp, 'logs'),
+                        prepare_exit=lambda: order.append('release'),
+                        popen=lambda *a, **kw: order.append('msiexec'),
+                        exit_=lambda code: order.append('exit'), log=lambda m: None)
+            self.assertIs(caught.exception, blocked)
+            self.assertEqual(order, [])
+            self.assertFalse(os.path.exists(updater.pending_path(dest)))
+
+
 class Results(unittest.TestCase):
 
     def test_results(self):
@@ -1807,6 +1942,29 @@ class Controller(unittest.TestCase):
             ctl.on_download_finished(None, updater.UpdateError('SHA-256 不符'))
         self.assertIn('更新失敗', self.notes[-1])
         self.assertEqual(self.quits, [])
+
+    def test_a_policy_that_forbids_the_installer_refuses_before_the_download(self):
+        # #164: Windows Installer would end with 1625 after this program had already gone
+        ctl = self.make()
+        ctl.on_check_finished(self.update(), None, False)
+        ctl.updater = SimpleNamespace(installed='0.1.2',
+                                      download=lambda *a, **kw: self.fail('downloaded'))
+        ctl.install_dir = None
+        blocked = updater.UpdateError('policy forbids it (DisableMSI=2)')
+        with mock.patch.object(updater, 'check_installer_allowed', side_effect=blocked) as check:
+            work = ctl._download_job(self.update(), threading.Event())
+            with self.assertRaises(updater.UpdateError) as caught:
+                work()
+            check.assert_called_once()
+            self.assertIs(caught.exception, blocked)
+            with self.assertRaises(updater.UpdateError):    # the last look before installing
+                ctl._last_checks()()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ctl.on_download_finished(None, blocked)
+        self.assertEqual(ctl.state, 'failed')
+        self.assertIn('DisableMSI=2', ctl.failure)
+        self.assertIn('更新失敗', self.notes[-1])
+        self.assertEqual(self.quits, [], 'the program keeps running')
 
     def test_verified_download_starts_msiexec_then_quits(self):
         ctl = self.make()

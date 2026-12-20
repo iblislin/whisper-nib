@@ -52,12 +52,11 @@ FROM ${BASE_REGISTRY}/library/python:3.14-slim@sha256:38252129834048ebaf378a26f9
 
 # The release this image belongs to: a label, so `docker inspect` says which one it is. Required
 # for the same reason as in the gateway image: an image that cannot say which release it is
-# should not be built.
+# should not be built. Exactly the forms a release tag carries, like the gateway image: X.Y.Z and
+# X.Y.Z-rc.N (a shell glob cannot say "digits only", hence grep).
 ARG WHISPERNIB_VERSION
-RUN case "${WHISPERNIB_VERSION}" in \
-      [0-9]*.[0-9]*.[0-9]*) ;; \
-      *) echo "build-arg WHISPERNIB_VERSION=X.Y.Z is required" >&2; exit 1 ;; \
-    esac
+RUN printf '%s\n' "${WHISPERNIB_VERSION}" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?' \
+    || { echo "build-arg WHISPERNIB_VERSION=X.Y.Z or X.Y.Z-rc.N is required" >&2; exit 1; }
 
 LABEL org.opencontainers.image.title="whisper-server-accounts" \
       org.opencontainers.image.description="WhisperNib account service: OpenID Connect sign-in and self-service API keys for the transcription gateway" \

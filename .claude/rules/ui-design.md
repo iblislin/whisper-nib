@@ -443,6 +443,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (`SettingsWindow.set_news`). The tooltip and accessible description say what is new. Opening
   the page removes it; the same news stays seen, newer news shows it again; seen is kept in memory
   only. Orange wins over blue. A page in front of an active, unminimised window gets no dot.
+- **A removed mark fades out** (either colour): the dot keeps its colour and its opacity goes
+  1 to 0 over `DURATION_FAST_MS` with `EASE_IN_OUT` (at once with less motion); the tooltip and
+  description go at once, and a new colour during the fade shows at once in full. Showing a dot
+  does not fade in.
 
 ## The main window's column and its pages (rc.5 items 16, 20, 21)
 

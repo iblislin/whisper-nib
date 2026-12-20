@@ -33,11 +33,11 @@ ARG BACKEND_REGISTRY=quay.io
 FROM ${BASE_REGISTRY}/localai/localai@sha256:07269dbed7b28d362c9a981c598733865cb69109b6872dcc7356d55e846fccc5
 
 ARG BACKEND_REGISTRY
+# Exactly the forms a release tag carries, like the gateway image: X.Y.Z and X.Y.Z-rc.N (a shell
+# glob cannot say "digits only", hence grep).
 ARG WHISPERNIB_VERSION
-RUN case "${WHISPERNIB_VERSION}" in \
-      [0-9]*.[0-9]*.[0-9]*) ;; \
-      *) echo "build-arg WHISPERNIB_VERSION=X.Y.Z is required" >&2; exit 1 ;; \
-    esac
+RUN printf '%s\n' "${WHISPERNIB_VERSION}" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?' \
+    || { echo "build-arg WHISPERNIB_VERSION=X.Y.Z or X.Y.Z-rc.N is required" >&2; exit 1; }
 
 LABEL org.opencontainers.image.title="whisper-server (Vulkan backend)" \
       org.opencontainers.image.description="WhisperNib transcription backend for AMD and Intel GPUs (LocalAI, whisper.cpp); put whisper-server-gateway in front of it" \

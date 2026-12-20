@@ -109,10 +109,38 @@ defaults:
     shell: pwsh
 
 jobs:
+  # The milestone gate: a tag whose milestone (titled like the version, `v0.3.6` and `win-v0.3.6`
+  # -> `0.3.6`) has an open issue fails here, before any build. No milestone: a warning. A
+  # pre-release: skipped. A manual run has no tag and checks nothing; the job still runs so that
+  # the build jobs, which need it, are not skipped. `milestone-close` is the last job.
+  # tools/release_milestone.py, docs/server-release.md.
+  milestone-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The milestone of the version has no open issue
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_milestone.py check "$TAG"
+
   # The decode-only LGPL FFmpeg of the 「逐字稿」 window (#14), cross-built on Linux (faster than
   # MSYS2 on the Windows runner, and the msi job stays as it was). GitHub-hosted runner: the
   # Ubuntu archive it is configured with, no other package source.
   ffmpeg:
+    needs: milestone-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -159,7 +187,7 @@ jobs:
           if-no-files-found: error
 
   msi:
-    needs: ffmpeg
+    needs: [milestone-gate, ffmpeg]
     runs-on: windows-2022
     timeout-minutes: 180
     steps:
@@ -849,3 +877,33 @@ jobs:
           for name in "${names[@]}"; do back+=("$work/back/$name"); done
           python3 packaging/windows/ci.py verify-sha256 "$work/back/SHA256SUMS.txt" "${back[@]}"
           gh release view "$mirror" -R "$repo" --json assets --jq '.assets[] | [.name, .size] | @tsv'
+
+  # The last job: close the milestone of the version once everything this workflow does for the
+  # tag succeeded. win-v-mirror is skipped for a win-v tag, so the condition names no `success()`
+  # (it is false when a needed job is skipped) but refuses a failed or cancelled job. Closing is
+  # a no-op for a closed or missing milestone, so the other release workflows may do it too.
+  milestone-close:
+    needs: [milestone-gate, ffmpeg, msi, win-v-mirror]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
+      && needs.msi.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Close the milestone of the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_milestone.py close "$TAG"

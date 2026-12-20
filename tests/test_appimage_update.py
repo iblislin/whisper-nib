@@ -426,6 +426,20 @@ class Controller(Files):
         self.spin(lambda: any(str(e).startswith('exit') for e in self.events) or self.notes)
         return ctl
 
+    def test_the_settings_apply_live_here_too(self):
+        # #209: the AppImage's controller is the same class underneath
+        upd, _update = self.offer(program(NEW))
+        ctl = self.make(upd=upd)
+        ctl.start()
+        self.assertTrue(ctl.timer.isActive(), 'control: the checks were on at the start')
+        ctl.apply_settings(False, upd.channel)
+        self.assertFalse(ctl.timer.isActive() or ctl._first_check.isActive())
+        ctl.apply_settings(True, 'beta')
+        self.assertTrue(ctl.timer.isActive() and ctl._first_check.isActive())
+        self.assertEqual(upd.channel, 'beta')
+        ctl.apply_settings(False, 'beta')
+        self.assertFalse(ctl.timer.isActive() or ctl._first_check.isActive())
+
     def test_the_old_program_ends_when_the_new_one_has_reported(self):
         self.run_update(REPORTS)
         self.assertEqual(self.events, ['released', ['WhisperNib.AppImage', '--x'], 'exit 0'])

@@ -36,7 +36,7 @@ class OldButton(vertical_tabs._TabButton):
         QPushButton.paintEvent(self, event)
         if self._mark is not None:
             painter = QPainter(self)
-            self._draw_mark(painter)
+            self._draw_mark(painter, self._mark, 1.0)
             painter.end()
 
 

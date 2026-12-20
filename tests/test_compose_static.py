@@ -283,23 +283,31 @@ class ImageTests(unittest.TestCase):
         for name, svc, image in self.images():
             self.assertIn('${WHISPERNIB_VERSION:?', image, f'{name} {svc}: {image}')
 
-    def test_the_gateway_build_accepts_exactly_a_release_and_a_release_candidate_version(self):
-        # #31: the build fails first for a version server/gateway/version.py would refuse at run
-        # time. The RUN line that follows `ARG WHISPERNIB_VERSION` is executed as it stands.
-        text = read(os.path.join(REPO, 'deploy', 'images', 'gateway', 'Dockerfile'))
-        match = re.search(r'^ARG WHISPERNIB_VERSION\n(RUN (?:.*\\\n)*.*)', text, re.M)
-        self.assertIsNotNone(match, 'no RUN line after ARG WHISPERNIB_VERSION')
-        command = match.group(1)[len('RUN '):]
+    def test_every_image_build_accepts_exactly_a_release_and_a_release_candidate_version(self):
+        # #31, #162: the build fails first for a version server/gateway/version.py would refuse
+        # at run time, in every image alike. The RUN line that follows `ARG WHISPERNIB_VERSION`
+        # is executed as it stands.
+        images = sorted(os.listdir(os.path.join(REPO, 'deploy', 'images')))
+        images = [n for n in images if os.path.isfile(
+            os.path.join(REPO, 'deploy', 'images', n, 'Dockerfile'))]
+        self.assertEqual({'gateway', 'accounts', 'cuda', 'vulkan'}, set(images))   # the control
+        for image in images:
+            with self.subTest(image=image):
+                text = read(os.path.join(REPO, 'deploy', 'images', image, 'Dockerfile'))
+                match = re.search(r'^ARG WHISPERNIB_VERSION\n(RUN (?:.*\\\n)*.*)', text, re.M)
+                self.assertIsNotNone(match, 'no RUN line after ARG WHISPERNIB_VERSION')
+                command = match.group(1)[len('RUN '):]
 
-        def accepted(version):
-            env = dict(os.environ, WHISPERNIB_VERSION=version)
-            return subprocess.run(['sh', '-c', command], env=env, capture_output=True).returncode == 0
+                def accepted(version):
+                    env = dict(os.environ, WHISPERNIB_VERSION=version)
+                    return subprocess.run(['sh', '-c', command], env=env,
+                                          capture_output=True).returncode == 0
 
-        for good in ('0.3.0', '10.20.30', '0.3.0-rc.1', '0.3.0-rc.12'):
-            self.assertTrue(accepted(good), good)
-        for bad in ('', '0.3.0-beta', '0.3.0-rc', '0.3.0-rc.', '0.3.0-rc.1x', '0.3.0.1', '0.3',
-                    '0.3.x', '0.3.0-', 'v0.3.0', '0.3.0 ', 'latest', 'a0.3.0'):
-            self.assertFalse(accepted(bad), repr(bad))
+                for good in ('0.3.0', '10.20.30', '0.3.0-rc.1', '0.3.0-rc.12'):
+                    self.assertTrue(accepted(good), good)
+                for bad in ('', '0.3.0-beta', '0.3.0-rc', '0.3.0-rc.', '0.3.0-rc.1x', '0.3.0.1',
+                            '0.3', '0.3.x', '0.3.0-', 'v0.3.0', '0.3.0 ', 'latest', 'a0.3.0'):
+                    self.assertFalse(accepted(bad), repr(bad))
 
 
 class NetworkTests(unittest.TestCase):
