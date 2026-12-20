@@ -1,11 +1,13 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """tools/r7_noise_pool.py (#177 r7): pieces, the VAD and level drops, MUSAN's vocals filter."""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
 import argparse
 import json
-import os
 import shutil
-import sys
 import tempfile
 import unittest
 
