@@ -371,7 +371,7 @@ class Licences(unittest.TestCase):
         # measurements and psutil (imported inside functions, so import discovery may miss it)
         with open(os.path.join(REPO, 'packaging', 'windows', 'whisperwriter.spec'), encoding='utf-8') as f:
             spec = f.read()
-        for name in ("'whisperwriter.ui.status_page'", "'whisperwriter.resources'", "'psutil'", "'whisperwriter.semantic_qt.vertical_tabs'",
+        for name in ("'whisperwriter.ui.status_page'", "'whisperwriter.resources'", "'psutil'", "'whisperwriter.ui.widgets.vertical_tabs'",
                      "'whisperwriter.ui.widgets.table'"):
             self.assertTrue(name in spec, f'{name} missing from the spec')
 

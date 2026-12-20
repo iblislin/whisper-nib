@@ -98,8 +98,10 @@ ELEMENTS = [
     element('Vertical tab item', ['semantic_qt._TabButton[vtab]', 'semantic_qt._Highlight'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F7 (fomantic-qt row `menu`); the active item\'s box is one '
-                  'widget that glides from item to item (#147), drawn by the same qss'),
+            notes='stays app-side after #16 F7: fomantic-qt 0.8.0\'s `Menu` has no icon items in '
+                  'a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden '
+                  'items, dot marks, keyboard focus or moving highlight; the active item\'s box '
+                  'is one widget that glides from item to item (#147), drawn by the same qss'),
     element('Chip delete icon', ['semantic_qt._DeleteButton[chip-delete]'],
             'elements/label: .delete.icon', STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '
@@ -277,10 +279,11 @@ ELEMENTS = [
             notes='a fomantic-qt `Popup` since #25 (F10), created on demand by '
                   'ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip'),
     # -- structure -------------------------------------------------------------------------------
-    element('Dividing header', ['QLabel[dividing-header]', 'semantic_qt.DividingHeader',
-                                'semantic_qt._Header'],
-            'elements/header: ui dividing header', STYLED, None, S(), 'none',
-            notes='elements/header is pending in the harness'),
+    element('Dividing header', ['fomantic_qt.header.Header'],
+            'elements/header: ui dividing header', HARNESS, 'header', S(), 'none',
+            notes='fomantic-qt\'s `Header(dividing=True, width=None)` inside the margins '
+                  'header.css gives a header (ui/widgets/header.py, #16 F7); the settings '
+                  'sections, the status page, the vertical tabs\' group titles'),
     element('Vertical tabs pane', ['QFrame[vtabs-pane]'],
             'elements/segment: ui attached segment', STYLED, None, S(), 'none',
             notes='the harness has default, basic, raised, stacked and padded segments'),
@@ -348,7 +351,7 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
-             'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
+             'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],

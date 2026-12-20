@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 0 | 51 | 7 | 58 |
-| after rc.5 | 0 | 54 | 4 | 58 |
+| start of rc.5 | 1 | 50 | 7 | 58 |
+| after rc.5 | 1 | 53 | 4 | 58 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -68,7 +68,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
-| Dividing header | elements/header: ui dividing header | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
+| Dividing header | elements/header: ui dividing header | harness | header | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 15 scenes |  |
@@ -92,7 +92,7 @@ Notes per element:
 - **Labeled button group (choose a state)**: 0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are buttons with a basic label (the unit) joined to their right; the chosen one is primary; the buttons are the Button group states, the label has none
 - **Button group (actions)**: coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, #128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only red trash button
 - **Button (red, destructive)**: harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page's 「刪除選取」, #128 the trash button that removes the skill from Claude Code; both icon-only (`semanticIconOnly`: the icon button's padding)
-- **Vertical tab item**: harness after #16 F7 (fomantic-qt row `menu`); the active item's box is one widget that glides from item to item (#147), drawn by the same qss
+- **Vertical tab item**: stays app-side after #16 F7: fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden items, dot marks, keyboard focus or moving highlight; the active item's box is one widget that glides from item to item (#147), drawn by the same qss
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
 - **Toggle**: harness after #16 F1 (fomantic-qt row `checkbox`). painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, and the label text .95 black while pressed or on (`Toggle.text_color`)
 - **Text input**: harness after #16 F3 (fomantic-qt row `input`). `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible; the hover border is input.css:106
@@ -120,7 +120,7 @@ Notes per element:
 - **Accordion**: fomantic-qt 0.7.0 (#188): the whisper.cpp model list's 「舊版」 group, closed at first; the title is focusable (Tab, Enter / Space: an extension, a `div.title` takes no focus in the browser) and carries a summary (also an extension). The harness covers the default and styled accordion, not these two options
 - **Ratio bar (two segments)**: ui/ratio_bar.py (#105): fomantic-qt has one bar with a 2.5em minimum width and 2.9.4 has no multiple form, so the track and the two segments are painted from the small-progress tokens; a tooltip popup per segment, no states
 - **Tooltip**: a fomantic-qt `Popup` since #25 (F10), created on demand by ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip
-- **Dividing header**: elements/header is pending in the harness
+- **Dividing header**: fomantic-qt's `Header(dividing=True, width=None)` inside the margins header.css gives a header (ui/widgets/header.py, #16 F7); the settings sections, the status page, the vertical tabs' group titles
 - **Vertical tabs pane**: the harness has default, basic, raised, stacked and padded segments
 - **Mode segment**: 0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation
 - **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
@@ -144,7 +144,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.ListEditor`, `semantic_qt.DividingHeader`, `semantic_qt._Header`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -181,13 +181,13 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:654 |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:655 |
 | `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:187 and 29 more |
-| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:869 |
+| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:871 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |
 | `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:201, ui/app_window.py:231, ui/app_window.py:235 and 45 more |
-| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:198, ui/review_dialog.py:158, ui/settings_window.py:411 |
+| `QScrollArea` | 4 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:198, ui/review_dialog.py:158, ui/settings_window.py:413 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:314, ui/app_window.py:361, ui/correction_panel.py:630 and 21 more |
 

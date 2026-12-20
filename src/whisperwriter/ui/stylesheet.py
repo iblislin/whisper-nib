@@ -25,10 +25,7 @@ from .tokens import (
     VTAB_RADIUS_PX,
     TEXTAREA_PADDING_EM, TOOLTIP_PADDING_EM, px,
 )
-from .tokens import (
-    DIVIDING_HEADER_BORDER, DIVIDING_HEADER_FONT_REM, DIVIDING_HEADER_PADDING_BOTTOM_REM,
-    HINT_TEXT, TABLE_HEADER_BACKGROUND,
-)
+from .tokens import HINT_TEXT, TABLE_HEADER_BACKGROUND
 from .tokens import (
     BASIC_BUTTON_ACTIVE_BACKGROUND, BASIC_BUTTON_ACTIVE_BORDER, BASIC_BUTTON_BORDER,
     BASIC_BUTTON_BORDER_HOVER, BASIC_BUTTON_HOVER_BACKGROUND, ORANGE, RED,
@@ -607,17 +604,6 @@ QLabel[{ROLE}="field-note"] {{
 QLabel[{ROLE}="field-note"][{NOTE_LEVEL}="warning"] {{ color: {ORANGE}; font-weight: bold; }}
 QLabel[{ROLE}="field-note"][{NOTE_LEVEL}="error"] {{ color: {RED}; font-weight: bold; }}
 QLabel[{ROLE}="field-note"][{NOTE_LEVEL}]:disabled {{ color: {DISABLED_TEXT}; }}
-
-/* --- header.css: .ui.dividing.header (DividingHeader) -------------------------------- */
-QLabel[{ROLE}="dividing-header"] {{
-    color: {TEXT};
-    background: transparent;
-    font-weight: bold;
-    font-size: {px(DIVIDING_HEADER_FONT_REM, base_px)}px;
-    border: none;
-    border-bottom: 1px solid {DIVIDING_HEADER_BORDER};
-    padding-bottom: {px(DIVIDING_HEADER_PADDING_BOTTOM_REM, base_px)}px;
-}}
 
 /* --- popup.css: .ui.popup / [data-tooltip]::after, for QToolTip ----------------------
    qproperty-margin: QTipLabel sets margin = 1 + PM_ToolTipLabelFrameWidth, and under a

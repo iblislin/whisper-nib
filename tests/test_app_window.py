@@ -383,7 +383,7 @@ class VerticalColumn(unittest.TestCase):
         self.w = build(self)
 
     def test_the_tabs_are_a_vertical_tabs_column(self):
-        from whisperwriter.semantic_qt import VerticalTabs
+        from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
         self.assertIsInstance(self.w.tabs, VerticalTabs)
 
     def test_every_item_has_a_phosphor_icon_that_exists_in_both_weights(self):
@@ -635,7 +635,7 @@ class PageSwitchTimerSpec(unittest.TestCase):
     visit (the maintainer measures this on Windows, where the probe cannot run)."""
 
     def setUp(self):
-        from whisperwriter.semantic_qt import VerticalTabs
+        from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
         self.tabs = VerticalTabs()
         self.addCleanup(dispose, self.tabs)
         for name in ('One', 'Two', 'Three'):
