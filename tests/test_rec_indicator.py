@@ -219,9 +219,9 @@ class NoWindowBackground(unittest.TestCase):
     """User 2026-12-05: no white rectangle around the floating badge -- only the label shape."""
 
     def test_outside_the_rounded_label_every_pixel_is_transparent(self):
-        from whisperwriter.ui.theme import apply_theme
+        from theme_support import apply_theme_fresh
         old_sheet, old_font = app.styleSheet(), app.font()
-        apply_theme(app)                      # the real app runs with the theme's stylesheet
+        apply_theme_fresh(app)                    # the real app runs with the theme's stylesheet
         self.addCleanup(app.setFont, old_font)
         self.addCleanup(set_style_sheet, app, old_sheet)
         badge = RecIndicator()

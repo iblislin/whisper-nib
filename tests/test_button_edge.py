@@ -31,6 +31,7 @@ from whisperwriter.semantic_qt.stylesheet import (  # noqa: E402
     BASIC_VARIANT, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, SECONDARY_VARIANT, VARIANT,
 )
 from whisperwriter.ui import theme  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 
 VARIANTS = (None, PRIMARY_VARIANT, SECONDARY_VARIANT, RED_VARIANT, BASIC_VARIANT, ICON_VARIANT)
 
@@ -45,7 +46,7 @@ def themed(testcase):
         APP.setFont(font)
 
     testcase.addCleanup(restore)
-    return theme.apply_theme(APP)
+    return apply_theme_fresh(APP)
 
 
 def read(*parts):
