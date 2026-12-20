@@ -28,7 +28,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QAbstractAnimation, Qt  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
@@ -261,7 +261,9 @@ class Loading(unittest.TestCase):
             button.show()
             button.spinner_animation().stop()
             button.spinner_jump(0.25)
-            APP.processEvents()
+            APP.sendEvent(button, QEvent(QEvent.Leave))       # nobody points at it
+            for track in button.tracks():                      # and no fade is half way
+                track.jump(track.end)
             return button.grab().toImage()
         self.assertEqual(grabbed('Save'), grabbed(''))
 
