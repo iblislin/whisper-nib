@@ -1,0 +1,48 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The one way a test applies the application theme to the shared QApplication.
+
+`theme.apply_theme` configures fomantic-qt (the app font's size and family), and fomantic-qt
+refuses a `configure()` once any of its widgets exists: "must be called before the first widget
+is created". Since #198/#203/#204/#205 many application widgets are fomantic-qt widgets, so a
+test that called `apply_theme` directly failed whenever an earlier test of the same process had
+built one with the default configuration (2026-12-20: `test_rec_indicator` after
+`test_evalset_ui` in one shard; the runner resets the configuration between modules, but a
+widget an earlier module left alive can freeze it again inside the next one).
+
+    from theme_support import apply_theme_fresh
+
+    base_px = apply_theme_fresh(app)        # instead of theme.apply_theme(app)
+
+It deletes what an earlier test scheduled with `deleteLater()` (restyling such a window lays out
+its fomantic-qt widgets, which freezes the configuration before `configure_fomantic` runs), puts
+fomantic-qt's configuration back to its defaults, unfrozen, and then applies the theme. Undoing
+the theme afterwards stays the caller's job (font, palette, stylesheet, `remove_theme_helpers`).
+
+`tests/test_theme_apply_scan.py` fails for a test module that calls `apply_theme`,
+`configure_fomantic` or `fomantic_qt.configure` itself. A probe that runs in a child process
+(a fresh process has no frozen configuration) passes the call as source text and is not affected.
+"""
+import os
+import sys
+
+TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools')
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+
+from run_tests_parallel import flush_deferred_deletes, reset_fomantic_config  # noqa: E402
+
+
+def reset_for_theme():
+    """What has to be true before the theme is applied: no window waiting to be deleted, and
+    fomantic-qt's configuration at its defaults and unfrozen."""
+    flush_deferred_deletes()
+    reset_fomantic_config()
+
+
+def apply_theme_fresh(app):
+    """`theme.apply_theme(app)` after `reset_for_theme()`; returns its base font size."""
+    from whisperwriter.ui import theme
+    reset_for_theme()
+    return theme.apply_theme(app)

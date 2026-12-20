@@ -446,6 +446,51 @@ class Checks(unittest.TestCase):
                 self.assertIsNotNone(fi.only_progress_problem(seen, text))
         self.assertIsNotNone(fi.only_progress_problem([self.OURS], fi.PROGRESS_UPDATING.format(version='0.3.5')))
 
+    # #227: msi_ui.watch's [state, samples] runs; the last run is the sample taken after msiexec ended
+    BARE = ('WhisperNib', fi.MSI_DIALOG, ())
+
+    def settled(self, timeline):
+        """What run_by_hand hands on: every window seen, minus a dialog caught while it closed."""
+        seen = []
+        for state, _ in timeline:
+            seen += [w for w in state if w not in seen]
+        closing = fi.closing_dialogs(timeline)
+        return [w for w in seen if w not in closing]
+
+    def test_a_dialog_caught_while_it_closed_is_not_judged_from_that_sample(self):
+        text = fi.PROGRESS_UPDATING.format(version='0.3.4')
+        failed_run = [[[], 5], [[self.PREPARING], 4], [[self.PREPARING, self.OURS], 40],
+                      [[self.BARE], 1], [[], 1]]
+        raw = [self.PREPARING, self.OURS, self.BARE]
+        self.assertIsNotNone(fi.only_progress_problem(raw, text), 'the old judgement: what the issue saw')
+        self.assertEqual(fi.closing_dialogs(failed_run), {self.BARE})
+        self.assertIsNone(fi.only_progress_problem(self.settled(failed_run), text))
+        # the same, with the bare dialog followed by the progress controls again
+        again = [[[self.OURS], 9], [[self.BARE], 2], [[self.OURS], 9], [[], 1]]
+        self.assertIsNone(fi.only_progress_problem(self.settled(again), text))
+
+    def test_a_bare_dialog_that_stays_is_still_reported(self):
+        text = fi.PROGRESS_UPDATING.format(version='0.3.4')
+        other = ('Other', '#32770', (('Static', 'x'),))
+        for name, timeline in (
+                ('still bare in the next sample', [[[self.OURS], 9], [[self.BARE], 2], [[self.BARE, other], 1], [[], 1]]),
+                ('on screen when msiexec ended', [[[self.OURS], 9], [[self.BARE], 1]]),
+                ('for longer than a teardown', [[[self.OURS], 9], [[self.BARE], fi.CLOSING_SAMPLES + 1], [[], 1]])):
+            with self.subTest(name):
+                self.assertEqual(fi.closing_dialogs(timeline), set())
+                self.assertIsNotNone(fi.only_progress_problem(self.settled(timeline), text))
+        # a page being built: the bare sample is dropped, the page that follows it is not
+        building = [[[self.OURS], 9], [[self.BARE], 1], [[self.PAGE], 3], [[], 1]]
+        self.assertIsNotNone(fi.only_progress_problem(self.settled(building), text))
+
+    def test_a_dialog_with_unexpected_controls_is_never_dropped(self):
+        text = fi.PROGRESS_UPDATING.format(version='0.3.4')
+        for window in (self.PAGE, self.MESSAGE):
+            timeline = [[[self.OURS], 9], [[window], 1], [[], 1]]
+            with self.subTest(window=window):
+                self.assertEqual(fi.closing_dialogs(timeline), set())
+                self.assertIsNotNone(fi.only_progress_problem(self.settled(timeline), text))
+
     def test_built_in_fonts(self):
         line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'
         was = '\n'.join([line.format(0, 0, 'MS Shell Dlg'), line.format(1, 0, 'Arial')])

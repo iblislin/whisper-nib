@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import back_to_source, use_language  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 
 from PySide6.QtGui import QFontInfo, QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -415,7 +416,7 @@ class TheLabel(unittest.TestCase):
             APP.setFont(font)
 
         self.addCleanup(restore)
-        theme.apply_theme(APP)
+        apply_theme_fresh(APP)
         self.assertIn('FQT Latin', APP.font().families())       # control: the theme is on
         heights = {}
         for playful in (True, False):
