@@ -139,6 +139,8 @@ TRANSCRIPT_STOP_WAIT_S = 10.0
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
 
 NO_UPDATER_REASON = 'not a frozen build'
+# #209: the settings the update controller follows while the program runs
+UPDATE_SETTINGS = frozenset({'updates.auto_check', 'updates.channel'})
 
 TRAY_HINT_TITLE = 'WhisperNib'
 
@@ -1271,10 +1273,21 @@ class WhisperWriterApp(QObject):
             self.settings_window.show_activation_keys()
         if 'misc.status_indicator' in changed:
             self.apply_status_indicator()
+        if changed & UPDATE_SETTINGS:
+            _run_logged('the update settings', self.apply_update_settings)
         if level == 'reload_backend':
             self.reload_backend()
         # API mode or the device may have changed before the engine is rebuilt
         _refresh_transcripts_engine(self)
+
+    def apply_update_settings(self):
+        """#209: the Updates settings take effect at once; the controller (the AppImage's too)
+        starts or stops its checks and switches the channel."""
+        controller = getattr(self, 'update_controller', None)
+        if controller is not None:
+            controller.apply_settings(
+                ConfigManager.get_config_value('updates', 'auto_check'),
+                ConfigManager.get_config_value('updates', 'channel'))
 
     def apply_status_indicator(self):
         gui_thread.assert_gui_thread('WhisperWriterApp.apply_status_indicator')

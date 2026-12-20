@@ -18,19 +18,19 @@ The state lives outside the form, so the block is not part of Apply: like the sk
 it is read on a worker thread when the block is shown and after each change, never on the GUI
 thread and never at start-up. Until the answer is in, both toggles are disabled. From source (no
 installed exe) both are greyed with the reason. Built once; a state change only updates the
-toggles, the notes and the message (ui-design.md, 'Pages are built once').
+toggles (their notes are their tooltips) and the message (ui-design.md, 'Pages are built once').
 """
 import subprocess
 import threading
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from whisperwriter import run_as_admin
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import DividingHeader, Message, Toggle
 from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'run_as_admin_block'
@@ -88,7 +88,8 @@ def change_task(exe, system, on, environ=None):
 
 
 class RunAsAdminBlock(QWidget):
-    """The header, two toggles with their notes, and a message for the restart or a failure.
+    """The header, two toggles (their notes are their tooltips), and a message for the restart or
+    a failure.
 
     exe: the installed WhisperNib.exe (None from source: both toggles greyed); system: the Win32
     calls (run_as_admin.default_system()); winreg, run, environ: passed on, for the tests."""
@@ -109,8 +110,8 @@ class RunAsAdminBlock(QWidget):
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
         if header:      # the settings window omits it: the section's own header is above (#184)
             layout.addWidget(DividingHeader(tr(HEADER)))
-        self.layer_toggle, self.layer_note = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
-        self.task_toggle, self.task_note = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
+        self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
+        self.task_toggle = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
         self.layer_toggle.toggled.connect(self._layer_toggled)
         self.task_toggle.toggled.connect(self._task_toggled)
         self.message = Message(None, '', variant='warning')
@@ -130,16 +131,11 @@ class RunAsAdminBlock(QWidget):
         row = QHBoxLayout()
         toggle = Toggle(tr(text))
         toggle.setObjectName(name)
-        toggle.setToolTip(tr(note_text))
+        toggle.setToolTip(tr(note_text))     # the note is the tooltip: no label of its own (#210)
         row.addWidget(toggle)
         row.addStretch(1)
         layout.addLayout(row)
-        note = QLabel(tr(note_text).replace('\n\n', '\n'))     # the paragraphs, without a gap
-        note.setTextFormat(Qt.PlainText)
-        note.setWordWrap(True)
-        note.setProperty(ROLE, 'field-hint')
-        layout.addWidget(note)
-        return toggle, note
+        return toggle
 
     # state -----------------------------------------------------------------------------------
     def apply_state(self, state):

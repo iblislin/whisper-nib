@@ -52,7 +52,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 8 scenes |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
 | Error prompt | collections/form: .field .pointing.prompt.label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
-| Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 5 scenes |  |
+| Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 4 scenes |  |
 | Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
 | Table | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | n/a | n/a | n/a | seen in 10 scenes |  |
@@ -160,7 +160,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Right labeled number input, Scroll bar, Toggle
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
-- **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Scroll bar, Table, Toggle
+- **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Scroll bar, Table, Toggle
 - **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
 - **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
 - **modal / confirm**: Button (grey, primary, basic), Modal
@@ -182,7 +182,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:674 |
-| `QLabel` | 34 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:186 and 30 more |
+| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:273, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:186 and 29 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:869 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |

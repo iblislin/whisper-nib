@@ -1667,14 +1667,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Which versions are offered.
 • stable: released versions only.
-• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.
-
-Takes effect after the program restarts.</source>
+• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.</source>
         <translation>提供哪些版本。
 • stable：只提供正式版本。
-• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。
-
-程式重新啟動後生效。</translation>
+• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。</translation>
     </message>
 </context>
 <context>

@@ -1776,7 +1776,7 @@ class CorrectionPopup(Section):
 class Updates(Section):
     auto_check: bool = Field(
         True, title='Auto check',
-        json_schema_extra=ui(apply='restart', portability=PORTABLE, platforms=['win32'], requires=['updater']),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'], requires=['updater']),
         description=(
             'Look for a new version soon after start and then once a day.\n\n'
             'A new version is only announced (a notification and a tray menu item); nothing is '
@@ -1784,13 +1784,12 @@ class Updates(Section):
             'checks at any time.'))
     channel: Literal['stable', 'beta'] = Field(
         'stable', title='Channel',
-        json_schema_extra=ui(apply='restart', portability=PORTABLE, platforms=['win32'], requires=['updater']),
+        json_schema_extra=ui(apply='live', portability=PORTABLE, platforms=['win32'], requires=['updater']),
         description=(
             'Which versions are offered.\n'
             '• stable: released versions only.\n'
             '• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release '
-            'that follows them.\n\n'
-            'Takes effect after the program restarts.'))
+            'that follows them.'))
 
 
 class Config(Section):
