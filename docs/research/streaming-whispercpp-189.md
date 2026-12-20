@@ -26,6 +26,108 @@
   2.69–2.76 GiB；兩個模型各一份的作法（arm c）f16 在 4 GB 卡上**配置失敗**（OOM）[M]。
 - **還沒有的**：app 端依顯示卡記憶體選 f16 或 q8_0 的程式（本分支沒有，見 §5）；把引擎接進 app（M4）。
 
+## 背景：LoRA adapter 與 block causal（先讀這一節）
+
+這一節不編號，免得其他章節的交叉引用（§3.1、§4.x、§5）跟著改。後面的 a／b／c 三種作法都用這裡的詞。
+
+### adapter 是什麼、LoRA 是什麼
+
+**adapter** 是「放在已訓練好的模型旁邊、另外訓練的一小組參數」：原模型的權重**凍結（frozen）**，完全不動；只有這組新參數
+學習新的行為。**LoRA**（Low-Rank Adaptation，低秩適應）是 adapter 的一種寫法：對一個線性層 `y = W·x`，不去改 `W`，而是旁邊
+加一條低秩（low-rank）的分支，
+
+```
+y = W·x + B·(A·x)          A 的形狀 r × d_in，B 的形狀 d_out × r，r（rank，秩）遠小於 d_in 與 d_out
+```
+
+一個被套用的矩陣多出 `r × (d_in + d_out)` 個參數（而不是 `d_in × d_out` 個）。縮放係數 `alpha / r` 乘在 `B` 上；本專案
+`alpha = 64`、`r = 32`，所以係數是 2，在載入時就併進 `B`（2 的次方，精確，見 §2）。
+
+兩種用法，差別就是這份文件的主題：
+
+- **不合併（可開關）**：`W`、`A`、`B` 分開存。算的時候加上分支就是「adapter 開」，不加就是原模型「adapter 關」。代價是每個被套用的
+  線性層多兩個小矩陣乘法。
+- **合併**：預先算好 `W' = W + B·A`，之後只有一個矩陣、沒有額外計算，但**關不掉**：`W` 已經被改掉了，原本的 `W` 要另外存一份。
+
+### 我們的 adapter 有多大（已驗證）
+
+驗證來源：(1) 訓練與評估用的設定 `tools/streaming-c/r6bc_eval.py` 的 `LORA_CONFIG`：`r=32`、`lora_alpha=64`、
+`target_modules = q_proj, k_proj, v_proj, out_proj, fc1, fc2`，只套在 **encoder**；(2) 實際的 GGUF 檔（`wcpp_adapter.py info` 與逐個
+張量的形狀）：384 個張量、32 層、每層 12 個，`parameters = 23,592,960`、全部 f16 [M]。
+
+Whisper large-v3-turbo 的 encoder：d = 1280、MLP 1280 → 5120 → 1280、32 層 [S]。每一層：
+
+| 線性層 | `A`（r × d_in） | `B`（d_out × r） | 參數 |
+|---|---|---|---|
+| q、k、v、out（各一個，共 4 個） | 32 × 1280 | 1280 × 32 | 4 × 32 × (1280 + 1280) ＝ 327,680 |
+| fc1（1280 → 5120） | 32 × 1280 | 5120 × 32 | 32 × (1280 + 5120) ＝ 204,800 |
+| fc2（5120 → 1280） | 32 × 5120 | 1280 × 32 | 32 × (5120 + 1280) ＝ 204,800 |
+| 每層合計 | | | 737,280 |
+
+32 層 × 737,280 ＝ **23,592,960（約 23.6 M）**，與 GGUF 內的張量總數逐位相同。f16 每個 2 bytes ＝ 47,185,920 bytes（45.0 MiB）；
+加上檔頭與中繼資料，檔案是 47,217,376 bytes（§2 的「47 MB」）。對照：整個 encoder 約 635 M 個參數，adapter 約佔 3.7 %
+[G：encoder 參數量是依 d、層數估的，沒有在這個專案裡量]。decoder 沒有任何 LoRA（`adapter.pt` 只有 encoder 的張量）。
+
+### 為什麼需要它：block causal mask 與 r6
+
+- **block causal**（沒有通用的中文譯名，保留英文）是 encoder self-attention 的 **attention mask**：音訊每 2 s 一個 block（100 個
+  frame，每個 frame 20 ms），每個 block 的 frame 只看得到**自己的 block 與之前的 blocks**，看不到未來。這樣新的 block 進來時，
+  之前 blocks 的 key／value 可以快取、不必重算，才有辦法邊錄邊編碼。（decoder 另外要看一小段 look-ahead，那段只為 decoder 多編碼、
+  用完就丟，不保留；見 `streaming-whispercpp-m2.md`。）
+- **r6 是用整段雙向（bidirectional）的 attention 訓練的**：每個 frame 看得到整段 30 s。直接把 mask 套在 r6 上，encoder 的輸出會跟 r6 的
+  decoder 習慣讀的不一樣，預期品質會下降。本文沒有量「r6 只加 mask、不訓練」的 CER [G]，所以這是訓練的動機，不是本文的量測結果。
+- **adapter 就是在這個 mask 之下訓練的**：encoder 的權重 `W` 凍結，只訓練 `A`、`B`，讓 encoder 在 block causal 的限制下，輸出盡量接近
+  r6 的 decoder 預期的特徵。**decoder 是 r6 的、完全不動**；它透過 cross-attention 讀 encoder 的輸出，所以只要 encoder 的輸出夠接近，
+  decoder 不必改。
+
+### 資料流與兩個狀態
+
+下圖是同一條路徑，兩個狀態只差「mask」與「adapter 分支」是否啟用（兩者**一起**切換）：
+
+```mermaid
+flowchart TB
+    A["聲音<br/>log-mel ＋ 兩層 Conv1d"] --> ENC
+    subgraph ENC["Encoder × 32 層（r6 的權重 W，凍結）"]
+        direction TB
+        X["每層的 q／k／v／out／fc1／fc2 線性層的輸入 x"]
+        X --> W["W · x<br/>（r6 原本的計算）"]
+        X --> BA["B · (A · x)<br/>adapter 分支，rank 32"]
+        W --> S(("＋"))
+        BA -- "adapter 開時才加" --> S
+        MK["self-attention 的 mask<br/>block causal ／ 整段雙向"] -.-> X
+    end
+    S --> F["聲音特徵"]
+    F -- "cross-attention 讀取" --> D["Decoder × 4 層<br/>r6 的，完全不動"]
+    D --> T["文字"]
+```
+
+| 狀態 | attention mask | adapter 分支 | 等於哪個模型 | 輸出 |
+|---|---|---|---|---|
+| **錄音中**（串流） | block causal（2 s 一塊，只看自己與之前） | **開** | r6-blockcausal1 | 預覽文字（會隨後面的聲音改變） |
+| **放開按鍵之後**（離線重算） | 整段雙向 | **關** | r6 | 最後文字（與 r6 逐 token 相同，§3.1） |
+
+```mermaid
+flowchart LR
+    R["錄音中"] -->|"block causal ＋ adapter 開<br/>＝ r6-blockcausal1"| P["預覽文字"]
+    P -->|"放開按鍵"| Q["整段雙向 ＋ adapter 關<br/>＝ r6"]
+    Q --> Z["最後文字"]
+```
+
+為什麼 mask 與 adapter 一起切：adapter 是在 block causal 之下訓練的，只在那個 mask 底下才有意義；在整段雙向的 r6 上單獨打開它，
+等於給 r6 一個它沒學過的修正 [G]。實作上也是同一條路：adapter 只在串流的 block encoder 裡（§2），`whisper_encode`／`whisper_full`
+走的整段雙向路徑看不到它 [S]。
+
+### a／b／c 三種作法，用這幾個詞說
+
+| | `W`（encoder 權重） | 串流時 | 放開後 | 模型檔 |
+|---|---|---|---|---|
+| **a：可開關** | r6 的 `W`，只存一份 | mask ＋ 分支 `B·(A·x)` 開 | mask 拿掉、分支關，`W` 就是 r6 | r6 ＋ 47 MB adapter |
+| **b：合併** | `W' = W + B·A`（r6-blockcausal1 的 encoder） | mask ＋ `W'`，沒有分支 | 沒有「r6 的 `W`」可以回去，只能用串流自己的最後一步 | 1 個合併後的模型 |
+| **c：合併 ＋ 另一份 r6** | 串流用 `W'`，最後再載入 r6 的 `W` | mask ＋ `W'` | 用第二個模型 r6 整段雙向重算 | 2 個完整模型（記憶體加倍） |
+
+a 用一份 `W` 加上一個可以關掉的分支，同時得到 b 的單一模型檔（接近）與 c 的「最後文字等於 r6」；b 沒有 r6 的 `W` 可以回去，
+c 要付兩份模型的記憶體（§4.3）。
+
 ## 1. 決定與理由
 
 三種作法（量測時的代號）：
