@@ -135,6 +135,30 @@ model_options:
 
 每次多出約 0.5 秒；在 CPU 或較慢的 GPU 上載入成本只會更高。
 
+## 從原始碼建 fork 的 server（#168、#208）
+
+MSI 與 AppImage 內附的 `whisper-server` 是 **fork**：whisper.cpp v1.9.6（`96ec4d9`）加上 `packaging/whisper.cpp/patches/` 的 patch 系列（見該資料夾的 `README.md`）。建置時用 `git am` 套用，並檢查結果的 tree hash 等於 `packaging/linux/pins.env` 的 `WHISPER_CPP_PATCHED_TREE`（Windows 的 `windows-msi.yml` 有同一個值，`tests/test_linux_packaging.py` 比對兩者），patch 少一個、多一個或順序不同都會讓建置失敗。現在的 server 行為與原版相同（`/inference` 逐 token 相同）；串流預覽用的路由是後續的工作（#208）。
+
+從原始碼執行 app 的人要自己建，指令與 AppImage 的 whisper.cpp 那一步相同，只是只建這一步：
+
+```bash
+tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
+```
+
+- 需要 docker 與 git，主機上不安裝任何東西；在 AppImage 的 build 容器（Ubuntu 22.04）裡建，所以結果可以在 glibc 2.35 以上的系統執行。建置包含 Vulkan 與每一個 CPU 變體，沒有 CUDA；第一次要下載約 0.5 GB 的 Vulkan SDK（放在快取，之後重用）。
+- 預設輸出到 `~/.local/share/whispernib/whisper.cpp-fork/`：`whisper.cpp/whisper-server` 與同資料夾的函式庫（RPATH 是 `$ORIGIN`，整個資料夾可以搬動），`whisper.cpp/fork.txt` 記錄建置用的 tag、commit、tree 與 patch 名稱。
+- 腳本最後印出 `server_path: …`，把它填進設定：
+
+  ```yaml
+  model_options:
+    whispercpp:
+      server_path: /home/USER/.local/share/whispernib/whisper.cpp-fork/whisper.cpp/whisper-server
+  ```
+
+- `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前手動跑 `--api-test`（不在 CI 跑，因為要下載約 1 GB 的模型）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
+- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有串流路由；之後的串流預覽會把這種情況當成「沒有預覽」，並說明要執行這個腳本。
+- Windows：`build-whispercpp.ps1 -TestPrograms` 另外建一份 backend 連結進去的版本，把兩個測試程式與它們的 DLL 放在輸出資料夾的 `test-programs\`；`ci.py stage` 一律不把它們放進 MSI，而且 stage 會讀 `whisper.cpp-fork.txt`，與 checkout 的 patch 清單不同（例如快取了舊的原版建置）就失敗。MSVC 建置在 #168 之前從未編譯過這些 patch 的 C++。
+
 ## Vulkan 建置
 
 2026-12-02 量測。`~/src/whisper.cpp-vulkan` 是 v1.9.6（`96ec4d9`）的獨立 clone。第一次 `cmake -DGGML_VULKAN=1` 因為缺 `SPIRV-Headers` 失敗（CMake 找不到 package config）；裝了 `spirv-headers`（目前 `1:1.4.363.0-1`）之後，設定與建置都一次過。這台原本就有 `vulkan-headers`、`vulkan-icd-loader`、`shaderc`（`glslc`）、`glslang`、`spirv-tools` 與 NVIDIA 的 Vulkan ICD。

@@ -8,7 +8,10 @@
 #
 # Needs WW_DEFAULT_CONFIG: the path of a file named default-config.yaml, written by
 # tools/make_windows_default_config.py. whisper.cpp and the models are NOT part of this
-# bundle; packaging/windows/stage.ps1 copies them next to the executable afterwards.
+# bundle; `packaging/windows/ci.py stage` copies them next to the executable afterwards. The
+# whisper.cpp folder is the fork's build (build-whispercpp.ps1: v1.9.6 + packaging/whisper.cpp/patches,
+# #168): its server ships, the test programs of the patches (whisper-stream-*.exe) are left out by
+# `stage`, and nothing of it is a PyInstaller input, so this spec needs no entry for it.
 import os
 
 from PyInstaller.utils.hooks import (collect_all, collect_data_files, collect_dynamic_libs,
