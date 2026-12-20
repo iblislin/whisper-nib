@@ -172,7 +172,7 @@ hiddenimports = [
     'whisperwriter.ui.widgets.scrollbar', 'whisperwriter.ui.widgets.icons',
     'whisperwriter.ui.widgets.flow_layout', 'whisperwriter.ui.widgets.waveform',
     'whisperwriter.ui.widgets.list_editor', 'whisperwriter.ui.widgets.chip_editor',
-    'whisperwriter.ui.widgets.path_field',
+    'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.slider',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function

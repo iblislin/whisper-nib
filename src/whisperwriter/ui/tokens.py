@@ -118,26 +118,7 @@ TOGGLE_KNOB = '#FFFFFF'
 TOGGLE_KNOB_EDGE = 'rgba(34, 36, 38, 0.15)'  # its 1px inset shadow and 1px drop shadow
 TOGGLE_SLIDE_MS = 300                    # transition: left 0.3s ease
 
-# -- slider.css / slider.variables (Fomantic-UI 2.9.4): .ui.slider ------------------------------
-# `@height` 21px = 1.5rem (the thumb is `@thumbHeight`, the same), `@trackHeight` 5.6px = 0.4rem,
-# `@trackPositionTop` 7.7px = 0.55rem (the track's top inside the 1.5rem line, so the thumb and
-# the track share a centre).
-SLIDER_THUMB_REM = 1.5
-SLIDER_TRACK_HEIGHT_REM = 0.4
-SLIDER_TRACK_TOP_REM = 0.55
-SLIDER_TRACK = 'rgba(0, 0, 0, 0.05)'     # @trackColor
-SLIDER_TRACK_RADIUS_PX = 4               # @trackBorderRadius, at the 14 px rem (scaled)
-SLIDER_FILL = '#1B1C1D'                  # @trackFillColor
-SLIDER_FILL_DISABLED = '#CCCCCC'         # @disabledTrackFillColor
-SLIDER_THUMB = '#FFFFFF'                 # @white: the thumb at rest
-SLIDER_THUMB_HOVER = '#F2F2F2'           # @whiteHover: `.thumb:hover` and the slider's `:focus`
-# @thumbShadow: `0 1px 2px 0 rgba(34,36,38,.15), 0 0 0 1px rgba(34,36,38,.15) inset`; the
-# thumb's `background-image: linear-gradient(transparent, rgba(0,0,0,.05))`.
-SLIDER_THUMB_EDGE = 'rgba(34, 36, 38, 0.15)'
-SLIDER_THUMB_SHADE = 0.05
-SLIDER_THUMB_FADE_MS = 300               # @thumbTransitionDuration: `background 0.3s ease`
-# The slider module's `pageMultiplier` default: PageUp / PageDown move this many steps.
-SLIDER_PAGE_STEPS = 2
+# -- slider (#16 F9): the look and the input rules are fomantic-qt's `slider` module ----------
 # Not Fomantic (a `.ui.slider` is as wide as its container): the width a slider asks for where
 # a form hands a widget only its size hint, and the least it can be squeezed to.
 SLIDER_WIDTH_EM = 18

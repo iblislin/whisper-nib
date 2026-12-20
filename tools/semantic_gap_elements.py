@@ -303,12 +303,13 @@ ELEMENTS = [
                   'background, and there is no thumb)',
             fixed='disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`)',
             was={'states': {'disabled': N}}),
-    element('Slider (with value read-out)', ['semantic_qt.LabeledSlider', 'semantic_qt.Slider'],
-            'modules/slider: ui slider', STYLED, None, S(Y, NA, Y, Y, NA), 'painted',
-            notes='semantic_qt/slider.py (#10): the thumb lights (#F2F2F2, 0.3 s `ease`) under the '
-                  'pointer and while the slider has focus; disabled paints the whole slider at 0.5 '
-                  'opacity as one group (slider.css `.ui.disabled.slider`); no harness verifies '
-                  'this variation'),
+    element('Slider', ['fomantic_qt.slider.Slider'],
+            'modules/slider: ui slider', HARNESS, 'slider', S(Y, NA, Y, Y, NA), 'painted',
+            notes='#16 F9: the slider is fomantic-qt\'s own, width=None so it follows its layout; '
+                  'the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the '
+                  'slider has focus; disabled paints the whole slider at 0.5 opacity as one '
+                  'group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain '
+                  'label inside `ui/widgets/slider.py` `LabeledSlider`'),
     element('Status dot', ['StatusDot'], 'elements/label: ui empty circular green label', STYLED,
             None, S(), 'painted'),
     element('Recording badge', ['RecIndicator'], 'elements/label: ui red label with an icon',
@@ -343,7 +344,8 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
-             'semantic_qt.FieldRow', 'semantic_qt.ListEditor', 'semantic_qt.VerticalTabs',
+             'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.ListEditor',
+             'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],
