@@ -180,16 +180,22 @@ def accessible(hwnd):
             'focus': bool(state.value & 0x4), 'checked': bool(state.value & 0x10)}
 
 
-def watch(proc, react, shots, label, timeout=300):
+def watch(proc, react, shots, label, timeout=300, timeline=None):
     """
     Follow the windows of msiexec until `proc` ends. Every change (a window, or the texts in one)
     is printed and screenshotted as <shots>/<label>-NN.png; react(window, button_texts) is called
     once for each set of buttons a window shows. Returns every (title, class, texts) seen, in order.
+
+    `timeline`, when given, is filled with [state, samples] runs: every consecutive run of equal
+    samples (an empty state too) and how many samples it lasted, ending with one sample taken
+    after msiexec ended. `seen` forgets order and duration; a window caught while it was being
+    built or torn down can be judged only against the sample that follows it (#227).
     """
     seen, last, reacted, n = [], None, set(), 0
     deadline = time.monotonic() + timeout
-    while proc.poll() is None:
-        if time.monotonic() > deadline:
+    while True:
+        ended = proc.poll() is not None
+        if not ended and time.monotonic() > deadline:
             screenshot(os.path.join(shots, f'{label}-timeout.png'))
             subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)])
             raise TimeoutError(f'{label}: msiexec still runs after {timeout} s; windows seen: {seen}')
@@ -199,6 +205,11 @@ def watch(proc, react, shots, label, timeout=300):
             if w.title or children:
                 now.append((w, [(c.cls, c.text) for c in children]))
         state = [(w.title, w.cls, tuple(texts)) for w, texts in now]
+        if timeline is not None:
+            if timeline and timeline[-1][0] == state:
+                timeline[-1][1] += 1
+            else:
+                timeline.append([state, 1])
         if state != last:
             last = state
             seen += [s for s in state if s not in seen]
@@ -213,6 +224,8 @@ def watch(proc, react, shots, label, timeout=300):
             if key[1] and key not in reacted:
                 reacted.add(key)
                 react(w, list(key[1]))
+        if ended:
+            break                                     # the sample above was taken after it ended
         time.sleep(0.05)
     return seen
 

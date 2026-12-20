@@ -362,10 +362,10 @@ def load_make_logo():
 class Engraved(Base):
     """0.3.0 #60: the bar is a groove carved into the label, lit from above, in the logo's colours.
 
-    A vertical line through the filled part reads wall (the groove's upper half), floor, and a
-    white rim below; the unfilled track is the same groove in the label's engraved grey, with the
-    rim and no wall; the offset is half the groove's height in DEVICE pixels, so every row is one
-    colour (no resampling) at 1.0, 1.5 and 2.0."""
+    A vertical line through the filled part reads wall (the groove's top quarter, rounded up),
+    floor, and a white rim below; the unfilled track is the same groove in the label's engraved
+    grey, with the rim and no wall; the offset is a quarter of the groove's height, rounded up, in
+    DEVICE pixels, so every row is one colour (no resampling) at 1.0, 1.5 and 2.0."""
 
     def label(self, dpr=1.0, value=0.5, playful=False, **kwargs):
         badge = RecIndicator(playful_source=lambda: playful, opacity_source=lambda: 80,
@@ -425,11 +425,13 @@ class Engraved(Base):
                         + [PROGRESS_GROOVE_RIM] * depth)
             self.assertEqual(self.colours(image, x, y0, height + depth), expected, dpr)
 
-    def test_the_offset_is_half_the_grooves_height(self):
+    def test_the_offset_is_a_quarter_of_the_grooves_height_rounded_up(self):
+        # (groove height, offset) in device pixels at each ratio: the table of issue #225
+        expected = {1.0: (8, 2), 1.5: (12, 3), 2.0: (16, 4)}
         for dpr in SCALES_ALL:
             badge = self.label(dpr)
             _x0, _y0, _w, height = self.geometry(badge, dpr)
-            self.assertEqual(groove.depth_for(height), max(1, (height + 1) // 2), dpr)
+            self.assertEqual((height, groove.depth_for(height)), expected[dpr], dpr)
             self.assertGreaterEqual(height, 6 * dpr / 2, dpr)      # a groove, not a hairline
 
     def test_the_unfilled_track_is_the_labels_engraved_grey_over_its_rim(self):
