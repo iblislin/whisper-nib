@@ -33,7 +33,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 # marks keep / qss: their code now lives under whisperwriter.ui, and src imports it from there.
 MOVED_MODULES = {
     'app', 'fonts', 'scrollbar', 'list_editor', 'chip_editor', 'flow_layout', 'path_field',
-    'waveform', 'icons', 'motion', 'tokens', 'stylesheet',
+    'waveform', 'icons', 'motion', 'tokens', 'stylesheet', 'vertical_tabs', 'header',
 }
 # Names that moved out of semantic_qt/form.py (the colour and popup helpers) and out of the
 # package's top level with their modules.
@@ -42,7 +42,7 @@ MOVED_NAMES = {
     'ThemeHelpers', 'install_theme_helpers', 'remove_theme_helpers', 'theme_helpers',
     'base_font', 'pin_base_font', 'ScrollbarFade', 'ListEditor', 'Column', 'TEXT', 'TOGGLE',
     'Chip', 'ChipEditor', 'FlowLayout', 'PathField', 'Waveform', 'AudioTimeline',
-    'LevelEnvelope', 'line_icon', 'build_stylesheet',
+    'LevelEnvelope', 'line_icon', 'build_stylesheet', 'VerticalTabs', 'DividingHeader',
 }
 
 

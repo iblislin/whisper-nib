@@ -43,8 +43,6 @@ dropdown / number-input carets are passed in as PNG paths.
 | Component | Semantic UI counterpart | Notes |
 |---|---|---|
 | `build_stylesheet` | `button` (default, `primary`, `secondary`, `basic` via `stylesheet.BASIC_VARIANT`), `buttons`, `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
-| `VerticalTabs` | `ui vertical tabular menu` + `ui attached segment` | A column of icon + text items at the left (compact, about 40 px; scrolls with the Qt scroll bar when they do not fit; Up / Down move the selection) and the selected page in a pane at its right. QTabWidget-like API (`addTab`, `insertTab`, `tabText`, `currentIndex`, `currentChanged`, `setTabVisible` ...) plus `add_header(text)` for a dividing header between groups |
-| `VerticalTabs.set_tab_mark` | `ui empty circular label` | A dot of a given colour at the item's right end, in its right padding (the column keeps its width), with a tooltip on the item while it shows (#94); `None` removes both |
 | `Table` | `ui compact celled striped selectable table` | Header row, 1 px cell borders, every second row tinted, hover highlight on the WHOLE row; a cell is a word-wrapping label (a long path gets invisible break points; the raw value is the tooltip) or a widget you hand in; `set_rows(rows, indents=None)` (one level per row indents its first cell: a process under its total; a `Span(text, bold=False)` row is one left-aligned cell across all the columns, a group's title, outside the column widths), `set_text` (in place, keeps the hover) |
 | `Toggle` | `ui toggle checkbox` | A `QCheckBox` drawn as a sliding switch: PRIMARY track when on, knob slides over 0.3 s, label text to its right; Space toggles; visible focus ring |
 | `Buttons` | `ui buttons` of actions | Buttons that touch, inner corners square (first / middle / last), each its own tab stop: a form's 「套用」 (grey) + 「確定」 (primary). Not `ButtonGroup`, which chooses a state |
@@ -59,7 +57,6 @@ dropdown / number-input carets are passed in as PNG paths.
 | `Field.set_badge` | `ui small basic orange label` | A small mark beside the field's title (after the switch for a toggle): 「需要重新啟動」 on a setting that applies only after a restart |
 | `Field.set_hint` | `site.variables` @mutedTextColor | One muted, wrapped line under the control, e.g. what the selected option does; hidden when empty |
 | `Field.set_bar` | (none; `FIELD_BAR_EM`, `ORANGE`) | A thin strip of a colour at the field's left edge, in its margin: a change not yet applied (#94); `None` removes it |
-| `DividingHeader` | `ui dividing header` | A section title: bold, `1.2857rem`, a 1 px rule under it, Semantic's header margins |
 | `pin_base_font` / `base_font` | | Gives a widget the application font explicitly, for item views whose class a platform theme gives a font of its own |
 | `PromptLabel` | `.field .prompt.label` (pointing red basic label) | Painted: white, `#E0B4B4` border, `#9F3A38` text, arrow pointing up at the field |
 | `set_error_state` / `has_error_state` | `ui form .field.error` | `#FFF6F6` background, `#E0B4B4` border, `#9F3A38` text |

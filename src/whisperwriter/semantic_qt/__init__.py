@@ -24,7 +24,6 @@ from .fonts import base_font, pin_base_font
 from .form import (
     Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state, set_note,
 )
-from .header import DividingHeader
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_buttons import LabeledButtonGroup
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
@@ -39,13 +38,12 @@ from .slider import LabeledSlider, Slider
 from .stylesheet import build_stylesheet
 from .table import Span, Table
 from .toggle import Toggle, paint_toggle
-from .vertical_tabs import VerticalTabs
 
 __all__ = [
-    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
+    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'ChoiceModal', 'Column', 'DecimalInput', 'Dimmer', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
     'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'LabeledSlider', 'Slider', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'Modal', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
-    'Span', 'Table', 'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'Span', 'Table', 'Toggle', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
     'theme_helpers',
 ]

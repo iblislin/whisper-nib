@@ -39,7 +39,7 @@ from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E40
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import run_as_admin as ra  # noqa: E402
-from whisperwriter.semantic_qt import DividingHeader  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui import run_as_admin_block as rab  # noqa: E402
 from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402

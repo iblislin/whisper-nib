@@ -54,8 +54,9 @@ from PySide6.QtWidgets import (
 from whisperwriter import error_log, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import (
-    Buttons, DividingHeader, FieldRow, Message, Modal, Progress, Table,
+    Buttons, FieldRow, Message, Modal, Progress, Table,
 )
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.stylesheet import (
     BASIC_VARIANT, ICON_ONLY, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
