@@ -52,6 +52,9 @@ _TYPING_LOCK = threading.RLock()
 
 # Longest we wait (s) for an external clipboard reader before giving up on restoring it.
 CLIPBOARD_READ_TIMEOUT_S = 1.0
+# Longest the typing worker waits (s) for one Windows clipboard call (#197): pyperclip's
+# OpenClipboard retries for 0.5 s, and a healthy read or write takes milliseconds.
+CLIPBOARD_CALL_TIMEOUT_S = 2.0
 # Longest we wait (s) for the user to let go of Ctrl/Shift/Alt/Super before pasting.
 MODIFIER_RELEASE_TIMEOUT_S = 1.5
 # How often (s) the held-modifier state is sampled while waiting.
@@ -251,6 +254,55 @@ def read_clipboard_for_restore():
         except (pyperclip.PyperclipException, UnicodeDecodeError):
             return None
     return _read_x11_selection('clipboard')
+
+
+class ClipboardBusy(pyperclip.PyperclipException):
+    """A Windows clipboard call did not return within CLIPBOARD_CALL_TIMEOUT_S (#197)."""
+
+
+# One Windows clipboard call at a time. Taken by the caller and released by the helper thread
+# when the call returns, so a call that hangs keeps it, and the next one gives up instead of
+# queueing behind it (and running late, over a newer clipboard).
+_CLIPBOARD_CALL = threading.Lock()
+
+
+def _bounded_clipboard_call(what, call, *args):
+    """`call(*args)`'s value; a Windows clipboard call that cannot wait without a limit (#197).
+
+    EmptyClipboard and GetClipboardData send messages to the clipboard's owner and wait for them.
+    When the owner is our own GUI thread (Qt renders what it copied on demand) and that thread is
+    waiting for something else, the call never returns, and in #197 the typing worker hung in the
+    restore. Off the GUI thread the call therefore runs on a helper thread and the caller waits at
+    most CLIPBOARD_CALL_TIMEOUT_S, then raises ClipboardBusy; the helper is left to finish (a Win32
+    call cannot be interrupted). On the GUI thread it runs where it is: that thread answers its
+    own messages, and a helper would wait for the very thread that waits for it. The main-thread
+    test is _qt_owned_clipboard_text's. The call's own exceptions reach the caller."""
+    if not _CLIPBOARD_CALL.acquire(timeout=CLIPBOARD_CALL_TIMEOUT_S):
+        raise ClipboardBusy(f'clipboard {what}: an earlier clipboard call has not returned')
+    if threading.current_thread() is threading.main_thread():
+        try:
+            return call(*args)
+        finally:
+            _CLIPBOARD_CALL.release()
+    box = {}
+    done = threading.Event()
+
+    def run():
+        try:
+            box['value'] = call(*args)
+        except BaseException as error:      # handed to the caller
+            box['error'] = error
+        finally:
+            _CLIPBOARD_CALL.release()
+            done.set()
+
+    threading.Thread(target=run, name=f'clipboard-{what}', daemon=True).start()
+    if not done.wait(CLIPBOARD_CALL_TIMEOUT_S):
+        raise ClipboardBusy(
+            f'clipboard {what}: no answer within {CLIPBOARD_CALL_TIMEOUT_S:g} s')
+    if 'error' in box:
+        raise box['error']
+    return box.get('value')
 
 
 def _read_x11_selection(selection):
@@ -523,7 +575,25 @@ class X11Route:
 
 
 class WindowsRoute(X11Route):
-    """The same steps on Windows (the functions they call ask for the platform); the keys differ."""
+    """The same steps on Windows (the functions they call ask for the platform); the keys differ,
+    and no clipboard call waits without a limit (#197, `_bounded_clipboard_call`)."""
+
+    def read_selections(self):
+        try:
+            return _bounded_clipboard_call('read', read_clipboard_for_restore)
+        except ClipboardBusy as error:
+            ConfigManager.console_print(f'{error}; the clipboard will not be put back.')
+            return None
+
+    def set_selections(self, text):
+        # No answer: ClipboardBusy goes on, and the paste fails as any clipboard failure does.
+        _bounded_clipboard_call('set', pyperclip.copy, text)
+
+    def restore(self, saved):
+        try:
+            _bounded_clipboard_call('restore', pyperclip.copy, saved)
+        except ClipboardBusy as error:
+            ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).

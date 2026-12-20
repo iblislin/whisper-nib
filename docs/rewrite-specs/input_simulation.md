@@ -39,6 +39,7 @@ small window/clipboard helpers that other modules use directly.
 | Name | Value | Meaning |
 |---|---|---|
 | `CLIPBOARD_READ_TIMEOUT_S` | `1.0` | Upper bound (seconds) on the external clipboard read before a paste. |
+| `CLIPBOARD_CALL_TIMEOUT_S` | `2.0` | Windows: upper bound (seconds) the typing worker waits for one clipboard call (read, set, restore), #197. |
 | `MODIFIER_RELEASE_TIMEOUT_S` | `1.5` | Default wait for the user to let go of modifier keys. |
 | `MODIFIER_POLL_S` | `0.02` | Poll interval while waiting for modifiers. |
 | `BACKSPACE_DELAY_MS` | `8` | Delay between BackSpaces of a replace burst (milliseconds). |
@@ -381,6 +382,15 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
 - **[QUIRK]** `LastPaste.SUPPRESS_MARGIN` (100 ms) was measured on X11 only; the Windows echo of our
   own SendInput keys is assumed to fit in it (to be confirmed on a real Windows machine).
 - Previous clipboard restored exactly as in §6 step 10.
+- **No clipboard call waits without a limit (#197).** `read_selections`, `set_selections` and
+  `restore` go through `_bounded_clipboard_call`: off the GUI (main) thread the pyperclip call runs
+  on a helper thread named `clipboard-<what>` and the caller waits at most
+  `CLIPBOARD_CALL_TIMEOUT_S`, then raises `ClipboardBusy` (a `PyperclipException`); one call at a
+  time, and a call made while an earlier one has not returned gives up the same way without
+  running. A read with no answer is `None` (nothing put back), a restore with no answer leaves the
+  pasted text, a set with no answer fails the paste. On the GUI thread the call runs where it is.
+  The call's own exceptions reach the caller unchanged. Pinned by
+  `tests/test_windows_clipboard_bounded.py`.
 
 ## 8. Timing summary
 
