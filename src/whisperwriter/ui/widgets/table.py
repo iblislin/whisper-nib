@@ -53,9 +53,11 @@ def group(title, bold=True, collapsible=False, summary='', expanded=False):
 class Table(fomantic_table.Table):
     rowActivated = Signal(int)      # a row was clicked or chosen with the keys (row index)
 
-    def __init__(self, headers, collapsing=(), parent=None):
+    def __init__(self, headers, collapsing=(), parent=None, overflow_wrap='normal'):
+        # overflow_wrap='anywhere': a long path breaks in its cell instead of widening the page
         super().__init__(tuple(headers), (), celled=True, striped=True, selectable=True,
-                         compact=True, width=None, parent=parent, collapsing=collapsing)
+                         compact=True, width=None, parent=parent, collapsing=collapsing,
+                         overflow_wrap=overflow_wrap)
         self._tips = {}             # (row, column) -> tooltip text set by the caller
         self._activatable = False
         self._inert = ()
@@ -81,6 +83,13 @@ class Table(fomantic_table.Table):
                 specs.append(RowSpec(cells, None, level))
         self._tips, self._active = {}, None
         super().set_rows(specs)
+        self._keep_focus_policy()
+
+    def _keep_focus_policy(self):
+        # fomantic-qt gives a table with no collapsible row no focus on each set_rows; a table
+        # whose rows open something keeps its one tab stop
+        if self._activatable:
+            self.setFocusPolicy(Qt.StrongFocus)
 
     def set_text(self, row, column, text):
         text = str(text)
@@ -92,6 +101,17 @@ class Table(fomantic_table.Table):
 
     def column_count(self):
         return len(self.headers)
+
+    def cell_widget(self, row, column):
+        """The widget of a widget cell, None for a text cell."""
+        value = self.cell(row, column)
+        return value if isinstance(value, QWidget) else None
+
+    def column_max_content(self, column):
+        """How wide `column` is with every cell on one line, paddings included (to give two
+        tables' columns one width with `set_column_width`)."""
+        return fomantic_table.column_widths(self.headers, self.rows, self.celled, self.compact,
+                                            self.very_basic, wraps=False)[1][column]
 
     def is_group(self, row):
         """Whether `row` is a group's title row."""
@@ -147,6 +167,7 @@ class Table(fomantic_table.Table):
         tips = dict(self._tips)
         super().set_rows(rows)          # the same widgets: they are kept
         self._tips = tips
+        self._keep_focus_policy()
 
     def mouseReleaseEvent(self, event):
         if self._activatable and event.button() == Qt.LeftButton:

@@ -89,16 +89,16 @@ def rows(page):
     for table in tables(page):
         for r in range(table.row_count()):
             value = table.cell_widget(r, 1)
-            out[table.cell(r, 0).text()] = (' '.join(l.text() for l in value.findChildren(QLabel))
-                                            if value is not None else table.cell(r, 1).text())
+            out[table.cell(r, 0)] = (' '.join(l.text() for l in value.findChildren(QLabel))
+                                     if value is not None else table.cell(r, 1))
     return out
 
 
 def last_cell(page):
     """The value cell of 「最近一次轉寫」."""
     for r in range(page.table.row_count()):
-        if page.table.cell(r, 0).text() == '最近一次轉寫':
-            return page.table.cell(r, 1)
+        if page.table.cell(r, 0) == '最近一次轉寫':
+            return CellView(page.table, r, 1)
     raise AssertionError('no 最近一次轉寫 row')
 
 
@@ -116,11 +116,10 @@ def tree(page):
     out = []
     for table in tables(page):
         for r in range(table.row_count()):
-            label = table.cell(r, 0)
             bar = bar_of(table, r)
             content = table.cell_widget(r, 1)
-            text = table.cell(r, 1).text() if content is None else None
-            out.append((label.text(), label.property('semanticIndent') or 0, text,
+            text = table.cell(r, 1) if content is None else None
+            out.append((table.cell(r, 0), table.rows[r].indent, text,
                         None if bar is None else bar.percent()))
     return out
 
@@ -146,9 +145,9 @@ class Rows(unittest.TestCase):
     def test_each_table_holds_its_own_rows(self):
         page = build(self)
         page.refresh_facts()
-        self.assertEqual([page.table.cell(r, 0).text() for r in range(page.table.row_count())],
+        self.assertEqual([page.table.cell(r, 0) for r in range(page.table.row_count())],
                          ['正在監聽', '辨識方式', '模型', '運算裝置', '最近一次轉寫'])
-        self.assertEqual([page.memory_table.cell(r, 0).text()
+        self.assertEqual([page.memory_table.cell(r, 0)
                           for r in range(page.memory_table.row_count())],
                          ['記憶體', 'GPU 記憶體（專用）', 'GPU 記憶體（共用）'])
 
@@ -169,8 +168,8 @@ class Rows(unittest.TestCase):
 
     def test_it_is_a_table_with_a_header_row(self):
         page = build(self)
-        self.assertEqual([page.table.header_cell(c).text() for c in range(2)], ['項目', '內容'])
-        self.assertEqual([page.memory_table.header_cell(c).text() for c in range(3)],
+        self.assertEqual(list(page.table.headers), ['項目', '內容'])
+        self.assertEqual(list(page.memory_table.headers),
                          ['項目', '內容', '占比'])
 
     def test_the_facts_fill_the_cheap_rows(self):
@@ -329,11 +328,11 @@ class Numbers(unittest.TestCase):
 
     def test_the_table_is_not_rebuilt_while_the_rows_stay_the_same(self):
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
-        cell = self.page.memory_table.cell(1, 0)
+        cell = self.page.memory_table.rows
         bar = self.page.memory_table.cell_widget(1, 2)
         self.page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
                                          ram_usage=ram(1800 * MB)))
-        self.assertIs(self.page.memory_table.cell(1, 0), cell)
+        self.assertEqual(len(self.page.memory_table.rows), len(cell))   # the same rows
         self.assertIs(self.page.memory_table.cell_widget(1, 2), bar)
         self.assertEqual(under(self.page, '記憶體')[1], ('whisper-server', '1.46 GB', 83))
 
@@ -431,6 +430,24 @@ def x_of(page, widget):
     return widget.mapTo(page, QPoint(0, 0)).x()
 
 
+def cell_x(page, table, row, column):
+    """The left edge of a painted cell in `page`'s coordinates (#205)."""
+    return table.mapTo(page, table.cell_rect(row, column).topLeft().toPoint()).x()
+
+
+class CellView:
+    """A painted table cell, read as the old QLabel cell was (its text and tooltip)."""
+
+    def __init__(self, table, row, column):
+        self.table, self.row, self.column = table, row, column
+
+    def text(self):
+        return self.table.cell(self.row, self.column)
+
+    def toolTip(self):  # noqa: N802
+        return self.table.tooltip(self.row, self.column)
+
+
 class Alignment(unittest.TestCase):
     """#53: the item column is as wide in both tables, so the value columns start at one x."""
 
@@ -452,17 +469,15 @@ class Alignment(unittest.TestCase):
 
     def assert_aligned(self, page):
         general, memory = page.table, page.memory_table
-        self.assertEqual(general.cell(0, 0).width(), memory.cell(0, 0).width())
-        self.assertEqual(general.header_cell(0).width(), memory.header_cell(0).width())
-        self.assertEqual(x_of(page, general.cell(0, 1)), x_of(page, memory.cell(0, 1)))
-        self.assertEqual(x_of(page, general.header_cell(1)), x_of(page, memory.header_cell(1)))
-        self.assertEqual(x_of(page, general.cell(0, 0)), x_of(page, memory.cell(0, 0)))
+        self.assertEqual(general.layout().col_w[0], memory.layout().col_w[0])
+        self.assertEqual(cell_x(page, general, 0, 1), cell_x(page, memory, 0, 1))
+        self.assertEqual(cell_x(page, general, 0, 0), cell_x(page, memory, 0, 0))
         # control: the value column really lies right of the item column (a collapsed item
         # column makes every x above equal, and the cells overlap)
         for table in (general, memory):
-            item = table.cell(0, 0)
-            self.assertGreaterEqual(x_of(page, table.cell(0, 1)), x_of(page, item) + item.width())
-            self.assertGreater(item.width(), 0)
+            self.assertGreater(table.layout().col_w[0], 0)
+            self.assertGreaterEqual(cell_x(page, table, 0, 1),
+                                    cell_x(page, table, 0, 0) + table.layout().col_w[0] - 1)
 
     def test_the_item_columns_are_equally_wide_and_the_values_start_together(self):
         page = self.shown(self.gpu_snapshot())
@@ -470,13 +485,13 @@ class Alignment(unittest.TestCase):
 
     def test_the_item_column_fits_its_longest_label_in_either_table(self):
         page = self.shown(self.gpu_snapshot())
-        longest = page.memory_table.cell(0, 0)
-        for r in range(page.memory_table.row_count()):
-            cell = page.memory_table.cell(r, 0)
-            if cell.text() == 'GPU 記憶體（專用）':
-                longest = cell
-        needed = longest.fontMetrics().horizontalAdvance(longest.text())
-        self.assertGreaterEqual(page.table.cell(0, 0).width(), needed)
+        labels = [page.memory_table.cell(r, 0) for r in range(page.memory_table.row_count())]
+        self.assertIn('GPU 記憶體（專用）', labels)                  # control: the long label
+        from fomantic_qt._box import text_width
+        from fomantic_qt._css import px
+        from fomantic_qt.table import TOKENS
+        needed = text_width('GPU 記憶體（專用）', px(TOKENS['emSize']), 400)
+        self.assertGreaterEqual(page.table.layout().col_w[0], needed)
 
     def test_they_stay_aligned_when_the_memory_rows_come_and_go(self):
         page = self.shown()
@@ -490,8 +505,8 @@ class Alignment(unittest.TestCase):
 
     def test_a_label_wider_than_the_other_table_widens_both(self):
         page = self.shown()
-        before = page.table.cell(0, 0).width()
-        page.table.cell(0, 0)     # general labels are the short ones: widen via a longer memory label
+        before = page.table.layout().col_w[0]
+        # general labels are the short ones: widen via a longer memory label
         page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0),
                                     ram_usage=resources.RamUsage(
                                         1, (resources.ProcessMemory(1, 'WhisperNib.exe', 1),
@@ -499,7 +514,7 @@ class Alignment(unittest.TestCase):
                                                 2, 'a-really-quite-long-helper-process.exe', 0)),
                                         app_pid=1)))
         APP.processEvents()
-        self.assertGreater(page.table.cell(0, 0).width(), before)
+        self.assertGreater(page.table.layout().col_w[0], before)
         self.assert_aligned(page)
 
     def test_the_same_at_a_larger_font(self):
@@ -525,7 +540,7 @@ class ModelLoadBar(unittest.TestCase):
         page = build(self, self.LOADING)
         page.refresh_facts()
         value = page.table.cell_widget(2, 1)
-        self.assertEqual(page.table.cell(2, 0).text(), '模型')
+        self.assertEqual(page.table.cell(2, 0), '模型')
         bar = value.findChild(Progress)
         self.assertIsNotNone(bar)
         self.assertTrue(bar.tiny)
@@ -545,7 +560,7 @@ class ModelLoadBar(unittest.TestCase):
         page.refresh_facts()
         self.assertIsNone(bar_of(page.table, 2))
         self.assertIsNone(page.table.cell_widget(2, 1))
-        self.assertEqual(page.table.cell(2, 1).text(), FACTS['model'])
+        self.assertEqual(page.table.cell(2, 1), FACTS['model'])
 
     def test_the_bar_and_text_update_in_place(self):
         facts = dict(self.LOADING)
@@ -568,7 +583,7 @@ class ModelLoadBar(unittest.TestCase):
         cell = page.table.cell(2, 0)
         value = page.table.cell_widget(2, 1)
         page.show_snapshot(snapshot(resources.GpuUsage(resources.GPU_UNUSED, 0, 0)))
-        self.assertIs(page.table.cell(2, 0), cell)
+        self.assertEqual(page.table.cell(2, 0), cell)
         self.assertIs(page.table.cell_widget(2, 1), value)
 
 

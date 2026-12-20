@@ -22,7 +22,8 @@ from whisperwriter import config_models
 from whisperwriter import config_review
 from whisperwriter import model_recommendations
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, Table
+from whisperwriter.semantic_qt import Modal
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.stylesheet import BASIC_VARIANT, ROLE, VARIANT
 from whisperwriter.ui import theme
 
@@ -283,7 +284,10 @@ class ReviewDialog(Modal):
         hint = QLabel(tr(YOU_CHANGED))
         hint.setProperty(ROLE, 'field-hint')
         layout.addWidget(hint)
-        table = Table([tr(HEADER_WHAT), tr(HEADER_VALUE)], stretch=(1, 4))
+        # the label column as narrow as its text; a long value (a prompt, a path) breaks in its
+        # cell
+        table = Table([tr(HEADER_WHAT), tr(HEADER_VALUE)], collapsing=(0,),
+                      overflow_wrap='anywhere')
         lines = []
         if row.base is not config_review.MISSING:
             lines.append((tr(ROW_DEFAULT), value_text(row.keys, row.base)))

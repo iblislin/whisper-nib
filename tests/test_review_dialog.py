@@ -35,8 +35,7 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from whisperwriter.config_review import Row  # noqa: E402
-from whisperwriter.semantic_qt import Table  # noqa: E402
-from whisperwriter.semantic_qt.table import ZERO_WIDTH_SPACE  # noqa: E402
+from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.ui import review_dialog  # noqa: E402
 from whisperwriter.ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
 from whisperwriter.ui.status_page import StatusPage  # noqa: E402
@@ -89,8 +88,9 @@ class TheDialog(unittest.TestCase):
         d = self.make()
         tables = d.findChildren(Table)
         self.assertEqual(len(tables), 1)
-        texts = ' | '.join(label.text().replace(ZERO_WIDTH_SPACE, '')
-                           for label in tables[0].findChildren(type(d.header)))
+        table = tables[0]
+        texts = ' | '.join(table.cell(r, c) for r in range(table.row_count())
+                           for c in range(table.column_count()))
         for expected in ('預設', '目前', '建議', '理由', '以下是會議紀錄。', '（未設定）',
                          REASON['zh_TW']):
             self.assertIn(expected, texts)
@@ -167,7 +167,11 @@ class NoRichText(unittest.TestCase):
         self.addCleanup(d.deleteLater)
         d.toggle_items()
         shown = [label for label in d.findChildren(QLabel) if self.MARKUP in label.text()]
-        self.assertGreaterEqual(len(shown), 4, 'control: the markup reached some labels')
+        # a table paints its cells as plain text (fomantic-qt, #205): they count for the control
+        cells = [t.cell(r, c) for t in d.findChildren(Table) for r in range(t.row_count())
+                 for c in range(t.column_count()) if self.MARKUP in str(t.cell(r, c))]
+        self.assertGreaterEqual(len(shown) + len(cells), 4,
+                                'control: the markup reached some labels and cells')
         for label in shown:
             self.assertEqual(label.textFormat(), Qt.PlainText, label.text())
         self.assertIn(self.MARKUP, d.item_texts[id(rows[0])])
