@@ -44,6 +44,7 @@ from whisperwriter import resources  # noqa: E402
 from whisperwriter import semantic_qt as sq  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
+from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
 
 SRC = os.path.join(REPO, 'src', 'whisperwriter')
 MB = 2 ** 20
@@ -232,11 +233,11 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
 
         self.assertNoWindow(table, refill)
 
-    # semantic_qt/dimmer.py -------------------------------------------------------------------
+    # ui/widgets/dimmer.py -------------------------------------------------------------------
     def test_a_dimmer_that_is_removed_shows_no_window(self):
         window = self.host(QWidget(), height=200)
-        dimmer = sq.Dimmer(window)
-        dimmer.show()
+        dimmer = Dimmer(window)
+        dimmer.fade_in()
         settle()
         self.assertNoWindow(window, dimmer.remove)
 

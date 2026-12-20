@@ -208,22 +208,14 @@ KEYCAP_PADDING_EM = (0.5833, 0.833)
 KEYCAP_GAP_EM = 0.25                     # between a key and the "+" (WhisperWriter's choice)
 LIGHT_TEXT = 'rgba(0, 0, 0, 0.4)'
 
-# -- progress.css: .ui.progress (default size) ---------------------------------------------------
+# -- progress.css: what the program's own painted bars still take (the bars of the windows are
+# fomantic-qt's: the tiny one is `ui/widgets/tiny_progress.py`, the labelled one `labelled_progress.py`)
 PROGRESS_TRACK = 'rgba(0, 0, 0, 0.1)'
 PROGRESS_RADIUS_PX = 4                   # 0.28571429rem
-PROGRESS_BAR_HEIGHT_EM = 1.75            # .ui.progress .bar { height: 1.75em }
-PROGRESS_BAR_MIN_WIDTH_EM = 2.5          # .ui.progress .bar:not(:empty) { min-width: 2.5em }
-PROGRESS_BAR = PRIMARY                   # .ui.primary.progress .bar
-PROGRESS_LABEL_TEXT = TEXT               # .ui.progress > .label (centred)
 # The weight of every progress text: the label and the percentage in the bar. Fomantic's is `bold`
 # (`@labelFontWeight`, `@progressFontWeight`); the maintainer chose regular (2026-12-20).
 # `theme.configure_fomantic` passes it to fomantic-qt's variables of the same names.
 PROGRESS_FONT_WEIGHT = 'normal'
-PROGRESS_LABEL_GAP_EM = 0.2              # .ui.progress > .label { margin-top: .2em }
-PROGRESS_SUCCESS = '#21BA45'             # .ui.progress.success .bar
-PROGRESS_SUCCESS_TEXT = '#1A531B'        # .ui.progress.success > .label
-PROGRESS_ERROR = '#DB2828'               # .ui.progress.error .bar
-PROGRESS_ERROR_TEXT = '#912D2B'          # .ui.progress.error > .label
 # `.ui.tiny.progress`: font-size @tiny (12/14 rem), `.bar { height: @tinyBarHeight }` (progress.variables
 # 0.5em); its bar holds no text, so `.bar:not(:empty)`'s 2.5em minimum does not apply
 PROGRESS_TINY_FONT_EM = 0.85714286
@@ -236,17 +228,9 @@ PROGRESS_SMALL_BAR_HEIGHT_EM = 1.0
 # hint, so a tiny one asks for this width (em of its own font): WhisperWriter's own choice
 PROGRESS_TINY_WIDTH_EM = 9
 PROGRESS_FILL_MS = 100                   # transition: width .1s ease
-PROGRESS_ACTIVE_MS = 2000                # .ui.active.progress .bar::after: progress-active 2s
-PROGRESS_SHEEN = '#FFFFFF'
-PROGRESS_SHEEN_OPACITY = 0.3             # @keyframes progress-active 0% { opacity: .3 }
 
 # -- modal.css, what a message's actions still take from it (the modal itself is fomantic-qt's)
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
-
-# -- dimmer.css: .ui.dimmer (the page dimmer behind a modal, Fomantic 2.9.4) --------------------
-DIMMER_BACKGROUND = 'rgba(0, 0, 0, 0.85)'
-DIMMER_FADE_MS = 500                     # animation-duration .5s; transition: all .5s linear
-DIMMER_INVERTED_BACKGROUND = 'rgba(255, 255, 255, 0.85)'    # .ui.inverted.dimmer
 
 # -- button.css .ui.loading.button + loader.css (Fomantic 2.9.4) ---------------------------------
 LOADER_SIZE_EM = 1.28571429              # ::before / ::after width and height
@@ -257,12 +241,9 @@ LOADER_TRACK_BASIC = 'rgba(0, 0, 0, 0.1)'    # .ui.basic.loading.button::before
 LOADER_ARC = '#FFFFFF'                   # ::after, color: #fff
 LOADER_ARC_BASIC = '#767676'             # .ui.basic.loading.button::after
 
-# -- loader.css: .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4) -----------------
-LOADER_SPINNER_EM = 2.28571429           # .ui.loader::before / ::after width and height (rem)
-LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the ring
-LOADER_RING_ARC = '#767676'              # .ui.loader::after border-color
-LOADER_RING_TRACK = 'rgba(0, 0, 0, 0.1)'                    # .ui.inverted.dimmer > .ui.loader::before
-LOADER_RING_TRACK_ON_DARK = 'rgba(255, 255, 255, 0.15)'     # .ui.dimmer > .ui.loader::before
+# -- loader.css: the words of a .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4);
+# the ring is fomantic-qt's (`ui/widgets/loader.py`)
+LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the 2.28571429rem ring
 LOADER_TEXT = 'rgba(0, 0, 0, 0.87)'                         # .ui.inverted.dimmer > .ui.loader
 LOADER_TEXT_ON_DARK = 'rgba(255, 255, 255, 0.9)'            # .ui.dimmer > .ui.loader
 
@@ -320,7 +301,7 @@ ENGRAVE_INK = LIGHT_TEXT
 # logo's own constants (icons.LOGO_FLOOR / LOGO_SHADOW / LOGO_HIGHLIGHT, which
 # tests/test_logo_banner.py holds to assets/logo/make_logo.py), imported rather than copied, so a
 # new logo colour reaches the bar by itself. Windows keep Fomantic's `ui progress`
-# (PROGRESS_BAR, PROGRESS_TRACK above); only the floating label takes this.
+# (fomantic-qt's bars, PROGRESS_TRACK above); only the floating label takes this.
 PROGRESS_GROOVE_FLOOR = _icons.LOGO_FLOOR            # the filled part's floor (colours "2c")
 PROGRESS_GROOVE_WALL = _icons.LOGO_SHADOW            # the groove's upper inner wall
 PROGRESS_GROOVE_RIM = _icons.LOGO_HIGHLIGHT          # the lit rim below it (white)

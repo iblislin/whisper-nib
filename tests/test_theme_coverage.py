@@ -45,6 +45,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from test_theme import themed  # noqa: E402
 from test_window_lifecycle import patched_config  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
+from whisperwriter.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
 
 # Containers with no look of their own: they show the page / window background.
 CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea', 'QSplitter'}
@@ -60,7 +61,7 @@ REPLACED = {}
 # longer used, so the list cannot go stale.
 PENDING = {
     # (empty since rc.4 wave E: QMessageBox call sites use the themed Modal, the updater
-    # download a semantic_qt.Progress inside a Modal)
+    # download a progress bar inside a Modal)
 }
 
 
@@ -291,7 +292,7 @@ class Live(unittest.TestCase):
         }
         modal = QWidget()          # what a modal's content holds (the modal itself is fomantic-qt's)
         column = QVBoxLayout(modal)
-        progress = sq.Progress()
+        progress = TinyProgress()
         progress.set_percent(40)
         column.addWidget(progress)
         chips = sq.ChipEditor()

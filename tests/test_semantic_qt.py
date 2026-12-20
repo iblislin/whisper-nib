@@ -100,7 +100,7 @@ class SelfContained(unittest.TestCase):
             readme = f.read()
         for name in ('ButtonGroup', 'ListEditor', 'TextArea', 'NumberInput',
                      'DecimalInput', 'Dropdown', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
-                     'ChipEditor', 'LabeledInput', 'PathField', 'Progress',
+                     'ChipEditor', 'LabeledInput', 'PathField',
                      'ScrollbarFade', 'install_theme_helpers'):
             self.assertIn(f'`{name}`', readme, name)
             self.assertIn(name, semantic_qt.__all__ + ['PromptLabel'], name)

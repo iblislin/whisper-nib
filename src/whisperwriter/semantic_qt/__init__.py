@@ -17,7 +17,6 @@ other when the moved module is the first one imported.
 from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
 from .button_group import ButtonGroup
 from .buttons import Buttons
-from .dimmer import Dimmer
 from .field_row import FieldRow, RowLayout
 from .fonts import base_font, pin_base_font
 from .form import (
@@ -26,18 +25,16 @@ from .form import (
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_buttons import LabeledButtonGroup
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
-from .loader import Loader, LoaderRing
 from .loading import LoadingSpinner, is_loading, set_loading
 from .message import Message
-from .progress import Progress
 from .scrollbar import ScrollbarFade
 from .segment import AttachedSegment
 from .stylesheet import build_stylesheet
 
 __all__ = [
-    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dimmer', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
-    'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'base_font', 'number_with_unit', 'pin_base_font',
-    'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
+    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
+    'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'ListEditor', 'LoadingSpinner', 'Message', 'base_font', 'number_with_unit', 'pin_base_font',
+    'NumberInput', 'PathField', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
     'build_stylesheet', 'has_error_state', 'install_theme_helpers',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
     'theme_helpers',

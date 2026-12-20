@@ -31,7 +31,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import resources  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.semantic_qt import Progress  # noqa: E402
+from whisperwriter.ui.widgets.tiny_progress import TinyProgress as Progress  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
 
 MB = 2 ** 20
@@ -120,7 +120,7 @@ def tree(page):
             content = table.cell_widget(r, 1)
             text = table.cell(r, 1) if content is None else None
             out.append((table.cell(r, 0), table.rows[r].indent, text,
-                        None if bar is None else bar.percent()))
+                        None if bar is None else round(bar.percent())))
     return out
 
 

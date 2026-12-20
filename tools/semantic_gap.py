@@ -338,6 +338,7 @@ class Scenes:
         from whisperwriter.ui.app_window import AppWindow
         from whisperwriter.ui.rec_indicator import RecIndicator
         from whisperwriter.ui.updates_block import UpdatesBlock
+        from whisperwriter.ui.widgets.tiny_progress import TinyProgress
         from whisperwriter.ui.widgets.choice_modal import ChoiceModal
         from whisperwriter.ui.widgets.modal import Modal
 
@@ -447,8 +448,8 @@ class Scenes:
         errored.set_error('out of range')
         off = sq.Field('Number (disabled)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
         off.set_enabled_with_reason(False, 'only with another setting')
-        done = sq.Progress()
-        done.set_success()
+        done = TinyProgress()
+        done.set_percent(100)
         chips = sq.ChipEditor()
         chips.set_text('alpha, beta')
         keycaps = sq.ChipEditor(keycap=True)

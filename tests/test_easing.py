@@ -39,7 +39,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from easing_support import curve_error, reference_bezier  # noqa: E402
 from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import FocusFade  # noqa: E402
-from whisperwriter.semantic_qt.progress import Progress  # noqa: E402
+from whisperwriter.ui.widgets.labelled_progress import LabelledProgress  # noqa: E402
 from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.widgets.waveform import LevelEnvelope  # noqa: E402
@@ -108,9 +108,12 @@ class FomanticAnimationsUseEase(unittest.TestCase):
         self.assert_is_ease(FocusFade.install(edit).animation)
 
     def test_progress_sheen(self):
-        progress = Progress()
+        progress = LabelledProgress()
         self.addCleanup(progress.deleteLater)
-        self.assert_is_ease(progress.sheen)
+        progress.show()
+        progress.set_percent(20)
+        self.assertEqual(progress.sheen_animation().state(), QVariantAnimation.Running)
+        self.assert_is_ease(progress.sheen_animation())
 
 
 class OurOwnAnimationsUseEaseInOut(unittest.TestCase):

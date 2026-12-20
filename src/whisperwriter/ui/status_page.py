@@ -34,9 +34,10 @@ from whisperwriter import resources
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
-from whisperwriter.semantic_qt import Message, Progress
+from whisperwriter.semantic_qt import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.tiny_progress import TinyProgress
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui import theme
@@ -272,7 +273,7 @@ class ModelCell(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, _base(self)))
         self.label = _label(text)
-        self.bar = Progress(animated=False, tiny=True)
+        self.bar = TinyProgress()
         self.bar.set_percent(percent)
         self.bar.setToolTip(f'{percent:.0f} %')
         row.addWidget(self.label, 0, Qt.AlignVCenter)
@@ -440,7 +441,7 @@ class StatusPage(QWidget):
         self._children = {'memory': [], 'gpu_dedicated': [], 'gpu_shared': []}
         self._built = {}            # table -> [(key, label, indent, has_bar)] it was built from
         self._where = {}            # key -> (table, row)
-        self._bars = {}             # key -> its tiny Progress
+        self._bars = {}             # key -> its TinyProgress
         self._model_cell = None     # the model row's value cell while it carries the bar
         self._sync()
         # #16 / #73: the dictation calendar with its three totals comes right after the notices
@@ -573,7 +574,7 @@ class StatusPage(QWidget):
             else:
                 value, bar = self._texts.get(key, DASH), ''
                 if has_bar:
-                    bar = Progress(animated=False, tiny=True)
+                    bar = TinyProgress()
                     bar.set_percent(shares[key])
                     bar.setToolTip(f'{shares[key]:.0f} %')
                     self._bars[key] = bar

@@ -14,7 +14,8 @@ then, so the label is built with one blank and the words are set later with `set
 is there whether or not there is a line, and an item does not change its height when the line
 comes and goes.
 
-The sheen (`active`) runs while the bar is shown and has a value, as `semantic_qt.Progress`'s.
+The sheen (`active`) runs while the bar is shown and has a value (the program's own `Progress`,
+which was painted, did the same until #202 removed it).
 """
 from fomantic_qt.contrib.centered_progress import CenteredProgress
 

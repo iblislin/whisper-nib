@@ -34,7 +34,6 @@ class RegularWeight(unittest.TestCase):
             theme.apply_theme(app)
             from fomantic_qt import progress
             from fomantic_qt.contrib.download import DownloadRow
-            from whisperwriter.semantic_qt import Progress
             from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
             style = progress.resolve()
             row = DownloadRow(percent_position='center')
@@ -49,7 +48,6 @@ class RegularWeight(unittest.TestCase):
                 'compact_line': compact._line.style_now().font_weight,
                 'labelled_line': labelled.style_now().label.font_weight,
                 'labelled_percent': labelled.style_now().percent_weight,
-                'semantic_bold': Progress()._label_font().bold(),
             }))
         ''')
         return json.loads(out[-1])
@@ -61,7 +59,6 @@ class RegularWeight(unittest.TestCase):
                     'labelled_line', 'labelled_percent'):
             with self.subTest(key):
                 self.assertEqual(facts[key], 400)
-        self.assertFalse(facts['semantic_bold'])
 
     def test_the_control_fomantics_own_default_is_bold(self):
         """Without the theme the same widgets are bold, so the 400 above comes from the theme
@@ -84,9 +81,9 @@ class TinyBar(unittest.TestCase):
             theme.apply_theme(app)
             from fomantic_qt import progress
             from fomantic_qt.config import root_px
-            from whisperwriter.semantic_qt import Progress
-            ours = Progress(animated=False, tiny=True)
-            print(json.dumps({'em': root_px(), 'ours': ours.bar_rect().height(),
+            from whisperwriter.ui.widgets.tiny_progress import TinyProgress
+            ours = TinyProgress()
+            print(json.dumps({'em': root_px(), 'ours': ours.sizeHint().height(),
                               'fqt': progress.resolve(size='tiny').bar_height,
                               'font': ours.fontInfo().pixelSize()}))
         ''')

@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 5 | 47 | 7 | 59 |
-| after rc.5 | 5 | 50 | 4 | 59 |
+| start of rc.5 | 5 | 46 | 7 | 58 |
+| after rc.5 | 5 | 49 | 4 | 58 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -64,8 +64,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Modal adapter (window and plumbing) | modules/modal: ui tiny modal | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 5 scenes |  |
 | Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a modal was a bare window over the app |
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
-| Progress | modules/progress: ui primary progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
-| Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 11 scenes |  |
+| Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 12 scenes |  |
 | Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
@@ -115,10 +114,9 @@ Notes per element:
 - **Message**: collections/message is pending in the harness
 - **Modal**: #16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt's `Modal` (0.9.0, public API only): the dimmer and the box scaling in over the parent's window, the title painted by the box, the text and the content widget in its content area (a `QLabel`, so it is selectable and may have links), the actions fomantic-qt `Button`s (their own row)
 - **Modal adapter (window and plumbing)**: ui/widgets/modal.py: the program's `Modal` is a subclass of fomantic-qt's that adds `exec()`, the roles, `confirm` / `message` and the choice of options (not dimmer-closable, selectable text, width at the configured em). With no window to be in it sits in a frameless translucent top-level (`StandaloneHost`) as wide as modal.css's computer tier needs and cut to the box with `setMask`; no styling of its own. ChoiceModal (ui/widgets/choice_modal.py) is its rows of button groups
-- **Modal dimmer**: semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear; the reload overlay's dimmer. Modals use fomantic-qt's own (dimmer.css; `dimmer` is pending in the harness)
-- **Text loader**: semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
-- **Progress**: harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and error are the set_* methods
-- **Download row**: fomantic-qt's contrib layer (#143, #144): the Updates page's download, with 「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the percentage, no button); the states are the button's
+- **Modal dimmer**: fomantic-qt's `Dimmer` (0.9.0, #16 F5, #202): the reload overlay's inverted dimmer (`ui/widgets/dimmer.py` adds the clicks it takes and the following of the window and the region), faded in over the module's 500 ms with `ease`; modals use the dimmer of fomantic-qt's `Modal`. It exists only while the reload runs, so the walk does not see it (`dimmer` is pending in the harness)
+- **Text loader**: `ui/widgets/loader.py` (#16 F5, #202): the ring is fomantic-qt's `Loader` (0.6 s linear, the `inverted-dimmer` colours), the words under it the program's own label (fomantic-qt's loader draws one line, fixed at construction), centred in the inverted dimmer over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
+- **Download row**: fomantic-qt's contrib layer (#143, #144): the Updates page's download, with 「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the percentage, no button); the states are the button's. The same `Progress` is the status page's tiny share bar (`ui/widgets/tiny_progress.py`, #202) and the queue's and the export row's bar (`labelled_progress.py`)
 - **Accordion**: fomantic-qt 0.7.0 (#188): the whisper.cpp model list's 「舊版」 group, closed at first; the title is focusable (Tab, Enter / Space: an extension, a `div.title` takes no focus in the browser) and carries a summary (also an extension). The harness covers the default and styled accordion, not these two options
 - **Ratio bar (two segments)**: ui/ratio_bar.py (#105): fomantic-qt has one bar with a 2.5em minimum width and 2.9.4 has no multiple form, so the track and the two segments are painted from the small-progress tokens; a tooltip popup per segment, no states
 - **Tooltip**: a fomantic-qt `Popup` since #25 (F10), created on demand by ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip
@@ -174,7 +172,7 @@ Each window, page, modal, popup and open drop-down list is built offscreen at it
 - **updates page / download**: Button (grey, primary, basic), Download row, Message, Table
 - **updates page / download failed**: Button (grey, primary, basic), Download row, Message, Table
 - **modal over a window (dimmer)**: Download row, Modal, Plain text, Scroll bar
-- **form field and progress states**: Chip, Chip delete icon, Error prompt, Field (label above its control), Field help line, Icon button, Number input, Plain text, Progress, Text input
+- **form field and progress states**: Chip, Chip delete icon, Download row, Error prompt, Field (label above its control), Field help line, Icon button, Number input, Plain text, Text input
 - **eval tool / listen**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
 - **eval tool / read**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
 - **recording badge**: Recording badge
@@ -188,14 +186,14 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:657 |
-| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:187 and 29 more |
+| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:189 and 29 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:874 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |
-| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:201, ui/app_window.py:231, ui/app_window.py:235 and 45 more |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:198, ui/settings_window.py:416 |
+| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:201, ui/app_window.py:233, ui/app_window.py:237 and 45 more |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:200, ui/settings_window.py:416 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:314, ui/app_window.py:361, ui/correction_panel.py:630 and 21 more |
+| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:316, ui/app_window.py:363, ui/correction_panel.py:630 and 21 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
@@ -205,6 +203,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Table as an item view | the two buttons are painted, not `QPushButton`s: they answer the mouse and, through the row, the keyboard (Enter, Space, Ctrl+C), but are not separate stops in the tab order |
 | History list | ui/correction_panel.py still gives the list and its text boxes a widget-level stylesheet (the same values); it can be deleted |
 | Modal adapter (window and plumbing) | fomantic-qt has no mode for a modal in a window of its own, so the host is the program's |
+| Text loader | the words: fomantic-qt's `Loader` has no `set_text` and no second line |
 | Plain text | ui/correction_panel.py and evalset/ui.py give their labels and text boxes local stylesheets with their own `color` rules (theme tokens, but set per window instead of coming from the application sheet) |
 | Shortcut key table | ui/correction_panel.py builds this table by hand; the app table (ui/widgets/table.py) would give it the header, stripes and hover |
 | Popup title strip | ui/correction_popup.py styles it with its own stylesheet |

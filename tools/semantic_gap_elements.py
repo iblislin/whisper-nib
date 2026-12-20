@@ -253,25 +253,26 @@ ELEMENTS = [
                   'its own. ChoiceModal (ui/widgets/choice_modal.py) is its rows of button groups',
             deferred='fomantic-qt has no mode for a modal in a window of its own, so the host is the '
                      'program\'s'),
-    element('Modal dimmer', ['semantic_qt.Dimmer'], 'modules/dimmer: ui page dimmer', STYLED, None,
-            S(), 'painted',
-            notes='semantic_qt/dimmer.py: rgba(0,0,0,.85), faded in over 0.5 s linear; the reload overlay\'s dimmer. Modals use '
-                  'fomantic-qt\'s own (dimmer.css; `dimmer` is pending in the harness)',
+    element('Modal dimmer', ['fomantic_qt.dimmer.Dimmer'], 'modules/dimmer: ui page dimmer', STYLED,
+            None, S(), 'painted',
+            notes='fomantic-qt\'s `Dimmer` (0.9.0, #16 F5, #202): the reload overlay\'s inverted dimmer '
+                  '(`ui/widgets/dimmer.py` adds the clicks it takes and the following of the window '
+                  'and the region), faded in over the module\'s 500 ms with `ease`; modals use the '
+                  'dimmer of fomantic-qt\'s `Modal`. It exists only while the reload runs, so the '
+                  'walk does not see it (`dimmer` is pending in the harness)',
             fixed='the element did not exist: a modal was a bare window over the app',
             was={'status': PLAIN}),
-    element('Text loader', ['semantic_qt.Loader', 'semantic_qt.LoaderRing'],
+    element('Text loader', ['fomantic_qt.loader.Loader'],
             'elements/loader: ui text loader (in a ui active inverted dimmer)', STYLED, None,
             S(), 'painted',
-            notes='semantic_qt/loader.py: the 0.6 s linear ring and its text, centred in an inverted '
-                  'dimmer (Dimmer(inverted=True), rgba(255,255,255,.85)) over the main window\'s '
-                  'content area while the engine reloads (rc.5 item 23); it exists only while the '
-                  'reload runs, so the walk does not see it',
+            notes='`ui/widgets/loader.py` (#16 F5, #202): the ring is fomantic-qt\'s `Loader` (0.6 s '
+                  'linear, the `inverted-dimmer` colours), the words under it the program\'s own '
+                  'label (fomantic-qt\'s loader draws one line, fixed at construction), centred in the '
+                  'inverted dimmer over the main window\'s content area while the engine reloads '
+                  '(rc.5 item 23); it exists only while the reload runs, so the walk does not see it',
+            deferred='the words: fomantic-qt\'s `Loader` has no `set_text` and no second line',
             fixed='the element did not exist: a reload showed only a message on the 狀態 page',
             was={'status': PLAIN}),
-    element('Progress', ['semantic_qt.Progress'], 'modules/progress: ui primary progress',
-            STYLED, None, S(), 'none',
-            notes='harness after #16 F5 (fomantic-qt row `progress`). active (sheen), success and '
-                  'error are the set_* methods'),
     element('Download row', ['fomantic_qt.contrib.download.DownloadRow', 'fomantic_qt.contrib.download._Line',
                              'fomantic_qt.contrib.centered_progress.CenteredProgress',
                              'fomantic_qt.progress.Progress', 'fomantic_qt.button.Button'],
@@ -279,7 +280,9 @@ ELEMENTS = [
             S(hover=Y, active=Y, focus=Y), 'painted',
             notes='fomantic-qt\'s contrib layer (#143, #144): the Updates page\'s download, with '
                   '「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the '
-                  'percentage, no button); the states are the button\'s'),
+                  'percentage, no button); the states are the button\'s. The same `Progress` is the '
+                  'status page\'s tiny share bar (`ui/widgets/tiny_progress.py`, #202) and the '
+                  'queue\'s and the export row\'s bar (`labelled_progress.py`)'),
     element('Accordion', ['fomantic_qt.accordion.Accordion', 'fomantic_qt.accordion._Clip'],
             'modules/accordion: ui accordion (one title, a table as its content)', STYLED, None,
             S(active=Y, focus=Y), 'painted',

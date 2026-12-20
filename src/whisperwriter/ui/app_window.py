@@ -29,7 +29,9 @@ from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Dimmer, Loader, Message
+from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.dimmer import Dimmer
+from whisperwriter.ui.widgets.loader import Loader
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui import motion

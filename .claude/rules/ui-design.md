@@ -407,13 +407,20 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   `ui/widgets/labelled_progress.py`'s `LabelledProgress`** (fomantic-qt's `CenteredProgress`: the
   percentage in the middle of the bar, the other words, such as 「解碼中」 or 「匯出 3 / 12」, as the
   centred line under it; maintainer 2026-12-20, which replaces the #10 rule "no text in the bar" for
-  these two). A tiny bar (a table cell's share, `semantic_qt.Progress(tiny=True)`) has no text.
+  these two). A tiny bar (a table cell's share: `ui/widgets/tiny_progress.py`'s `TinyProgress`,
+  fomantic-qt's `Progress(size='tiny')`, #202) has no text. **There is no program-owned `Progress`
+  any more**: a new bar is one of these three, never a painted copy.
 - **Progress text is regular weight** (maintainer 2026-12-20): the line under a bar and the
   percentage in it, in every display, although Fomantic's `.label` and `.bar > .progress` are bold.
   It is the one token `PROGRESS_FONT_WEIGHT` (`'normal'`); `theme.configure_fomantic` hands it to
   fomantic-qt's theme variables `progress.labelFontWeight` and `progress.progressFontWeight`
-  (`fomantic_qt.configure(variables=...)`), and `semantic_qt.Progress` reads it for its label. Do
-  not set a progress text bold in a widget; change the token.
+  (`fomantic_qt.configure(variables=...)`). Do not set a progress text bold in a widget; change the
+  token.
+- **The engine-reload overlay is fomantic-qt's dimmer and loader ring** (#16 F5, #202):
+  `ui/widgets/dimmer.Dimmer` (fomantic-qt's `Dimmer`, inverted, that also takes the clicks and
+  follows the window / the region) with `ui/widgets/loader.Loader` in it (fomantic-qt's `Loader` for
+  the ring, the program's own label for the words: its loader draws one line fixed at
+  construction). Both read fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
 - **A Cancel button beside a bar is the default grey button** (the app's plain `QPushButton`, and
   fomantic-qt's `DownloadRow` default; maintainer 2026-12-20), not `basic` and not primary. Retry is
   primary.
