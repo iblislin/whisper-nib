@@ -33,6 +33,7 @@ import fomantic_qt  # noqa: E402
 from fomantic_qt import fonts as fqt_fonts  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import theme  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 
 STACK = ['FQT Latin', 'Noto Sans CJK TC', 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC']
 
@@ -58,7 +59,7 @@ class ApplicationFont(unittest.TestCase):
             APP.setFont(font)
 
         self.addCleanup(restore)
-        theme.apply_theme(APP)
+        apply_theme_fresh(APP)
 
     def test_the_families_are_exactly_the_stack_in_order(self):
         self.assertEqual(APP.font().families(), STACK)
@@ -278,7 +279,7 @@ class AFontThatDoesNotLoadIsNeverFatal(unittest.TestCase):
         error_log.report = lambda exc, stage=None, fallback=None: seen.append((exc, stage))
         self.addCleanup(setattr, error_log, 'report', real_report)
         with contextlib.redirect_stdout(io.StringIO()):
-            base_px = theme.apply_theme(APP)
+            base_px = apply_theme_fresh(APP)
         self.assertGreater(base_px, 0)
         self.assertEqual(APP.font().families()[1:], list(theme.CJK_FALLBACK_FAMILIES))
         self.assertNotEqual(APP.font().family(), 'FQT Latin')
