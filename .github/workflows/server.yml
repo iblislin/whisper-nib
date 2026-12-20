@@ -43,6 +43,29 @@ env:
   POETRY_VERSION: '2.3.2'
 
 jobs:
+  # The milestone gate (see windows-msi.yml): a tag whose milestone has an open issue fails here.
+  # `images` and `compose-smoke`, the jobs that build, need it; `publish` follows them. It runs
+  # for every event, so those two are not skipped on a branch or a pull request, but it checks
+  # only a tag push.
+  milestone-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The milestone of the version has no open issue
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_milestone.py check "$TAG"
+
   contract-unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -162,6 +185,7 @@ jobs:
   # CUDA and Vulkan backends are started on CPU only to prove they start, run as UID 10001 and
   # honour their key; that they decode on a GPU is the maintainer's smoke test (server plan Task 20).
   images:
+    needs: milestone-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -339,6 +363,7 @@ jobs:
   # Nothing is pushed and no registry login happens; it proves the wiring (secrets as files, the
   # key store on a volume, the internal backend network, loopback binding), not GPU decoding.
   compose-smoke:
+    needs: milestone-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -860,3 +885,30 @@ jobs:
           fi
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name, .size] | @tsv'
+
+  # The last job: close the milestone of the version once the release assets are attached (a tag
+  # push only: a dry run and a branch push never reach it). Closing is a no-op for a closed or
+  # missing milestone, so the other release workflows may do it too.
+  milestone-close:
+    needs: [milestone-gate, contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke, publish, release-assets]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
+      && needs.release-assets.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Close the milestone of the version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_milestone.py close "$TAG"
+
