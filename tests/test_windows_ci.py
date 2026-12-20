@@ -1987,7 +1987,7 @@ class FFmpegWorkflow(unittest.TestCase):
                 self.assertRegex(s['uses'], r'@[0-9a-f]{40}$', 'actions pinned by commit')
 
     def test_the_msi_job_gets_the_build_and_checks_it_before_staging(self):
-        self.assertEqual(self.jobs['msi']['needs'], 'ffmpeg')
+        self.assertEqual(self.jobs['msi']['needs'], ['milestone-gate', 'ffmpeg'])   # the gate: tests/test_release_milestone.py
         get = self.msi_step('Download the FFmpeg build')
         self.assertRegex(get['uses'], r'^actions/download-artifact@[0-9a-f]{40}$')
         self.assertIn('ci.py check-ffmpeg ffmpeg-out', self.msi_step('Check the bundled FFmpeg')['run'])
