@@ -6,7 +6,7 @@ failure, painted by `ErrorDelegate` as one row of a Fomantic `ui compact celled 
 selectable table` (time, category, one plain line, the 「詳細」 and 「複製」 buttons), under a
 header strip, inside the `table` frame of every other table (`ErrorTable`).
 
-Why a view and not a `semantic_qt.Table` of widgets: a full list is 50 rows, and a row of widgets is
+Why a view and not a table of widgets (`ui/widgets/table.py`): a full list is 50 rows, and a row of widgets is
 a frame, three labels and two buttons -- 350 widgets, built on the first visit (~170 ms) and again
 for every row opened or closed. A view paints only the rows that are on screen and holds no widget
 per row; opening a row changes that row's height, measures that row alone (the delegate keeps the
@@ -20,6 +20,7 @@ reaches it, the arrows move between the rows, Enter or Space opens or closes the
 copies it. The roles below are what the delegate reads from the model
 (recent_errors.ErrorsModel); the view itself knows nothing of `error_log`.
 """
+import re
 from collections import namedtuple
 
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
@@ -30,10 +31,22 @@ from PySide6.QtWidgets import (
     QFrame, QListView, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from whisperwriter.semantic_qt.table import breakable
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.colour import qcolor
+
+ZERO_WIDTH_SPACE = '\u200b'
+_LONG_WORD = 24
+_BREAK_AFTER = re.compile(r'([\\/_.\-:=,])')
+
+
+def breakable(text):
+    """`text` with a zero-width space after the separators of any word longer than a line
+    would hold, so a path wraps (display only). It was semantic_qt.Table's (#205 moved the
+    tables to fomantic-qt, which breaks a path itself); this view lays its text out with Qt."""
+    def one(word):
+        return _BREAK_AFTER.sub(r'\1' + ZERO_WIDTH_SPACE, word) if len(word) > _LONG_WORD else word
+    return ''.join(one(part) for part in re.split(r'(\s+)', str(text)))
 
 TIME_ROLE = Qt.UserRole + 1         # '2026-12-11 10:00:00'
 CATEGORY_ROLE = Qt.UserRole + 2     # 'GPU'
