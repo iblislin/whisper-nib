@@ -43,12 +43,13 @@ from whisperwriter import icons
 from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Modal, Toggle
+from whisperwriter.semantic_qt import Message, Modal
 from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'api_account'

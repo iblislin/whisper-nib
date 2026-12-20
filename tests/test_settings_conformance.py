@@ -43,8 +43,9 @@ from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, LabeledSlider, ListEditor,
-    NumberInput, PathField, TextArea, Toggle,
+    NumberInput, PathField, TextArea,
 )
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402

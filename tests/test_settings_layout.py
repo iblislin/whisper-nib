@@ -28,7 +28,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, DividingHeader, FieldRow, Toggle  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, DividingHeader, FieldRow  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed, width_of  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 

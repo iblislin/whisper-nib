@@ -514,7 +514,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
   (`ui/export_toolbox.py`) is the last thing of the detail, under the sentences (#122), row one the
   format, the range, the export buttons 「匯出字幕…」 and 「匯出音訊…」 (#123, below) and the 「進階」
-  toggle (the house `semantic_qt.Toggle`, after the button group, wrapping to the next line by the
+  toggle (the house `ui.widgets.toggle.Toggle`, fomantic-qt's `Checkbox`, after the button group, wrapping to the next line by the
   flow layout's width rule); behind 「進階」 are row two, the style (text colour, background colour,
   background opacity, font size), the format's hint, a live preview and the audio format (#123).
   **「進階」 is off by default** (the style is set once and left alone): the

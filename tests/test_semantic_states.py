@@ -187,24 +187,6 @@ class Palette(Themed):
         self.assertEqual(palette.color(QPalette.HighlightedText).getRgb(), qcolor(tokens.TEXT).getRgb())
 
 
-class TogglePressed(Themed):
-    def test_the_label_text_is_strong_while_pressed(self):
-        toggle = self.keep(sq.Toggle('Use api'))
-        self.assertEqual(toggle.text_color(), tokens.TEXT)
-        toggle.setDown(True)
-        self.assertEqual(toggle.text_color(), tokens.TEXT_STRONG)
-        toggle.setDown(False)
-        toggle.setChecked(True)
-        self.assertEqual(toggle.text_color(), tokens.TEXT_STRONG)
-
-    def test_painting_follows_text_color(self):
-        toggle = self.keep(sq.Toggle('MMMM'), width=200)
-        rest = darkest(image(toggle))
-        toggle.setDown(True)
-        pressed = darkest(image(toggle))
-        self.assertLess(pressed, rest, 'the pressed label is not darker')
-
-
 class DropdownCurrentItem(Themed):
     def test_the_current_item_is_bold_in_the_list(self):
         box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')], 'b'))

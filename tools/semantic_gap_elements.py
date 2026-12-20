@@ -105,11 +105,14 @@ ELEMENTS = [
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '
                   'is the keyboard stop'),
     # -- toggles and inputs ----------------------------------------------------------------------
-    element('Toggle', ['semantic_qt.Toggle'], 'modules/checkbox: ui toggle checkbox', STYLED,
-            None, S(Y, Y, Y, Y, NA), 'painted',
-            notes='harness after #16 F1 (fomantic-qt row `checkbox`). '
-                  'painted by semantic_qt/toggle.py: hover, focus ring, 0.5 opacity when disabled, '
-                  'and the label text .95 black while pressed or on (`Toggle.text_color`)',
+    element('Toggle', ['fomantic_qt.checkbox.Checkbox'], 'modules/checkbox: ui toggle checkbox',
+            HARNESS, 'checkbox', S(Y, Y, Y, Y, NA), 'painted',
+            notes='#198 (fomantic-qt row `checkbox`, 0.8.1): `ui/widgets/toggle.py` is a `Toggle(Checkbox)` '
+                  'adapter that keeps `Toggle(text, checked)`; the list editor\'s toggle cells are '
+                  '`checkbox.paint_toggle`. The label text .95 black while pressed or on '
+                  '(checkbox.css `input:active ~ label`) is the module\'s own. Two deviations in the '
+                  'adapter: Enter is not taken (the window\'s default button gets it; the module '
+                  'toggles on it), and `sizeHint` is as wide as the drawn text (temporary)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
     element('Text input', ['QLineEdit'], 'elements/input: ui input', STYLED, None,

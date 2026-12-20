@@ -26,11 +26,11 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
-from whisperwriter.semantic_qt.toggle import Toggle, paint_toggle, toggle_track_size
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ROLE
 from .colour import qcolor
 from .fonts import pin_base_font
+from .toggle import Toggle, paint_toggle, toggle_size
 
 TEXT = 'text'
 TOGGLE = 'toggle'
@@ -77,16 +77,10 @@ class _CellDelegate(QStyledItemDelegate):
             if opt.widget:
                 opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
             checked = bool(index.data(_VALUE))
-            width, height = toggle_track_size(self.editor.base_px())
-            scale = min(1.0, (option.rect.height() - 4) / height)
-            w, h = width * scale, height * scale
-            track = QRectF(option.rect.center().x() - w / 2, option.rect.center().y() - h / 2, w, h)
-            painter.save()
-            painter.setRenderHint(painter.RenderHint.Antialiasing)
-            if not self.editor.isEnabled():
-                painter.setOpacity(tokens.DISABLED_OPACITY)
-            paint_toggle(painter, track, 1.0 if checked else 0.0, checked, self.editor.base_px())
-            painter.restore()
+            # fomantic-qt centres its lane in the cell and fades it itself when disabled;
+            # `row_height` keeps every row taller than the lane.
+            paint_toggle(painter, QRectF(option.rect), checked,
+                         'default' if self.editor.isEnabled() else 'disabled')
             return
         super().paint(painter, option, index)
 
@@ -169,7 +163,7 @@ class ListEditor(QWidget):
         pin_base_font(self.view, header)
         header.setStretchLastSection(False)
         header.setSectionsMovable(False)
-        track_w, _ = toggle_track_size(base)
+        track_w = toggle_size().width()
         for i, column in enumerate(self.columns):
             if column.kind == TEXT:
                 header.setSectionResizeMode(i, QHeaderView.Stretch)
@@ -238,7 +232,7 @@ class ListEditor(QWidget):
     def row_height(self):
         base = self.base_px()
         return max(QFontMetrics(self.font()).lineSpacing() + 2 * tokens.px(0.45, base),
-                   toggle_track_size(base)[1] + 6)
+                   toggle_size().height() + 6)
 
     def _fit_height(self):
         header = 0 if self.view.isHeaderHidden() else self.view.header().sizeHint().height()
