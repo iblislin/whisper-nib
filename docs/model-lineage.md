@@ -42,9 +42,11 @@ flowchart TD
     T --> BC1["blockcausal1（#71）<br/>encoder 改 block causal＋LoRA，decoder 為原版 turbo<br/>串流備案"]
     BC1 --> CTC["CTC 預覽頭（#72）<br/>接在 blockcausal1 encoder 後，4 層<br/>英文會漏，備案"]
     R6 --> R6BC["r6-blockcausal1（#71、#189）<br/>r6 ＋ 可開關的 block-causal LoRA（encoder）<br/>關掉＝r6，0.4.0 串流預覽"]
-    R6 -. "計畫中（#195）" .-> R6RO["r6-rope1<br/>encoder 位置編碼換成 RoPE，離線、雙向"]
-    R6RO -. "計畫中（#195）" .-> R6RS["r6-rope1-slidingwindow1<br/>block causal＋最近 30 秒的滑動視窗<br/>串流長度不受限"]
+    R6 -. "計畫中（#195）" .-> R6RO["r6-rope1（一個模型、兩種模式）<br/>encoder 換成 RoPE，混合遮罩訓練<br/>串流：block causal＋30 秒滑動視窗<br/>離線：整段雙向"]
+    R6 -. "計畫中（#72）" .-> R6BC2["r6-blockcausal2<br/>CTC＋decoder 一起訓練、中間層 self-conditioning<br/>字元＋BPE 兩個 CTC 頭、中英夾雜資料<br/>block 大小隨機（dynamic chunk）"]
+    R6 -. "候選（#65 A5）" .-> A5["A5：r6 encoder（凍結）<br/>→ 視窗式 Q-Former → 小 LLM＋LoRA<br/>執行引擎候選 llama.cpp"]
     T -. "計畫中（#177）" .-> R7["r7 ／ r7-noaug<br/>r6 資料＋背景雜訊增強＋同音字合成資料"]
+    T -. "規劃中（#178）" .-> TG["台語＋華語＋英文夾雜"]
 
     classDef live fill:#d9f2d9,stroke:#2e7d32
     classDef plan fill:#fff4d6,stroke:#b7791f,stroke-dasharray: 4 3
@@ -53,7 +55,7 @@ flowchart TD
     class R6 live
     class R6BC wip
     class R4,BC1,CTC old
-    class V3T,V3TU,ZS,R6RO,R6RS,R7 plan
+    class V3T,V3TU,ZS,R6RO,R6BC2,A5,R7,TG plan
 ```
 
 綠色是目前日常聽寫使用的模型（r6）；藍色是正在整合進 app 的模型；灰色是舊版或備案；虛線框是計畫中的模型。
@@ -65,7 +67,7 @@ flowchart TD
 | pilot / r1、r2 | large-v3-turbo | 4 | BreezyVoice 合成語音＋NTUML2021（r2 起格式修正） | 無 | 已淘汰 |
 | r3、r3.1 | large-v3-turbo | 4 | 合成（synth4）＋Common Voice zh-TW train＋NTUML2021；r3.1 修標註 | 無 | 已淘汰 |
 | **r3.2** | large-v3-turbo | 4 | r3.1 的資料＋prompt conditioning（約 50% 樣本帶 hotwords／前文） | 無 | 公開：GitHub `models-whisper-turbo-zhtw-r3.2`、HF tag `r3.2` |
-| **r4** | large-v3-turbo | 4 | r3.2 配方＋本人標註錄音 312 段（39.5 分鐘）×4 | **有** | **日常聽寫使用中**；公開：GitHub `models-whisper-turbo-zhtw-r4`、HF tag `r4` |
+| **r4** | large-v3-turbo | 4 | r3.2 配方＋本人標註錄音 312 段（39.5 分鐘）×4 | **有** | 舊版（r6 之前的日常聽寫模型）；公開：GitHub `models-whisper-turbo-zhtw-r4`、HF tag `r4` |
 | **r6**（#111，r6-A） | large-v3-turbo | 4 | **只用真人語音**，76,065 列、不重複音訊 69.9 小時：Common Voice 17 zh-TW 41,080 段、Common Voice 25 zh-TW 28,601 段（標籤是 v3t2b 與 Cohere Transcribe 2 輸出一致的文字，不是人工標註）、NTUML2021 3,000 段、本人標註錄音 846 段 ×4；無合成語音。配方是 v3t2b 的（CTC、SpecAugment、cosine、取 dev 最佳），3,566 步 | **有** | 2026-12-17 評估完成，公開：HF tag `r6`（CT2 與 ggml 兩個 repo）；app 的模型清單與 Windows 完整版內附的是 r6、r4 留在「舊版」（#152）。加 hotwords 時比 r4 在維護者聽寫 −1.15 [−1.98, −0.36]、Common Voice −1.83 [−2.78, −0.95]，formosaspeech 30 秒以內看不出差異（+0.58 [−0.59, +1.86]）。資料授權有兩項待維護者決定（Common Voice 25、NTUML2021）；model card：[`models/whisper-turbo-zhtw-r6.md`](models/whisper-turbo-zhtw-r6.md)。同時訓練的 r6-B（加 logit 蒸餾）沒有比較好，不發佈 |
 | **r5t**（teacher） | Breeze-ASR-25 | 32 | 與 r4 相同的資料 | **有** | 本機 profile `breeze-asr25-r5t`（未啟用）；未公開；#70 目前的 teacher |
 | large-v3 teacher | large-v3 | 32 | **只用真人語音**：Common Voice zh-TW train 7,113 段＋NTUML2021 抽 3,000 段（r3.2 的真人部分，無合成語音） | 無 | 計畫中（#74），由維護者在 Colab 實測；可公開 |
@@ -74,8 +76,42 @@ flowchart TD
 | **blockcausal1**（#71） | large-v3-turbo | 4（原版 turbo） | r6 的混合資料去掉本人聲音（68.1 小時）；encoder 改成 block causal（每 block 2 秒）＋LoRA | 無 | 串流備案；聽寫集 3.81、CV300 6.12（串流最後文字 CER）；未公開（#182） |
 | CTC 預覽頭（#72） | blockcausal1 encoder（凍結） | 無（CTC，4 層 head） | 同上 | 無 | 備案：每步快 4.5 倍，但英文會漏（訓練資料中英夾雜少、英文詞表小、評估集沒有英文）；下一輪改用 CTC＋decoder 一起訓練 |
 | **r6-blockcausal1**（#71、#189） | r6（合併後的權重） | 4（r6） | 與 blockcausal1 相同的資料與配方，只換起點；不合併的 LoRA adapter（23.6M 參數，45 MiB fp16） | 有（r6 本身） | **0.4.0 串流預覽**：adapter 關掉時輸出與 r6 逐字相同；聽寫集 3.87、CV300 5.33、formosa 10.81；whisper.cpp fork 上 GTX 1650 每步 p90 432 ms（M3b）；放開按鍵後由 r6 重算最終文字（#189 方案 A） |
-| r6-rope1（#195） | r6（合併後的權重） | 4（r6，盡量凍結） | r6 的資料；encoder 輸入的 sinusoid 位置編碼換成每層 self-attention 的 RoPE，雙向、30 秒 | 有 | 計畫中，0.4.0 之後；驗收：不比 r6 差 |
-| r6-rope1-slidingwindow1（#195） | r6-rope1 | 4（r6） | 數分鐘的長串錄音；block causal＋最多 30 秒左側視野 | 有 | 計畫中；目標：串流長度不受限，每步時間與記憶體不隨錄音長度增加 |
+| r6-rope1（#195） | r6（合併後的權重） | 4（r6，盡量凍結；時間戳對齊的 head 可能要重新校準） | r6 的資料＋數分鐘的長串錄音；encoder 輸入的 sinusoid 位置編碼換成每層 self-attention 的 RoPE；每批隨機用完整雙向或 block causal＋最多 30 秒左側視野（block 大小也隨機）訓練。**一個模型、兩種模式**：串流預覽（長度不受限）與放開後的完整雙向重算（原先規劃的 `r6-rope1-slidingwindow1` 取消） | 有 | 計畫中，0.4.0 之後；驗收：完整模式在每個評估集都不比 r6 差，串流模式每步時間與記憶體不隨錄音長度增加。與 r6-blockcausal1 的差別：架構最乾淨，但最終文字不再保證等於 r6 |
+| r6-blockcausal2（#72） | r6（合併後的權重） | 4（r6，與 encoder 一起訓練） | 中英夾雜資料（含本人錄音，所以不公開）；CTC 頭接在中間層與最後一層，中間層做 self-conditioning；字元與 Whisper BPE 兩個 CTC 頭；block 大小隨機 | 有 | 下一輪 block-causal 訓練的候選；驗收：最終文字 MER 不比 r6-blockcausal1 差，CTC 預覽的英文明顯變好，並統計靜音冒字 |
+| A5（#65） | r6 encoder（凍結） | 小 LLM（Granite 4.0 或 Gemma）＋LoRA | 現有的聲音與文字配對；視窗式 Q-Former 從頭訓練（Whisper 每秒 50 格，視窗與 query 數要重新換算成每秒 10 個 token） | 有 | 候選，等 #62 確認小 LLM 對繁體中文有幫助再決定；執行引擎候選 llama.cpp 的多模態功能（mmproj GGUF＋LLM GGUF） |
+| 台語模型（#178） | 待定 | 待定 | 台語＋華語＋英文夾雜 | 待定 | 規劃中 |
+
+## 文字端的修正模型（#62）
+
+這些不是語音模型，是在 r6 產生最終文字之後，修正同音錯字用的。
+
+```mermaid
+flowchart LR
+    R6T["r6 的最終文字<br/>＋每個 token 的信心分數"] --> G["只挑信心低的位置"]
+    G --> C["候選：同音／台灣口音近音的整個詞<br/>＋decoder 自己的 n-best"]
+    C --> S["打分數：decoder 分數＋語言模型分數"]
+    NG["字元 n-gram<br/>維基百科（OpenCC s2twp）≥ 1 億字<br/>＋本人修正紀錄的快取（私有）"] --> S
+    GR["Granite 4.0 350M base"] --> S
+    MOE["教育部辭典：注音候選＋內文<br/>私有實驗，授權待查"] -.-> C
+    S --> OUT["修正後的文字"]
+```
+
+第一階段（每個字都換同音字、讓小 LM 挑）在真實錯字密度下改錯的比改對的多；第二階段改成只看沒把握的位置、整個詞的候選與 n-best。都不夠時的備案：從 Gemma 4 12B 蒸餾，瓶頸是授權乾淨的繁體中文語料。
+
+## 評估過、不採用的外部模型
+
+| 模型 | 結果 | 不採用的原因 |
+|---|---|---|
+| granite-speech-5.0-2b（IBM，Apache-2.0） | CER 95～98 % | encoder 的字元集只有 ASCII 與片假名，不會中文；架構（視窗式 Q-Former＋LoRA）可供 A5 參考 |
+| Cohere Transcribe 2.0（Apache-2.0） | 聽寫集 5.18（r6 3.91）、CV300 6.08、NTUML 13.92（r6 8.61） | 中英夾雜明顯比 r6 差，輸出約三成簡體字；但純雜訊／靜音 0/20 冒字（r6 20/20），是 r7 的目標 |
+| Cohere Transcribe 2.0 nano | 各集都明顯比 r6 差 | 同上 |
+| 小 LM 的繁體中文先導評估（#62） | 同音字選擇 90～97 % | 題目太簡單，預測不了真實修正效果；沒有一個偏好台灣用語 |
+
+## 這份文件怎麼保持最新
+
+- 每個跟模型有關的 issue 都有一則留言連到這份文件；**issue 的決定改到模型（基底、資料、架構、名字、狀態）時，在同一個改動裡更新這份文件**。
+- `.claude/rules/model-lineage.md` 在改到模型卡、訓練腳本或模型研究文件時提醒這件事。
+- 最後核對：2026-12-20。每次發佈新版本前核對一次。
 | r7、r7-noaug（#177） | large-v3-turbo | 4 | r6 的資料＋0～30 dB 背景雜訊增強＋針對同音字的合成資料；r7-noaug 是不加雜訊的對照 | 有 | 計畫已核准、準備中；驗收條件見 #177 |
 
 所有基底權重都不是中國製的（OpenAI：美國，large-v3 與 large-v2 的 Hugging Face 模型卡是 **Apache-2.0**、turbo 是 MIT；MediaTek：台灣，Apache-2.0）。
