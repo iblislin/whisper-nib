@@ -33,21 +33,20 @@ import collections
 import threading
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whisperwriter import app_sign_in
 from whisperwriter import credentials
-from whisperwriter import icons
 from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Message
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
@@ -198,15 +197,9 @@ class ApiAccountPanel(QWidget):
         return label
 
     def _button(self, name, text, slot, layout, primary=False, icon=None):
-        button = QPushButton(tr(text))
+        button = Button(tr(text), 'primary' if primary else 'default', icon=icon)
         button.setObjectName(f'api_account_{name}_button')
         button.setAutoDefault(False)
-        if primary:
-            theme.mark(button, PRIMARY_VARIANT)
-        if icon:
-            side = max(1, button.fontInfo().pixelSize())
-            button.setIcon(icons.icon(icon, side, qcolor(theme.BUTTON_TEXT)))
-            button.setIconSize(QSize(side, side))
         button.clicked.connect(lambda _checked=False: slot())
         layout.addWidget(button)
         return button

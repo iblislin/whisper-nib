@@ -24,9 +24,11 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'tests'))   # the shared rc.3 reference helpers
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -70,7 +72,7 @@ class G4SaveWithInvalidNotApplicableValue(unittest.TestCase):
     def test_a_hidden_invalid_value_is_saved_without_raising(self):
         w = window(self)      # use_api off: the api section is hidden
         w.settings['model_options.api.base_url'].widget.setText('not-a-url')   # no scheme
-        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+        self.assertTrue(w.findChild(Button, 'settings_ok_button').isEnabled())
         save_config = save(w)
         save_config.assert_called_once()
         self.assertEqual(ConfigManager.get_config_value('model_options', 'api', 'base_url'),
@@ -222,7 +224,7 @@ class H4ModelErrorsInTheWindow(unittest.TestCase):
         # popup hotkey is Windows-only (rc.4 wave D), so the window is a Windows one.
         w = window(self, windows_environment(), **{'recording_options.activation_key': 'meta+q',
                             'correction_popup.hotkey': 'win+q'})
-        save_button = w.findChild(QPushButton, 'settings_ok_button')
+        save_button = w.findChild(Button, 'settings_ok_button')
         activation = w.settings['recording_options.activation_key']
         popup = w.settings['correction_popup.hotkey']
         self.assertIn('修正視窗', activation.field.error())

@@ -39,18 +39,18 @@ from PySide6.QtGui import (
     QColor, QDesktopServices, QFont, QFontMetrics, QPainter, QPainterPath, QPen,
 )
 from PySide6.QtWidgets import (
-    QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QFileDialog, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from whisperwriter import app_paths, icons
+from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons
+from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, Buttons
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.transcripts import audio_export, subtitles
 from whisperwriter.transcripts.subtitles import Style
 from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ICON_ONLY, PRIMARY_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.colour_swatches import ColourSwatches
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
@@ -441,24 +441,21 @@ class ExportToolbox(QFrame):
         self.format_group.setToolTip(tr(FORMAT_HINT))
         self.range_group = ButtonGroup([(ALL, tr(ALL_TEXT)),
                                         (SELECTION, tr(SELECTION_TEXT).format(count=0))], ALL)
-        self.export_button = QPushButton(tr(EXPORT_ACTION))
+        self.export_button = Button(tr(EXPORT_ACTION), 'primary')
         self.export_button.setObjectName('transcripts_export_button')
-        self.export_button.setProperty(VARIANT, PRIMARY_VARIANT)
         self.export_button.clicked.connect(lambda _=False: self.exportRequested.emit())
         # 「匯出字幕…」, 「匯出音訊…」 (#123) and, once something was exported, the icon-only folder
         # button: one `ui buttons` group (#122). The icon button has no text; its word is the
         # accessible name. One group rather than a dropdown: both actions stay in view, the row
         # keeps one bottom line, and the folder button stays attached to what it opens.
-        self.export_audio_button = QPushButton(tr(EXPORT_AUDIO_ACTION))
+        self.export_audio_button = Button(tr(EXPORT_AUDIO_ACTION))
         self.export_audio_button.setObjectName('transcripts_export_audio_button')
         # the default grey: two primary buttons side by side read as one button; the
         # subtitles stay the page's main action (ui-design.md: one primary per dialog)
         self.export_audio_button.setToolTip(tr(EXPORT_AUDIO_TIP))
         self.export_audio_button.clicked.connect(lambda _=False: self.exportAudioRequested.emit())
-        self.open_folder_button = QPushButton()
+        self.open_folder_button = Button('', 'primary', icon=OPEN_FOLDER_ICON)
         self.open_folder_button.setObjectName('transcripts_open_export_folder_button')
-        self.open_folder_button.setProperty(VARIANT, PRIMARY_VARIANT)
-        self.open_folder_button.setProperty(ICON_ONLY, 'true')
         self.open_folder_button.setAccessibleName(tr(OPEN_FOLDER))
         self.open_folder_button.clicked.connect(lambda _=False: self.open_export_folder())
         # one box size in the group (ui-design.md): a Chinese label makes 「匯出字幕…」 taller than an
@@ -497,7 +494,7 @@ class ExportToolbox(QFrame):
         progress_row.setContentsMargins(0, 0, 0, 0)
         progress_row.setSpacing(gap)
         self.audio_progress = LabelledProgress()
-        self.audio_cancel_button = QPushButton(tr(AUDIO_CANCEL))
+        self.audio_cancel_button = Button(tr(AUDIO_CANCEL))
         self.audio_cancel_button.setObjectName('transcripts_export_audio_cancel')
         self.audio_cancel_button.clicked.connect(lambda _=False: self.audioCancelRequested.emit())
         progress_row.addWidget(self.audio_progress, 1)
@@ -633,15 +630,6 @@ class ExportToolbox(QFrame):
         the platform can). Does nothing without an export."""
         if self._exported:
             self._opener(self._exported[-1])
-
-    def render_icons(self, dpr=None):
-        """The folder icon at the pixel ratio of the screen (the weight follows the physical
-        size), in the primary button's text colour."""
-        side = max(1, self.fontInfo().pixelSize())
-        ratio = self.devicePixelRatioF() if dpr is None else dpr
-        self.open_folder_button.setIconSize(QSize(side, side))
-        self.open_folder_button.setIcon(
-            icons.icon(OPEN_FOLDER_ICON, side, qcolor(tokens.BUTTON_TEXT_INVERTED), ratio))
 
     def refresh(self):
         """Re-ask the providers: the number of selected rows, and whether there is anything to

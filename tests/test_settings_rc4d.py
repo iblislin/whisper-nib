@@ -52,7 +52,7 @@ class S1NoSampleRate(unittest.TestCase):
 
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 

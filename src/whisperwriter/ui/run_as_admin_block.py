@@ -24,14 +24,14 @@ import subprocess
 import threading
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import run_as_admin
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT
 from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
@@ -118,9 +118,8 @@ class RunAsAdminBlock(QWidget):
         self.task_toggle.toggled.connect(self._task_toggled)
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('run_as_admin_message')
-        self.restart_button = QPushButton(tr(RESTART_NOW))
+        self.restart_button = Button(tr(RESTART_NOW), 'primary')
         self.restart_button.setObjectName('run_as_admin_restart_button')
-        theme.mark(self.restart_button, PRIMARY_VARIANT)
         self.restart_button.clicked.connect(self.restartRequested)
         self.message.add_action(self.restart_button)
         layout.addWidget(self.message)

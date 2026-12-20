@@ -17,11 +17,11 @@ import logging
 import time
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEvent, QObject, QSize, Qt, QTimer, QUrl, QVariantAnimation, Signal,
+    QAbstractAnimation, QEvent, QObject, Qt, QTimer, QUrl, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import QDesktopServices, QPainter
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+    QApplication, QFrame, QHBoxLayout, QLabel, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
@@ -36,7 +36,7 @@ from whisperwriter.ui.widgets.table import Table
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui import theme
 from whisperwriter.ui.settings_window import SettingsWindow, tab_icon
 from whisperwriter.ui.correction_panel import CorrectionPanel, CorrectionState
@@ -230,11 +230,11 @@ class AboutPage(QWidget):
         layout.addWidget(self.table)
 
         buttons = QHBoxLayout()
-        copy = QPushButton(translate('app_window', 'Copy version info'))
+        copy = Button(translate('app_window', 'Copy version info'))
         copy.setObjectName('about_copy_button')
         copy.clicked.connect(self.copy)
         buttons.addWidget(copy)
-        self.check_button = QPushButton(translate('app_window', 'Check for updates'))
+        self.check_button = Button(translate('app_window', 'Check for updates'))
         self.check_button.setObjectName('about_check_updates_button')
         self.check_button.setToolTip(translate(
             'app_window', 'Open the Updates tab: check for a new version and install it.'))
@@ -247,7 +247,7 @@ class AboutPage(QWidget):
         licence.content.setTextFormat(Qt.PlainText)
         for kind, text in (('apache', translate('app_window', 'Apache-2.0 full text')),
                            ('notices', translate('app_window', 'Third-party licences'))):
-            button = QPushButton(text)
+            button = Button(text)
             button.setObjectName(f'about_licence_{kind}_button')
             path = app_info.licence_path(kind)
             if path:
@@ -295,11 +295,11 @@ class DiagnosticsPage(QWidget):
                           'listed.'), 'count')
         layout.addWidget(intro)
         buttons = QHBoxLayout()
-        copy = QPushButton(translate('app_window', 'Copy diagnostics'))
+        copy = Button(translate('app_window', 'Copy diagnostics'))
         copy.setObjectName('diagnostics_copy_button')
         copy.clicked.connect(self.copy)
         buttons.addWidget(copy)
-        logs = QPushButton(translate('app_window', 'Open log folder'))
+        logs = Button(translate('app_window', 'Open log folder'))
         logs.setObjectName('diagnostics_open_logs_button')
         logs.clicked.connect(self._logs_clicked)
         buttons.addWidget(logs)
@@ -413,12 +413,11 @@ class CorrectionPage(QWidget):
         # wrapping when the page is narrow (TrainingSkillRow). Under it one line saying that a
         # correction is a label for training, not a change of the model now (#68).
         # Then the label statistics, which use the whole width of the page (LabelStats).
-        self.popup_button = QPushButton(tr(FLOATING_WINDOW))
+        self.popup_button = Button(tr(FLOATING_WINDOW), icon='arrow-square-out')
         self.popup_button.setObjectName('correction_open_popup_button')
         self.popup_button.setToolTip(tr(FLOATING_WINDOW_TIP))
         self.popup_button.setAccessibleDescription(tr(FLOATING_WINDOW_TIP))
         self.popup_button.clicked.connect(self.openPopupRequested)
-        self.render_icon()
         self.actions = TrainingSkillRow(self.popup_button)
         layout.addWidget(self.actions)
         self.training_note = _label(tr(LABELS_FOR_TRAINING), 'count')
@@ -429,26 +428,8 @@ class CorrectionPage(QWidget):
         self.panel = CorrectionPanel(state=state, pastes=False, shortcuts=False)
         layout.addWidget(self.panel, 1)
 
-    def render_icon(self, dpr=None):
-        """Phosphor `arrow-square-out` before the button's text (rc.6 item 18d): 1 em, in the
-        button's text colour, drawn for the screen's pixel ratio (the weight follows the
-        physical size, ui-design.md)."""
-        side = _base(self.popup_button)
-        self.popup_button.setIconSize(QSize(side, side))
-        self.popup_button.setIcon(icons.icon(
-            'arrow-square-out', side, qcolor(theme.BUTTON_TEXT),
-            self.devicePixelRatioF() if dpr is None else dpr))
-
-    def event(self, event):
-        if event.type() == QEvent.DevicePixelRatioChange:
-            self.render_icon()
-            self.actions.render_icons()
-        return super().event(event)
-
     def showEvent(self, event):
         super().showEvent(event)
-        self.render_icon()              # the screen, and so its pixel ratio, is known only now
-        self.actions.render_icons()
         self.panel.state.reload()       # whatever was dictated since the page was last shown
 
 

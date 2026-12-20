@@ -49,9 +49,10 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
-    QPushButton, QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
@@ -1131,14 +1132,10 @@ class CorrectionPanel(QWidget):
         self.play_button = self.timeline.play_button
         self.play_button.setToolTip(translate('correction_popup',
                                               'Play / pause this recording'))
-        self.verify_button = QPushButton(tr(VERIFY_TEXT))
+        self.verify_button = Button(tr(VERIFY_TEXT), icon='check')
         self.verify_button.setToolTip(translate('correction_popup',
                                                 'Label only: no paste, the window stays open'))
         self.verify_button.setFocusPolicy(Qt.NoFocus)
-        self.verify_button.setFont(font)
-        # A Semantic button is 1em (its line-height) + 2 x .78571429em tall, the same as the
-        # circular play button; Qt would size it from the font's taller line spacing.
-        self.verify_button.setFixedHeight(self.timeline.diameter())
         recording = QHBoxLayout()
         recording.setSpacing(theme.px(0.5, base))
         recording.addWidget(self.timeline, 1)
@@ -1231,8 +1228,6 @@ class CorrectionPanel(QWidget):
         self.timeline.setIcons(
             phosphor_icon('play', theme.BUTTON_TEXT_INVERTED, size, ratio),
             phosphor_icon('pause', theme.BUTTON_TEXT_INVERTED, size, ratio))
-        self.verify_button.setIcon(phosphor_icon('check', theme.BUTTON_TEXT, size, ratio))
-        self.verify_button.setIconSize(QSize(size, size))
         self.shortcuts.refresh_icons()
         self._menu_icons = {}       # rendered again on the next menu (the screen may differ)
 

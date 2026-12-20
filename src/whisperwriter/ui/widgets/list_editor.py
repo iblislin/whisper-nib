@@ -20,7 +20,7 @@ as it was, so merely opening and saving never rewrites the stored value.
 from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QFontMetrics
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QSizePolicy,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSizePolicy,
     QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
     QWidget,
 )
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ROLE
+from .buttons import Button
 from .colour import qcolor
 from .fonts import pin_base_font
 from .toggle import Toggle, paint_toggle, toggle_size
@@ -214,8 +215,8 @@ class ListEditor(QWidget):
                     toggle = Toggle(column.title)
                     self.tools.addWidget(toggle, 0)
                     self.add_toggles[i] = toggle
-            self.add_button = QPushButton(add_label if add_label is not None
-                                          else QCoreApplication.translate('semantic_qt', 'Add'))
+            self.add_button = Button(add_label if add_label is not None
+                                     else QCoreApplication.translate('semantic_qt', 'Add'))
             self.add_button.clicked.connect(self.add_from_inputs)
             self.tools.addWidget(self.add_button, 0)
         self.add_prompt = PromptLabel()

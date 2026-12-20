@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QSizePolicy, QToolTip, QVBoxLayout, QWidget
 
 from whisperwriter import app_paths
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import LabeledButtonGroup
+from whisperwriter.ui.widgets.buttons import LabeledButtonGroup
 from whisperwriter.ui.widgets.colour import popup_text, qcolor
 from whisperwriter.ui.widgets.tooltip_popup import hide_tip, show_tip
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay

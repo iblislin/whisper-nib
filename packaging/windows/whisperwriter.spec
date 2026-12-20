@@ -158,7 +158,6 @@ hiddenimports = [
     'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.tokens',
     'whisperwriter.semantic_qt.stylesheet', 'whisperwriter.semantic_qt.form',
     'whisperwriter.semantic_qt.inputs',
-    'whisperwriter.semantic_qt.button_group', 'whisperwriter.semantic_qt.buttons',
     'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
     'whisperwriter.semantic_qt.chip_editor',
     'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
@@ -178,6 +177,8 @@ hiddenimports = [
     'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
     'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
     'whisperwriter.ui.widgets.slider',
+    # #16 F2: the buttons, the button groups and the loading button over fomantic-qt's Button
+    'whisperwriter.ui.widgets.buttons',
     # #16 F6: every modal (fomantic-qt's Modal) and the rows of the settings upgrade
     'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.choice_modal',
     # #16 F5 (#202): the progress bars, the reload overlay's dimmer and loader

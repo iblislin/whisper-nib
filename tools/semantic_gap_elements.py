@@ -57,44 +57,49 @@ def S(hover=NA, active=NA, focus=NA, disabled=NA, loading=NA):
 
 ELEMENTS = [
     # -- buttons ---------------------------------------------------------------------------------
-    element('Button (grey, primary, basic)',
-            ['QPushButton', 'QPushButton[primary]', 'QPushButton[basic]', 'KeyCaptureButton'],
-            'elements/button: ui button, ui primary button, ui basic button', STYLED, None,
-            S(Y, Y, Y, Y, Y), 'qss',
-            notes='harness after #16 F2 (fomantic-qt row `button`). '
-                  'KeyCaptureButton is a grey button that shows the pressed look while it records. '
-                  'Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent '
-                  '(stylesheet) and a ring with a rotating arc is painted over it.',
-            fixed='loading: `set_loading` (button.css `.ui.loading.button`)',
+    element('Button (grey, primary, basic, red)', ['fomantic_qt.button.Button'],
+            'elements/button: ui button, ui primary button, ui basic button, ui icon button, '
+            'ui loading button', HARNESS, 'button', S(Y, Y, Y, Y, Y), 'painted',
+            notes='#199 (#16 F2, fomantic-qt 0.9.0 row `button`): `ui/widgets/buttons.py` `Button` '
+                  'is a subclass of fomantic-qt\'s `Button` (grey, primary, basic; the icon button, '
+                  'the icon before the text, `set_loading`), every action button of the app. The '
+                  'red destructive button (#103, #128) is the primary cascade with the app\'s red '
+                  'tokens through `style_now` (fomantic-qt has no red button), KeyCaptureButton '
+                  'shows the pressed look while it records, the members of a button group are '
+                  'these buttons too. The few raw QPushButtons left (the circular play button, '
+                  'the colour swatches, the vertical tab items, the chip delete icon) keep the '
+                  'stylesheet',
+            fixed='loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: '
+                  'fomantic-qt\'s own padding',
             was={'states': {'loading': N}},
             deferred='nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) '
                      'could show it while a check runs'),
-    element('Icon button', ['QPushButton[icon]'], 'elements/button: ui icon button', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss', notes='the harness has no icon button yet'),
+    element('Circular play button (raw)', ['QPushButton[primary]'], 'elements/button: ui icon button', STYLED,
+            None, S(Y, Y, Y, Y, NA), 'qss',
+            notes='the circular play / pause button of the recording timeline (`AudioTimeline`): '
+                  'fomantic-qt has no circular button and a button\'s icon is fixed when it is built'),
     element('Button group (choose a state)', ['semantic_qt.ButtonGroup'],
             'elements/button: ui buttons (the selected member primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
-            notes='the harness group has a default `.active` member; a primary one is pending'),
+            notes='#199: `ui/widgets/buttons.py` `ButtonGroup`, a row of the app\'s fomantic-qt '
+                  'buttons; fomantic-qt\'s own `ButtonGroup` marks the chosen member `.active` '
+                  '(grey) and wraps at the ends, the app\'s chosen one is primary, the arrows '
+                  'stop at the ends, Home / End jump, an option can be greyed or hidden'),
     element('Labeled button group (choose a state)',
-            ['semantic_qt.LabeledButtonGroup', 'semantic_qt._Pair',
-             'QLabel[labeled-button-label]'],
+            ['semantic_qt.LabeledButtonGroup', 'fomantic_qt.button.LabeledButton',
+             'fomantic_qt.label.Label'],
             'elements/button: ui labeled button (a basic label joined to a button), as a choice',
             STYLED, None, S(Y, Y, Y, Y, NA), 'composite',
-            notes='0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are '
-                  'buttons with a basic label (the unit) joined to their right; the chosen one is '
-                  'primary; the buttons are the Button group states, the label has none'),
+            notes='0.2.2 #73, #199: `LabeledButtonGroup`, a ButtonGroup whose options are '
+                  'fomantic-qt\'s `LabeledButton`s (a button with a basic label, the unit, joined '
+                  'to its right); the chosen one is primary; the buttons are the Button states, '
+                  'the label has none'),
     element('Button group (actions)', ['semantic_qt.Buttons', 'SkillButtons'],
             'elements/button: ui buttons (grey + primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
-            notes='coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, '
-                  '#128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only '
-                  'red trash button'),
-    element('Button (red, destructive)', ['QPushButton[red]'],
-            'elements/button: ui red button', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page\'s '
-                  '「刪除選取」, #128 the trash button that removes the skill from Claude Code; '
-                  'both icon-only (`semanticIconOnly`: the icon button\'s padding)'),
+            notes='#199: `Buttons` sets the corners (`Button.set_corners`) so only the group\'s '
+                  'outer ones are round. SkillButtons (ui/skill_buttons.py, #128) is this group '
+                  'for 「安裝到 Claude Code」: a grey button and an icon-only red trash button'),
     element('Vertical tab item', ['semantic_qt._TabButton[vtab]', 'semantic_qt._Highlight'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',
@@ -275,7 +280,7 @@ ELEMENTS = [
             was={'status': PLAIN}),
     element('Download row', ['fomantic_qt.contrib.download.DownloadRow', 'fomantic_qt.contrib.download._Line',
                              'fomantic_qt.contrib.centered_progress.CenteredProgress',
-                             'fomantic_qt.progress.Progress', 'fomantic_qt.button.Button'],
+                             'fomantic_qt.progress.Progress'],
             'no Fomantic element: ui primary progress, ui text and a ui button', STYLED, None,
             S(hover=Y, active=Y, focus=Y), 'painted',
             notes='fomantic-qt\'s contrib layer (#143, #144): the Updates page\'s download, with '
@@ -371,7 +376,7 @@ ELEMENTS = [
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
-             'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
+             'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor', '_ActionCell',
              'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
@@ -399,7 +404,7 @@ RAW_CLASS_ELEMENT = {
     'QListWidget': 'History list',
     'QMenu': 'Tray menu',
     'QPlainTextEdit': 'Plain text box',
-    'QPushButton': 'Button (grey, primary, basic)',
+    'QPushButton': 'Circular play button (raw)',
     'QScrollArea': None,
     'QToolButton': 'Icon button (the stylesheet\'s QToolButton rule; the only call is the frameless '
                    'Window\'s close button, which no window uses in rc.5)',

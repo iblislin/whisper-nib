@@ -28,7 +28,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.config_upgrade import Option, Question  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402

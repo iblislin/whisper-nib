@@ -158,18 +158,17 @@ class DeleteAndAdd(Base):
         e.set_text('')
         e.add_inputs[0][1].setText('Docker')
         self.assertEqual(e.add_button.text(), '')
-        self.assertFalse(e.add_button.icon().isNull())
-        self.assertEqual(e.add_button.property('semantic'), 'icon')
+        self.assertEqual(e.add_button.icon_name, 'plus')
+        self.assertIsNotNone(e.add_button.icon_rect())
         e.add_button.click()
         self.assertEqual(e.items(), ['Docker'])
 
-    def test_icons_can_be_supplied(self):
+    def test_the_delete_icon_can_be_supplied(self):
         pixmap = QPixmap(16, 16)
         pixmap.fill(Qt.red)
         icon = QIcon(pixmap)
-        e = self.editor(add_icon=icon, delete_icon=icon)
+        e = self.editor(delete_icon=icon)
         e.set_text('a')
-        self.assertEqual(e.add_button.icon().cacheKey(), icon.cacheKey())
         self.assertEqual(e.chips[0].delete_button.icon().cacheKey(), icon.cacheKey())
 
     def test_rejected_item_is_not_added_and_shows_why(self):

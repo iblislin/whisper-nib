@@ -94,7 +94,14 @@ extend this section rather than styling a page by hand.
 - Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
   shadow has a 0 offset, and a disabled button only fades at the same size). Every variant and
   state has one box size. The main action of a dialog is **primary**; neutral actions use the
-  default grey.
+  default grey. Every button is fomantic-qt's `Button` through `ui/widgets/buttons.py` (#199:
+  `Button(text, variant, icon=...)` with the variants default, primary, basic and the app's red
+  for the destructive action; `Buttons` for a row of actions, `ButtonGroup` /
+  `LabeledButtonGroup` for a choice, `Button.set_loading` for the loading state). An icon is
+  chosen when the button is made (`icon='trash'`, an icon of `assets/phosphor/`), never set
+  afterwards, and a button that shows only an icon gets its tooltip as its accessible name.
+  Raw `QPushButton`s are left only where fomantic-qt has no counterpart: the circular play
+  button, the colour swatches, the vertical tab items and the chip delete icon.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
   converted by `ui.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as

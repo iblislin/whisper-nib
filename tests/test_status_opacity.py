@@ -122,7 +122,7 @@ class TheRow(unittest.TestCase):
         button = self.setting.field.action_buttons[0]
         self.assertTrue(self.setting.field.isAncestorOf(button))      # in the field's row (#56)
         self.assertEqual(button.text(), '預覽')
-        self.assertFalse(button.icon().isNull())
+        self.assertIsNotNone(button.icon_rect())
 
     def test_the_read_out_is_live_and_the_value_is_what_the_slider_shows(self):
         self.setting.widget.setValue(35)

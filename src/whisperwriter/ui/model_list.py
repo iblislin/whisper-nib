@@ -59,17 +59,16 @@ import os
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
-                               QWidget)
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from whisperwriter import ct2_models
-from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import Message
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.table import Block, Table, group
 from whisperwriter.ui import theme
 
@@ -203,6 +202,29 @@ class StateCell(QWidget):
             row.set_bytes(done, total)
 
 
+class _ActionCell(QWidget):
+    """The cell of a row's action button. A fomantic-qt button has its icon from construction on,
+    so the row's button is made again when its state needs another icon (the download arrow, or
+    none); the cell holds whichever is current."""
+
+    def __init__(self, make_button):
+        super().__init__()
+        self._make = make_button
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.button = None
+        self.set_icon(None)
+
+    def set_icon(self, icon):
+        if self.button is not None and self.button.icon_name == icon:
+            return self.button
+        old, self.button = self.button, self._make(icon)
+        self.layout().addWidget(self.button)
+        if old is not None:
+            detach(old, delete=True)
+        return self.button
+
+
 class ModelList(QWidget):
     """The block itself. `path_value()` is the model path field's current value (None when
     unset); `useRequested(path)` asks the owner to put `path` into that field."""
@@ -229,7 +251,8 @@ class ModelList(QWidget):
         self.table = Table(headers, collapsing=self.collapsing_columns())
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
-        self._buttons = {}          # key -> QPushButton
+        self._cells_of_buttons = {}  # key -> the row's _ActionCell
+        self._buttons = {}          # key -> its current Button
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
@@ -252,15 +275,13 @@ class ModelList(QWidget):
                 rows.append(group(title, collapsible=folded))
             for spec in members:
                 cell = StateCell(wrap=self.compact)
-                button = QPushButton()
-                button.setObjectName(f'model_list_{spec.key}_button')
-                button.setAutoDefault(False)
-                button.clicked.connect(lambda _checked=False, key=spec.key: self.act(key))
+                action = _ActionCell(lambda icon, key=spec.key: self._make_button(key, icon))
                 self._cells[spec.key] = cell
-                self._buttons[spec.key] = button
+                self._cells_of_buttons[spec.key] = action
+                self._buttons[spec.key] = action.button
                 self.row_of[spec.key] = len(rows)
                 # the state fills its cell and wraps at a space in a narrow window (a block)
-                rows.append([self.row_name(spec), DASH, Block(cell), button])
+                rows.append([self.row_name(spec), DASH, Block(cell), action])
         self.table.set_rows(rows)
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
@@ -286,7 +307,7 @@ class ModelList(QWidget):
         self.folder_label = MiddleElidedLabel()
         self.folder_label.setObjectName('model_list_folder')
         self.folder_label.setProperty(ROLE, 'field-hint')
-        self.open_button = QPushButton(tr(OPEN_FOLDER))
+        self.open_button = Button(tr(OPEN_FOLDER))
         self.open_button.setObjectName('model_list_open_folder')
         self.open_button.setAutoDefault(False)
         self.open_button.clicked.connect(self.open_folder)
@@ -455,6 +476,13 @@ class ModelList(QWidget):
         """The row's fomantic-qt DownloadRow: hidden unless it downloads."""
         return self._cells[key].download
 
+    def _make_button(self, key, icon):
+        button = Button(icon=icon)
+        button.setObjectName(f'model_list_{key}_button')
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda _checked=False: self.act(key))
+        return button
+
     def button(self, key):
         return self._buttons[key]
 
@@ -557,7 +585,13 @@ class ModelList(QWidget):
         cell.show_text(tr(STATE_TEXT[state]), tip)
 
     def _show_button(self, spec, state, can_download):
-        button = self._buttons[spec.key]
+        # the download arrow belongs to the states that offer a download
+        wants_icon = 'download-simple' if state in ('absent', 'mismatch', 'failed') else None
+        hidden = self._buttons[spec.key].isHidden()
+        button = self._cells_of_buttons[spec.key].set_icon(wants_icon)
+        self._buttons[spec.key] = button
+        if hidden:
+            button.hide()
         if state == 'in_use':
             button.hide()
             return
@@ -567,13 +601,13 @@ class ModelList(QWidget):
             button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
             button.setEnabled(True)
             button.setToolTip('')
-            self._style(button, primary=False, download=False)
+            self._style(button, primary=False)
         elif state in ('downloaded', 'verifying'):
             button.setText(tr(USE))
             button.setAccessibleName(tr(USE))
             button.setEnabled(state == 'downloaded')
             button.setToolTip(tr(USE_TIP))
-            self._style(button, primary=False, download=False)
+            self._style(button, primary=False)
         else:                                   # absent, mismatch, failed
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
@@ -581,19 +615,11 @@ class ModelList(QWidget):
             button.setEnabled(can_download and not busy)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
-            self._style(button, primary=spec.recommended and state == 'absent', download=True)
+            self._style(button, primary=spec.recommended and state == 'absent')
 
     @staticmethod
-    def _style(button, primary, download):
-        theme.mark(button, PRIMARY_VARIANT if primary else None)
-        if download:
-            side = max(1, button.fontInfo().pixelSize())
-            colour = theme.BUTTON_TEXT_INVERTED if primary else theme.BUTTON_TEXT
-            button.setIcon(icons.icon('download-simple', side, qcolor(colour),
-                                      button.devicePixelRatioF()))
-            button.setIconSize(QSize(side, side))
-        else:
-            button.setIcon(QIcon())
+    def _style(button, primary):
+        button.set_variant('primary' if primary else 'default')
 
     # -- actions -----------------------------------------------------------------------------
     def act(self, key):

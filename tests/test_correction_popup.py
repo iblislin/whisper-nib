@@ -862,7 +862,7 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(self.popup.play_button.text(), '')
         self.assertFalse(self.popup.play_button.icon().isNull())
         self.assertEqual(self.popup.verify_button.text(), '標註')   # VERIFY_TEXT in zh_TW
-        self.assertFalse(self.popup.verify_button.icon().isNull())
+        self.assertIsNotNone(self.popup.verify_button.icon_rect())
         with open(cp.__file__, encoding='utf-8') as f:
             source = f.read()
         for glyph in ('▶', '✓', '↑', '↓'):

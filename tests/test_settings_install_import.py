@@ -35,9 +35,11 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QDialog, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
@@ -92,7 +94,7 @@ class Case(unittest.TestCase):
         self.field = self.setting.field
 
     def button(self, name):
-        return self.field.findChild(QPushButton, name)
+        return self.field.findChild(Button, name)
 
     def base_url_text(self):
         return self.setting.widget.text()

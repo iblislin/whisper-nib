@@ -13,8 +13,8 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
   opencc_keep and the replacements DSL: they load and save a list of items (rc.8: the stored
   form of these settings); a comma-separated string is still read, as the loader reads it.
 """
-from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QWidget
 
 from whisperwriter import config_models
 from whisperwriter import icons
@@ -24,7 +24,7 @@ from whisperwriter.key_capture import (
     ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
 from whisperwriter.semantic_qt import Dropdown, FocusFade, IconPrefixedInput, Message
-from whisperwriter.ui.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.chip_editor import ChipEditor
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE
@@ -166,7 +166,7 @@ class _Relay(QObject):
     event = Signal(object, bool)
 
 
-class KeyCaptureButton(QPushButton):
+class KeyCaptureButton(Button):
     """「錄製」: records the next key or chord.
 
     With a capture source (the live key listener) the recording uses exactly the backend that
@@ -183,7 +183,7 @@ class KeyCaptureButton(QPushButton):
     RECORDING_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Press the keys… (click again to cancel)')
 
     def __init__(self, source_provider=lambda: None, namer=chord_name, parent=None):
-        super().__init__(translate('settings_widgets', self.IDLE_TEXT), parent)
+        super().__init__(translate('settings_widgets', self.IDLE_TEXT), parent=parent)
         self.source_provider = source_provider
         self.namer = namer
         self.recorder = None
@@ -430,10 +430,9 @@ class WinHotkeyPanel(QWidget):
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.message = Message(None, '', variant='info')
         layout.addWidget(self.message)
-        self.free_button = QPushButton('')
-        self.free_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.free_button = Button('', 'primary')
         self.free_button.clicked.connect(self.free)
-        self.restore_button = QPushButton(translate('settings_widgets', 'Restore'))
+        self.restore_button = Button(translate('settings_widgets', 'Restore'))
         self.restore_button.clicked.connect(self.restore)
         self.message.add_action(self.free_button)
         self.message.add_action(self.restore_button)
@@ -510,12 +509,7 @@ class SoundDeviceInput(QWidget):
         self.dropdown = Dropdown()
         # rc.6 item 18 (c): an icon button; the word is its tooltip and its accessible name
         refresh = translate('settings_widgets', 'Refresh')
-        base = max(1, self.fontInfo().pixelSize())
-        self.refresh_button = QPushButton()
-        self.refresh_button.setProperty(VARIANT, ICON_VARIANT)
-        self.refresh_button.setIconSize(QSize(base, base))
-        self.refresh_button.setIcon(
-            icons.icon('arrows-clockwise', base, qcolor(theme.BUTTON_TEXT)))
+        self.refresh_button = Button(icon='arrows-clockwise')
         self.refresh_button.setToolTip(refresh)
         self.refresh_button.setAccessibleName(refresh)
         self.refresh_button.setAccessibleDescription(

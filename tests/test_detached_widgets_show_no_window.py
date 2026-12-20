@@ -32,7 +32,7 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -44,6 +44,7 @@ from whisperwriter import resources  # noqa: E402
 from whisperwriter import semantic_qt as sq  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button, is_loading, set_loading  # noqa: E402
 from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
 
 SRC = os.path.join(REPO, 'src', 'whisperwriter')
@@ -192,23 +193,23 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
                 self.assertNoWindow(field, change)
                 self.assertIsNone(field.badge_text())
 
-    # semantic_qt/loading.py: set_loading -----------------------------------------------------
+    # ui/widgets/buttons.py: set_loading ------------------------------------------------------
     def test_a_button_that_stops_loading_shows_no_window(self):
         host = self.host(QWidget(), height=200)
         QVBoxLayout(host)
-        button = QPushButton('Go')
+        button = Button('Go')
         host.layout().addWidget(button)
         settle()
-        sq.set_loading(button, True)
+        set_loading(button, True)
         settle()
 
         def toggle():
-            sq.set_loading(button, False)
-            sq.set_loading(button, True)                # on and off again in one turn
-            sq.set_loading(button, False)
+            set_loading(button, False)
+            set_loading(button, True)                # on and off again in one turn
+            set_loading(button, False)
 
         self.assertNoWindow(host, toggle)
-        self.assertFalse(sq.is_loading(button))
+        self.assertFalse(is_loading(button))
 
     # ui/widgets/chip_editor.py ---------------------------------------------------------------
     def test_a_chip_editor_that_loses_chips_shows_no_window(self):

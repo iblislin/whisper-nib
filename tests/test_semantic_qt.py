@@ -32,7 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import semantic_qt  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, Column, DecimalInput, Dropdown, Field, FocusFade, ListEditor, NumberInput,
+    Column, DecimalInput, Dropdown, Field, FocusFade, ListEditor, NumberInput,
     TextArea, TOGGLE, has_error_state,
 )
 from whisperwriter.semantic_qt import tokens  # noqa: E402
@@ -98,46 +98,12 @@ class SelfContained(unittest.TestCase):
     def test_readme_lists_every_exported_component(self):
         with open(os.path.join(PACKAGE, 'README.md'), encoding='utf-8') as f:
             readme = f.read()
-        for name in ('ButtonGroup', 'ListEditor', 'TextArea', 'NumberInput',
+        for name in ('ListEditor', 'TextArea', 'NumberInput',
                      'DecimalInput', 'Dropdown', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
                      'ChipEditor', 'LabeledInput', 'PathField',
                      'ScrollbarFade', 'install_theme_helpers'):
             self.assertIn(f'`{name}`', readme, name)
             self.assertIn(name, semantic_qt.__all__ + ['PromptLabel'], name)
-
-
-class ButtonGroupKeyboard(unittest.TestCase):
-    def setUp(self):
-        self.group = ButtonGroup(['auto', 'on', 'off'], 'on')
-        self.addCleanup(self.group.deleteLater)
-        self.seen = []
-        self.group.valueChanged.connect(self.seen.append)
-
-    def test_one_tab_stop_and_buttons_are_not_focusable(self):
-        self.assertEqual(self.group.focusPolicy(), Qt.StrongFocus)
-        for button in self.group.buttons:
-            self.assertEqual(button.focusPolicy(), Qt.NoFocus)
-
-    def test_left_right_home_end(self):
-        QTest.keyClick(self.group, Qt.Key_Right)
-        self.assertEqual(self.group.value(), 'off')
-        QTest.keyClick(self.group, Qt.Key_Right)          # stays at the end
-        self.assertEqual(self.group.value(), 'off')
-        QTest.keyClick(self.group, Qt.Key_Left)
-        self.assertEqual(self.group.value(), 'on')
-        QTest.keyClick(self.group, Qt.Key_Home)
-        self.assertEqual(self.group.value(), 'auto')
-        QTest.keyClick(self.group, Qt.Key_End)
-        self.assertEqual(self.group.value(), 'off')
-        self.assertEqual(self.seen, ['off', 'on', 'auto', 'off'])
-
-    def test_selected_is_primary_and_click_selects(self):
-        self.group.buttons[0].click()
-        self.assertEqual(self.group.value(), 'auto')
-        variants = [b.property('semantic') for b in self.group.buttons]
-        self.assertEqual(variants, ['primary', None, None])
-        positions = [b.property('semanticGroup') for b in self.group.buttons]
-        self.assertEqual(positions, ['first', 'middle', 'last'])
 
 
 class WheelOnlyWhenFocused(unittest.TestCase):

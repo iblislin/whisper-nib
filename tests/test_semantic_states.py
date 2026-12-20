@@ -11,8 +11,6 @@ the stylesheet text alone):
 - the pressed toggle's label is `.95` black (checkbox.css `input:active ~ label`);
 - a dropdown's current item is bold in its list (dropdown.css `.active.item`);
 - the waveform dims when disabled (slider.css `.ui.disabled.slider`);
-- a loading button (button.css `.ui.loading.button`): the text goes transparent, a ring with a
-  rotating arc takes its place;
 - the modal dimmer (dimmer.css): rgba(0,0,0,.85), faded in over 0.5 s behind a modal;
 - the palette's text colour is Semantic's rgba(0,0,0,.87), not pure black.
 
@@ -36,10 +34,10 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 # module by itself after the parallel shards.
 PARALLEL_SAFE = False
 
-from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QListWidget, QPlainTextEdit, QPushButton, QWidget, QLineEdit,
+    QApplication, QListWidget, QPlainTextEdit, QLineEdit,
 )
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -250,57 +248,6 @@ class WaveformDisabled(Themed):
         wave.setEnabled(False)
         off = darkest(image(wave))
         self.assertGreater(off, on, 'the disabled waveform is as dark as the enabled one')
-
-
-class LoadingButton(Themed):
-    def button(self, text='Save'):
-        b = QPushButton(text)
-        self.addCleanup(b.deleteLater)
-        b.setFixedSize(QSize(160, 44))
-        return b
-
-    def test_loading_hides_the_text_and_shows_a_spinner(self):
-        a = self.button('Save')
-        b = self.button('')
-        for each in (a, b):
-            sq.set_loading(each, True)
-            each.show()
-            each.findChild(sq.LoadingSpinner).set_phase(0.25)
-            each.findChild(sq.LoadingSpinner).stop()
-        APP.processEvents()
-        self.assertEqual(image(a), image(b), 'the text of a loading button is still visible')
-        self.assertTrue(sq.is_loading(a))
-
-    def test_the_spinner_animates_for_600_ms_and_stops_when_loading_ends(self):
-        b = self.button()
-        sq.set_loading(b, True)
-        b.show()
-        spinner = b.findChild(sq.LoadingSpinner)
-        self.assertEqual(spinner.animation.duration(), tokens.LOADER_MS)
-        self.assertEqual(tokens.LOADER_MS, 600)
-        self.assertEqual(spinner.animation.loopCount(), -1)
-        self.assertEqual(spinner.animation.state(), spinner.animation.State.Running)
-        sq.set_loading(b, False)
-        APP.processEvents()
-        self.assertFalse(sq.is_loading(b))
-        self.assertIsNone(b.findChild(sq.LoadingSpinner))
-
-    def test_the_button_keeps_its_size_and_is_not_disabled(self):
-        b = QPushButton('Save')
-        self.addCleanup(b.deleteLater)
-        before = b.sizeHint()
-        sq.set_loading(b, True)
-        self.assertEqual(b.sizeHint(), before)
-        self.assertTrue(b.isEnabled())
-
-    def test_the_ring_is_drawn_in_the_variant_colours(self):
-        grey, basic = self.button(), self.button()
-        basic.setProperty('semantic', 'basic')
-        for each in (grey, basic):
-            sq.set_loading(each, True)
-            each.show()
-        self.assertEqual(grey.findChild(sq.LoadingSpinner).arc_color(), tokens.LOADER_ARC)
-        self.assertEqual(basic.findChild(sq.LoadingSpinner).arc_color(), tokens.LOADER_ARC_BASIC)
 
 
 if __name__ == '__main__':

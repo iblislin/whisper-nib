@@ -232,15 +232,6 @@ PROGRESS_FILL_MS = 100                   # transition: width .1s ease
 # -- modal.css, what a message's actions still take from it (the modal itself is fomantic-qt's)
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
-# -- button.css .ui.loading.button + loader.css (Fomantic 2.9.4) ---------------------------------
-LOADER_SIZE_EM = 1.28571429              # ::before / ::after width and height
-LOADER_BORDER_EM = 0.2                   # border: .2em solid ...
-LOADER_MS = 600                          # animation: loader 0.6s infinite linear
-LOADER_TRACK = 'rgba(0, 0, 0, 0.15)'     # ::before ring
-LOADER_TRACK_BASIC = 'rgba(0, 0, 0, 0.1)'    # .ui.basic.loading.button::before
-LOADER_ARC = '#FFFFFF'                   # ::after, color: #fff
-LOADER_ARC_BASIC = '#767676'             # .ui.basic.loading.button::after
-
 # -- loader.css: the words of a .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4);
 # the ring is fomantic-qt's (`ui/widgets/loader.py`)
 LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the 2.28571429rem ring

@@ -42,8 +42,9 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor,
+    AttachedSegment, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor,
     NumberInput, PathField, TextArea,
 )
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
@@ -347,7 +348,7 @@ class FontRules(unittest.TestCase):
                 for widget in widgets:
                     if not isinstance(widget, (QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox,
                                                QPlainTextEdit, QAbstractItemView, QHeaderView,
-                                               QPushButton)):
+                                               QPushButton, Button)):
                         continue
                     checked += 1
                     self.assertEqual(self.drawn_px(widget), base,

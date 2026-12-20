@@ -71,14 +71,14 @@ class Walk(unittest.TestCase):
         self.assertTrue({'模型', '錄音', '後處理', '其他', '更新', '關於', '診斷', '修正'} <= titles, titles)
 
     def test_the_walk_reports_states_for_widgets_it_knows_have_them(self):
-        buttons = [r for r in self.rows if r.key() == 'QPushButton']
+        buttons = [r for r in self.rows if r.key() == 'QPushButton[primary]']      # the play button
         self.assertTrue(buttons)
         self.assertTrue(all({'hover', 'focus', 'pressed', 'disabled'} <= r.states for r in buttons))
         self.assertTrue(any('item:hover' in r.sub_states for r in self.rows if r.key() == 'QListView'))
 
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _line, cls in self.raw}
-        self.assertIn('QPushButton', classes)         # control: known to be created in src/whisperwriter/ui
+        self.assertIn('QLabel', classes)              # control: known to be created in src/whisperwriter/ui
         self.assertTrue(all(not path.startswith(('semantic_qt/', 'ui/widgets/')) for path, _l, _c in self.raw))
 
     # -- the registry against the walk ---------------------------------------------------------
@@ -109,10 +109,10 @@ class Walk(unittest.TestCase):
 
     def test_every_state_loading_the_registry_claims_is_a_real_api(self):
         # `loading: yes` on the buttons is `set_loading`; the other elements do not claim it
-        from whisperwriter import semantic_qt
-        self.assertTrue(callable(semantic_qt.set_loading))
+        from whisperwriter.ui.widgets.buttons import Button
+        self.assertTrue(callable(Button.set_loading))
         claimed = [e.name for e in reg.ELEMENTS if e.states.get('loading') == reg.Y]
-        self.assertEqual(claimed, ['Button (grey, primary, basic)'])
+        self.assertEqual(claimed, ['Button (grey, primary, basic, red)'])
 
     def test_no_state_is_still_missing(self):
         missing = [(e.name, s) for e in reg.ELEMENTS for s, v in e.states.items() if v == reg.N]

@@ -180,8 +180,7 @@ class CancelButtons(unittest.TestCase):
             from fomantic_qt.contrib.download import DownloadRow
             from whisperwriter.ui.transcripts_view import QueueItem
             from whisperwriter.ui.export_toolbox import ExportToolbox
-            from whisperwriter.ui.stylesheet import ROLE, VARIANT
-
+            
             def side(button):
                 button.show()
                 app.processEvents()
@@ -199,16 +198,14 @@ class CancelButtons(unittest.TestCase):
                 'updates': side(row.cancel_button), 'queue': side(item.cancel_button),
                 'export': side(box.audio_cancel_button),
                 'updates_variant': row.cancel_button.variant,
-                'queue_variant': [item.cancel_button.property(VARIANT),
-                                  item.cancel_button.property(ROLE)],
-                'export_variant': [box.audio_cancel_button.property(VARIANT),
-                                   box.audio_cancel_button.property(ROLE)],
+                'queue_variant': [item.cancel_button.kind, item.cancel_button.variant],
+                'export_variant': [box.audio_cancel_button.kind, box.audio_cancel_button.variant],
             }))
         ''')
         facts = json.loads(out[-1])
         self.assertEqual(facts['updates_variant'], 'default')
-        self.assertEqual(facts['queue_variant'], [None, None])
-        self.assertEqual(facts['export_variant'], [None, None])
+        self.assertEqual(facts['queue_variant'], ['default', 'default'])
+        self.assertEqual(facts['export_variant'], ['default', 'default'])
         self.assertEqual(facts['updates'], '#e0e1e2', 'control: the Updates cancel is grey')
         self.assertEqual(facts['queue'], facts['updates'])
         self.assertEqual(facts['export'], facts['updates'])
