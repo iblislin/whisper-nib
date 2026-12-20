@@ -548,7 +548,7 @@ class ReadTests(UiTestCase):
 
 def table_rows(table):
     """The text of every body cell of a semantic_qt Table, zero-width breaks removed."""
-    return [[table.cell(r, c).text().replace('​', '') for c in range(table.column_count())]
+    return [[table.cell(r, c) for c in range(table.column_count())]
             for r in range(table.row_count())]
 
 
@@ -596,7 +596,7 @@ class DoneListTests(UiTestCase):
 
     def test_headers_name_the_columns(self):
         win = self.listen_window()
-        self.assertEqual([win.done_table.header_cell(c).text() for c in range(4)],
+        self.assertEqual(list(win.done_table.headers),
                          ['編號', '類型', '長度', '內容'])
 
     def test_long_text_is_cut_to_20_characters(self):
@@ -629,27 +629,30 @@ class DoneListTests(UiTestCase):
         self.assertEqual(win.done_title.text(), '已完成（1 段）')
 
     def test_an_unchanged_list_is_not_rebuilt(self):
-        # Table.set_rows reparents every old cell (a native window each on Windows); a skip
-        # or a visit that changes nothing must not pay for that.
+        # a rebuild lays the whole table out again (and, with the old grid table, made a native
+        # window per cell on Windows); a skip or a visit that changes nothing must not pay for
+        # that. The table's row tuple is new on every set_rows (#205).
         self.saved(ROWS[0][0], 'A')
         self.saved(ROWS[1][0], 'B')
         win = self.listen_window()
-        cell = win.done_table.cell(0, 0)
+        cell = win.done_table.rows
         win.skip_button.click()                               # the list is the same afterwards
-        self.assertIs(win.done_table.cell(0, 0), cell)
+        self.assertIs(win.done_table.rows, cell)
         win.open_done('free-001')
         win.cancel_edit()
-        self.assertIs(win.done_table.cell(0, 0), cell)
+        self.assertIs(win.done_table.rows, cell)
         win.open_done('free-001')
         win.ref_edit.setPlainText('A2')
         win.save_button.click()                               # the text changed: rebuilt
-        self.assertIsNot(win.done_table.cell(0, 0), cell)
+        self.assertIsNot(win.done_table.rows, cell)
         self.assertEqual(table_rows(win.done_table)[0][3], 'A2')
 
     def test_clicking_a_row_opens_the_clip(self):
         clip = self.saved()
         win = self.listen_window()
-        QTest.mouseClick(win.done_table.cell(0, 3), Qt.LeftButton)
+        table = win.done_table
+        QTest.mouseClick(table, Qt.LeftButton, Qt.NoModifier,
+                         table.cell_rect(0, 3).center().toPoint())
         self.assertEqual(win.editing_id, clip['id'])
 
     def test_opening_plays_the_saved_audio_and_loads_the_text(self):
