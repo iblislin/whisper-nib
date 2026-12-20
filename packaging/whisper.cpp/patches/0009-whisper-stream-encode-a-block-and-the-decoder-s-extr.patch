@@ -1,7 +1,7 @@
 From d4f19405403178d2a6258eb8aed07ada45b16d2c Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sun, 20 Dec 2026 01:48:49 +0800
-Subject: [PATCH 09/10] whisper-stream : encode a block and the decoder's extra
+Subject: [PATCH 09/13] whisper-stream : encode a block and the decoder's extra
  look in one pass
 
 With decoding on, each block step ran the encoder twice: the block

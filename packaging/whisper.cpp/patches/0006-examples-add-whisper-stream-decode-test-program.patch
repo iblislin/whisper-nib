@@ -1,7 +1,7 @@
 From 348454d4278ad14704ba2bc553c3a3f72fbf20a6 Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Sun, 20 Dec 2026 00:18:25 +0800
-Subject: [PATCH 06/10] examples : add whisper-stream-decode test program
+Subject: [PATCH 06/13] examples : add whisper-stream-decode test program
 
 Plays takes to a decoding stream in 30 ms chunks and writes one JSON
 line per decode (committed and provisional text and tokens, the step's

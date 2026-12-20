@@ -1,0 +1,572 @@
+From 362117ad96b367771e48a3503440104082653c3e Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 11:04:56 +0800
+Subject: [PATCH 11/13] whisper : add a LoRA adapter to the block encoder
+ (internal)
+
+The block encoder can now run with a LoRA adapter on the query, key,
+value, out, mlp.0 and mlp.2 projections of every layer: an adapted
+projection computes W x + b + B(A x) in the encoder call, the model's
+weights stay as they are, and whisper_encode / whisper_full never see
+the adapter. One model thus serves the offline pass unchanged and the
+block-causal stream with the adapter on.
+
+whisper_lora_load reads the adapter from a GGUF file (keys and tensor
+names in the comment above it) onto the device of the context's first
+backend. It refuses a file of another format version, of other shapes,
+or made for another model: the file lists the fingerprints of the
+model files it belongs to (FNV-1a 64 over the stored bytes of the first
+and the last encoder layer's query weight; a LoRA-merged fine-tune
+keeps the base model's norms and biases, so only weights tell them
+apart). alpha/rank (2 for r6-blockcausal1) is a power of two, so it is
+folded into B when loading, which is exact; the graph then has no scale
+op. The first adapter set on an encoder re-reserves its compute buffer
+for the larger graph (18 -> 25 MB).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/whisper-block.h |  36 ++++
+ src/whisper.cpp     | 401 +++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 415 insertions(+), 22 deletions(-)
+
+diff --git a/src/whisper-block.h b/src/whisper-block.h
+index 9fb074b..0e5b65a 100644
+--- a/src/whisper-block.h
++++ b/src/whisper-block.h
+@@ -5,6 +5,8 @@
+ 
+ #include "whisper.h"
+ 
++#include <stddef.h>
++
+ // Encodes the audio context a block at a time. One call encodes the encoder frames
+ // [past, past + n_query), where past is the number of frames already kept: those frames attend
+ // to the cached keys/values of the kept frames and to each other (full attention inside the
+@@ -42,6 +44,40 @@ int whisper_block_encoder_n_past(const struct whisper_block_encoder * be);
+ // Returns WHISPER_BLOCK_OK or WHISPER_BLOCK_ERR_ARG.
+ int whisper_block_encoder_set_n_past(struct whisper_block_encoder * be, int n_past);
+ 
++// A LoRA adapter for the encoder's projections (query, key, value, out, mlp.0, mlp.2 of every
++// layer), read from a GGUF file. It never changes the model's weights: an encoder call with the
++// adapter computes W x + scale*B(A x) (plus the bias) for every adapted projection, and the
++// model's own encoder (whisper_encode, whisper_full) never sees it.
++struct whisper_lora;
++
++enum whisper_lora_status {
++    WHISPER_LORA_OK         =  0,
++    WHISPER_LORA_ERR_FILE   = -1, // cannot open or read the file, or it is not GGUF
++    WHISPER_LORA_ERR_FORMAT = -2, // not a whisper encoder LoRA adapter, or a newer format version
++    WHISPER_LORA_ERR_MODEL  = -3, // made for another base model (fingerprint or shapes differ)
++    WHISPER_LORA_ERR_MEM    = -4,
++};
++
++// The adapter's tensors are stored on ctx's first backend; ctx must outlive the adapter.
++// Returns nullptr on failure with *status (if not nullptr) set to a whisper_lora_status.
++struct whisper_lora * whisper_lora_load(struct whisper_context * ctx, const char * path, int * status);
++
++void whisper_lora_free(struct whisper_lora * lora);
++
++// The block and look-ahead sizes (encoder frames) the adapter was trained for.
++int whisper_lora_block_frames(const struct whisper_lora * lora);
++int whisper_lora_lookahead_frames(const struct whisper_lora * lora);
++
++// The fingerprint whisper_lora_load compares with the adapter's base.fingerprints, as text
++// ("fnv1a64:" and 16 hex digits), into buf (at least 25 bytes). Returns 0, or -1 when the model
++// does not have the layout.
++int whisper_lora_model_fingerprint(struct whisper_context * ctx, char * buf, size_t size);
++
++// The adapter used by the encoder's later calls (nullptr: none). It must belong to the encoder's
++// context. Changing it does not change the kept keys/values: the caller resets first.
++// Returns a whisper_block_status (ERR_MEM if the larger compute buffer cannot be allocated).
++int whisper_block_encoder_set_lora(struct whisper_block_encoder * be, const struct whisper_lora * lora);
++
+ // mel is laid out [n_mels][n_len]; the call reads only the mel frames the two convolutions
+ // need around the requested encoder frames, with zero padding at mel frame 0 and at mel frame
+ // n_len (as the full encoder pads at 0 and at 3000). Returns a whisper_block_status.
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index e8e67d6..7ddb5f3 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -7,6 +7,7 @@
+ #include "ggml-cpp.h"
+ #include "ggml-alloc.h"
+ #include "ggml-backend.h"
++#include "gguf.h"
+ 
+ #ifdef WHISPER_USE_COREML
+ #include "coreml/whisper-encoder.h"
+@@ -4078,6 +4079,61 @@ int whisper_encode(struct whisper_context * ctx, int offset, int n_threads) {
+ // block-causal incremental encoder (internal, see whisper-block.h; driven by whisper-stream.cpp)
+ //
+ 
++// the adapted projections of an encoder layer, in the order of WHISPER_LORA_TARGETS
++enum whisper_lora_target {
++    WHISPER_LORA_Q = 0,
++    WHISPER_LORA_K,
++    WHISPER_LORA_V,
++    WHISPER_LORA_O,
++    WHISPER_LORA_FC1,
++    WHISPER_LORA_FC2,
++    WHISPER_LORA_N_TARGET,
++};
++
++struct whisper_lora_layer {
++    ggml_tensor * a[WHISPER_LORA_N_TARGET] = {}; // [n_in, rank]
++    ggml_tensor * b[WHISPER_LORA_N_TARGET] = {}; // [rank, n_out]
++};
++
++struct whisper_lora {
++    const whisper_context * wctx = nullptr;
++
++    std::vector<whisper_lora_layer> layers;
++    float scale = 1.0f; // alpha / rank
++    float scale_graph = 1.0f; // the scale the graph applies (1 when B already carries it)
++
++    int block_frames     = 0;
++    int lookahead_frames = 0;
++
++    ggml_context        * ctx = nullptr; // the tensors' metadata (from the GGUF file)
++    ggml_backend_buffer_t buf = nullptr;
++};
++
++// x through an encoder projection: W x (+ b), and with an adapter + scale*B(A x)
++static struct ggml_tensor * whisper_block_proj(
++        struct ggml_context * ctx0,
++        const whisper_lora  * lora,
++                        int   il,
++                        int   target,
++         struct ggml_tensor * w,
++         struct ggml_tensor * b,
++         struct ggml_tensor * x) {
++    struct ggml_tensor * cur = ggml_mul_mat(ctx0, w, x);
++    if (b) {
++        cur = ggml_add(ctx0, cur, b);
++    }
++    if (lora) {
++        const auto & l = lora->layers[il];
++        struct ggml_tensor * ax  = ggml_mul_mat(ctx0, l.a[target], x);
++        struct ggml_tensor * bax = ggml_mul_mat(ctx0, l.b[target], ax);
++        if (lora->scale_graph != 1.0f) {
++            bax = ggml_scale(ctx0, bax, lora->scale_graph);
++        }
++        cur = ggml_add(ctx0, cur, bax);
++    }
++    return cur;
++}
++
+ struct whisper_block_encoder {
+     whisper_context * wctx = nullptr;
+ 
+@@ -4098,6 +4154,9 @@ struct whisper_block_encoder {
+ 
+     bool gelu_erf = true; // exact GELU (as PyTorch); ggml_gelu is the tanh approximation
+ 
++    const whisper_lora * lora = nullptr; // the adapter of the next calls (nullptr: none)
++    bool lora_reserved = false;          // the compute buffer was sized for a graph with an adapter
++
+     std::vector<float> inp_mel;
+     std::vector<float> inp_mask;
+     std::vector<float> out;
+@@ -4115,8 +4174,10 @@ static void whisper_block_mel_window(int a, int n_query, int n_len, int & s, int
+ // n_query2 > 0: in addition, frames [n_past + n_keep, n_past + n_keep + n_query2) as a second query
+ // (rows n_query on) that attends to the kept frames, the first n_keep frames of the first query and
+ // to itself, through a mask (input "blk_mask"); the convolutions run once over the frames of both.
++// lora: the adapter applied to the projections (nullptr: none).
+ static struct ggml_cgraph * whisper_build_graph_block(
+         whisper_block_encoder & be,
++           const whisper_lora * lora,
+                           int   n_past,
+                           int   n_query,
+                           int   n_keep,
+@@ -4196,9 +4257,9 @@ static struct ggml_cgraph * whisper_build_graph_block(
+         cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.attn_ln_0_w), layer.attn_ln_0_b);
+ 
+         {
+-            struct ggml_tensor * Qcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_q_w, cur), layer.attn_q_b);
+-            struct ggml_tensor * Kcur = ggml_mul_mat(ctx0, layer.attn_k_w, cur);
+-            struct ggml_tensor * Vcur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_v_w, cur), layer.attn_v_b);
++            struct ggml_tensor * Qcur = whisper_block_proj(ctx0, lora, il, WHISPER_LORA_Q, layer.attn_q_w, layer.attn_q_b, cur);
++            struct ggml_tensor * Kcur = whisper_block_proj(ctx0, lora, il, WHISPER_LORA_K, layer.attn_k_w, nullptr,         cur);
++            struct ggml_tensor * Vcur = whisper_block_proj(ctx0, lora, il, WHISPER_LORA_V, layer.attn_v_w, layer.attn_v_b, cur);
+ 
+             // write this call's keys/values after the kept frames; frames beyond n_keep are
+             // overwritten by the next call
+@@ -4230,16 +4291,16 @@ static struct ggml_cgraph * whisper_build_graph_block(
+             }
+         }
+ 
+-        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.attn_ln_1_w, cur), layer.attn_ln_1_b);
++        cur = whisper_block_proj(ctx0, lora, il, WHISPER_LORA_O, layer.attn_ln_1_w, layer.attn_ln_1_b, cur);
+         cur = ggml_add(ctx0, cur, inpL);
+ 
+         struct ggml_tensor * inpFF = cur;
+ 
+         cur = ggml_norm(ctx0, inpFF, hparams.eps);
+         cur = ggml_add(ctx0, ggml_mul(ctx0, cur, layer.mlp_ln_w), layer.mlp_ln_b);
+-        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.mlp_0_w, cur), layer.mlp_0_b);
++        cur = whisper_block_proj(ctx0, lora, il, WHISPER_LORA_FC1, layer.mlp_0_w, layer.mlp_0_b, cur);
+         cur = be.gelu_erf ? ggml_gelu_erf(ctx0, cur) : ggml_gelu(ctx0, cur);
+-        cur = ggml_add(ctx0, ggml_mul_mat(ctx0, layer.mlp_1_w, cur), layer.mlp_1_b);
++        cur = whisper_block_proj(ctx0, lora, il, WHISPER_LORA_FC2, layer.mlp_1_w, layer.mlp_1_b, cur);
+ 
+         inpL = ggml_add(ctx0, cur, inpFF);
+     }
+@@ -4256,6 +4317,29 @@ static struct ggml_cgraph * whisper_build_graph_block(
+     return gf;
+ }
+ 
++// (re)creates the compute buffer for the worst case, a full query (and second query) over the
++// longest past, with the adapter's projections if lora is not nullptr
++static bool whisper_block_encoder_reserve(whisper_block_encoder & be, const whisper_lora * lora) {
++    if (be.sched.sched) {
++        ggml_backend_sched_free(be.sched.sched);
++        be.sched.sched = nullptr;
++    }
++    const int n_rows = be.max_query + be.max_query2;
++    const int n_past = be.n_ctx - n_rows;
++    int s, e, drop;
++    whisper_block_mel_window(n_past, n_rows, 2*be.n_ctx, s, e, drop);
++    const bool ok = whisper_sched_graph_init(be.sched, be.backends, [&]() {
++        return whisper_build_graph_block(be, lora, n_past, be.max_query, be.max_query, be.max_query2, e - s, drop);
++    });
++    if (!ok) {
++        WHISPER_LOG_ERROR("%s: failed to init the block allocator\n", __func__);
++        return false;
++    }
++    be.lora_reserved = lora != nullptr;
++    WHISPER_LOG_INFO("%s: compute buffer (block%s) = %7.2f MB\n", __func__, lora ? ", adapter" : "", whisper_sched_size(be.sched)/1e6);
++    return true;
++}
++
+ struct whisper_block_encoder * whisper_block_encoder_init(struct whisper_context * ctx, int max_query, int max_query2, bool gelu_erf) {
+     if (!ctx) {
+         return nullptr;
+@@ -4304,21 +4388,9 @@ struct whisper_block_encoder * whisper_block_encoder_init(struct whisper_context
+         WHISPER_LOG_INFO("%s: block cache size = %7.2f MB\n", __func__, 2.0*ggml_nbytes(be->k)/1e6);
+     }
+ 
+-    // compute buffer: the worst case is a full query (and second query) over the longest past
+-    {
+-        const int n_rows = max_query + max_query2;
+-        const int n_past = be->n_ctx - n_rows;
+-        int s, e, drop;
+-        whisper_block_mel_window(n_past, n_rows, 2*be->n_ctx, s, e, drop);
+-        const bool ok = whisper_sched_graph_init(be->sched, be->backends, [&]() {
+-            return whisper_build_graph_block(*be, n_past, max_query, max_query, max_query2, e - s, drop);
+-        });
+-        if (!ok) {
+-            WHISPER_LOG_ERROR("%s: failed to init the block allocator\n", __func__);
+-            whisper_block_encoder_free(be);
+-            return nullptr;
+-        }
+-        WHISPER_LOG_INFO("%s: compute buffer (block) = %7.2f MB\n", __func__, whisper_sched_size(be->sched)/1e6);
++    if (!whisper_block_encoder_reserve(*be, nullptr)) {
++        whisper_block_encoder_free(be);
++        return nullptr;
+     }
+ 
+     return be;
+@@ -4386,7 +4458,7 @@ static int whisper_block_encode_impl(
+ 
+     auto & sched = be->sched.sched;
+ 
+-    ggml_cgraph * gf = whisper_build_graph_block(*be, n_past, n_query, n_keep, n_query2, e - s, drop);
++    ggml_cgraph * gf = whisper_build_graph_block(*be, be->lora, n_past, n_query, n_keep, n_query2, e - s, drop);
+ 
+     if (!ggml_backend_sched_alloc_graph(sched, gf)) {
+         WHISPER_LOG_ERROR("%s: failed to allocate the graph\n", __func__);
+@@ -4466,6 +4538,291 @@ const float * whisper_block_encoder_output(const struct whisper_block_encoder *
+     return be->out.data();
+ }
+ 
++int whisper_block_encoder_set_lora(struct whisper_block_encoder * be, const struct whisper_lora * lora) {
++    if (!be || (lora && lora->wctx != be->wctx)) {
++        return WHISPER_BLOCK_ERR_ARG;
++    }
++    if (lora && !be->lora_reserved && !whisper_block_encoder_reserve(*be, lora)) {
++        // back to a buffer for the plain graph, which is never larger
++        be->lora = nullptr;
++        return whisper_block_encoder_reserve(*be, nullptr) ? WHISPER_BLOCK_ERR_MEM : WHISPER_BLOCK_ERR_RUN;
++    }
++    be->lora = lora;
++    return WHISPER_BLOCK_OK;
++}
++
++//
++// LoRA adapter for the block encoder (internal, see whisper-block.h)
++//
++// The file is GGUF (format version WHISPER_LORA_FORMAT_VERSION) with these keys:
++//   general.architecture                    "whisper"
++//   general.type                            "adapter"
++//   adapter.type                            "lora"
++//   adapter.lora.alpha                      f32; scale = alpha / rank
++//   whisper.adapter.format_version          u32
++//   whisper.adapter.target                  "encoder"
++//   whisper.adapter.block_frames            u32, encoder frames per block it was trained for
++//   whisper.adapter.lookahead_frames        u32, look-ahead frames encoded with a block
++//   whisper.adapter.base.fingerprints       array of strings: whisper_lora_model_fingerprint of
++//                                           every ggml file of the base model it was made for
++// and per layer i and projection P in query, key, value, out, mlp.0, mlp.2 the tensors
++//   encoder.blocks.<i>.attn.<P>.weight.lora_a   [n_in, rank]   (attn.<P> for the first four)
++//   encoder.blocks.<i>.attn.<P>.weight.lora_b   [rank, n_out]
++// in f16 or f32. Other keys (names, licence, provenance) are not read.
++
++#define WHISPER_LORA_FORMAT_VERSION 1
++
++static const char * const WHISPER_LORA_TARGETS[WHISPER_LORA_N_TARGET] = {
++    "attn.query", "attn.key", "attn.value", "attn.out", "mlp.0", "mlp.2",
++};
++
++// FNV-1a, 64 bit
++static uint64_t whisper_fnv1a64(uint64_t h, const uint8_t * p, size_t n) {
++    for (size_t i = 0; i < n; ++i) {
++        h ^= p[i];
++        h *= 0x100000001b3ull;
++    }
++    return h;
++}
++
++// the stored bytes of the first and the last encoder layer's query weight, hashed in that order:
++// tells one model file's encoder from another's (a LoRA-merged fine-tune keeps the base model's
++// layer norms and biases, so those cannot tell them apart), and is cheap to read back
++int whisper_lora_model_fingerprint(struct whisper_context * ctx, char * buf, size_t size) {
++    if (!ctx || !buf || size < 25 || ctx->model.layers_encoder.empty()) {
++        return -1;
++    }
++    uint64_t h = 0xcbf29ce484222325ull;
++    std::vector<uint8_t> bytes;
++    for (const auto * layer : { &ctx->model.layers_encoder.front(), &ctx->model.layers_encoder.back() }) {
++        const ggml_tensor * t = layer->attn_q_w;
++        if (!t || !t->buffer) {
++            return -1;
++        }
++        bytes.resize(ggml_nbytes(t));
++        ggml_backend_tensor_get(t, bytes.data(), 0, bytes.size());
++        h = whisper_fnv1a64(h, bytes.data(), bytes.size());
++    }
++    snprintf(buf, size, "fnv1a64:%016llx", (unsigned long long) h);
++    return 0;
++}
++
++void whisper_lora_free(struct whisper_lora * lora) {
++    if (!lora) {
++        return;
++    }
++    if (lora->buf) {
++        ggml_backend_buffer_free(lora->buf);
++    }
++    if (lora->ctx) {
++        ggml_free(lora->ctx);
++    }
++    delete lora;
++}
++
++int whisper_lora_block_frames(const struct whisper_lora * lora) {
++    return lora ? lora->block_frames : 0;
++}
++
++int whisper_lora_lookahead_frames(const struct whisper_lora * lora) {
++    return lora ? lora->lookahead_frames : 0;
++}
++
++struct whisper_lora * whisper_lora_load(struct whisper_context * ctx, const char * path, int * status) {
++    int dummy;
++    int & st = status ? *status : dummy;
++    st = WHISPER_LORA_OK;
++    if (!ctx || !path) {
++        st = WHISPER_LORA_ERR_FILE;
++        return nullptr;
++    }
++
++    ggml_context * meta = nullptr;
++    gguf_init_params gp = { /*.no_alloc =*/ true, /*.ctx =*/ &meta };
++    gguf_context * g = gguf_init_from_file(path, gp);
++    if (!g) {
++        WHISPER_LOG_ERROR("%s: cannot read %s as GGUF\n", __func__, path);
++        st = WHISPER_LORA_ERR_FILE;
++        return nullptr;
++    }
++
++    auto * lora = new (std::nothrow) whisper_lora;
++    if (!lora) {
++        gguf_free(g);
++        ggml_free(meta);
++        st = WHISPER_LORA_ERR_MEM;
++        return nullptr;
++    }
++    lora->wctx = ctx;
++    lora->ctx  = meta;
++
++    auto fail = [&](int code, const char * why) -> whisper_lora * {
++        WHISPER_LOG_ERROR("whisper_lora_load: %s: %s\n", path, why);
++        gguf_free(g);
++        whisper_lora_free(lora);
++        st = code;
++        return nullptr;
++    };
++    auto get_str = [&](const char * key) -> std::string {
++        const int64_t id = gguf_find_key(g, key);
++        return id >= 0 && gguf_get_kv_type(g, id) == GGUF_TYPE_STRING ? gguf_get_val_str(g, id) : "";
++    };
++    auto get_u32 = [&](const char * key, uint32_t & v) -> bool {
++        const int64_t id = gguf_find_key(g, key);
++        if (id < 0 || gguf_get_kv_type(g, id) != GGUF_TYPE_UINT32) return false;
++        v = gguf_get_val_u32(g, id);
++        return true;
++    };
++
++    if (get_str("general.architecture") != "whisper" || get_str("general.type") != "adapter" ||
++        get_str("adapter.type") != "lora" || get_str("whisper.adapter.target") != "encoder") {
++        return fail(WHISPER_LORA_ERR_FORMAT, "not a whisper encoder LoRA adapter");
++    }
++    uint32_t version = 0, block = 0, look = 0;
++    if (!get_u32("whisper.adapter.format_version", version) || version == 0) {
++        return fail(WHISPER_LORA_ERR_FORMAT, "no format version");
++    }
++    if (version > WHISPER_LORA_FORMAT_VERSION) {
++        return fail(WHISPER_LORA_ERR_FORMAT, "a newer format version than this build reads");
++    }
++    if (!get_u32("whisper.adapter.block_frames", block) || !get_u32("whisper.adapter.lookahead_frames", look) ||
++        block == 0 || block > (uint32_t) ctx->model.hparams.n_audio_ctx || look > (uint32_t) ctx->model.hparams.n_audio_ctx) {
++        return fail(WHISPER_LORA_ERR_FORMAT, "no block or look-ahead size");
++    }
++    lora->block_frames     = (int) block;
++    lora->lookahead_frames = (int) look;
++    float alpha = 0.0f;
++    {
++        const int64_t id = gguf_find_key(g, "adapter.lora.alpha");
++        if (id < 0 || gguf_get_kv_type(g, id) != GGUF_TYPE_FLOAT32 || !std::isfinite(alpha = gguf_get_val_f32(g, id))) {
++            return fail(WHISPER_LORA_ERR_FORMAT, "no adapter.lora.alpha");
++        }
++    }
++
++    // the base model
++    {
++        char fp[32];
++        if (whisper_lora_model_fingerprint(ctx, fp, sizeof fp) != 0) {
++            return fail(WHISPER_LORA_ERR_MODEL, "the model has no encoder to fingerprint");
++        }
++        const int64_t id = gguf_find_key(g, "whisper.adapter.base.fingerprints");
++        if (id < 0 || gguf_get_kv_type(g, id) != GGUF_TYPE_ARRAY || gguf_get_arr_type(g, id) != GGUF_TYPE_STRING) {
++            return fail(WHISPER_LORA_ERR_FORMAT, "no whisper.adapter.base.fingerprints");
++        }
++        bool found = false;
++        for (size_t i = 0; i < gguf_get_arr_n(g, id) && !found; ++i) {
++            found = strcmp(gguf_get_arr_str(g, id, i), fp) == 0;
++        }
++        if (!found) {
++            WHISPER_LOG_ERROR("%s: the model's fingerprint %s is not among the adapter's base models\n", __func__, fp);
++            return fail(WHISPER_LORA_ERR_MODEL, "made for another base model");
++        }
++    }
++
++    // the tensors: every layer's six projections, shapes against the model's
++    const auto & hp = ctx->model.hparams;
++    const int n_layer = hp.n_audio_layer;
++    const int64_t n_expected = (int64_t) n_layer*WHISPER_LORA_N_TARGET*2;
++    if (gguf_get_n_tensors(g) != n_expected) {
++        return fail(WHISPER_LORA_ERR_MODEL, "tensor count differs from the model's layers");
++    }
++    lora->layers.resize(n_layer);
++    int64_t rank = -1;
++    for (int il = 0; il < n_layer; ++il) {
++        const auto & layer = ctx->model.layers_encoder[il];
++        const ggml_tensor * w[WHISPER_LORA_N_TARGET] = {
++            layer.attn_q_w, layer.attn_k_w, layer.attn_v_w, layer.attn_ln_1_w, layer.mlp_0_w, layer.mlp_1_w,
++        };
++        for (int t = 0; t < WHISPER_LORA_N_TARGET; ++t) {
++            const std::string base = "encoder.blocks." + std::to_string(il) + "." + WHISPER_LORA_TARGETS[t] + ".weight.lora_";
++            ggml_tensor * a = ggml_get_tensor(meta, (base + "a").c_str());
++            ggml_tensor * b = ggml_get_tensor(meta, (base + "b").c_str());
++            if (!a || !b) {
++                return fail(WHISPER_LORA_ERR_MODEL, ("missing " + base + "a/b").c_str());
++            }
++            const int64_t n_in = w[t]->ne[0], n_out = w[t]->ne[1];
++            if (rank < 0) {
++                rank = a->ne[1];
++            }
++            if ((a->type != GGML_TYPE_F16 && a->type != GGML_TYPE_F32) || a->type != b->type ||
++                ggml_n_dims(a) != 2 || ggml_n_dims(b) != 2 || rank <= 0 ||
++                a->ne[0] != n_in || a->ne[1] != rank || b->ne[0] != rank || b->ne[1] != n_out) {
++                return fail(WHISPER_LORA_ERR_MODEL, ("shape or type of " + base + "a/b").c_str());
++            }
++            lora->layers[il].a[t] = a;
++            lora->layers[il].b[t] = b;
++        }
++    }
++    lora->scale = alpha/(float) rank;
++    lora->scale_graph = lora->scale;
++    // a power-of-two scale is exact in B's own precision (alpha 64, rank 32: 2): B carries it and the
++    // graph has no scale op. The same product in exact arithmetic; on the GPUs the outputs move by
++    // fp16 rounding, as with any change of the op sequence.
++    int exp2 = 0;
++    const bool fold = std::frexp(lora->scale, &exp2) == 0.5f;
++
++    // on the device of the context's first backend (where the block encoder's cache lives)
++    {
++        std::vector<ggml_backend_t> backends = whisper_backend_init(ctx->params);
++        if (backends.empty()) {
++            return fail(WHISPER_LORA_ERR_MEM, "no backend");
++        }
++        lora->buf = ggml_backend_alloc_ctx_tensors_from_buft(meta, ggml_backend_get_default_buffer_type(backends[0]));
++        for (auto & b : backends) {
++            ggml_backend_free(b);
++        }
++        if (!lora->buf) {
++            return fail(WHISPER_LORA_ERR_MEM, "cannot allocate the adapter's tensors");
++        }
++        ggml_backend_buffer_set_usage(lora->buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
++    }
++    {
++        FILE * f = ggml_fopen(path, "rb");
++        if (!f) {
++            return fail(WHISPER_LORA_ERR_FILE, "cannot reopen the file");
++        }
++        std::vector<uint8_t> data;
++        const size_t base = gguf_get_data_offset(g);
++        bool ok = true;
++        for (int64_t i = 0; i < gguf_get_n_tensors(g) && ok; ++i) {
++            ggml_tensor * t = ggml_get_tensor(meta, gguf_get_tensor_name(g, i));
++            data.resize(t ? ggml_nbytes(t) : 0);
++            ok = t && fseek(f, (long) (base + gguf_get_tensor_offset(g, i)), SEEK_SET) == 0 &&
++                 fread(data.data(), 1, data.size(), f) == data.size();
++            if (ok && fold && strstr(ggml_get_name(t), ".lora_b")) {
++                const size_t n = (size_t) ggml_nelements(t);
++                if (t->type == GGML_TYPE_F16) {
++                    auto * h = (ggml_fp16_t *) data.data();
++                    for (size_t j = 0; j < n && ok; ++j) {
++                        const float v = ggml_fp16_to_fp32(h[j])*lora->scale;
++                        ok = std::fabs(v) <= 65504.0f; // still a finite f16 (LoRA weights are far smaller)
++                        h[j] = ggml_fp32_to_fp16(v);
++                    }
++                } else {
++                    auto * f32 = (float *) data.data();
++                    for (size_t j = 0; j < n; ++j) f32[j] *= lora->scale;
++                }
++            }
++            if (ok) {
++                ggml_backend_tensor_set(t, data.data(), 0, data.size());
++            }
++        }
++        fclose(f);
++        if (!ok) {
++            return fail(WHISPER_LORA_ERR_FILE, "cannot read the tensors");
++        }
++        if (fold) {
++            lora->scale_graph = 1.0f;
++        }
++    }
++
++    gguf_free(g);
++    WHISPER_LOG_INFO("%s: %s: %d layers, rank %lld, scale %.3f, block %d + look-ahead %d frames, %.2f MB\n", __func__,
++            path, n_layer, (long long) rank, lora->scale, lora->block_frames, lora->lookahead_frames,
++            ggml_backend_buffer_get_size(lora->buf)/1e6);
++    return lora;
++}
++
+ const float * whisper_block_mel_filters(struct whisper_context * ctx, int * n_mel, int * n_fft) {
+     const auto & filters = ctx->model.filters;
+     *n_mel = filters.n_mel;
+-- 
+2.56.1
+

@@ -1,0 +1,173 @@
+From 34bc528b0a58eb70276c3f4490e7cf08d6f4dacb Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 11:05:05 +0800
+Subject: [PATCH 12/13] whisper-stream : load and switch an encoder adapter
+ (whisper-stream.h v3)
+
+API version 3 adds whisper_stream_adapter_load / _free and
+whisper_stream_set_adapter, and the status ERR_ADAPTER. A stream with
+an adapter runs its encoder (blocks, the decoder's extra look, the
+closing pass) with it; whisper_full on the same context runs the model
+as it is. The adapter must have been trained for the stream's blocks
+(100 frames plus 100 of look-ahead); it can be switched only at the
+start of a piece, so that one piece never mixes keys/values of the two
+encoders.
+
+With r6 and its r6-blockcausal1 adapter: the offline pass is token for
+token stock whisper.cpp's (cv300 300/300, dictation 50/50; Vulkan and
+CUDA, f16 and q8_0), and the stream matches the PyTorch reference with
+the merged encoder as closely as a separately merged model does.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ include/whisper-stream.h | 30 ++++++++++++++++++-
+ src/whisper-stream.cpp   | 64 ++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 93 insertions(+), 1 deletion(-)
+
+diff --git a/include/whisper-stream.h b/include/whisper-stream.h
+index 6148309..cb7942f 100644
+--- a/include/whisper-stream.h
++++ b/include/whisper-stream.h
+@@ -38,7 +38,7 @@
+ extern "C" {
+ #endif
+ 
+-#define WHISPER_STREAM_API_VERSION 2
++#define WHISPER_STREAM_API_VERSION 3
+ 
+ // Return values. Every function that can fail returns one of these (0 or negative); none aborts.
+ enum whisper_stream_status {
+@@ -50,6 +50,9 @@ enum whisper_stream_status {
+     WHISPER_STREAM_ERR_COMPUTE = -5, // the backend failed to run the encoder or the decoder
+     WHISPER_STREAM_ERR_ABORTED = -6, // the abort callback stopped a decode; only reset or free are
+                                      // valid afterwards (anything else returns ERR_STATE)
++    WHISPER_STREAM_ERR_ADAPTER = -7, // the adapter file cannot be read, is not an encoder adapter of
++                                     // this format, or was made for another model, block size or
++                                     // look-ahead (API version 3)
+ };
+ 
+ // What whisper_stream_step did.
+@@ -199,6 +202,31 @@ WHISPER_API int whisper_stream_get_text(struct whisper_stream * stream, struct w
+ // NULL with *n_tokens 0 when there are none or params.decode is off.
+ WHISPER_API const whisper_token * whisper_stream_get_tokens(struct whisper_stream * stream, int which, int * n_tokens);
+ 
++// A LoRA adapter for the stream's encoder (API version 3): one model serves both an offline pass
++// (whisper_full, which never sees the adapter) and a block-causal stream (adapter on). The adapter
++// adds scale*B(A x) to the query, key, value, out, mlp.0 and mlp.2 projections of every encoder layer
++// in the stream's encoder calls only; the model's weights are not changed. The file is GGUF; it
++// names the model files it was made for (a fingerprint of their encoder weights, checked here),
++// and the block and look-ahead sizes it was trained for (checked against the stream's 100 + 100
++// frames). The tensors are stored on ctx's first backend. ctx must outlive the adapter, and the
++// adapter every stream that uses it. Returns NULL on failure with *status (if not NULL) set:
++// ERR_ARG (NULL ctx or path), ERR_ADAPTER, or ERR_MEMORY.
++struct whisper_stream_adapter;
++
++WHISPER_API struct whisper_stream_adapter * whisper_stream_adapter_load(
++        struct whisper_context * ctx,
++        const char             * path,
++        int                    * status);
++
++WHISPER_API void whisper_stream_adapter_free(struct whisper_stream_adapter * adapter);
++
++// The adapter of the stream's encoder from now on (NULL: none, the model's own encoder weights).
++// Only at the start of a piece (after init, reset, a cut or finish, before any sound of the next
++// piece is fed): ERR_STATE otherwise. ERR_ARG if the adapter was loaded for another context. The
++// first adapter set on a stream enlarges its compute buffer (ERR_MEMORY if that fails; the stream
++// is then unchanged).
++WHISPER_API int whisper_stream_set_adapter(struct whisper_stream * stream, const struct whisper_stream_adapter * adapter);
++
+ // Debug and tests: the stream's log-mel of the current piece as the last encoder call saw it,
+ // laid out [n_mel][n_len]. NULL if no call has run.
+ WHISPER_API const float * whisper_stream_debug_mel(struct whisper_stream * stream, int * n_mel, int * n_len);
+diff --git a/src/whisper-stream.cpp b/src/whisper-stream.cpp
+index 43cd595..57ee7ca 100644
+--- a/src/whisper-stream.cpp
++++ b/src/whisper-stream.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "whisper-stream.h"
+ #include "whisper-block.h"
++#include "whisper-logging.h"
+ 
+ #include <algorithm>
+ #include <chrono>
+@@ -1172,6 +1173,68 @@ const float * whisper_stream_debug_mel(struct whisper_stream * s, int * n_mel, i
+     return s->mel.data();
+ }
+ 
++struct whisper_stream_adapter {
++    whisper_context * ctx  = nullptr;
++    whisper_lora    * lora = nullptr;
++};
++
++struct whisper_stream_adapter * whisper_stream_adapter_load(
++        struct whisper_context * ctx,
++        const char             * path,
++        int                    * status) {
++    int dummy;
++    int & st = status ? *status : dummy;
++    st = WHISPER_STREAM_OK;
++    if (!ctx || !path) {
++        st = WHISPER_STREAM_ERR_ARG;
++        return nullptr;
++    }
++    int lst = WHISPER_LORA_OK;
++    whisper_lora * lora = whisper_lora_load(ctx, path, &lst);
++    if (!lora) {
++        st = lst == WHISPER_LORA_ERR_MEM ? WHISPER_STREAM_ERR_MEMORY : WHISPER_STREAM_ERR_ADAPTER;
++        return nullptr;
++    }
++    if (whisper_lora_block_frames(lora) != CHUNK || whisper_lora_lookahead_frames(lora) != LOOK) {
++        WHISPER_LOG_ERROR("%s: %s: trained for blocks of %d + %d frames, the stream uses %d + %d\n", __func__, path,
++                whisper_lora_block_frames(lora), whisper_lora_lookahead_frames(lora), CHUNK, LOOK);
++        whisper_lora_free(lora);
++        st = WHISPER_STREAM_ERR_ADAPTER;
++        return nullptr;
++    }
++    auto * a = new (std::nothrow) whisper_stream_adapter;
++    if (!a) {
++        whisper_lora_free(lora);
++        st = WHISPER_STREAM_ERR_MEMORY;
++        return nullptr;
++    }
++    a->ctx  = ctx;
++    a->lora = lora;
++    return a;
++}
++
++void whisper_stream_adapter_free(struct whisper_stream_adapter * a) {
++    if (!a) {
++        return;
++    }
++    whisper_lora_free(a->lora);
++    delete a;
++}
++
++int whisper_stream_set_adapter(struct whisper_stream * s, const struct whisper_stream_adapter * a) {
++    if (!s || (a && a->ctx != s->ctx)) {
++        return WHISPER_STREAM_ERR_ARG;
++    }
++    if (s->broken || !s->pcm.empty() || s->n_kept != 0) {
++        return WHISPER_STREAM_ERR_STATE;
++    }
++    const int rc = whisper_block_encoder_set_lora(s->be, a ? a->lora : nullptr);
++    if (rc == WHISPER_BLOCK_ERR_MEM) {
++        return WHISPER_STREAM_ERR_MEMORY;
++    }
++    return rc == WHISPER_BLOCK_OK ? WHISPER_STREAM_OK : WHISPER_STREAM_ERR_COMPUTE;
++}
++
+ const char * whisper_stream_status_str(int status) {
+     switch (status) {
+         case WHISPER_STREAM_OK:          return "ok";
+@@ -1181,6 +1244,7 @@ const char * whisper_stream_status_str(int status) {
+         case WHISPER_STREAM_ERR_MEMORY:  return "out of memory";
+         case WHISPER_STREAM_ERR_COMPUTE: return "encoder or decoder computation failed";
+         case WHISPER_STREAM_ERR_ABORTED: return "decoding aborted";
++        case WHISPER_STREAM_ERR_ADAPTER: return "adapter not usable with this model or stream";
+         default:                         return "unknown status";
+     }
+ }
+-- 
+2.56.1
+
