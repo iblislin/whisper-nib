@@ -19,6 +19,8 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import ast
+import re
 import sys
 import unittest
 
@@ -172,7 +174,7 @@ class Variants(unittest.TestCase):
         for track in button.tracks():
             self.assertEqual(track.anim.state(), QAbstractAnimation.Stopped,
                              'nothing is fading on a hidden button')
-        self.assertEqual(button._bg.value.name(), tokens.PRIMARY.lower())
+        self.assertEqual(button.tracks()[0].value.name(), tokens.PRIMARY.lower())
 
 
 class Keys(unittest.TestCase):
@@ -665,6 +667,47 @@ class TheAppFont(unittest.TestCase):
         APP.processEvents()
         self.assertEqual(button.width(), narrow)
         self.assertEqual(button.width(), button.sizeHint().width())
+
+
+class PublicApiOnly(unittest.TestCase):
+    """The adapter reads no private name of fomantic-qt (an underscore name of its modules or of a
+    button): a release of the library may rename any of them."""
+
+    PATH = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'buttons.py')
+
+    @staticmethod
+    def private_names(source):
+        tree = ast.parse(source)
+        found = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith('fomantic_qt'):
+                found += [(node.lineno, a.name) for a in node.names if a.name.startswith('_')]
+                if any(part.startswith('_') for part in node.module.split('.')):
+                    found.append((node.lineno, node.module))
+            if isinstance(node, ast.Attribute) and node.attr.startswith('_') and not node.attr.startswith('__'):
+                # `self._x` is the adapter's own; `joined._x`, `pair._x` or `button._x` is the library's
+                if not (isinstance(node.value, ast.Name) and node.value.id in ('self', 'cls')):
+                    found.append((node.lineno, node.attr))
+        return found
+
+    def test_no_private_name_of_the_library_is_used(self):
+        with open(self.PATH, encoding='utf-8') as f:
+            self.assertEqual(self.private_names(f.read()), [])
+
+    def test_the_names_of_the_library_it_does_not_own_are_not_set_on_self(self):
+        """`self._bg`, `self._icon_name` ... would be reads of the library's own state."""
+        with open(self.PATH, encoding='utf-8') as f:
+            source = f.read()
+        for name in ('_bg', '_fg', '_ring', '_opacity', '_icon_name', '_labeled', '_loading',
+                     '_spinner', '_hovered', '_layout', '_fitted', '_restyle', '_refresh', '_place'):
+            with self.subTest(name=name):
+                self.assertIsNone(re.search(rf'self\.{name}\b', source))
+
+    def test_the_scan_finds_a_private_name_it_is_given(self):
+        """Control: the scan reads a name that is there."""
+        found = self.private_names('import fomantic_qt.button as b\nx = b.Button._restyle\n'
+                                   'from fomantic_qt._box import draw_centred\n')
+        self.assertEqual(sorted(name for _line, name in found), ['_restyle', 'fomantic_qt._box'])
 
 
 class AppIcons(unittest.TestCase):

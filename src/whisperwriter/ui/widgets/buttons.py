@@ -11,9 +11,9 @@ the faded disabled state), the icon forms, the loading ring (`Button.set_loading
 
 * `Button`: a subclass of fomantic-qt's `Button` with the app's variants (`default`, `primary`,
   `basic`, and `red`, the destructive action: fomantic-qt has no red button, so it is the primary
-  button's style with the app's red tokens, through `style_now` and `resolve_style`), the size
-  policy of a `QPushButton` (never taller than its box), an accessible name for a button that
-  shows only an icon, and the `autoDefault` / `default` flags the windows' specs read;
+  button's style with the app's red tokens, through `style_now` and `resolve_style`), an
+  accessible name for a button that shows only an icon, and the `autoDefault` / `default`
+  flags the windows' specs read;
 * `app_icon(name)`: the app's Phosphor files (`assets/phosphor/`) as icon names fomantic-qt's
   buttons accept (`fomantic_qt.icon.register`);
 * `Buttons`: `ui buttons` for ACTIONS, every button its own tab stop, only the outer corners round;
@@ -81,8 +81,6 @@ class Button(FomanticButton):
         super().__init__(text, 'primary' if self._red else variant, parent, icon=icon,
                          labeled=labeled, icon_side=icon_side)
         self.kind = variant
-        # a QPushButton is never taller than its box: a row taller than the button leaves it be
-        self.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         self._name_from_tooltip = bool(icon and not text)
 
     # -- the app's variants ---------------------------------------------------------------
@@ -379,7 +377,7 @@ class _Pair(FomanticLabeledButton):
         self.button = member
         joined.hide()
         joined.deleteLater()
-        self._refresh()
+        self.set_text(member.text())        # places the new button like the old one
         self.label_widget.raise_()
 
 

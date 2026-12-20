@@ -90,6 +90,10 @@ class PathField(QWidget):
         self.clear_button = Button(clear_text)
         self.clear_button.set_corners((False, True, True, False))
         self.clear_button.clicked.connect(lambda: self.set_value(None, user=True))
+        # a button is a little shorter than the input beside it (Fomantic's own boxes): the buttons
+        # take the row's height, so the input and its action buttons are one bar (`ui action input`)
+        for button in (self.browse_button, self.clear_button):
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.row.addWidget(self.display, 1)
         self.row.addWidget(self.browse_button, 0)
         self.row.addWidget(self.clear_button, 0)
