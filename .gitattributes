@@ -18,3 +18,8 @@ docs/images/**/*.png filter=lfs diff=lfs merge=lfs -text
 server/skill/** text eol=lf
 # The personal model training skill (#68) is packaged the same way: its SKILL.md and scripts too.
 tools/gpu-train/skill/** text eol=lf
+
+# The whisper.cpp patch series (#168, packaging/whisper.cpp/patches) is applied with `git am` by the
+# Windows and AppImage builds and a source user's build. A CRLF checkout (the Windows runner's
+# core.autocrlf) would make every hunk fail, so the checkout stays LF everywhere.
+packaging/whisper.cpp/patches/*.patch text eol=lf

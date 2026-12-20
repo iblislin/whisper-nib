@@ -712,7 +712,7 @@ class AdvancedToggle(Case):
                 self.assertFalse(widget.isVisible())
 
     def test_it_is_the_house_toggle_labelled_in_both_languages_after_the_export_group(self):
-        from whisperwriter.semantic_qt import Toggle
+        from whisperwriter.ui.widgets.toggle import Toggle
         box = self.toolbox(show=True)
         self.assertIsInstance(box.advanced_toggle, Toggle)
         self.assertIn('hidden', box.advanced_toggle.toolTip())

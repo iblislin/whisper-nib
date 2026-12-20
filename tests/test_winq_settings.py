@@ -155,7 +155,7 @@ class Panel(unittest.TestCase):
         self.assertTrue(panel.free_button.isHidden())
 
     def test_the_button_confirms_with_a_modal_then_frees_and_re_registers(self):
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         c, reg, restart, later = controller()
         panel = settings(self, WIN, c).win_hotkey_panel
         with mock.patch.object(Modal, 'confirm', return_value=False) as ask:
@@ -174,7 +174,7 @@ class Panel(unittest.TestCase):
         self.assertFalse(panel.restore_button.isHidden())   # Q is in DisabledHotkeys now
 
     def test_restore(self):
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         c, reg, restart, later = controller(taken=(), registry=FakeWinreg(value='Q'))
         panel = settings(self, WIN, c).win_hotkey_panel
         self.assertFalse(panel.restore_button.isHidden())

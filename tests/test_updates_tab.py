@@ -43,7 +43,7 @@ from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
-from whisperwriter.semantic_qt import Table  # noqa: E402
+from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.tray import Tray  # noqa: E402
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
@@ -181,7 +181,7 @@ class TheTab(Case):
 
     def test_it_shows_the_version_and_the_channel(self):
         table = self.block.findChild(Table)
-        self.assertEqual([table.cell(r, 0).text() for r in range(table.row_count())],
+        self.assertEqual([table.cell(r, 0) for r in range(table.row_count())],
                          ['版本', '更新管道'])
 
     def test_without_an_updater_it_says_why_and_offers_nothing(self):

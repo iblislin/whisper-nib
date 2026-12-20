@@ -350,7 +350,7 @@ class SigningOutTest(PanelCase):
         def exec_(modal):
             seen['revoke_default'] = modal.revoke_toggle.isChecked()
             seen['title'] = modal.windowTitle()
-            seen['text'] = modal.text_label.text()
+            seen['text'] = modal.text()
             seen['toggle'] = modal.revoke_toggle.text()
             modal.revoke_toggle.setChecked(revoke)
             if accept:

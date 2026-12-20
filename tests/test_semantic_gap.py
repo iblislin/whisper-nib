@@ -100,10 +100,10 @@ class Walk(unittest.TestCase):
     def test_an_unclaimed_widget_is_reported(self):
         entries = [e for e in reg.ELEMENTS if e.name != 'Toggle']
         found = gap.problems(self.rows, entries)
-        self.assertTrue(any('semantic_qt.Toggle' in line for line in found), found)
+        self.assertTrue(any('fomantic_qt.checkbox.Checkbox' in line for line in found), found)
 
     def test_a_widget_claimed_twice_is_reported(self):
-        dup = reg.element('Again', ['semantic_qt.Toggle'], status=reg.STYLED)
+        dup = reg.element('Again', ['fomantic_qt.checkbox.Checkbox'], status=reg.STYLED)
         found = gap.problems(self.rows, list(reg.ELEMENTS) + [dup])
         self.assertTrue(any('claimed by' in line for line in found), found)
 
@@ -181,7 +181,32 @@ class FomanticClaims(unittest.TestCase):
         row = fake_row('fomantic_qt.button', 'Button')
         self.assertEqual(row.key(), 'fomantic_qt.button.Button')
         # control: the same class name from the old package keeps its old key
-        self.assertEqual(fake_row('whisperwriter.semantic_qt.toggle', 'Toggle').key(), 'semantic_qt.Toggle')
+        self.assertEqual(fake_row('whisperwriter.semantic_qt.buttons', 'Buttons').key(), 'semantic_qt.Buttons')
+
+    def test_an_adapter_over_a_fomantic_class_is_reported_as_that_class(self):
+        # #198: `Toggle(Checkbox)` lives in the app's ui/widgets but IS a fomantic_qt Checkbox
+        row = fake_row('whisperwriter.ui.widgets.toggle', 'Toggle')
+        row.fomantic = 'fomantic_qt.checkbox.Checkbox'
+        self.assertEqual(row.key(), 'fomantic_qt.checkbox.Checkbox')
+        entry = self.harness_entry(['fomantic_qt.checkbox.Checkbox'], row='checkbox')
+        self.assertEqual(gap.problems([row], [entry]), [])
+        # control: the same row without the fomantic base class keeps the app's key
+        plain = fake_row('whisperwriter.ui.widgets.toggle', 'Toggle')
+        self.assertEqual(plain.key(), 'semantic_qt.Toggle')
+
+    def test_the_live_walk_finds_the_fomantic_class_of_an_adapter(self):
+        # describe() reads it off the widget's MRO. The classes are stand-ins with the modules
+        # of the real ones: a real fomantic_qt widget would freeze the process-wide fomantic-qt
+        # configuration (see fake_row).
+        from PySide6.QtWidgets import QApplication, QLabel, QWidget
+        QApplication.instance() or QApplication([])
+        base = type('Checkbox', (QWidget,), {'__module__': 'fomantic_qt.checkbox'})
+        adapter = type('Toggle', (base,), {'__module__': 'whisperwriter.ui.widgets.toggle'})
+        widgets = [adapter(), QLabel('y')]
+        for widget in widgets:
+            self.addCleanup(widget.deleteLater)
+        self.assertEqual(gap.describe(widgets[0], 's', [], 'p').key(), 'fomantic_qt.checkbox.Checkbox')
+        self.assertEqual(gap.describe(widgets[1], 's', [], 'p').key(), 'QLabel')    # control
 
     def test_a_fomantic_widget_is_claimed(self):
         row = fake_row('fomantic_qt.button', 'Button')
@@ -193,7 +218,7 @@ class FomanticClaims(unittest.TestCase):
                             for line in found), found)
 
     def test_a_harness_row_must_be_a_fomantic_widget(self):
-        for module, cls, key in (('whisperwriter.semantic_qt.toggle', 'Toggle', 'semantic_qt.Toggle'),
+        for module, cls, key in (('whisperwriter.semantic_qt.buttons', 'Buttons', 'semantic_qt.Buttons'),
                                  ('PySide6.QtWidgets', 'QLineEdit', 'QLineEdit')):
             found = gap.problems([fake_row(module, cls)], [self.harness_entry([key])])
             self.assertTrue(any(key in line and 'fomantic_qt' in line for line in found), (key, found))

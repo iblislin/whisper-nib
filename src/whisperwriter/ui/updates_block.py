@@ -31,7 +31,8 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayou
 
 from whisperwriter import update_ui
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Table
+from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui import theme
 
 # (context 'app_window', where these texts were before the block moved out of it)
@@ -67,7 +68,7 @@ class UpdatesBlock(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, max(1, self.fontInfo().pixelSize())))
-        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], stretch=(2, 7))
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)])
         self.table.set_rows([(name, str(value)) for name, value in facts])
         layout.addWidget(self.table)
         buttons = QHBoxLayout()

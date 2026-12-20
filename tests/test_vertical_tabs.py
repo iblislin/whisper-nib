@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-semantic_qt.VerticalTabs (rc.5 item 16): Fomantic's `ui vertical tabular menu` in a left column
+ui.widgets.vertical_tabs.VerticalTabs (rc.5 item 16; moved out of semantic_qt in #16 F7): Fomantic's `ui vertical tabular menu` in a left column
 with a content pane at its right.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_vertical_tabs
@@ -28,7 +28,8 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import VerticalTabs, tokens  # noqa: E402
+from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui import motion  # noqa: E402
 from easing_support import reference_bezier  # noqa: E402
@@ -231,7 +232,7 @@ class Scrolling(unittest.TestCase):
 
 class IconStrip(unittest.TestCase):
     def test_the_glyph_keeps_its_physical_size_on_a_scaled_screen(self):
-        from whisperwriter.semantic_qt import vertical_tabs
+        from whisperwriter.ui.widgets import vertical_tabs
         pixmap = QPixmap(40, 40)           # 20 logical px at a device pixel ratio of 2
         pixmap.setDevicePixelRatio(2.0)
         pixmap.fill(Qt.red)
@@ -494,7 +495,7 @@ class Glide(unittest.TestCase):
     def test_a_header_stays_readable_while_the_highlight_passes(self):      # #153
         header = self.tabs.headers()[0]
         ink = lambda image: [(x, y)    # noqa: E731
-                             for x in range(header.label.x(), image.width() - 2)
+                             for x in range(header.header.x(), image.width() - 2)
                              for y in range(header.y() + 2, header.y() + header.height() - 2)
                              if image.pixelColor(x, y).lightness() < 100]
         at_rest = ink(self.column())

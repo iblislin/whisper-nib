@@ -187,24 +187,6 @@ class Palette(Themed):
         self.assertEqual(palette.color(QPalette.HighlightedText).getRgb(), qcolor(tokens.TEXT).getRgb())
 
 
-class TogglePressed(Themed):
-    def test_the_label_text_is_strong_while_pressed(self):
-        toggle = self.keep(sq.Toggle('Use api'))
-        self.assertEqual(toggle.text_color(), tokens.TEXT)
-        toggle.setDown(True)
-        self.assertEqual(toggle.text_color(), tokens.TEXT_STRONG)
-        toggle.setDown(False)
-        toggle.setChecked(True)
-        self.assertEqual(toggle.text_color(), tokens.TEXT_STRONG)
-
-    def test_painting_follows_text_color(self):
-        toggle = self.keep(sq.Toggle('MMMM'), width=200)
-        rest = darkest(image(toggle))
-        toggle.setDown(True)
-        pressed = darkest(image(toggle))
-        self.assertLess(pressed, rest, 'the pressed label is not darker')
-
-
 class DropdownCurrentItem(Themed):
     def test_the_current_item_is_bold_in_the_list(self):
         box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')], 'b'))
@@ -319,74 +301,6 @@ class LoadingButton(Themed):
             each.show()
         self.assertEqual(grey.findChild(sq.LoadingSpinner).arc_color(), tokens.LOADER_ARC)
         self.assertEqual(basic.findChild(sq.LoadingSpinner).arc_color(), tokens.LOADER_ARC_BASIC)
-
-
-class ModalDimmer(Themed):
-    def window(self):
-        w = QWidget()
-        self.addCleanup(w.deleteLater)
-        w.resize(400, 300)
-        w.show()
-        APP.processEvents()
-        return w
-
-    def dimmers(self, window):
-        return window.findChildren(sq.Dimmer)
-
-    def test_a_modal_dims_its_parent_window_and_removes_the_dimmer_on_close(self):
-        w = self.window()
-        m = sq.Modal('標題', '內容', w)
-        self.addCleanup(m.deleteLater)
-        m.add_action('OK', 'accept', primary=True)
-        self.assertEqual(self.dimmers(w), [])
-        m.show()
-        APP.processEvents()
-        [dimmer] = self.dimmers(w)
-        self.assertEqual(dimmer.geometry(), w.rect())
-        m.close()
-        APP.processEvents()
-        self.assertEqual(self.dimmers(w), [])
-
-    def test_the_dimmer_fades_in_over_500_ms_to_85_percent_black(self):
-        self.assertEqual(tokens.DIMMER_FADE_MS, 500)
-        self.assertEqual(tokens.DIMMER_BACKGROUND, 'rgba(0, 0, 0, 0.85)')
-        w = self.window()
-        m = sq.Modal('標題', '', w)
-        self.addCleanup(m.deleteLater)
-        m.show()
-        [dimmer] = self.dimmers(w)
-        self.assertEqual(dimmer.animation.duration(), tokens.DIMMER_FADE_MS)
-        dimmer.finish()
-        self.assertAlmostEqual(dimmer.alpha(), 0.85, places=2)
-        shot = w.grab().toImage().pixelColor(5, 5)       # the window's white under 85 % black
-        self.assertTrue(near(shot, blend(tokens.DIMMER_BACKGROUND)), shot.name())
-
-    def test_the_dimmer_follows_the_window_size(self):
-        w = self.window()
-        m = sq.Modal('標題', '', w)
-        self.addCleanup(m.deleteLater)
-        m.show()
-        w.resize(500, 350)
-        APP.processEvents()
-        [dimmer] = self.dimmers(w)
-        self.assertEqual(dimmer.size(), w.size())
-        m.close()
-
-    def test_a_modal_without_a_parent_has_no_dimmer_and_no_error(self):
-        m = sq.Modal('標題', '')
-        self.addCleanup(m.deleteLater)
-        m.show()
-        APP.processEvents()
-        m.close()
-
-    def test_a_modal_over_a_hidden_window_does_not_dim_it(self):
-        w = QWidget()
-        self.addCleanup(w.deleteLater)
-        m = sq.Modal('標題', '', w)
-        self.addCleanup(m.deleteLater)
-        m.show()
-        self.assertEqual(self.dimmers(w), [])
-        m.close()
 
 
 if __name__ == '__main__':

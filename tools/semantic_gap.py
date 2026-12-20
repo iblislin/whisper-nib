@@ -164,7 +164,7 @@ def style_states(widget, app_rules):
 class Row:
     """One widget seen in one scene."""
     __slots__ = ('scene', 'cls', 'qt_base', 'module', 'object_name', 'props', 'text', 'rules',
-                 'states', 'sub_states', 'enabled', 'path')
+                 'states', 'sub_states', 'enabled', 'path', 'fomantic')
 
     def key(self):
         return element_key(self)
@@ -184,6 +184,10 @@ def describe(widget, scene, app_rules, path):
     row.cls = type(widget).__name__
     row.qt_base = qt_base(widget)
     row.module = type(widget).__module__
+    # an adapter in ui/widgets that subclasses a fomantic_qt class (`Toggle(Checkbox)`) is that
+    # fomantic_qt class: the first one along its MRO, module-qualified
+    row.fomantic = next((f'{c.__module__}.{c.__name__}' for c in type(widget).__mro__
+                         if c.__module__.startswith(FOMANTIC_PREFIX)), '')
     row.object_name = widget.objectName()
     row.props = {n: widget.property(n) for n in PROPERTY_NAMES
                  if isinstance(widget.property(n), str) and widget.property(n)}
@@ -217,6 +221,9 @@ def element_key(row):
         # #16 (Task A3): a fomantic-qt widget is reported with its own class, module-qualified
         # (`fomantic_qt.button.Button`): the registry can then say which one a row is
         return f'{row.module}.{row.cls}'
+    if getattr(row, 'fomantic', ''):
+        # #198: the app's adapter over a fomantic_qt class is reported as that class
+        return row.fomantic
     key = row.cls
     # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
     if row.module.startswith(('whisperwriter.semantic_qt', 'whisperwriter.ui.widgets')):
@@ -331,6 +338,8 @@ class Scenes:
         from whisperwriter.ui.app_window import AppWindow
         from whisperwriter.ui.rec_indicator import RecIndicator
         from whisperwriter.ui.updates_block import UpdatesBlock
+        from whisperwriter.ui.widgets.choice_modal import ChoiceModal
+        from whisperwriter.ui.widgets.modal import Modal
 
         rec, script = self.recordings()
 
@@ -355,11 +364,52 @@ class Scenes:
         yield 'correction popup', popup, (), ()
 
         # -- modals
-        modal = sq.Modal('標題', '內容')
+        # the plain ones are fomantic-qt's Modal in a window of its own (no window to be in); a
+        # modal is shown first and its window is the scene
+        modal = Modal('標題', '內容')
         modal.add_action('取消', 'reject')
         modal.add_action('確定', 'accept', primary=True)
+        modal.show_modal()
         self.keep.append(modal)
-        yield 'modal / confirm', modal, (), ()
+        yield 'modal / confirm', modal.window(), (), ()
+
+        # the other shapes of the same family (#203): three actions, one action with a long
+        # text, the several-questions modal, and the notice with a link
+        from whisperwriter.i18n import translate
+        from whisperwriter.ui import settings_window as sw
+        three = Modal(translate('settings_window', sw.UNAPPLIED_TITLE),
+                         translate('settings_window', sw.UNAPPLIED_QUESTION))
+        three.add_action(translate('settings_window', 'Discard changes'), 'discard')
+        three.add_action(translate('settings_window', 'Keep editing'), 'reject')
+        three.add_action(translate('settings_window', 'Apply and close'), 'apply', primary=True)
+        three.show_modal()
+        self.keep.append(three)
+        yield 'modal / unapplied changes', three.window(), (), ()
+
+        told = Modal('匯入失敗', '無法讀取這個檔案。\n\n第 3 行：缺少「language」欄位，'
+                        '請確認檔案是由 WhisperNib 匯出的設定。')
+        told.add_action('確定', 'accept', primary=True)
+        told.show_modal()
+        self.keep.append(told)
+        yield 'modal / message', told.window(), (), ()
+
+        choice = ChoiceModal('設定需要你的選擇', '新版本改了兩個設定，請選擇舊設定要怎麼處理。')
+        choice.add_choice('speed', '速度', '舊的設定要換成哪一個？',
+                          [('fast', '快'), ('slow', '慢（建議）')], value='slow')
+        choice.add_choice('punct', '標點', '要不要自動加標點？',
+                          [('on', '要'), ('off', '不要')], value='on')
+        choice.add_action('稍後決定', 'reject')
+        choice.add_action('套用', 'accept', primary=True)
+        choice.show_modal()
+        self.keep.append(choice)
+        yield 'modal / settings upgrade (choices)', choice.window(), (), ()
+
+        from whisperwriter import models
+        prompt = update_ui.new_model_modal(
+            models.ModelRound('r9', 'whisper-turbo-zhtw r9', 'models-r9', 'https://example.invalid/card'))
+        prompt.show_modal()
+        self.keep.append(prompt)
+        yield 'modal / update prompt (new model)', prompt.window(), (), ()
 
         # -- the Updates page with an update under way (#144)
         for name, show in (('updates page / question', lambda c: c.start_update()),
@@ -382,11 +432,9 @@ class Scenes:
         host.setWindowTitle('host')
         host.resize(400, 300)
         host.show()
-        over = sq.Modal('標題', '內容', host)
+        over = Modal('標題', '內容', host)
         over.add_action('確定', 'accept', primary=True)
-        over.show()
-        for dimmer in host.findChildren(sq.Dimmer):
-            dimmer.finish()
+        over.show_modal()
         self.keep += [over, host]
         yield 'modal over a window (dimmer)', host, (), ()
 

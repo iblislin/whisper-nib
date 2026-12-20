@@ -22,9 +22,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from whisperwriter import app_paths, cursor_trace
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Toggle
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.toggle import Toggle
 
 CONTEXT = 'cursor_trace_block'
 SWITCH = QT_TRANSLATE_NOOP('cursor_trace_block', 'Record the mouse cursor (for debugging)')

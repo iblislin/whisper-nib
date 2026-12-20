@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from run_tests_parallel import reset_fomantic_config  # noqa: E402
+from run_tests_parallel import flush_deferred_deletes, reset_fomantic_config  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
@@ -41,6 +41,10 @@ def themed(testcase):
     font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
     # The settings window holds fomantic-qt widgets since #144 (the download rows), and the first
     # one freezes that library's font: a test before this one may have built an unthemed window.
+    # Every settings window holds toggles since #198, and a window an earlier test left to
+    # `deleteLater` is still alive here: restyling it (applying the theme) lays its toggles out,
+    # which freezes the configuration again before `configure_fomantic` runs. Delete it first.
+    flush_deferred_deletes()
     reset_fomantic_config()
 
     def restore():

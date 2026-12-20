@@ -271,7 +271,7 @@ class StatsWidget(StatsCase):
 
 def _configure_if_open(app, font=None, _real=theme.configure_fomantic):
     try:
-        _real(app, font=font)
+        _real(app, font)
     except RuntimeError:
         pass        # already frozen by an earlier module's widget: keep its configuration
 

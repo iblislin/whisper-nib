@@ -33,7 +33,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 # marks keep / qss: their code now lives under whisperwriter.ui, and src imports it from there.
 MOVED_MODULES = {
     'app', 'fonts', 'scrollbar', 'list_editor', 'chip_editor', 'flow_layout', 'path_field',
-    'waveform', 'icons', 'motion', 'tokens', 'stylesheet',
+    'waveform', 'icons', 'motion', 'tokens', 'stylesheet', 'vertical_tabs', 'header',
 }
 # Names that moved out of semantic_qt/form.py (the colour and popup helpers) and out of the
 # package's top level with their modules.
@@ -42,7 +42,7 @@ MOVED_NAMES = {
     'ThemeHelpers', 'install_theme_helpers', 'remove_theme_helpers', 'theme_helpers',
     'base_font', 'pin_base_font', 'ScrollbarFade', 'ListEditor', 'Column', 'TEXT', 'TOGGLE',
     'Chip', 'ChipEditor', 'FlowLayout', 'PathField', 'Waveform', 'AudioTimeline',
-    'LevelEnvelope', 'line_icon', 'build_stylesheet',
+    'LevelEnvelope', 'line_icon', 'build_stylesheet', 'VerticalTabs', 'DividingHeader',
 }
 
 
@@ -163,6 +163,26 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
         self.assertIn('ApplicationFontChange', out[0], 'control: the font change was seen')
         self.assertIn('ApplicationPaletteChange', out[0], 'control: the palette change was seen')
         self.assertEqual(out[1], 'True')
+    def test_the_theme_configures_fomantic_before_it_changes_the_style_or_the_font(self):
+        """A fomantic widget that already exists (a window kept from before) lays itself out when
+        the style or the font changes and reads the root em doing so: configuring has to come
+        first, or the theme fails with "must be called before the first widget" (#16 F7, seen in
+        tests/test_settings_rc4d.py after a settings window with dividing headers)."""
+        out = run_probe('''
+            from whisperwriter.ui import theme
+            order = []
+            for name in ('configure_fomantic', 'set_style'):
+                real = getattr(theme, name)
+                setattr(theme, name, lambda *a, _n=name, _r=real, **k: (order.append(_n), _r(*a, **k))[1])
+            font_set = app.setFont
+            app.setFont = lambda f: (order.append('setFont'), font_set(f))[1]
+            theme.apply_theme(app)
+            print(','.join(order))
+        ''')
+        order = out[0].split(',')
+        self.assertEqual(order[0], 'configure_fomantic')
+        self.assertLess(order.index('configure_fomantic'), order.index('set_style'))
+        self.assertLess(order.index('configure_fomantic'), order.index('setFont'))
 
     def test_configure_fomantic_is_a_function_of_the_application(self):
         out = run_probe('''

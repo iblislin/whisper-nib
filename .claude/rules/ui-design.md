@@ -409,8 +409,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
   label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
   `ui progress`; do not give a window a groove or the label a blue bar.
-- Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
-  content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
+- **Every modal is `ui/widgets/modal.Modal`** (#16 F6, #203), a subclass of fomantic-qt's `Modal`
+  (`ui modal`: header, content, actions with the primary action as the primary button) instead of a
+  raw `QMessageBox` or a `QDialog`: `Modal.confirm` / `Modal.message` / `Modal(title, text, parent)`
+  with `exec()`, `content=` for a widget, `rich=True` for links, `blocking=False` and `show_modal()`
+  for a notice that stops nothing. It reads fomantic-qt's public API only (`tests/test_widgets_modal.py`
+  scans for a private name). The program chose: a click beside the box does not close it, every text
+  is selectable, the box takes 500 ms in and out (0 when the system's animations are off), `exec()`
+  returns as the box starts to go, the width follows the program's text size, a parent that is not on
+  screen (or no parent) gives a frameless window of its own without a dimmer.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets
   `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless one is set (user 2026-12-09), because without a
   desktop environment Qt otherwise falls back to its own unthemed dialog.
@@ -450,9 +457,9 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 ## The main window's column and its pages (rc.5 items 16, 20, 21)
 
-- The tabs are a Fomantic `ui vertical tabular menu` (`semantic_qt.VerticalTabs`): a left column,
+- The tabs are a Fomantic `ui vertical tabular menu` (`ui/widgets/vertical_tabs.py` `VerticalTabs`; app-side because fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu, group headers, dot marks or keyboard focus, #16 F7): a left column,
   each item a Phosphor icon + text, compact (about 40 px), scrolling with the Qt default scroll
-  bar when the items do not fit. Groups are separated by a `ui dividing header`: the first group
+  bar when the items do not fit. Groups are separated by a `ui dividing header` (fomantic-qt's `Header`, `ui/widgets/header.py`): the first group
   holds the pages that are not settings — 狀態, 修正, 逐字稿 (#14), 診斷, 關於 (rc.8, user 2026-12-06: About
   and Diagnostics are not settings, so they leave the bottom of the settings group; About
   last, as most programs do) — then
@@ -464,7 +471,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
   way turns it round from where it is, and at rest it is pixel for pixel the stylesheet's
   `:checked` item. Guarded by `tests/test_vertical_tabs.py` (`LooksAsBefore`, `Glide`).
-- A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
+- A page that shows facts rather than settings (狀態, 診斷) is a table (`ui/widgets/table.py`, over fomantic-qt's `Table` since #205), never plain
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
@@ -489,7 +496,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
   **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
   click on any cell of a row but the first (the tick box's cell, which keeps its own job:
-  selection for 「刪除選取」) opens it in the sentences area (`semantic_qt.Table.
+  selection for 「刪除選取」) opens it in the sentences area (`ui/widgets/table.Table.
   enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
   open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
   `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it
@@ -514,7 +521,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
   (`ui/export_toolbox.py`) is the last thing of the detail, under the sentences (#122), row one the
   format, the range, the export buttons 「匯出字幕…」 and 「匯出音訊…」 (#123, below) and the 「進階」
-  toggle (the house `semantic_qt.Toggle`, after the button group, wrapping to the next line by the
+  toggle (the house `ui.widgets.toggle.Toggle`, fomantic-qt's `Checkbox`, after the button group, wrapping to the next line by the
   flow layout's width rule); behind 「進階」 are row two, the style (text colour, background colour,
   background opacity, font size), the format's hint, a live preview and the audio format (#123).
   **「進階」 is off by default** (the style is set once and left alone): the

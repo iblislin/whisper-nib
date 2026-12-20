@@ -1,11 +1,11 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-semantic_qt.ChoiceModal (rc.7 item 1): one themed modal holding one row per question -- a bold
+ChoiceModal (rc.7 item 1; ui/widgets/choice_modal.py, a fomantic-qt Modal with the rows as its content since #16 F6): one themed modal holding one row per question -- a bold
 title, an explanation and a ButtonGroup of the options, the recommended one preselected -- so
 several choices are made in a single dialog.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_choice_modal
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_choice_modal
 """
 import os
 import sys
@@ -23,8 +23,10 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import ButtonGroup, ChoiceModal, Modal, tokens  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup, tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -42,8 +44,8 @@ class Rows(Base):
         m = self.modal('Choices', 'Please decide.')
         group = m.add_choice('a', 'Speed', 'How fast?', [('fast', 'Fast'), ('slow', 'Slow')])
         self.assertIsInstance(group, ButtonGroup)
-        labels = [w for w in m.content.findChildren(QLabel)]
-        roles = {w.text(): w.property(ROLE) for w in labels if w is not m.text_label}
+        labels = m.rows.findChildren(QLabel)
+        roles = {w.text(): w.property(ROLE) for w in labels}
         self.assertEqual(roles, {'Speed': 'field-label', 'How fast?': 'field-hint'})
         self.assertEqual([b.text() for b in group.buttons], ['Fast', 'Slow'])
 
@@ -64,17 +66,15 @@ class Rows(Base):
         m = self.modal('t')
         for key in ('first', 'second', 'third'):
             m.add_choice(key, key, '?', [('x', 'X'), ('y', 'Y')])
-        titles = [w.text() for w in m.content.findChildren(QLabel)
+        titles = [w.text() for w in m.rows.findChildren(QLabel)
                   if w.property(ROLE) == 'field-label']
         self.assertEqual(titles, ['first', 'second', 'third'])
         self.assertEqual(list(m.choices()), ['first', 'second', 'third'])
 
-    def test_the_width_is_still_the_modals(self):
+    def test_the_rows_are_the_modals_content(self):
         m = self.modal('t')
         m.add_choice('a', 'A', 'a?', [('x', 'X'), ('y', 'Y')])
-        base = max(1, m.fontInfo().pixelSize())
-        available = m.screen().availableGeometry().width()
-        self.assertEqual(m.width(), min(tokens.scaled(tokens.MODAL_WIDTH_PX, base), available))
+        self.assertIs(m.content(), m.rows)
 
     def test_a_row_with_no_options_is_refused(self):
         m = self.modal('t')

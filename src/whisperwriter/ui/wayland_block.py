@@ -16,7 +16,7 @@ import os
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import DividingHeader
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.wayland import remote_keys

@@ -27,14 +27,16 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from whisperwriter import config_models
 from whisperwriter import resources
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
-from whisperwriter.semantic_qt import DividingHeader, Message, Progress, Table
+from whisperwriter.semantic_qt import Message, Progress
+from whisperwriter.ui.widgets.header import DividingHeader
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui import theme
@@ -418,10 +420,9 @@ class StatusPage(QWidget):
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
         # same in both (`_align_item_columns`), so the value columns start at one x.
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], stretch=(0, 1))
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)])
         self.memory_header = DividingHeader(tr(HEADING_MEMORY))
-        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)],
-                                  stretch=(0, 5, 3))
+        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)])
         self.dot = StatusDot()
         self.keys = KeyCaps()
         self.listening = QWidget()
@@ -595,34 +596,24 @@ class StatusPage(QWidget):
             self._apply_tip(key)
 
     def _apply_tip(self, key):
-        """Put `_tips[key]` on the row's value cell (Table.set_text makes the text its tooltip)."""
+        """Put `_tips[key]` on the row's value cell (the app table shows a text cell's own text otherwise)."""
         if key in self._tips and key in self._where:
             table, row = self._where[key]
-            table.cell(row, 1).setToolTip(self._tips[key])
+            table.set_tooltip(row, 1, self._tips[key])
 
     def _set(self, key, text):
         self._texts[key] = text
         self._put(key, text)
 
-    def _item_cells(self, table):
-        return [table.header_cell(0)] + [table.cell(r, 0) for r in range(table.row_count())]
-
     def _align_item_columns(self):
         """#53: the item column is as wide as the widest label of EITHER table needs, so the
-        value columns of both start at the same x. Measured from the labels unwrapped (they wrap
-        inside their cell), so it follows the font, the scale and the language."""
-        width = 0
+        value columns of both start at the same x. Measured from the labels unwrapped (a px
+        width of the column, #205), so it follows the font, the scale and the language; the
+        column takes no extra width, the value column the rest."""
+        width = max(table.column_max_content(0) for table in (self.table, self.memory_table))
         for table in (self.table, self.memory_table):
-            for cell in self._item_cells(table):
-                wrapped = cell.wordWrap()
-                cell.setWordWrap(False)
-                width = max(width, cell.sizeHint().width())
-                cell.setWordWrap(wrapped)
-        # The grid's own column minimum: a cell's minimumWidth is not honoured by a column
-        # whose cells have the Ignored size policy (measured: the column stayed 0 wide).
-        # Table has no API for it, so reach its one QGridLayout.
-        for table in (self.table, self.memory_table):
-            table.findChild(QGridLayout).setColumnMinimumWidth(0, width)
+            if table.column_width(0) != width:
+                table.set_column_width(0, width)
 
     def refresh_facts(self):
         """The cheap rows, from main.py (GUI thread)."""

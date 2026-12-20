@@ -41,7 +41,7 @@ from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import FocusFade  # noqa: E402
 from whisperwriter.semantic_qt.progress import Progress  # noqa: E402
 from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
-from whisperwriter.semantic_qt.toggle import Toggle  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.widgets.waveform import LevelEnvelope  # noqa: E402
 from whisperwriter.ui import rec_indicator  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
@@ -81,9 +81,21 @@ class FomanticAnimationsUseEase(unittest.TestCase):
         self.assertLess(curve_error(curve, tokens.EASE), TOLERANCE)
 
     def test_toggle_slide(self):
+        # #198: the toggle is fomantic-qt's, whose declared transitions are the CSS ones; the
+        # knob's `left` is the slide (300 ms) and `ease` is the module's `defaultEasing`
+        from fomantic_qt.checkbox import declared_transitions
         toggle = Toggle('x')
         self.addCleanup(toggle.deleteLater)
-        self.assert_is_ease(toggle._slide)
+        slide = [t for t in declared_transitions(toggle)
+                 if (t['part'], t['property']) == ('mark', 'left')]
+        self.assertEqual(len(slide), 1, 'control: the knob slide is declared once')
+        self.assertEqual(slide[0]['duration_ms'], 300.0)
+        self.assertEqual(slide[0]['easing_type'], 'BezierSpline')
+        for got, want in zip(slide[0]['bezier'], tokens.EASE):
+            self.assertAlmostEqual(got, want, delta=TOLERANCE)
+        # and the animation that moves the knob is the declared one
+        track = next(t for t in toggle.tracks() if t.spec['property'] == 'left')
+        self.assert_is_ease(track.anim)
 
     def test_scrollbar_fade(self):
         bar = QScrollBar()
