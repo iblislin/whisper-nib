@@ -105,19 +105,6 @@ CHECKBOX_LABEL_GAP_EM = 1.85714 - 17 / 14   # padding-left minus the box itself
 # `.ui.input > input { line-height: 1.21428571em }`: the text line of a single-line input.
 INPUT_LINE_HEIGHT_EM = 1.21428571
 
-# -- checkbox.css: .ui.toggle.checkbox --------------------------------------------------------
-TOGGLE_TRACK_REM = (3.5, 1.5)            # label:before width, height
-TOGGLE_KNOB_REM = 1.5                    # label:after width = height
-TOGGLE_KNOB_ON_LEFT_REM = 2.15           # input:checked ~ label:after { left: 2.15rem }
-TOGGLE_LABEL_PADDING_REM = 4.5           # label { padding-left: 4.5rem }
-TOGGLE_TRACK_OFF = 'rgba(0, 0, 0, 0.05)'
-TOGGLE_TRACK_HOVER = 'rgba(0, 0, 0, 0.15)'   # :hover and :focus
-TOGGLE_TRACK_ON = PRIMARY
-TOGGLE_TRACK_ON_FOCUS = PRIMARY_FOCUS
-TOGGLE_KNOB = '#FFFFFF'
-TOGGLE_KNOB_EDGE = 'rgba(34, 36, 38, 0.15)'  # its 1px inset shadow and 1px drop shadow
-TOGGLE_SLIDE_MS = 300                    # transition: left 0.3s ease
-
 # -- slider.css / slider.variables (Fomantic-UI 2.9.4): .ui.slider ------------------------------
 # `@height` 21px = 1.5rem (the thumb is `@thumbHeight`, the same), `@trackHeight` 5.6px = 0.4rem,
 # `@trackPositionTop` 7.7px = 0.55rem (the track's top inside the 1.5rem line, so the thumb and
@@ -162,14 +149,11 @@ PROMPT_PADDING_EM = (0.5833, 0.833)
 PROMPT_FONT_REM = 0.85714286
 PROMPT_ARROW_EM = 0.6666
 
-# -- header.css: .ui.dividing.header (rc.5: a settings section) ---------------------------------
-# `.ui.header` { font-size: 1.28571429rem; font-weight: 700; margin: calc(2rem - .14285714em) 0
-# 1rem }, `.ui.dividing.header` { border-bottom: 1px solid rgba(34, 36, 38, .15); padding-bottom:
-# .21428571rem }. The top margin is 2rem - .14285714em of the header's own font size.
-DIVIDING_HEADER_FONT_REM = 1.28571429
-DIVIDING_HEADER_BORDER = 'rgba(34, 36, 38, 0.15)'
-DIVIDING_HEADER_PADDING_BOTTOM_REM = 0.21428571
-DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * DIVIDING_HEADER_FONT_REM, 1.0)   # (top, bottom)
+# -- header.css: .ui.dividing.header (#16 F7: drawn by fomantic-qt's Header) ----------------------
+# `.ui.header` { margin: calc(2rem - .14285714em) 0 1rem } at the header's font size 1.28571429rem:
+# the margin belongs to the container, fomantic-qt's Header is the border box only, so
+# ui/widgets/header.py lays it out. (top, bottom) in rem.
+DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * 1.28571429, 1.0)
 
 # -- site.variables: @mutedTextColor (the help line under a field) -------------------------------
 HINT_TEXT = 'rgba(0, 0, 0, 0.6)'
@@ -362,7 +346,7 @@ PROGRESS_GROOVE_TRACK_INK = ENGRAVE_INK              # the unfilled track: the l
 LOGO_REFERENCE_BASE_PX = 17
 LOGO_SIZE_EM = 96 / LOGO_REFERENCE_BASE_PX
 # Duration scale: WhisperWriter's own, for animations Fomantic does not define (rc.5 item 18).
-# A duration that a Fomantic CSS rule defines (TOGGLE_SLIDE_MS, FOCUS_FADE_MS, ...) is copied
+# A duration that a Fomantic CSS rule defines (FOCUS_FADE_MS, SCROLLBAR_FADE_MS, ...; the toggle's slide is fomantic-qt's) is copied
 # one-to-one from that rule and is not on this scale.
 DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600

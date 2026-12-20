@@ -580,7 +580,9 @@ class AddAndDeleteGroup(Case):
         self.queue.queued = [self.transcript(name='w.mp4', status=tstore.QUEUED, n=0).id]
         self.transcript(name='old.mp4')
         window = self.window(None)
+        from whisperwriter.ui.widgets.header import DividingHeader
         texts = [w.text() for w in window.findChildren(QLabel)]
+        texts += [w.text() for w in window.findChildren(DividingHeader)]     # drawn, not a QLabel
         self.assertIn('佇列', texts, 'control: the labels of the page were read')
         self.assertNotIn('逐字稿', texts, 'the tab in the left column says it')
         self.assertFalse(hasattr(window, 'past_header'))

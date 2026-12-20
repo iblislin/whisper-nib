@@ -260,6 +260,10 @@ def apply_theme(app):
     stylesheet would look different per platform. Semantic UI is a light theme, so the
     colour scheme is pinned to light; otherwise a dark Windows setting would give the
     palette's light text on the stylesheet's white inputs.
+
+    fomantic-qt is configured FIRST: a fomantic widget that already exists (a window kept from
+    before) lays itself out in answer to the style change below and would freeze the default
+    root em (#16 F7).
     """
     font = app.font()
     font.setFamilies(app_font_families())

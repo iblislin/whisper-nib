@@ -39,14 +39,17 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, Buttons, DecimalInput, DividingHeader, Dropdown,
-    Field, FieldRow, FocusFade, LabeledInput, LabeledSlider, Message, NumberInput, TextArea, Toggle, VerticalTabs,
+    AttachedSegment, ButtonGroup, Buttons, DecimalInput, Dropdown,
+    Field, FieldRow, FocusFade, LabeledInput, LabeledSlider, Message, NumberInput, TextArea,
     number_with_unit,
 )
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader
+from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402

@@ -89,6 +89,9 @@ permissions:
 env:
   WHISPER_CPP_TAG: v1.9.6
   WHISPER_CPP_SHA: 96ec4d9823e9d0211944172da35f9f29134af990
+  # the tree of v1.9.6 plus packaging/whisper.cpp/patches (build-whispercpp.ps1 asserts it; same
+  # value as packaging/linux/pins.env, which tests/test_linux_packaging.py compares)
+  WHISPER_CPP_PATCHED_TREE: fe9bd16678ab4f07415ef5a73045abf6df8d33cd
   VULKAN_SDK_VERSION: 1.4.341.1
   SPIRV_HEADERS_TAG: vulkan-sdk-1.4.341.0
   PYTHON_VERSION: 3.14.11
@@ -235,7 +238,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: wcpp-out
-          key: wcpp-${{ env.WHISPER_CPP_TAG }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1', 'packaging/windows/whisper-server.manifest') }}
+          key: wcpp-${{ env.WHISPER_CPP_TAG }}-vk${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('packaging/windows/build-whispercpp.ps1', 'packaging/windows/whisper-server.manifest', 'packaging/whisper.cpp/patches/*.patch') }}
 
       - name: Install Vulkan SDK
         if: steps.wcpp.outputs.cache-hit != 'true'

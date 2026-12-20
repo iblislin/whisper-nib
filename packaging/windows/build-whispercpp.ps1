@@ -1,8 +1,18 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
-# Build whisper.cpp (pinned tag) with the Vulkan backend for the Windows MSI.
+# Build the fork of whisper.cpp (the pinned tag plus packaging/whisper.cpp/patches, #168, #208)
+# with the Vulkan backend for the Windows MSI.
 #
-#   pwsh packaging/windows/build-whispercpp.ps1 -Out wcpp-out
+#   pwsh packaging/windows/build-whispercpp.ps1 -Out wcpp-out [-TestPrograms]
+#
+# The patch series is applied with `git am` on the pinned commit, and the resulting tree must be
+# WHISPER_CPP_PATCHED_TREE (windows-msi.yml, equal to packaging/linux/pins.env): a changed,
+# missing or reordered patch stops the build. The fork's server is the one that ships. The
+# test programs the patches add (whisper-stream-encode, whisper-stream-decode: the `--api-test`
+# runs before a release) do not call ggml_backend_load_all(), so with -TestPrograms they get a
+# second build whose backends are linked in (GGML_BACKEND_DL=OFF), and land in <Out>\test-programs
+# with their own DLLs. Without the switch nothing of them is collected, and `ci.py stage` leaves
+# them out of the MSI either way.
 #
 # Needs the Vulkan SDK (VULKAN_SDK set, glslc on it), Visual Studio 2022 with the C++
 # tools, git and cmake: what the windows-2022 runner has plus the Vulkan SDK action.
@@ -15,15 +25,18 @@
 #     (vulkan-1.dll) still runs on the CPU instead of failing to start.
 #
 # Output (-Out): whisper-server.exe, whisper.dll, ggml*.dll, the MSVC runtime DLLs
-# (app-local, since the target PC may lack the VC++ redistributable), LICENSE, and
-# samples/jfk.wav for the smoke test.
+# (app-local, since the target PC may lack the VC++ redistributable), LICENSE, samples/jfk.wav
+# for the smoke test, and whisper.cpp-fork.txt (the tag, the tree and the patch names, which
+# `ci.py stage` checks so that a cached build of the stock server can never be staged).
 #
 # Any change to this file changes the cache key of the build in windows-msi.yml.
 param(
     [Parameter(Mandatory = $true)] [string] $Out,
     [string] $Tag = $env:WHISPER_CPP_TAG,
     [string] $Sha = $env:WHISPER_CPP_SHA,
-    [string] $SpirvTag = $env:SPIRV_HEADERS_TAG
+    [string] $SpirvTag = $env:SPIRV_HEADERS_TAG,
+    [string] $PatchedTree = $env:WHISPER_CPP_PATCHED_TREE,
+    [switch] $TestPrograms
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -39,9 +52,23 @@ $src = Join-Path $work 'whisper.cpp'
 $build = Join-Path $src 'build'
 
 Step "whisper.cpp $Tag"
-git -c advice.detachedHead=false clone --depth 1 --branch $Tag https://github.com/ggml-org/whisper.cpp $src
+# core.autocrlf=false: the runner's git would check the sources out with CRLF, and the patches
+# (LF, .gitattributes) would no longer apply
+git -c advice.detachedHead=false -c core.autocrlf=false clone --depth 1 --branch $Tag https://github.com/ggml-org/whisper.cpp $src
 $head = (git -C $src rev-parse HEAD).Trim()
 if ($head -ne $Sha) { throw "whisper.cpp $Tag is $head, expected $Sha" }
+
+$patchDir = Join-Path $PSScriptRoot '..\whisper.cpp\patches'
+$patches = @(Get-ChildItem $patchDir -Filter '0*.patch' | Sort-Object Name)
+Step "the fork's patch series ($($patches.Count) patches)"
+if ($patches.Count -eq 0) { throw "no patches in $patchDir" }
+if (-not $PatchedTree) { throw 'WHISPER_CPP_PATCHED_TREE is not set' }
+git -C $src -c user.name=whispernib-build -c user.email=build@invalid -c core.autocrlf=false am --quiet ($patches | ForEach-Object { $_.FullName })
+$tree = (git -C $src rev-parse 'HEAD^{tree}').Trim()
+if ($tree -ne $PatchedTree) {
+    throw "the patched whisper.cpp tree is $tree, WHISPER_CPP_PATCHED_TREE says ${PatchedTree}: change it in windows-msi.yml, packaging/linux/pins.env and the patches' README together"
+}
+Write-Host "patched tree $tree"
 
 # ggml-vulkan does find_package(SPIRV-Headers CONFIG REQUIRED). The headers are taken from
 # the Khronos tag matching the SDK instead of relying on the SDK's packaging of them.
@@ -98,7 +125,29 @@ if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 Copy-Item (Join-Path $bin 'whisper-server.exe') $Out
 Copy-Item (Join-Path $bin '*.dll') $Out
+$testDir = Join-Path $Out 'test-programs'
+if ($TestPrograms) {
+    Step 'test programs (backends linked in)'
+    $testBuild = Join-Path $src 'build-test'
+    cmake -S $src -B $testBuild -A x64 `
+        -DCMAKE_BUILD_TYPE=Release `
+        -DBUILD_SHARED_LIBS=ON `
+        -DGGML_NATIVE=OFF `
+        -DGGML_VULKAN=ON `
+        -DWHISPER_BUILD_TESTS=OFF `
+        -DWHISPER_SDL2=OFF `
+        "-DCMAKE_PREFIX_PATH=$spirvPrefix"
+    cmake --build $testBuild --config Release -j $env:NUMBER_OF_PROCESSORS --target whisper-stream-encode whisper-stream-decode
+    New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+    $testBin = Join-Path $testBuild 'bin\Release'
+    Copy-Item (Join-Path $testBin 'whisper-stream-encode.exe') $testDir
+    Copy-Item (Join-Path $testBin 'whisper-stream-decode.exe') $testDir
+    Copy-Item (Join-Path $testBin '*.dll') $testDir
+}
 Copy-Item (Join-Path $src 'LICENSE') (Join-Path $Out 'LICENSE')
+# what `ci.py stage` reads: one line per fact, the patch lines in the order they were applied
+$forkLines = @("whisper.cpp $Tag $Sha", "tree: $tree") + ($patches | ForEach-Object { "patch: $($_.Name)" })
+[System.IO.File]::WriteAllText((Join-Path $Out 'whisper.cpp-fork.txt'), (($forkLines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false))
 New-Item -ItemType Directory -Force -Path (Join-Path $Out 'samples') | Out-Null
 Copy-Item (Join-Path $src 'samples\jfk.wav') (Join-Path $Out 'samples\jfk.wav')
 
@@ -113,6 +162,7 @@ foreach ($pattern in 'Microsoft.VC*.CRT', 'Microsoft.VC*.OpenMP') {
     $dir = Get-ChildItem (Join-Path $redist.FullName 'x64') -Directory -Filter $pattern | Select-Object -First 1
     if (-not $dir) { throw "no $pattern under $($redist.FullName)\x64" }
     Copy-Item (Join-Path $dir.FullName '*.dll') $Out
+    if ($TestPrograms) { Copy-Item (Join-Path $dir.FullName '*.dll') $testDir }
     Write-Host "runtime from $($dir.FullName)"
 }
 
@@ -124,6 +174,7 @@ Step 'dependency check'
 $dumpbin = Get-ChildItem (Join-Path $vs 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe') | Select-Object -First 1
 $shipped = @{}
 Get-ChildItem $Out -File | ForEach-Object { $shipped[$_.Name.ToLower()] = $true }
+if ($TestPrograms) { Get-ChildItem $testDir -File | ForEach-Object { $shipped[$_.Name.ToLower()] = $true } }
 $problems = @()
 foreach ($f in Get-ChildItem $Out -File -Include *.exe, *.dll -Recurse) {
     $deps = & $dumpbin.FullName /nologo /dependents $f.FullName |

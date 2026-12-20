@@ -25,12 +25,14 @@ import math
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QStyle,
+    QFrame, QHBoxLayout, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QStyle,
     QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget,
 )
 
-from . import motion, tokens
-from .stylesheet import ROLE
+from whisperwriter.ui import motion, tokens
+from whisperwriter.ui.stylesheet import ROLE
+
+from .header import DividingHeader
 
 
 def _base(widget):
@@ -281,23 +283,13 @@ class _Highlight(QWidget):
         painter.end()
 
 
-class _Header(QWidget):
-    """A `ui dividing header` of the column."""
+class _Header(DividingHeader):
+    """A `ui dividing header` of the column: fomantic-qt's `Header`, in the column's own margins
+    (`VTAB_HEADER_MARGIN_EM`) and with the items' side padding."""
 
     def __init__(self, text, parent=None):
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        base = _base(self)
-        top, bottom = (tokens.px(em, base) for em in tokens.VTAB_HEADER_MARGIN_EM)
-        side = tokens.px(tokens.VTAB_PADDING_EM[1], base)
-        layout.setContentsMargins(side, top, side, bottom)
-        self.label = QLabel(text)
-        self.label.setProperty(ROLE, 'dividing-header')
-        self.label.setWordWrap(False)
-        layout.addWidget(self.label)
-
-    def text(self):
-        return self.label.text()
+        super().__init__(text, parent, margin_em=tokens.VTAB_HEADER_MARGIN_EM,
+                         side_em=tokens.VTAB_PADDING_EM[1])
 
 
 class VerticalTabs(QWidget):

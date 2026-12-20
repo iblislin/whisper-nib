@@ -33,9 +33,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import semantic_qt  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     ButtonGroup, Column, DecimalInput, Dropdown, Field, FocusFade, ListEditor, NumberInput,
-    TextArea, TOGGLE, Toggle, has_error_state,
+    TextArea, TOGGLE, has_error_state,
 )
 from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 
 PACKAGE = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt')
 
@@ -97,31 +98,12 @@ class SelfContained(unittest.TestCase):
     def test_readme_lists_every_exported_component(self):
         with open(os.path.join(PACKAGE, 'README.md'), encoding='utf-8') as f:
             readme = f.read()
-        for name in ('Toggle', 'ButtonGroup', 'ListEditor', 'TextArea', 'NumberInput',
+        for name in ('ButtonGroup', 'ListEditor', 'TextArea', 'NumberInput',
                      'DecimalInput', 'Dropdown', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
                      'ChipEditor', 'LabeledInput', 'PathField', 'Progress',
                      'ScrollbarFade', 'install_theme_helpers'):
             self.assertIn(f'`{name}`', readme, name)
             self.assertIn(name, semantic_qt.__all__ + ['PromptLabel'], name)
-
-
-class ToggleSwitch(unittest.TestCase):
-    def test_space_toggles_and_knob_follows(self):
-        t = Toggle('Use api')
-        self.addCleanup(t.deleteLater)
-        self.assertFalse(t.isChecked())
-        self.assertEqual(t.knob_position(), 0.0)
-        QTest.keyClick(t, Qt.Key_Space)
-        self.assertTrue(t.isChecked())
-        self.assertEqual(t.knob_position(), 1.0)   # hidden widget: no animation, jumps
-        self.assertEqual(t.focusPolicy() & Qt.TabFocus, Qt.TabFocus)
-
-    def test_size_is_semantic_track_plus_label(self):
-        t = Toggle('x')
-        self.addCleanup(t.deleteLater)
-        base = t.fontInfo().pixelSize()
-        self.assertGreaterEqual(t.sizeHint().width(), tokens.px(tokens.TOGGLE_LABEL_PADDING_REM, base))
-        self.assertGreaterEqual(t.sizeHint().height(), tokens.px(tokens.TOGGLE_TRACK_REM[1], base))
 
 
 class ButtonGroupKeyboard(unittest.TestCase):

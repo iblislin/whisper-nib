@@ -164,7 +164,7 @@ def style_states(widget, app_rules):
 class Row:
     """One widget seen in one scene."""
     __slots__ = ('scene', 'cls', 'qt_base', 'module', 'object_name', 'props', 'text', 'rules',
-                 'states', 'sub_states', 'enabled', 'path')
+                 'states', 'sub_states', 'enabled', 'path', 'fomantic')
 
     def key(self):
         return element_key(self)
@@ -184,6 +184,10 @@ def describe(widget, scene, app_rules, path):
     row.cls = type(widget).__name__
     row.qt_base = qt_base(widget)
     row.module = type(widget).__module__
+    # an adapter in ui/widgets that subclasses a fomantic_qt class (`Toggle(Checkbox)`) is that
+    # fomantic_qt class: the first one along its MRO, module-qualified
+    row.fomantic = next((f'{c.__module__}.{c.__name__}' for c in type(widget).__mro__
+                         if c.__module__.startswith(FOMANTIC_PREFIX)), '')
     row.object_name = widget.objectName()
     row.props = {n: widget.property(n) for n in PROPERTY_NAMES
                  if isinstance(widget.property(n), str) and widget.property(n)}
@@ -217,6 +221,9 @@ def element_key(row):
         # #16 (Task A3): a fomantic-qt widget is reported with its own class, module-qualified
         # (`fomantic_qt.button.Button`): the registry can then say which one a row is
         return f'{row.module}.{row.cls}'
+    if getattr(row, 'fomantic', ''):
+        # #198: the app's adapter over a fomantic_qt class is reported as that class
+        return row.fomantic
     key = row.cls
     # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
     if row.module.startswith(('whisperwriter.semantic_qt', 'whisperwriter.ui.widgets')):

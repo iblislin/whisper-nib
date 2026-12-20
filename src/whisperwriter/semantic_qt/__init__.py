@@ -10,7 +10,7 @@ component list and their Semantic UI counterparts.
 helpers, icons, flow layout, waveform, list editor, chip editor, path field) moved to
 whisperwriter.ui; the old module names are aliases of the moved modules and go with this
 package in Task Z. The list editor, chip editor and path field build on this package's form
-and toggle modules, so their names are resolved on first use (`__getattr__`) instead of
+module, so their names are resolved on first use (`__getattr__`) instead of
 being imported here: importing them eagerly would make this package and theirs wait for each
 other when the moved module is the first one imported.
 """
@@ -23,7 +23,6 @@ from .fonts import base_font, pin_base_font
 from .form import (
     Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state, set_note,
 )
-from .header import DividingHeader
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_buttons import LabeledButtonGroup
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
@@ -35,14 +34,12 @@ from .scrollbar import ScrollbarFade
 from .segment import AttachedSegment
 from .slider import LabeledSlider, Slider
 from .stylesheet import build_stylesheet
-from .toggle import Toggle, paint_toggle
-from .vertical_tabs import VerticalTabs
 
 __all__ = [
-    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dimmer', 'DividingHeader', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
+    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dimmer', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
     'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'LabeledSlider', 'Slider', 'ListEditor', 'Loader', 'LoaderRing', 'LoadingSpinner', 'Message', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'Progress', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
-    'Toggle', 'VerticalTabs', 'build_stylesheet', 'has_error_state', 'install_theme_helpers', 'paint_toggle',
+    'build_stylesheet', 'has_error_state', 'install_theme_helpers',
     'is_loading', 'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_loading', 'set_note',
     'theme_helpers',
 ]
