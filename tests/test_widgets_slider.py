@@ -35,7 +35,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt import slider as fomantic_slider  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whisperwriter.ui.widgets.slider import LabeledSlider, Slider  # noqa: E402
 
 LEFT, NONE = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
 
@@ -65,9 +65,22 @@ def key_event(key):
 
 
 class AdapterShape(unittest.TestCase):
-    def test_the_slider_is_the_fomantic_class_itself(self):
-        """Not a subclass: the semantic-gap walk reports `fomantic_qt.slider.Slider`."""
-        self.assertIs(type(make(self)), fomantic_slider.Slider)
+    def test_the_slider_is_the_adapter_over_the_fomantic_class(self):
+        """The adapter subclasses fomantic-qt's `Slider` (the semantic-gap walk reports that
+        base class); it follows its layout and keeps the app's call shape."""
+        w = make(self)
+        self.assertIs(type(w), Slider)
+        self.assertIsInstance(w, fomantic_slider.Slider)
+
+    def test_the_adapter_call_shape_and_set_value(self):
+        w = Slider(2, 12, 5, 3)
+        self.addCleanup(_delete_now, w)
+        self.assertEqual((w.minimum, w.maximum, w.step, w.value()), (2, 12, 3, 5))
+        seen = []
+        w.valueChanged.connect(seen.append)
+        w.setValue(99)
+        self.assertEqual((w.value(), seen), (12, [12.0]))
+        self.assertEqual(Slider().maximum, 100)
 
     def test_the_range_holds_and_only_a_change_is_emitted(self):
         host = LabeledSlider(0, 10, 1, 3)

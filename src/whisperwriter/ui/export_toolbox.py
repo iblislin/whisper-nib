@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 
 from whisperwriter import app_paths, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import ButtonGroup, Buttons, LabeledSlider, Progress
+from whisperwriter.semantic_qt import ButtonGroup, Buttons, Progress
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.transcripts import audio_export, subtitles
 from whisperwriter.transcripts.subtitles import Style
