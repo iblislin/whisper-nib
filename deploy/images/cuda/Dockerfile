@@ -39,11 +39,11 @@ ARG BASE_REGISTRY=ghcr.io
 FROM ${BASE_REGISTRY}/speaches-ai/speaches@sha256:9abc6968a883e77ead9286c38a6ccf3139dcad518b783deeebb7be2ced50e972
 
 # The release version of this image. Required so every image of a release says which one it is.
+# Exactly the forms a release tag carries, like the gateway image: X.Y.Z and X.Y.Z-rc.N (a shell
+# glob cannot say "digits only", hence grep).
 ARG WHISPERNIB_VERSION
-RUN case "${WHISPERNIB_VERSION}" in \
-      [0-9]*.[0-9]*.[0-9]*) ;; \
-      *) echo "build-arg WHISPERNIB_VERSION=X.Y.Z is required" >&2; exit 1 ;; \
-    esac
+RUN printf '%s\n' "${WHISPERNIB_VERSION}" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?' \
+    || { echo "build-arg WHISPERNIB_VERSION=X.Y.Z or X.Y.Z-rc.N is required" >&2; exit 1; }
 
 # The upstream image's own labels name the Ubuntu base (version "24.04"); ours replace them.
 LABEL org.opencontainers.image.title="whisper-server (CUDA backend)" \

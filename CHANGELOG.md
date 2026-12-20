@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **伺服器映像檔的版本檢查：accounts、cuda、vulkan 也只接受 `X.Y.Z` 和 `X.Y.Z-rc.N`**：這三個映像檔建置時檢查 `WHISPERNIB_VERSION` 用的是 shell 的萬用字元，連 `0.3.0-beta` 也放行；現在和 gateway 映像檔一樣，改用 `grep -Eqx` 整串比對，與 `server/gateway/version.py` 和 release tag 允許的格式一致。測試改成對 `deploy/images/` 底下每一個映像檔的 Dockerfile 執行同一組好壞版本（#162）
+
 ## 0.3.5
 
 0.3.5 正式版，程式內容與 0.3.5-rc.2 相同（細節見下方兩個候選版）：中文數字會依規則寫成阿拉伯數字；前面的程式以系統管理員權限執行時，快捷鍵沒反應會告訴你原因，也可以在「設定 › 其他 › 相容性」改成以系統管理員身分執行；貼上時 Ctrl+V 會按住一小段時間，遊戲的輸入框比較收得到；托盤圖示點一下就會打開視窗；修正視窗多了右鍵選單（這段沒有說話、不要用於訓練、刪除這筆），以及用自己的修正訓練個人模型的 skill；「模型」頁的舊版模型收成可展開的區塊；Windows 偶爾打不開、一次 Enter 存成兩筆標註、程式結束時當掉等問題都修好了。已在 Windows 上試用 0.3.5-rc.2（數字轉換、托盤點擊）。
