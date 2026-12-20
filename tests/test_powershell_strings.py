@@ -5,8 +5,11 @@
 script fails before its first line runs (windows-msi run 50628115259, 2026-12-20: the MSI build
 stopped in build-whispercpp.ps1). Write `${name}:` instead. This scans every .ps1 in the repo."""
 import os
-import re
-import unittest
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401  (the user-dirs sandbox first: tests/test_user_dirs_bootstrap.py)
+import re  # noqa: E402
+import unittest  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # a scope or drive PowerShell does know: these are meant
