@@ -23,7 +23,8 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import (
     ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
-from whisperwriter.semantic_qt import Dropdown, FocusFade, IconPrefixedInput, Message
+from whisperwriter.semantic_qt import Dropdown, FocusFade, IconPrefixedInput
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
 from whisperwriter.ui.widgets.chip_editor import ChipEditor
 from whisperwriter.ui.widgets.colour import qcolor

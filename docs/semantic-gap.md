@@ -72,7 +72,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 21 scenes |  |
-| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 15 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
+| Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 23 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
 | Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
 | Slider | modules/slider: ui slider | harness | slider | yes | n/a | yes | yes | n/a | seen in 1 scene |  |
 | Status dot | elements/label: ui empty circular green label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
@@ -111,11 +111,11 @@ Notes per element:
 - **Table**: #205 (#16 F8): ui/widgets/table.py over fomantic-qt's `Table`, every cell painted by it; every table of the app but the recent errors (an item view, below). The `active` row is the open transcript (`tr.active`). A group title row may be collapsible (the whisper.cpp list's 「舊版」, #188): the accordion's chevron, summary, slide and focusable row (Tab, Enter / Space), an extension (deviation `table-collapsible-rows`); `_GroupClip` holds the widgets of a group's rows. `harness` since #198: the walk reports the app's subclass as the fomantic_qt class it is
 - **Table as an item view**: ui/error_list.py (#110): the recent errors as a QListView with a delegate that paints the rows from the same tokens as `Table` (stripe, hover over the whole row, dividers, `.ui.compact.table td` padding), under a painted header; only the rows on screen are painted and no widget is made per row. Hover is the delegate's row under the pointer, focus a 1 px outline on the current row, and the 「詳細」「複製」 cells are painted `ui button`s (hover and pressed looks)
 - **History list**: row hover and selection are now also in the application stylesheet (`QListWidget::item:hover` / `:selected`), the same values as the panel's own
-- **Message**: collections/message is pending in the harness
+- **Message**: #16 F5 (#202): every message of the program (`ui/widgets/message.py`) is fomantic-qt's `Message` (0.10.0, public API only): the box, the header and the type colours painted by it, the text in a selectable label, the row of buttons (`add_action`) its content widget, inside the box; collections/message is pending in the harness
 - **Modal**: #16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt's `Modal` (0.9.0, public API only): the dimmer and the box scaling in over the parent's window, the title painted by the box, the text and the content widget in its content area (a `QLabel`, so it is selectable and may have links), the actions fomantic-qt `Button`s (their own row)
 - **Modal adapter (window and plumbing)**: ui/widgets/modal.py: the program's `Modal` is a subclass of fomantic-qt's that adds `exec()`, the roles, `confirm` / `message` and the choice of options (not dimmer-closable, selectable text, width at the configured em). With no window to be in it sits in a frameless translucent top-level (`StandaloneHost`) as wide as modal.css's computer tier needs and cut to the box with `setMask`; no styling of its own. ChoiceModal (ui/widgets/choice_modal.py) is its rows of button groups
 - **Modal dimmer**: fomantic-qt's `Dimmer` (0.9.0, #16 F5, #202): the reload overlay's inverted dimmer (`ui/widgets/dimmer.py` adds the clicks it takes and the following of the window and the region), faded in over the module's 500 ms with `ease`; modals use the dimmer of fomantic-qt's `Modal`. It exists only while the reload runs, so the walk does not see it (`dimmer` is pending in the harness)
-- **Text loader**: `ui/widgets/loader.py` (#16 F5, #202): the ring is fomantic-qt's `Loader` (0.6 s linear, the `inverted-dimmer` colours), the words under it the program's own label (fomantic-qt's loader draws one line, fixed at construction), centred in the inverted dimmer over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
+- **Text loader**: `ui/widgets/loader.py` (#16 F5, #202): fomantic-qt's `Loader` (0.10.0: the 0.6 s linear ring, its own text of up to three lines, `set_text`), centred in an inverted dimmer over the main window's content area while the engine reloads (rc.5 item 23); it exists only while the reload runs, so the walk does not see it
 - **Download row**: fomantic-qt's contrib layer (#143, #144): the Updates page's download, with 「取消」 / 「重試」, and its compact form in the model lists (a tiny bar and the percentage, no button); the states are the button's. The same `Progress` is the status page's tiny share bar (`ui/widgets/tiny_progress.py`, #202) and the queue's and the export row's bar (`labelled_progress.py`)
 - **Accordion**: fomantic-qt 0.7.0 (#188): the whisper.cpp model list's 「舊版」 group, closed at first; the title is focusable (Tab, Enter / Space: an extension, a `div.title` takes no focus in the browser) and carries a summary (also an extension). The harness covers the default and styled accordion, not these two options
 - **Ratio bar (two segments)**: ui/ratio_bar.py (#105): fomantic-qt has one bar with a 2.5em minimum width and 2.9.4 has no multiple form, so the track and the two segments are painted from the small-progress tokens; a tooltip popup per segment, no states
@@ -150,27 +150,27 @@ Notes per element:
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
-- **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Scroll bar, Status dot, Table, Token rate chart
+- **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
-- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Scroll bar, Table
+- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar, Table
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider, Toggle
 - **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
-- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Restart badge, Right labeled number input, Scroll bar, Toggle
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
-- **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Scroll bar, Table, Toggle
-- **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
+- **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Plain text, Scroll bar, Table, Toggle
+- **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
 - **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
 - **modal / confirm**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / unapplied changes**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / message**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / settings upgrade (choices)**: Button (grey, primary, basic), Button group (choose a state), Download row, Field (label above its control), Field help line, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / update prompt (new model)**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **updates page / question**: Button (grey, primary, basic), Download row, Message, Table
-- **updates page / download**: Button (grey, primary, basic), Download row, Message, Table
-- **updates page / download failed**: Button (grey, primary, basic), Download row, Message, Table
+- **updates page / question**: Button (grey, primary, basic), Download row, Message, Plain text, Table
+- **updates page / download**: Button (grey, primary, basic), Download row, Message, Plain text, Table
+- **updates page / download failed**: Button (grey, primary, basic), Download row, Message, Plain text, Table
 - **modal over a window (dimmer)**: Download row, Modal, Plain text, Scroll bar
 - **form field and progress states**: Chip, Chip delete icon, Download row, Error prompt, Field (label above its control), Field help line, Icon button, Number input, Plain text, Text input
 - **eval tool / listen**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
@@ -185,15 +185,15 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:657 |
-| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:191, ui/app_window.py:189 and 29 more |
-| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:354, ui/settings_window.py:874 |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:658 |
+| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:190, ui/app_window.py:189 and 29 more |
+| `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:355, ui/settings_window.py:875 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |
-| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:201, ui/app_window.py:233, ui/app_window.py:237 and 45 more |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:200, ui/settings_window.py:416 |
+| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:200, ui/app_window.py:233, ui/app_window.py:237 and 45 more |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:200, ui/settings_window.py:417 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:167, ui/app_window.py:316, ui/app_window.py:363, ui/correction_panel.py:630 and 21 more |
+| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:166, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:630 and 21 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
@@ -203,7 +203,6 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Table as an item view | the two buttons are painted, not `QPushButton`s: they answer the mouse and, through the row, the keyboard (Enter, Space, Ctrl+C), but are not separate stops in the tab order |
 | History list | ui/correction_panel.py still gives the list and its text boxes a widget-level stylesheet (the same values); it can be deleted |
 | Modal adapter (window and plumbing) | fomantic-qt has no mode for a modal in a window of its own, so the host is the program's |
-| Text loader | the words: fomantic-qt's `Loader` has no `set_text` and no second line |
 | Plain text | ui/correction_panel.py and evalset/ui.py give their labels and text boxes local stylesheets with their own `color` rules (theme tokens, but set per window instead of coming from the application sheet) |
 | Shortcut key table | ui/correction_panel.py builds this table by hand; the app table (ui/widgets/table.py) would give it the header, stripes and hover |
 | Popup title strip | ui/correction_popup.py styles it with its own stylesheet |

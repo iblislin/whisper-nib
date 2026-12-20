@@ -35,7 +35,7 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -381,7 +381,9 @@ class StatusPageNotice(unittest.TestCase):
 
     def test_an_error_text_is_shown_as_text_not_markup(self):
         self.show({'text': 'failed: <b>x</b>', 'redownload': False})
-        self.assertEqual(self.page.failure_message.content.textFormat(), Qt.PlainText)
+        self.assertFalse(self.page.failure_message.is_rich())
+        [label] = self.page.failure_message.findChildren(QLabel)
+        self.assertIn('&lt;b&gt;x&lt;/b&gt;', label.text())
 
     def test_a_model_that_is_not_the_catalogues_has_no_download_action(self):
         self.show({'text': 'x', 'redownload': False})

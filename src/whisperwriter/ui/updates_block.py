@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayou
 
 from whisperwriter import update_ui
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui import theme
 
@@ -82,10 +82,7 @@ class UpdatesBlock(QWidget):
         buttons.addStretch(1)
         layout.addLayout(buttons)
 
-        self.message = Message(None, '', variant='info')
-        self.message.content.setTextFormat(Qt.RichText)
-        self.message.content.setTextInteractionFlags(Qt.TextBrowserInteraction)
-        self.message.content.setOpenExternalLinks(True)
+        self.message = Message(None, '', variant='info', rich=True)
         layout.addWidget(self.message)
         self.decline_button = _button(
             translate('app_window', 'Cancel'), 'updates_decline_button',

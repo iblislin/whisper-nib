@@ -31,8 +31,7 @@ from .tokens import (
 )
 from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
-    MESSAGE_BACKGROUND, MESSAGE_BORDER, MESSAGE_HEADER_FONT_EM, MESSAGE_HEADER_TEXT,
-    MESSAGE_PADDING_EM, MESSAGE_RADIUS_PX, MESSAGE_TEXT, MESSAGE_VARIANTS, PRIMARY_DISABLED,
+    PRIMARY_DISABLED,
     PRIMARY_DISABLED_TEXT, RED_ACTIVE, RED_DISABLED, RED_FOCUS, RED_HOVER,
 )
 
@@ -96,37 +95,7 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     caret_up = f'image: url("{caret_up_url}");' if caret_up_url else ''
     tooltip_pad = pad(TOOLTIP_PADDING_EM)
     thumb_min = px(SCROLLBAR_THUMB_MIN_EM, base_px)
-    return _base_sheet(**locals()) + _message_sheet(base_px, pad)
-
-
-def _message_sheet(base_px, pad):
-    """message.css: .ui.message and its info / warning / positive variants (Message)."""
-    out = f"""
-/* --- message.css: .ui.message (Message) ----------------------------------------------- */
-QFrame[{ROLE}="message"] {{
-    background: {MESSAGE_BACKGROUND};
-    color: {MESSAGE_TEXT};
-    border: 1px solid {MESSAGE_BORDER};
-    border-radius: {MESSAGE_RADIUS_PX}px;
-    padding: {pad(MESSAGE_PADDING_EM)};
-}}
-QFrame[{ROLE}="message"] QLabel {{ background: transparent; color: {MESSAGE_TEXT}; }}
-QFrame[{ROLE}="message"] QLabel[{ROLE}="message-header"] {{
-    font-weight: bold;
-    font-size: {px(MESSAGE_HEADER_FONT_EM, base_px)}px;
-}}
-"""
-    for variant, (background, text, border) in MESSAGE_VARIANTS.items():
-        out += f"""QFrame[{ROLE}="message"][semanticMessage="{variant}"] {{
-    background: {background};
-    border-color: {border};
-}}
-QFrame[{ROLE}="message"][semanticMessage="{variant}"] QLabel {{ color: {text}; }}
-QFrame[{ROLE}="message"][semanticMessage="{variant}"] QLabel[{ROLE}="message-header"] {{
-    color: {MESSAGE_HEADER_TEXT[variant]};
-}}
-"""
-    return out
+    return _base_sheet(**locals())
 
 
 def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, caret_up_url,

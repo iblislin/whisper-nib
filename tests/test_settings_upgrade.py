@@ -168,7 +168,7 @@ class Answering(Case):
         w = self.window()
         w.ask_upgrade_questions()
         self.assertFalse(w.schema_notice.isHidden())
-        self.assertIn('Settings', w.schema_notice.content.text())
+        self.assertIn('Settings', w.schema_notice.text())
 
     def test_the_notice_goes_once_the_questions_are_answered(self):
         self.upgrade_state(pending=[SPEED])
@@ -198,7 +198,7 @@ class ANewerFileIsReadOnly(Case):
     def test_the_notice_names_both_versions(self):
         w = self.newer()
         self.assertFalse(w.schema_notice.isHidden())
-        text = w.schema_notice.content.text()
+        text = w.schema_notice.text()
         self.assertIn(str(config_models.SCHEMA_VERSION + 4), text)
         self.assertIn(str(config_models.SCHEMA_VERSION), text)
 

@@ -53,8 +53,9 @@ from PySide6.QtWidgets import (
 from whisperwriter import error_log, icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import (
-    Buttons, FieldRow, Message,
+    Buttons, FieldRow,
 )
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.table import Table

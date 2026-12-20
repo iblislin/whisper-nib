@@ -778,7 +778,7 @@ class Reloading(unittest.TestCase):
         self.assertFalse(page.reloading_message.isVisible())
         page.set_reloading(True)
         self.assertTrue(page.reloading_message.isVisible())
-        self.assertIn('正在重新載入引擎', page.reloading_message.content.text())
+        self.assertIn('正在重新載入引擎', page.reloading_message.text())
         page.set_reloading(False)
         self.assertFalse(page.reloading_message.isVisible())
 

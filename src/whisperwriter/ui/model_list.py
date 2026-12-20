@@ -67,7 +67,7 @@ from whisperwriter import ct2_models
 from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.table import Block, Table, group
@@ -277,7 +277,6 @@ class ModelList(QWidget):
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
-        self.message.content.setTextFormat(Qt.PlainText)
         self.message.hide()
         layout.addWidget(self.message)
         folder_row = QHBoxLayout()

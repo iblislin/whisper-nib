@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 The feedback widgets that sit on fomantic-qt (#16 F5, #202): the tiny share bar
-(`ui/widgets/tiny_progress.py`), the dimmer of the reload overlay (`ui/widgets/dimmer.py`) and the
-loader in it (`ui/widgets/loader.py`). Each takes fomantic-qt's public API only (0.9.0); the last
-class pins that.
+(`ui/widgets/tiny_progress.py`), the dimmer of the reload overlay (`ui/widgets/dimmer.py`), the
+loader in it (`ui/widgets/loader.py`) and every message (`ui/widgets/message.py`). Each takes
+fomantic-qt's public API only (0.10.0); the last class pins that.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_feedback
 """
@@ -23,13 +23,14 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 from shiboken6 import isValid  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt import dimmer as fomantic_dimmer  # noqa: E402
 from fomantic_qt import loader as fomantic_loader  # noqa: E402
+from fomantic_qt import message as fomantic_message  # noqa: E402
 from fomantic_qt import progress as fomantic_progress  # noqa: E402
 
 from test_theme import themed  # noqa: E402
@@ -37,6 +38,7 @@ from wait_support import assert_within  # noqa: E402
 from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
 from whisperwriter.ui.widgets.loader import Loader  # noqa: E402
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.tiny_progress import TinyProgress  # noqa: E402
 
 WIDGETS = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets')
@@ -207,17 +209,15 @@ class DimmerWidget(Base):
         QTest.mouseClick(dimmer, Qt.LeftButton, pos=button.geometry().center())
         self.assertEqual(clicks, [1])
 
-    def test_the_content_is_centred(self):
+    def test_a_loader_in_it_is_centred_in_the_dimmer(self):
         w = self.host(400, 300)
         dimmer = Dimmer(w, inverted=True)
-        loader = Loader('hello', inverted=True)
-        dimmer.set_content(loader)
+        loader = Loader(dimmer, 'hello', inverted=True)
         dimmer.fade_in()
-        loader.show()
         APP.processEvents()
-        centre = loader.geometry().center()
-        self.assertLessEqual(abs(centre.x() - 200), 2)
-        self.assertLessEqual(abs(centre.y() - 150), 2)
+        centre = loader.box().center()
+        self.assertLessEqual(abs(centre.x() - 200), 1.0)
+        self.assertLessEqual(abs(centre.y() - 150), 1.0)
 
     def test_remove_takes_it_away_and_stops_following(self):
         w = self.host()
@@ -231,50 +231,48 @@ class DimmerWidget(Base):
 
 
 class LoaderWidget(Base):
-    def loader(self, **kw):
+    def loader(self, text='正在重新載入引擎…', **kw):
         w = self.host()
-        loader = Loader('正在重新載入引擎…', parent=w, **kw)
+        loader = Loader(w, text, **kw)
         return w, loader
 
-    def test_the_ring_is_fomantic_qts_and_the_words_are_under_it(self):
+    def test_it_is_fomantic_qts_loader_in_the_colours_of_the_dimmer_it_is_in(self):
         w, loader = self.loader(inverted=True)
+        self.assertIsInstance(loader, fomantic_loader.Loader)
+        self.assertEqual(loader.context, 'inverted-dimmer')
+        self.assertTrue(loader.inverted)
+        self.assertEqual(Loader(w, 'x', inverted=False).context, 'dimmer')
+        self.assertEqual(loader.text(), '正在重新載入引擎…')
+
+    def test_the_text_changes_in_place_and_has_several_lines(self):
+        w, loader = self.loader()
         loader.show()
         APP.processEvents()
-        self.assertIsInstance(loader.ring, fomantic_loader.Loader)
-        self.assertEqual(loader.ring.context, 'inverted-dimmer')
-        self.assertEqual(loader.text(), '正在重新載入引擎…')
-        self.assertGreaterEqual(loader.label.geometry().top(), loader.ring.parentWidget().geometry().bottom())
-        self.assertEqual(Loader('x', inverted=False).ring.context, 'dimmer')
-
-    def test_the_text_can_change_and_has_several_lines(self):
-        w, loader = self.loader()
+        one = loader.sizeHint().height()
         loader.set_text('第一行\n第二行\n第三行')
         self.assertEqual(loader.text(), '第一行\n第二行\n第三行')
-        loader.show()
-        APP.processEvents()
-        self.assertGreaterEqual(loader.label.height(), 3 * loader.label.fontMetrics().height())
+        self.assertAlmostEqual(loader.sizeHint().height(), one + 2 * loader.layout().line, delta=1)
 
-    def test_the_ring_is_fomantic_qts_size_and_centred_in_its_place(self):
-        w, loader = self.loader()
+    def test_it_centres_itself_in_its_parent(self):
+        w, loader = self.loader('one\ntwo\nthree')
         loader.show()
         APP.processEvents()
-        holder = loader.ring.parentWidget()
-        self.assertEqual(holder.size(), loader.ring.sizeHint())
-        em = loader.ring.fontInfo().pixelSize()
-        self.assertLessEqual(abs(holder.width() - 2.28571429 * em), 2)      # loader.css: 2.2857rem
-        self.assertEqual(loader.ring.geometry().center().x() // 1, holder.rect().center().x() // 1)
+        box = loader.box()
+        self.assertLessEqual(abs(box.center().x() - w.width() / 2), 1.0)
+        self.assertLessEqual(abs(box.center().y() - w.height() / 2), 1.0)
+        w.resize(600, 500)
+        APP.processEvents()
+        self.assertLessEqual(abs(loader.box().center().x() - 300), 1.0)
 
     def test_the_ring_turns_only_while_shown(self):
-        w, loader = self.loader()
-        self.assertFalse(loader.is_running())
-        loader.show()
+        w, loader = self.loader()           # a child of a shown window: shown at once
         APP.processEvents()
         self.assertTrue(loader.is_running())
-        [animation] = loader.ring.animations()
+        [animation] = loader.animations()
         self.assertEqual(animation.duration(), 600)
         self.assertEqual(animation.loopCount(), -1)
-        before = loader.ring.turn()
-        assert_within(self, lambda: loader.ring.turn() != before, 'the ring to turn')
+        before = loader.turn()
+        assert_within(self, lambda: loader.turn() != before, 'the ring to turn')
         loader.hide()
         APP.processEvents()
         self.assertFalse(loader.is_running())
@@ -282,11 +280,110 @@ class LoaderWidget(Base):
         APP.processEvents()
         self.assertTrue(loader.is_running())
 
-    def test_the_text_colour_follows_the_dimmer_it_is_in(self):
-        w, loader = self.loader(inverted=True)
-        dark = Loader('x', inverted=False, parent=w)
-        self.assertEqual(loader.text_color(), tokens.LOADER_TEXT)
-        self.assertEqual(dark.text_color(), tokens.LOADER_TEXT_ON_DARK)
+    def test_a_loader_in_a_dimmer_that_is_not_shown_does_not_turn(self):
+        w = self.host()
+        dimmer = Dimmer(w, inverted=True)
+        loader = Loader(dimmer, 'x')
+        self.assertFalse(loader.is_running())
+        dimmer.fade_in()
+        APP.processEvents()
+        self.assertTrue(loader.is_running())
+
+    def test_set_text_keeps_the_rotation_going(self):
+        w, loader = self.loader()
+        loader.show()
+        APP.processEvents()
+        [animation] = loader.animations()
+        loader.set_text('another')
+        self.assertIs(loader.animations()[0], animation)
+        self.assertTrue(loader.is_running())
+
+
+class MessageWidget(Base):
+    def message(self, *args, **kw):
+        w = self.host(500, 400)
+        column = QVBoxLayout(w)
+        m = Message(*args, **kw)
+        column.addWidget(m)
+        column.addStretch(1)
+        w.show()
+        APP.processEvents()
+        return w, m
+
+    def test_it_is_fomantic_qts_message_with_the_programs_call_shape(self):
+        w, m = self.message('Header', 'The text', variant='warning')
+        self.assertIsInstance(m, fomantic_message.Message)
+        self.assertEqual((m.header_text(), m.text(), m.variant(), m.kind), ('Header', 'The text',
+                                                                            'warning', 'warning'))
+        m.set_variant('positive')
+        self.assertEqual((m.variant(), m.kind), ('positive', 'positive'))
+        m.set_variant(None)
+        self.assertEqual((m.variant(), m.kind), (None, 'default'))
+        with self.assertRaises(ValueError):
+            m.set_variant('purple')
+
+    def test_the_header_and_the_text_change_in_place_and_none_is_empty(self):
+        w, m = self.message(None, '', variant='info')
+        self.assertEqual((m.header_text(), m.text()), ('', ''))
+        m.set_header('A header')
+        m.setText('A text')
+        APP.processEvents()
+        self.assertEqual((m.header_text(), m.text()), ('A header', 'A text'))
+        m.set_header(None)
+        m.setText(None)
+        self.assertEqual((m.header_text(), m.text()), ('', ''))
+
+    def test_the_actions_row_is_hidden_until_the_first_action_and_takes_no_place_hidden(self):
+        w, m = self.message(None, 'The text', variant='info')
+        without = m.height()
+        self.assertTrue(m.actions_widget.isHidden())
+        button = QPushButton('Retry')
+        m.add_action(button)
+        APP.processEvents()
+        self.assertTrue(button.isVisible())
+        self.assertGreater(m.height(), without)
+        self.assertIs(m.content(), m.actions_widget)
+        inside = m.actions_widget.geometry()
+        self.assertGreaterEqual(inside.top(), m.part_rects()['text'].bottom())
+        self.assertLessEqual(inside.bottom() + 1, m.height())               # inside the box
+        m.actions_widget.setVisible(False)
+        APP.processEvents()
+        self.assertEqual(m.height(), without)
+        m.actions_widget.setVisible(True)
+        APP.processEvents()
+        self.assertGreater(m.height(), without)
+
+    def test_the_actions_are_left_aligned_in_the_order_they_were_added(self):
+        w, m = self.message(None, 'The text', variant='warning')
+        first, second = QPushButton('one'), QPushButton('two')
+        m.add_action(first)
+        m.add_action(second)
+        APP.processEvents()
+        self.assertLess(first.geometry().right(), second.geometry().left())
+        self.assertLess(second.geometry().right(), m.width() // 2)
+
+    def test_a_text_can_be_selected_and_a_plain_one_is_not_read_as_html(self):
+        w, m = self.message(None, 'a <b>not bold</b> text', variant='info')
+        [label] = m.findChildren(QLabel)
+        self.assertTrue(label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.assertIn('&lt;b&gt;', label.text())
+
+    def test_a_rich_message_has_a_link_that_opens_in_the_browser(self):
+        w, m = self.message(None, "see <a href='https://example.org'>this</a>", variant='info',
+                            rich=True)
+        [label] = m.findChildren(QLabel)
+        self.assertTrue(label.openExternalLinks())
+        self.assertTrue(label.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse)
+
+    def test_it_follows_the_width_it_is_given(self):
+        w, m = self.message(None, 'A text that is long enough to wrap in a narrow window. ' * 2,
+                            variant='warning')
+        wide = m.height()
+        w.resize(240, 400)
+        APP.processEvents()
+        margins = w.layout().contentsMargins()
+        self.assertEqual(m.width(), 240 - margins.left() - margins.right())
+        self.assertGreater(m.height(), wide)
 
 
 class PublicApiOnly(unittest.TestCase):
@@ -307,7 +404,7 @@ class PublicApiOnly(unittest.TestCase):
         return found
 
     def test_no_private_name_of_the_library_is_used(self):
-        for name in ('tiny_progress.py', 'dimmer.py', 'loader.py'):
+        for name in ('tiny_progress.py', 'dimmer.py', 'loader.py', 'message.py'):
             with self.subTest(name):
                 with open(os.path.join(WIDGETS, name), encoding='utf-8') as f:
                     source = f.read()

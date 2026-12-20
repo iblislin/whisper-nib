@@ -190,7 +190,7 @@ class NoRichText(unittest.TestCase):
         self.addCleanup(page.deleteLater)
         page.set_model_review(self.MARKUP, 1)
         self.assertIn(self.MARKUP, page.review_message.text())
-        self.assertEqual(page.review_message.content.textFormat(), Qt.PlainText)
+        self.assertFalse(page.review_message.is_rich())
 
 
 class TheStatusNotice(unittest.TestCase):
