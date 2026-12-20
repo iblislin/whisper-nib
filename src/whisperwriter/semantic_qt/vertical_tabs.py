@@ -22,7 +22,7 @@ page itself changes at once; with less motion asked for, it is simply at the new
 """
 import math
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QStyle,
@@ -58,6 +58,13 @@ class _TabButton(QPushButton):
         super().__init__(text)
         self._owner = owner
         self._mark = None       # the colour of the dot at the right end (set_tab_mark)
+        self._fading = None     # the colour of a removed dot that is still fading out
+        self._fade_curve = motion.cubic_bezier_curve(*tokens.EASE_IN_OUT)
+        self._fade = QVariantAnimation(self)        # one per item, runs 0 to 1; curve applied below
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.setDuration(tokens.DURATION_FAST_MS)
+        self._fade.valueChanged.connect(self._fade_tick)
         self.setProperty(ROLE, 'vtab')
         self.setCheckable(True)
         self.setFocusPolicy(Qt.TabFocus)
@@ -127,10 +134,42 @@ class _TabButton(QPushButton):
         else:
             self._draw_label(painter, share > 0)
         if self._mark is not None:
-            self._draw_mark(painter)
+            self._draw_mark(painter, self._mark, 1.0)
+        elif self._fading is not None:
+            self._draw_mark(painter, self._fading, self.fade_opacity())
         painter.end()
 
-    def _draw_mark(self, painter):
+    def set_mark(self, colour):
+        """Show the dot in `colour` at once, or remove it: a removed dot keeps its colour and
+        fades out over DURATION_FAST_MS (at once with less motion, or while the item is not
+        shown). A new colour during the fade stops it."""
+        if colour:
+            self._fade.stop()
+            self._fading = None
+            self._mark = colour
+        elif self._mark is not None:
+            self._fading, self._mark = self._mark, None
+            if self.isVisible() and not motion.motion_reduced():
+                self._fade.start()
+            else:
+                self._fading = None
+        self.update()
+
+    def fade_opacity(self):
+        """How much of a removed dot is left: 1 at the start of the fade, 0 at its end."""
+        progress = self._fade.currentTime() / max(1, self._fade.duration())
+        return 1.0 - self._fade_curve.valueForProgress(min(1.0, progress))
+
+    def fading_mark(self):
+        """The colour of the removed dot that is still fading out, or None."""
+        return self._fading
+
+    def _fade_tick(self, _value):
+        if self._fade.currentTime() >= self._fade.duration():
+            self._fading = None
+        self.update()
+
+    def _draw_mark(self, painter, colour, opacity):
         # centred in the item's right padding, which the text never reaches
         base = _base(self)
         size = tokens.px(tokens.EMPTY_CIRCLE_EM, base)
@@ -138,7 +177,8 @@ class _TabButton(QPushButton):
         centre = QPointF(self.width() - 1 - padding / 2, self.height() / 2)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(self._mark))
+        painter.setBrush(QColor(colour))
+        painter.setOpacity(opacity)
         painter.drawEllipse(QRectF(centre.x() - size / 2, centre.y() - size / 2, size, size))
 
     def bold_width(self):
@@ -383,12 +423,12 @@ class VerticalTabs(QWidget):
     def set_tab_mark(self, index, colour, tooltip=''):
         """A dot of `colour` at the right end of item `index` (Fomantic `ui empty circular
         label`), with `tooltip` on the item while it is shown, also as its accessible
-        description so the dot is not said by colour alone; `colour` None removes both."""
+        description so the dot is not said by colour alone; `colour` None removes both, the dot
+        itself fading out (the tooltip and the description go at once: the state changed now)."""
         button = self._tabs()[index][2]
-        button._mark = colour or None
         button.setToolTip(tooltip if colour else '')
         button.setAccessibleDescription(tooltip if colour else '')
-        button.update()
+        button.set_mark(colour or None)
 
     def tab_mark(self, index):
         """The colour of item `index`'s dot, or None."""
