@@ -1,12 +1,12 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# whisper.cpp 的 patch（串流 block-causal encoder 與 decoder 路徑，#169、#170）
+# whisper.cpp 的 patch（串流 block-causal encoder、decoder 路徑與可開關的 adapter，#169、#170、#189）
 
 `patches/` 是套在 **whisper.cpp v1.9.6**（commit `96ec4d9`，WhisperNib 釘選的版本）上的 `git format-patch` 系列。
 它加上串流 block-causal encoder、用模型自己的 decoder 逐步解碼的文字輸出（rule pad1-e、local agreement），與它們的
-C API（`include/whisper-stream.h`）。設計、驗證與數字：`docs/research/streaming-whispercpp-m2.md`（encoder）、
-`docs/research/streaming-whispercpp-m3.md`（decoder 路徑）。
+C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`docs/research/streaming-whispercpp-m2.md`（encoder）、
+`docs/research/streaming-whispercpp-m3.md`（decoder 路徑）、`docs/research/streaming-whispercpp-189.md`（可開關的 adapter，0.4.0 的決定）。
 
 | patch | 內容 | 檔案（行數） |
 |---|---|---|
@@ -20,8 +20,11 @@ C API（`include/whisper-stream.h`）。設計、驗證與數字：`docs/researc
 | `0008-whisper-compute-only-the-new-frames-of-the-decoder-s.patch` | decoder 的 cross-attention 記憶只算新的 frame（輸出不變） | `src/whisper.cpp` +29 / −14、`src/whisper-stream.cpp` +19 / −6、`src/whisper-block.h` +4 / −1 |
 | `0009-whisper-stream-encode-a-block-and-the-decoder-s-extr.patch` | block 與 decoder 的額外 look 合成一次 encoder pass（mask，數學上相同） | `src/whisper.cpp` +107 / −34、`src/whisper-stream.cpp` +42 / −12、`src/whisper-block.h` +17 / −1 |
 | `0010-whisper-reuse-the-decoder-s-one-token-graph-from-pas.patch` | 單 token 的 decoder graph 在同一個記憶上重用（set_rows ＋ mask） | `src/whisper.cpp` +64 / −24 |
+| `0011-whisper-add-a-LoRA-adapter-to-the-block-encoder-inte.patch` | block encoder 的執行期 LoRA（內部）：q／k／v／out／mlp 兩個線性層，alpha／rank 在載入時併進 B；`whisper_encode`／`whisper_full` 完全看不到它 | `src/whisper.cpp` +379 / −22、`src/whisper-block.h` +36 |
+| `0012-whisper-stream-load-and-switch-an-encoder-adapter-wh.patch` | 串流 API v3：`whisper_stream_adapter_load`／`_free`、`whisper_stream_set_adapter`（只能在一段的開頭切換）、`ERR_ADAPTER` | `include/whisper-stream.h` +29 / −1、`src/whisper-stream.cpp` +64 |
+| `0013-examples-stream-decode-adapter-offline-pass-and-over.patch` | `whisper-stream-decode` 加 `--adapter`、`--offline`（放開後的離線整段重算）、`--overlap` | `examples/stream-decode/stream-decode.cpp` +172 / −6 |
 
-合計 14 個檔；ggml 與 `include/whisper.h` 沒有改。
+13 個 patch，合計 11 個檔；ggml 與 `include/whisper.h` 沒有改。
 
 ## 套用
 
@@ -41,15 +44,21 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 ```bash
 build/bin/whisper-stream-encode -m <large-v3-turbo 結構的 ggml 模型> --api-test       # 39 項誤用都要回傳預期的錯誤碼
 build/bin/whisper-stream-decode -m <large-v3-turbo 結構的 ggml 模型> --api-test       # 解碼 API 的 43 項檢查
+build/bin/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test   # 加上 adapter 的 61 項檢查
 ```
+
+adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `adapter.pt` 轉出，檔內記錄它適用的 ggml 檔的指紋
+（encoder 第 0 層與第 31 層 query 權重的 FNV-1a 64），載入到別的底模會被拒絕。「放開按鍵後 adapter 關掉的離線結果與
+原版 v1.9.6 逐 token 相同」的比對見 `docs/research/streaming-whispercpp-189.md`。
 
 對 PyTorch 參考的比對見 `docs/research/streaming-whispercpp-m2.md` §7（`tools/streaming-d/wcpp_stream_ref.py`）與
 `streaming-whispercpp-m3.md` §7（`tools/streaming-d/wcpp_decode_ref.py`）。
 
 ## 更新 patch
 
-patch 由 fork 的 `block-causal-m3b` branch 產生（`git format-patch 96ec4d9..block-causal-m3b`）。改 patch 時整個系列一起換，
-並在上面的表更新行數。
+patch 由 fork 的 `block-causal-189` branch 產生（`git format-patch 96ec4d9..block-causal-189`；先前的系列在
+`block-causal-m3b`，是它的前 10 個 commit）。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
+上 `git am` 一次，確認 tree hash 與 fork branch 的相同。
 
 ## 授權
 

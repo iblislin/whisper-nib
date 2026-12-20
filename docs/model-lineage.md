@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# 模型系譜（2026-12-12；2026-12-17 補上 r6；2026-12-20 補上串流模型與 RoPE 計畫）
+# 模型系譜（2026-12-12；2026-12-17 補上 r6；2026-12-20 補上串流模型與 RoPE 計畫，並記下 #189 的決定）
 
 WhisperNib 用過與正在訓練的每個模型：它的基底、訓練資料（**有沒有維護者本人的聲音**）、
 decoder 層數、在哪裡發佈，以及主要的評估數字。每一輪都是**從基底模型重新訓練一個 LoRA**
@@ -75,7 +75,7 @@ flowchart TD
 | 串流 Zipformer M0 | 無（從頭訓練） | transducer | 合成 28 h（BreezyVoice）＋NTUML 10.8 h＋CV zh-TW 6.5 h | 無 | 訓練中（V100，#70 M0） |
 | **blockcausal1**（#71） | large-v3-turbo | 4（原版 turbo） | r6 的混合資料去掉本人聲音（68.1 小時）；encoder 改成 block causal（每 block 2 秒）＋LoRA | 無 | 串流備案；聽寫集 3.81、CV300 6.12（串流最後文字 CER）；未公開（#182） |
 | CTC 預覽頭（#72） | blockcausal1 encoder（凍結） | 無（CTC，4 層 head） | 同上 | 無 | 備案：每步快 4.5 倍，但英文會漏（訓練資料中英夾雜少、英文詞表小、評估集沒有英文）；下一輪改用 CTC＋decoder 一起訓練 |
-| **r6-blockcausal1**（#71、#189） | r6（合併後的權重） | 4（r6） | 與 blockcausal1 相同的資料與配方，只換起點；不合併的 LoRA adapter（23.6M 參數，45 MiB fp16） | 有（r6 本身） | **0.4.0 串流預覽**：adapter 關掉時輸出與 r6 逐字相同；聽寫集 3.87、CV300 5.33、formosa 10.81；whisper.cpp fork 上 GTX 1650 每步 p90 432 ms（M3b）；放開按鍵後由 r6 重算最終文字（#189 方案 A） |
+| **r6-blockcausal1**（#71、#189） | r6（合併後的權重） | 4（r6） | 與 blockcausal1 相同的資料與配方，只換起點；不合併的 LoRA adapter（23.6M 參數，45 MiB fp16） | 有（r6 本身） | **0.4.0 串流預覽**：adapter 關掉時輸出與 r6 逐字相同；聽寫集 3.87、CV300 5.33、formosa 10.81；whisper.cpp fork 上 GTX 1650（adapter 開著）每步 p90 **499 ms（f16）／524 ms（q8_0）**；放開按鍵後 adapter 關掉、由 r6 重算最終文字（#189 方案 A，**2026-12-20 決定，已完成**）；預設 f16，顯示卡 4 GB 以下用 q8_0；細節見 [`research/streaming-whispercpp-189.md`](research/streaming-whispercpp-189.md) |
 | r6-rope1（#195） | r6（合併後的權重） | 4（r6，盡量凍結；時間戳對齊的 head 可能要重新校準） | r6 的資料＋數分鐘的長串錄音；encoder 輸入的 sinusoid 位置編碼換成每層 self-attention 的 RoPE；每批隨機用完整雙向或 block causal＋最多 30 秒左側視野（block 大小也隨機）訓練。**一個模型、兩種模式**：串流預覽（長度不受限）與放開後的完整雙向重算（原先規劃的 `r6-rope1-slidingwindow1` 取消） | 有 | 計畫中，0.4.0 之後；驗收：完整模式在每個評估集都不比 r6 差，串流模式每步時間與記憶體不隨錄音長度增加。與 r6-blockcausal1 的差別：架構最乾淨，但最終文字不再保證等於 r6 |
 | r6-blockcausal2（#72） | r6（合併後的權重） | 4（r6，與 encoder 一起訓練） | 中英夾雜資料（含本人錄音，所以不公開）；CTC 頭接在中間層與最後一層，中間層做 self-conditioning；字元與 Whisper BPE 兩個 CTC 頭；block 大小隨機 | 有 | 下一輪 block-causal 訓練的候選；驗收：最終文字 MER 不比 r6-blockcausal1 差，CTC 預覽的英文明顯變好，並統計靜音冒字 |
 | A5（#65） | r6 encoder（凍結） | 小 LLM（Granite 4.0 或 Gemma）＋LoRA | 現有的聲音與文字配對；視窗式 Q-Former 從頭訓練（Whisper 每秒 50 格，視窗與 query 數要重新換算成每秒 10 個 token） | 有 | 候選，等 #62 確認小 LLM 對繁體中文有幫助再決定；執行引擎候選 llama.cpp 的多模態功能（mmproj GGUF＋LLM GGUF） |
