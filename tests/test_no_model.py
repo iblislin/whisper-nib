@@ -297,7 +297,7 @@ class StatusPage(unittest.TestCase):
         self.assertFalse(page.no_model_message.isHidden())
         self.assertEqual(page.no_model_message.text(), '尚未下載模型，請到設定 → 模型下載')
         self.assertEqual(page.no_model_button.text(), '前往模型下載')
-        self.assertEqual(page.table.cell(2, 1).text(), '尚未下載模型', 'the model row says so too')
+        self.assertEqual(page.table.cell(2, 1), '尚未下載模型', 'the model row says so too')
 
     def test_the_button_asks_for_the_model_settings(self):
         page = self.build()
@@ -309,8 +309,8 @@ class StatusPage(unittest.TestCase):
     def test_with_a_model_the_message_goes_and_the_name_shows(self):
         page = self.build(model='ggml-breeze-turbo-r32-q8_0.bin', model_missing=False)
         self.assertTrue(page.no_model_message.isHidden())
-        # the table lets a long file name break at its hyphens (zero-width spaces)
-        self.assertEqual(page.table.cell(2, 1).text().replace('​', ''),
+        # the cell holds the name as it is (fomantic-qt breaks a long one itself, #205)
+        self.assertEqual(page.table.cell(2, 1),
                          'ggml-breeze-turbo-r32-q8_0.bin')
 
     def test_the_page_has_no_download_button(self):

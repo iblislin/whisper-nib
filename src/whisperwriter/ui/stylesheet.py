@@ -826,7 +826,7 @@ QFrame[{ROLE}="vtabs-pane"] QScrollArea > #qt_scrollarea_viewport > QWidget {{
 }}
 
 /* --- table.css: the recent-errors table's frame (ui/error_list.py) ------------------- */
-/* Every other table is fomantic-qt's, painted by itself (#205, ui/widgets/table.py). */
+/* Every other table is fomantic-qt's, painted by itself (issue 205, ui/widgets/table.py). */
 QFrame[{ROLE}="table"] {{
     background: {PAGE_BACKGROUND};
     border: 1px solid {BORDER};
