@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import theme  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -67,7 +69,7 @@ def dispose(widget):
 class Stylesheet(unittest.TestCase):
     def test_built_from_semantic_tokens(self):
         sheet = theme.build_stylesheet(17)
-        for token in ('#2185D0', '#1B1C1D', '#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
+        for token in ('#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
                       'rgba(34, 36, 38, 0.15)'):
             self.assertIn(token, sheet)
         for selector in ('QPushButton', 'QTabBar::tab:selected', 'QTabWidget::pane',
@@ -92,6 +94,14 @@ class Stylesheet(unittest.TestCase):
         self.addCleanup(button.deleteLater)
         theme.mark(button, theme.PRIMARY_VARIANT)
         self.assertEqual(button.property(theme.VARIANT), 'primary')
+
+    def test_mark_restyles_a_fomantic_button(self):
+        button = Button('x')
+        self.addCleanup(button.deleteLater)
+        theme.mark(button, theme.PRIMARY_VARIANT)
+        self.assertEqual(button.kind, 'primary')
+        theme.mark(button, None)
+        self.assertEqual(button.kind, 'default')
 
 
 class Applied(unittest.TestCase):
@@ -204,8 +214,8 @@ class Applied(unittest.TestCase):
     def test_ok_is_primary_and_combos_use_a_styled_delegate(self):
         w = sw.SettingsWindow()
         self.addCleanup(dispose, w)
-        save = w.findChild(QPushButton, 'settings_ok_button')
-        self.assertEqual(save.property(theme.VARIANT), theme.PRIMARY_VARIANT)
+        save = w.findChild(Button, 'settings_ok_button')
+        self.assertEqual(save.kind, theme.PRIMARY_VARIANT)
         combos = w.findChildren(QComboBox)
         self.assertTrue(combos)
         for combo in combos:
@@ -231,7 +241,7 @@ class Applied(unittest.TestCase):
         APP.processEvents()
         self.addCleanup(w.hide)
         for name in ('settings_reset_button', 'settings_apply_button', 'settings_ok_button'):
-            button = w.findChild(QPushButton, name)
+            button = w.findChild(Button, name)
             bottom_right = button.mapTo(w, QPoint(button.width() - 1, button.height() - 1))
             self.assertTrue(w.rect().contains(bottom_right), (name, bottom_right, w.rect()))
         # 1280 is wide enough for the column of tab titles plus the form.

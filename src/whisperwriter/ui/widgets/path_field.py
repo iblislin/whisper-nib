@@ -16,12 +16,13 @@ import os
 
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
 from PySide6.QtWidgets import (
-    QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QFileDialog, QHBoxLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import GROUP_POSITION, ROLE
+from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.stylesheet import ROLE
 
 DIRECTORY = 'directory'
 FILE = 'file'
@@ -83,12 +84,16 @@ class PathField(QWidget):
         # as tall as the attached buttons
         self.display.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         FocusFade.install(self.display)
-        self.browse_button = QPushButton(browse_text)
-        self.browse_button.setProperty(GROUP_POSITION, 'middle')
+        self.browse_button = Button(browse_text)
+        self.browse_button.set_corners((False, False, False, False))
         self.browse_button.clicked.connect(self.browse)
-        self.clear_button = QPushButton(clear_text)
-        self.clear_button.setProperty(GROUP_POSITION, 'last')
+        self.clear_button = Button(clear_text)
+        self.clear_button.set_corners((False, True, True, False))
         self.clear_button.clicked.connect(lambda: self.set_value(None, user=True))
+        # a button is a little shorter than the input beside it (Fomantic's own boxes): the buttons
+        # take the row's height, so the input and its action buttons are one bar (`ui action input`)
+        for button in (self.browse_button, self.clear_button):
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.row.addWidget(self.display, 1)
         self.row.addWidget(self.browse_button, 0)
         self.row.addWidget(self.clear_button, 0)

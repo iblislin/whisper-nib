@@ -59,17 +59,15 @@ import os
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
-                               QWidget)
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from whisperwriter import ct2_models
-from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.table import Block, Table, group
 from whisperwriter.ui import theme
 
@@ -229,7 +227,7 @@ class ModelList(QWidget):
         self.table = Table(headers, collapsing=self.collapsing_columns())
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
-        self._buttons = {}          # key -> QPushButton
+        self._buttons = {}          # key -> its Button
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
@@ -252,10 +250,7 @@ class ModelList(QWidget):
                 rows.append(group(title, collapsible=folded))
             for spec in members:
                 cell = StateCell(wrap=self.compact)
-                button = QPushButton()
-                button.setObjectName(f'model_list_{spec.key}_button')
-                button.setAutoDefault(False)
-                button.clicked.connect(lambda _checked=False, key=spec.key: self.act(key))
+                button = self._make_button(spec.key)
                 self._cells[spec.key] = cell
                 self._buttons[spec.key] = button
                 self.row_of[spec.key] = len(rows)
@@ -277,7 +272,6 @@ class ModelList(QWidget):
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
-        self.message.content.setTextFormat(Qt.PlainText)
         self.message.hide()
         layout.addWidget(self.message)
         folder_row = QHBoxLayout()
@@ -286,7 +280,7 @@ class ModelList(QWidget):
         self.folder_label = MiddleElidedLabel()
         self.folder_label.setObjectName('model_list_folder')
         self.folder_label.setProperty(ROLE, 'field-hint')
-        self.open_button = QPushButton(tr(OPEN_FOLDER))
+        self.open_button = Button(tr(OPEN_FOLDER))
         self.open_button.setObjectName('model_list_open_folder')
         self.open_button.setAutoDefault(False)
         self.open_button.clicked.connect(self.open_folder)
@@ -455,6 +449,13 @@ class ModelList(QWidget):
         """The row's fomantic-qt DownloadRow: hidden unless it downloads."""
         return self._cells[key].download
 
+    def _make_button(self, key):
+        button = Button()
+        button.setObjectName(f'model_list_{key}_button')
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda _checked=False: self.act(key))
+        return button
+
     def button(self, key):
         return self._buttons[key]
 
@@ -558,6 +559,8 @@ class ModelList(QWidget):
 
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]
+        # the download arrow belongs to the states that offer a download
+        button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
         if state == 'in_use':
             button.hide()
             return
@@ -567,13 +570,13 @@ class ModelList(QWidget):
             button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
             button.setEnabled(True)
             button.setToolTip('')
-            self._style(button, primary=False, download=False)
+            self._style(button, primary=False)
         elif state in ('downloaded', 'verifying'):
             button.setText(tr(USE))
             button.setAccessibleName(tr(USE))
             button.setEnabled(state == 'downloaded')
             button.setToolTip(tr(USE_TIP))
-            self._style(button, primary=False, download=False)
+            self._style(button, primary=False)
         else:                                   # absent, mismatch, failed
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
@@ -581,19 +584,11 @@ class ModelList(QWidget):
             button.setEnabled(can_download and not busy)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
-            self._style(button, primary=spec.recommended and state == 'absent', download=True)
+            self._style(button, primary=spec.recommended and state == 'absent')
 
     @staticmethod
-    def _style(button, primary, download):
-        theme.mark(button, PRIMARY_VARIANT if primary else None)
-        if download:
-            side = max(1, button.fontInfo().pixelSize())
-            colour = theme.BUTTON_TEXT_INVERTED if primary else theme.BUTTON_TEXT
-            button.setIcon(icons.icon('download-simple', side, qcolor(colour),
-                                      button.devicePixelRatioF()))
-            button.setIconSize(QSize(side, side))
-        else:
-            button.setIcon(QIcon())
+    def _style(button, primary):
+        button.set_variant('primary' if primary else 'default')
 
     # -- actions -----------------------------------------------------------------------------
     def act(self, key):

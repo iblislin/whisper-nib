@@ -15,16 +15,17 @@ The dialog only edits the rows' `checked`; applying them is the caller's
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import config_models
 from whisperwriter import config_review
 from whisperwriter import model_recommendations
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.widgets.table import Table
-from whisperwriter.ui.stylesheet import BASIC_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui import theme
 
 CONTEXT = 'review_dialog'
@@ -190,9 +191,8 @@ class ReviewDialog(Modal):
         self.summary_box.setChecked(all(row.checked for row in self.folded))
         self.summary_box.toggled.connect(self.summary_toggled)
         line.addWidget(summary, 1, Qt.AlignVCenter)
-        self.expand_button = QPushButton(tr(SHOW))
+        self.expand_button = Button(tr(SHOW), 'basic')
         self.expand_button.setObjectName('review_expand_button')
-        self.expand_button.setProperty(VARIANT, BASIC_VARIANT)
         self.expand_button.setAutoDefault(False)
         self.expand_button.clicked.connect(self.toggle_items)
         line.addWidget(self.expand_button, 0, Qt.AlignVCenter)

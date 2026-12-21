@@ -39,12 +39,14 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, Buttons, DecimalInput,
-    Field, FieldRow, LabeledInput, Message, NumberInput, TextArea,
+    AttachedSegment, DecimalInput,
+    Field, FieldRow, LabeledInput, NumberInput, TextArea,
     number_with_unit,
 )
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
 from whisperwriter.ui.widgets.inputs import EditableDropdown, TextInput, choose_dropdown  # noqa: E402
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
@@ -53,7 +55,7 @@ from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.ui.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -164,7 +166,7 @@ READ_ONLY_TIP = QT_TRANSLATE_NOOP(
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
-                QComboBox, QPushButton, FomanticDropdown)
+                QComboBox, QPushButton, Button, FomanticDropdown)
 
 NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
@@ -580,10 +582,9 @@ class Setting:
         self.scope_toggle.setObjectName(f'{self.prefix}_scope_toggle')
         self.scope_toggle.toggled.connect(self.scope_toggled)
         controls.addWidget(self.scope_toggle)
-        self.scope_reset = QPushButton(translate('settings_window', SCOPE_RESET_SHORT))
+        self.scope_reset = Button(translate('settings_window', SCOPE_RESET_SHORT), 'basic')
         self.scope_reset.setToolTip(translate('settings_window', SCOPE_RESET))
         self.scope_reset.setObjectName(f'{self.prefix}_scope_reset')
-        theme.mark(self.scope_reset, BASIC_VARIANT)
         self.scope_reset.setAutoDefault(False)
         self.scope_reset.clicked.connect(lambda: self.window.change_scope(self, 'global'))
         controls.addWidget(self.scope_reset)
@@ -1287,9 +1288,8 @@ class SettingsWindow(Window):
 
     def build_restart_message(self):
         self.restart_message = Message(None, '', variant='warning')
-        self.restart_now_button = QPushButton(translate('settings_window', 'Restart now'))
+        self.restart_now_button = Button(translate('settings_window', 'Restart now'), 'primary')
         self.restart_now_button.setObjectName('settings_restart_now_button')
-        theme.mark(self.restart_now_button, PRIMARY_VARIANT)
         self.restart_now_button.clicked.connect(self.restart_requested)
         self.restart_message.add_action(self.restart_now_button)
         self.restart_message.hide()
@@ -1298,16 +1298,15 @@ class SettingsWindow(Window):
     def build_action_bar(self):
         # A plain button like Apply: the default grey ui button, no variant. The label is the
         # short word; the full sentence is the tooltip.
-        self.reset_button = QPushButton(translate('settings_window', 'Revert'))
+        self.reset_button = Button(translate('settings_window', 'Revert'))
         self.reset_button.setObjectName('settings_reset_button')
         self.reset_button.setToolTip(translate('settings_window', 'Reset to saved settings'))
         self.reset_button.clicked.connect(self.reset_settings)
-        self.apply_button = QPushButton(translate('settings_window', 'Apply'))
+        self.apply_button = Button(translate('settings_window', 'Apply'))
         self.apply_button.setObjectName('settings_apply_button')
         self.apply_button.clicked.connect(self.apply_settings)
-        self.ok_button = QPushButton(translate('settings_window', 'OK'))
+        self.ok_button = Button(translate('settings_window', 'OK'), 'primary')
         self.ok_button.setObjectName('settings_ok_button')
-        theme.mark(self.ok_button, PRIMARY_VARIANT)
         self.ok_button.clicked.connect(self.ok_clicked)
         group = Buttons()
         group.add_button(self.apply_button)
@@ -1682,11 +1681,11 @@ class SettingsWindow(Window):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         buttons = QHBoxLayout()
-        self.export_button = QPushButton(translate('settings_window', EXPORT_BUTTON))
+        self.export_button = Button(translate('settings_window', EXPORT_BUTTON))
         self.export_button.setObjectName('transfer_export_button')
         self.export_button.setAutoDefault(False)
         self.export_button.clicked.connect(self.export_settings)
-        self.import_button = QPushButton(translate('settings_window', IMPORT_BUTTON))
+        self.import_button = Button(translate('settings_window', IMPORT_BUTTON))
         self.import_button.setObjectName('transfer_import_button')
         self.import_button.setAutoDefault(False)
         self.import_button.clicked.connect(lambda: self.import_settings())

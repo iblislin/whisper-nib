@@ -46,10 +46,11 @@ import soundfile as sf
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor, QFont, QGuiApplication, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
+    QApplication, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.evalset import metrics, store
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.widgets.table import Table
@@ -465,10 +466,10 @@ class _EvalWindow(QWidget):
         return self.ref_edit.toPlainText().strip()
 
     def _action_buttons(self):
-        return [b for b in self.findChildren(QPushButton) if b is not self.quit_button]
+        return [b for b in self.findChildren(Button) if b is not self.quit_button]
 
     def _make_button(self, text, slot):
-        button = QPushButton(text)
+        button = Button(text)
         # NoFocus so Space/Enter never "press" a button by accident while typing.
         button.setFocusPolicy(Qt.NoFocus)
         button.clicked.connect(lambda _checked=False: slot())

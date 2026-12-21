@@ -34,9 +34,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown  # noqa: E402
-from whisperwriter.ui.stylesheet import GROUP_POSITION  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 
 PATH = 'model_options.local.compute_type'
@@ -154,11 +153,12 @@ class ButtonGroupVisibility(unittest.TestCase):
     def test_the_visible_buttons_keep_the_outer_corners(self):
         group = self.group()
         group.set_option_visible('float32', False)
-        positions = [b.property(GROUP_POSITION) for b in group.buttons if not b.isHidden()]
-        self.assertEqual(positions, ['first', 'middle', 'last'])
+        corners = [b.corners for b in group.buttons if not b.isHidden()]
+        self.assertEqual(corners, [(True, False, False, True), (False, False, False, False),
+                                   (False, True, True, False)])
         group.set_option_visible('float32', True)
-        self.assertEqual(group.buttons[2].property(GROUP_POSITION), 'middle')
-        self.assertEqual(group.buttons[3].property(GROUP_POSITION), 'last')
+        self.assertEqual(group.buttons[2].corners, (False, False, False, False))
+        self.assertEqual(group.buttons[3].corners, (False, True, True, False))
 
     def test_arrow_keys_skip_a_hidden_option(self):
         group = self.group()

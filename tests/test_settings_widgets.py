@@ -27,9 +27,11 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QToolButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter import sound_devices  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
@@ -37,8 +39,9 @@ from whisperwriter.key_capture import ChordRecorder, ListenerCaptureSource, chor
 from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, DecimalInput, ListEditor, NumberInput, TextArea,
+    DecimalInput, ListEditor, NumberInput, TextArea,
 )
 from whisperwriter.ui.widgets.inputs import (  # noqa: E402
     Dropdown, EditableDropdown, QssDropdown, TextInput,
@@ -597,7 +600,7 @@ class ConditionalDisable(unittest.TestCase):
 class Validation(unittest.TestCase):
     def test_invalid_field_disables_ok_and_names_it(self):
         w = window(self)
-        save = w.findChild(QPushButton, 'settings_ok_button')
+        save = w.findChild(Button, 'settings_ok_button')
         self.assertTrue(save.isEnabled())
         editor = w.settings['post_processing.replacements'].widget
         editor.set_rows([('收按', '提案', True)])
@@ -614,7 +617,7 @@ class Validation(unittest.TestCase):
 
     def test_url_and_number_errors(self):
         w = window(self, **{'model_options.use_api': True})
-        save = w.findChild(QPushButton, 'settings_ok_button')
+        save = w.findChild(Button, 'settings_ok_button')
         url = w.settings['model_options.api.base_url']
         url.widget.setText('api.openai.com/v1')
         self.assertFalse(save.isEnabled())
@@ -629,7 +632,7 @@ class Validation(unittest.TestCase):
     def test_hidden_section_errors_do_not_block(self):
         w = window(self)          # use_api off: the api section is hidden
         w.settings['model_options.api.base_url'].widget.setText('nonsense')
-        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+        self.assertTrue(w.findChild(Button, 'settings_ok_button').isEnabled())
 
     def test_apply_refuses_while_invalid(self):
         w = window(self, **{'model_options.use_api': True})
@@ -661,7 +664,7 @@ class BaseUrlPlaceholder(unittest.TestCase):
         url.widget.setText('http://10.0.0.5:8000/v1')
         url.widget.setText('')
         self.assertIsNone(url.validate())
-        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+        self.assertTrue(w.findChild(Button, 'settings_ok_button').isEnabled())
 
     def test_a_stored_openai_address_shows_as_empty_and_is_not_an_unapplied_change(self):
         w, url = self.url(**{self.PATH: self.OPENAI})

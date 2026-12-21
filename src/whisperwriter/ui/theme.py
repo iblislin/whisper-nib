@@ -196,6 +196,9 @@ def asset_url(name):
 
 def mark(button, variant):
     """Give a button one of Semantic's variants and make an already-polished one restyle."""
+    if hasattr(button, 'set_variant'):          # a fomantic-qt button (ui/widgets/buttons.py)
+        button.set_variant(variant or 'default')
+        return button
     button.setProperty(VARIANT, variant)
     button.style().unpolish(button)
     button.style().polish(button)

@@ -341,7 +341,7 @@ class Downloading(Case):
         button = panel.button('base')
         self.assertEqual((button.text(), button.toolTip(), button.accessibleName()),
                          ('', '下載', '下載'))
-        self.assertFalse(button.icon().isNull())
+        self.assertIsNotNone(button.icon_rect())
 
     def test_only_one_download_runs_at_a_time(self):
         self.hf.slow = True
@@ -517,8 +517,8 @@ class OurOwnModelRow(Case):
                          ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
         self.assertTrue(self.own.recommended)
         self.assertFalse(self.older.recommended)
-        self.assertEqual(panel.button(self.own.key).property(theme.VARIANT), PRIMARY_VARIANT)
-        self.assertNotEqual(panel.button(self.older.key).property(theme.VARIANT), PRIMARY_VARIANT)
+        self.assertEqual(panel.button(self.own.key).kind, PRIMARY_VARIANT)
+        self.assertNotEqual(panel.button(self.older.key).kind, PRIMARY_VARIANT)
         # r4 sits between the older group's title and the originals' title
         self.assertTrue(panel.title_rows[1] < panel.row_of[self.older.key] < panel.title_rows[2])
         self.assertTrue(panel.row_of[self.own.key] < panel.title_rows[1])
@@ -662,9 +662,9 @@ class SourceInstall(Case):
         self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
         self.assertTrue(panel.title_rows[1] < panel.row_of['whisper-turbo-zhtw-r4']
                         < panel.title_rows[2])
-        self.assertEqual(panel.button('whisper-turbo-zhtw-r6').property(theme.VARIANT),
+        self.assertEqual(panel.button('whisper-turbo-zhtw-r6').kind,
                          PRIMARY_VARIANT)
-        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').property(theme.VARIANT),
+        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').kind,
                             PRIMARY_VARIANT)
         for key in ('whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'):
             self.assertTrue(panel.button(key).isEnabled())

@@ -18,9 +18,9 @@ The rows are one widget (`rows`), the modal's content (fomantic-qt's `content=`)
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from whisperwriter.semantic_qt.button_group import ButtonGroup
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import ButtonGroup
 from whisperwriter.ui.widgets.modal import Modal
 
 

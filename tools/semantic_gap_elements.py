@@ -57,44 +57,45 @@ def S(hover=NA, active=NA, focus=NA, disabled=NA, loading=NA):
 
 ELEMENTS = [
     # -- buttons ---------------------------------------------------------------------------------
-    element('Button (grey, primary, basic)',
-            ['QPushButton', 'QPushButton[primary]', 'QPushButton[basic]', 'KeyCaptureButton'],
-            'elements/button: ui button, ui primary button, ui basic button', STYLED, None,
-            S(Y, Y, Y, Y, Y), 'qss',
-            notes='harness after #16 F2 (fomantic-qt row `button`). '
-                  'KeyCaptureButton is a grey button that shows the pressed look while it records. '
-                  'Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent '
-                  '(stylesheet) and a ring with a rotating arc is painted over it.',
-            fixed='loading: `set_loading` (button.css `.ui.loading.button`)',
+    element('Button (grey, primary, basic, red)', ['fomantic_qt.button.Button'],
+            'elements/button: ui button, ui primary button, ui basic button, ui icon button, '
+            'ui loading button', HARNESS, 'button', S(Y, Y, Y, Y, Y), 'painted',
+            notes='#199 (#16 F2, fomantic-qt row `button`): `ui/widgets/buttons.py` `Button` '
+                  'is a subclass of fomantic-qt\'s `Button` (grey, primary, basic, red; the icon '
+                  'button, the icon before the text and `set_icon`, `circular`, `set_menu`, '
+                  '`set_loading`), every action button of the app. The red destructive button '
+                  '(#103, #128), the circular play button of the recording timeline, the dev '
+                  'menu button of the recent errors, KeyCaptureButton (it shows the pressed look '
+                  'while it records) and the members of a button group are these buttons too. '
+                  'The few raw QPushButtons left (the colour swatches, the vertical tab items, '
+                  'the chip delete icon) keep the stylesheet',
+            fixed='loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: '
+                  'fomantic-qt\'s own padding',
             was={'states': {'loading': N}},
             deferred='nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) '
                      'could show it while a check runs'),
-    element('Icon button', ['QPushButton[icon]'], 'elements/button: ui icon button', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss', notes='the harness has no icon button yet'),
     element('Button group (choose a state)', ['semantic_qt.ButtonGroup'],
             'elements/button: ui buttons (the selected member primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
-            notes='the harness group has a default `.active` member; a primary one is pending'),
+            notes='#199: `ui/widgets/buttons.py` `ButtonGroup`, a row of the app\'s fomantic-qt '
+                  'buttons; fomantic-qt\'s own `ButtonGroup` marks the chosen member `.active` '
+                  '(grey) and wraps at the ends, the app\'s chosen one is primary, the arrows '
+                  'stop at the ends, Home / End jump, an option can be greyed or hidden'),
     element('Labeled button group (choose a state)',
-            ['semantic_qt.LabeledButtonGroup', 'semantic_qt._Pair',
-             'QLabel[labeled-button-label]'],
+            ['semantic_qt.LabeledButtonGroup', 'fomantic_qt.button.LabeledButton',
+             'fomantic_qt.label.Label'],
             'elements/button: ui labeled button (a basic label joined to a button), as a choice',
             STYLED, None, S(Y, Y, Y, Y, NA), 'composite',
-            notes='0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are '
-                  'buttons with a basic label (the unit) joined to their right; the chosen one is '
-                  'primary; the buttons are the Button group states, the label has none'),
+            notes='0.2.2 #73, #199: `LabeledButtonGroup`, a ButtonGroup whose options are '
+                  'fomantic-qt\'s `LabeledButton`s (a button with a basic label, the unit, joined '
+                  'to its right); the chosen one is primary; the buttons are the Button states, '
+                  'the label has none'),
     element('Button group (actions)', ['semantic_qt.Buttons', 'SkillButtons'],
             'elements/button: ui buttons (grey + primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
-            notes='coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, '
-                  '#128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only '
-                  'red trash button'),
-    element('Button (red, destructive)', ['QPushButton[red]'],
-            'elements/button: ui red button', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page\'s '
-                  '「刪除選取」, #128 the trash button that removes the skill from Claude Code; '
-                  'both icon-only (`semanticIconOnly`: the icon button\'s padding)'),
+            notes='#199: `Buttons` sets the corners (`Button.set_corners`) so only the group\'s '
+                  'outer ones are round. SkillButtons (ui/skill_buttons.py, #128) is this group '
+                  'for 「安裝到 Claude Code」: a grey button and an icon-only red trash button'),
     element('Vertical tab item', ['semantic_qt._TabButton[vtab]', 'semantic_qt._Highlight'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',
@@ -254,10 +255,13 @@ ELEMENTS = [
             masked={'disabled': 'no rule: Fusion\'s own disabled text (#BEBEBE) is within 4 levels '
                                 'of DISABLED_TEXT over white'}),
     # -- feedback --------------------------------------------------------------------------------
-    element('Message', ['semantic_qt.Message[message]', 'QLabel[message-header]',
-                        'QLabel[message-text]'],
-            'collections/message: ui info / warning / positive message', STYLED, None, S(), 'none',
-            notes='collections/message is pending in the harness'),
+    element('Message', ['fomantic_qt.message.Message'],
+            'collections/message: ui info / warning / positive message', STYLED, None, S(), 'painted',
+            notes='#16 F5 (#202): every message of the program (`ui/widgets/message.py`) is '
+                  'fomantic-qt\'s `Message` (0.10.0, public API only): the box, the header and the '
+                  'type colours painted by it, the text in a selectable label, the row of buttons '
+                  '(`add_action`) its content widget, inside the box; collections/message is '
+                  'pending in the harness'),
     element('Modal', ['fomantic_qt.modal.Modal', 'fomantic_qt.modal._Box'], 'modules/modal: ui tiny modal', HARNESS, 'modal',
             S(), 'painted',
             notes='#16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt\'s '
@@ -288,17 +292,15 @@ ELEMENTS = [
     element('Text loader', ['fomantic_qt.loader.Loader'],
             'elements/loader: ui text loader (in a ui active inverted dimmer)', STYLED, None,
             S(), 'painted',
-            notes='`ui/widgets/loader.py` (#16 F5, #202): the ring is fomantic-qt\'s `Loader` (0.6 s '
-                  'linear, the `inverted-dimmer` colours), the words under it the program\'s own '
-                  'label (fomantic-qt\'s loader draws one line, fixed at construction), centred in the '
+            notes='`ui/widgets/loader.py` (#16 F5, #202): fomantic-qt\'s `Loader` (0.10.0: the 0.6 s '
+                  'linear ring, its own text of up to three lines, `set_text`), centred in an '
                   'inverted dimmer over the main window\'s content area while the engine reloads '
                   '(rc.5 item 23); it exists only while the reload runs, so the walk does not see it',
-            deferred='the words: fomantic-qt\'s `Loader` has no `set_text` and no second line',
             fixed='the element did not exist: a reload showed only a message on the 狀態 page',
             was={'status': PLAIN}),
     element('Download row', ['fomantic_qt.contrib.download.DownloadRow', 'fomantic_qt.contrib.download._Line',
                              'fomantic_qt.contrib.centered_progress.CenteredProgress',
-                             'fomantic_qt.progress.Progress', 'fomantic_qt.button.Button'],
+                             'fomantic_qt.progress.Progress'],
             'no Fomantic element: ui primary progress, ui text and a ui button', STYLED, None,
             S(hover=Y, active=Y, focus=Y), 'painted',
             notes='fomantic-qt\'s contrib layer (#143, #144): the Updates page\'s download, with '
@@ -422,7 +424,7 @@ RAW_CLASS_ELEMENT = {
     'QListWidget': 'History list',
     'QMenu': 'Tray menu',
     'QPlainTextEdit': 'Plain text box',
-    'QPushButton': 'Button (grey, primary, basic)',
+    'QPushButton': None,        # the colour swatch, the vertical tab item and the chip delete icon paint themselves,
     'QScrollArea': None,
     'QToolButton': 'Icon button (the stylesheet\'s QToolButton rule; the only call is the frameless '
                    'Window\'s close button, which no window uses in rc.5)',

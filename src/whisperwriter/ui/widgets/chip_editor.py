@@ -27,8 +27,9 @@ from PySide6.QtWidgets import (
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ERROR, ICON_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ERROR, ROLE
 from .flow_layout import FlowLayout
+from .buttons import Button
 from .icons import line_icon
 
 CHIP_MIME = 'application/x-semantic-qt-chip'
@@ -228,7 +229,7 @@ class ChipEditor(QWidget):
 
     def __init__(self, parse=None, serialise=None, validate_row=None, unique=False, adder=True,
                  add_widget=None, keycap=False, columns=3, count_text=None,
-                 placeholder=None, add_icon=None, delete_icon=None,
+                 placeholder=None, delete_icon=None,
                  add_tooltip=None, duplicate_message=None, parts=None, parent=None):
         """parts: for keycap chords, value -> the label of each key ('ctrl+shift+space' ->
         ['Ctrl', 'Shift', 'Space']); each key is then its own keycap inside the chip."""
@@ -293,10 +294,7 @@ class ChipEditor(QWidget):
             FocusFade.install(edit)
             self.tools.addWidget(edit, 1)
             self.add_inputs.append((0, edit))
-            self.add_button = QPushButton()
-            self.add_button.setProperty(VARIANT, ICON_VARIANT)
-            self.add_button.setIcon(add_icon if add_icon is not None else line_icon('plus', tokens.BUTTON_TEXT))
-            self.add_button.setIconSize(QSize(base, base))
+            self.add_button = Button(icon='plus')
             self.add_button.setToolTip(add_tooltip)
             self.add_button.clicked.connect(self.add_from_inputs)
             self.tools.addWidget(self.add_button, 0)

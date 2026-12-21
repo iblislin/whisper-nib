@@ -551,7 +551,7 @@ class States(ListCase):
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
         from whisperwriter.ui import theme
         primary = {k for k in self.list.keys()
-                   if self.list.button(k).property(theme.VARIANT) == theme.PRIMARY_VARIANT}
+                   if self.list.button(k).kind == theme.PRIMARY_VARIANT}
         self.assertEqual(primary, {'r6-q8_0'})
 
     def test_a_downloaded_model_not_in_use_offers_use(self):

@@ -27,19 +27,20 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import config_models
 from whisperwriter import resources
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
-from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.tiny_progress import TinyProgress
 from whisperwriter.semantic_qt.detach import detach
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 from whisperwriter.ui.token_rate_chart import TokenRateChart
@@ -376,13 +377,11 @@ class StatusPage(QWidget):
         # two things the user can do; nothing is switched or saved on its own.
         self.failure_message = Message(None, '', variant='warning')
         self.failure_message.setObjectName('status_engine_failure')
-        self.failure_message.content.setTextFormat(Qt.PlainText)   # an error text, a file name
-        self.redownload_button = QPushButton(tr(REDOWNLOAD_MODEL))
+        self.redownload_button = Button(tr(REDOWNLOAD_MODEL), 'primary')
         self.redownload_button.setObjectName('status_redownload_model_button')
-        theme.mark(self.redownload_button, PRIMARY_VARIANT)
         self.redownload_button.clicked.connect(self.redownloadModelRequested)
         self.failure_message.add_action(self.redownload_button)
-        self.failure_settings_button = QPushButton(tr(OPEN_MODEL_SETTINGS))
+        self.failure_settings_button = Button(tr(OPEN_MODEL_SETTINGS))
         self.failure_settings_button.setObjectName('status_open_settings_button')
         self.failure_settings_button.clicked.connect(self.openSettingsRequested)
         self.failure_message.add_action(self.failure_settings_button)
@@ -392,9 +391,8 @@ class StatusPage(QWidget):
         # #65 the Model tab's 「可用的模型」, one click away
         self.no_model_message = Message(None, tr(NO_MODEL_HINT), variant='warning')
         self.no_model_message.setObjectName('status_no_model')
-        self.no_model_button = QPushButton(tr(OPEN_MODEL_DOWNLOAD))
+        self.no_model_button = Button(tr(OPEN_MODEL_DOWNLOAD), 'primary')
         self.no_model_button.setObjectName('status_open_model_download_button')
-        theme.mark(self.no_model_button, PRIMARY_VARIANT)
         self.no_model_button.clicked.connect(self.openSettingsRequested)
         self.no_model_message.add_action(self.no_model_button)
         self.no_model_message.hide()
@@ -402,10 +400,8 @@ class StatusPage(QWidget):
         # #13: the model in use recommends settings the user has not reviewed yet
         self.review_message = Message(None, '', variant='info')
         self.review_message.setObjectName('status_model_review')
-        self.review_message.content.setTextFormat(Qt.PlainText)    # a model id from a file name
-        self.review_button = QPushButton(tr(MODEL_REVIEW_OPEN))
+        self.review_button = Button(tr(MODEL_REVIEW_OPEN), 'primary')
         self.review_button.setObjectName('status_model_review_button')
-        theme.mark(self.review_button, PRIMARY_VARIANT)
         self.review_button.clicked.connect(self.modelReviewRequested)
         self.review_message.add_action(self.review_button)
         self.review_message.hide()
@@ -414,7 +410,6 @@ class StatusPage(QWidget):
         # (whisper-server, or the VAD model while VAD filter is on); the details are on 「診斷」
         self.path_message = Message(None, '', variant='warning')
         self.path_message.setObjectName('status_path_hint')
-        self.path_message.content.setTextFormat(Qt.PlainText)
         self.path_message.hide()
         layout.addWidget(self.path_message)
 

@@ -45,24 +45,28 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, Qt, Signal 
 from PySide6.QtGui import QGuiApplication, QIcon  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QLineEdit, QPushButton, QScrollArea, QSpacerItem, QVBoxLayout,
+    QApplication, QLineEdit, QScrollArea, QSpacerItem, QVBoxLayout,
 )
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import credentials as credentials_module  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, ChipEditor, DecimalInput, Field, FieldRow, FocusFade,
-    LabeledInput, ListEditor, Message, NumberInput, TextArea, has_error_state,
+    ChipEditor, DecimalInput, Field, FieldRow, FocusFade,
+    LabeledInput, ListEditor, NumberInput, TextArea, has_error_state,
 )
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -202,7 +206,7 @@ class Case(unittest.TestCase):
         return self.make(schema=schema, extra_config=values, **kwargs)
 
     def button(self, w, name):
-        found = w.findChild(QPushButton, f'settings_{name}_button')
+        found = w.findChild(Button, f'settings_{name}_button')
         self.assertIsNotNone(found, name)
         return found
 
@@ -1296,7 +1300,7 @@ class Structure(Case):
 
     def test_the_bar_buttons_their_texts_names_and_looks(self):
         w = self.make()
-        names = [b.objectName() for b in w.findChildren(QPushButton)
+        names = [b.objectName() for b in w.findChildren(Button)
                  if b.objectName().startswith('settings_')]
         self.assertEqual(sorted(names), ['settings_apply_button', 'settings_ok_button',
                                          'settings_reset_button', 'settings_restart_now_button'])
@@ -1309,12 +1313,12 @@ class Structure(Case):
         self.assertEqual(w.apply_button.text(), 'Apply')
         self.assertEqual(w.ok_button.text(), 'OK')
         self.assertEqual(w.restart_now_button.text(), 'Restart now')
-        self.assertIsNone(w.reset_button.property(VARIANT))     # plain grey, like Apply (not basic)
-        self.assertIsNone(w.apply_button.property(VARIANT))
-        self.assertEqual(w.ok_button.property(VARIANT), PRIMARY_VARIANT)
-        self.assertEqual(w.restart_now_button.property(VARIANT), PRIMARY_VARIANT)
-        self.assertEqual(w.apply_button.property(GROUP_POSITION), 'first')
-        self.assertEqual(w.ok_button.property(GROUP_POSITION), 'last')
+        self.assertEqual(w.reset_button.kind, 'default')     # plain grey, like Apply (not basic)
+        self.assertEqual(w.apply_button.kind, 'default')
+        self.assertEqual(w.ok_button.kind, PRIMARY_VARIANT)
+        self.assertEqual(w.restart_now_button.kind, PRIMARY_VARIANT)
+        self.assertEqual(w.apply_button.corners, (True, False, False, True))
+        self.assertEqual(w.ok_button.corners, (False, True, True, False))
 
     def test_ok_is_the_default_button_and_every_bar_button_takes_enter_when_focused(self):
         w = self.make()

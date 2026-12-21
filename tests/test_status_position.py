@@ -36,7 +36,7 @@ APP = QApplication.instance() or QApplication([])
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from test_settings_conformance import (  # noqa: E402
     ENVIRONMENTS, env_window, minimum_control_width, option_labels, themed, width_of,
 )

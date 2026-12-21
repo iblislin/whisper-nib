@@ -158,11 +158,9 @@ hiddenimports = [
     'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.tokens',
     'whisperwriter.semantic_qt.stylesheet', 'whisperwriter.semantic_qt.form',
     'whisperwriter.semantic_qt.inputs',
-    'whisperwriter.semantic_qt.button_group', 'whisperwriter.semantic_qt.buttons',
     'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
     'whisperwriter.semantic_qt.chip_editor',
     'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
-    'whisperwriter.semantic_qt.message',
     'whisperwriter.semantic_qt.path_field',
     'whisperwriter.semantic_qt.scrollbar',
     'whisperwriter.semantic_qt.waveform',
@@ -180,11 +178,14 @@ hiddenimports = [
     'whisperwriter.ui.widgets.slider',
     # #16 F3: the dropdown and the text input (fomantic-qt's Dropdown and Input)
     'whisperwriter.ui.widgets.inputs',
+    # #16 F2: the buttons, the button groups and the loading button over fomantic-qt's Button
+    'whisperwriter.ui.widgets.buttons',
     # #16 F6: every modal (fomantic-qt's Modal) and the rows of the settings upgrade
     'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.choice_modal',
     # #16 F5 (#202): the progress bars, the reload overlay's dimmer and loader
     'whisperwriter.ui.widgets.tiny_progress', 'whisperwriter.ui.widgets.labelled_progress',
     'whisperwriter.ui.widgets.dimmer', 'whisperwriter.ui.widgets.loader',
+    'whisperwriter.ui.widgets.message',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function

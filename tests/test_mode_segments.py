@@ -41,7 +41,8 @@ from PySide6.QtWidgets import QApplication, QSizePolicy  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import AttachedSegment, ButtonGroup  # noqa: E402
+from whisperwriter.semantic_qt import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import tokens  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ATTACHED, ROLE, build_stylesheet  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
@@ -94,15 +95,9 @@ class Segment(unittest.TestCase):
         group = ButtonGroup([(False, 'Local'), (True, 'API')], False, attached='top')
         self.addCleanup(group.deleteLater)
         self.assertEqual(group.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
-        self.assertEqual([b.property(ATTACHED) for b in group.buttons], ['top', 'top'])
-        sheet = build_stylesheet(14)
-        for position, corner in (('first', 'top-left'), ('last', 'top-right')):
-            selector = f'QPushButton[{ATTACHED}="top"][semanticGroup="{position}"]'
-            start = sheet.index(selector)
-            rule = sheet[start:sheet.index('}', start)]
-            self.assertIn('border-bottom-left-radius: 0px', rule)
-            self.assertIn('border-bottom-right-radius: 0px', rule)
-            self.assertIn(f'border-{corner}-radius: {tokens.RADIUS_PX}px', rule)
+        first, last = group.buttons
+        self.assertEqual([first.corner_radius(i) > 0 for i in range(4)], [True, False, False, False])
+        self.assertEqual([last.corner_radius(i) > 0 for i in range(4)], [False, True, False, False])
 
     def test_a_plain_group_is_unchanged(self):
         group = ButtonGroup(['a', 'b'])

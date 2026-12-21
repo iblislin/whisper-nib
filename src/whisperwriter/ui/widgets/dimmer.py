@@ -7,7 +7,7 @@ with `ease`, the colour is rgba(255,255,255,.85) inverted) behind the call shape
 has always used.
 
     dimmer = Dimmer(window, inverted=True, region=content_area)
-    dimmer.set_content(loader)         # centred in it, as the dimmer's flex column does
+    Loader(dimmer, 'Reloading…')       # a fomantic-qt loader centres itself in its parent
     dimmer.fade_in()
     ...
     dimmer.remove()
@@ -24,7 +24,6 @@ What fomantic-qt's dimmer leaves to the owner, and this class does
 """
 from fomantic_qt import dimmer as fomantic_dimmer
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
-from PySide6.QtWidgets import QVBoxLayout
 
 from whisperwriter.semantic_qt.detach import detach
 
@@ -39,15 +38,6 @@ class Dimmer(fomantic_dimmer.Dimmer):
         if region is not None:
             region.installEventFilter(self._follow)
         self.cover()
-
-    def set_content(self, widget):
-        """Centre `widget` in the dimmer (`.ui.dimmer { display: flex; align-items: center;
-        justify-content: center }`)."""
-        layout = self.layout()
-        if layout is None:
-            layout = QVBoxLayout(self)
-            layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignCenter)
 
     def cover(self):
         """Take the whole window, or the region's place in it, and come to the front."""

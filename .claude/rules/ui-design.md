@@ -94,7 +94,14 @@ extend this section rather than styling a page by hand.
 - Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
   shadow has a 0 offset, and a disabled button only fades at the same size). Every variant and
   state has one box size. The main action of a dialog is **primary**; neutral actions use the
-  default grey.
+  default grey. Every button is fomantic-qt's `Button` through `ui/widgets/buttons.py` (#199:
+  `Button(text, variant, icon=...)` with the variants default, primary, basic and red for the
+  destructive action; `circular=True`, `set_icon`, `set_menu` and `set_loading` are fomantic-qt's;
+  `Buttons` for a row of actions, `ButtonGroup` / `LabeledButtonGroup` for a choice, the chosen
+  member primary and `active`). An icon is an icon of `assets/phosphor/` by its name
+  (`icon='trash'`), and a button that shows only an icon gets its tooltip as its accessible
+  name. Raw `QPushButton`s are left only where fomantic-qt has no counterpart: the colour
+  swatches, the vertical tab items and the chip delete icon.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
   converted by `ui.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as
@@ -416,11 +423,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   fomantic-qt's theme variables `progress.labelFontWeight` and `progress.progressFontWeight`
   (`fomantic_qt.configure(variables=...)`). Do not set a progress text bold in a widget; change the
   token.
-- **The engine-reload overlay is fomantic-qt's dimmer and loader ring** (#16 F5, #202):
+- **The engine-reload overlay is fomantic-qt's dimmer and loader** (#16 F5, #202):
   `ui/widgets/dimmer.Dimmer` (fomantic-qt's `Dimmer`, inverted, that also takes the clicks and
-  follows the window / the region) with `ui/widgets/loader.Loader` in it (fomantic-qt's `Loader` for
-  the ring, the program's own label for the words: its loader draws one line fixed at
-  construction). Both read fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
+  follows the window / the region) with `ui/widgets/loader.Loader` in it (fomantic-qt's `Loader`
+  with its own text of several lines and `set_text`). Both read fomantic-qt's public API only
+  (`tests/test_widgets_feedback.py`).
+- **Every message is `ui/widgets/message.Message`** (#16 F5, #202): fomantic-qt's `Message`
+  (`ui message`: info, warning, positive or the grey default) with a row of buttons inside the box
+  (`add_action`), selectable text, and links when `rich=True`. A new message uses it; never a framed
+  `QLabel`. It reads fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
 - **A Cancel button beside a bar is the default grey button** (the app's plain `QPushButton`, and
   fomantic-qt's `DownloadRow` default; maintainer 2026-12-20), not `basic` and not primary. Retry is
   primary.

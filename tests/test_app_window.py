@@ -27,9 +27,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
@@ -133,7 +135,7 @@ class StatusGroup(unittest.TestCase):
         self.assertEqual(caps, ['F14'])
 
     def test_no_start_and_no_pause_button_anywhere(self):
-        labels = [b.text().lower() for b in self.w.findChildren(QPushButton)]
+        labels = [b.text().lower() for b in self.w.findChildren(Button)]
         self.assertFalse(any('start' in t or '開始' in t or 'pause' in t or '暫停' in t
                              for t in labels), labels)
 
@@ -169,10 +171,10 @@ class CorrectionPage(unittest.TestCase):
     def test_the_button_asks_main_to_open_the_popup(self):
         seen = []
         self.w.correctionPopupRequested.connect(lambda: seen.append(1))
-        self.w.findChild(QPushButton, 'correction_open_popup_button').click()
+        self.w.findChild(Button, 'correction_open_popup_button').click()
         self.assertEqual(seen, [1])
         # #68 (maintainer 2026-12-19): the short text on the button, the sentence in its tooltip
-        button = self.w.findChild(QPushButton, 'correction_open_popup_button')
+        button = self.w.findChild(Button, 'correction_open_popup_button')
         self.assertEqual(button.text(), '浮動視窗')
         self.assertIn('以浮動視窗開啟這個畫面', button.toolTip())
         self.assertIn('這個頁面只記錄標註', button.toolTip())
@@ -185,26 +187,13 @@ class CorrectionPage(unittest.TestCase):
         self.assertIn('訓練 skill', note.text())
 
     def test_the_button_carries_the_arrow_square_out_icon_before_its_text(self):
-        """rc.6 item 18(d): Phosphor arrow-square-out, weight by PHYSICAL size, 1 em."""
-        from PySide6.QtCore import QSize, Qt
-        from whisperwriter import icons
-        from whisperwriter.semantic_qt.form import qcolor
-        from whisperwriter.ui import theme
-        button = self.w.findChild(QPushButton, 'correction_open_popup_button')
-        base = max(1, button.fontInfo().pixelSize())
-        self.assertFalse(button.icon().isNull())
-        self.assertEqual(button.iconSize(), QSize(base, base))
-        self.assertEqual(button.layoutDirection(), Qt.LeftToRight)     # icon before the text
-        for dpr in (1.0, 2.0):
-            self.w.correction_page.render_icon(dpr)
-            expected = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), dpr).toImage()
-            drawn = button.icon().pixmap(QSize(base, base), dpr).toImage()
-            self.assertEqual(drawn, expected, dpr)
-        thin = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), 2.0).toImage()
-        regular = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), 1.0).toImage()
-        self.assertEqual(icons.weight_for(base, 1.0), 'regular')
-        self.assertEqual(icons.weight_for(base, 2.0), 'thin')
-        self.assertNotEqual(thin.size(), regular.size(), 'control: 2.0 renders twice the pixels')
+        """rc.6 item 18(d): Phosphor arrow-square-out before the text, drawn by fomantic-qt's
+        button (1 em, in the text colour; the weight follows the physical size, its own rule)."""
+        button = self.w.findChild(Button, 'correction_open_popup_button')
+        self.assertEqual(button.icon_name(), 'arrow-square-out')
+        icon, text_x = button.icon_rect(), button.text_x()
+        self.assertIsNotNone(icon)
+        self.assertLess(icon.right(), text_x, 'the icon is before the text')
 
     def test_showing_the_page_reloads_the_history(self):
         with mock.patch.object(self.w.correction_state, 'reload') as reload_:
@@ -228,7 +217,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
 
     def test_there_is_no_button_that_opens_another_window(self):
-        self.assertIsNone(self.w.findChild(QPushButton, 'transcripts_open_window_button'))
+        self.assertIsNone(self.w.findChild(Button, 'transcripts_open_window_button'))
         self.assertFalse(hasattr(self.w.transcripts_page, 'summary'))
 
     def test_the_first_visit_asks_for_the_content_and_the_page_then_hosts_it(self):
@@ -387,12 +376,12 @@ class VerticalColumn(unittest.TestCase):
         self.assertIsInstance(self.w.tabs, VerticalTabs)
 
     def test_every_item_has_a_phosphor_icon_that_exists_in_both_weights(self):
-        from PySide6.QtWidgets import QPushButton as Button
+        from PySide6.QtWidgets import QPushButton
         from whisperwriter import app_paths
         names = []
         for i in range(self.w.tabs.count()):
             button = self.w.tabs.tab_button(i)
-            self.assertIsInstance(button, Button)
+            self.assertIsInstance(button, QPushButton)
             self.assertFalse(button.icon().isNull(), self.w.tabs.tabText(i))
         for category in self.w.tab_categories:
             names.append(sw.TAB_ICONS[category])
@@ -422,7 +411,7 @@ class Sections(unittest.TestCase):
 
     def test_settings_still_work(self):
         self.assertGreater(len(self.w.settings), 20)
-        self.assertIsNotNone(self.w.findChild(QPushButton, 'settings_ok_button'))
+        self.assertIsNotNone(self.w.findChild(Button, 'settings_ok_button'))
 
     def test_about_shows_the_facts_and_copies_them(self):
         about = self.w.about_page
@@ -430,7 +419,7 @@ class Sections(unittest.TestCase):
         for label in ('版本', '更新管道', 'Commit', '建置日期', '模型', '辨識方式', 'Qt / PySide6'):
             self.assertIn(label, shown)
         self.assertIn('Sav Bell', shown)
-        about.findChild(QPushButton, 'about_copy_button').click()
+        about.findChild(Button, 'about_copy_button').click()
         copied = QApplication.clipboard().text()
         self.assertTrue(copied.startswith('WhisperNib\n版本：'), copied[:40])
 
@@ -464,7 +453,7 @@ class Sections(unittest.TestCase):
 
     def test_the_check_button_jumps_to_the_updates_tab(self):
         # rc.5 item 11: the check itself happens on the Updates tab (tests/test_updates_tab.py)
-        button = self.w.about_page.findChild(QPushButton, 'about_check_updates_button')
+        button = self.w.about_page.findChild(Button, 'about_check_updates_button')
         self.assertTrue(button.isEnabled())
         self.assertTrue(button.toolTip())
         self.w.tabs.setCurrentIndex(0)
@@ -473,9 +462,9 @@ class Sections(unittest.TestCase):
 
     def test_licence_buttons_open_files_or_are_disabled(self):
         about = self.w.about_page
-        licence = about.findChild(QPushButton, 'about_licence_apache_button')
-        notices = about.findChild(QPushButton, 'about_licence_notices_button')
-        self.assertIsNone(about.findChild(QPushButton, 'about_licence_gpl_button'))   # rc.8: no GPL button
+        licence = about.findChild(Button, 'about_licence_apache_button')
+        notices = about.findChild(Button, 'about_licence_notices_button')
+        self.assertIsNone(about.findChild(Button, 'about_licence_gpl_button'))   # rc.8: no GPL button
         self.assertTrue(licence.isEnabled())             # repo LICENSE (Apache-2.0)
         self.assertFalse(notices.isEnabled())            # only the MSI has it
         with mock.patch.object(aw.QDesktopServices, 'openUrl', return_value=True) as open_url:
@@ -491,7 +480,7 @@ class Diagnostics(unittest.TestCase):
             page = w.diagnostics_page
             page.refresh()
             shown = texts(page)
-            page.findChild(QPushButton, 'diagnostics_copy_button').click()
+            page.findChild(Button, 'diagnostics_copy_button').click()
             copied = QApplication.clipboard().text()
         self.assertFalse(SENTINEL in shown, 'the sentinel secret is on the diagnostics page')
         self.assertFalse(SENTINEL in copied, 'the sentinel secret was copied')
@@ -543,7 +532,7 @@ class Diagnostics(unittest.TestCase):
     def test_rc5_item_6_the_copied_text_is_the_raw_values_not_the_wrapped_ones(self):
         w = build(self)
         w.diagnostics_page.refresh()
-        w.diagnostics_page.findChild(QPushButton, 'diagnostics_copy_button').click()
+        w.diagnostics_page.findChild(Button, 'diagnostics_copy_button').click()
         self.assertNotIn('\u200b', QApplication.clipboard().text())
 
     # #88: the body is built once; a later visit only touches what changed
@@ -609,7 +598,7 @@ class Diagnostics(unittest.TestCase):
         w = build(self)
         opener = mock.MagicMock()
         w.set_log_folder_opener(opener)
-        w.diagnostics_page.findChild(QPushButton, 'diagnostics_open_logs_button').click()
+        w.diagnostics_page.findChild(Button, 'diagnostics_open_logs_button').click()
         opener.assert_called_once_with()
 
     def test_refreshed_when_its_tab_is_selected(self):

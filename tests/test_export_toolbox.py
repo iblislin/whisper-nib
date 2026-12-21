@@ -544,26 +544,25 @@ class OpenFolderButton(Case):
         for button in group.buttons:
             self.assertIs(button.parentWidget(), group)
         self.assertFalse(box.open_folder_button.isVisible())
-        self.assertEqual(box.export_button.property('semanticGroup'), 'first')
-        self.assertEqual(box.export_audio_button.property('semanticGroup'), 'last',
+        self.assertEqual(box.export_button.corners, (True, False, False, True))
+        self.assertEqual(box.export_audio_button.corners, (False, True, True, False),
                          'without the folder button the audio button ends the group')
         box.set_exported(['/x/talk.srt'])
         self.assertTrue(box.open_folder_button.isVisible())
-        self.assertEqual(box.export_button.property('semanticGroup'), 'first')
-        self.assertEqual(box.export_audio_button.property('semanticGroup'), 'middle')
-        self.assertEqual(box.open_folder_button.property('semanticGroup'), 'last')
+        self.assertEqual(box.export_button.corners, (True, False, False, True))
+        self.assertEqual(box.export_audio_button.corners, (False, False, False, False))
+        self.assertEqual(box.open_folder_button.corners, (False, True, True, False))
         box.set_exported([])
         self.assertFalse(box.open_folder_button.isVisible())
-        self.assertEqual(box.export_audio_button.property('semanticGroup'), 'last')
+        self.assertEqual(box.export_audio_button.corners, (False, True, True, False))
 
     def test_it_is_icon_only_with_a_translated_accessible_name(self):
         box = self.toolbox(show=True)
         button = box.open_folder_button
         self.assertEqual(button.text(), '')
-        self.assertEqual(button.property('semanticIconOnly'), 'true')
-        self.assertEqual(button.property('semantic'), 'primary', 'the colour of 「匯出字幕…」')
-        box.render_icons()
-        self.assertFalse(button.icon().isNull())
+        self.assertEqual(button.icon_name(), 'folder-open')
+        self.assertEqual(button.kind, 'primary', 'the colour of 「匯出字幕…」')
+        self.assertIsNotNone(button.icon_rect())
         use_language('zh_TW')
         try:
             other = self.toolbox()

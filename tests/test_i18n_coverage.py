@@ -53,11 +53,11 @@ SETTERS = {
     'set_error', 'set_add_error', 'setLabelText', 'set_enabled_with_reason', 'setTitle',
 }
 CONSTRUCTORS = {
-    'QLabel', 'QPushButton', 'QAction', 'QToolButton', 'QCheckBox', 'QGroupBox', 'QRadioButton',
+    'QLabel', 'QPushButton', 'Button', 'QAction', 'QToolButton', 'QCheckBox', 'QGroupBox', 'QRadioButton',
     'Modal', 'Message', 'Column', 'Toggle', '_label',
 }
 # Calls whose later positional arguments are not text: _label(text, role), add_action(text, role).
-FIRST_ARG_ONLY = {'_label', 'add_action'}
+FIRST_ARG_ONLY = {'_label', 'add_action', 'Button'}
 CLASSMETHODS = {('Modal', 'confirm'), ('Modal', 'message')}
 TEXT_KEYWORDS = {'text', 'title', 'yes', 'no', 'ok', 'placeholder', 'header', 'label',
                  'add_label', 'add_tooltip', 'duplicate_message', 'browse_text', 'clear_text',
@@ -232,7 +232,7 @@ class B1SetterLiterals(unittest.TestCase):
     def test_control_the_scan_sees_a_known_setter_call(self):
         # control: a translated setter call the scan must reach (so a zero below is real)
         tree = parse(os.path.join(PACKAGE, 'ui', 'settings_window.py'))
-        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and call_name(n) == 'QPushButton']
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and call_name(n) == 'Button']
         self.assertGreaterEqual(len(calls), 3)
 
     def test_the_scan_flags_an_untranslated_literal(self):

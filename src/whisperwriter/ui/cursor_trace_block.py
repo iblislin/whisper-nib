@@ -18,8 +18,9 @@ import os
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths, cursor_trace
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import theme
@@ -68,7 +69,7 @@ class CursorTraceBlock(QWidget):
         self.note.setProperty(ROLE, 'count')
         layout.addWidget(self.note)
         buttons = QHBoxLayout()
-        self.open_button = QPushButton(tr(OPEN_FOLDER))
+        self.open_button = Button(tr(OPEN_FOLDER))
         self.open_button.setObjectName('cursor_trace_open_button')
         self.open_button.clicked.connect(self.open_log_folder)
         buttons.addWidget(self.open_button)

@@ -24,9 +24,10 @@ without breaking the real GPU. It is not part of the page otherwise: no setting,
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget,
 )
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import error_log, simulate
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import error_list, theme
@@ -292,7 +293,7 @@ class RecentErrorsBlock(QWidget):
         self.title_label = _label(tr(TITLE), 'field-label')
         layout.addWidget(self.title_label)
         buttons = QHBoxLayout()
-        self.clear_button = QPushButton(tr(CLEAR))
+        self.clear_button = Button(tr(CLEAR))
         self.clear_button.setObjectName('recent_errors_clear_button')
         self.clear_button.clicked.connect(self.clear)
         buttons.addWidget(self.clear_button)
@@ -319,7 +320,7 @@ class RecentErrorsBlock(QWidget):
 
     # -- the dev menu ------------------------------------------------------------------------------
     def _make_trigger(self, buttons):
-        self.trigger_button = QPushButton(tr(TRIGGER))
+        self.trigger_button = Button(tr(TRIGGER))
         self.trigger_button.setObjectName('recent_errors_trigger_button')
         self._trigger_menu = QMenu(self.trigger_button)
         for kind in simulate.KINDS:
@@ -327,7 +328,7 @@ class RecentErrorsBlock(QWidget):
             action.setData(kind)
             action.triggered.connect(lambda _checked=False, k=kind: self._arm(k))
             self._trigger_menu.addAction(action)
-        self.trigger_button.setMenu(self._trigger_menu)
+        self.trigger_button.set_menu(self._trigger_menu)         # a press opens it under the button
         buttons.addWidget(self.trigger_button)
 
     def trigger_actions(self):
