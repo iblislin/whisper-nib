@@ -59,11 +59,12 @@ from whisperwriter import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ChipEditor, DecimalInput, Dropdown, Field, FieldRow, FocusFade,
+    ChipEditor, DecimalInput, Field, FieldRow, FocusFade,
     LabeledInput, ListEditor, NumberInput, TextArea, has_error_state,
 )
 from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
@@ -93,6 +94,13 @@ POPUP = 'correction_popup.hotkey'
 LANGUAGE = 'model_options.common.language'
 OPENCC = 'post_processing.opencc_config'
 REPLACEMENTS = 'post_processing.replacements'
+
+
+def type_into(editable, text):
+    """Type `text` into an editable dropdown, as a user does (key by key, in its search box)."""
+    editor = editable.box.focusProxy()
+    editor.setFocus()
+    QTest.keyClicks(editor, text)
 
 
 def schema_entry(dotted):
@@ -504,9 +512,9 @@ class SettingKinds(Case):
             'misc.ratio': ('decimal', DecimalInput), 'misc.ratio_s': ('decimal', LabeledInput),
             'misc.bare_ratio': ('decimal', DecimalInput),
             'misc.mode': ('button_group', ButtonGroup), 'misc.size': ('dropdown', Dropdown),
-            'misc.free': ('editable_dropdown', Dropdown), 'misc.notes': ('textarea', TextArea),
-            'misc.tags': ('list', ChipEditor), 'misc.name': ('line_edit', QLineEdit),
-            'misc.secret': ('line_edit', QLineEdit),
+            'misc.free': ('editable_dropdown', EditableDropdown), 'misc.notes': ('textarea', TextArea),
+            'misc.tags': ('list', ChipEditor), 'misc.name': ('line_edit', TextInput),
+            'misc.secret': ('line_edit', TextInput),
             'misc.folder': ('path', widgets.SettingPathField),
             'misc.device': ('sound_device', widgets.SoundDeviceInput),
         }
@@ -516,8 +524,8 @@ class SettingKinds(Case):
             self.assertEqual(setting.kind, kind, path)
             self.assertIsInstance(setting.widget, cls, path)
             self.assertEqual(setting.path, path)
-        self.assertFalse(w.settings['misc.size'].widget.isEditable())
-        self.assertTrue(w.settings['misc.free'].widget.isEditable())
+        self.assertNotIsInstance(w.settings['misc.size'].widget, EditableDropdown)
+        self.assertIsInstance(w.settings['misc.free'].widget, EditableDropdown)
 
     def test_a_setting_records_where_it_came_from(self):
         w = self.synthetic({'flag': KINDS['flag']}, subs={'grp': {'inner': KINDS['count']}})
@@ -608,9 +616,15 @@ class SettingKinds(Case):
             self.assertAlmostEqual(w.settings[path].widget.width(), body[path], delta=2, msg=path)
 
     def test_a_plain_line_edit_fades_its_border_on_focus_like_the_other_inputs(self):
+        # #200: the text input is fomantic-qt's `Input`, whose border colour transition (100 ms,
+        # CSS `ease`) is its own (the stylesheet inputs get theirs from `FocusFade`)
+        from fomantic_qt.input import declared_transitions
         w = self.synthetic(KINDS)
-        self.assertIsNotNone(FocusFade.of(w.settings['misc.name'].widget))
-        self.assertIsNotNone(FocusFade.of(w.settings['misc.secret'].widget))
+        for path in ('misc.name', 'misc.secret'):
+            fades = {t['property']: t for t in declared_transitions(w.settings[path].widget)}
+            self.assertEqual(fades['border-color']['duration_ms'], 100.0, path)
+            self.assertEqual(fades['border-color']['easing_type'], 'BezierSpline', path)
+        self.assertIsNotNone(FocusFade.of(w.settings['misc.count'].widget))     # control
 
     def test_the_activation_key_and_replacements_editors_show_errors_inside_themselves(self):
         w = self.make(WIN)
@@ -780,10 +794,10 @@ class SettingValues(Case):
         self.assertEqual(s.value(), 'x')
         s.set_value('y')
         self.assertEqual(s.value(), 'y')
-        s.widget.setEditText('anything typed')
+        type_into(s.widget, 'anything typed')
         self.assertEqual((s.raw(), s.value()), ('anything typed', 'anything typed'))
-        s.widget.setEditText('')
-        self.assertIsNone(s.value())
+        s.widget.set_value('')              # (a typed text cannot be emptied back to nothing: the
+        self.assertIsNone(s.value())        # box shows the chosen item again; the program can)
         s.set_value(None)                  # None: the schema default
         self.assertEqual(s.value(), 'x')
 
@@ -847,7 +861,7 @@ class SettingValues(Case):
             'misc.ratio': lambda s: s.widget.setValue(1.5),
             'misc.mode': lambda s: s.widget.set_value('b'),
             'misc.size': lambda s: s.widget.set_value('l'),
-            'misc.free': lambda s: s.widget.setEditText('zz'),
+            'misc.free': lambda s: type_into(s.widget, 'zz'),
             'misc.notes': lambda s: s.widget.setPlainText('new'),
             'misc.tags': lambda s: s.widget.add_row(('t',)),
             'misc.name': lambda s: s.widget.setText('changed'),
@@ -975,7 +989,7 @@ class SettingOptions(Case):
         if method.kind == 'button_group':
             states = [b.isEnabled() for b in method.widget.buttons]
         else:
-            states = [method.widget.model().item(i).isEnabled() for i in range(method.widget.count())]
+            states = [method.widget.is_item_enabled(i) for i in range(method.widget.count())]
         self.assertEqual(states, [True, False, False, True])
 
     def test_a_greyed_dropdown_item_carries_the_reason_as_its_tooltip(self):
@@ -988,10 +1002,9 @@ class SettingOptions(Case):
         s = w.settings['post_processing.input_method']
         self.assertEqual(s.kind, 'dropdown')
         reason = sw.reason_text(config_models.CAPABILITIES['ydotool'])
-        item = s.widget.model().item(1)
-        self.assertFalse(item.isEnabled())
-        self.assertEqual(item.toolTip(), reason)
-        self.assertTrue(s.widget.model().item(0).isEnabled())
+        self.assertFalse(s.widget.is_item_enabled(1))
+        self.assertEqual(s.widget.item_tip(1), reason)
+        self.assertTrue(s.widget.is_item_enabled(0))
 
     def test_four_options_are_measured_in_every_language_and_one_failure_decides(self):
         entries = {'four': {'type': 'str', 'value': 'a', 'options': list('abcd')}}

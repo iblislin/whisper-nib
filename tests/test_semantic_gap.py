@@ -62,7 +62,7 @@ class Walk(unittest.TestCase):
                       'correction popup', 'modal / confirm', 'updates page / question',
                       'updates page / download', 'updates page / download failed',
                       'modal over a window (dimmer)', 'eval tool / listen', 'eval tool / read',
-                      'recording badge', 'tray menu', 'drop-down list (open)'):
+                      'recording badge', 'tray menu'):
             self.assertIn(scene, self.scenes)
             self.assertTrue([r for r in self.rows if r.scene == scene], scene)
 
@@ -74,7 +74,6 @@ class Walk(unittest.TestCase):
         buttons = [r for r in self.rows if r.key() == 'semantic_qt._TabButton[vtab]']      # a raw button
         self.assertTrue(buttons)
         self.assertTrue(all({'hover', 'focus', 'pressed', 'disabled'} <= r.states for r in buttons))
-        self.assertTrue(any('item:hover' in r.sub_states for r in self.rows if r.key() == 'QListView'))
 
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _line, cls in self.raw}
@@ -92,10 +91,11 @@ class Walk(unittest.TestCase):
         self.assertTrue(any('Scroll bar' in line and 'disabled=yes' in line for line in found), found)
 
     def test_a_missing_state_the_stylesheet_has_is_reported(self):
-        entries = [e._replace(states=dict(e.states, focus=reg.N)) if e.name == 'Text input' else e
+        name = 'Plain line edit (list and chip editors)'     # a row the stylesheet draws
+        entries = [e._replace(states=dict(e.states, focus=reg.N)) if e.name == name else e
                    for e in reg.ELEMENTS]
         found = gap.problems(self.rows, entries)
-        self.assertTrue(any('Text input' in line and 'focus=no' in line for line in found), found)
+        self.assertTrue(any(name in line and 'focus=no' in line for line in found), found)
 
     def test_an_unclaimed_widget_is_reported(self):
         entries = [e for e in reg.ELEMENTS if e.name != 'Toggle']

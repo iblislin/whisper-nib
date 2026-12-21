@@ -26,7 +26,7 @@ import os
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QFrame, QHBoxLayout, QLabel,
     QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout,
     QWidget,
@@ -39,10 +39,12 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, DecimalInput, Dropdown,
-    Field, FieldRow, FocusFade, LabeledInput, NumberInput, TextArea,
+    AttachedSegment, DecimalInput,
+    Field, FieldRow, LabeledInput, NumberInput, TextArea,
     number_with_unit,
 )
+from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
@@ -164,7 +166,7 @@ READ_ONLY_TIP = QT_TRANSLATE_NOOP(
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
-                QComboBox, QPushButton, Button)
+                QPushButton, Button, FomanticDropdown)
 
 NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
@@ -733,17 +735,16 @@ class Setting:
         # a dropdown: the row leaves the list, and is disabled so the arrow keys and the wheel
         # of a closed dropdown skip it too (an option greyed for its requirement stays greyed)
         index = self._widget_options().index(option)
-        self.widget.view().setRowHidden(index, not visible)
-        item = self.widget.model().item(index)
-        if item is not None:
-            item.setEnabled(visible and option not in self.greyed)
+        self.widget.set_item_hidden(index, not visible)
+        self.widget.set_item_enabled(index, visible and option not in self.greyed,
+                                     self.greyed.get(option, ''))
 
     def shown_options(self):
         """The options in view now, in order (a button group's or a dropdown's)."""
         if self.kind == 'button_group':
             return self.widget.visible_options()
         return [o for i, o in enumerate(self._widget_options())
-                if not self.widget.view().isRowHidden(i)]
+                if not self.widget.is_item_hidden(i)]
 
     def tip_options(self):
         """The options the tooltip's list names (#55): those in view, not the stored value that
@@ -841,12 +842,10 @@ class Setting:
             dropdown = Dropdown(items, selected)
             for index, (option, _label) in enumerate(items):
                 if option in greyed:
-                    item = dropdown.model().item(index)
-                    item.setEnabled(False)
-                    item.setToolTip(greyed[option])
+                    dropdown.set_item_enabled(index, False, greyed[option])
             return dropdown
         if kind == 'editable_dropdown':
-            return Dropdown(meta['suggestions'], stored, editable=True)
+            return EditableDropdown(meta['suggestions'], stored)
         if kind == 'textarea':
             return TextArea(stored or '', meta.get('rows') or 4)
         if kind == 'list':
@@ -872,7 +871,7 @@ class Setting:
                 start_folder=browse_start(meta))
             editor.set_value(stored)
             return editor
-        edit = QLineEdit('' if stored is None else str(stored))
+        edit = TextInput('' if stored is None else str(stored))
         if meta.get('placeholder'):
             edit.setPlaceholderText(meta['placeholder'])
         if meta.get('secret'):
@@ -880,7 +879,6 @@ class Setting:
             edit.setEchoMode(QLineEdit.Password)
             edit.setText('')
             edit.setPlaceholderText(key_placeholder())
-        FocusFade.install(edit)
         return edit
 
     def error_targets(self):
