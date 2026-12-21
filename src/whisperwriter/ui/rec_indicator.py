@@ -64,7 +64,9 @@ on `end_session_text()`, after the session's one paste.
 
 While the box is shown it touches the label with no gap, and the two meet as one shape (#93): the
 corners on the shared edge are square where they join (ui/joined_shape.py), and REC's shared edge
-fades from the box's colour into REC's red over about 25 % of its height (JOIN_GRADIENT_FRACTION).
+fades from the box's colour into REC's red along a slowly drifting, water-like edge (#192,
+ui/water_edge.py). The edge is repainted from the label's own repaint timer, only while the box is
+shown and the label visible, and stands still when less motion is asked for.
 Closing the box gives REC its four rounded corners back.
 
 From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `record` icon is
@@ -73,6 +75,7 @@ it ends (a continuous session's error and return to REC keep it); blinking, colo
 everything else are unchanged.
 """
 import logging
+import math
 import os
 import random
 import time
@@ -83,8 +86,8 @@ from PySide6.QtCore import (
     QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
 )
 from PySide6.QtGui import (
-    QBrush, QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
-    QGuiApplication, QImage, QLinearGradient, QPainter,
+    QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
+    QGuiApplication, QImage, QPainter,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 import shiboken6
@@ -97,14 +100,17 @@ from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
-from whisperwriter.ui.tokens import DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, px, scaled
+from whisperwriter.ui.tokens import (
+    DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, WATER_FPS, px, scaled,
+)
 from whisperwriter.ui.widgets import groove
 from whisperwriter.ui.widgets.waveform import LevelEnvelope, paint_peak_bars
 from whisperwriter.ui import status_phrases
 from whisperwriter.ui.transcript_box import TranscriptBox, wrap_lines  # noqa: F401 (re-exported)
+from whisperwriter.ui.water_edge import WaterEdge, band_rect
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, BADGE_MARGIN_EM, BASE_FONT_PT,
-    BUTTON_TEXT_INVERTED, ENGRAVE_INK, JOIN_GRADIENT_FRACTION, LABEL_BACKGROUND,
+    BUTTON_TEXT_INVERTED, ENGRAVE_INK, LABEL_BACKGROUND,
     LABEL_HOVER_OPACITY, LABEL_ICON_GAP_EM, LABEL_PADDING_EM, LABEL_TEXT, PARTIAL_MAX_CHARS,
     PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
     PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
@@ -216,9 +222,9 @@ def transcript_font(choice, point_size=BASE_FONT_PT * FONT_SCALE):
     return font
 
 
-# The fade of REC's shared edge into the transcript box (#93): the box's colour at that edge, REC's
-# own colour where the fade ends `band` px in, on `edge` ('top' or 'bottom').
-JoinGradient = namedtuple('JoinGradient', 'edge box label band')
+# The fade of REC's shared edge into the transcript box (#93, water-like since #192): the box's
+# colour at that edge, REC's own colour (`label`) where the fade ends, on `edge` ('top' or 'bottom').
+JoinEdge = namedtuple('JoinEdge', 'edge box label')
 
 # The live waveform (rc.5 item 24): one bar per 30 ms peak from the recorder's `levelSignal`,
 # the last 3 s (100 peaks), newest at the right. Repaints are coalesced to WAVE_FPS however fast
@@ -433,6 +439,11 @@ class RecIndicator(QWidget):
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
         self._level_timer.timeout.connect(self._repaint_levels)
+        self._water = WaterEdge()                    # the drifting join edge (#192): caches only
+        self._water_origin = None                    # clock seconds the box was shown; None: no box
+        self._water_brush = None                     # (key, brush) of the last frame, see _join_brush
+        self._water_tick = None                      # the frame the last band repaint asked for
+        self._logo_cache = None                      # (key, pixmap) of the engraved logo, see _paint_label
         # The font is registered and applied now, before any label or box can be shown, so the very
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
@@ -788,6 +799,14 @@ class RecIndicator(QWidget):
         their own."""
         self._tick_hover()
         self._tick_progress()
+        if self.water_animating() and self.pulse.state() != QAbstractAnimation.Running:
+            # the drifting join edge (#192): a frame of WATER_FPS, repainting only the band it
+            # lives in, from this timer (no timer of its own); while the icon pulses the label is
+            # repainted about twice as often anyway and those paints carry it
+            frame = math.floor(self.water_time() * WATER_FPS)
+            if frame != self._water_tick:
+                self._water_tick = frame
+                self.update(self.water_band_rect())
         if self._levels_dirty:
             self._levels_dirty = False
             self.update()
@@ -1083,16 +1102,48 @@ class RecIndicator(QWidget):
             fill.setAlphaF(fill.alphaF() * self.background_opacity())
         return fill
 
-    def _join_brush(self, gradient):
+    def _join_brush(self, join):
         """The label's brush while the box is shown: the box's colour on the shared edge, fading
-        into the label's own colour over `gradient.band` px (#93)."""
-        top = gradient.edge == 'top'
-        start = 0 if top else self.height()
-        end = gradient.band if top else self.height() - gradient.band
-        fade = QLinearGradient(QPointF(0, start), QPointF(0, end))
-        fade.setColorAt(0, gradient.box)
-        fade.setColorAt(1, gradient.label)
-        return QBrush(fade)
+        into the label's own colour along the drifting edge of ui/water_edge.py (#93, #192), as it
+        is at `water_time()`, taken down to a whole frame of WATER_FPS. The icon's pulse repaints
+        the label four times as often as that, and the edge moves a fraction of a pixel between two
+        frames, so a paint inside the same frame reuses the last brush."""
+        tick = math.floor(self.water_time() * WATER_FPS)
+        key = (tick, self.width(), self.height(), self.devicePixelRatioF(), join.edge,
+               join.box.rgba(), join.label.rgba())
+        if self._water_brush is None or self._water_brush[0] != key:
+            brush = self._water.brush(tick / WATER_FPS, self.width(), self.height(),
+                                      self.devicePixelRatioF(), join.edge, join.box, join.label)
+            self._water_brush = (key, brush)
+        return self._water_brush[1]
+
+    def water_animating(self):
+        """Whether the join edge is drifting now (#192): the box is shown, the label is visible and
+        less motion has not been asked for. Only then does the repaint timer repaint for it."""
+        return self.isVisible() and self.shared_edge() is not None and not motion.motion_reduced()
+
+    def water_band_rect(self):
+        """The rows of the label the water edge can change (logical px, the label's own
+        coordinates): the strip along the shared edge that the fade lives in."""
+        return band_rect(self.width(), self.height(), self.devicePixelRatioF(),
+                         self.shared_edge() or 'top')
+
+    def water_time(self):
+        """The time, in seconds, the join edge is drawn at: how long the box has been shown, 0 (a
+        still edge) when less motion is asked for or no box is shown."""
+        if self._water_origin is None or motion.motion_reduced():
+            return 0.0
+        return self._clock() - self._water_origin
+
+    def _engraved_logo(self, dpr):
+        """The engraved logo for the label's current size and colour, kept from one paint to the
+        next: building it takes about half a millisecond, and the water edge repaints the label."""
+        height = LOGO_HEIGHT_FACTOR * self._text_ink_height()
+        ink = _over(ENGRAVE_INK, self.background_color())
+        key = (round(height, 4), dpr, ink.rgba())
+        if self._logo_cache is None or self._logo_cache[0] != key:
+            self._logo_cache = (key, icons.engraved_logo_pixmap(height, dpr, ink, WHITE))
+        return self._logo_cache[1]
 
     def _paint_label(self, painter):
         """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
@@ -1105,8 +1156,8 @@ class RecIndicator(QWidget):
         # The label shape is all that is painted (solid labels have no border); outside its
         # rounded corners the translucent window stays fully transparent.
         painter.setPen(Qt.NoPen)
-        gradient = self.join_gradient()
-        painter.setBrush(self._label_fill() if gradient is None else self._join_brush(gradient))
+        join = self.join_edge()
+        painter.setBrush(self._label_fill() if join is None else self._join_brush(join))
         painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(),
                                       self.square_corners()))
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1119,8 +1170,7 @@ class RecIndicator(QWidget):
                 # LOGO_HEIGHT_FACTOR x the text's ideograph height, at its own proportions,
                 # centred (by the pixmap's own height) on the text's ink box (#32)
                 dpr = self.devicePixelRatioF()
-                pm = icons.engraved_logo_pixmap(LOGO_HEIGHT_FACTOR * self._text_ink_height(), dpr,
-                                                _over(ENGRAVE_INK, self.background_color()), WHITE)
+                pm = self._engraved_logo(dpr)
                 painter.drawPixmap(self.logo_rect(), pm, QRectF(pm.rect()))
             else:
                 size = self._icon_px()
@@ -1161,15 +1211,14 @@ class RecIndicator(QWidget):
         edge = self.shared_edge()
         return set(EDGE_CORNERS[edge]) if edge else set()
 
-    def join_gradient(self):
-        """The fade of REC's shared edge into the box (#93, item 4): a JoinGradient while the
+    def join_edge(self):
+        """The fade of REC's shared edge into the box (#93, item 4): a JoinEdge while the
         transcript box is shown, else None. The label colour is the one it is painted in now, so
         while Transcribing the fade runs from the transcribing label's own grey."""
         edge = self.shared_edge()
         if edge is None:
             return None
-        return JoinGradient(edge, self._box.fill_color(), self._label_fill(),
-                            round(JOIN_GRADIENT_FRACTION * self.height()))
+        return JoinEdge(edge, self._box.fill_color(), self._label_fill())
 
     def label_region(self):
         """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
@@ -1179,6 +1228,10 @@ class RecIndicator(QWidget):
         """Repaint, and re-cut the window to the current shape when there is no compositor."""
         if self.masked:
             self.setMask(self.label_region())
+        if self.shared_edge() is None:
+            self._water_origin = None           # the next box starts its edge from t = 0
+        elif self._water_origin is None:
+            self._water_origin = self._clock()
         self.update()
 
     def resizeEvent(self, event):

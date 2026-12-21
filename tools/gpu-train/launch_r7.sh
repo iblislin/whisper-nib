@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Launch one step of r7 (#177) in a container on the GPU machine: pipeline_r7.sh says what each does.
 #
-#   launch_r7.sh mix-noaug|mix-r7          build that arm's mix from r6's and run its gates (CPU)
-#   launch_r7.sh noaug|r7                  the full run of the arm; detached; the SAME command resumes it
-#   launch_r7.sh noaug|r7 --smoke N [...]  N steps of the same run under another name, in the foreground
+#   launch_r7.sh mix-noaug|mix-r7|mix-r71  build that arm's mix from r6's and run its gates (CPU)
+#   launch_r7.sh noaug|r7|r71              the full run of the arm; detached; the SAME command resumes it
+#   launch_r7.sh noaug|r7|r71 --smoke N [...]  N steps of the same run under another name, in the foreground
 #
 # Directories, all below $GPU_TRAIN_DIR (default ~/gpu-train):
 #   train/r7        this directory's scripts (and r7-drop-ntuml.sha)
@@ -14,7 +14,7 @@
 #   private-r6      the user's clips (mode 700), which r6's mix names
 # GPU 1 only. It must be idle, or nothing is started.
 set -euo pipefail
-STEP="${1:?mix-noaug, mix-r7, noaug or r7}"; shift
+STEP="${1:?mix-noaug, mix-r7, mix-r71, noaug, r7 or r71}"; shift
 W="${GPU_TRAIN_DIR:-$HOME/gpu-train}"
 SMOKE=0
 PASS=()
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-case "$STEP" in mix-noaug|mix-r7|noaug|r7) ;; *) echo "launch_r7.sh: unknown step $STEP" >&2; exit 2 ;; esac
+case "$STEP" in mix-noaug|mix-r7|mix-r71|noaug|r7|r71) ;; *) echo "launch_r7.sh: unknown step $STEP" >&2; exit 2 ;; esac
 
 private() {  # $1 = directory that must exist with mode 700
   [[ -d "$1" ]] || { echo "launch_r7.sh: missing $1" >&2; exit 2; }
@@ -36,8 +36,11 @@ private "$W/train/r6data"
 mkdir -p "$W/train/r7data"
 chmod 700 "$W/train/r7data"
 private "$W/train/r7data"
-[[ -s "$W/data/noise-pool-r7/manifest.jsonl" || "$STEP" == *noaug ]] \
-  || { echo "launch_r7.sh: no noise pool at $W/data/noise-pool-r7" >&2; exit 2; }
+POOL=noise-pool-r7; [[ "$STEP" != *r71 ]] || POOL=noise-pool-r7.1   # r7.1: r7 with the licence-clean pool
+[[ -s "$W/data/$POOL/manifest.jsonl" || "$STEP" == *noaug ]] \
+  || { echo "launch_r7.sh: no noise pool at $W/data/$POOL" >&2; exit 2; }
+# the pipeline runs from the copy of train/ this script lives in (train/r7, or e.g. train/r71 for r7.1)
+SELF="$(basename "$(dirname "$(readlink -f "$0")")")"
 NAME="r7-$STEP"
 # The containers write as the calling user; the data, the user's clips and the caches are read-only.
 ARGS=(--user "$(id -u):$(id -g)" -e HOME=/tmp/home -e HF_HOME=/tmp/home/.cache/huggingface
@@ -48,13 +51,13 @@ ARGS=(--user "$(id -u):$(id -g)" -e HOME=/tmp/home -e HF_HOME=/tmp/home/.cache/h
 
 if [[ "$STEP" == mix-* ]]; then
   ARM="${STEP#mix-}"
-  RUN="r7$ARM"; [[ "$ARM" == "r7" ]] && RUN="r7"
+  RUN="r7$ARM"; [[ "$ARM" == "r7" ]] && RUN="r7"; [[ "$ARM" == "r71" ]] && RUN="r7.1"
   # A mix an arm has trained on must stay: rebuilding it would make the arm's checkpoints unusable.
   if [[ -s "$W/train/r7data/$ARM/GATES_OK" ]] && compgen -G "$W/models/r7/$RUN/$RUN/checkpoints/ckpt-*" > /dev/null; then
     echo "launch_r7.sh: arm $ARM has checkpoints already; its mix stays" >&2; exit 3
   fi
   docker run --rm --name "$NAME" "${ARGS[@]}" breeze-train:cu124 \
-    nice -n 19 bash /work/train/r7/pipeline_r7.sh "$STEP" ${PASS[@]+"${PASS[@]}"}
+    nice -n 19 bash "/work/train/$SELF/pipeline_r7.sh" "$STEP" ${PASS[@]+"${PASS[@]}"}
   exit 0
 fi
 [[ -s "$W/train/r7data/$STEP/GATES_OK" ]] || { echo "launch_r7.sh: no checked mix (run: launch_r7.sh mix-$STEP)" >&2; exit 2; }
@@ -68,4 +71,4 @@ ARGS+=(--gpus device=1 --device-cgroup-rule="c 195:* rmw" --device-cgroup-rule="
 MODE=(-d)
 [[ "$SMOKE" == "0" ]] || { MODE=(); NAME="r7-smoke-$STEP"; }
 exec docker run --rm ${MODE[@]+"${MODE[@]}"} --name "$NAME" "${ARGS[@]}" breeze-train:cu124 \
-  bash /work/train/r7/pipeline_r7.sh "$STEP" ${PASS[@]+"${PASS[@]}"}
+  bash "/work/train/$SELF/pipeline_r7.sh" "$STEP" ${PASS[@]+"${PASS[@]}"}
