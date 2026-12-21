@@ -22,7 +22,7 @@ from .fonts import base_font, pin_base_font
 from .form import (
     Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state, set_note,
 )
-from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
+from .inputs import DecimalInput, NumberInput, TextArea
 from .labeled_buttons import LabeledButtonGroup
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
 from .loading import LoadingSpinner, is_loading, set_loading
@@ -32,7 +32,7 @@ from .segment import AttachedSegment
 from .stylesheet import build_stylesheet
 
 __all__ = [
-    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
+    'AttachedSegment', 'ButtonGroup', 'Buttons', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Field', 'FieldRow', 'FocusFade',
     'IconLabel', 'IconPrefixedInput', 'LabeledButtonGroup', 'LabeledInput', 'ListEditor', 'LoadingSpinner', 'Message', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
     'build_stylesheet', 'has_error_state', 'install_theme_helpers',

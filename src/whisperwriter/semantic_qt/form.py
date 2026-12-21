@@ -33,7 +33,9 @@ def set_error_state(widget, error):
     """Put widget into (or out of) Semantic's form error state (red-tinted field).
 
     A composite widget lists its parts in `error_parts()` (e.g. a labeled input's control and
-    label); they change state with it."""
+    label); they change state with it. A widget that draws itself (a fomantic-qt input, the
+    dropdown of `ui/widgets/inputs.py`) has no stylesheet to carry the state and gets it through
+    `apply_error_state(bool)`."""
     parts = getattr(widget, 'error_parts', None)
     if callable(parts):
         for part in parts():
@@ -41,6 +43,9 @@ def set_error_state(widget, error):
     if bool(widget.property(ERROR)) == bool(error):
         return
     widget.setProperty(ERROR, bool(error))
+    apply = getattr(widget, 'apply_error_state', None)
+    if callable(apply):
+        apply(bool(error))
     widget.style().unpolish(widget)
     widget.style().polish(widget)
     widget.update()
