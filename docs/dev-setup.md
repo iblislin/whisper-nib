@@ -143,6 +143,15 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
 - 分配依各模組上次的耗時（存在根目錄的 `.test-durations.json`，git 不追蹤；沒有紀錄的模組依檔案大小估計），所以第二次起各份的時間比較平均。
 - 結束時印出總測試數、失敗／錯誤／略過數、各份耗時，以及每個失敗的測試 id 與所屬模組（附 traceback）；任何一份失敗、當掉或逾時（`--timeout`，預設 3600 秒）就以非 0 結束。每份的完整輸出在印出的 log 目錄裡（`--log-dir` 可指定）。
 
+### 在 GitHub Actions 上跑（#239）
+
+每次 push 到任何分支，`.github/workflows/tests.yml` 把整套測試分給 6 個 Linux job（`--shard i/6 --jobs 4`），再加一個只跑 `PARALLEL_SAFE = False` 模組的 job（`--shard timing`），最後的 `verify` job 用 `--verify` 檢查：所有 job 都成功，而且它們跑過的模組恰好等於 `--list` 的完整清單、每個一次（少一個模組就失敗，不會悄悄漏掉）。每個 job 的 log 與結果 JSON 都上傳成 artifact（`test-logs-*`，保留 14 天）；`test-summary` artifact 有各 job 的測試數、略過數與各略過原因。
+
+- `--shard i/n` 依 `tools/test-durations.json`（有 commit，所以每個 job 算出同一種分法；本機的 `.test-durations.json` 不影響它，分片的執行也不會改寫它）把「沒有 `PARALLEL_SAFE = False` 的模組」分成 n 份，跑第 i 份。新增的模組不在檔案裡時依檔案大小估計。
+- 更新耗時：測試變多或某個模組明顯變慢後，下載一次綠燈 run 的 `test-summary` artifact，用裡面的 `test-durations.json` 蓋掉 `tools/test-durations.json`。
+- CI 沒有裝的東西：CUDA 執行階段（沒有測試需要 GPU）、OpenCC 命令列工具（發行版的版本與釘住的 Python 套件轉換結果不同，`test_windows_default_config` 比對兩者；那幾個測試在 CI 略過）、`server/requirements-dev.txt`（閘道與帳號服務的測試在 CI 略過；它們由 `server.yml` 的 `gateway-unit` 在自己的 venv 跑）。
+- 字型：幾個測試量文字（徽章高度 80 與 82 px 之分），所以 CI 把 Noto Sans 設成 sans-serif 與等寬的第一順位。
+
 單一程序的舊指令照常可用，跑的是同一組測試：
 
 ```sh
