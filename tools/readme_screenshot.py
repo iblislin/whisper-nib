@@ -41,7 +41,8 @@ SEED = 2026
 VIRTUAL_SCREEN = (1600, 1100)       # logical px; the window is its own default size within it
 
 # What the page shows. Plain, generic values: a healthy local whisper.cpp setup.
-MODEL_NAME = 'whisper-turbo-zhtw r3.2'
+# The newest round, as the app's model list names it (models.ROUNDS[0].name; a test keeps them equal).
+MODEL_NAME = 'whisper-turbo-zhtw r6'
 DEVICE_NAME = 'GPU (Vulkan)'
 ACTIVATION_KEY = 'ctrl_right'     # the config format; 'right ctrl' showed as an invalid key
 LAST_TRANSCRIPTION_S = 0.8
