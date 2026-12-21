@@ -95,6 +95,10 @@ class Naming(unittest.TestCase):
 
 
 class ReadmesAndTool(unittest.TestCase):
+    def test_the_pictures_name_the_newest_model_round(self):
+        from whisperwriter import models
+        self.assertEqual(shots.shared.MODEL_NAME, models.NEWEST.name)
+
     def test_every_picture_the_tool_writes_is_shown_by_the_readme_of_its_language(self):
         for language, readme in README.items():
             shown = referenced_images(readme)

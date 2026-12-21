@@ -457,7 +457,7 @@ class Shooter:
             path = os.path.join(media, name)
             with open(path, 'wb') as f:
                 f.write(b'\0' * 1024)
-            record = store.create(path, duration, 'whisper-turbo-zhtw r4', 'whisper.cpp')
+            record = store.create(path, duration, shared.MODEL_NAME, 'whisper.cpp')
             store.append_cues(record.id, [
                 tstore.TranscriptCue(5.0 * i, 5.0 * i + 4.0, text) for i, text in enumerate(cues)],
                 5.0 * len(cues))
