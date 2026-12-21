@@ -117,6 +117,26 @@ class TheStepsOfAPaste(RouteCase):
         typist.paste_into(None, '你好')                          # a continuous session's text
         self.assertEqual(route.over, 4)
 
+    def test_a_take_that_ends_without_a_paste_is_over_for_the_route_too(self):
+        # #180: a cancelled or too short take never reaches typewrite, and the session its start
+        # opened (GNOME) stayed open until the next dictation
+        route = FakeRoute(self.events)
+        typist = self.simulator(route)
+        take = typist.remember_target_window()
+        typist.take_over(take)
+        self.assertEqual(route.over, 1)
+
+    def test_a_take_that_ends_after_the_next_one_began_leaves_the_new_session(self):
+        route = FakeRoute(self.events)
+        typist = self.simulator(route)
+        old = typist.remember_target_window()
+        new = typist.remember_target_window()
+        self.assertNotEqual(old, new)
+        typist.take_over(old)
+        self.assertEqual(route.over, 0)
+        typist.take_over(new)
+        self.assertEqual(route.over, 1)
+
     def test_the_window_a_recording_starts_in_is_the_routes_answer(self):
         typist = self.simulator(FakeRoute(self.events, window='42'))
         typist.remember_target_window()
@@ -204,7 +224,10 @@ class WaylandCase(RouteCase):
     `portal` is the state of the RemoteDesktop permission (None: not known yet)."""
 
     def start(self, *broken, window=None, xdotool=0, tools=('xsel',), keys=None, portal=None,
-              pressed=True):
+              pressed=True, desktop='sway'):
+        environ = mock.patch.dict(sim_mod.os.environ, {'XDG_CURRENT_DESKTOP': desktop})
+        environ.start()
+        self.addCleanup(environ.stop)
         self.desk = FakeDesk(self.events, broken, keys)
         self.remote = FakeRemote(self.events, portal, pressed)
         self.patch(sim_mod.remote_keys, 'shared', lambda: self.remote)
@@ -353,12 +376,29 @@ class ThePortal(WaylandCase):
                 self.events.clear()
 
     def test_not_set_up_it_is_todays_way(self):
-        for state in (None, 'unsupported', 'not_asked'):
-            with self.subTest(state=state):
-                self.assertTrue(self.start(window='7', portal=state).typewrite('你好').pasted)
+        for desktop, state in (('KDE', None), ('KDE', 'unsupported'), ('KDE', 'not_asked'),
+                               ('GNOME', None), ('GNOME', 'unsupported')):
+            with self.subTest(desktop=desktop, state=state):
+                self.assertTrue(self.start(window='7', portal=state,
+                                           desktop=desktop).typewrite('你好').pasted)
                 self.assertIn(XDOTOOL, self.events)
                 self.assertNotIn(('portal', 'shift+Insert'), self.events)
                 self.events.clear()
+
+    def test_on_gnome_not_set_up_no_key_is_sent_and_the_text_stays(self):
+        # #180: XWayland on GNOME turns xdotool's key into the desktop's own Remote Desktop
+        # dialog in the middle of the dictation; the key is lost, and the clipboard used to be put
+        # back over the text. GNOME asks again after idle minutes and each login, and nothing
+        # tells whether XWayland may send keys now, so before "Set up" no key is tried at all.
+        for desktop in ('GNOME', 'ubuntu:GNOME'):
+            for keys in (None, 'ready', 'broken'):
+                with self.subTest(desktop=desktop, keys=keys):
+                    self.not_sent(self.start(window='7', portal='not_asked', keys=keys,
+                                             desktop=desktop), 'paste-not-set-up')
+                    self.assertFalse([e for e in self.events
+                                      if e[0] in ('portal', 'virtual', 'xdotool')])
+                    self.assertEqual([e for e in self.events if e[0] == 'set'][-1], ('set', '你好'))
+                    self.events.clear()
 
     def test_a_portal_key_that_did_not_go_out_is_not_sent_another_way(self):
         for pressed in (False, ConnectionError('gone')):

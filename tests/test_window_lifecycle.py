@@ -29,7 +29,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QRect, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QLineEdit, QScrollArea, QSystemTrayIcon)
+    QApplication, QScrollArea, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -45,6 +45,7 @@ def dispose(widget):
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 from whisperwriter import main  # noqa: E402
+from whisperwriter.ui.widgets.inputs import TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -425,7 +426,7 @@ class SettingsClose(unittest.TestCase):
 
     def test_text_edit_counts_as_dirty(self):
         self.w.show()
-        edit = next(e for e in self.w.findChildren(QLineEdit) if e.objectName().endswith('_input'))
+        edit = next(e for e in self.w.findChildren(TextInput) if e.objectName().endswith('_input'))
         edit.setText(edit.text() + 'x')
         self.question.return_value = 'keep'
         self.w.close()

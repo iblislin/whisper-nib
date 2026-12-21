@@ -8,7 +8,7 @@ Semantic UI form pieces: a stacked field (`.ui.form .field`), its error prompt
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpacerItem,
+    QApplication, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget,
 )
 
@@ -33,7 +33,9 @@ def set_error_state(widget, error):
     """Put widget into (or out of) Semantic's form error state (red-tinted field).
 
     A composite widget lists its parts in `error_parts()` (e.g. a labeled input's control and
-    label); they change state with it."""
+    label); they change state with it. A widget that draws itself (a fomantic-qt input, the
+    dropdown of `ui/widgets/inputs.py`) has no stylesheet to carry the state and gets it through
+    `apply_error_state(bool)`."""
     parts = getattr(widget, 'error_parts', None)
     if callable(parts):
         for part in parts():
@@ -41,6 +43,9 @@ def set_error_state(widget, error):
     if bool(widget.property(ERROR)) == bool(error):
         return
     widget.setProperty(ERROR, bool(error))
+    apply = getattr(widget, 'apply_error_state', None)
+    if callable(apply):
+        apply(bool(error))
     widget.style().unpolish(widget)
     widget.style().polish(widget)
     widget.update()
@@ -94,7 +99,7 @@ class FocusFade(QObject):
             child.installEventFilter(self)
 
     def focus_color(self):
-        return qcolor(tokens.FOCUS_DROPDOWN if isinstance(self.widget, QComboBox) else tokens.FOCUS_INPUT)
+        return qcolor(tokens.FOCUS_INPUT)
 
     def rest_color(self):
         return qcolor(tokens.ERROR_BORDER if has_error_state(self.widget) else tokens.BORDER)
@@ -140,10 +145,6 @@ class FocusFade(QObject):
             # focus colour while focused (`border-right-color: #85b7d9 !important`).
             edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'
             extra = f' border-right-color: {edge};'
-        elif self.widget.property(ROLE) == 'left-labeled-input-control':
-            # `ui labeled input`, label first: the same seam on the input's left edge
-            edge = css_color(self.focus_color()) if self._focused() else 'transparent'
-            extra = f' border-left-color: {edge};'
         elif self.widget.property(ROLE) == 'both-labeled-input-control':
             # a label on both sides: the same seam on each edge
             edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'

@@ -32,7 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import semantic_qt  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    Column, DecimalInput, Dropdown, Field, FocusFade, ListEditor, NumberInput,
+    Column, DecimalInput, Field, FocusFade, ListEditor, NumberInput,
     TextArea, TOGGLE, has_error_state,
 )
 from whisperwriter.semantic_qt import tokens  # noqa: E402
@@ -99,7 +99,7 @@ class SelfContained(unittest.TestCase):
         with open(os.path.join(PACKAGE, 'README.md'), encoding='utf-8') as f:
             readme = f.read()
         for name in ('ListEditor', 'TextArea', 'NumberInput',
-                     'DecimalInput', 'Dropdown', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
+                     'DecimalInput', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
                      'ChipEditor', 'LabeledInput', 'PathField',
                      'ScrollbarFade', 'install_theme_helpers'):
             self.assertIn(f'`{name}`', readme, name)
@@ -113,9 +113,8 @@ class WheelOnlyWhenFocused(unittest.TestCase):
         layout = QVBoxLayout(self.host)
         self.number = NumberInput(0, 100, 1, 50)
         self.decimal = DecimalInput(0.0, 1.0, 0.1, 1, 0.5)
-        self.dropdown = Dropdown(['a', 'b', 'c'], 'b')
         self.other = QLineEdit()
-        for w in (self.number, self.decimal, self.dropdown, self.other):
+        for w in (self.number, self.decimal, self.other):
             layout.addWidget(w)
         self.host.show()
         self.other.setFocus()
@@ -123,8 +122,7 @@ class WheelOnlyWhenFocused(unittest.TestCase):
 
     def test_unfocused_wheel_changes_nothing_and_is_passed_on(self):
         for widget, value in ((self.number, lambda: self.number.value()),
-                              (self.decimal, lambda: self.decimal.value()),
-                              (self.dropdown, lambda: self.dropdown.value())):
+                              (self.decimal, lambda: self.decimal.value())):
             before = value()
             event = wheel(widget)
             self.assertEqual(value(), before, type(widget).__name__)
@@ -141,22 +139,6 @@ class WheelOnlyWhenFocused(unittest.TestCase):
 
 
 class Inputs(unittest.TestCase):
-    def test_dropdown_values_and_labels(self):
-        d = Dropdown([(None, '自動偵測'), ('zh', '中文（zh）')], 'zh')
-        self.addCleanup(d.deleteLater)
-        self.assertEqual(d.value(), 'zh')
-        self.assertEqual(d.currentText(), '中文（zh）')
-        d.set_value(None)
-        self.assertIsNone(d.value())
-
-    def test_editable_dropdown_accepts_free_text(self):
-        d = Dropdown(['whisper-1', 'gpt-4o-transcribe'], 'my-local-model', editable=True)
-        self.addCleanup(d.deleteLater)
-        self.assertTrue(d.isEditable())
-        self.assertEqual(d.value(), 'my-local-model')
-        d.set_value('gpt-4o-transcribe')
-        self.assertEqual(d.value(), 'gpt-4o-transcribe')
-
     def test_textarea_is_rows_tall_and_tab_moves_focus(self):
         short, tall = TextArea(rows=2), TextArea(rows=6)
         self.addCleanup(short.deleteLater)

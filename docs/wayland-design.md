@@ -155,7 +155,7 @@ The same five for "paste" and for "hotkey", kept apart:
 | State | Meaning | What the program does | What the user reads |
 |---|---|---|---|
 | `unsupported` | this desktop has no such route | next in the fall-back order | "This desktop does not offer it." and the command to bind |
-| `not_asked` | nothing was ever asked | never asks on its own during a dictation; shows the button | "Set up" |
+| `not_asked` | nothing was ever asked | never asks on its own during a dictation; shows the button; on GNOME sends no paste key (section 8) | "Set up" |
 | `asking` | the desktop's dialog is open | waits without a limit, no second request; a dictation meanwhile leaves its text on the clipboard | "Answer the window the desktop has opened." |
 | `allowed` | works; a restore token is kept (paste) or the desktop knows the key (hotkey) | uses it | "Ready", the key as the desktop names it, "Test" |
 | `refused` | the user said no, or the desktop took it back | does not ask again by itself; text goes to the clipboard | "Not allowed." and "Ask again" |
@@ -201,8 +201,17 @@ Clipboard: data-control → XWayland tools → none (then nothing is put back).
 Hotkey: section 5's route → the command.
 
 A route falls through only when it is `unsupported`, or failed twice in a row, not when the user
-refused it: going around a "no" would be wrong. On GNOME `xdotool` is the same question asked less
-well, so it is used only while the user has not set up the portal.
+refused it: going around a "no" would be wrong.
+
+**On GNOME, before "Set up", no key is sent at all** (#180, the maintainer's choice of 2026-12-21;
+until then `xdotool` was used while the portal was `not_asked`). GNOME's XWayland runs with
+`-enable-ei-portal`, so the `xdotool` key becomes GNOME's own Remote Desktop dialog in the middle of
+the dictation: `xdotool` reports success, the key is lost, and putting the old clipboard back lost the
+text as well (found in `tools/gnome-test` on GNOME 51). Once allowed, that grant does paste, but GNOME
+asks again after about 10 idle minutes and after each login, and the program cannot tell whether
+XWayland's grant is live at the moment of a paste. So the paste leaves the text on the clipboard (the
+old clipboard is not put back) and reports `paste-not-set-up`, whose message points to "Set up" in
+Settings › Recording options › Wayland. KDE, sway and Hyprland keep the order above.
 
 ## 9. The source install
 

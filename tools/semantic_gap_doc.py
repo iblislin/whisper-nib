@@ -139,7 +139,7 @@ def render(rows, scenes, raw_widgets, entries=ELEMENTS):
     w('')
 
     w('## Live walk, by scene\n')
-    w('Each window, page, modal, popup and open drop-down list is built offscreen at its '
+    w('Each window, page, modal and popup is built offscreen at its '
       'minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window\'s '
       'pages are all in its widget tree at once, so each widget is attributed to the page that '
       'holds it. Each line lists the element kinds found in that scene.\n')

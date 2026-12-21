@@ -20,9 +20,7 @@ from .stylesheet import ROLE
 
 CONTROL_ROLE = 'labeled-input-control'
 LABEL_ROLE = 'input-label'
-# `ui labeled input`: the label comes first (before the input), so the square corners and the
-# transparent border seam are on the input's LEFT side.
-LEFT_CONTROL_ROLE = 'left-labeled-input-control'
+# `ui labeled input`: the label comes first (before the input): the icon label of a labeled input
 LEFT_LABEL_ROLE = 'left-input-label'
 # A label on both sides: the input has square corners and a transparent seam on each side.
 BOTH_CONTROL_ROLE = 'both-labeled-input-control'
@@ -120,38 +118,6 @@ class IconLabel(QLabel):
         self.icon.paint(painter, target, Qt.AlignCenter,
                         QIcon.Normal if self.isEnabled() else QIcon.Disabled)
         painter.end()
-
-
-class IconPrefixedInput(QWidget):
-    """`ui labeled input`: `control` (a dropdown or a line edit) after a filled label that holds
-    only `icon` (Fomantic input.css `.ui.labeled.input > .label:first-child`).
-
-    Like `LabeledInput`, every attribute the wrapper lacks reaches the control, and the error
-    state tints the label together with the control (`set_error_state`). `side` is the icon's
-    logical px (1em of the base font; label.css).
-    """
-
-    def __init__(self, control, icon, side, parent=None):
-        super().__init__(parent)
-        self.control = control
-        control.setProperty(ROLE, LEFT_CONTROL_ROLE)
-        self.label = IconLabel(icon, side)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.label, 0)
-        layout.addWidget(control, 1)
-        self.setFocusProxy(control)
-        self.setSizePolicy(control.sizePolicy().horizontalPolicy(), QSizePolicy.Fixed)
-
-    def error_parts(self):
-        return [self.control, self.label]
-
-    def __getattr__(self, name):
-        control = self.__dict__.get('control')
-        if control is None:
-            raise AttributeError(name)
-        return getattr(control, name)
 
 
 def number_with_unit(minimum, maximum, step, value, unit, decimals=None, parent=None):

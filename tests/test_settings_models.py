@@ -88,10 +88,10 @@ def rc3_entries():
 # rc.3 rules table (.claude/rules/ui-design.md): widget kind -> the Qt class it must be.
 KIND_CLASS = {
     'toggle': 'Toggle', 'number': 'NumberInput', 'decimal': 'DecimalInput',
-    'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'Dropdown',
+    'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'EditableDropdown',
     'textarea': 'TextArea', 'list': 'ListEditor', 'hotkey_list': 'HotkeyListEditor',
     'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'SettingPathField',
-    'line_edit': 'QLineEdit',
+    'line_edit': 'TextInput',
 }
 
 

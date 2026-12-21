@@ -258,7 +258,10 @@ activation.
   2. opens **every** device that `evdev.list_devices()` reports, as `evdev.InputDevice(path)`;
   3. installs process-wide handlers for `SIGTERM` and `SIGINT` that print `Received termination
      signal. Stopping evdev backend...` and call `stop()` (replacing any handler the app had;
-     **[QUIRK]** a process-wide side effect, and only possible from the main thread);
+     **[QUIRK]** a process-wide side effect, and only possible from the main thread); then
+     (#180) put back the handler `start()` replaced (`SIG_DFL` when there was none from Python) and
+     send the same signal again (`signal.raise_signal`), so the signal does what it did without
+     the backend: before #180 the handler ended at `stop()`, and a SIGTERM never ended the program;
   4. starts a (non-daemon) reader thread.
 - Reader thread: repeatedly waits up to 0.1 s for any open device to become readable, reads all
   pending events from each readable device, and handles only `EV_KEY` events:

@@ -127,7 +127,7 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | tooltip | `TOOLTIP_PADDING_EM` | `.833em 1em`, base font, `qproperty-margin: 0` | `popup.css [data-tooltip]::after` (`@tooltipPadding`, `font-size: 1rem`) |
 | filled label | `LABEL_BACKGROUND`, `LABEL_TEXT`, `LABEL_PADDING_EM` | `#E8E8E8`, `rgba(0,0,0,.6)` bold, `.5833em .833em` | `label.css .ui.label` |
 | right labeled input | `LABELED_INPUT_LABEL_PADDING_EM` | `.78571429em .833em`; input right corners square, right edge transparent (focus colour when focused) | `input.css .ui.labeled.input > .label`, `.ui[class*="right labeled"].input > input` |
-| labeled input (label first, icon only) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.IconPrefixedInput`, 0.2.1 #33) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
+| labeled input (label first, icon only) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.IconLabel` in a `LabeledInput`; a dropdown's is fomantic-qt's `Dropdown(label_icon=...)`, #16 F3; 0.2.1 #33) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
 | labeled input (label on both sides, #105) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.LabeledInput(control, unit, icon=, icon_side=)`; the left label is an `IconLabel`, the right one the unit label) | both labels `.78571429em .833em`; the input's four corners square and BOTH side borders transparent (the focus colour on both while focused), the outer corners of the two labels round | `input.css .ui.labeled.input` with a leading `.label` and `.ui[class*="right labeled"].input > .label`, both sides at once; the correction page's four statistics |
 | labeled input error | `LABEL_ERROR_BACKGROUND`, `LABEL_ERROR_TEXT`, `LABEL_ERROR_BORDER` | `#ECD1D1`, `#9F3A38`, `#E0B4B4` | `form.css .field.error .ui.label`; `input.css .right.labeled.input.error > input + .ui.label` |
 | chips | `LABELS_GAP_EM`, `LABEL_DELETE_FONT_EM`, `LABEL_DELETE_OPACITY`, `LABEL_DELETE_GAP_EM` | `.5em`, `.92857143em`, `.5` (1 on hover), `.5em` | `.ui.labels > .label`, `.ui.label > .delete.icon` |
@@ -195,7 +195,6 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 | continuous-session line (correction list) | `SESSION_LINE_PX` | 2 px at the 14 px rem (scaled), `PRIMARY`, on the left of every row of a session | `segment.css .ui.blue.segment:not(.inverted)` `border-top: 2px solid #2185D0`, the coloured edge, here on the left; drawn by `_RowDelegate` |
 | continuous-session header | `SESSION_HEADER_FONT_EM`, `SESSION_HEADER_TEXT`, `SESSION_HEADER_GAP_EM` | `.85714286em` bold, `HINT_TEXT` (`rgba(0,0,0,.6)`), gap `.5em` from the line | `header.css .ui.sub.header` (size and weight; not upper-cased, the colour is the muted help colour, the gap is ours); 「連續錄音 HH:MM · N 段」, a row of the list's height that cannot be selected |
 | list rows | `QListWidget::item:hover` / `:selected` (`ROW_HOVER`, `SELECTION_BACKGROUND`) | as the selectable table | `table.css .ui.selectable.table > tbody > tr:hover` |
-| dropdown current item | `Dropdown._mark_current()`: `Qt.FontRole` bold + `TEXT_STRONG` on the model | bold, `rgba(0,0,0,.95)` | `dropdown.css .ui.dropdown .menu .active.item` |
 | slider (#10, #16 F9) | `SLIDER_WIDTH_EM`, `SLIDER_MIN_WIDTH_EM` (`ui/widgets/slider.py`) | 18 / 8 em | ours: a `.ui.slider` fills its container. The look (track, fill, thumb, its 0.3 s fade, disabled at 0.5 as one group) and the input rules (arrows step, PageUp / PageDown two steps) are fomantic-qt's `slider` module, so the `SLIDER_THUMB_*` / `SLIDER_TRACK_*` / `SLIDER_FILL*` tokens are gone |
 | waveform disabled | `Waveform.paintEvent`, `DISABLED_OPACITY` | 0.5 | `slider.css .ui.disabled.slider:not(.checkbox)` |
 | palette text | `apply_theme`: WindowText, Text, ButtonText, HighlightedText = `TEXT`; Highlight = `SELECTION_BACKGROUND`; Active and Inactive groups only (Fusion's Disabled grey #BEBEBE is within 4 levels of `DISABLED_TEXT` over white) | `rgba(0,0,0,.87)`, `#CCE2FF` | `site.css body`, `::selection` |
@@ -333,10 +332,10 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
   and an SVG needs QtSvg, which the Windows build excludes. `tools/make_theme_icons.py`
   draws the tick and the caret at 64 px into `assets/theme-*.png` (already bundled by the
   spec's `assets/*.png`); Qt scales them down, so they stay sharp at 125-200 %.
-- **Dropdown list.** Fusion draws a combo box's list with a private delegate that ignores
-  item padding; `theme.style_combo_items()` gives the settings window's combo boxes a
-  `QStyledItemDelegate`. `combobox-popup: 0` makes the list open below the box and scroll
-  past 10 items, as Semantic's menu scrolls past its max-height.
+- **Dropdown list.** Every dropdown is fomantic-qt's `Dropdown` (#16 F3, 0.12.0) and draws its own
+  menu; the stylesheet's `QComboBox` rules went with the last combo box. A list of more than 8 items
+  (the languages) scrolls in a menu of 8 rows, as `.ui.scrolling.dropdown` does, and a menu that does
+  not fit below the box opens above it.
 - **Text boxes.** `QPlainTextEdit`, `QTextEdit` and `QListWidget` get the input border,
   radius and focus colour but not Semantic's textarea padding: the correction popup sizes
   its boxes from the font's line height and the padding would clip them.

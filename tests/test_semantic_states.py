@@ -185,59 +185,6 @@ class Palette(Themed):
         self.assertEqual(palette.color(QPalette.HighlightedText).getRgb(), qcolor(tokens.TEXT).getRgb())
 
 
-class DropdownCurrentItem(Themed):
-    def test_the_current_item_is_bold_in_the_list(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')], 'b'))
-
-        def bold(index):
-            font = box.model().index(index, 0).data(Qt.FontRole)
-            return bool(font is not None and font.bold())
-        self.assertEqual([bold(0), bold(1), bold(2)], [False, True, False])
-        box.set_value('c')
-        self.assertEqual([bold(0), bold(1), bold(2)], [False, False, True])
-
-    def test_new_items_keep_the_current_one_bold(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'))
-        box.set_items([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')])
-        self.assertTrue(box.model().index(0, 0).data(Qt.FontRole).bold())
-        self.assertFalse(box.model().index(2, 0).data(Qt.FontRole) is not None
-                         and box.model().index(2, 0).data(Qt.FontRole).bold())
-
-    def test_an_editable_dropdown_marks_no_item_it_does_not_match(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha')], None, editable=True))
-        box.setEditText('typed')
-        font = box.model().index(0, 0).data(Qt.FontRole)
-        self.assertFalse(font is not None and font.bold())
-
-
-class DropdownEditableKeepsTyping(Themed):
-    def test_marking_the_current_item_does_not_reset_the_typed_text(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha')], 'zzz', editable=True))
-        self.assertEqual(box.currentText(), 'zzz')
-        self.assertEqual(box.value(), 'zzz')
-        box.setEditText('typed')
-        self.assertEqual(box.value(), 'typed')
-
-
-class DropdownListRendering(Themed):
-    def test_the_current_row_is_drawn_bolder_in_the_open_list(self):
-        box = self.keep(sq.Dropdown([('a', 'MMMMMM'), ('b', 'MMMMMM')], 'b'), width=300)
-        view = box.view()
-        view.setFixedSize(300, 160)
-        view.ensurePolished()
-
-        def ink(row):
-            rect = view.visualRect(box.model().index(row, 0))
-            img = view.viewport().grab().toImage()
-            total = 0
-            for y in range(rect.top(), rect.bottom()):
-                for x in range(rect.left(), rect.right()):
-                    c = img.pixelColor(x, y)
-                    total += 255 * 3 - (c.red() + c.green() + c.blue())
-            return total
-        self.assertGreater(ink(1), ink(0) * 1.05, 'the current row is not bolder')
-
-
 class WaveformDisabled(Themed):
     def test_a_disabled_waveform_is_dimmed(self):
         wave = self.keep(Waveform(), width=240)
