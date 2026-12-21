@@ -330,7 +330,7 @@ class InkMargin(unittest.TestCase):
 
     def test_the_label_box_lines_up_with_the_inputs_above_and_below(self):
         from whisperwriter.ui.widgets.inputs import TextInput
-        from whisperwriter.semantic_qt import Field
+        from whisperwriter.ui.widgets.form import Field
         toggle = Toggle('Use api', True)
         upper, lower = Field('Name', TextInput('abc')), Field('Address', TextInput('x'))
         row = Field(None, toggle)

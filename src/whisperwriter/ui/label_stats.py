@@ -3,7 +3,7 @@
 """
 The label statistics of the 「修正」 page (#105, user 2026-12-13, laid out again 2026-12-14): four
 read-only numbers and, under them, one ratio bar. Each stat is ONE `ui labeled right labeled input`
-(`semantic_qt.LabeledInput` with an icon): a filled label with the stat's icon on the left (the full
+(`semantic_qt.labeled_input.LabeledInput` with an icon): a filled label with the stat's icon on the left (the full
 title is its tooltip and accessible name, with the number's): the history list's edit and accept
 icons for 修正過 and 完全正確, neutral grey Phosphor icons for 已標註 and 錄音總長; the read-only
 number; and the unit in a filled label on the right. The four sit in equal columns that use the
@@ -34,7 +34,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame, QVBoxLayout, QWidget
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import LabeledInput
+from whisperwriter.semantic_qt.labeled_input import LabeledInput
 from whisperwriter.ui import theme
 from whisperwriter.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
                                                phosphor_icon, status_icon)

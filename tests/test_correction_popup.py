@@ -989,7 +989,7 @@ class PopupCase(unittest.TestCase):
         pattern = r"'#[0-9a-fA-F]{6}'"
         hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
         self.assertEqual(hex_lines, [])
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertRegex(f.read(), r"BODY_BACKGROUND = " + pattern)
 

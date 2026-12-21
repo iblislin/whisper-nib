@@ -83,7 +83,7 @@ class Stylesheet(unittest.TestCase):
 
     def test_images_exist_and_load(self):
         # A missing image would leave every checked box blank, silently.
-        for name in (theme.CHECKMARK_IMAGE, theme.CARET_IMAGE):
+        for name in (theme.CHECKMARK_IMAGE,):
             path = theme.asset_url(name)
             self.assertTrue(os.path.isfile(path), path)
             self.assertFalse(QPixmap(path).isNull(), path)

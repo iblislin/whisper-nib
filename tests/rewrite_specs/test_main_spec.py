@@ -54,7 +54,7 @@ from whisperwriter import main  # noqa: E402
 from whisperwriter import correction_ipc  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import single_instance  # noqa: E402
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 MAIN_PATH = os.path.join(REPO, 'src', 'whisperwriter', 'main.py')

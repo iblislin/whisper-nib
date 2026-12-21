@@ -23,12 +23,15 @@ def make_spec(key, files, repo=None, revision='a' * 40):
 
 class FakeHuggingFace:
     """Serves {url path: bytes}; `slow` makes a body come in small chunks with a pause, so a
-    cancel has something to interrupt; `requests` lists what was asked for."""
+    cancel has something to interrupt; `gate` (a threading.Event) holds every body after its
+    first chunk until the test sets it, so a test that needs a download in flight does not
+    depend on how fast the machine is; `requests` lists what was asked for."""
 
     def __init__(self):
         self.files = {}
         self.requests = []
         self.slow = False
+        self.gate = None
         self.status = {}            # url path -> an HTTP status to answer instead
         outer = self
 
@@ -48,13 +51,15 @@ class FakeHuggingFace:
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
-                step = 2048 if outer.slow else len(body) or 1
+                step = 2048 if outer.slow or outer.gate is not None else len(body) or 1
                 for i in range(0, len(body), step):
                     try:
                         self.wfile.write(body[i:i + step])
                         self.wfile.flush()
                     except OSError:
                         return
+                    if i == 0 and outer.gate is not None:
+                        outer.gate.wait(30)             # a limit only so a broken test ends
                     if outer.slow:
                         threading.Event().wait(0.04)       # a loaded machine must still see it
 
@@ -67,5 +72,7 @@ class FakeHuggingFace:
             self.files[f'/{spec.repo}/resolve/{spec.revision}/{name}'] = data
 
     def close(self):
+        if self.gate is not None:
+            self.gate.set()
         self.server.shutdown()
         self.server.server_close()

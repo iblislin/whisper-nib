@@ -5,7 +5,7 @@ The form states of the inputs that fomantic-qt does not draw (#16, Task F4): the
 a stylesheet input, the focus fade that QSS cannot express, and the red pointing prompt label
 that the list editors, the chip editor and the path field show under themselves.
 
-They were part of `semantic_qt/form.py`. A fomantic-qt input (`TextInput`, `Dropdown` of
+They were part of the former in-repo form module. A fomantic-qt input (`TextInput`, `Dropdown` of
 `ui/widgets/inputs.py`) has its own error and focus look; `set_error_state` reaches it through its
 `apply_error_state(bool)`. The number inputs, the text area and the editors are Qt widgets that
 the application stylesheet draws, so they keep this module until fomantic-qt has their

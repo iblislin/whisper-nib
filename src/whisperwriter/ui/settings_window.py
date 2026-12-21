@@ -38,11 +38,10 @@ from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, DecimalInput,
-    Field, LabeledInput, NumberInput, TextArea,
-    number_with_unit,
-)
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
+from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
@@ -246,7 +245,7 @@ def _models_dir():
 
 
 # `ui(browse_start=...)` -> the folder a path setting's 「瀏覽…」 opens in when its value does not
-# say (0.2.1 #63; semantic_qt.PathField.start_dir has the rules about the value).
+# say (0.2.1 #63; path_field.PathField.start_dir has the rules about the value).
 BROWSE_STARTS = {
     'models_dir': _models_dir,                                    # created first when missing
     'install_models': lambda: _install_folder('models'),          # the bundled Silero VAD
@@ -894,8 +893,8 @@ class Setting:
 
     @property
     def spin(self):
-        """The spin box of a number or decimal setting (inside its unit label, if any)."""
-        return self.widget.control if isinstance(self.widget, LabeledInput) else self.widget
+        """The number input of a number or decimal setting (its unit, if any, is its right label)."""
+        return self.widget
 
     # reading and writing -------------------------------------------------------------------
     def changed_signals(self):

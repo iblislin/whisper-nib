@@ -3644,71 +3644,6 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
     </message>
 </context>
 <context>
-    <name>semantic_qt</name>
-    <message>
-        <source>Delete</source>
-        <translation>刪除</translation>
-    </message>
-    <message>
-        <source>Add a word, press Enter</source>
-        <translation>新增一個詞，按 Enter 加入</translation>
-    </message>
-    <message>
-        <source>Add</source>
-        <translation>加入</translation>
-    </message>
-    <message>
-        <source>Duplicate item</source>
-        <translation>重複的項目</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n item(s)</source>
-        <translation>
-            <numerusform>共 %n 項</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Item {number}: {message}</source>
-        <translation>第 {number} 項：{message}</translation>
-    </message>
-    <message>
-        <source>OK</source>
-        <translation>確定</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Default (now: {path})</source>
-        <translation>預設（目前：{path}）</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>預設</translation>
-    </message>
-    <message>
-        <source>All Files (*)</source>
-        <translation>所有檔案 (*)</translation>
-    </message>
-    <message>
-        <source>Browse…</source>
-        <translation>瀏覽…</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>清除</translation>
-    </message>
-    <message>
-        <source>Choose a folder</source>
-        <translation>選擇資料夾</translation>
-    </message>
-    <message>
-        <source>Choose a file</source>
-        <translation>選擇檔案</translation>
-    </message>
-</context>
-<context>
     <name>server_version</name>
     <message>
         <source>The server is older than this app; please update the server.</source>
@@ -5690,6 +5625,71 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The model file {name} is in a folder whose path has non-ASCII characters, which this whisper-server cannot open here and which has no short ASCII name either. Move the file to a folder whose path has only ASCII characters, or turn on 8.3 short names for the drive.</source>
         <translation>模型檔 {name} 所在資料夾的路徑含有非 ASCII 字元，這個 whisper-server 在此無法開啟，而且該路徑也沒有 ASCII 短檔名。請把檔案移到路徑只含 ASCII 字元的資料夾，或為該磁碟機啟用 8.3 短檔名</translation>
+    </message>
+</context>
+<context>
+    <name>widgets</name>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Add a word, press Enter</source>
+        <translation>新增一個詞，按 Enter 加入</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>Duplicate item</source>
+        <translation>重複的項目</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s)</source>
+        <translation>
+            <numerusform>共 %n 項</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Item {number}: {message}</source>
+        <translation>第 {number} 項：{message}</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Default (now: {path})</source>
+        <translation>預設（目前：{path}）</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>All Files (*)</source>
+        <translation>所有檔案 (*)</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>瀏覽…</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Choose a folder</source>
+        <translation>選擇資料夾</translation>
+    </message>
+    <message>
+        <source>Choose a file</source>
+        <translation>選擇檔案</translation>
     </message>
 </context>
 <context>

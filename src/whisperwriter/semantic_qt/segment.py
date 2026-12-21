@@ -21,8 +21,8 @@ width instead).
 """
 from PySide6.QtWidgets import QFrame, QVBoxLayout
 
-from . import tokens
-from .stylesheet import ATTACHED, ROLE
+from whisperwriter.ui import tokens
+from whisperwriter.ui.stylesheet import ATTACHED, ROLE
 
 
 class AttachedSegment(QFrame):

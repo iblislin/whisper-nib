@@ -41,10 +41,10 @@ from PySide6.QtWidgets import QApplication, QSizePolicy  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import AttachedSegment  # noqa: E402
+from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.semantic_qt import tokens  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ATTACHED, ROLE, build_stylesheet  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.stylesheet import ATTACHED, ROLE, build_stylesheet  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -66,7 +66,7 @@ WCPP = [f'{MO}.whispercpp.{k}' for k in ('model_path', 'device', 'flash_attn',
 API = [f'{MO}.api.{k}' for k in ('model', 'base_url', 'api_key')]
 
 
-# -- semantic_qt: the attached pieces --------------------------------------------------------------
+# -- the attached pieces --------------------------------------------------------------
 
 class Segment(unittest.TestCase):
     def test_a_bottom_attached_segment_is_a_styled_frame_with_segment_padding(self):

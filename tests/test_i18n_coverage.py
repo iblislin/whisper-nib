@@ -8,7 +8,7 @@ fail when no longer needed (so the list cannot go stale):
 
 - B1 setters: a string literal (or f-string, or a module constant bound to a plain literal)
   passed straight to a Qt text setter, a widget constructor that takes its text, a tray
-  notification or a semantic_qt Modal / Message, without going through translate() /
+  notification or a ui.widgets Modal / Message, without going through translate() /
   QT_TRANSLATE_NOOP();
 - B2 Han literals: any string literal holding a Han character outside a translate() /
   QT_TRANSLATE_NOOP() call, a docstring, or a config model's Field(title=, description=)

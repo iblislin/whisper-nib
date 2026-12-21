@@ -503,11 +503,11 @@ class G_TypingSetting(unittest.TestCase):
 
     def test_the_window_shows_a_number_input_from_0_to_1000_in_steps_of_10(self):
         from test_settings_conformance import ENVIRONMENTS, env_window
-        from whisperwriter.semantic_qt import LabeledInput
+        from whisperwriter.ui.widgets.number_input import NumberInput
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_typing_ms']
-        self.assertIsInstance(setting.widget, LabeledInput)
-        control = setting.widget.control
+        self.assertIsInstance(setting.widget, NumberInput)
+        control = setting.widget
         self.assertEqual((control.minimum(), control.maximum(), control.singleStep()), (0, 1000, 10))
         self.assertEqual(setting.field.label_text(), '逐字稿框打字速度')
 

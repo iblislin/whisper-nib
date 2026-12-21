@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-ui.widgets.vertical_tabs.VerticalTabs (rc.5 item 16; moved out of semantic_qt in #16 F7): Fomantic's `ui vertical tabular menu` in a left column
+ui.widgets.vertical_tabs.VerticalTabs (rc.5 item 16; moved in #16 F7): Fomantic's `ui vertical tabular menu` in a left column
 with a content pane at its right.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_vertical_tabs
@@ -28,9 +28,9 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui import motion  # noqa: E402
 from easing_support import reference_bezier  # noqa: E402
 from test_theme import themed  # noqa: E402

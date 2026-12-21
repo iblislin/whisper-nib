@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ERROR, ROLE
@@ -75,7 +75,7 @@ class _DeleteButton(QPushButton):
         self.setFixedSize(size, size)
         self.setFocusPolicy(Qt.NoFocus)        # the chip is the keyboard stop (Delete key)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(QCoreApplication.translate('semantic_qt', 'Delete'))
+        self.setToolTip(QCoreApplication.translate('widgets', 'Delete'))
         self.setAttribute(Qt.WA_Hover, True)
 
     def paintEvent(self, _event):
@@ -235,11 +235,11 @@ class ChipEditor(QWidget):
         ['Ctrl', 'Shift', 'Space']); each key is then its own keycap inside the chip."""
         super().__init__(parent)
         if placeholder is None:
-            placeholder = QCoreApplication.translate('semantic_qt', 'Add a word, press Enter')
+            placeholder = QCoreApplication.translate('widgets', 'Add a word, press Enter')
         if add_tooltip is None:
-            add_tooltip = QCoreApplication.translate('semantic_qt', 'Add')
+            add_tooltip = QCoreApplication.translate('widgets', 'Add')
         if duplicate_message is None:
-            duplicate_message = QCoreApplication.translate('semantic_qt', 'Duplicate item')
+            duplicate_message = QCoreApplication.translate('widgets', 'Duplicate item')
         self._parts = parts
         self._parse = parse or (lambda text: [(part.strip(),) for part in (text or '').split(',') if part.strip()])
         self._serialise = serialise or (lambda rows: ', '.join(row[0] for row in rows))
@@ -249,7 +249,7 @@ class ChipEditor(QWidget):
         self.columns = max(1, int(columns))
         self.duplicate_message = duplicate_message
         self._count_text = count_text or (
-            lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
+            lambda n: QCoreApplication.translate('widgets', '%n item(s)', '', n))
         self._delete_icon = delete_icon if delete_icon is not None else line_icon('x', tokens.LABEL_TEXT)
         self._values = []
         self._original_value = ''
@@ -500,7 +500,7 @@ class ChipEditor(QWidget):
                 seen.add(value)
             chip.set_error(message)
             if message and not first:
-                first = QCoreApplication.translate('semantic_qt', 'Item {number}: {message}').format(
+                first = QCoreApplication.translate('widgets', 'Item {number}: {message}').format(
                     number=i + 1, message=message)
         return first
 

@@ -321,7 +321,7 @@ class Downloading(Case):
         self.assertEqual(w.changed_paths(), [])
 
     def test_the_progress_shows_in_the_row_and_cancel_removes_the_partial_folder(self):
-        self.hf.slow = True
+        self.hf.gate = threading.Event()        # held after the first chunk until the cancel is asked
         _w, _setting, panel = self.start('base')
         panel.button('base').click()
         self.assertTrue(pump(lambda: self.ctl.progress('base') and self.ctl.progress('base')[0] > 0),
@@ -330,6 +330,7 @@ class Downloading(Case):
         self.assertFalse(panel.download_row('base').isHidden())
         self.assertEqual(panel.button('base').text(), '取消')
         panel.button('base').click()                 # 「取消」
+        self.hf.gate.set()                           # the cancel is asked: the next read sees it
         self.assertTrue(pump(lambda: not self.ctl.downloading))
         self.assertEqual(panel.row_state('base'), 'absent')
         root = os.path.join(self.dir, ct2_models.SUBDIR)
@@ -344,12 +345,13 @@ class Downloading(Case):
         self.assertIsNotNone(button.icon_rect())
 
     def test_only_one_download_runs_at_a_time(self):
-        self.hf.slow = True
+        self.hf.gate = threading.Event()        # the download stays in flight until the test says so
         _w, _setting, panel = self.start('base')
         panel.button('base').click()
         self.assertFalse(panel.button('tiny').isEnabled())
         self.assertFalse(self.ctl.download('tiny'))
         self.ctl.cancel()
+        self.hf.gate.set()
         self.assertTrue(pump(lambda: not self.ctl.downloading))
 
     def test_a_failed_download_is_shown_on_its_row_with_the_reason_and_can_be_tried_again(self):

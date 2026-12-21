@@ -23,7 +23,7 @@ and style, or, with 「匯出音訊…」 (#123), the audio of each line of the 
 「取消」, a cancel or a failure leaves nothing on disk). While the transcript being read is still running, a notice sits above its rows and the
 list follows the new rows to the bottom, unless the user has scrolled up.
 
-The two areas are columns of a `semantic_qt.FieldRow`, the settings window's own rule for a row
+The two areas are columns of a `ui.widgets.field_row.FieldRow`, the settings window's own rule for a row
 of fields: side by side when each can have `COLUMN_EM`, otherwise stacked, the queue above its
 detail (#122: so a narrow page reads drop zone, queue, list, sentences, toolbox). Side by side the
 columns are as tall as the page, and the sentence list takes the height the review has left (the

@@ -28,7 +28,10 @@ from PySide6.QtWidgets import QApplication, QLabel, QToolTip, QWidget  # noqa: E
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import build_stylesheet, install_theme_helpers, popup_text, tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
+from whisperwriter.ui.widgets.colour import popup_text  # noqa: E402
+from whisperwriter.ui.widgets.theme_helpers import install_theme_helpers  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import top_level_widgets  # noqa: E402
 
 

@@ -15,8 +15,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
-from .inputs import DecimalInput, NumberInput
-from .stylesheet import ROLE
+from whisperwriter.ui.stylesheet import ROLE
 
 CONTROL_ROLE = 'labeled-input-control'
 LABEL_ROLE = 'input-label'
@@ -118,12 +117,3 @@ class IconLabel(QLabel):
         self.icon.paint(painter, target, Qt.AlignCenter,
                         QIcon.Normal if self.isEnabled() else QIcon.Disabled)
         painter.end()
-
-
-def number_with_unit(minimum, maximum, step, value, unit, decimals=None, parent=None):
-    """A NumberInput (or, with `decimals`, a DecimalInput) in a right labeled input."""
-    if decimals is None:
-        control = NumberInput(minimum, maximum, step, value)
-    else:
-        control = DecimalInput(minimum, maximum, step, decimals, value)
-    return LabeledInput(control, unit, parent)

@@ -58,15 +58,18 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    ChipEditor, DecimalInput, Field, FieldRow, FocusFade,
-    LabeledInput, ListEditor, NumberInput, TextArea, has_error_state,
-)
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT  # noqa: E402
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -508,8 +511,8 @@ class SettingKinds(Case):
         w = self.synthetic(KINDS)
         expected = {
             'misc.flag': ('toggle', Toggle), 'misc.count': ('number', NumberInput),
-            'misc.count_ms': ('number', LabeledInput), 'misc.bare_count': ('number', NumberInput),
-            'misc.ratio': ('decimal', DecimalInput), 'misc.ratio_s': ('decimal', LabeledInput),
+            'misc.count_ms': ('number', NumberInput), 'misc.bare_count': ('number', NumberInput),
+            'misc.ratio': ('decimal', DecimalInput), 'misc.ratio_s': ('decimal', DecimalInput),
             'misc.bare_ratio': ('decimal', DecimalInput),
             'misc.mode': ('button_group', ButtonGroup), 'misc.size': ('dropdown', Dropdown),
             'misc.free': ('editable_dropdown', EditableDropdown), 'misc.notes': ('textarea', TextArea),
@@ -622,11 +625,11 @@ class SettingKinds(Case):
         # CSS `ease`) is its own (the stylesheet inputs get theirs from `FocusFade`)
         from fomantic_qt.input import declared_transitions
         w = self.synthetic(KINDS)
-        for path in ('misc.name', 'misc.secret'):
+        for path in ('misc.name', 'misc.secret', 'misc.count'):     # #207: the number input too
             fades = {t['property']: t for t in declared_transitions(w.settings[path].widget)}
             self.assertEqual(fades['border-color']['duration_ms'], 100.0, path)
             self.assertEqual(fades['border-color']['easing_type'], 'BezierSpline', path)
-        self.assertIsNotNone(FocusFade.of(w.settings['misc.count'].widget))     # control
+        self.assertIsNone(FocusFade.of(w.settings['misc.count'].widget))      # no second fade
 
     def test_the_activation_key_and_replacements_editors_show_errors_inside_themselves(self):
         w = self.make(WIN)

@@ -37,7 +37,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from fomantic_qt import dropdown as fomantic_dropdown  # noqa: E402
 from fomantic_qt import input as fomantic_input  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
-from whisperwriter.semantic_qt.form import has_error_state, set_error_state  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
 from whisperwriter.ui.widgets.inputs import (  # noqa: E402
     MAX_MENU_ITEMS, Dropdown, EditableDropdown, TextInput,
 )

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-#16 (Task A2): the app-owned infrastructure no longer lives in semantic_qt, and the theme
+#16 (Task A2, Z): the app-owned infrastructure no longer lives in semantic_qt, and the theme
 configures fomantic-qt at the app's font before any fomantic widget exists.
 
 fomantic-qt's em size and font family are process-wide and frozen by the first widget, so the
@@ -15,7 +15,6 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
-import ast
 import os
 import subprocess
 import sys
@@ -28,57 +27,6 @@ SRC = os.path.join(REPO, 'src')
 PACKAGE = os.path.join(SRC, 'whisperwriter')
 sys.path.insert(0, SRC)
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-
-# The semantic_qt modules the inventory (docs/superpowers/plans/2026-12-09-adopt-fomantic-qt.md)
-# marks keep / qss: their code now lives under whisperwriter.ui, and src imports it from there.
-MOVED_MODULES = {
-    'app', 'fonts', 'scrollbar', 'list_editor', 'chip_editor', 'flow_layout', 'path_field',
-    'waveform', 'icons', 'motion', 'tokens', 'stylesheet', 'vertical_tabs', 'header',
-    'field_row',
-}
-# Names that moved out of semantic_qt/form.py (the colour and popup helpers) and out of the
-# package's top level with their modules.
-MOVED_NAMES = {
-    'qcolor', 'css_color', 'popup_text', 'set_note',
-    'ThemeHelpers', 'install_theme_helpers', 'remove_theme_helpers', 'theme_helpers',
-    'base_font', 'pin_base_font', 'ScrollbarFade', 'ListEditor', 'Column', 'TEXT', 'TOGGLE',
-    'Chip', 'ChipEditor', 'FlowLayout', 'PathField', 'Waveform', 'AudioTimeline',
-    'LevelEnvelope', 'line_icon', 'build_stylesheet', 'VerticalTabs', 'DividingHeader',
-    'FieldRow', 'RowLayout', 'FocusFade', 'PromptLabel', 'set_error_state', 'has_error_state',
-}
-
-
-def semantic_qt_imports(tree):
-    """[(lineno, what)] for every import of whisperwriter.semantic_qt in a parsed module."""
-    found = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            parts = node.module.split('.')
-            if parts[:2] == ['whisperwriter', 'semantic_qt']:
-                sub = parts[2] if len(parts) > 2 else None
-                if sub:
-                    found.append((node.lineno, sub))
-                for alias in node.names:
-                    found.append((node.lineno, alias.name))
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                parts = alias.name.split('.')
-                if parts[:2] == ['whisperwriter', 'semantic_qt'] and len(parts) > 2:
-                    found.append((node.lineno, parts[2]))
-    return found
-
-
-def offending(imports):
-    return [(line, what) for line, what in imports if what in MOVED_MODULES or what in MOVED_NAMES]
-
-
-def src_files():
-    for root, dirs, files in os.walk(PACKAGE):
-        dirs[:] = [d for d in dirs if d not in ('semantic_qt', '__pycache__')]
-        for name in files:
-            if name.endswith('.py'):
-                yield os.path.join(root, name)
-
 
 def run_probe(code):
     """Run `code` in a fresh interpreter (QApplication + the real theme); return its stdout."""
@@ -199,45 +147,76 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
         self.assertEqual(out[0], '21.0 True')
 
 
-class SrcImportsMovedNamesFromTheirNewHome(unittest.TestCase):
-    def test_no_src_module_imports_moved_names_from_semantic_qt(self):
-        bad = {}
-        scanned = 0
-        for path in src_files():
-            with open(path, encoding='utf-8') as f:
-                tree = ast.parse(f.read())
-            scanned += 1
-            hits = offending(semantic_qt_imports(tree))
-            if hits:
-                bad[os.path.relpath(path, PACKAGE)] = hits
-        self.assertGreater(scanned, 40, 'control: the scan walks the package')
-        self.assertEqual(bad, {})
+class SemanticQtIsGone(unittest.TestCase):
+    """#16 Task Z (#207): the in-repo `semantic_qt` package is deleted."""
 
-    def test_the_scan_finds_a_known_old_import(self):
-        """Control: the scanner sees the old shapes (from-import of a name, of a module, and a
-        dotted import), so an empty result above is not an empty scan."""
-        tree = ast.parse(textwrap.dedent('''
-            from whisperwriter.semantic_qt.form import qcolor
-            from whisperwriter.semantic_qt import motion, Modal
-            from whisperwriter.semantic_qt.tokens import px
-            import whisperwriter.semantic_qt.waveform
-            from whisperwriter.semantic_qt import Table
-        '''))
-        hits = offending(semantic_qt_imports(tree))
-        self.assertEqual({what for _line, what in hits}, {'qcolor', 'motion', 'tokens', 'waveform'})
-        self.assertNotIn('Modal', {what for _line, what in hits})
-        self.assertNotIn('Table', {what for _line, what in hits})
+    # The modules still in the package: the labeled input of the 修正 page's statistics and the
+    # attached segment wait for fomantic-qt (see their module docstrings).
+    PENDING = {'labeled_input', 'segment'}
+    SCANNED = ('src', 'tests', 'tools', 'packaging')
+
+    @staticmethod
+    def mentions(needle):
+        """[(path, line number)] of every line of a text file under SCANNED that has `needle`;
+        this file is left out, as it names the package to look for it."""
+        found = []
+        me = os.path.abspath(__file__)
+        for top in SemanticQtIsGone.SCANNED:
+            for root, dirs, files in os.walk(os.path.join(REPO, top)):
+                dirs[:] = [d for d in dirs if d not in ('__pycache__', '.git')]
+                for name in files:
+                    path = os.path.join(root, name)
+                    if os.path.abspath(path) == me or name.endswith(('.pyc', '.png', '.ico', '.qm')):
+                        continue
+                    try:
+                        with open(path, encoding='utf-8') as f:
+                            for number, line in enumerate(f, 1):
+                                if needle in line:
+                                    found.append((os.path.relpath(path, REPO), number))
+                    except (UnicodeDecodeError, OSError):
+                        continue
+        return found
+
+    def test_the_scan_finds_a_name_that_is_there(self):
+        """Control: the scan reads the tree, so an empty result for `semantic_qt` is not an empty scan."""
+        self.assertGreater(len(self.mentions('fomantic_qt')), 20)
+
+    def test_only_the_pending_modules_are_left_in_the_package(self):
+        folder = os.path.join(PACKAGE, 'semantic_qt')
+        left = {n[:-3] for n in os.listdir(folder) if n.endswith('.py') and n != '__init__.py'}
+        self.assertEqual(left, self.PENDING)
+
+    @unittest.expectedFailure
+    def test_no_semantic_qt_left(self):
+        """Fails until the number-input and attached-segment families are adopted; the
+        expectedFailure goes with them (an unexpected success is what says so)."""
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('whisperwriter.semantic_qt'))
+        self.assertEqual(self.mentions('semantic_qt'), [])
+
+    def test_nothing_but_the_pending_modules_mentions_semantic_qt(self):
+        """Every mention outside the pending modules is gone (the translation context, the
+        registry names, the imports); what is left names a pending module (`semantic_qt.<module>`)."""
+        stray = []
+        for path, number in self.mentions('semantic_qt'):
+            if path.startswith(os.path.join('src', 'whisperwriter', 'semantic_qt')):
+                continue
+            with open(os.path.join(REPO, path), encoding='utf-8') as f:
+                line = f.read().split('\n')[number - 1]
+            if not any(f'semantic_qt{sep}{name}' in line
+                       for name in self.PENDING for sep in './'):
+                stray.append((path, number, line.strip()[:80]))
+        self.assertEqual(stray, [])
 
     def test_the_moved_code_lives_under_ui(self):
         import importlib
         for module in ('theme_helpers', 'fonts', 'colour', 'scrollbar', 'list_editor',
-                       'chip_editor', 'flow_layout', 'path_field', 'waveform', 'icons'):
+                       'chip_editor', 'flow_layout', 'path_field', 'waveform', 'icons',
+                       'detach', 'text_area'):
             importlib.import_module(f'whisperwriter.ui.widgets.{module}')
         for module in ('motion', 'tokens', 'stylesheet'):
             importlib.import_module(f'whisperwriter.ui.{module}')
-        from whisperwriter import semantic_qt
         from whisperwriter.ui.widgets import list_editor, waveform
-        self.assertIs(semantic_qt.ListEditor, list_editor.ListEditor)
         self.assertTrue(list_editor.ListEditor.__module__.startswith('whisperwriter.ui.widgets'))
         self.assertTrue(waveform.AudioTimeline.__module__.startswith('whisperwriter.ui.widgets'))
 

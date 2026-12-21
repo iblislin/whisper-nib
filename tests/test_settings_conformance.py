@@ -43,10 +43,12 @@ from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ChipEditor, DecimalInput, LabeledInput, ListEditor,
-    NumberInput, PathField, TextArea,
-)
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
@@ -127,8 +129,8 @@ def width_of(labels):
 
 
 def nearest_segment(widget):
-    """The innermost mode segment (semantic_qt.AttachedSegment) holding `widget`, or None."""
-    from whisperwriter.semantic_qt import AttachedSegment
+    """The innermost mode segment (semantic_qt.segment.AttachedSegment) holding `widget`, or None."""
+    from whisperwriter.semantic_qt.segment import AttachedSegment
     parent = widget.parentWidget()
     while parent is not None and not isinstance(parent, AttachedSegment):
         parent = parent.parentWidget()
@@ -164,9 +166,9 @@ class WidgetKindRules(unittest.TestCase):
         if kind == 'int' and meta.get('slider'):
             return (LabeledSlider,)       # #10: a percentage judged by eye between hard bounds
         if kind == 'int':
-            return (LabeledInput,) if unit else (NumberInput,)
+            return (NumberInput,)      # a unit is its right label
         if kind == 'float':
-            return (LabeledInput,) if unit else (DecimalInput,)
+            return (DecimalInput,)
         if meta.get('list') == 'hotkeys':
             return (settings_widgets.HotkeyListEditor,)
         if meta.get('list'):
@@ -394,11 +396,8 @@ class NoHardCodedLiterals(unittest.TestCase):
     }
     COLOUR = re.compile(r'#[0-9A-Fa-f]{3,8}\b|\brgba?\(\s*\d')
     FILES = ['whisperwriter/ui/settings_window.py', 'whisperwriter/ui/settings_widgets.py'] + [
-        f'whisperwriter/semantic_qt/{name}'
-        for name in sorted(os.listdir(os.path.join(SRC, 'whisperwriter', 'semantic_qt')))
-        if name.endswith('.py') and name != 'tokens.py'
+        'whisperwriter/semantic_qt/labeled_input.py', 'whisperwriter/semantic_qt/segment.py',
     ] + [
-        # #16 (Task A2): the modules that moved out of semantic_qt keep being scanned
         'whisperwriter/ui/stylesheet.py', 'whisperwriter/ui/motion.py',
     ] + [
         f'whisperwriter/ui/widgets/{name}'

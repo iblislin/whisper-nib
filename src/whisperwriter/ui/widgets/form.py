@@ -35,6 +35,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QVB
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import NOTE_LEVEL, ROLE
 from whisperwriter.ui.widgets.action_row import ActionRowLayout
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.form_state import set_error_state
 
 __all__ = ['Field']
@@ -204,8 +205,6 @@ class Field(QWidget):
         '' or None removes it."""
         if not text:
             if self.badge is not None:
-                # imported here: the semantic_qt package imports this module (until Task Z)
-                from whisperwriter.semantic_qt.detach import detach
                 badge, self.badge = self.badge, None
                 badge.hide()
                 if self.has_label():

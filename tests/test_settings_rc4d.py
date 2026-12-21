@@ -129,7 +129,7 @@ class F3F4F5Folders(unittest.TestCase):
     def test_every_path_setting_is_a_path_field_that_cannot_be_typed_in(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
-        from whisperwriter.semantic_qt import PathField
+        from whisperwriter.ui.widgets.path_field import PathField
         from whisperwriter.ui import settings_widgets
         self.assertFalse(hasattr(settings_widgets, 'PathInput'))
         w = env_window(self, WIN)
@@ -181,7 +181,8 @@ class F3F4F5Folders(unittest.TestCase):
 
 class C1C2C5ChipEditors(unittest.TestCase):
     def test_hotwords_and_opencc_keep_are_three_column_chip_editors(self):
-        from whisperwriter.semantic_qt import ChipEditor, ListEditor
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whisperwriter.ui.widgets.list_editor import ListEditor
         w = env_window(self, LIN, **{'model_options.common.hotwords': 'Kafka, GitLab'})
         for path in ('model_options.common.hotwords', 'post_processing.opencc_keep'):
             editor = w.settings[path].widget
@@ -192,7 +193,7 @@ class C1C2C5ChipEditors(unittest.TestCase):
         self.assertIsInstance(w.settings['post_processing.replacements'].widget, ListEditor)
 
     def test_activation_keys_are_keycap_chips_added_by_recording(self):
-        from whisperwriter.semantic_qt import ChipEditor
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
         w = env_window(self, LIN, **{'recording_options.activation_key': 'f13, ctrl+shift+space'})
         hotkeys = w.settings['recording_options.activation_key'].widget
         self.assertIsInstance(hotkeys.editor, ChipEditor)
@@ -239,9 +240,10 @@ class C3KeycapsPerKey(unittest.TestCase):
 
 class C4UnitFields(unittest.TestCase):
     def test_unit_fields_are_right_labeled_inputs(self):
-        from whisperwriter.semantic_qt import LabeledInput
+        from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput
         w = env_window(self, LIN)
-        units = {p: s.widget.unit() for p, s in w.settings.items() if isinstance(s.widget, LabeledInput)}
+        units = {p: s.widget.unit() for p, s in w.settings.items()
+                 if isinstance(s.widget, (NumberInput, DecimalInput)) and s.widget.unit()}
         self.assertEqual(units, {'recording_options.silence_duration': 'ms',
                                  'recording_options.min_duration': 'ms',
                                  'recording_options.max_duration': 'ms',     # 0.2.1 #60

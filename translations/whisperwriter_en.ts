@@ -29,16 +29,6 @@
     </message>
 </context>
 <context>
-    <name>semantic_qt</name>
-    <message numerus="yes">
-        <source>%n item(s)</source>
-        <translation>
-            <numerusform>%n item</numerusform>
-            <numerusform>%n items</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
     <name>settings_widgets</name>
     <message numerus="yes">
         <source>%n rule(s)</source>
@@ -79,6 +69,16 @@
         <translation>
             <numerusform>%n recommended setting for {model}</numerusform>
             <numerusform>%n recommended settings for {model}</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>widgets</name>
+    <message numerus="yes">
+        <source>%n item(s)</source>
+        <translation>
+            <numerusform>%n item</numerusform>
+            <numerusform>%n items</numerusform>
         </translation>
     </message>
 </context>

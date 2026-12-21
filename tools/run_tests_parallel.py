@@ -232,7 +232,7 @@ def collect_garbage_widgets():
     in some later module: on a worker thread, or inside a Qt call that walks a widget list, that
     is a crash blamed on the wrong module (.claude/rules/pyside-pitfalls.md). Measured over the
     whole suite on 2026-12-16: live garbage widgets were left at 2 of 271 module boundaries (8 by
-    test_semantic_qt, 2 by test_app_logging); at 83 there were also wrappers of widgets Qt had
+    the form-widgets module, 2 by test_app_logging); at 83 there were also wrappers of widgets Qt had
     deleted, 357,000 in all. The passes took 68 s of all shards together, 9 s of the worst one. Only when QtWidgets was
     imported: nothing else is at risk."""
     if 'PySide6.QtWidgets' in sys.modules:

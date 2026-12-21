@@ -32,7 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import prompt_budget  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 
 PROMPT = 'model_options.common.initial_prompt'

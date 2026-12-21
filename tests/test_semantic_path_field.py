@@ -29,9 +29,10 @@ from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import PathField, has_error_state  # noqa: E402
-from whisperwriter.semantic_qt import path_field as pf  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
+from whisperwriter.ui.widgets import path_field as pf  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 
 
 class Base(unittest.TestCase):

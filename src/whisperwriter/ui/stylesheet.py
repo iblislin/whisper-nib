@@ -50,7 +50,7 @@ GROUP_POSITION = 'semanticGroup'
 # Set on the selected button of a group while the group has keyboard focus.
 GROUP_FOCUS = 'semanticGroupFocus'
 # Fomantic's `attached` variation: 'top' on the buttons of a `top attached buttons` group,
-# 'bottom' on a `bottom attached segment` (semantic_qt.AttachedSegment), 0.2.1 #59.
+# 'bottom' on a `bottom attached segment` (semantic_qt.segment.AttachedSegment), 0.2.1 #59.
 ATTACHED = 'semanticAttached'
 # Widgets in Semantic's form error state.
 ERROR = 'semanticError'
@@ -63,13 +63,11 @@ NOTE_LEVEL = 'semanticLevel'
 NOTE_LEVELS = ('normal', 'warning', 'error')
 
 
-def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=None,
-                     label_font_px=None, caret_up_url=None):
+def build_stylesheet(base_px, checkmark_url=None, menu_font_px=None, label_font_px=None):
     """The stylesheet for a base font of base_px logical pixels.
 
-    checkmark_url / caret_url / caret_up_url: forward-slash paths of the checkbox tick, the
-    dropdown caret and the number input's step-up caret (a stylesheet url("data:...") loads
-    nothing in Qt 6.12). menu_font_px: the QMenu font size (default base_px).
+    checkmark_url: the forward-slash path of the checkbox tick (a stylesheet url("data:...")
+    loads nothing in Qt 6.12). menu_font_px: the QMenu font size (default base_px).
     label_font_px: form field labels (default base_px).
     """
     def pad(values):
@@ -87,15 +85,13 @@ def build_stylesheet(base_px, checkmark_url=None, caret_url=None, menu_font_px=N
     menu_text_left = (menu_icon_left + px(MENU_ICON_GAP_REM, base_px) - QT_MENU_ICON_RESERVE_PX)
     label_font_px = label_font_px or base_px
     check = f'image: url("{checkmark_url}");' if checkmark_url else ''
-    caret = f'image: url("{caret_url}");' if caret_url else ''
-    caret_up = f'image: url("{caret_up_url}");' if caret_up_url else ''
     tooltip_pad = pad(TOOLTIP_PADDING_EM)
     thumb_min = px(SCROLLBAR_THUMB_MIN_EM, base_px)
     return _base_sheet(**locals())
 
 
-def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, caret_up_url,
-                pad, box, gap, arrow, dropdown_arrow_box, edge, check, caret, caret_up,
+def _base_sheet(base_px, checkmark_url, menu_font_px, label_font_px,
+                pad, box, gap, arrow, dropdown_arrow_box, edge, check,
                 tooltip_pad, thumb_min, menu_icon_left, menu_text_left, **_unused):
     return f"""
 /* --- button.css: .ui.button for the raw QPushButtons that are left (the colour swatches; the app's
@@ -148,7 +144,7 @@ QFrame[{ROLE}="attached-segment"][{ATTACHED}="bottom"] {{
 }}
 
 /* --- input.css / form.css: .ui.input > input --------------------------------------- */
-QLineEdit, QSpinBox, QDoubleSpinBox {{
+QLineEdit {{
     background: {PAGE_BACKGROUND};
     color: {TEXT};
     border: 1px solid {BORDER};
@@ -160,37 +156,13 @@ QLineEdit, QSpinBox, QDoubleSpinBox {{
 /* input.css:106 `.ui.input > input:hover:not(:focus)`: the border darkens under the pointer.
    Defined BEFORE :focus, so a focused input keeps its focus colour (as `:not(:focus)` does);
    the error rule further down comes later still and wins over both. */
-QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: {BORDER_HOVER}; }}
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+QLineEdit:hover {{ border-color: {BORDER_HOVER}; }}
+QLineEdit:focus {{
     border-color: {FOCUS_INPUT};
     color: {TEXT_STRONG};
 }}
-QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
+QLineEdit:disabled {{
     color: {DISABLED_TEXT};
-}}
-/* A number input's step buttons: borderless carets in the dropdown's arrow box, like the
-   native arrows of Semantic's <input type="number">. */
-QSpinBox, QDoubleSpinBox {{ padding-right: {dropdown_arrow_box}px; }}
-QSpinBox::up-button, QDoubleSpinBox::up-button,
-QSpinBox::down-button, QDoubleSpinBox::down-button {{
-    subcontrol-origin: border;
-    width: {dropdown_arrow_box}px;
-    border: none;
-    background: transparent;
-}}
-QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-position: top right; }}
-QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: bottom right; }}
-QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
-QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {ITEM_HOVER}; }}
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
-    {caret_up}
-    width: {arrow}px;
-    height: {arrow}px;
-}}
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
-    {caret}
-    width: {arrow}px;
-    height: {arrow}px;
 }}
 /* form.css: .ui.form textarea. Border, radius and focus only by default: an app may size
    text boxes from the font's line height, and the textarea padding would clip them. A
@@ -258,7 +230,7 @@ QLabel[{ROLE}="count"] {{ color: {BUTTON_TEXT}; }}
 QLabel:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- form.css: .ui.form .field.error ------------------------------------------------- */
-QLineEdit[{ERROR}="true"], QSpinBox[{ERROR}="true"], QDoubleSpinBox[{ERROR}="true"],
+QLineEdit[{ERROR}="true"],
 QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
     background: {ERROR_BACKGROUND};
     border-color: {ERROR_BORDER};
@@ -266,14 +238,12 @@ QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
 }}
 
 /* --- input.css: .ui.right.labeled.input; label.css .ui.label (Fomantic) ------------- */
-QLineEdit[{ROLE}="labeled-input-control"], QSpinBox[{ROLE}="labeled-input-control"],
-QDoubleSpinBox[{ROLE}="labeled-input-control"] {{
+QLineEdit[{ROLE}="labeled-input-control"] {{
     border-top-right-radius: 0px;
     border-bottom-right-radius: 0px;
     border-right-color: transparent;
 }}
-QLineEdit[{ROLE}="labeled-input-control"]:focus, QSpinBox[{ROLE}="labeled-input-control"]:focus,
-QDoubleSpinBox[{ROLE}="labeled-input-control"]:focus {{
+QLineEdit[{ROLE}="labeled-input-control"]:focus {{
     border-right-color: {FOCUS_INPUT};
 }}
 /* .ui.action.input > input: square right corners against the attached buttons */

@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Draw the images the Qt stylesheet in src/whisperwriter/ui/theme.py needs (tick, caret down, caret up), as
+Draw the images the Qt stylesheet in src/whisperwriter/ui/theme.py needs (the checkbox tick), as
 PNG files in assets/.
 
     QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/make_theme_icons.py
@@ -27,8 +27,6 @@ SIZE = 64
 
 # checkbox.css: `.ui.checkbox input:checked ~ label:after { color: rgba(0, 0, 0, 0.95) }`
 CHECK_COLOR = QColor(0, 0, 0, round(0.95 * 255))
-# dropdown.css: the caret inherits the text colour rgba(0, 0, 0, 0.87) at `opacity: 0.8`
-CARET_COLOR = QColor(0, 0, 0, round(0.87 * 0.8 * 255))
 
 
 def _canvas():
@@ -52,34 +50,8 @@ def checkmark():
     return image
 
 
-def caret_down():
-    """The Font Awesome caret-down (U+F0D7) Semantic's dropdown.css uses as its icon."""
-    image, painter = _canvas()
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(CARET_COLOR)
-    painter.drawPolygon(QPolygonF([QPointF(SIZE * 0.18, SIZE * 0.34),
-                                   QPointF(SIZE * 0.82, SIZE * 0.34),
-                                   QPointF(SIZE * 0.50, SIZE * 0.70)]))
-    painter.end()
-    return image
-
-
-def caret_up():
-    """caret-down mirrored (Font Awesome caret-up, U+F0D8): a number input's step-up arrow."""
-    image, painter = _canvas()
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(CARET_COLOR)
-    painter.drawPolygon(QPolygonF([QPointF(SIZE * 0.18, SIZE * 0.66),
-                                   QPointF(SIZE * 0.82, SIZE * 0.66),
-                                   QPointF(SIZE * 0.50, SIZE * 0.30)]))
-    painter.end()
-    return image
-
-
 IMAGES = {
     'theme-checkmark.png': checkmark,
-    'theme-caret-down.png': caret_down,
-    'theme-caret-up.png': caret_up,
 }
 
 

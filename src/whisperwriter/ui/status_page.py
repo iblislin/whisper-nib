@@ -39,7 +39,7 @@ from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.tiny_progress import TinyProgress
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap

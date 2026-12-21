@@ -46,7 +46,7 @@ from PySide6.QtWidgets import QLineEdit, QSizePolicy, QWidget
 from shiboken6 import isValid
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.buttons import app_icon
 
 __all__ = ['Dropdown', 'EditableDropdown', 'TextInput']
