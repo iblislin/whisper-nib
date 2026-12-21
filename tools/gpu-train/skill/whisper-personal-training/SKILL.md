@@ -1,6 +1,6 @@
 ---
 name: whisper-personal-training
-description: Train a personal WhisperNib speech model from the user's own corrections (the labels made on WhisperNib's Correction page) with LoRA, the way the project trained its r4 and r6 rounds, then compare it with the model the user has now and install it without switching to it. Checks first whether there is enough labelled speech and a held-out evaluation set, measures the GPU, and asks the user where to train (this computer, their own remote host over ssh and Docker, or the Colab / Kaggle notebook). Use when the user asks to fine-tune, personalise, adapt or train WhisperNib / WhisperWriter on their own voice, recordings, corrections or labels, asks whether they have enough labels to train, or asks how to make dictation better for their own words.
+description: Train a personal WhisperNib speech model from the user's own corrections (the labels made on WhisperNib's Correction page) with LoRA, the way the project trains its newest recommended model round (looked up at run time, never fixed in this skill), then compare it with that round and install it without switching to it. Checks first whether there is enough labelled speech and a held-out evaluation set, measures the GPU, and asks the user where to train (this computer, their own remote host over ssh and Docker, or the Colab / Kaggle notebook). Use when the user asks to fine-tune, personalise, adapt or train WhisperNib / WhisperWriter on their own voice, recordings, corrections or labels, asks whether they have enough labels to train, or asks how to make dictation better for their own words.
 license: Apache-2.0
 metadata:
   whispernib-version: "0.3.5"
@@ -21,9 +21,9 @@ is settled:
 1. Find the user's data (ask).
 2. Data check: is there enough, and a held-out evaluation set? (`scripts/check_data.py`)
 3. GPU check, then **the user chooses where to train** (`scripts/detect_gpu.py`, then ask).
-4. The user chooses the starting model; fetch the release's training scripts.
+4. Fetch the release's training scripts and find the newest recommended model round (no choice to ask).
 5. Build the training set and the mix, train, convert.
-6. Compare with the starting model on the user's evaluation set and a public set.
+6. Compare with the newest round on the user's evaluation set, a public set and a noisy copy of the user's set.
 7. Install as a model the user can switch to, not switched on; say how to switch back.
 8. Clean up.
 
@@ -39,9 +39,9 @@ is settled:
    menu, issue #186) is left out by both the data check and the build step
    (`tools/build_r4_user_set.py`); the data check reports how many were excluded. Never read the
    label files any other way to "recover" more data.
-3. **Ask, never decide silently**, where to train (step 3), which starting model (step 4),
-   installing packages or a driver, using a GPU that another program uses (WhisperNib itself holds
-   one while it runs), and deleting anything. Use your question tool (for example
+3. **Ask, never decide silently**, where to train (step 3), installing packages or a driver, using
+   a GPU that another program uses (WhisperNib itself holds one while it runs), and deleting
+   anything. The model round is not a question: it is always the newest recommended one (step 4). Use your question tool (for example
    `AskUserQuestion`) with the options written out; write questions in the user's language.
 4. **No weights or data made in the PRC.** Do not use a pre-trained model, a fine-tune of one, a
    speech synthesiser or a dataset from a PRC developer (for example Qwen, CosyVoice, FunASR /
@@ -98,7 +98,7 @@ come from **one speaker** (the maintainer) and are guidance, not a guarantee:
 | under 10 minutes | too little | Nothing below 39.5 minutes was measured; four copies of a few minutes mostly teach the model those sentences |
 | 10 to 39 minutes | borderline | May help; how much was not measured |
 | about 40 minutes and more | enough | r4: 312 clips, 39.5 minutes took that speaker's own CER from 5.98 % to 4.07 % (50 held-out clips) |
-| about 100 minutes and more | more helps | r6 used 846 clips, 106 minutes, and went further; it also changed the recipe, so the gain of the minutes alone was not measured |
+| about 100 minutes and more | more helps | the r6 round used 846 clips, 106 minutes, and went further; it also changed the recipe, so the gain of the minutes alone was not measured |
 
 | Evaluation set | Verdict |
 |---|---|
@@ -130,9 +130,9 @@ It reports every GPU (vendor, name, memory, memory in use, driver) and a verdict
 | `not-runnable-here` | Apple Silicon (MPS) or Intel Arc (XPU): PyTorch supports them, but the trainer calls `torch.cuda` and does not run there without changes, untested by the project. Also: AMD on Windows, AMD without ROCm, NVIDIA without a working driver |
 | `too-little-memory` | under 7.5 GB; a 4 GB card is certainly not enough |
 
-**Where the memory figure comes from**: r6's recipe (whisper-large-v3-turbo, LoRA rank 32, batch
-16 × 2, gradient checkpointing, fp16) peaked at **6.64 GB** on a 16 GB V100 (measured, r6 model
-card). An "8 GB" card (about 7.9 GiB reported) is that peak plus the CUDA context and a little
+**Where the memory figure comes from**: the r6 round's recipe (whisper-large-v3-turbo, LoRA rank
+32, batch 16 × 2, gradient checkpointing, fp16; the newest round's training flags are the same)
+peaked at **6.64 GB** on a 16 GB V100 (measured, r6 model card). An "8 GB" card (about 7.9 GiB reported) is that peak plus the CUDA context and a little
 room: an **estimate**, not measured on an 8 GB card. 12 GB and more is comfortable. A smaller
 batch (8 × 4) needs less and was not measured either. The notebook trains the larger
 whisper-large-v3 and needs about 15 GB (also an estimate).
@@ -159,26 +159,56 @@ from the report, and add a one-line consequence to each:
 Never pick one yourself, also not "because it is the only one that works": then say so and still
 let the user choose or stop.
 
-## 4. The starting model, and the release's training scripts
+## 4. The newest model round, and the release's training scripts
 
-Ask which released round to start from. The rounds are the app's model list ("own" models of
-`src/whisperwriter/ct2_catalogue.json`): **r6** (default, the recommended model) and **r4**.
+There is no round to choose: the skill always builds on the **newest recommended round** and never
+names one itself, so it does not go stale when the project publishes a new one. The app's model list
+(`own` of `src/whisperwriter/ct2_catalogue.json`, newest first) is the one place that says which
+round that is; `scripts/newest_round.py` reads it from the release's source (fetched below), so the
+skill and the app agree.
 
-**Be exact about what "start from r6" means.** Each round was trained from the base model
-`openai/whisper-large-v3-turbo` with its own recipe and data; r6 did not continue r4. The project
-publishes the rounds as CTranslate2 and ggml files only, not as the Hugging Face weights a LoRA
-needs as its base. So this skill trains **the chosen round's recipe from the same base model, with
-the public part of its data plus the user's clips**:
+**Be exact about what "build on the newest round" means.** Each round was trained from the base
+model `openai/whisper-large-v3-turbo` with its own recipe and data; a round did not continue the
+one before it. The project publishes the rounds as CTranslate2 and ggml files only, not as the
+Hugging Face weights a LoRA needs as its base. So this skill trains **the newest round's recipe
+from the same base model, with the public part of its data plus the user's clips**, and compares
+the result with the released newest round (step 6). If the user expects to continue the released
+weights, say it is not possible with what is published, and stop if they do not want the recipe
+route.
 
-| Round | Recipe (the release's scripts) | Public data the user can get |
-|---|---|---|
-| r6 | `pipeline_r6.sh` arm A: LoRA r32 / alpha 64, dropout 0.1, weight decay 0.05, LR 1e-4, 200 warm-up steps then cosine, 1.5 passes, CTC 0.1 (per frame, 300-step ramp), SpecAugment 15/2/50/2, clipping 1.0, best-dev checkpoint | Common Voice 17.0 zh-TW (train, dev-extra, other: CC0) and the NTUML2021 sample. Not the 28,601 model-labelled Common Voice 25 clips and not the maintainer's own clips, which are not published |
-| r4 | r3.2's recipe (`colab_helpers.RECIPE`): LoRA r32 / alpha 64, dropout 0.05, LR 1e-4, 200 warm-up steps, constant, 3.6 passes | the same public data, real speech only (r4's synthetic speech is no longer used) |
+**What the recipe is.** The training flags of the newest round's own pipeline script (the highest
+`tools/gpu-train/pipeline_r<N>.sh`; its arm without noise is the plain recipe). Those are what
+`references/training-run.md` step 6 spells out: LoRA r32 / alpha 64, dropout 0.1, weight decay 0.05,
+LR 1e-4, 200 warm-up steps then cosine, 1.5 passes, CTC 0.1 (per frame, 300-step ramp), SpecAugment
+15/2/50/2, clipping 1.0, best-dev checkpoint. The public data the user can get is Common Voice 17.0
+zh-TW (train, dev-extra, other: CC0) and the NTUML2021 sample; not the model-labelled Common Voice
+25 clips and not the maintainer's own clips, which are not published.
 
-Tell the user this in two sentences before they choose: the result is "the r6 recipe trained on
-public data plus your clips", compared against the released r6 (step 6). If the user expects to
-continue the released r6 weights, say it is not possible with what is published, and stop if they
-do not want the recipe route.
+**The personal run does not add noise.** The newest round learnt to cope with background noise
+and to write nothing for non-speech from a noise pool and from empty-label non-speech rows
+(`--noise-pool`, `tools/gpu-train/noise_mix.py`). The personal run trains on the user's corrections
+with the public speech and adds neither, so it does not re-add noise. That is a limit, not a
+proven fact about the result: the project's own control without noise (the round's recipe with no
+noise rows) (r7-noaug) was 1.1 to 1.6 percentage points of mixed error rate worse on noisy speech than the same
+recipe with them (r7, intervals all excluding 0; `docs/research/r7-results.md` §12), so the
+personal model may lose some of the newest round's noise robustness. Step 6 measures it.
+
+Tell the user this before training, in plain words: which round you found, that the result is
+"that round's recipe trained on public data plus your clips", and that noise robustness is not
+re-trained and will be checked.
+
+Find the round once the source is fetched (below), and **report to the user which round you used**:
+
+```bash
+VER=X.Y.Z; W="$HOME/whispernib-train"; SRC="$W/src-$VER"
+python3 scripts/newest_round.py show --source "$SRC"
+```
+
+It prints the round (for example `r7.1`), its release tag and the prefix of its CTranslate2 assets.
+If you must choose between several candidates for any reason, take the newest recommended one (the
+first `own` entry) and say so. Before training, open that round's `pipeline_r<N>.sh` and check
+that the `train_lora_r32.py` flags of its no-noise arm are the ones of `references/training-run.md`
+step 6; if they differ, stop and tell the user what differs, do not guess a recipe.
 
 Fetch the release's source (the training scripts and the label tools live there, not in the app):
 
@@ -206,7 +236,7 @@ Installing packages is a change to the user's machine: ask first (rule 3). If `p
 refuses it and the trainer does not use it.
 
 For the **remote host**, the commands are the same, run over ssh in the user's own container, as
-`tools/gpu-train/launch_r6.sh` does on the project's machine: an official `pytorch/pytorch` CUDA
+the newest `tools/gpu-train/launch_r<N>.sh` does on the project's machine: an official `pytorch/pytorch` CUDA
 image whose CUDA version the host's driver supports, `docker run --rm --gpus device=<N> --user
 "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$W":/work -w /work ...`, the work folder mode 700, and the
 GPU checked idle first (`nvidia-smi --query-gpu=index,memory.used --format=csv`). Copy the private
@@ -227,26 +257,38 @@ Follow `references/training-run.md`. In short:
    the evaluation set is missing.
 3. The public data and the mix: `tools/gpu-train/build_train_mix_real.py`, the user's clips × 4
    (`--user-copies 4`, as r4 and r6 did).
-4. Train with `tools/gpu-train/train_lora_r32.py` and the recipe of step 4. A run can be stopped and
+4. Train with `tools/gpu-train/train_lora_r32.py` and the recipe of step 4, with no noise options. A run can be stopped and
    continued: the same command again resumes it (`--resume auto`).
 5. Merge and convert: `tools/gpu-train/merge_and_convert.sh` (CTranslate2) and, for the Windows
    app and the AppImage, ggml (`q8_0`) with whisper.cpp v1.9.6's converter.
 
 Report progress as step counts and losses only.
 
-## 6. Compare with the starting model
+## 6. Compare with the newest round
 
 Use `scripts/compare_models.py` (`references/training-run.md`, "Compare"): decode the user's
-evaluation set and a 300-clip sample of the Common Voice 17.0 zh-TW **test** split with the
-starting model (the released round's CTranslate2 files, from the app's model list or
-`iblislin/whisper-turbo-zhtw-ct2` at revision `r6` / `r4`) and with the new model, same settings,
-then score them in pairs.
+evaluation set, a 300-clip sample of the Common Voice 17.0 zh-TW **test** split and a **noisy
+copy of the user's evaluation set** with the newest round (its CTranslate2 files from the round's
+GitHub release: `python3 scripts/newest_round.py fetch`, checked against the release's
+SHA256SUMS.txt) and with the new model, same settings, then score them in pairs.
 
 Tell the user, per set: both CERs, the difference and its 95 % interval, and the verdict
 (`B better` / `B WORSE` / `no proven difference`). **If the public set got worse, say so
 plainly**, even when the user's own set improved: the model got more personal and less general.
-r4 showed exactly that (better on its speaker, slightly worse on public sets). If the user's own
-set did not improve, recommend keeping the current model.
+The r4 round showed exactly that (better on its speaker, slightly worse on public sets). If the
+user's own set did not improve, recommend keeping the current model.
+
+**The noisy-speech check.** The newest round was trained with background noise; the personal run
+was not (step 4). So the new model must also keep the newest round's result on noisy speech:
+mix a recording of background noise into the user's evaluation clips at 0 dB and at 5 dB
+(`compare_models.py noisy-manifest`, with the release's own mixer), decode both models on the same
+noisy clips and score as above. The noise is a recording without speech that is **not** in the
+training data (the user's fan, street or office; ask for one, 16 kHz, at least 30 seconds).
+If the new model is worse on noise at either level (verdict `B WORSE`), say so plainly, name the
+trade (more personal, less robust in noise), and let the user decide; if the user's own clean set
+gained less than the noisy set lost, recommend keeping the newest round. The test set is the
+user's 20 to 50 clips, so only a large loss shows: say that a `no proven difference` is not proof
+of no loss.
 
 ## 7. Install it as a choice, not switched on
 
@@ -262,7 +304,8 @@ install can use a profile instead (`whisper-profile <name>`, back with `whisper-
 On a remote host: `shred -u` every file with the user's label text (the copied
 `corrections.jsonl` and its `.bak-*`, `evalset.jsonl`, `user/user_set.jsonl`, the mix
 `train_mix.jsonl`, the manifests and hypothesis files of step 6), then remove the folders; ask
-whether to shred the user's audio there too (the project shredded both after r4). Keep the
+whether to shred the user's audio there too, which includes the noisy copies made in step 6 (the
+project shredded both after r4). Keep the
 adapter, the merged weights and the converted model, which hold no text.
 
 On this computer: ask whether to delete the private work folder's copies; never touch the app's own

@@ -85,15 +85,15 @@ mkdir -p "$W/mix" && chmod 700 "$W/mix"
 "$PY" "$SRC/tools/gpu-train/label_norm_r31.py" --check-jsonl "$W/mix/train_mix.jsonl" --label train_mix
 ```
 
-The two gates must report `"n_spaced": 0` and `"gate_ok": true` (as `pipeline_r6.sh` requires);
+The two gates must report `"n_spaced": 0` and `"gate_ok": true` (as every round's pipeline script requires);
 otherwise stop.
 
-Steps: r6 recipe 1.5 passes, r4 recipe 3.6 passes, at an effective batch of 32:
+Steps: the recipe's 1.5 passes at an effective batch of 32:
 
 ```bash
 W="$HOME/whispernib-train"
 ROWS=$(wc -l < "$W/mix/train_mix.jsonl")
-python3 -c "print('r6:', round(1.5 * $ROWS / 32), ' r4:', round(3.6 * $ROWS / 32))"
+python3 -c "print('steps:', round(1.5 * $ROWS / 32))"
 ```
 
 ## 5. Vocabulary files
@@ -106,16 +106,20 @@ stay in the work folder (mode 600).
 
 ## 6. Train
 
-Time: the r6 recipe ran about 9 s per step on a V100 (3,566 steps in 9.05 h); on other cards it
+Time: the recipe ran about 9 s per step on a V100 (the r6 round: 3,566 steps in 9.05 h); on other cards it
 was not measured. Batch: `16 x 2` as measured (peak 6.64 GB); on an 8 GB card start with `8 x 4`
 (same effective batch, less memory, unmeasured). The batch cannot change once a run has started.
 Ask before starting: the GPU is busy for hours, and WhisperNib's own model must be unloaded.
 
-**r6 recipe** (pipeline_r6.sh arm A, with local paths):
+**The recipe**: the training flags of the newest round's pipeline script, arm without noise
+(`pipeline_r6.sh` arm A and `pipeline_r7.sh` arm `noaug` have the same flags; the r7 and r7.1 rounds
+add only noise to them), with local paths. Compare them with the newest
+`pipeline_r<N>.sh` of the release before you start (SKILL.md step 4); if they differ, stop. **No
+`--noise-pool`**: the personal run does not re-add noise (SKILL.md step 4).
 
 ```bash
 W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"
-STEPS=<r6 steps from step 4>; RUN=personal-r6; BS=16; GA=2      # 8 GB: BS=8; GA=4
+STEPS=<steps from step 4>; RUN=personal; BS=16; GA=2      # 8 GB: BS=8; GA=4
 mkdir -p "$W/models" "$W/logs"
 "$PY" "$SRC/tools/gpu-train/train_lora_r32.py" \
   --manifests "$W/mix/train_mix.jsonl" --dev-manifest "$W/mix/dev.jsonl" \
@@ -134,10 +138,6 @@ mkdir -p "$W/models" "$W/logs"
   >> "$W/logs/$RUN-stdout.log" 2>&1
 ```
 
-**r4 recipe** (r3.2's, `colab_helpers.RECIPE`): the same command with `--lora-dropout 0.05`, no
-`--weight-decay`, no `--lr-decay`, no CTC, SpecAugment, `--max-grad-norm` or `--keep-best-dev`
-options, `--max-steps` from the r4 line of step 4, and `RUN=personal-r4`.
-
 Run it detached (`nohup ... &`, or `docker run -d` on the remote host) and report progress from
 `$W/models/$RUN/checkpoints/progress.json` (step, loss, time left). A stopped run continues with the
 same command. `RESUME REFUSED` means a setting changed: put it back, or start a new `RUN`. Out of
@@ -147,9 +147,9 @@ memory: a new `RUN` with the smaller batch. Do a 20-step trial first (`--stop-at
 ## 7. Merge and convert
 
 ```bash
-W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; RUN=personal-r6
+W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; RUN=personal
 export PATH="$W/venv/bin:$PATH"                 # merge_and_convert.sh calls python3 and ct2-transformers-converter
-# r6 recipe: the best-dev adapter; r4 recipe: the final adapter (drop --best-dev, give $W/models/$RUN/final)
+# the recipe keeps the best-dev adapter
 bash "$SRC/tools/gpu-train/merge_and_convert.sh" --best-dev "$W/models/$RUN/checkpoints" \
   "$W/models/$RUN-merged-hf" "$W/models/$RUN-ct2" openai/whisper-large-v3-turbo
 ```
@@ -158,7 +158,7 @@ It must end with `CT2 model loaded OK`. For the Windows app and the AppImage (wh
 the ggml file as the notebook does (whisper.cpp v1.9.6's converter, then `q8_0`):
 
 ```bash
-W="$HOME/whispernib-train"; RUN=personal-r6; PY="$W/venv/bin/python"
+W="$HOME/whispernib-train"; RUN=personal; PY="$W/venv/bin/python"
 git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp "$W/whisper.cpp"
 git clone --depth 1 https://github.com/openai/whisper "$W/openai-whisper"       # only for its mel filters
 mkdir -p "$W/ggml"
@@ -171,13 +171,14 @@ cmake --build "$W/whisper.cpp/build" --target whisper-quantize -j 4
 
 ## Compare (SKILL.md step 6)
 
-The starting model's CTranslate2 files: the released round from the app's model list, or
-`hf download iblislin/whisper-turbo-zhtw-ct2 --revision r6 --local-dir "$W/start-r6"` (`r4` for r4).
-WhisperNib's own model must be unloaded while this decodes on the GPU.
+The newest round's CTranslate2 files, downloaded from its GitHub release and checked against that
+release's SHA256SUMS.txt (the round is the one `newest_round.py show` printed in step 4; nothing
+here names it). WhisperNib's own model must be unloaded while this decodes on the GPU.
 
 ```bash
-W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"; RUN=personal-r6
-C="<this skill's folder>/scripts/compare_models.py"
+W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"; RUN=personal
+C="<this skill's folder>/scripts/compare_models.py"; N="<this skill's folder>/scripts/newest_round.py"
+python3 "$N" fetch --source "$SRC" --out "$W/newest-ct2"      # prints the round it fetched: report it
 mkdir -p "$W/compare" && chmod 700 "$W/compare"
 # the user's held-out set (from the private copy)
 "$PY" "$C" evalset-manifest --recordings "$W/rec" --out "$W/compare/own.jsonl"   # [--evalset-dir ...]
@@ -186,15 +187,28 @@ mkdir -p "$W/compare" && chmod 700 "$W/compare"
   --include 'audio/zh-TW/test/*' 'transcript/zh-TW/test.tsv' --local-dir "$W/cv17-test"
 "$PY" "$C" cv-test-manifest --tsv "$W/cv17-test/transcript/zh-TW/test.tsv" \
   --tar "$W"/cv17-test/audio/zh-TW/test/*.tar --audio-dir "$W/compare/cv-test" --out "$W/compare/cv.jsonl"
-for SET in own cv; do
-  "$PY" "$C" decode --model "$W/start-r6" --manifest "$W/compare/$SET.jsonl" --out "$W/compare/$SET-a.jsonl"
+# the noisy copies of the user's set: a speech-free 16 kHz recording of background noise that is in
+# no training data (ask the user for one), mixed in at 0 dB and at 5 dB
+NOISE="<the noise recording, 16 kHz WAV>"
+for DB in 0 5; do
+  "$PY" "$C" noisy-manifest --manifest "$W/compare/own.jsonl" --noise "$NOISE" --snr $DB --release "$SRC" \
+    --audio-dir "$W/compare/own-noisy$DB" --out "$W/compare/noisy$DB.jsonl"
+done
+for SET in own cv noisy0 noisy5; do
+  "$PY" "$C" decode --model "$W/newest-ct2" --manifest "$W/compare/$SET.jsonl" --out "$W/compare/$SET-a.jsonl"
   "$PY" "$C" decode --model "$W/models/$RUN-ct2" --manifest "$W/compare/$SET.jsonl" --out "$W/compare/$SET-b.jsonl"
 done
-"$PY" "$C" score --manifest "$W/compare/own.jsonl" --hyps-a "$W/compare/own-a.jsonl" \
-  --hyps-b "$W/compare/own-b.jsonl" --src "$SRC/src" --fillers
+for SET in own noisy0 noisy5; do      # the user's own clips, clean and noisy: fillers removed
+  "$PY" "$C" score --manifest "$W/compare/$SET.jsonl" --hyps-a "$W/compare/$SET-a.jsonl" \
+    --hyps-b "$W/compare/$SET-b.jsonl" --src "$SRC/src" --fillers
+done
 "$PY" "$C" score --manifest "$W/compare/cv.jsonl" --hyps-a "$W/compare/cv-a.jsonl" \
   --hyps-b "$W/compare/cv-b.jsonl" --src "$SRC/src"
 ```
+
+The two `noisy` scores are the check that the personal model keeps the newest round's result on
+noisy speech (SKILL.md step 6). The noisy manifests reuse the clean set's text, so they hold the
+user's text and voice: shred them with the rest (clean-up below).
 
 Add `--hotwords "<the user's hotwords, comma-separated>"` to both `decode` lines of the `own` set
 when the user dictates with hotwords (the app passes them), and say that you did. The 300 clips are
@@ -231,7 +245,7 @@ you prepare the optional user folder and later install and compare the result.
 2. Tell the user, before they upload anything: this folder holds their voice and their text, and
    it goes to their Google Drive (or Kaggle) and the notebook's machine. Point them to
    `docs/colab-training.md` ("放你自己的錄音"): upload the folder, set `USER_RECORDINGS_DIR`, and
-   `USER_COPIES` 4 (as r4 and r6 used).
+   `USER_COPIES` 4 (as the project's rounds since r4 used).
 3. When they have downloaded the outputs, compare and install as for the other routes (the notebook
    writes `outputs/<name>-ct2/` and `ggml-<name>-q8_0.bin`). Remind them to delete the folder from
    Drive or Kaggle afterwards and, for a Hugging Face checkpoint repo, the repo and its token.
@@ -249,6 +263,6 @@ for f in "$W"/rec/corrections.jsonl "$W"/rec/corrections.jsonl.bak-* "$W"/rec/ev
 done
 ```
 
-Then, with the user's yes, the audio (`find "$W/rec" "$W/compare/cv-test" -type f -exec shred -u {} +`)
+Then, with the user's yes, the audio (`find "$W/rec" "$W/compare/cv-test" "$W"/compare/own-noisy* -type f -exec shred -u {} +`)
 and the folders. Keep `models/` (adapter, merged weights, CTranslate2, ggml): they hold no text,
 but they may have learnt sentences the user said, so they are not shared.
