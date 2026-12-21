@@ -89,8 +89,19 @@ SYSTEM = ('你是在臺灣長大的人，只用臺灣的繁體中文和臺灣的
           '你寫的是一個人對著手機語音輸入時會說出口的句子。')
 
 
-def build_prompt(target, partner, situation, register, length, k):
-    return (f'請寫 {k} 個不同的句子，每個句子都必須自然地用到「{target}」這個詞，'
+def build_prompt(target, partner, situation, register, length, k, reading=None):
+    """The user message. With k == 1 (the teacher comparison) it asks for one sentence; with a
+    `reading` (zhuyin) it names the reading after the word. Neither changes pilot 1's prompts
+    (k = 8, no reading). Only the headword and its reading are given, never a definition."""
+    word = f'「{target}」（讀音：{reading}）' if reading else f'「{target}」'
+    if k == 1:
+        return (f'請寫 1 個句子，句子必須自然地用到{word}這個詞，'
+                f'用的是「{target}」本來的意思。\n'
+                f'情境：{situation}。語氣：{register}。長度：大約 {length}。\n'
+                f'規則：只寫這一句，不要編號，不要引號，不要解釋，不要任何開場或結尾的話；'
+                f'不要用到「{partner}」；不要把「{target}」當成一個詞來討論；'
+                f'英文技術名詞照英文寫。')
+    return (f'請寫 {k} 個不同的句子，每個句子都必須自然地用到{word}這個詞，'
             f'用的是「{target}」本來的意思。\n'
             f'情境：{situation}。語氣：{register}。長度：每句大約 {length}。\n'
             f'規則：每行一句，不要編號，不要引號，不要解釋，不要任何開場或結尾的話；'
