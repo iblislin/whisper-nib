@@ -41,7 +41,7 @@
    "Hey",
    "優質、平價、普及的長期照顧"
   ],
-  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence"
+  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence; ends with the take end (#234 round 3)"
  },
  "events": [
   {
@@ -273,6 +273,16 @@
    "provisional": "、普及的長期照顧"
   },
   {
+   "t": 63.496,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 63.496,
+   "kind": "status",
+   "status": "transcribing"
+  },
+  {
    "t": 64.296,
    "kind": "session",
    "text": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟新隆公共住宅第二區社會企業的做法，點保CA區聚紅曲，亞洲乃至亞太區域國家臺大水源社區B洞居然有新版，嘿，優質、評價、普及的長期照顧"
@@ -281,6 +291,15 @@
    "t": 64.296,
    "kind": "recognising",
    "on": false
+  },
+  {
+   "t": 64.296,
+   "kind": "session_end"
+  },
+  {
+   "t": 64.296,
+   "kind": "status",
+   "status": "idle"
   }
  ]
 }

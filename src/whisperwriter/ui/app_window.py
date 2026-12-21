@@ -212,7 +212,7 @@ def _open_file(path):
 # -- 「關於」 -----------------------------------------------------------------------------------
 
 class AboutPage(QWidget):
-    # 「檢查更新」 here only jumps to the Updates tab (rc.5 item 11), where the check happens
+    # 「檢查更新」 here opens the Updates tab and starts the check its own button starts (rc.5 item 11, #244)
     updatesRequested = Signal()
 
     def __init__(self, facts, parent=None):
@@ -634,7 +634,7 @@ class AppWindow(SettingsWindow):
         self.diagnostics_index = self.tabs.insertTab(
             3, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))
         self.about_page = AboutPage(facts)
-        self.about_page.updatesRequested.connect(self.show_updates)
+        self.about_page.updatesRequested.connect(self.check_for_updates)
         self.about_index = self.tabs.insertTab(
             4, _scrolling(self.about_page), tr(ABOUT_TAB), tab_icon('info', base))
         self.tabs.insert_header(self.tabs.count() - len(self.tab_categories), tr(SETTINGS_HEADER))
@@ -761,8 +761,14 @@ class AppWindow(SettingsWindow):
         super().show_model_settings()
 
     def show_updates(self):
-        """Switch to the Updates tab (「關於」's button comes here)."""
+        """Switch to the Updates tab (`check_for_updates` and `open_updates` come here)."""
         self.tabs.setCurrentIndex(self.tabs.indexOf(self.tab_pages['updates']))
+
+    def check_for_updates(self):
+        """「關於」's 「檢查更新」: the Updates tab, and the check its own button starts (#244). A
+        check already running is only shown; `open_updates` (the tray's way) starts none."""
+        self.show_updates()
+        self.updates_block.check_now()
 
     def open_updates(self):
         """Bring the window up on the Updates page, at its top, with the focus on what the page

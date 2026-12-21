@@ -18,7 +18,7 @@ interrupted, and deleted several at a time after a confirmation. The other holds
 same `CorrectionPanel` the dictation history uses, over a `TranscriptSource`, so every row is one
 subtitle with its time range, a click selects it, Shift+click a range; under it, last, the export
 toolbox (#103, `ui.export_toolbox`) writes all of it or the selected range in the chosen format
-and style, or, with 「匯出音訊…」 (#123), the audio of each line of the range as a file of its own
+and style, or, with 「匯出音訊」 (#123), the audio of each line of the range as a file of its own
 (`export_audio`: FFmpeg cuts the SOURCE file on a thread, the toolbox shows the progress and
 「取消」, a cancel or a failure leaves nothing on disk). While the transcript being read is still running, a notice sits above its rows and the
 list follows the new rows to the bottom, unless the user has scrolled up.
@@ -164,7 +164,7 @@ MISSING_HEADER = QT_TRANSLATE_NOOP('transcripts', 'Source file not found')
 MISSING_TEXT = QT_TRANSLATE_NOOP(
     'transcripts', 'The text is kept, but there is no audio to play until you point to the '
                    'recording again.')
-RELOCATE = QT_TRANSLATE_NOOP('transcripts', 'Choose the file again…')
+RELOCATE = QT_TRANSLATE_NOOP('transcripts', 'Choose the file again')
 RELOCATE_CAPTION = QT_TRANSLATE_NOOP('transcripts', 'Choose the recording')
 RELOCATE_REFUSED = QT_TRANSLATE_NOOP('transcripts', 'This is not the same recording')
 RELOCATE_REFUSED_TEXT = QT_TRANSLATE_NOOP(
@@ -947,7 +947,7 @@ class TranscriptsView(QWidget):
         self.missing_message.setVisible(self.store.source_state(transcript) == 'missing')
 
     def relocate(self):
-        """「重新指定位置…」: point the transcript at the file again when it is the same one."""
+        """「重新指定位置」: point the transcript at the file again when it is the same one."""
         if self.source is None:
             return False
         transcript = self.source.transcript()
@@ -994,9 +994,9 @@ class TranscriptsView(QWidget):
                 if 0 <= index < count]
 
     def export(self):
-        """「匯出字幕…」: the toolbox asks where, in the platform's dialog, and writes the file;
+        """「匯出字幕」: the toolbox asks where, in the platform's dialog, and writes the file;
         returns the path or None. A written file is not announced (#122): the folder button
-        joins 「匯出字幕…」 and lists it in its tooltip, and stays with this transcript."""
+        joins 「匯出字幕」 and lists it in its tooltip, and stays with this transcript."""
         if self.source is None:
             return None
         path = self.toolbox.export()
@@ -1020,7 +1020,7 @@ class TranscriptsView(QWidget):
         return self._audio_job is not None
 
     def export_audio(self):
-        """「匯出音訊…」: one line asks for a file name, several ask for a folder (and make a new
+        """「匯出音訊」: one line asks for a file name, several ask for a folder (and make a new
         one inside it); then FFmpeg cuts the clips from the SOURCE file on a thread of its own,
         and the toolbox shows its progress and 「取消」. Returns the job started, None when
         nothing was started (nothing to write, the recording is gone, no FFmpeg, one is running,

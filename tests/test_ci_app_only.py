@@ -49,10 +49,10 @@ import ci  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 from whisperwriter import models  # noqa: E402
 
-# #78: the full MSI bundles the NEWEST round of the model (r6); r4 and r3.2 are still listed in
-# the app but no package carries them, so the files CI fetches and installs are r6's
-Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
-F16 = 'ggml-whisper-turbo-zhtw-r6-f16.bin'
+# #78: the full MSI bundles the NEWEST round of the model (r7.1, #177); r6, r4 and r3.2 are still
+# listed in the app but no package carries them, so the files CI fetches and installs are r7.1's
+Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
+F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
 R32_Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 R32_F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'           # #42: the name up to 0.2.0
@@ -214,7 +214,7 @@ class LegacyModels(unittest.TestCase):
         self.assertEqual(ci.legacy_name(R32_Q8), OLD_Q8)
         self.assertEqual(ci.legacy_name(R32_F16), OLD_F16)
         self.assertEqual(ci.legacy_name(models.VAD_FILE), models.VAD_FILE)
-        # #78, #152: r4 and r6 are new models, they never had a legacy name and shares no bytes with one
+        # #78, #152, #177: r4, r6 and r7.1 are new models, they never had a legacy name and shares no bytes with one
         self.assertIsNone(ci.legacy_name(Q8))
         self.assertIsNone(ci.legacy_name(F16))
         self.assertIsNone(ci.legacy_name('ggml-something-new.bin'))
@@ -237,15 +237,15 @@ class LegacyModels(unittest.TestCase):
                 quiet(ci.check_same_bytes_as_legacy, self.sums(dict(same, **{name: 'f' * 64})))
 
     def test_the_newest_rounds_release_has_its_own_bytes_but_the_same_vad(self):
-        # r6's SHA256SUMS.txt: new digests for the models (no legacy file to match), the VAD
+        # r7.1's SHA256SUMS.txt: new digests for the models (no legacy file to match), the VAD
         # unchanged; a changed VAD is still caught
-        r6 = {Q8: 'a' * 64, F16: 'b' * 64, models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
+        newest = {Q8: 'a' * 64, F16: 'b' * 64, models.VAD_FILE: ci.LEGACY_RELEASE[models.VAD_FILE][1]}
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            ci.check_same_bytes_as_legacy(self.sums(r6))
+            ci.check_same_bytes_as_legacy(self.sums(newest))
         self.assertEqual(out.getvalue().count('ok: '), 1)           # only the VAD had a legacy file
         with self.assertRaises(SystemExit):
-            quiet(ci.check_same_bytes_as_legacy, self.sums(dict(r6, **{models.VAD_FILE: 'f' * 64})))
+            quiet(ci.check_same_bytes_as_legacy, self.sums(dict(newest, **{models.VAD_FILE: 'f' * 64})))
 
     def runner(self, assets, sums_text):
         def run(cmd, check=False, capture_output=False, text=False):
@@ -723,7 +723,7 @@ class Workflow(unittest.TestCase):
                 self.assertIn('--sums models/SHA256SUMS.txt', self.run_of(prefix))
         # the app-only MSI carries no model, so there is nothing to compare
         self.assertNotIn('--sums', self.run_of('Install the app-only MSI'))
-        for rnd in ('r6', 'r4'):
+        for rnd in ('r7.1', 'r6', 'r4'):
             self.assertNotIn(f'whisper-turbo-zhtw-{rnd}', self.text)    # models.py names the round, not the YAML
 
     def test_the_uninstall_smoke_asserts_the_model_remains(self):

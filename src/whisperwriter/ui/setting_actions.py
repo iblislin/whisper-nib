@@ -64,7 +64,7 @@ only asks `attach(name, field)` for the action the field declares.
                     error_log.report (stage 'skill-remove') and says the reason under the setting.
 
     import_connection
-                    「匯入連線設定…」 (#112): reads a `whispernib-connection.json` that the skill
+                    「匯入連線設定」 (#112): reads a `whispernib-connection.json` that the skill
                     wrote (connection_file.py), through the platform's open dialog, and puts its
                     server URL in the Base URL's control. It only edits the form: nothing is stored
                     before 套用 / 確定. A refused file (not ours, another version, a key named like
@@ -743,7 +743,7 @@ def build_skill_group(field, kit):
 
 # -- import_connection (#112) ----------------------------------------------------------------
 IMPORT_CONTEXT = 'setting_actions:import_connection'
-IMPORT_TEXT = QT_TRANSLATE_NOOP('setting_actions:import_connection', 'Import connection…')
+IMPORT_TEXT = QT_TRANSLATE_NOOP('setting_actions:import_connection', 'Import connection')
 IMPORT_TIP = QT_TRANSLATE_NOOP(
     'setting_actions:import_connection',
     'Read the connection file that the server setup skill wrote (whispernib-connection.json) and '
@@ -789,7 +789,7 @@ IMPORTED = QT_TRANSLATE_NOOP('setting_actions:import_connection',
                              'Imported {name}: the Base URL is now {url}. Press Apply or OK to save it.')
 IMPORTED_SIGN_IN = QT_TRANSLATE_NOOP(
     'setting_actions:import_connection',
-    'This server has sign-in: use "Sign in…" under Account after you apply.')
+    'This server has sign-in: use "Sign in" under Account after you apply.')
 IMPORTED_NO_SIGN_IN = QT_TRANSLATE_NOOP(
     'setting_actions:import_connection',
     'This server has no sign-in: enter an API key below if it asks for one; a server of your '

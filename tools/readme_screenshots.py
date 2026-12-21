@@ -403,7 +403,7 @@ class Shooter:
                          advanced=False):
         """The Transcripts page as `shot_transcripts` draws it, at `width` x `height` logical px
         (the window's natural width without `width`); `export` has the open transcript exported
-        first (the folder button joins 「匯出…」), `advanced` shows the style controls."""
+        first (the folder button joins 「匯出字幕」), `advanced` shows the style controls."""
         from PySide6.QtCore import QObject, Signal
         sys.path.insert(0, os.path.join(REPO, 'tests'))
         import transcript_job_support as support

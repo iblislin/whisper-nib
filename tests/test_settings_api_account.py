@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Settings > API, the account block under the API key field (#48, ui/api_account.py): 「登入…」 opens
-the browser and waits on a worker thread, a signed-in key is described (never shown), 「登出…」
+Settings > API, the account block under the API key field (#48, ui/api_account.py): 「登入」 opens
+the browser and waits on a worker thread, a signed-in key is described (never shown), 「登出」
 asks whether to revoke it on the server, and the block says where the key is stored, that an
 environment variable overrides it, that no system keyring exists, why a sign-in is not offered
 and why an earlier key could not be moved.
@@ -130,8 +130,11 @@ class ChoicesTest(PanelCase):
             'sign_in': True, 'cancel': False, 'copy_link': False, 'sign_out': False,
             'web': False, 'remove': False})
         self.assertIn('尚未登入', panel.findChild(QLabel, 'api_account_status').text())
-        self.assertIn('手動輸入', panel.findChild(QLabel, 'api_account_hint').text())
-        self.assertIn('API key', panel.findChild(QLabel, 'api_account_hint').text())
+        # #237: the pointer to the key field is the sign-in button's tooltip, no line of text
+        tip = panel.sign_in_button.toolTip()
+        self.assertIn('手動輸入', tip)
+        self.assertIn('API key', tip)
+        self.assertIsNone(panel.findChild(QLabel, 'api_account_hint'))
 
     def test_a_server_without_accounts_shows_no_sign_in_only_the_key_field_above(self):
         self.advertise(None)
@@ -140,7 +143,7 @@ class ChoicesTest(PanelCase):
         self.assertEqual(self.buttons(panel), {k: False for k in (
             'sign_in', 'cancel', 'copy_link', 'sign_out', 'web', 'remove')})
         self.assertTrue(panel.findChild(QLabel, 'api_account_status').isHidden())
-        self.assertTrue(panel.findChild(QLabel, 'api_account_hint').isHidden())
+        self.assertEqual(panel.sign_in_button.toolTip(), '')
 
     def test_the_openai_api_and_an_unprobed_server_show_nothing_to_sign_in_to(self):
         self.base = 'https://api.openai.com/v1'

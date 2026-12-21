@@ -17,6 +17,10 @@ Two modes, the app's two recorders:
   spinner (`recognising`) on meanwhile. The segment's text is this engine's last-step decode of the
   whole segment, standing in for the transcription model.
 
+Both end the take the way the app does (#234 round 3): a `status` event ('transcribing', then
+'idle'), then in one take the `result` (the engine's last step over what the preview had not
+closed, standing in for the full pass) and in a session `session_end` (the paste).
+
 The model runs on the GPU when one has `--gpu-gb` free, else on the CPU in fp32 (slow but exact
 enough: the sequence's SHAPE is what the fixtures are for, not the last token).
 
@@ -123,17 +127,39 @@ def capture(engine, audio, mode, latency, cut_after):
                 outstanding += 1
                 events.append({'t': round(now[0], 3), 'kind': 'recognising', 'on': True})
                 pending.append((now[0] + latency, last_text(engine, segment)))
+    # The take ends (the hotkey): the recorder closes the worker (no more preview) and the
+    # whole take is transcribed (#234 round 3: the box must not empty meanwhile).
+    end = len(audio) / whisper_stream.SAMPLE_RATE
     if cutter is not None:
         tail = cutter.finish(np.zeros(0, np.int16))
-        end = len(audio) / whisper_stream.SAMPLE_RATE
         if tail is not None:
             pending.append((end + latency, last_text(engine, tail)))
             outstanding += 1
+            events.append({'t': round(end, 3), 'kind': 'recognising', 'on': True})
+        if outstanding:
+            events.append({'t': round(end, 3), 'kind': 'status', 'status': 'transcribing'})
+        last = end
         for t, text in pending:
             session = ' '.join((session + text).split()) if text else session
             outstanding -= 1
-            events.append({'t': round(max(t, end), 3), 'kind': 'session', 'text': session})
-            events.append({'t': round(max(t, end), 3), 'kind': 'recognising', 'on': outstanding > 0})
+            last = max(t, end)
+            events.append({'t': round(last, 3), 'kind': 'session', 'text': session})
+            events.append({'t': round(last, 3), 'kind': 'recognising', 'on': outstanding > 0})
+        # ContinuousResultThread: sessionEndedSignal (the paste, then end_session_text), 'idle'
+        events.append({'t': round(last, 3), 'kind': 'session_end'})
+        events.append({'t': round(last, 3), 'kind': 'status', 'status': 'idle'})
+    else:
+        # ResultThread: 'transcribing', the full pass, then 'idle' and the result. The full pass
+        # here is the engine's own last step over what the preview had not closed yet.
+        events.append({'t': round(end, 3), 'kind': 'status', 'status': 'transcribing'})
+        x = worker._sound().astype(np.float32) / 32768.0
+        k = worker._k
+        while whisper_stream.need(k) * whisper_stream.SAMPLE_RATE < len(x):
+            k += 1          # the last step reads all of it
+        rest = worker._piece.step(x, k, True, lambda: False)[0] if len(x) else ''
+        result = ' '.join((worker._done + rest).split())
+        events.append({'t': round(end + latency, 3), 'kind': 'status', 'status': 'idle'})
+        events.append({'t': round(end + latency, 3), 'kind': 'result', 'text': result})
     return events
 
 
