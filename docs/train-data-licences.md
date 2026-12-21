@@ -302,6 +302,19 @@ r6 沒有使用任何合成語音。資料量：76,065 列、不重複的音訊 
 | faster-whisper-large-v3-turbo 卡片 | <https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo> |
 | r6 的資料摘要、標籤品質報告、評估結果 | 訓練機器上的 `mix_summary.json`、`quality-report.json`、`tables.md`、`pairdiff.md`、`scores.txt`（不在本 repo） |
 
+## r7.1 的噪音與非語音（2026-12-21，#177）
+
+r7.1（model card：[`models/whisper-turbo-zhtw-r7.1.md`](models/whisper-turbo-zhtw-r7.1.md)）的語音資料是 r6 的扣掉 NTUML2021 的 18 列，
+授權與上一節相同，2026-12-17 維護者的決定照樣適用（Common Voice 25 照現況、NTUML2021 照舊、權重 Apache-2.0）。新加的是背景雜訊與非語音列用的**噪音池**：
+
+- **只收公眾領域、CC0 與 CC BY**：3,719 段、12.34 小時（公眾領域／CC0 1,945 段、CC BY 1,774 段），來源是 FSD50K（逐段 CC0-1.0 或 CC-BY-3.0；NC 與 Sampling+ 在取樣時就排除）、
+  MUSAN 的 noise 與 music、SONYC-Backgrounds（CC BY 4.0）、Speech Commands v0.02 的 `_background_noise_`（CC BY 4.0）。
+- **MUSAN 依它自己的逐資料夾 LICENSE 判定**，不依 OpenSLR 頁面上整批的 CC BY 4.0：先訓練的 r7 的池裡有 126 段不符（121 段 CC BY-SA、4 段 CC BY-ND、
+  1 段在 LICENSE 裡找不到），維護者決定（2026-12-21）拿掉它們重新訓練，就是 r7.1；r7 不發佈。
+- **CC BY 的作者標示**：每一段的編號、來源、授權原文、標題、作者、網址列在 GitHub release `models-whisper-turbo-zhtw-r7.1` 的 `ATTRIBUTION.txt`；
+  池本身（音訊）不散布。
+- 459 列合成的非語音（靜音、抖動、白噪音、粉紅噪音）由程式產生，沒有第三方授權。
+
 ## 出處（2026-12-12 讀取）
 
 | 內容 | 位置 |

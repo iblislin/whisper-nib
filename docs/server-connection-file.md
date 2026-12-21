@@ -2,7 +2,7 @@
 
 Status: written with #112 (0.3.x). The writer is the server setup skill's
 `server/skill/whisper-server-setup/scripts/write-connection.sh`; the reader is Settings → API →
-「匯入連線設定…」 (Import connection…), `src/whisperwriter/connection_file.py`
+「匯入連線設定」 (Import connection), `src/whisperwriter/connection_file.py`
 (`ui/setting_actions.py`, action `import_connection`). The tests that pin this page are
 `tests/test_connection_file.py` and `tests/test_settings_install_import.py`.
 
@@ -35,7 +35,7 @@ still presses Apply or OK as for any edit; importing only fills the form.
 | `format` | string | yes | always `whispernib-connection`; anything else is "not a connection file" |
 | `version` | integer | yes | the format's version, `1`; a file with another one is refused and says which |
 | `server_url` | string | yes | the Base URL for Settings → API, with its `/v1` (`https://host/v1`, `http://localhost:18182/v1`) |
-| `sign_in` | boolean | yes | the server has the account service, so the app's 「登入…」 is offered |
+| `sign_in` | boolean | yes | the server has the account service, so the app's 「登入」 is offered |
 | `models` | list of strings | no | model names the server serves |
 | `created` | string, ISO 8601 | no | when the skill wrote the file |
 
@@ -61,7 +61,7 @@ an older app. The reader refuses a file at most 64 KiB long.
 ## What the import does
 
 It puts `server_url` into the Base URL control of the form and shows under it whether the server
-has sign-in (`sign_in`): with it, 「登入…」 under Account after Apply; without it, "enter an API
+has sign-in (`sign_in`): with it, 「登入」 under Account after Apply; without it, "enter an API
 key". It writes no configuration and stores no key; the form shows the usual unapplied mark until
 the person applies.
 

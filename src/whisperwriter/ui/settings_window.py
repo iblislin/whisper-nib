@@ -144,13 +144,15 @@ WAYLAND_TAB = 'recording_options'
 RUN_AS_ADMIN_TAB = 'misc'
 # 0.2.1 #14: configuration export / import
 TRANSFER_TAB = 'misc'
-TRANSFER_HEADER = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
+TRANSFER_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Configuration file')
 TRANSFER_HINT = QT_TRANSLATE_NOOP(
     'settings_window',
     'Export writes your preferences and per-model values to a file, without folders, model '
     'paths, devices or the API key. Import shows every difference before anything changes.')
-EXPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Export…')
-IMPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Import…')
+EXPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Export')
+IMPORT_BUTTON = QT_TRANSLATE_NOOP('settings_window', 'Import')
+EXPORT_ICON = 'tray-arrow-up'
+IMPORT_ICON = 'tray-arrow-down'
 EXPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Export settings')
 IMPORT_TITLE = QT_TRANSLATE_NOOP('settings_window', 'Import settings')
 FILE_FILTER = QT_TRANSLATE_NOOP('settings_window', 'Configuration (*.yaml *.yml)')
@@ -244,7 +246,7 @@ def _models_dir():
     return models.ensure_models_dir()
 
 
-# `ui(browse_start=...)` -> the folder a path setting's 「瀏覽…」 opens in when its value does not
+# `ui(browse_start=...)` -> the folder a path setting's 「瀏覽」 opens in when its value does not
 # say (0.2.1 #63; path_field.PathField.start_dir has the rules about the value).
 BROWSE_STARTS = {
     'models_dir': _models_dir,                                    # created first when missing
@@ -1666,34 +1668,35 @@ class SettingsWindow(Window):
 
     # export / import (0.2.1 #14) -----------------------------------------------------------
     def build_transfer_block(self):
-        """「設定檔」 at the top of the 「其他」 tab: 匯出… / 匯入…. Not in the bottom action bar,
-        whose layout is fixed (.claude/rules/ui-design.md)."""
+        """「設定檔」 at the top of the 「其他」 tab (#237): ONE field, its title over a `ui buttons`
+        group of the two actions 匯出 / 匯入, each with a Phosphor tray icon. No dividing header:
+        a header would make the settings under it look like part of the file. The hint is the
+        tooltip of the title and of both buttons. Not in the bottom action bar, whose layout is
+        fixed (.claude/rules/ui-design.md)."""
         page = self.tab_pages.get(TRANSFER_TAB)
         if page is None:
             return
-        block = QWidget()
-        block.setObjectName('transfer_block')
-        layout = QVBoxLayout(block)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(DividingHeader(translate('settings_window', TRANSFER_HEADER)))
-        hint = QLabel(translate('settings_window', TRANSFER_HINT))
-        hint.setProperty(ROLE, 'field-hint')
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-        buttons = QHBoxLayout()
-        self.export_button = Button(translate('settings_window', EXPORT_BUTTON))
+        hint = translate('settings_window', TRANSFER_HINT)
+        self.export_button = Button(translate('settings_window', EXPORT_BUTTON), icon=EXPORT_ICON)
         self.export_button.setObjectName('transfer_export_button')
         self.export_button.setAutoDefault(False)
         self.export_button.clicked.connect(self.export_settings)
-        self.import_button = Button(translate('settings_window', IMPORT_BUTTON))
+        self.import_button = Button(translate('settings_window', IMPORT_BUTTON), icon=IMPORT_ICON)
         self.import_button.setObjectName('transfer_import_button')
         self.import_button.setAutoDefault(False)
         self.import_button.clicked.connect(lambda: self.import_settings())
-        buttons.addWidget(self.export_button)
-        buttons.addWidget(self.import_button)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
-        page.widget().layout().insertWidget(0, block)
+        group = Buttons()
+        group.setObjectName('transfer_buttons')
+        group.add_button(self.export_button)
+        group.add_button(self.import_button)
+        field = Field(translate('settings_window', TRANSFER_TITLE), group, hint,
+                      min_control_height=theme.row_min_height(), stretch_control=False)
+        field.setObjectName('transfer_block')
+        field.form.setObjectName('transfer_label')
+        for button in (self.export_button, self.import_button):
+            button.setToolTip(hint)         # a plain-text tooltip is a Fomantic popup
+        self.transfer_field = field
+        page.widget().layout().insertWidget(0, field)
 
     def build_wayland_block(self):
         """「Wayland」 at the top of Recording options (#49 step 7): only in a Wayland session on

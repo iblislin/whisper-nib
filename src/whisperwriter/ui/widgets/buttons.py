@@ -178,7 +178,7 @@ class Buttons(QWidget):
         return button
 
     def set_visible(self, button, visible):
-        """Show or hide one button of the group (#122: the folder button joins 「匯出…」 only once
+        """Show or hide one button of the group (#122: the folder button joins 「匯出字幕」 only once
         something was exported). The shown buttons keep the group's rounded outer corners."""
         if visible:
             self._hidden.discard(id(button))

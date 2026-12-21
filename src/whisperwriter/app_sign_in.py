@@ -78,7 +78,7 @@ UNAVAILABLE_TEXTS = {
 }
 FAILED_TEXTS = {
     'rejected': QT_TRANSLATE_NOOP(
-        'sign_in', "Sign-in was not completed: the server refused the request. Press 'Sign in…' "
+        'sign_in', "Sign-in was not completed: the server refused the request. Press 'Sign in' "
                    'again.'),
     'denied': QT_TRANSLATE_NOOP('sign_in', 'Sign-in was not allowed in the browser.'),
     'timeout': QT_TRANSLATE_NOOP(

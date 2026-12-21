@@ -3,10 +3,11 @@
 """
 The 診斷 page's switch for the mouse-cursor trace (#120, docs/debug-cursor-trace.md).
 
-A Fomantic toggle 「記錄滑鼠游標（除錯用）」, a line saying what it records and that it switches
-itself off, and a button that opens the folder of `cursor-trace.log`. ALWAYS shown, not dev mode
-only: the person who can reproduce #120 is a user on Windows 11 with no debugger and no command
-line, and the page is where they are already told to attach their diagnostics. It costs nothing
+A Fomantic toggle 「記錄滑鼠游標（除錯用）」 and a button that opens the folder of
+`cursor-trace.log`; what the trace records and that it switches itself off is the tooltip of both
+(#237). ALWAYS shown, not dev mode only: the person who can reproduce #120 is a user on Windows 11
+with no debugger and no command line, and the page is where they are already told to attach their
+diagnostics. It costs nothing
 while off (`cursor_trace` runs no timer, installs no filter and makes no file), it records no
 text, and it switches itself off after 10 minutes.
 
@@ -16,15 +17,14 @@ creates no widget (#88).
 """
 import os
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths, cursor_trace
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.toggle import Toggle
 
 CONTEXT = 'cursor_trace_block'
@@ -42,7 +42,7 @@ def tr(text):
 
 
 class CursorTraceBlock(QWidget):
-    """The switch, its note and the folder button.
+    """The switch and the folder button.
 
     tracer: the CursorTracer behind the switch (default: the process's, `cursor_trace.default()`);
     open_folder: a callable that opens the log folder (default: the folder of the trace file)."""
@@ -63,14 +63,13 @@ class CursorTraceBlock(QWidget):
         row.addWidget(self.toggle)
         row.addStretch(1)
         layout.addLayout(row)
-        self.note = QLabel(tr(NOTE))
-        self.note.setTextFormat(Qt.PlainText)
-        self.note.setWordWrap(True)
-        self.note.setProperty(ROLE, 'count')
-        layout.addWidget(self.note)
         buttons = QHBoxLayout()
         self.open_button = Button(tr(OPEN_FOLDER))
         self.open_button.setObjectName('cursor_trace_open_button')
+        # #237: what the trace records and that it switches itself off is the tooltip of the
+        # switch and of the button, not a paragraph between them
+        for widget in (self.toggle, self.open_button):
+            widget.setToolTip(tr(NOTE))
         self.open_button.clicked.connect(self.open_log_folder)
         buttons.addWidget(self.open_button)
         buttons.addStretch(1)
