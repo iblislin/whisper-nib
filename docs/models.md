@@ -27,8 +27,8 @@ each replaces the others (`AllowSameVersionUpgrades`), in every direction.
   (`%LOCALAPPDATA%\WhisperWriter\models` on a machine that already had one, #44; `models.model_dirs()`
   is the single entry for both).
   A model downloaded by the app is not part of any MSI component. The model a **full** MSI carries
-  (rc.6) is installed here too, under its catalogue name (`ggml-whisper-turbo-zhtw-r6-q8_0.bin` /
-  `-f16.bin` since #152, r4's from #78 to #152, r3.2's before; up to 0.2.0 `ggml-breeze-turbo-r32-q8_0.bin`, see "Old names" below), as a
+  (rc.6) is installed here too, under its catalogue name (`ggml-whisper-turbo-zhtw-r7.1-q8_0.bin` /
+  `-f16.bin` since #177, r6's from #152 to #177, r4's from #78 to #152, r3.2's before; up to 0.2.0 `ggml-breeze-turbo-r32-q8_0.bin`, see "Old names" below), as a
   **permanent** WiX component (`BundledModel`, `Permanent="yes"`): neither an
   upgrade (in either direction, so a manual app-only install over a full one keeps it) nor an
   uninstall removes it. Uninstalling therefore leaves 0.8-1.5 GB of model files, to be deleted by
@@ -141,7 +141,7 @@ of stock sizes. Same states, actions and screen logic as the whisper.cpp list; w
    Downloads go to `<models dir>/ct2/<key>/`, through `<key>.part` and one rename, so a failed or
    cancelled download leaves nothing and a corrupt folder is replaced in place.
 2. **Three groups, labelled by origin**: 「WhisperNib」 (our own whisper-turbo-zhtw, the newest round,
-   r6, recommended: its 「下載」 is the primary button), 「WhisperNib 舊版」 (the older rounds, r4; shown
+   r7.1, recommended: its 「下載」 is the primary button), 「WhisperNib 舊版」 (the older rounds, r6 and r4; shown
    only while one is listed) and 「OpenAI 原版」 (tiny, tiny.en, base, ..., large-v3, large-v3-turbo). The original ones are the
    faster-whisper conversions faster-whisper itself downloads, pinned to one Hugging Face commit with
    every file's size and SHA-256 in `src/whisperwriter/ct2_catalogue.json` (regenerate with
@@ -162,7 +162,8 @@ of stock sizes. Same states, actions and screen logic as the whisper.cpp list; w
    (offline, GitHub's rate limit) the rows stay, their 「下載」 is off, the reason is under the list
    and in the button's tooltip, and a copy already on this computer stays usable; the read is
    tried again the next time the list is shown. One round failing leaves the other usable. Today:
-   r6 (tag `models-whisper-turbo-zhtw-r6`, prefix `ct2-whisper-turbo-zhtw-r6-`) and r4 (tag
+   r7.1 (tag `models-whisper-turbo-zhtw-r7.1`, prefix `ct2-whisper-turbo-zhtw-r7.1-`), r6 (tag
+   `models-whisper-turbo-zhtw-r6`, prefix `ct2-whisper-turbo-zhtw-r6-`) and r4 (tag
    `models-whisper-turbo-zhtw-r4`, prefix `ct2-whisper-turbo-zhtw-r4-`), the tags of the
    whisper.cpp list's rounds.
 4. **Old configurations keep working**: `local.model` (the old dropdown's stored size, `large` and
@@ -193,7 +194,7 @@ does not do this copy.
 
 `models.ROUNDS` (one release, model card and `ModelRound` per round of the model, newest first),
 `models.MODEL_ASSETS` (every round's files; only the newest round's q8_0 is recommended),
-`models.MODELS_TAG` (the newest round's release, `models-whisper-turbo-zhtw-r6`),
+`models.MODELS_TAG` (the newest round's release, `models-whisper-turbo-zhtw-r7.1`),
 `models.VAD_FILE`, `models.SUMS_FILE` and `models.BUNDLED_FILE` are the only place the models
 releases and their files are named. The workflow runs `ci.py fetch-models` and `ci.py model-file`
 (which read them, so the MSI bundles the newest round) and never spells them out; to add a round
@@ -201,11 +202,11 @@ change `src/whisperwriter/models.py`, and keep every older release untouched (be
 
 ## Rounds of the model (#78)
 
-Every round of whisper-turbo-zhtw (r3.2, r4, r6, ...) is its own GitHub release with its own
+Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub release with its own
 `SHA256SUMS.txt` and its own file names. The list shows all of them at once:
 
 - `models.ROUNDS` is newest first; a round is "older" by position alone, and a new round is one new
-  entry at the front plus one block of `MODEL_ASSETS` (key `<round>-<variant>`, e.g. `r6-q8_0`; r3.2
+  entry at the front plus one block of `MODEL_ASSETS` (key `<round>-<variant>`, e.g. `r7.1-q8_0`; r3.2
   predates the scheme and keeps its bare keys `q8_0` / `f16`, which never change). The list puts the
   newest round under 「最新」 and the others under 「舊版」; only the newest round's q8_0 is
   recommended (the primary download button).
@@ -214,7 +215,7 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, ...) is its own GitHub release 
   `SHA256SUMS.txt` of ITS release (`download_model` verifies against that one, `fetch_expected`
   merges them: the names differ between rounds, so the union loses nothing).
 - Old names stay for ever: r3.2's tag, file names and the names of `LEGACY_FILES` are recognised
-  as before (`asset_names` applies the legacy names to the `LEGACY_ROUND` only; r4 and r6 never had
+  as before (`asset_names` applies the legacy names to the `LEGACY_ROUND` only; r4, r6 and r7.1 never had
   another name), a downloaded r3.2 is "downloaded" and verified and never downloaded again.
 - The bundled install-dir model (`models/variant.txt`): a file under a legacy name is an rc.5
   install's (r3.2), the variant-neutral `BUNDLED_FILE` is what this version's full MSI stages (the
@@ -226,7 +227,7 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, ...) is its own GitHub release 
   touched; only a manual full-MSI install adds the newest round's file next to the old one.
 - **The one-time notice** (`model_notice.py`): a user whose whisper.cpp model is a catalogue model of
   an older round, with the newest round's recommended file not on the computer, gets 「有新的模型
-  whisper-turbo-zhtw r6」 once (a user on r3.2 or r4) (`update_ui.ask_new_model`, shown after the first engine is in place
+  whisper-turbo-zhtw r7.1」 once (a user on r3.2, r4 or r6) (`update_ui.ask_new_model`, shown after the first engine is in place
   by `main._offer_new_model`). It is recorded as shown BEFORE the question, in `ui-state.json`
   (key `model_notice_dismissed`, a list of round keys), so 「稍後」, 「下載」, Esc and closing all end
   it for that round and the next round is a new notice. 「下載」 opens the list and starts the

@@ -8,7 +8,7 @@ check, progress, error, remote, download, cancel, ...), for the catalogue of ct2
 - The original models (origin `openai`) need no listing: their files, sizes and digests are in
   ct2_models' catalogue, so they can be downloaded at once and without a GitHub token (the bytes
   come from Hugging Face).
-- Each of our own rounds (r6, r4, ...; ct2_models.own_models) is read from its models release
+- Each of our own rounds (r7.1, r6, r4, ...; ct2_models.own_models) is read from its models release
   through the same `client_factory` as the whisper.cpp list (#154: also on a source install).
   `listings` holds one `Ct2Listing` per round that was read (its `assets` is empty while the
   release does not carry the round yet); `listing` is None until every round was read, so a

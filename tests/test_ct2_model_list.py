@@ -82,6 +82,11 @@ class Case(unittest.TestCase):
         patch = mock.patch.object(ct2_models, '_STOCK', [self.tiny, self.base])
         patch.start()
         self.addCleanup(patch.stop)
+        # two of our own rounds, the newest and one older (the fake GitHub below serves two
+        # releases); the real catalogue has more (#177: r7.1, r6, r4), which changes nothing here
+        patch = mock.patch.object(ct2_models, '_OWN', ct2_models.own_models()[:2])
+        patch.start()
+        self.addCleanup(patch.stop)
         # a read returns once CHUNK bytes came (http.client): small, so the progress of a slow
         # test download is seen in steps and a cancel has something to interrupt
         patch = mock.patch.object(ct2_models, 'CHUNK', 2048)
@@ -153,7 +158,7 @@ class Case(unittest.TestCase):
         self.release = self.release_of(self.own, self.own_files, 'own')
 
     def publish_older(self):
-        """The same for the older round (r4), with a SHA256SUMS.txt of its own as every real
+        """The same for the older round (r6 since #177, r4 before), with a SHA256SUMS.txt of its own as every real
         release has: it names only that round's files."""
         self.sums_parts['older'] = self.sums_line(self.older, self.older_files)
         self.older_release = self.release_of(self.older, self.older_files, 'older')
@@ -654,30 +659,30 @@ class SourceInstall(Case):
         APP.processEvents()
         return w, setting, panel
 
-    def test_the_list_has_r6_recommended_first_and_r4_older(self):
+    def test_the_list_has_the_newest_round_recommended_first_and_r6_older(self):
         from whisperwriter.ui import theme
         from whisperwriter.ui.stylesheet import PRIMARY_VARIANT
         _w, _setting, panel = self.shown()
         self.assertIsNone(self.ctl.list_error)
-        self.assertEqual(panel.keys()[:2], ['whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
+        self.assertEqual(panel.keys()[:2], ['whisper-turbo-zhtw-r7.1', 'whisper-turbo-zhtw-r6'])
         titles = [panel.table.cell(r, 0) for r in panel.title_rows]
         self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
-        self.assertTrue(panel.title_rows[1] < panel.row_of['whisper-turbo-zhtw-r4']
+        self.assertTrue(panel.title_rows[1] < panel.row_of['whisper-turbo-zhtw-r6']
                         < panel.title_rows[2])
-        self.assertEqual(panel.button('whisper-turbo-zhtw-r6').kind,
+        self.assertEqual(panel.button('whisper-turbo-zhtw-r7.1').kind,
                          PRIMARY_VARIANT)
-        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').kind,
+        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r6').kind,
                             PRIMARY_VARIANT)
-        for key in ('whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'):
+        for key in ('whisper-turbo-zhtw-r7.1', 'whisper-turbo-zhtw-r6'):
             self.assertTrue(panel.button(key).isEnabled())
         # only the public releases are asked, no token goes with it
         self.assertTrue(all('/releases/' in u for u in self.requests))
 
     def test_a_download_is_checked_and_lands_where_it_always_did(self):
         _w, setting, panel = self.shown()
-        panel.button('whisper-turbo-zhtw-r6').click()
-        self.assertTrue(pump(lambda: panel.row_state('whisper-turbo-zhtw-r6') == 'downloaded'))
-        folder = os.path.join(self.dir, ct2_models.SUBDIR, 'whisper-turbo-zhtw-r6')
+        panel.button('whisper-turbo-zhtw-r7.1').click()
+        self.assertTrue(pump(lambda: panel.row_state('whisper-turbo-zhtw-r7.1') == 'downloaded'))
+        folder = os.path.join(self.dir, ct2_models.SUBDIR, 'whisper-turbo-zhtw-r7.1')
         self.assertEqual(self.installed, [folder])
         self.assertEqual(sorted(os.listdir(folder)), sorted(self.own_files))
         with open(os.path.join(folder, 'model.bin'), 'rb') as f:
@@ -687,8 +692,8 @@ class SourceInstall(Case):
     def test_a_download_that_does_not_match_the_release_leaves_nothing_behind(self):
         self.tampered.add(self.own.prefix + 'model.bin')
         _w, _setting, panel = self.shown()
-        panel.button('whisper-turbo-zhtw-r6').click()
-        self.assertTrue(pump(lambda: panel.row_state('whisper-turbo-zhtw-r6') == 'failed'))
+        panel.button('whisper-turbo-zhtw-r7.1').click()
+        self.assertTrue(pump(lambda: panel.row_state('whisper-turbo-zhtw-r7.1') == 'failed'))
         root = os.path.join(self.dir, ct2_models.SUBDIR)
         self.assertEqual(os.listdir(root) if os.path.isdir(root) else [], [])
         self.assertEqual(self.installed, [])
@@ -696,8 +701,8 @@ class SourceInstall(Case):
     def test_rate_limited_the_rows_stay_and_say_why(self):
         self.release_error = RuntimeError('offline')
         _w, _setting, panel = self.shown()
-        self.assertFalse(panel.table.rows[panel.row_of['whisper-turbo-zhtw-r6']].hidden)
-        self.assertFalse(panel.button('whisper-turbo-zhtw-r6').isEnabled())
+        self.assertFalse(panel.table.rows[panel.row_of['whisper-turbo-zhtw-r7.1']].hidden)
+        self.assertFalse(panel.button('whisper-turbo-zhtw-r7.1').isEnabled())
         self.assertFalse(panel.message.isHidden())
 
 
