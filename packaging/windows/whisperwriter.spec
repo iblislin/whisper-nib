@@ -178,6 +178,8 @@ hiddenimports = [
     'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
     'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
     'whisperwriter.ui.widgets.slider',
+    # #16 F3: the dropdown and the text input (fomantic-qt's Dropdown and Input)
+    'whisperwriter.ui.widgets.inputs',
     # #16 F6: every modal (fomantic-qt's Modal) and the rows of the settings upgrade
     'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.choice_modal',
     # #16 F5 (#202): the progress bars, the reload overlay's dimmer and loader

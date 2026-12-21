@@ -207,7 +207,7 @@ def style_combo_items(combo):
 
     Fusion's combo box draws its list with a private delegate that ignores
     `QAbstractItemView::item` padding and colours (seen in an offscreen grab, 2026-12-05);
-    a QStyledItemDelegate honours them. semantic_qt.Dropdown does this itself.
+    a QStyledItemDelegate honours them. `ui/widgets/inputs.py` `QssDropdown` does this itself.
     """
     combo.setItemDelegate(QStyledItemDelegate(combo))
     return combo

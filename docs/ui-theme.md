@@ -196,7 +196,7 @@ stylesheet each (same total height, so the popup still fits a 150 % 1080p screen
 | continuous-session line (correction list) | `SESSION_LINE_PX` | 2 px at the 14 px rem (scaled), `PRIMARY`, on the left of every row of a session | `segment.css .ui.blue.segment:not(.inverted)` `border-top: 2px solid #2185D0`, the coloured edge, here on the left; drawn by `_RowDelegate` |
 | continuous-session header | `SESSION_HEADER_FONT_EM`, `SESSION_HEADER_TEXT`, `SESSION_HEADER_GAP_EM` | `.85714286em` bold, `HINT_TEXT` (`rgba(0,0,0,.6)`), gap `.5em` from the line | `header.css .ui.sub.header` (size and weight; not upper-cased, the colour is the muted help colour, the gap is ours); 「連續錄音 HH:MM · N 段」, a row of the list's height that cannot be selected |
 | list rows | `QListWidget::item:hover` / `:selected` (`ROW_HOVER`, `SELECTION_BACKGROUND`) | as the selectable table | `table.css .ui.selectable.table > tbody > tr:hover` |
-| dropdown current item | `Dropdown._mark_current()`: `Qt.FontRole` bold + `TEXT_STRONG` on the model | bold, `rgba(0,0,0,.95)` | `dropdown.css .ui.dropdown .menu .active.item` |
+| dropdown current item (the stylesheet dropdowns, #16 F3) | `QssDropdown._mark_current()`: `Qt.FontRole` bold + `TEXT_STRONG` on the model | bold, `rgba(0,0,0,.95)` | `dropdown.css .ui.dropdown .menu .active.item` |
 | slider (#10, #16 F9) | `SLIDER_WIDTH_EM`, `SLIDER_MIN_WIDTH_EM` (`ui/widgets/slider.py`) | 18 / 8 em | ours: a `.ui.slider` fills its container. The look (track, fill, thumb, its 0.3 s fade, disabled at 0.5 as one group) and the input rules (arrows step, PageUp / PageDown two steps) are fomantic-qt's `slider` module, so the `SLIDER_THUMB_*` / `SLIDER_TRACK_*` / `SLIDER_FILL*` tokens are gone |
 | waveform disabled | `Waveform.paintEvent`, `DISABLED_OPACITY` | 0.5 | `slider.css .ui.disabled.slider:not(.checkbox)` |
 | palette text | `apply_theme`: WindowText, Text, ButtonText, HighlightedText = `TEXT`; Highlight = `SELECTION_BACKGROUND`; Active and Inactive groups only (Fusion's Disabled grey #BEBEBE is within 4 levels of `DISABLED_TEXT` over white) | `rgba(0,0,0,.87)`, `#CCE2FF` | `site.css body`, `::selection` |
@@ -334,7 +334,7 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
   and an SVG needs QtSvg, which the Windows build excludes. `tools/make_theme_icons.py`
   draws the tick and the caret at 64 px into `assets/theme-*.png` (already bundled by the
   spec's `assets/*.png`); Qt scales them down, so they stay sharp at 125-200 %.
-- **Dropdown list.** Fusion draws a combo box's list with a private delegate that ignores
+- **Dropdown list** (the stylesheet dropdowns that remain after #16 F3: the editable one and the one behind an icon label; every other dropdown is fomantic-qt's `Dropdown`). Fusion draws a combo box's list with a private delegate that ignores
   item padding; `theme.style_combo_items()` gives the settings window's combo boxes a
   `QStyledItemDelegate`. `combobox-popup: 0` makes the list open below the box and scroll
   past 10 items, as Semantic's menu scrolls past its max-height.

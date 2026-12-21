@@ -480,8 +480,8 @@ class Scenes:
 
     def dropdown_lists(self, window):
         """Open drop-down lists (the QComboBox popups) of `window`, to be walked as extras."""
-        from whisperwriter.semantic_qt import Dropdown
-        return [d.view().window() for d in window.findChildren(Dropdown)[:1]]
+        from PySide6.QtWidgets import QComboBox
+        return [d.view().window() for d in window.findChildren(QComboBox)[:1]]
 
 
 def walk_everything():
@@ -517,8 +517,8 @@ def walk_everything():
             scene_names += [n for n in order if n in present]
         # the list a drop-down opens (a popup window of its own): open one and walk it
         window = scenes.keep[0]
-        from whisperwriter.semantic_qt import Dropdown
-        combos = window.findChildren(Dropdown)
+        from PySide6.QtWidgets import QComboBox
+        combos = window.findChildren(QComboBox)
         if combos:
             view = combos[0].view()
             rows += [row for row, _ in walk(view.window(), 'drop-down list (open)', app_rules)]

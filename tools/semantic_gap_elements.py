@@ -117,11 +117,18 @@ ELEMENTS = [
                   'toggles on it)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
-    element('Text input', ['QLineEdit'], 'elements/input: ui input', STYLED, None,
-            S(Y, NA, Y, Y, NA), 'qss',
-            notes='harness after #16 F3 (fomantic-qt row `input`). '
-                  '`:active` is overridden by `:focus` (later in input.css) and a pressed input is '
-                  'always focused, so it is never visible; the hover border is input.css:106',
+    element('Text input', ['fomantic_qt.input.Input'], 'elements/input: ui input', HARNESS,
+            'input', S(NA, NA, Y, Y, NA), 'painted',
+            notes='#16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is '
+                  '`Input(fluid=True)` with the names of a `QLineEdit`. Fomantic\'s input has no '
+                  'hover rule (the stylesheet input darkened its border under the pointer); '
+                  '`:active` is overridden by `:focus` (later in input.css) and a pressed input '
+                  'is always focused, so it is never visible'),
+    element('Plain line edit (list and chip editors)', ['QLineEdit'], 'elements/input: ui input',
+            STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
+            notes='the add row of a list editor and the chip editor\'s edit box stay on the '
+                  'stylesheet (fomantic-qt\'s `Input` has no icon-and-button row to put in a '
+                  'table cell)',
             fixed='hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`)',
             was={'states': {'hover': N}}),
     element('Action input (path display)', ['QLineEdit[action-input-control]'],
@@ -143,11 +150,13 @@ ELEMENTS = [
             notes='an icon label before the number and the unit label after it, both joined to it '
                   '(the harness has each side alone); the statistics of the 修正 page'),
     element('Left labeled dropdown (icon label)',
-            ['semantic_qt.Dropdown[left-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]',
+            ['semantic_qt.QssDropdown[left-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]',
              'semantic_qt.IconPrefixedInput'],
             'elements/input: ui labeled input', STYLED, None, S(Y, Y, Y, Y, NA), 'qss',
-            notes='the sound-device dropdown with a label holding only a Phosphor icon before it '
-                  '(the harness has the left labeled input as a text input, not a dropdown)'),
+            notes='the sound-device dropdown with a label holding only a Phosphor icon before it. '
+                  'Stays a stylesheet `QComboBox` after #16 F3: fomantic-qt\'s `Dropdown` has no '
+                  'label slot and no square left edge to join one to (its `Input` has both, as '
+                  '`label_icon`)'),
     element('Textarea', ['semantic_qt.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
@@ -159,14 +168,28 @@ ELEMENTS = [
             masked={'disabled': 'no rule: Fusion\'s own disabled text (#BEBEBE) is within 4 '
                                 'levels of DISABLED_TEXT over white (tests/test_semantic_states.py '
                                 'measures it)'}),
-    element('Dropdown', ['semantic_qt.Dropdown'], 'modules/dropdown: ui selection dropdown',
-            STYLED, None, S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F3 (fomantic-qt row `dropdown`). the editable one is `ui search selection dropdown` (search is pending in the '
-                  'harness); `active` is the open look'),
+    element('Dropdown', ['fomantic_qt.dropdown.Dropdown'], 'modules/dropdown: ui selection dropdown',
+            HARNESS, 'dropdown', S(Y, Y, Y, Y, NA), 'painted',
+            notes='#16 F3 (fomantic-qt row `dropdown`): `ui/widgets/inputs.py` `Dropdown` holds '
+                  'fomantic-qt\'s box (replaced whenever the item list changes) and adds the '
+                  'items with any value, hidden and unselectable rows, the keyboard search, the '
+                  'wheel that edits only while focused and the cut-off of a long label; `active` '
+                  'is the open look. fomantic-qt has no error state for it: the form error border '
+                  'is a transparent frame the adapter paints over the box'),
+    element('Stylesheet dropdown (editable, long list)',
+            ['semantic_qt.EditableDropdown', 'semantic_qt.QssDropdown'],
+            'modules/dropdown: ui search selection dropdown, ui scrolling dropdown', STYLED, None,
+            S(Y, Y, Y, Y, NA), 'qss',
+            notes='two dropdowns stay a stylesheet `QComboBox` after #16 F3. The editable one '
+                  '(the API model name): the module has no `search selection` dropdown that '
+                  'takes a typed value (`search.Search` is a results list). A list of more than '
+                  '8 items (the 101 languages): fomantic-qt\'s menu lists every item, never '
+                  'scrolls and opens only downward inside its window, so a long list would run '
+                  'off the window (`scrolling` dropdown is not ported); `active` is the open look'),
     element('Dropdown list item', ['QListView', 'QFrame'],
             'modules/dropdown: .menu > .item, .active.item', STYLED, None,
             S(Y, Y, NA, NA, NA), 'none',
-            notes='harness after #16 F3 (fomantic-qt row `dropdown`). item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the '
+            notes='the list of the stylesheet dropdowns (the editable one and the one behind an icon label). item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the '
                   'current value is bold and .95 black (`.active.item`), set through the model '
                   'because a stylesheet cannot pick one item (`Dropdown._mark_current`)',
             fixed='active: the current value is bold (dropdown.css `.active.item`)',
@@ -372,7 +395,7 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
-             'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
+             'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.Dropdown', 'semantic_qt._ErrorFrame', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],
@@ -395,7 +418,7 @@ NON_TREE = [
 # table. A class that is only a layout widget maps to None.
 RAW_CLASS_ELEMENT = {
     'QLabel': 'Plain text (a label takes its look from its role: field label, keycap, ...)',
-    'QLineEdit': 'Text input',
+    'QLineEdit': 'Plain line edit (list and chip editors)',
     'QListWidget': 'History list',
     'QMenu': 'Tray menu',
     'QPlainTextEdit': 'Plain text box',
