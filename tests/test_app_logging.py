@@ -8,7 +8,7 @@ Fakes only: the stream is a StringIO and the page-switch clock is a list of read
 test touches a real log file or a real clock. Every test removes the handler it added to the
 root logger and resets the levels it set.
 
-Run:  QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python /home/iblis/git/whisper-nib/.claude/worktrees/cp-logging/tests/test_app_logging.py -v
+Run:  QT_QPA_PLATFORM=offscreen python tests/test_app_logging.py -v
 """
 import os
 import sys
