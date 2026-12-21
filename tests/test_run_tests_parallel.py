@@ -631,28 +631,40 @@ class OrderDependenceTest(unittest.TestCase):
                 report = None
             return proc, report
 
-    def test_a_module_gives_the_same_result_after_another_in_the_same_process(self):
+    def check_pair(self, first, second):
         try:
             import PySide6  # noqa: F401
             import fomantic_qt  # noqa: F401
         except ImportError:
             self.skipTest('PySide6 / fomantic_qt are not installed in this interpreter')
-        for first, second in self.PAIRS:
-            with self.subTest(first=first, second=second):
-                proc, report = self.run_pair(first, second)
-                self.assertIsNotNone(report, f'no result; exit {proc.returncode}\n'
-                                     + proc.stderr[-3000:])
-                # control: both modules really ran, so "no failures" is not an empty read
-                self.assertTrue(report.get('complete'), proc.stderr[-3000:])
-                self.assertEqual(list(report['modules']), [first, second])
-                for name in (first, second):
-                    entry = report['modules'][name]
-                    self.assertGreater(entry['run'], 0, name)
-                    self.assertEqual(
-                        (entry['failures'], entry['errors']), ([], []),
-                        f'{name} after {first}: ' + '\n'.join(
-                            item['traceback'] for item in entry['failures'] + entry['errors']))
-                self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
+        proc, report = self.run_pair(first, second)
+        self.assertIsNotNone(report, f'no result; exit {proc.returncode}\n'
+                             + proc.stderr[-3000:])
+        # control: both modules really ran, so "no failures" is not an empty read
+        self.assertTrue(report.get('complete'), proc.stderr[-3000:])
+        self.assertEqual(list(report['modules']), [first, second])
+        for name in (first, second):
+            entry = report['modules'][name]
+            self.assertGreater(entry['run'], 0, name)
+            self.assertEqual(
+                (entry['failures'], entry['errors']), ([], []),
+                f'{name} after {first}: ' + '\n'.join(
+                    item['traceback'] for item in entry['failures'] + entry['errors']))
+        self.assertEqual(proc.returncode, 0, proc.stderr[-3000:])
+
+
+def _pair_test(first, second):
+    """A test method for one pair; a factory, so each method keeps its own pair."""
+    def test(self):
+        self.check_pair(first, second)
+    return test
+
+
+# One test per pair, so the runner's per-test limit (WW_TEST_LIMIT_S, #194) applies to each
+# pair on its own and not to the whole loop over PAIRS.
+for _index, (_first, _second) in enumerate(OrderDependenceTest.PAIRS):
+    setattr(OrderDependenceTest, f'test_pair_{_index:02d}_{_first}_then_{_second}',
+            _pair_test(_first, _second))
 
 
 if __name__ == '__main__':
