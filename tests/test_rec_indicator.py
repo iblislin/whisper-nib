@@ -453,12 +453,15 @@ class Look(unittest.TestCase):
         # the label (80 % opaque fill: premultiplied rounding may move a channel by 1)
         fill = QColor(found.most_common(1)[0][0])
         self.assertLessEqual(max(abs(fill.red() - 0xE8), abs(fill.green() - 0xE8), abs(fill.blue() - 0xE8)), 1)
-        # text: 60 % black over the label, a dark grey of 0x4c-0x62 (0.4 x 232 = 93 = 0x5d, and 0x50
-        # where the 80 % fill is under it too). How many pixels are EXACTLY 0x5d is down to the
-        # hinting of the font build and was 23 on one machine and 6 on another (#239), so the text
-        # is counted by its colour range; the label's own grey (0xE8) is not in it.
-        text = sum(n for c, n in found.items() if c[1:3] == c[3:5] == c[5:7] and 0x4c <= int(c[1:3], 16) <= 0x62)
-        self.assertGreater(text, 100, found.most_common(14))
+        # text: 60 % black over the label. Over the 80 % fill the stored (un-premultiplied) pixel is
+        # 0.4 x 0.8 x 232 / (0.6 + 0.4 x 0.8) = 80.7 = 0x50; the full-coverage pixels of the glyphs
+        # are that grey. How many pixels are EXACTLY 0x5d (the value over an opaque fill) is down to
+        # the hinting of the font build and was 23 on one machine and 6 on another (#239), so the
+        # text is the pixels within 4 of 0x50, and there are over a thousand of them (1257 and 1232
+        # on two machines): a text colour of alpha 0.7 (0x3c), 0.85 (0x1d) or 0.5 (0x67) leaves
+        # only edge pixels in that band (116-132 for the darker ones), and the label's 0xE8 is far out.
+        text = sum(n for c, n in found.items() if c[1:3] == c[3:5] == c[5:7] and abs(int(c[1:3], 16) - 0x50) <= 4)
+        self.assertGreater(text, 1000, found.most_common(14))
         # user 2026-12-06: the glyph engraved into the label, no blue square
         self.assertEqual(sum(n for c, n in found.items() if c[5:7] > c[1:3]), 0, 'no blue')
         self.assertGreater(found['#8b8b8b'], 10)                  # the engraved glyph
