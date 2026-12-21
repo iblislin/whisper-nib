@@ -25,6 +25,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+
 
 def dispose(widget):
     """Hide and really delete a window now: deleteLater() alone waits for an event loop that
@@ -199,9 +201,8 @@ class D_RenderedLanguage(unittest.TestCase):
         return w
 
     def texts(self, w):
-        from PySide6.QtWidgets import QPushButton
         tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
-        buttons = {b.objectName(): b.text() for b in w.findChildren(QPushButton) if b.objectName()}
+        buttons = {b.objectName(): b.text() for b in w.findChildren(Button) if b.objectName()}
         return tabs, buttons, w.tabs.headers()[0].text()
 
     def test_zh_tw(self):
@@ -246,7 +247,7 @@ class E_Plurals(unittest.TestCase):
         use_language('en')
         self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 1), '1 word')
         self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 2), '2 words')
-        self.assertEqual(i18n.translate('semantic_qt', '%n item(s)', '', 0), '0 items')
+        self.assertEqual(i18n.translate('widgets', '%n item(s)', '', 0), '0 items')
 
     def test_zh_tw(self):
         from i18n_support import use_language

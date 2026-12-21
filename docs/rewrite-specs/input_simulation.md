@@ -39,6 +39,7 @@ small window/clipboard helpers that other modules use directly.
 | Name | Value | Meaning |
 |---|---|---|
 | `CLIPBOARD_READ_TIMEOUT_S` | `1.0` | Upper bound (seconds) on the external clipboard read before a paste. |
+| `CLIPBOARD_CALL_TIMEOUT_S` | `2.0` | Windows: upper bound (seconds) the typing worker waits for one clipboard call (read, set, restore), #197. |
 | `MODIFIER_RELEASE_TIMEOUT_S` | `1.5` | Default wait for the user to let go of modifier keys. |
 | `MODIFIER_POLL_S` | `0.02` | Poll interval while waiting for modifiers. |
 | `BACKSPACE_DELAY_MS` | `8` | Delay between BackSpaces of a replace burst (milliseconds). |
@@ -362,8 +363,13 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     nothing and becomes the note `'the guard changed before the first BackSpace: <reason>'`;
     otherwise press and release `Key.backspace` `chars` times, sleeping `BACKSPACE_DELAY_MS` ms
     after each; `replaced = chars`;
-  - inside `last_paste.synthetic()` (no guard): hold Ctrl (as a context), press and release `v`;
-    then `last_paste.arm(text, target)`. `pasted` is always `True`.
+  - inside `last_paste.synthetic()` (no guard): the chord Ctrl down, wait *h*, `v` down, wait *h*,
+    `v` up, wait *h*, Ctrl up (#184), with *h* = `post_processing.paste_key_hold_ms` read for each
+    paste (default 50 ms, 0 to 200; the pynput keys are the same as before: the virtual key plus
+    the layout's scan code). *h* = 0, or a value that is missing or not a number, is the former
+    instant chord: hold Ctrl (as a context), press and release `v`, no sleep. The waits are
+    inside the bracket, and the echo margin starts when Ctrl is up. A key or a wait that raises
+    still releases `v` and Ctrl. Then `last_paste.arm(text, target)`. `pasted` is always `True`.
   - if any key raises, `last_paste.disarm('the paste did not go out cleanly')` and the exception
     goes on; nothing stays armed.
 - The activity monitor is the pynput keyboard and mouse listener of the key listener's
@@ -376,6 +382,15 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
 - **[QUIRK]** `LastPaste.SUPPRESS_MARGIN` (100 ms) was measured on X11 only; the Windows echo of our
   own SendInput keys is assumed to fit in it (to be confirmed on a real Windows machine).
 - Previous clipboard restored exactly as in §6 step 10.
+- **No clipboard call waits without a limit (#197).** `read_selections`, `set_selections` and
+  `restore` go through `_bounded_clipboard_call`: off the GUI (main) thread the pyperclip call runs
+  on a helper thread named `clipboard-<what>` and the caller waits at most
+  `CLIPBOARD_CALL_TIMEOUT_S`, then raises `ClipboardBusy` (a `PyperclipException`); one call at a
+  time, and a call made while an earlier one has not returned gives up the same way without
+  running. A read with no answer is `None` (nothing put back), a restore with no answer leaves the
+  pasted text, a set with no answer fails the paste. On the GUI thread the call runs where it is.
+  The call's own exceptions reach the caller unchanged. Pinned by
+  `tests/test_windows_clipboard_bounded.py`.
 
 ## 8. Timing summary
 

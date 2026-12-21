@@ -40,9 +40,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 import fake_keyring  # noqa: E402
 from wait_support import wait_for  # noqa: E402
@@ -111,13 +113,13 @@ class PanelCase(unittest.TestCase):
 
     @staticmethod
     def shown(panel, name):
-        widget = panel.findChild(QPushButton, name) or panel.findChild(QLabel, name)
+        widget = panel.findChild(Button, name) or panel.findChild(QLabel, name)
         assert widget is not None, name
         return not widget.isHidden()
 
     def buttons(self, panel):
         return {b.objectName().replace('api_account_', '').replace('_button', ''): not b.isHidden()
-                for b in panel.findChildren(QPushButton) if b.objectName().startswith('api_account_')}
+                for b in panel.findChildren(Button) if b.objectName().startswith('api_account_')}
 
 
 class ChoicesTest(PanelCase):
@@ -260,7 +262,7 @@ class SigningInTest(PanelCase):
     def test_the_key_is_not_in_any_widget_text_or_tooltip(self):
         self.sign_in_stored()
         panel = self.panel()
-        for widget in panel.findChildren(QLabel) + panel.findChildren(QPushButton):
+        for widget in panel.findChildren(QLabel) + panel.findChildren(Button):
             text = widget.text() if hasattr(widget, 'text') else ''
             self.assertNotIn(KEY, text + widget.toolTip())
         self.assertNotIn(KEY, panel.notice.text())
@@ -350,7 +352,7 @@ class SigningOutTest(PanelCase):
         def exec_(modal):
             seen['revoke_default'] = modal.revoke_toggle.isChecked()
             seen['title'] = modal.windowTitle()
-            seen['text'] = modal.text_label.text()
+            seen['text'] = modal.text()
             seen['toggle'] = modal.revoke_toggle.text()
             modal.revoke_toggle.setChecked(revoke)
             if accept:
@@ -441,7 +443,7 @@ class SigningOutTest(PanelCase):
     def test_the_manage_button_has_the_external_link_icon_not_a_glyph(self):
         self.sign_in_stored()
         panel = self.panel()
-        self.assertFalse(panel.web_button.icon().isNull())
+        self.assertIsNotNone(panel.web_button.icon_rect())
         for glyph in '↗▸●✕':
             self.assertNotIn(glyph, panel.web_button.text())
 

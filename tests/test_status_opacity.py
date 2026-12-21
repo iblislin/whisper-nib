@@ -35,7 +35,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import LabeledSlider, tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui import rec_indicator, setting_actions  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window  # noqa: E402
@@ -112,7 +113,7 @@ class TheRow(unittest.TestCase):
         self.assertIsInstance(self.setting.widget, LabeledSlider)
         self.assertEqual((self.setting.widget.minimum(), self.setting.widget.maximum()), (1, 100))
         self.assertEqual(self.setting.widget.text(), '80%')
-        self.assertEqual(self.setting.field.label.text(), '不透明度')
+        self.assertEqual(self.setting.field.label_text(), '不透明度')
         self.assertIn('不透明', self.setting.field.control.toolTip())
 
     def test_the_row_follows_the_position_and_the_preview_button_follows_the_slider(self):
@@ -121,7 +122,7 @@ class TheRow(unittest.TestCase):
         button = self.setting.field.action_buttons[0]
         self.assertTrue(self.setting.field.isAncestorOf(button))      # in the field's row (#56)
         self.assertEqual(button.text(), '預覽')
-        self.assertFalse(button.icon().isNull())
+        self.assertIsNotNone(button.icon_rect())
 
     def test_the_read_out_is_live_and_the_value_is_what_the_slider_shows(self):
         self.setting.widget.setValue(35)

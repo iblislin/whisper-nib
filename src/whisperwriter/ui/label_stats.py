@@ -3,7 +3,7 @@
 """
 The label statistics of the 「修正」 page (#105, user 2026-12-13, laid out again 2026-12-14): four
 read-only numbers and, under them, one ratio bar. Each stat is ONE `ui labeled right labeled input`
-(`semantic_qt.LabeledInput` with an icon): a filled label with the stat's icon on the left (the full
+(`ui/widgets/stat_input.py` `StatInput`, fomantic-qt's `Input` with a label on each side): a filled label with the stat's icon on the left (the full
 title is its tooltip and accessible name, with the number's): the history list's edit and accept
 icons for 修正過 and 完全正確, neutral grey Phosphor icons for 已標註 and 錄音總長; the read-only
 number; and the unit in a filled label on the right. The four sit in equal columns that use the
@@ -30,16 +30,15 @@ from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QEvent, QSize, QTimer, Qt
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import LabeledInput
 from whisperwriter.ui import theme
 from whisperwriter.ui.correction_panel import (STATUS_ICONS, audio_path, label_statuses,
                                                phosphor_icon, status_icon)
 from whisperwriter.ui.ratio_bar import RatioBar
 from whisperwriter.ui.widgets.equal_columns_layout import EqualColumnsLayout
+from whisperwriter.ui.widgets.stat_input import StatInput
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 log = logging.getLogger('label_stats')
@@ -183,21 +182,16 @@ class LabelStats(QWidget):
     def _item(self, key, title, unit):
         """One stat: the read-only number between its icon and its unit. The number and the icon
         both carry the full title as tooltip and accessible name (#105)."""
-        side = self.fontMetrics().lineSpacing()
-        control = QLineEdit('—')
-        control.setObjectName(f'label_stats_{key}')
-        control.setReadOnly(True)
-        control.setFocusPolicy(Qt.NoFocus)      # a click does not move the focus border
-        control.setAlignment(Qt.AlignCenter)    # centred between icon and unit (maintainer 2026-12-14)
-        control.setToolTip(tr(title))
-        control.setAccessibleName(tr(title))
-        self._fit_number(control)
-        labeled = LabeledInput(control, tr(unit), icon=QIcon(), icon_side=side)
+        labeled = StatInput(tr(unit))
         labeled.setObjectName(f'label_stats_{key}_input')
-        icon = labeled.icon_label
-        icon.setObjectName(f'label_stats_{key}_icon')
-        icon.setToolTip(tr(title))
-        icon.setAccessibleName(tr(title))
+        control = labeled.field
+        control.setObjectName(f'label_stats_{key}')
+        control.setText('—')
+        for widget in (labeled, control):
+            widget.setToolTip(tr(title))
+        labeled.setAccessibleName(tr(title))
+        control.setAccessibleName(tr(title))
+        self._fit_number(labeled)
         self._controls[key] = control
         self._inputs[key] = labeled
         return labeled
@@ -212,8 +206,8 @@ class LabelStats(QWidget):
         """The icons and the number boxes follow the font and the screen's pixel ratio."""
         self._base = max(1, self.fontInfo().pixelSize())
         self._render_icons()
-        for control in self._controls.values():
-            self._fit_number(control)
+        for labeled in self._inputs.values():
+            self._fit_number(labeled)
         self._reflow()
 
     def _render_icons(self):
@@ -226,24 +220,18 @@ class LabelStats(QWidget):
                 icon = status_icon(ICON_ACTIONS[key], side, ratio)
             else:
                 icon = phosphor_icon(NEUTRAL_ICONS[key], NEUTRAL_COLOUR, side, ratio)
-            labeled.icon_label.set_icon(icon, side)
+            labeled.set_icon(icon)
 
-    def _fit_number(self, control):
+    def _fit_number(self, labeled):
         """The read-only box is NEVER narrower than its text needs (#105): the text's advance plus
-        the style's frame, border and padding (the part of the box the text does not get), plus
-        Qt's text margin on both sides; and never narrower than NUMBER_EM. Wider than that the
-        box stretches with its column, the number stays right-aligned."""
-        control.ensurePolished()        # the style sheet's padding is known only once polished
+        the labels, the box's border and padding (`StatInput.number_floor`); and never narrower
+        than NUMBER_EM. Wider than that the box stretches with its column, the number stays
+        centred."""
+        control = labeled.field
         advance = control.fontMetrics().horizontalAdvance(control.text())
-        option = QStyleOptionFrame()
-        option.initFrom(control)
-        option.rect = control.rect()
-        option.lineWidth = control.style().pixelMetric(QStyle.PM_DefaultFrameWidth, option, control)
-        text_rect = control.style().subElementRect(QStyle.SubElement.SE_LineEditContents,
-                                                   option, control)
-        chrome = control.width() - text_rect.width()
-        needed = advance + chrome + 2 * TEXT_MARGIN_PX
-        control.setMinimumWidth(max(theme.px(NUMBER_EM, self._base), needed))
+        extra = labeled.number_floor(0)
+        labeled.setMinimumWidth(max(extra + theme.px(NUMBER_EM, self._base),
+                                    labeled.number_floor(advance + 2 * TEXT_MARGIN_PX)))
 
     # -- what a test or the page reads -----------------------------------------------------
     def control(self, key):
@@ -253,17 +241,17 @@ class LabelStats(QWidget):
         return self._inputs[key].unit()
 
     def labeled(self, key):
-        """The LabeledInput of a stat: its icon label, its box and its unit label."""
+        """The StatInput of a stat: its icon label, its box and its unit label."""
         return self._inputs[key]
 
     def icon(self, key):
         """The label that shows the stat's icon (its tooltip is the stat's title)."""
-        return self._inputs[key].icon_label
+        return self._inputs[key]
 
     def icon_pixmap(self, key):
         """The pixmap the stat's icon label paints, one line tall."""
-        label = self.icon(key)
-        return label.icon.pixmap(QSize(label.side, label.side))
+        side = self.fontMetrics().lineSpacing()
+        return self.icon(key).label_icon.pixmap(QSize(side, side))
 
     def icon_name(self, key):
         """The Phosphor name of the stat's icon."""
@@ -299,7 +287,7 @@ class LabelStats(QWidget):
         except Exception:
             log.exception('the label statistics could not be read')
             return
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     def _apply(self, result):
         self._show_counts(result)
@@ -313,7 +301,7 @@ class LabelStats(QWidget):
         }
         for key, text in texts.items():
             self._controls[key].setText(text)
-            self._fit_number(self._controls[key])
+            self._fit_number(self._inputs[key])
         self.bar.set_counts(result.corrected, result.exact, (
             self._segment_tip(CORRECTED_TIP, result.corrected, result.labelled),
             self._segment_tip(EXACT_TIP, result.exact, result.labelled)))
@@ -330,7 +318,6 @@ class LabelStats(QWidget):
         new widths were in (measured: a 197 px row given 172 px and its unit squeezed). Each
         input is invalidated now, and the layouts are activated at once."""
         for labeled in self._inputs.values():
-            labeled.layout().invalidate()
-            labeled.layout().activate()
+            labeled.updateGeometry()
         self.layout().invalidate()
         self.layout().activate()

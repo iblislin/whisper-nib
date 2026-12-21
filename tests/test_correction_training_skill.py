@@ -34,14 +34,16 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from test_app_window import build  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import error_log, skill_export, skill_install  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 
 TOP = 'whisper-personal-training'
@@ -81,7 +83,7 @@ class Case(unittest.TestCase):
         return os.path.join(self.config, 'skills', TOP)
 
     def button(self, name):
-        return self.page.findChild(QPushButton, name)
+        return self.page.findChild(Button, name)
 
     def click(self, button, confirm=True):
         with mock.patch.object(Modal, 'confirm', return_value=confirm) as asked, \
@@ -102,7 +104,7 @@ class TheRow(Case):
         self.assertIs(order[2], self.group)
         self.assertEqual(self.page.popup_button.text(), '浮動視窗')
         self.assertEqual(self.button('download_training_skill_button').text(), '下載訓練 skill')
-        self.assertFalse(self.button('download_training_skill_button').icon().isNull())
+        self.assertIsNotNone(self.button('download_training_skill_button').icon_rect())
 
     def test_nothing_installed_shows_install_and_no_trash(self):
         main = self.button('install_training_skill_button')
@@ -168,7 +170,7 @@ class Download(Case):
         self.assertTrue(names and all(n.startswith(f'{TOP}/') for n in names), names)
         self.assertIn('whisper-personal-training', self.row.hint())
         self.assertFalse(self.row.hint_label.isHidden())
-        opener = self.page.findChild(QPushButton, 'download_training_skill_open_folder_button')
+        opener = self.page.findChild(Button, 'download_training_skill_open_folder_button')
         self.assertIsNotNone(opener)
         self.assertFalse(opener.isHidden())
 

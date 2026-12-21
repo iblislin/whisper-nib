@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.widgets.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
 
 
@@ -46,7 +46,7 @@ class WaveformCase(unittest.TestCase):
 
     def test_depends_only_on_pyside6_and_the_app_theme(self):
         """The waveform is the app's own widget (#16, Task A2 moved it to ui/widgets): it may use
-        the app's tokens, stylesheet and motion, and must not lean on semantic_qt, which is
+        the app's tokens, stylesheet and motion, and must not lean on the in-repo Semantic UI package, which is
         being replaced."""
         path = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py')
         with open(path, encoding='utf-8') as f:
@@ -60,7 +60,7 @@ class WaveformCase(unittest.TestCase):
         self.assertTrue(modules, 'control: imports were found')
         self.assertIn('PySide6.QtCore', modules)
         self.assertEqual({m for m in modules if m.startswith('whisperwriter')},
-                         {'whisperwriter.ui', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.tokens'})
+                         {'whisperwriter.ui', 'whisperwriter.ui.tokens'})
 
     def test_click_seeks_to_the_time_under_the_pointer(self):
         QTest.mouseClick(self.wave, Qt.LeftButton, Qt.NoModifier, QPoint(100, 20))
@@ -112,7 +112,7 @@ class WaveformCase(unittest.TestCase):
 
 class TimelineCase(unittest.TestCase):
     def setUp(self):
-        self.timeline = AudioTimeline(icon('#ff0000'), icon('#00ff00'))
+        self.timeline = AudioTimeline()
         self.timeline.resize(500, 50)
         self.timeline.setDuration(12500)
 
@@ -123,8 +123,11 @@ class TimelineCase(unittest.TestCase):
 
     def test_play_button_is_circular_primary_and_takes_no_focus(self):
         button = self.timeline.play_button
+        self.timeline.show()
+        self.addCleanup(self.timeline.hide)
         self.assertEqual(button.width(), button.height())
-        self.assertEqual(button.property('semantic'), 'primary')
+        self.assertEqual(button.kind, 'primary')
+        self.assertTrue(button.is_circular())
         self.assertEqual(button.focusPolicy(), Qt.NoFocus)
         clicks = []
         self.timeline.playPauseRequested.connect(lambda: clicks.append(1))
@@ -132,10 +135,14 @@ class TimelineCase(unittest.TestCase):
         self.assertEqual(clicks, [1])
 
     def test_icon_follows_the_playing_state(self):
-        play = self.timeline.play_button.icon().pixmap(16, 16).toImage().pixelColor(8, 8)
+        button = self.timeline.play_button
+        self.assertEqual(button.icon_name(), 'play')
+        size = button.sizeHint()
         self.timeline.setPlaying(True)
-        pause = self.timeline.play_button.icon().pixmap(16, 16).toImage().pixelColor(8, 8)
-        self.assertEqual((play.name(), pause.name()), ('#ff0000', '#00ff00'))
+        self.assertEqual(button.icon_name(), 'pause')
+        self.assertEqual(button.sizeHint(), size, 'the same circle with the other icon')
+        self.timeline.setPlaying(False)
+        self.assertEqual(button.icon_name(), 'play')
 
     def test_seek_from_the_waveform_is_forwarded(self):
         seeks = []

@@ -7,11 +7,11 @@ close each element is to the Fomantic UI component it stands for.
 
 Two independent passes find the elements:
 
-  (a) a LIVE walk: every window, page, modal, popup and open drop-down list is built offscreen
+  (a) a LIVE walk: every window, page, modal and popup is built offscreen
       at its minimum size in zh-TW, and every widget in it is listed with its class, object
-      name, the semantic_qt component it is (if any), its dynamic properties and the states the
+      name, the app widget it is (if any), its dynamic properties and the states the
       stylesheet gives it (hover / pressed / focus / disabled / checked);
-  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whisperwriter/semantic_qt/.
+  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whisperwriter/ui/widgets/.
 
 `tools/semantic_gap_elements.py` is the hand-kept registry that says, per element kind, which
 Fomantic component and variation it is, its status (harness / styled / plain) and which states
@@ -164,7 +164,7 @@ def style_states(widget, app_rules):
 class Row:
     """One widget seen in one scene."""
     __slots__ = ('scene', 'cls', 'qt_base', 'module', 'object_name', 'props', 'text', 'rules',
-                 'states', 'sub_states', 'enabled', 'path')
+                 'states', 'sub_states', 'enabled', 'path', 'fomantic')
 
     def key(self):
         return element_key(self)
@@ -184,6 +184,10 @@ def describe(widget, scene, app_rules, path):
     row.cls = type(widget).__name__
     row.qt_base = qt_base(widget)
     row.module = type(widget).__module__
+    # an adapter in ui/widgets that subclasses a fomantic_qt class (`Toggle(Checkbox)`) is that
+    # fomantic_qt class: the first one along its MRO, module-qualified
+    row.fomantic = next((f'{c.__module__}.{c.__name__}' for c in type(widget).__mro__
+                         if c.__module__.startswith(FOMANTIC_PREFIX)), '')
     row.object_name = widget.objectName()
     row.props = {n: widget.property(n) for n in PROPERTY_NAMES
                  if isinstance(widget.property(n), str) and widget.property(n)}
@@ -209,7 +213,7 @@ FOMANTIC_PREFIX = 'fomantic_qt.'
 
 
 def element_key(row):
-    """The registry key of a widget: '<class>' or '<class>[role]' (semantic_qt classes keep
+    """The registry key of a widget: '<class>' or '<class>[role]' (the app's widget classes keep
     their own name; a plain Qt class is told apart by its semanticRole / variant)."""
     role = row.props.get('semanticRole')
     variant = row.props.get('semantic')
@@ -217,10 +221,13 @@ def element_key(row):
         # #16 (Task A3): a fomantic-qt widget is reported with its own class, module-qualified
         # (`fomantic_qt.button.Button`): the registry can then say which one a row is
         return f'{row.module}.{row.cls}'
+    if getattr(row, 'fomantic', ''):
+        # #198: the app's adapter over a fomantic_qt class is reported as that class
+        return row.fomantic
     key = row.cls
     # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
-    if row.module.startswith(('whisperwriter.semantic_qt', 'whisperwriter.ui.widgets')):
-        key = f'semantic_qt.{row.cls}'
+    if row.module.startswith(('whisperwriter.ui.widgets',)):
+        key = f'widgets.{row.cls}'
     if role:
         key += f'[{role}]'
     elif variant:
@@ -321,7 +328,9 @@ class Scenes:
         return rec, script
 
     def build(self):
-        from whisperwriter import semantic_qt as sq
+        from whisperwriter.ui.widgets.number_input import NumberInput
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whisperwriter.ui.widgets.form import Field
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter import update_ui
         from whisperwriter import updater
@@ -331,6 +340,9 @@ class Scenes:
         from whisperwriter.ui.app_window import AppWindow
         from whisperwriter.ui.rec_indicator import RecIndicator
         from whisperwriter.ui.updates_block import UpdatesBlock
+        from whisperwriter.ui.widgets.tiny_progress import TinyProgress
+        from whisperwriter.ui.widgets.choice_modal import ChoiceModal
+        from whisperwriter.ui.widgets.modal import Modal
 
         rec, script = self.recordings()
 
@@ -355,11 +367,52 @@ class Scenes:
         yield 'correction popup', popup, (), ()
 
         # -- modals
-        modal = sq.Modal('標題', '內容')
+        # the plain ones are fomantic-qt's Modal in a window of its own (no window to be in); a
+        # modal is shown first and its window is the scene
+        modal = Modal('標題', '內容')
         modal.add_action('取消', 'reject')
         modal.add_action('確定', 'accept', primary=True)
+        modal.show_modal()
         self.keep.append(modal)
-        yield 'modal / confirm', modal, (), ()
+        yield 'modal / confirm', modal.window(), (), ()
+
+        # the other shapes of the same family (#203): three actions, one action with a long
+        # text, the several-questions modal, and the notice with a link
+        from whisperwriter.i18n import translate
+        from whisperwriter.ui import settings_window as sw
+        three = Modal(translate('settings_window', sw.UNAPPLIED_TITLE),
+                         translate('settings_window', sw.UNAPPLIED_QUESTION))
+        three.add_action(translate('settings_window', 'Discard changes'), 'discard')
+        three.add_action(translate('settings_window', 'Keep editing'), 'reject')
+        three.add_action(translate('settings_window', 'Apply and close'), 'apply', primary=True)
+        three.show_modal()
+        self.keep.append(three)
+        yield 'modal / unapplied changes', three.window(), (), ()
+
+        told = Modal('匯入失敗', '無法讀取這個檔案。\n\n第 3 行：缺少「language」欄位，'
+                        '請確認檔案是由 WhisperNib 匯出的設定。')
+        told.add_action('確定', 'accept', primary=True)
+        told.show_modal()
+        self.keep.append(told)
+        yield 'modal / message', told.window(), (), ()
+
+        choice = ChoiceModal('設定需要你的選擇', '新版本改了兩個設定，請選擇舊設定要怎麼處理。')
+        choice.add_choice('speed', '速度', '舊的設定要換成哪一個？',
+                          [('fast', '快'), ('slow', '慢（建議）')], value='slow')
+        choice.add_choice('punct', '標點', '要不要自動加標點？',
+                          [('on', '要'), ('off', '不要')], value='on')
+        choice.add_action('稍後決定', 'reject')
+        choice.add_action('套用', 'accept', primary=True)
+        choice.show_modal()
+        self.keep.append(choice)
+        yield 'modal / settings upgrade (choices)', choice.window(), (), ()
+
+        from whisperwriter import models
+        prompt = update_ui.new_model_modal(
+            models.ModelRound('r9', 'whisper-turbo-zhtw r9', 'models-r9', 'https://example.invalid/card'))
+        prompt.show_modal()
+        self.keep.append(prompt)
+        yield 'modal / update prompt (new model)', prompt.window(), (), ()
 
         # -- the Updates page with an update under way (#144)
         for name, show in (('updates page / question', lambda c: c.start_update()),
@@ -382,11 +435,9 @@ class Scenes:
         host.setWindowTitle('host')
         host.resize(400, 300)
         host.show()
-        over = sq.Modal('標題', '內容', host)
+        over = Modal('標題', '內容', host)
         over.add_action('確定', 'accept', primary=True)
-        over.show()
-        for dimmer in host.findChildren(sq.Dimmer):
-            dimmer.finish()
+        over.show_modal()
         self.keep += [over, host]
         yield 'modal over a window (dimmer)', host, (), ()
 
@@ -394,16 +445,16 @@ class Scenes:
         states = QWidget()
         states.setWindowTitle('states')
         column = QVBoxLayout(states)
-        normal = sq.Field('Number', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
-        errored = sq.Field('Number (error)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        normal = Field('Number', NumberInput(0, 10, 1, 5), 'a tooltip')
+        errored = Field('Number (error)', NumberInput(0, 10, 1, 5), 'a tooltip')
         errored.set_error('out of range')
-        off = sq.Field('Number (disabled)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        off = Field('Number (disabled)', NumberInput(0, 10, 1, 5), 'a tooltip')
         off.set_enabled_with_reason(False, 'only with another setting')
-        done = sq.Progress()
-        done.set_success()
-        chips = sq.ChipEditor()
+        done = TinyProgress()
+        done.set_percent(100)
+        chips = ChipEditor()
         chips.set_text('alpha, beta')
-        keycaps = sq.ChipEditor(keycap=True)
+        keycaps = ChipEditor(keycap=True)
         keycaps.set_text('alpha, beta')
         for widget in (normal, errored, off, done, chips, keycaps):
             column.addWidget(widget)
@@ -428,11 +479,6 @@ class Scenes:
             menu.addAction(text)
         self.keep.append(menu)
         yield 'tray menu', menu, (), ()
-
-    def dropdown_lists(self, window):
-        """Open drop-down lists (the QComboBox popups) of `window`, to be walked as extras."""
-        from whisperwriter.semantic_qt import Dropdown
-        return [d.view().window() for d in window.findChildren(Dropdown)[:1]]
 
 
 def walk_everything():
@@ -466,14 +512,6 @@ def walk_everything():
             order = [f'{name} / {title}' for title, _page in pages] + ([f'{name} / frame'] if pages else [name])
             present = {row.scene for row, _ in found}
             scene_names += [n for n in order if n in present]
-        # the list a drop-down opens (a popup window of its own): open one and walk it
-        window = scenes.keep[0]
-        from whisperwriter.semantic_qt import Dropdown
-        combos = window.findChildren(Dropdown)
-        if combos:
-            view = combos[0].view()
-            rows += [row for row, _ in walk(view.window(), 'drop-down list (open)', app_rules)]
-            scene_names.append('drop-down list (open)')
     finally:
         for p in patches:
             p.stop()
@@ -508,8 +546,8 @@ def _root_name(func):
 
 
 def raw_widgets_in_source(package=PACKAGE):
-    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/semantic_qt/
-    and src/whisperwriter/ui/widgets/ (a call is a creation; an isinstance check or an import is not).
+    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/ui/widgets/
+    (a call is a creation; an isinstance check or an import is not).
 
     A constructor of a fomantic_qt class is not a raw Qt widget even when its name is one Qt also
     has (#16, Task A3): calls through a name or module alias imported from fomantic_qt are skipped."""
@@ -522,7 +560,7 @@ def raw_widgets_in_source(package=PACKAGE):
                 continue
             path = os.path.join(root, name)
             rel = os.path.relpath(path, package).replace(os.sep, '/')
-            if rel.startswith(('semantic_qt/', 'ui/widgets/')):
+            if rel.startswith(('ui/widgets/',)):
                 continue
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())

@@ -39,16 +39,17 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QPushButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from whisperwriter import error_log, simulate, skill_export, skill_install  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui import setting_actions, skill_buttons  # noqa: E402
-from whisperwriter.ui.stylesheet import ICON_ONLY, RED_VARIANT, VARIANT  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
 BASE_URL = 'model_options.api.base_url'
@@ -125,10 +126,10 @@ class Case(unittest.TestCase):
         self.assertFalse(group.busy(), 'the group never finished reading')
 
     def main(self):
-        return self.field.findChild(QPushButton, MAIN)
+        return self.field.findChild(Button, MAIN)
 
     def trash(self):
-        return self.field.findChild(QPushButton, TRASH)
+        return self.field.findChild(Button, TRASH)
 
     def trash_shown(self):
         return not self.trash().isHidden()
@@ -244,9 +245,9 @@ class StateTexts:
         self.open_page()
         trash = self.trash()
         self.assertEqual(trash.text(), '')
-        self.assertFalse(trash.icon().isNull())
-        self.assertEqual(trash.property(VARIANT), RED_VARIANT)
-        self.assertEqual(trash.property(ICON_ONLY), 'true')
+        self.assertEqual(trash.icon_name(), 'trash')
+        self.assertIsNotNone(trash.icon_rect())
+        self.assertEqual(trash.kind, 'red')
         word = self.expect('Remove from Claude Code', '從 Claude Code 移除')
         self.assertEqual(trash.toolTip(), word)
         self.assertEqual(trash.accessibleName(), word)

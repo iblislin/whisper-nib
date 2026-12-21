@@ -70,6 +70,7 @@ TABLE = {
     'recording_options.use_previous_context': (LIVE, 'continuous recorder, per session'),
     'post_processing.input_method': (RESTART, 'InputSimulator.__init__'),
     'post_processing.writing_key_press_delay': (LIVE, 'InputSimulator.typewrite per paste'),
+    'post_processing.paste_key_hold_ms': (LIVE, 'WindowsRoute.press_paste per paste (#184)'),
     'post_processing.remove_trailing_period': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.add_trailing_space': (LIVE, 'post_process_transcription per dictation'),
     'post_processing.collapse_punctuation': (LIVE, 'post_process_transcription per dictation'),
@@ -98,8 +99,8 @@ TABLE = {
     'misc.transcripts_low_priority': (LIVE, 'TranscriptQueue asks it when a job starts (#79)'),
     'correction_popup.hotkey': (LIVE, 'the hotkey controller re-registers it'),
     'correction_popup.history_length': (LIVE, 'CorrectionState.reload reads it per reload'),
-    'updates.auto_check': (RESTART, 'UpdateController is built once'),
-    'updates.channel': (RESTART, 'the updater is built once for a channel'),
+    'updates.auto_check': (LIVE, 'UpdateController.apply_settings starts / stops its timers (#209)'),
+    'updates.channel': (LIVE, 'UpdateController.apply_settings switches the updater (#209)'),
 }
 
 
@@ -117,7 +118,7 @@ class EverySettingSaysWhenItApplies(unittest.TestCase):
 
     def test_the_review_table_is_the_models_and_covers_all_of_them(self):
         got = {p: config_models.field_meta(p.split('.')).get('apply') for p in self.paths()}
-        self.assertEqual(len(TABLE), 66)     # control: the review covers all 66 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1)
+        self.assertEqual(len(TABLE), 67)     # control: the review covers all 67 (0.2.1 #60: +1, 0.2.2 #70: +1, #10: +1, fullwidth_comma: +1, #66: +1, #83: +1, #79: +1, #89: +1, 2026-12-14: +1, #71: +1, #5 numerals_to_digits: +1, #184 paste_key_hold_ms: +1)
         self.assertEqual(got, {p: level for p, (level, _why) in TABLE.items()})
 
     def test_the_levels_are_ordered_weakest_to_strongest(self):
@@ -181,6 +182,8 @@ PROOFS = {
          'test_with_the_setting_on_each_segment_gets_the_text_before_it',),
     'post_processing.writing_key_press_delay':
         ('test_apply_metadata:Typing.test_the_key_delay_is_read_per_paste',),
+    'post_processing.paste_key_hold_ms':
+        ('test_paste_hold:TheHeldChord.test_the_setting_is_read_for_each_paste',),
     **{f'post_processing.{name}': (POST,) for name in (
         'remove_trailing_period', 'add_trailing_space', 'collapse_punctuation',
         'exclamation_to_period', 'cjk_latin_spacing', 'remove_capitalization', 'replacements',
@@ -211,6 +214,14 @@ PROOFS = {
     'correction_popup.hotkey': ('test_winq_settings:Panel.test_a_hotkey_edit_re_registers_live',),
     'correction_popup.history_length':
         ('test_correction_history:LimitFromTheSetting.test_the_setting_is_read_again_on_every_reload',),
+    'updates.auto_check':
+        ('test_updates_tab:AppliedLive.test_turning_it_off_stops_both',
+         'test_updates_tab:AppliedLive.test_turning_it_on_starts_the_first_check_and_the_daily_timer',
+         'test_apply_dispatch:Dispatch.test_an_update_setting_reaches_the_update_controller'),
+    'updates.channel':
+        ('test_updates_tab:AppliedLive.test_an_rc_announced_on_beta_is_withdrawn_when_stable_is_chosen',
+         'test_updates_tab:AppliedLive.test_the_next_check_uses_the_new_channel',
+         'test_apply_dispatch:Dispatch.test_an_update_setting_reaches_the_update_controller'),
 }
 
 

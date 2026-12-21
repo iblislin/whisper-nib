@@ -27,16 +27,20 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import config_models
 from whisperwriter import resources
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import chord_labels
 from whisperwriter import transcription_timing
-from whisperwriter.semantic_qt import DividingHeader, Message, Progress, Table
-from whisperwriter.semantic_qt.detach import detach
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.header import DividingHeader
+from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.tiny_progress import TinyProgress
+from whisperwriter.ui.widgets.detach import detach
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui import theme
 from whisperwriter.ui.activity_heatmap import ActivityHeatmap
 from whisperwriter.ui.token_rate_chart import TokenRateChart
@@ -270,7 +274,7 @@ class ModelCell(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(theme.px(theme.LABEL_ICON_GAP_EM, _base(self)))
         self.label = _label(text)
-        self.bar = Progress(animated=False, tiny=True)
+        self.bar = TinyProgress()
         self.bar.set_percent(percent)
         self.bar.setToolTip(f'{percent:.0f} %')
         row.addWidget(self.label, 0, Qt.AlignVCenter)
@@ -334,7 +338,7 @@ class ResourceSampler(QObject):
                                    detail=f'{type(error).__name__}: {error}'))
         with sampling.lock:
             sampling.busy = False
-        relay.ready.emit(snapshot)
+        relay.deliver(snapshot)
 
     def close(self):
         """Close the meter on its own thread (the PDH query was opened there) and stop it."""
@@ -373,13 +377,11 @@ class StatusPage(QWidget):
         # two things the user can do; nothing is switched or saved on its own.
         self.failure_message = Message(None, '', variant='warning')
         self.failure_message.setObjectName('status_engine_failure')
-        self.failure_message.content.setTextFormat(Qt.PlainText)   # an error text, a file name
-        self.redownload_button = QPushButton(tr(REDOWNLOAD_MODEL))
+        self.redownload_button = Button(tr(REDOWNLOAD_MODEL), 'primary')
         self.redownload_button.setObjectName('status_redownload_model_button')
-        theme.mark(self.redownload_button, PRIMARY_VARIANT)
         self.redownload_button.clicked.connect(self.redownloadModelRequested)
         self.failure_message.add_action(self.redownload_button)
-        self.failure_settings_button = QPushButton(tr(OPEN_MODEL_SETTINGS))
+        self.failure_settings_button = Button(tr(OPEN_MODEL_SETTINGS))
         self.failure_settings_button.setObjectName('status_open_settings_button')
         self.failure_settings_button.clicked.connect(self.openSettingsRequested)
         self.failure_message.add_action(self.failure_settings_button)
@@ -389,9 +391,8 @@ class StatusPage(QWidget):
         # #65 the Model tab's 「可用的模型」, one click away
         self.no_model_message = Message(None, tr(NO_MODEL_HINT), variant='warning')
         self.no_model_message.setObjectName('status_no_model')
-        self.no_model_button = QPushButton(tr(OPEN_MODEL_DOWNLOAD))
+        self.no_model_button = Button(tr(OPEN_MODEL_DOWNLOAD), 'primary')
         self.no_model_button.setObjectName('status_open_model_download_button')
-        theme.mark(self.no_model_button, PRIMARY_VARIANT)
         self.no_model_button.clicked.connect(self.openSettingsRequested)
         self.no_model_message.add_action(self.no_model_button)
         self.no_model_message.hide()
@@ -399,10 +400,8 @@ class StatusPage(QWidget):
         # #13: the model in use recommends settings the user has not reviewed yet
         self.review_message = Message(None, '', variant='info')
         self.review_message.setObjectName('status_model_review')
-        self.review_message.content.setTextFormat(Qt.PlainText)    # a model id from a file name
-        self.review_button = QPushButton(tr(MODEL_REVIEW_OPEN))
+        self.review_button = Button(tr(MODEL_REVIEW_OPEN), 'primary')
         self.review_button.setObjectName('status_model_review_button')
-        theme.mark(self.review_button, PRIMARY_VARIANT)
         self.review_button.clicked.connect(self.modelReviewRequested)
         self.review_message.add_action(self.review_button)
         self.review_message.hide()
@@ -411,17 +410,15 @@ class StatusPage(QWidget):
         # (whisper-server, or the VAD model while VAD filter is on); the details are on 「診斷」
         self.path_message = Message(None, '', variant='warning')
         self.path_message.setObjectName('status_path_hint')
-        self.path_message.content.setTextFormat(Qt.PlainText)
         self.path_message.hide()
         layout.addWidget(self.path_message)
 
         # #53: the facts table has no use for a share column; the memory section (its own
         # heading and table) does. The item column takes only the width its labels need, the
         # same in both (`_align_item_columns`), so the value columns start at one x.
-        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)], stretch=(0, 1))
+        self.table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT)])
         self.memory_header = DividingHeader(tr(HEADING_MEMORY))
-        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)],
-                                  stretch=(0, 5, 3))
+        self.memory_table = Table([tr(HEADER_ITEM), tr(HEADER_CONTENT), tr(HEADER_SHARE)])
         self.dot = StatusDot()
         self.keys = KeyCaps()
         self.listening = QWidget()
@@ -439,7 +436,7 @@ class StatusPage(QWidget):
         self._children = {'memory': [], 'gpu_dedicated': [], 'gpu_shared': []}
         self._built = {}            # table -> [(key, label, indent, has_bar)] it was built from
         self._where = {}            # key -> (table, row)
-        self._bars = {}             # key -> its tiny Progress
+        self._bars = {}             # key -> its TinyProgress
         self._model_cell = None     # the model row's value cell while it carries the bar
         self._sync()
         # #16 / #73: the dictation calendar with its three totals comes right after the notices
@@ -572,7 +569,7 @@ class StatusPage(QWidget):
             else:
                 value, bar = self._texts.get(key, DASH), ''
                 if has_bar:
-                    bar = Progress(animated=False, tiny=True)
+                    bar = TinyProgress()
                     bar.set_percent(shares[key])
                     bar.setToolTip(f'{shares[key]:.0f} %')
                     self._bars[key] = bar
@@ -595,34 +592,24 @@ class StatusPage(QWidget):
             self._apply_tip(key)
 
     def _apply_tip(self, key):
-        """Put `_tips[key]` on the row's value cell (Table.set_text makes the text its tooltip)."""
+        """Put `_tips[key]` on the row's value cell (the app table shows a text cell's own text otherwise)."""
         if key in self._tips and key in self._where:
             table, row = self._where[key]
-            table.cell(row, 1).setToolTip(self._tips[key])
+            table.set_tooltip(row, 1, self._tips[key])
 
     def _set(self, key, text):
         self._texts[key] = text
         self._put(key, text)
 
-    def _item_cells(self, table):
-        return [table.header_cell(0)] + [table.cell(r, 0) for r in range(table.row_count())]
-
     def _align_item_columns(self):
         """#53: the item column is as wide as the widest label of EITHER table needs, so the
-        value columns of both start at the same x. Measured from the labels unwrapped (they wrap
-        inside their cell), so it follows the font, the scale and the language."""
-        width = 0
+        value columns of both start at the same x. Measured from the labels unwrapped (a px
+        width of the column, #205), so it follows the font, the scale and the language; the
+        column takes no extra width, the value column the rest."""
+        width = max(table.column_max_content(0) for table in (self.table, self.memory_table))
         for table in (self.table, self.memory_table):
-            for cell in self._item_cells(table):
-                wrapped = cell.wordWrap()
-                cell.setWordWrap(False)
-                width = max(width, cell.sizeHint().width())
-                cell.setWordWrap(wrapped)
-        # The grid's own column minimum: a cell's minimumWidth is not honoured by a column
-        # whose cells have the Ignored size policy (measured: the column stayed 0 wide).
-        # Table has no API for it, so reach its one QGridLayout.
-        for table in (self.table, self.memory_table):
-            table.findChild(QGridLayout).setColumnMinimumWidth(0, width)
+            if table.column_width(0) != width:
+                table.set_column_width(0, width)
 
     def refresh_facts(self):
         """The cheap rows, from main.py (GUI thread)."""

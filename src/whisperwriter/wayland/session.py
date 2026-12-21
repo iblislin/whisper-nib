@@ -9,3 +9,26 @@ def is_wayland(environ=None):
     environ = os.environ if environ is None else environ
     session = (environ.get('XDG_SESSION_TYPE') or '').lower()
     return session == 'wayland' or (session != 'x11' and bool(environ.get('WAYLAND_DISPLAY')))
+
+
+def is_gnome(environ=None):
+    """Whether the desktop is GNOME (XDG_CURRENT_DESKTOP lists it, e.g. 'ubuntu:GNOME')."""
+    environ = os.environ if environ is None else environ
+    return 'GNOME' in (environ.get('XDG_CURRENT_DESKTOP') or '').upper().split(':')
+
+
+def prefer_xwayland(environ=None):
+    """In a Wayland session with XWayland, run Qt's windows on XWayland (#180): sets
+    QT_QPA_PLATFORM to 'xcb' and returns it, or returns None and changes nothing. A platform the
+    user chose wins. Call before anything creates a QGuiApplication.
+
+    With Qt's own Wayland plugin the REC label takes the focus when it opens, and a dictation is then
+    judged `own-window` and not pasted: Wayland has no way to show a window that is never focused
+    (measured on GNOME 51, tools/gnome-test: Tool and SplashScreen windows are focused, ToolTip and
+    Popup are not shown at all without a parent window). On XWayland the label is an override-redirect
+    window, as on X11. packaging/linux/AppRun makes the same choice for the AppImage."""
+    environ = os.environ if environ is None else environ
+    if environ.get('QT_QPA_PLATFORM') or not is_wayland(environ) or not environ.get('DISPLAY'):
+        return None
+    environ['QT_QPA_PLATFORM'] = 'xcb'
+    return 'xcb'

@@ -19,6 +19,10 @@ repository.
 | `build_train_mix_r6.py` | the r6 mix: the teacher's public rows, the Common Voice 25 clips two teachers agree on, and the user's clips, without any row that touches an evaluation set by clip, sentence, speaker or decoded audio |
 | `pipeline_r6.sh`, `launch_r6.sh` | r6 (#111): the mix and its gates, arm A (recipe and data), arm B (A + distillation), smoke runs; GPU 1 only |
 | `test_distill.py`, `test_build_train_mix_r6.py` | CPU tests of the two above (the trainer wiring is in `test_train_main_cpu.py`) |
+| `noise_mix.py` | `--noise-pool`: background noise mixed into training rows at a seeded SNR, and the empty-label non-speech rows (#177 r7) |
+| `build_train_mix_r7.py`, `verify_nonspeech_r7.py` | the r7 mixes from r6's (minus the NTUML rows that share a text with NTUML300; r7 adds non-speech rows) and the gate on their empty rows |
+| `pipeline_r7.sh`, `launch_r7.sh` | r7 (#177): the two mixes and their gates, arm r7-noaug (r6's recipe) and arm r7 (+ noise), smoke runs; GPU 1 only |
+| `test_noise_mix.py`, `test_build_train_mix_r7.py` | CPU tests of the above (the trainer wiring is in `test_train_main_cpu.py`) |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
 | `test_ctc_aux.py`, `test_ctc_export.py` | CPU tests of the CTC loss (against stock `ctc_loss` and brute-force path enumeration), the gradients, and the export |
@@ -259,6 +263,31 @@ evaluation set or the dev clips, checks the finished mix again, and refuses to w
 first finds a row planted from the held-out data. `--extra-user-dir DIR --mix NAME` on the `mix` step makes
 another mix with one more user set appended; no other row changes.
 
+## Background noise and r7 (#177)
+
+| Option | Meaning |
+|---|---|
+| `--noise-pool MANIFEST` | a noise pool (`tools/r7_noise_pool.py`'s output: 16 kHz clips with `file`, `sha256`, `dur_s`). Off by default: nothing is mixed and the fingerprint is the one a run without it always had |
+| `--noise-prob P` | share of (row, pass) that gets noise (default 0.5) |
+| `--noise-snr-min`, `--noise-snr-max` | the SNR in dB, drawn uniformly in dB (default 0 and 30) |
+
+* Mixed in `WhisperASRDataset.__getitem__` after the resample and before the log-mel, so SpecAugment still
+  runs on top. Speech level = RMS of the whole clip; the noise clip is looped from a random offset; a mix
+  that would peak above 0.99 is scaled down as a whole (never clipped).
+* Every random number is an md5 of (seed, row index and audio path, pass, field): a resume mixes exactly
+  what the uninterrupted run would have, and the user's four copies of a clip get four different noises.
+* A row whose text is empty (a non-speech row) is never mixed; the dev set is never mixed.
+* The previous-text prompt never comes from an empty row (`pick_prev_index`); a mix without empty rows
+  picks exactly what it always picked.
+* The pool's manifest digest, its size, P and the SNR range are part of what a resume is compared on.
+
+```
+bash train/r7/launch_r7.sh mix-noaug     # r6's mix minus the NTUML rows listed in r7-drop-ntuml.sha, r6's gates
+bash train/r7/launch_r7.sh mix-r7        # the same + 2,300 empty-text non-speech rows from data/noise-pool-r7
+bash train/r7/launch_r7.sh noaug         # arm r7-noaug, detached; the same command again resumes it
+bash train/r7/launch_r7.sh r7            # arm r7 (+ noise), after r7-noaug (GPU 1 holds one run)
+```
+
 ## Checks
 
 ```
@@ -281,6 +310,7 @@ cd tools/gpu-train
 /tmp/resume-venv/bin/python -m unittest -v test_ctc_aux test_ctc_export  # a few seconds
 /tmp/resume-venv/bin/python -m unittest -v test_best_dev test_spec_augment test_merge_best_dev   # seconds
 /tmp/resume-venv/bin/python -m unittest -v test_distill test_build_train_mix_r6                  # seconds
+/tmp/resume-venv/bin/python -m unittest -v test_noise_mix test_build_train_mix_r7                # seconds
 RESUME_SMOKE_PROCESSOR=/path/to/dir-with-large-v3-tokenizer \
   /tmp/resume-venv/bin/python -m unittest -v test_train_main_cpu         # some minutes; "skipped" = no tokenizer found
 ```

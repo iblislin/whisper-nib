@@ -1381,6 +1381,25 @@ A built-in list of words OpenCC is known to damage even when they are right (是
     </message>
 </context>
 <context>
+    <name>config:post_processing.paste_key_hold_ms</name>
+    <message>
+        <source>Paste key hold time</source>
+        <translation>貼上按鍵的按住時間</translation>
+    </message>
+    <message>
+        <source>How long each key of the simulated paste shortcut (Ctrl+V) is held, in milliseconds. Ctrl goes down, then V, and each step waits this long before the next.
+
+Some programs, for example games, read the keyboard once per frame and miss very short key presses. If text does not reach such a program, raise this value.
+
+Every paste takes three times this long (50 ms: 0.15 s). 0 sends the keys as fast as possible.</source>
+        <translation>模擬貼上快捷鍵（Ctrl+V）的每個按鍵按住多久，單位是毫秒。先按下 Ctrl，再按下 V，每一步都等這麼久才做下一步。
+
+有些程式（例如遊戲）每個畫面影格只讀一次鍵盤，會漏掉太短的按鍵。文字貼不進這類程式時，請把這個值調高。
+
+每次貼上會多花這個時間的三倍（50 毫秒：0.15 秒）。0 是盡快送出按鍵。</translation>
+    </message>
+</context>
+<context>
     <name>config:post_processing.remove_capitalization</name>
     <message>
         <source>Remove capitalization</source>
@@ -1648,14 +1667,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Which versions are offered.
 • stable: released versions only.
-• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.
-
-Takes effect after the program restarts.</source>
+• beta: also release candidates (-rc.N, e.g. 0.2.0-rc.1), and still the release that follows them.</source>
         <translation>提供哪些版本。
 • stable：只提供正式版本。
-• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。
-
-程式重新啟動後生效。</translation>
+• beta：也提供候選版本（-rc.N，例如 0.2.0-rc.1），以及它們之後的正式版本。</translation>
     </message>
 </context>
 <context>
@@ -1728,6 +1743,10 @@ Takes effect after the program restarts.</source>
         <translation>Flash attention 只在 GPU 上執行時有作用：請先把「運算裝置」設為 GPU。</translation>
     </message>
     <message>
+        <source>Only has an effect when the text is pasted: with any other Input method the keys of the paste shortcut are not sent.</source>
+        <translation>只在貼上文字時有作用：「輸入方式」是其他選項時，不會送出貼上快捷鍵的按鍵。</translation>
+    </message>
+    <message>
         <source>Text adjustments</source>
         <translation>文字調整</translation>
     </message>
@@ -1742,6 +1761,10 @@ Takes effect after the program restarts.</source>
     <message>
         <source>Feedback</source>
         <translation>提示</translation>
+    </message>
+    <message>
+        <source>Compatibility</source>
+        <translation>相容性</translation>
     </message>
     <message>
         <source>Model</source>
@@ -2487,6 +2510,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 在最前面</translation>
     </message>
     <message>
+        <source>Pasting is not set up</source>
+        <translation>還沒設定貼上</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2571,6 +2598,10 @@ This cannot be undone.</source>
         <translation>桌面環境沒有讓 WhisperNib 按下貼上鍵，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>GNOME lets WhisperNib press the paste key only after you allow it once, so the text was not pasted</source>
+        <translation>GNOME 要你先允許一次，WhisperNib 才能按下貼上鍵，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2647,6 +2678,10 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
     </message>
     <message>
+        <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
+        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
+    </message>
+    <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
         <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
     </message>
@@ -2719,6 +2754,10 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿</translation>
     </message>
     <message>
+        <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
+        <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
+    </message>
+    <message>
         <source>The system font is used</source>
         <translation>改用系統字型</translation>
     </message>
@@ -2769,6 +2808,17 @@ This cannot be undone.</source>
     <message>
         <source>[Details]</source>
         <translation>［詳細］</translation>
+    </message>
+</context>
+<context>
+    <name>inputs</name>
+    <message>
+        <source>Add </source>
+        <translation>新增 </translation>
+    </message>
+    <message>
+        <source>No results found.</source>
+        <translation>找不到符合的項目。</translation>
     </message>
 </context>
 <context>
@@ -2948,8 +2998,8 @@ This cannot be undone.</source>
         <translation>要以系統管理員身分執行 WhisperNib 嗎？</translation>
     </message>
     <message>
-        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Recording options.</source>
-        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 錄音」關掉。</translation>
+        <source>Then the hotkey works while a program that runs as administrator is in front.&lt;br&gt;&lt;br&gt;Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs an administrator&apos;s password there. While WhisperNib runs as administrator, files cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › Compatibility.</source>
+        <translation>這樣以系統管理員權限執行的程式在前面時，快捷鍵也能用。&lt;br&gt;&lt;br&gt;之後每次啟動 WhisperNib 都會跳出 Windows 的 UAC 詢問；一般使用者帳號要在那裡輸入系統管理員的密碼。WhisperNib 以系統管理員身分執行時，無法從檔案總管把檔案拖進 WhisperNib。可以在「設定 › 其他 › 相容性」關掉。</translation>
     </message>
     <message>
         <source>Switch to run as administrator</source>
@@ -3125,8 +3175,24 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>檢查中…</translation>
     </message>
     <message>
+        <source>Waiting to be checked</source>
+        <translation>等待檢查</translation>
+    </message>
+    <message>
         <source>Download failed</source>
         <translation>下載失敗</translation>
+    </message>
+    <message>
+        <source>Checking… {percent}%</source>
+        <translation>檢查中… {percent}%</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>重新檢查</translation>
+    </message>
+    <message>
+        <source>Read every model file again and compare it with the release&apos;s checksums</source>
+        <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
     </message>
     <message>
         <source>Downloading…</source>
@@ -3171,6 +3237,12 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Older</source>
         <translation>舊版</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n model(s), {downloaded} downloaded</source>
+        <translation>
+            <numerusform>%n 個模型，{downloaded} 個已下載</numerusform>
+        </translation>
     </message>
     <message>
         <source>WhisperNib</source>
@@ -3511,8 +3583,8 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
 <context>
     <name>run_as_admin_block</name>
     <message>
-        <source>Administrator rights</source>
-        <translation>系統管理員權限</translation>
+        <source>Compatibility</source>
+        <translation>相容性</translation>
     </message>
     <message>
         <source>Run as administrator</source>
@@ -3569,71 +3641,6 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
     <message>
         <source>Task Scheduler ended with exit code {code}.</source>
         <translation>工作排程器結束，結束碼 {code}。</translation>
-    </message>
-</context>
-<context>
-    <name>semantic_qt</name>
-    <message>
-        <source>Delete</source>
-        <translation>刪除</translation>
-    </message>
-    <message>
-        <source>Add a word, press Enter</source>
-        <translation>新增一個詞，按 Enter 加入</translation>
-    </message>
-    <message>
-        <source>Add</source>
-        <translation>加入</translation>
-    </message>
-    <message>
-        <source>Duplicate item</source>
-        <translation>重複的項目</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n item(s)</source>
-        <translation>
-            <numerusform>共 %n 項</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Item {number}: {message}</source>
-        <translation>第 {number} 項：{message}</translation>
-    </message>
-    <message>
-        <source>OK</source>
-        <translation>確定</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Default (now: {path})</source>
-        <translation>預設（目前：{path}）</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>預設</translation>
-    </message>
-    <message>
-        <source>All Files (*)</source>
-        <translation>所有檔案 (*)</translation>
-    </message>
-    <message>
-        <source>Browse…</source>
-        <translation>瀏覽…</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>清除</translation>
-    </message>
-    <message>
-        <source>Choose a folder</source>
-        <translation>選擇資料夾</translation>
-    </message>
-    <message>
-        <source>Choose a file</source>
-        <translation>選擇檔案</translation>
     </message>
 </context>
 <context>
@@ -4783,10 +4790,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>第 {index} 次口述：{rate} token/秒</translation>
     </message>
     <message>
-        <source>Rolling median: {value} tokens/s</source>
-        <translation>移動中位數：{value} token/秒</translation>
-    </message>
-    <message>
         <source>Median of those shown: {value} tokens/s</source>
         <translation>圖上各次的中位數：{value} token/秒</translation>
     </message>
@@ -4797,10 +4800,6 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Each dictation</source>
         <translation>每次口述</translation>
-    </message>
-    <message>
-        <source>Rolling median ({n} dictations)</source>
-        <translation>移動中位數（{n} 次）</translation>
     </message>
     <message>
         <source>Median {value} tokens/s</source>
@@ -5405,6 +5404,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法啟動安裝程式（{error}）</translation>
     </message>
     <message>
+        <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>
+        <translation>無法連上 GitHub：模型清單與檢查碼是上次取得的內容。</translation>
+    </message>
+    <message>
         <source>Update failed: {error}. The current version stays in use.</source>
         <translation>更新失敗：{error}。仍使用目前的版本。</translation>
     </message>
@@ -5478,6 +5481,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Windows still has to finish an earlier installation the next time it restarts. Restart Windows first, then update</source>
         <translation>Windows 還有先前安裝的檔案要等重新開機才能處理，請先重新開機再更新</translation>
+    </message>
+    <message>
+        <source>Windows policy on this computer forbids installing programs ({policy}). Ask whoever manages it to allow the installation, then update again</source>
+        <translation>這台電腦的 Windows 原則禁止安裝程式（{policy}）。請洽管理這台電腦的人，請他允許安裝，再更新一次</translation>
     </message>
     <message>
         <source>Other programs still use files of WhisperNib: {programs}. Close them, then update again</source>
@@ -5618,6 +5625,71 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The model file {name} is in a folder whose path has non-ASCII characters, which this whisper-server cannot open here and which has no short ASCII name either. Move the file to a folder whose path has only ASCII characters, or turn on 8.3 short names for the drive.</source>
         <translation>模型檔 {name} 所在資料夾的路徑含有非 ASCII 字元，這個 whisper-server 在此無法開啟，而且該路徑也沒有 ASCII 短檔名。請把檔案移到路徑只含 ASCII 字元的資料夾，或為該磁碟機啟用 8.3 短檔名</translation>
+    </message>
+</context>
+<context>
+    <name>widgets</name>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Add a word, press Enter</source>
+        <translation>新增一個詞，按 Enter 加入</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>Duplicate item</source>
+        <translation>重複的項目</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s)</source>
+        <translation>
+            <numerusform>共 %n 項</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Item {number}: {message}</source>
+        <translation>第 {number} 項：{message}</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Default (now: {path})</source>
+        <translation>預設（目前：{path}）</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>All Files (*)</source>
+        <translation>所有檔案 (*)</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>瀏覽…</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Choose a folder</source>
+        <translation>選擇資料夾</translation>
+    </message>
+    <message>
+        <source>Choose a file</source>
+        <translation>選擇檔案</translation>
     </message>
 </context>
 <context>

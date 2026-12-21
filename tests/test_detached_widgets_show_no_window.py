@@ -12,7 +12,7 @@ dimmer that is removed) inside a shown window, with the `ShownWindows` recorder 
 requires that no top-level widget is shown.
 
 The last test is a scan: `src/` has no bare `setParent(None)`; it goes through
-`whisperwriter.semantic_qt.detach.detach`, which hides first.
+`whisperwriter.ui.widgets.detach.detach`, which hides first.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_detached_widgets_show_no_window.py
 """
@@ -32,7 +32,7 @@ zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -41,9 +41,12 @@ from test_settings_widgets import patched_config  # noqa: E402
 from test_status_page import FACTS  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter import resources  # noqa: E402
-from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button, is_loading, set_loading  # noqa: E402
+from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
 
 SRC = os.path.join(REPO, 'src', 'whisperwriter')
 MB = 2 ** 20
@@ -175,11 +178,11 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
             self.assertNoWindow(page, change)
         self.assertEqual(len(page._tables), 1)
 
-    # semantic_qt/form.py: Field.set_badge ----------------------------------------------------
+    # ui/widgets/form.py: Field.set_badge ----------------------------------------------------
     def test_a_field_that_loses_its_badge_shows_no_window(self):
         for title in ('Input method', None):
             with self.subTest(title=title):
-                field = self.host(sq.Field(title, QLabel('control')), height=200)
+                field = self.host(Field(title, QLabel('control')), height=200)
                 field.set_badge('Restart required')
                 settle()
 
@@ -191,27 +194,27 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
                 self.assertNoWindow(field, change)
                 self.assertIsNone(field.badge_text())
 
-    # semantic_qt/loading.py: set_loading -----------------------------------------------------
+    # ui/widgets/buttons.py: set_loading ------------------------------------------------------
     def test_a_button_that_stops_loading_shows_no_window(self):
         host = self.host(QWidget(), height=200)
         QVBoxLayout(host)
-        button = QPushButton('Go')
+        button = Button('Go')
         host.layout().addWidget(button)
         settle()
-        sq.set_loading(button, True)
+        set_loading(button, True)
         settle()
 
         def toggle():
-            sq.set_loading(button, False)
-            sq.set_loading(button, True)                # on and off again in one turn
-            sq.set_loading(button, False)
+            set_loading(button, False)
+            set_loading(button, True)                # on and off again in one turn
+            set_loading(button, False)
 
         self.assertNoWindow(host, toggle)
-        self.assertFalse(sq.is_loading(button))
+        self.assertFalse(is_loading(button))
 
     # ui/widgets/chip_editor.py ---------------------------------------------------------------
     def test_a_chip_editor_that_loses_chips_shows_no_window(self):
-        editor = self.host(sq.ChipEditor(), height=300)
+        editor = self.host(ChipEditor(), height=300)
         editor.set_rows([('a',), ('b',), ('c',), ('d',)])
         settle()
 
@@ -232,11 +235,11 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
 
         self.assertNoWindow(table, refill)
 
-    # semantic_qt/dimmer.py -------------------------------------------------------------------
+    # ui/widgets/dimmer.py -------------------------------------------------------------------
     def test_a_dimmer_that_is_removed_shows_no_window(self):
         window = self.host(QWidget(), height=200)
-        dimmer = sq.Dimmer(window)
-        dimmer.show()
+        dimmer = Dimmer(window)
+        dimmer.fade_in()
         settle()
         self.assertNoWindow(window, dimmer.remove)
 
@@ -244,7 +247,7 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
     def test_no_source_file_detaches_a_widget_with_a_bare_set_parent_none(self):
         """Every removal goes through `detach` (which hides first); the one file allowed to call
         `setParent(None)` is the helper itself."""
-        allowed = {os.path.join('semantic_qt', 'detach.py')}
+        allowed = {os.path.join('ui', 'widgets', 'detach.py')}
         pattern = re.compile(r'\bsetParent\(\s*None\s*\)')
         found, scanned = [], 0
         for folder, _dirs, files in os.walk(SRC):
@@ -261,12 +264,12 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
                         if pattern.search(line.split('#', 1)[0]):
                             found.append(f'{relative}:{n}')
         self.assertGreater(scanned, 50, 'the scan read almost nothing')
-        self.assertEqual(found, [], 'use whisperwriter.semantic_qt.detach.detach(widget): ' + ', '.join(found))
+        self.assertEqual(found, [], 'use whisperwriter.ui.widgets.detach.detach(widget): ' + ', '.join(found))
 
     def test_the_scan_finds_a_bare_call_when_there_is_one(self):
         """The control of the scan: the helper itself holds the call, so a scan that did not
         look at it would be the one that found nothing."""
-        with open(os.path.join(SRC, 'semantic_qt', 'detach.py'), encoding='utf-8') as f:
+        with open(os.path.join(SRC, 'ui', 'widgets', 'detach.py'), encoding='utf-8') as f:
             self.assertRegex(f.read(), r'setParent\(\s*None\s*\)')
 
 

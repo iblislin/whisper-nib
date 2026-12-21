@@ -3,7 +3,7 @@
 """
 The application-wide look: Semantic UI 2.5.0 (tokens in `ui/tokens.py`, one stylesheet in
 `ui/stylesheet.py`), plus WhisperWriter's own choices on top of it (one base font size, the
-field label size, the tray menu font, the bundled tick and caret images).
+field label size, the tray menu font, the bundled tick image).
 
 Every colour, radius, padding and font weight comes from semantic-ui-css 2.5.0 (MIT) via
 `ui.tokens`; docs/ui-theme.md says which rule each value comes from. This module
@@ -16,7 +16,7 @@ import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPalette
-from PySide6.QtWidgets import QApplication, QStyledItemDelegate
+from PySide6.QtWidgets import QApplication
 
 from whisperwriter import app_paths
 from whisperwriter.ui import stylesheet as _sheet
@@ -166,24 +166,21 @@ HEATMAP_LABEL_GAP_EM = 0.5       # between the names and the grid
 # area fill in PRIMARY, grid lines in the table's row border, axis names like the heatmap's.
 CHART_HEIGHT_EM = 12             # the painted plot area, with its axis names
 CHART_AREA_ALPHA = 0.2           # of PRIMARY under the line
-CHART_LINE_EM = 0.16             # the line's width (about 2 px at 13 pt)
+CHART_LINE_EM = 0.06             # the line's width: a hairline, about 1 logical px at 13 pt, as thin as
+#                                  the app's other strokes (#193; `px()` never gives less than 1)
 CHART_POINT_EM = 0.3             # the hovered point's radius (a lone point's too)
 CHART_GRID = TABLE_ROW_BORDER    # the horizontal grid lines
 CHART_AXIS = BORDER_SEGMENT      # the two axis lines
 CHART_LABEL_FONT_EM = SESSION_HEADER_FONT_EM         # tick names, `.ui.sub.header`
 CHART_LABEL_GAP_EM = 0.5         # between the tick names and the plot
-# #95: the median line and the rolling-median curve, and the legend that names them
-CHART_MEDIAN = ORANGE            # the dashed horizontal median line (`.orange` of Fomantic)
-CHART_MEDIAN_LINE_EM = 0.12      # its width: thinner than the data, it is a reference
+# #95: the median line and the legend that names it (#193 took the rolling-median curve away)
+CHART_MEDIAN = GREY              # the dashed horizontal median line (`.grey` of Fomantic, #767676)
+CHART_MEDIAN_LINE_EM = 0.12      # its width: about 2 px at 13 pt, so the dashes read next to the hairline data
 CHART_MEDIAN_DASH = (4, 3)       # dash and gap, in line widths (Qt's custom dash pattern unit)
-CHART_TREND = GREEN              # the rolling-median curve (`.green` of Fomantic)
-CHART_TREND_LINE_EM = 0.2        # its width: above the data's 0.16, it is the reading
 CHART_LEGEND_SWATCH_EM = 1.6     # the line sample before a legend entry
 CHART_LEGEND_GAP_EM = 1.0        # between two legend entries
 
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
-CARET_IMAGE = 'theme-caret-down.png'
-CARET_UP_IMAGE = 'theme-caret-up.png'
 
 
 def _px(em, base_px):
@@ -197,20 +194,13 @@ def asset_url(name):
 
 def mark(button, variant):
     """Give a button one of Semantic's variants and make an already-polished one restyle."""
+    if hasattr(button, 'set_variant'):          # a fomantic-qt button (ui/widgets/buttons.py)
+        button.set_variant(variant or 'default')
+        return button
     button.setProperty(VARIANT, variant)
     button.style().unpolish(button)
     button.style().polish(button)
     return button
-
-
-def style_combo_items(combo):
-    """Let the stylesheet's dropdown item rules reach combo's list.
-
-    Fusion's combo box draws its list with a private delegate that ignores
-    `QAbstractItemView::item` padding and colours (seen in an offscreen grab, 2026-12-05);
-    a QStyledItemDelegate honours them. semantic_qt.Dropdown does this itself.
-    """
-    combo.setItemDelegate(QStyledItemDelegate(combo))
     return combo
 
 
@@ -229,12 +219,11 @@ def build_stylesheet(base_px):
     menu_font_px = max(base_px, round(base_px * MENU_FONT_PT / BASE_FONT_PT))
     label_font_px = max(base_px, round(base_px * LABEL_FONT_PT / BASE_FONT_PT))
     return _sheet.build_stylesheet(
-        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE), caret_url=asset_url(CARET_IMAGE),
-        menu_font_px=menu_font_px, label_font_px=label_font_px,
-        caret_up_url=asset_url(CARET_UP_IMAGE))
+        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE),
+        menu_font_px=menu_font_px, label_font_px=label_font_px)
 
 
-def configure_fomantic(app):
+def configure_fomantic(app, font=None):
     """Give fomantic-qt the application's em size and font families (#16, Task A2).
 
     fomantic-qt resolves every em/rem length against one process-wide root (14 px by default)
@@ -243,11 +232,24 @@ def configure_fomantic(app):
     fallbacks of `app_font_families` included (since fomantic-qt 0.4.0 it takes the whole list; with
     the first one alone Chinese text got whatever face the system picked). The call has to
     come before the first fomantic_qt widget exists (the configuration is frozen by it);
-    apply_theme calls it right after the font is set, and no widget is built here.
+    apply_theme calls it first, with the font it is about to set (`font`; the app's own when
+    None), before the style, the palette or the font change: each of those makes every live
+    widget lay itself out again, and a fomantic-qt table that does so freezes the configuration
+    (#205: a test that themed the app after another had left a settings window alive). The
+    progress text is regular weight, not Fomantic's bold (`PROGRESS_FONT_WEIGHT`, maintainer
+    2026-12-20), through fomantic-qt's theme variables. A form field's label is a little larger
+    than the base font (`LABEL_FONT_PT`, #16 F4; Fomantic's own is a little smaller), through
+    `form.labelFontSize`.
     """
     import fomantic_qt
-    font = app.font()
-    fomantic_qt.configure(em_px=QFontInfo(font).pixelSize(), families=font.families())
+    font = app.font() if font is None else font
+    base_px = QFontInfo(font).pixelSize()
+    fomantic_qt.configure(
+        em_px=base_px, families=font.families(),
+        variables={'progress.labelFontWeight': PROGRESS_FONT_WEIGHT,
+                   'progress.progressFontWeight': PROGRESS_FONT_WEIGHT,
+                   # a length of the 14 px design (fomantic-qt scales it with the root em)
+                   'form.labelFontSize': f'{LABEL_FONT_PT / BASE_FONT_PT * 14:.4f}px'})
 
 
 def apply_theme(app):
@@ -258,7 +260,15 @@ def apply_theme(app):
     stylesheet would look different per platform. Semantic UI is a light theme, so the
     colour scheme is pinned to light; otherwise a dark Windows setting would give the
     palette's light text on the stylesheet's white inputs.
+
+    fomantic-qt is configured FIRST: a fomantic widget that already exists (a window kept from
+    before) lays itself out in answer to the style change below and would freeze the default
+    root em (#16 F7).
     """
+    font = app.font()
+    font.setFamilies(app_font_families())
+    font.setPointSize(BASE_FONT_PT)
+    configure_fomantic(app, font)       # first: see configure_fomantic
     set_style(app, 'Fusion')
     hints = app.styleHints()
     if hasattr(hints, 'setColorScheme'):
@@ -280,12 +290,8 @@ def apply_theme(app):
     palette.setColor(QPalette.ToolTipBase, QColor(POPUP_BACKGROUND))
     palette.setColor(QPalette.ToolTipText, QColor(0, 0, 0, round(0.87 * 255)))
     app.setPalette(palette)
-    font = app.font()
-    font.setFamilies(app_font_families())
-    font.setPointSize(BASE_FONT_PT)
     app.setFont(font)
     base_px = QFontInfo(font).pixelSize()
-    configure_fomantic(app)
     set_style_sheet(app, build_stylesheet(base_px))
     # Tooltip font, the scroll bars' fade, plain tooltips wrapped (ui/widgets/theme_helpers.py).
     install_theme_helpers(app)

@@ -56,6 +56,11 @@ The underlying facts:
    An owner with several signals gets them back through `relay.send('name', ...)` and `reemit`.
    **Never hand a worker a bound `<signal>.emit`**, not even the relay's: PySide's bound emit does
    not keep its sender alive (#134). Pass the relay or `relay.send`.
+   **The worker reports with `relay.deliver(value)` or `relay.send('name', ...)`, never
+   `relay.ready.emit`** (#183, core 1949791): at exit PySide destroys every QObject Python owns, the
+   relays included whatever holds them, so `WorkerRelay` closes in an atexit handler that runs
+   before PySide's clean-up and waits for an emit in progress; only those two methods see it.
+   Pinned by `tests/test_worker_relay.py::TheProgramExitsWhileWorkersReport`.
    The relay is the only QObject a worker may hold last: `WorkerRelay` keeps every instance until the
    GUI thread can free it (#151). Two connected QObjects freed on two threads at once crash, so do not
    give a worker a QObject of another class.
@@ -65,7 +70,7 @@ The underlying facts:
    Scan: `tests/test_worker_scan.py` (also rule 6's `deleteLater`). A new helper that runs its
    caller's function on a thread is added to its `HANDOFFS`; an exception goes into `ALLOWED` with
    its reason. It cannot see a widget behind a plain value (a reader that closes over one).
-4. **Never detach a widget with a bare `setParent(None)`.** Use `semantic_qt/detach.py`
+4. **Never detach a widget with a bare `setParent(None)`.** Use `ui/widgets/detach.py`
    `detach(widget, delete=...)`: it hides first, so a widget that is still shown never becomes a
    top-level window for a moment (on Windows a flash with a title bar per widget, #14, #114).
    Scan: `tests/test_detached_widgets_show_no_window.py`.

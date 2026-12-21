@@ -328,7 +328,7 @@ class TheSetting(unittest.TestCase):
         buttons = setting.field.action_buttons
         self.assertEqual(len(buttons), 1)
         self.assertEqual(buttons[0].text(), '試聽')
-        self.assertFalse(buttons[0].icon().isNull())             # Phosphor `play`
+        self.assertIsNotNone(buttons[0].icon_rect())             # Phosphor `play`
         with open(os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'settings_window.py'), encoding='utf-8') as f:
             self.assertNotIn('noise_on_completion', f.read())
         # the button sits right of the switch in the field's row (a wide window: at the minimum

@@ -105,39 +105,7 @@ CHECKBOX_LABEL_GAP_EM = 1.85714 - 17 / 14   # padding-left minus the box itself
 # `.ui.input > input { line-height: 1.21428571em }`: the text line of a single-line input.
 INPUT_LINE_HEIGHT_EM = 1.21428571
 
-# -- checkbox.css: .ui.toggle.checkbox --------------------------------------------------------
-TOGGLE_TRACK_REM = (3.5, 1.5)            # label:before width, height
-TOGGLE_KNOB_REM = 1.5                    # label:after width = height
-TOGGLE_KNOB_ON_LEFT_REM = 2.15           # input:checked ~ label:after { left: 2.15rem }
-TOGGLE_LABEL_PADDING_REM = 4.5           # label { padding-left: 4.5rem }
-TOGGLE_TRACK_OFF = 'rgba(0, 0, 0, 0.05)'
-TOGGLE_TRACK_HOVER = 'rgba(0, 0, 0, 0.15)'   # :hover and :focus
-TOGGLE_TRACK_ON = PRIMARY
-TOGGLE_TRACK_ON_FOCUS = PRIMARY_FOCUS
-TOGGLE_KNOB = '#FFFFFF'
-TOGGLE_KNOB_EDGE = 'rgba(34, 36, 38, 0.15)'  # its 1px inset shadow and 1px drop shadow
-TOGGLE_SLIDE_MS = 300                    # transition: left 0.3s ease
-
-# -- slider.css / slider.variables (Fomantic-UI 2.9.4): .ui.slider ------------------------------
-# `@height` 21px = 1.5rem (the thumb is `@thumbHeight`, the same), `@trackHeight` 5.6px = 0.4rem,
-# `@trackPositionTop` 7.7px = 0.55rem (the track's top inside the 1.5rem line, so the thumb and
-# the track share a centre).
-SLIDER_THUMB_REM = 1.5
-SLIDER_TRACK_HEIGHT_REM = 0.4
-SLIDER_TRACK_TOP_REM = 0.55
-SLIDER_TRACK = 'rgba(0, 0, 0, 0.05)'     # @trackColor
-SLIDER_TRACK_RADIUS_PX = 4               # @trackBorderRadius, at the 14 px rem (scaled)
-SLIDER_FILL = '#1B1C1D'                  # @trackFillColor
-SLIDER_FILL_DISABLED = '#CCCCCC'         # @disabledTrackFillColor
-SLIDER_THUMB = '#FFFFFF'                 # @white: the thumb at rest
-SLIDER_THUMB_HOVER = '#F2F2F2'           # @whiteHover: `.thumb:hover` and the slider's `:focus`
-# @thumbShadow: `0 1px 2px 0 rgba(34,36,38,.15), 0 0 0 1px rgba(34,36,38,.15) inset`; the
-# thumb's `background-image: linear-gradient(transparent, rgba(0,0,0,.05))`.
-SLIDER_THUMB_EDGE = 'rgba(34, 36, 38, 0.15)'
-SLIDER_THUMB_SHADE = 0.05
-SLIDER_THUMB_FADE_MS = 300               # @thumbTransitionDuration: `background 0.3s ease`
-# The slider module's `pageMultiplier` default: PageUp / PageDown move this many steps.
-SLIDER_PAGE_STEPS = 2
+# -- slider (#16 F9): the look and the input rules are fomantic-qt's `slider` module ----------
 # Not Fomantic (a `.ui.slider` is as wide as its container): the width a slider asks for where
 # a form hands a widget only its size hint, and the least it can be squeezed to.
 SLIDER_WIDTH_EM = 18
@@ -162,14 +130,11 @@ PROMPT_PADDING_EM = (0.5833, 0.833)
 PROMPT_FONT_REM = 0.85714286
 PROMPT_ARROW_EM = 0.6666
 
-# -- header.css: .ui.dividing.header (rc.5: a settings section) ---------------------------------
-# `.ui.header` { font-size: 1.28571429rem; font-weight: 700; margin: calc(2rem - .14285714em) 0
-# 1rem }, `.ui.dividing.header` { border-bottom: 1px solid rgba(34, 36, 38, .15); padding-bottom:
-# .21428571rem }. The top margin is 2rem - .14285714em of the header's own font size.
-DIVIDING_HEADER_FONT_REM = 1.28571429
-DIVIDING_HEADER_BORDER = 'rgba(34, 36, 38, 0.15)'
-DIVIDING_HEADER_PADDING_BOTTOM_REM = 0.21428571
-DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * DIVIDING_HEADER_FONT_REM, 1.0)   # (top, bottom)
+# -- header.css: .ui.dividing.header (#16 F7: drawn by fomantic-qt's Header) ----------------------
+# `.ui.header` { margin: calc(2rem - .14285714em) 0 1rem } at the header's font size 1.28571429rem:
+# the margin belongs to the container, fomantic-qt's Header is the border box only, so
+# ui/widgets/header.py lays it out. (top, bottom) in rem.
+DIVIDING_HEADER_MARGIN_REM = (2 - 0.14285714 * 1.28571429, 1.0)
 
 # -- site.variables: @mutedTextColor (the help line under a field) -------------------------------
 HINT_TEXT = 'rgba(0, 0, 0, 0.6)'
@@ -243,18 +208,14 @@ KEYCAP_PADDING_EM = (0.5833, 0.833)
 KEYCAP_GAP_EM = 0.25                     # between a key and the "+" (WhisperWriter's choice)
 LIGHT_TEXT = 'rgba(0, 0, 0, 0.4)'
 
-# -- progress.css: .ui.progress (default size) ---------------------------------------------------
+# -- progress.css: what the program's own painted bars still take (the bars of the windows are
+# fomantic-qt's: the tiny one is `ui/widgets/tiny_progress.py`, the labelled one `labelled_progress.py`)
 PROGRESS_TRACK = 'rgba(0, 0, 0, 0.1)'
 PROGRESS_RADIUS_PX = 4                   # 0.28571429rem
-PROGRESS_BAR_HEIGHT_EM = 1.75            # .ui.progress .bar { height: 1.75em }
-PROGRESS_BAR_MIN_WIDTH_EM = 2.5          # .ui.progress .bar:not(:empty) { min-width: 2.5em }
-PROGRESS_BAR = PRIMARY                   # .ui.primary.progress .bar
-PROGRESS_LABEL_TEXT = TEXT               # .ui.progress > .label (bold, centred)
-PROGRESS_LABEL_GAP_EM = 0.2              # .ui.progress > .label { margin-top: .2em }
-PROGRESS_SUCCESS = '#21BA45'             # .ui.progress.success .bar
-PROGRESS_SUCCESS_TEXT = '#1A531B'        # .ui.progress.success > .label
-PROGRESS_ERROR = '#DB2828'               # .ui.progress.error .bar
-PROGRESS_ERROR_TEXT = '#912D2B'          # .ui.progress.error > .label
+# The weight of every progress text: the label and the percentage in the bar. Fomantic's is `bold`
+# (`@labelFontWeight`, `@progressFontWeight`); the maintainer chose regular (2026-12-20).
+# `theme.configure_fomantic` passes it to fomantic-qt's variables of the same names.
+PROGRESS_FONT_WEIGHT = 'normal'
 # `.ui.tiny.progress`: font-size @tiny (12/14 rem), `.bar { height: @tinyBarHeight }` (progress.variables
 # 0.5em); its bar holds no text, so `.bar:not(:empty)`'s 2.5em minimum does not apply
 PROGRESS_TINY_FONT_EM = 0.85714286
@@ -267,43 +228,13 @@ PROGRESS_SMALL_BAR_HEIGHT_EM = 1.0
 # hint, so a tiny one asks for this width (em of its own font): WhisperWriter's own choice
 PROGRESS_TINY_WIDTH_EM = 9
 PROGRESS_FILL_MS = 100                   # transition: width .1s ease
-PROGRESS_ACTIVE_MS = 2000                # .ui.active.progress .bar::after: progress-active 2s
-PROGRESS_SHEEN = '#FFFFFF'
-PROGRESS_SHEEN_OPACITY = 0.3             # @keyframes progress-active 0% { opacity: .3 }
 
-# -- modal.css: .ui.tiny.modal -------------------------------------------------------------------
-MODAL_BACKGROUND = '#FFFFFF'
-MODAL_WIDTH_PX = 510                     # .ui.tiny.modal at >= 992px, at 1rem = 14 px (scaled)
-MODAL_HEADER_TEXT = 'rgba(0, 0, 0, 0.85)'
-MODAL_HEADER_PADDING_REM = (1.25, 1.5)
-MODAL_HEADER_FONT_EM = 1.3               # .ui.tiny.modal > .header:not(.ui)
-MODAL_DIVIDER = 'rgba(34, 36, 38, 0.15)'  # header border-bottom, actions border-top
-MODAL_CONTENT_PADDING_REM = 1.5
-MODAL_CONTENT_LINE_HEIGHT = 1.4
-MODAL_ACTIONS_BACKGROUND = '#F9FAFB'
-MODAL_ACTIONS_PADDING_REM = 1.0
+# -- modal.css, what a message's actions still take from it (the modal itself is fomantic-qt's)
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
-# -- dimmer.css: .ui.dimmer (the page dimmer behind a modal, Fomantic 2.9.4) --------------------
-DIMMER_BACKGROUND = 'rgba(0, 0, 0, 0.85)'
-DIMMER_FADE_MS = 500                     # animation-duration .5s; transition: all .5s linear
-DIMMER_INVERTED_BACKGROUND = 'rgba(255, 255, 255, 0.85)'    # .ui.inverted.dimmer
-
-# -- button.css .ui.loading.button + loader.css (Fomantic 2.9.4) ---------------------------------
-LOADER_SIZE_EM = 1.28571429              # ::before / ::after width and height
-LOADER_BORDER_EM = 0.2                   # border: .2em solid ...
-LOADER_MS = 600                          # animation: loader 0.6s infinite linear
-LOADER_TRACK = 'rgba(0, 0, 0, 0.15)'     # ::before ring
-LOADER_TRACK_BASIC = 'rgba(0, 0, 0, 0.1)'    # .ui.basic.loading.button::before
-LOADER_ARC = '#FFFFFF'                   # ::after, color: #fff
-LOADER_ARC_BASIC = '#767676'             # .ui.basic.loading.button::after
-
-# -- loader.css: .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4) -----------------
-LOADER_SPINNER_EM = 2.28571429           # .ui.loader::before / ::after width and height (rem)
-LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the ring
-LOADER_RING_ARC = '#767676'              # .ui.loader::after border-color
-LOADER_RING_TRACK = 'rgba(0, 0, 0, 0.1)'                    # .ui.inverted.dimmer > .ui.loader::before
-LOADER_RING_TRACK_ON_DARK = 'rgba(255, 255, 255, 0.15)'     # .ui.dimmer > .ui.loader::before
+# -- loader.css: the words of a .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4);
+# the ring is fomantic-qt's (`ui/widgets/loader.py`)
+LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the 2.28571429rem ring
 LOADER_TEXT = 'rgba(0, 0, 0, 0.87)'                         # .ui.inverted.dimmer > .ui.loader
 LOADER_TEXT_ON_DARK = 'rgba(255, 255, 255, 0.9)'            # .ui.dimmer > .ui.loader
 
@@ -361,7 +292,7 @@ ENGRAVE_INK = LIGHT_TEXT
 # logo's own constants (icons.LOGO_FLOOR / LOGO_SHADOW / LOGO_HIGHLIGHT, which
 # tests/test_logo_banner.py holds to assets/logo/make_logo.py), imported rather than copied, so a
 # new logo colour reaches the bar by itself. Windows keep Fomantic's `ui progress`
-# (PROGRESS_BAR, PROGRESS_TRACK above); only the floating label takes this.
+# (fomantic-qt's bars, PROGRESS_TRACK above); only the floating label takes this.
 PROGRESS_GROOVE_FLOOR = _icons.LOGO_FLOOR            # the filled part's floor (colours "2c")
 PROGRESS_GROOVE_WALL = _icons.LOGO_SHADOW            # the groove's upper inner wall
 PROGRESS_GROOVE_RIM = _icons.LOGO_HIGHLIGHT          # the lit rim below it (white)
@@ -372,7 +303,7 @@ PROGRESS_GROOVE_TRACK_INK = ENGRAVE_INK              # the unfilled track: the l
 LOGO_REFERENCE_BASE_PX = 17
 LOGO_SIZE_EM = 96 / LOGO_REFERENCE_BASE_PX
 # Duration scale: WhisperWriter's own, for animations Fomantic does not define (rc.5 item 18).
-# A duration that a Fomantic CSS rule defines (TOGGLE_SLIDE_MS, FOCUS_FADE_MS, ...) is copied
+# A duration that a Fomantic CSS rule defines (FOCUS_FADE_MS, SCROLLBAR_FADE_MS, ...; the toggle's slide is fomantic-qt's) is copied
 # one-to-one from that rule and is not on this scale.
 DURATION_FAST_MS = 300
 DURATION_BASE_MS = 600
@@ -527,24 +458,6 @@ DROP_ZONE_ICON_EM = 3.0
 DROP_ZONE_ICON_GAP_EM = 0.5
 DROP_ZONE_STRIP_ICON_EM = 1.5
 DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
-
-# -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
-MESSAGE_BACKGROUND = '#F8F8F9'
-MESSAGE_TEXT = TEXT
-MESSAGE_BORDER = 'rgba(34, 36, 38, 0.22)'   # box-shadow 0 0 0 1px … inset, drawn as a border
-MESSAGE_PADDING_EM = (1.0, 1.5)
-MESSAGE_RADIUS_PX = RADIUS_PX               # .28571429rem
-MESSAGE_HEADER_FONT_EM = 1.14285714         # .ui.message .header:not(.ui)
-MESSAGE_HEADER_GAP_EM = 0.25                # .ui.message .header + p { margin-top: .25em }
-MESSAGE_CONTENT_OPACITY = 0.85              # .ui.message p { opacity: .85 }
-# variant: (background, text, border) from .ui.<variant>.message; header colours below
-MESSAGE_VARIANTS = {
-    'info': ('#F8FFFF', '#276F86', '#A9D5DE'),
-    'warning': ('#FFFAF3', '#573A08', '#C9BA9B'),
-    'positive': ('#FCFFF5', '#2C662D', '#A3C293'),
-}
-MESSAGE_HEADER_TEXT = {'info': '#0E566C', 'warning': '#794B02', 'positive': '#1A531B'}
-
 
 def px(em, base_px):
     """An em/rem length in logical pixels for a base font of base_px (never below 1)."""

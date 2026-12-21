@@ -1,0 +1,297 @@
+From 5b553f7af4a689d65700244a4753161ef71cc625 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 11:05:05 +0800
+Subject: [PATCH 13/13] examples : stream-decode adapter, offline pass and
+ overlap options
+
+whisper-stream-decode gets --adapter (load a GGUF adapter and set it on
+the stream), --offline FILE (transcribe every take once more with
+whisper_full, beam 5 and best of 5 as WhisperNib's final pass, on the
+same model or on --offline-model, writing text and token ids) and
+--overlap (start that pass on a second thread at the release, while the
+stream still runs its last steps, to time the wait after the release).
+--api-test checks the adapter calls (61 checks with --adapter).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ examples/stream-decode/stream-decode.cpp | 178 ++++++++++++++++++++++-
+ 1 file changed, 172 insertions(+), 6 deletions(-)
+
+diff --git a/examples/stream-decode/stream-decode.cpp b/examples/stream-decode/stream-decode.cpp
+index 8176a0b..a592785 100644
+--- a/examples/stream-decode/stream-decode.cpp
++++ b/examples/stream-decode/stream-decode.cpp
+@@ -11,6 +11,14 @@
+ //   whisper-stream-decode -m model.bin -f take.f32 [-f more.f32 ...]   one take, files back to back
+ //   whisper-stream-decode -m model.bin -L takes.tsv                     one take per line: name<TAB>path.f32
+ //   whisper-stream-decode -m model.bin --api-test                       misuse returns error codes
++//
++// --adapter FILE runs the stream with a LoRA adapter (whisper_stream_set_adapter). --offline FILE also
++// transcribes every take once more with whisper_full (beam 5, best of 5, as WhisperNib's final pass)
++// on the same model, which never sees the adapter, or with --offline-model PATH on a second model,
++// and writes one JSON line per take (text, token ids, time) to FILE. With --overlap the offline pass
++// starts on a second thread when the last sound has been fed (the release), while the stream still
++// runs its due steps and its finish; the line then also has release_ms (release to offline text) and
++// stream_ms (release to the stream's last text).
+ 
+ #include "whisper.h"
+ #include "whisper-stream.h"
+@@ -22,6 +30,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <map>
++#include <thread>
+ #include <string>
+ #include <vector>
+ 
+@@ -81,11 +90,12 @@ struct take {
+ };
+ 
+ struct options {
+-    std::string model, out, list;
++    std::string model, out, list, adapter, offline, offline_model;
+     std::vector<std::string> inputs;
+     int n_threads = 4, chunk = 480, pad = 50, gpu_device = 0;
+     double cut_after = 24.0;
+     bool use_gpu = true, flash_attn = true, tanh_gelu = false, empty = true, api_test = false, quiet = false;
++    bool overlap = false;
+     const char * language = "zh";
+ };
+ 
+@@ -93,8 +103,9 @@ void usage(const char * argv0) {
+     fprintf(stderr,
+         "usage: %s -m model.bin (-f audio.f32 [-f more.f32 ...] | -L takes.tsv) [-o out.jsonl]\n"
+         "       [-t threads] [-ng] [-nfa] [-dev N] [--tanh] [--chunk samples] [--pad frames|-1]\n"
+-        "       [--no-empty] [--cut-after s] [-l lang] [-q]\n"
+-        "   or: %s -m model.bin --api-test\n", argv0, argv0);
++        "       [--no-empty] [--cut-after s] [-l lang] [-q] [--adapter file.gguf]\n"
++        "       [--offline out.jsonl [--offline-model model.bin] [--overlap]]\n"
++        "   or: %s -m model.bin [--adapter file.gguf] --api-test\n", argv0, argv0);
+ }
+ 
+ bool read_f32(const std::string & path, std::vector<float> & out) {
+@@ -110,9 +121,66 @@ bool read_f32(const std::string & path, std::vector<float> & out) {
+     return ok;
+ }
+ 
++// the offline pass: whisper_full on the whole take, WhisperNib's final-pass decoding parameters
++// (beam 5, best of 5, temperature 0 with the 0.2 fallback, timestamps, no prompt)
++struct offline_pass {
++    whisper_context * ctx   = nullptr;
++    whisper_state   * state = nullptr;
++    FILE * fo = nullptr;
++    std::vector<double> ms, release_ms;
++    std::string text;
++    std::vector<whisper_token> tokens;
++    std::chrono::steady_clock::time_point done;
++
++    void write(const std::string & name, double release, double stream) {
++        if (!fo) return;
++        std::string extra;
++        if (release >= 0) {
++            char b[96];
++            snprintf(b, sizeof b, ", \"release_ms\": %.1f, \"stream_ms\": %.1f", release, stream);
++            extra = b;
++        }
++        fprintf(fo, "{\"take\": %s, \"text\": %s, \"tokens\": %s, \"ms\": %.1f%s}\n", json_str(name.c_str()).c_str(),
++                json_str(text.c_str()).c_str(), json_tokens(tokens.data(), (int) tokens.size()).c_str(), ms.back(), extra.c_str());
++    }
++
++    bool run(const options & o, const std::string & name, const std::vector<float> & pcm) {
++        whisper_full_params fp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
++        fp.n_threads        = o.n_threads;
++        fp.language         = o.language;
++        fp.beam_search.beam_size = 5;
++        fp.greedy.best_of   = 5;
++        fp.temperature      = 0.0f;
++        fp.temperature_inc  = 0.2f;
++        fp.no_timestamps    = false;
++        fp.suppress_nst     = true;
++        fp.print_progress   = false;
++        fp.print_realtime   = false;
++        fp.print_timestamps = false;
++        fp.print_special    = false;
++        const auto t0 = std::chrono::steady_clock::now();
++        if (whisper_full_with_state(ctx, state, fp, pcm.data(), (int) pcm.size()) != 0) {
++            fprintf(stderr, "whisper_full failed on %s\n", name.c_str());
++            return false;
++        }
++        done = std::chrono::steady_clock::now();
++        ms.push_back(std::chrono::duration<double, std::milli>(done - t0).count());
++        text.clear();
++        tokens.clear();
++        for (int i = 0; i < whisper_full_n_segments_from_state(state); ++i) {
++            text += whisper_full_get_segment_text_from_state(state, i);
++            for (int j = 0; j < whisper_full_n_tokens_from_state(state, i); ++j) {
++                tokens.push_back(whisper_full_get_token_id_from_state(state, i, j));
++            }
++        }
++        return true;
++    }
++};
++
+ struct runner {
+     options & o;
+     whisper_stream * s;
++    offline_pass * off = nullptr;
+     FILE * fo = nullptr;
+     std::map<std::string, std::vector<double>> ms; // block_ms etc. per kind
+     std::vector<double> step_total;                // block steps: block + ahead + decode
+@@ -169,13 +237,36 @@ struct runner {
+             if (!read_f32(f, pcm)) { fprintf(stderr, "cannot read %s\n", f.c_str()); return false; }
+         }
+         if (!check(whisper_stream_reset(s), "reset")) return false;
++        const bool overlap = off && o.overlap;
++        std::thread th;
++        bool off_ok = true;
++        std::chrono::steady_clock::time_point t_rel;
+         for (size_t at = 0; at < pcm.size(); at += o.chunk) {
+             const int n = (int) std::min<size_t>(o.chunk, pcm.size() - at);
+             if (!check(whisper_stream_feed(s, pcm.data() + at, n), "feed")) return false;
+-            if (!drain(tk.name)) return false;
++            if (overlap && at + n == pcm.size()) {
++                // the release: the offline pass starts now, the stream runs what is still due
++                t_rel = std::chrono::steady_clock::now();
++                th = std::thread([&]() { off_ok = off->run(o, tk.name, pcm); });
++            }
++            if (!drain(tk.name)) { if (th.joinable()) th.join(); return false; }
++        }
++        const bool fin_ok = check(whisper_stream_finish(s, 0), "finish");
++        if (fin_ok) record(tk.name, "finish");
++        if (overlap) {
++            const double stream_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_rel).count();
++            th.join();
++            if (!fin_ok || !off_ok) return false;
++            const double rel = std::chrono::duration<double, std::milli>(off->done - t_rel).count();
++            off->release_ms.push_back(rel);
++            off->write(tk.name, rel, stream_ms);
++        } else {
++            if (!fin_ok) return false;
++            if (off) {
++                if (!off->run(o, tk.name, pcm)) return false;
++                off->write(tk.name, -1, -1);
++            }
+         }
+-        if (!check(whisper_stream_finish(s, 0), "finish")) return false;
+-        record(tk.name, "finish");
+         if (!o.quiet) {
+             whisper_stream_text t;
+             whisper_stream_get_text(s, &t);
+@@ -291,6 +382,38 @@ int api_test(whisper_context * ctx, const options & o) {
+     // the status text of the new code
+     expect(strcmp(whisper_stream_status_str(WHISPER_STREAM_ERR_ABORTED), "decoding aborted") == 0 ? 0 : 1, 0, "status text");
+ 
++    // the adapter (API version 3): loading, and switching only at the start of a piece
++    {
++        int ast = 0;
++        expect(whisper_stream_adapter_load(nullptr, "x", &ast) == nullptr ? ast : 0, WHISPER_STREAM_ERR_ARG, "adapter_load NULL ctx");
++        expect(whisper_stream_adapter_load(ctx, nullptr, &ast) == nullptr ? ast : 0, WHISPER_STREAM_ERR_ARG, "adapter_load NULL path");
++        expect(whisper_stream_adapter_load(ctx, "/nonexistent/adapter.gguf", &ast) == nullptr ? ast : 0, WHISPER_STREAM_ERR_ADAPTER, "adapter_load missing file");
++        expect(whisper_stream_set_adapter(nullptr, nullptr), WHISPER_STREAM_ERR_ARG, "set_adapter NULL stream");
++        expect(whisper_stream_reset(s), WHISPER_STREAM_OK, "reset before set_adapter");
++        expect(whisper_stream_set_adapter(s, nullptr), WHISPER_STREAM_OK, "set_adapter NULL (none)");
++        whisper_stream_adapter_free(nullptr);
++        if (!o.adapter.empty()) {
++            whisper_stream_adapter * a = whisper_stream_adapter_load(ctx, o.adapter.c_str(), &ast);
++            expect(a ? WHISPER_STREAM_OK : ast, WHISPER_STREAM_OK, "adapter_load");
++            if (a) {
++                expect(whisper_stream_set_adapter(s, a), WHISPER_STREAM_OK, "set_adapter at the start of a take");
++                expect(whisper_stream_feed(s, pcm.data(), 16000*4 + 481), WHISPER_STREAM_OK, "feed with the adapter");
++                expect(whisper_stream_set_adapter(s, nullptr), WHISPER_STREAM_ERR_STATE, "set_adapter with sound fed");
++                expect(whisper_stream_step(s, &ev), WHISPER_STREAM_OK, "step 1 with the adapter");
++                expect(ev, WHISPER_STREAM_EVENT_BLOCK, "step 1 with the adapter event");
++                expect(whisper_stream_set_adapter(s, nullptr), WHISPER_STREAM_ERR_STATE, "set_adapter with kept frames");
++                expect(whisper_stream_finish(s, 0), WHISPER_STREAM_OK, "finish with the adapter");
++                expect(whisper_stream_set_adapter(s, nullptr), WHISPER_STREAM_OK, "set_adapter after finish");
++                expect(whisper_stream_set_adapter(s, a), WHISPER_STREAM_OK, "set_adapter again");
++                expect(whisper_stream_reset(s), WHISPER_STREAM_OK, "reset keeps the adapter");
++                whisper_stream_free(s);
++                s = nullptr;
++                whisper_stream_adapter_free(a);
++            }
++        }
++    }
++    expect(strcmp(whisper_stream_status_str(WHISPER_STREAM_ERR_ADAPTER), "adapter not usable with this model or stream") == 0 ? 0 : 1, 0, "adapter status text");
++
+     whisper_stream_free(s);
+     fprintf(stderr, "api-test: %d checks, %d failed\n", checks, fails);
+     printf("{\"api_test\": %s, \"checks\": %d, \"failed\": %d}\n", fails ? "\"FAIL\"" : "\"PASS\"", checks, fails);
+@@ -323,6 +446,10 @@ int main(int argc, char ** argv) {
+         else if (a == "--cut-after")     o.cut_after = atof(next());
+         else if (a == "--api-test")      o.api_test = true;
+         else if (a == "-q")              o.quiet = true;
++        else if (a == "--adapter")       o.adapter = next();
++        else if (a == "--offline")       o.offline = next();
++        else if (a == "--offline-model") o.offline_model = next();
++        else if (a == "--overlap")       o.overlap = true;
+         else { usage(argv[0]); return 2; }
+     }
+     if (o.model.empty() || (!o.api_test && o.inputs.empty() && o.list.empty()) || o.chunk <= 0) {
+@@ -346,6 +473,17 @@ int main(int argc, char ** argv) {
+         return rc;
+     }
+ 
++    whisper_stream_adapter * adapter = nullptr;
++    if (!o.adapter.empty()) {
++        int ast = 0;
++        adapter = whisper_stream_adapter_load(ctx, o.adapter.c_str(), &ast);
++        if (!adapter) {
++            fprintf(stderr, "whisper_stream_adapter_load: %s\n", whisper_stream_status_str(ast));
++            whisper_free(ctx);
++            return 1;
++        }
++    }
++
+     std::vector<take> takes;
+     if (!o.list.empty()) {
+         FILE * f = fopen(o.list.c_str(), "r");
+@@ -379,7 +517,29 @@ int main(int argc, char ** argv) {
+         return 1;
+     }
+ 
++    if (adapter) {
++        const int rc = whisper_stream_set_adapter(s, adapter);
++        if (rc != WHISPER_STREAM_OK) {
++            fprintf(stderr, "whisper_stream_set_adapter: %s\n", whisper_stream_status_str(rc));
++            return 1;
++        }
++    }
++
++    offline_pass off;
++    whisper_context * ctx_off = nullptr;
++    if (!o.offline.empty()) {
++        if (!o.offline_model.empty()) {
++            ctx_off = whisper_init_from_file_with_params_no_state(o.offline_model.c_str(), cp);
++            if (!ctx_off) { fprintf(stderr, "cannot load %s\n", o.offline_model.c_str()); return 1; }
++        }
++        off.ctx   = ctx_off ? ctx_off : ctx;
++        off.state = whisper_init_state(off.ctx);
++        off.fo    = fopen(o.offline.c_str(), "w");
++        if (!off.state || !off.fo) { fprintf(stderr, "cannot start the offline pass\n"); return 1; }
++    }
++
+     runner r(o, s);
++    if (off.ctx) r.off = &off;
+     if (!o.out.empty()) {
+         r.fo = fopen(o.out.c_str(), "w");
+         if (!r.fo) { fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 1; }
+@@ -407,10 +567,16 @@ int main(int argc, char ** argv) {
+     add("step_ms", r.step_total);
+     for (const auto & kv : r.ms) add(kv.first + "_ms", kv.second);
+     add("passes", r.passes);
++    add("offline_ms", off.ms);
++    add("release_ms", off.release_ms);
+     summary += ok ? ", \"result\": \"ok\"}" : ", \"result\": \"error\"}";
+     printf("%s\n", summary.c_str());
+ 
+     whisper_stream_free(s);
++    whisper_stream_adapter_free(adapter);
++    if (off.fo) fclose(off.fo);
++    if (off.state) whisper_free_state(off.state);
++    whisper_free(ctx_off);
+     whisper_free(ctx);
+     return ok ? 0 : 1;
+ }
+-- 
+2.56.1
+

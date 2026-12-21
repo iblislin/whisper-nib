@@ -222,8 +222,8 @@ class TheForm(unittest.TestCase):
                 self.assertEqual(low.widget.width(), high.widget.width())
                 # the toggle is in the title row, at its right end, level with the title
                 toggle = high.unlimited_toggle
-                self.assertIs(toggle.parentWidget(), high.field._title_row)
-                self.assertGreater(at(toggle).x(), at(high.field.label).x())
+                self.assertIs(toggle.parentWidget(), high.field.form)     # a label-row widget
+                self.assertGreater(at(toggle).x(), at(high.field.form).x())
                 self.assertLess(at(toggle).y(), at(high.widget).y())
                 self.assertGreaterEqual(at(toggle).x() + toggle.width(),
                                         at(high.widget).x() + high.widget.width() - 2)
@@ -263,11 +263,12 @@ class TheForm(unittest.TestCase):
         w.resize(w.minimumSize())
         APP.processEvents()
         high = w.settings[MAX]
-        row = high.field._title_row
-        toggle, label = high.unlimited_toggle, high.field.label
-        self.assertLessEqual(label.geometry().right(), toggle.geometry().left())
-        self.assertLessEqual(toggle.geometry().right(), row.width())
-        self.assertGreaterEqual(label.width(), label.sizeHint().width())
+        form = high.field.form
+        toggle = high.unlimited_toggle
+        # the title stays one line, left of the toggle, and the toggle is whole inside the row
+        self.assertEqual(form.label_lines(), [high.field.label_text()])
+        self.assertLessEqual(toggle.geometry().right() + 1, form.width())
+        self.assertLess(toggle.geometry().top(), form.input_rect().top())     # in the label row
         self.assertGreaterEqual(toggle.width(), toggle.sizeHint().width())
 
     def test_a_maximum_not_above_the_minimum_marks_both_and_blocks_saving(self):

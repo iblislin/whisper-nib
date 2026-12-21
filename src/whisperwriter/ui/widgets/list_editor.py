@@ -20,17 +20,18 @@ as it was, so merely opening and saving never rewrites the stored value.
 from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QFontMetrics
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QSizePolicy,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSizePolicy,
     QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
     QWidget,
 )
 
-from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
-from whisperwriter.semantic_qt.toggle import Toggle, paint_toggle, toggle_track_size
+from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ROLE
+from .buttons import Button
 from .colour import qcolor
 from .fonts import pin_base_font
+from .toggle import Toggle, paint_toggle, toggle_size
 
 TEXT = 'text'
 TOGGLE = 'toggle'
@@ -77,16 +78,10 @@ class _CellDelegate(QStyledItemDelegate):
             if opt.widget:
                 opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
             checked = bool(index.data(_VALUE))
-            width, height = toggle_track_size(self.editor.base_px())
-            scale = min(1.0, (option.rect.height() - 4) / height)
-            w, h = width * scale, height * scale
-            track = QRectF(option.rect.center().x() - w / 2, option.rect.center().y() - h / 2, w, h)
-            painter.save()
-            painter.setRenderHint(painter.RenderHint.Antialiasing)
-            if not self.editor.isEnabled():
-                painter.setOpacity(tokens.DISABLED_OPACITY)
-            paint_toggle(painter, track, 1.0 if checked else 0.0, checked, self.editor.base_px())
-            painter.restore()
+            # fomantic-qt centres its lane in the cell and fades it itself when disabled;
+            # `row_height` keeps every row taller than the lane.
+            paint_toggle(painter, QRectF(option.rect), checked,
+                         'default' if self.editor.isEnabled() else 'disabled')
             return
         super().paint(painter, option, index)
 
@@ -125,9 +120,9 @@ class ListEditor(QWidget):
         self._validate_row = validate_row or (lambda row: None)
         self.unique = unique
         self.duplicate_message = duplicate_message if duplicate_message is not None else \
-            QCoreApplication.translate('semantic_qt', 'Duplicate item')
+            QCoreApplication.translate('widgets', 'Duplicate item')
         self._count_text = count_text or (
-            lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
+            lambda n: QCoreApplication.translate('widgets', '%n item(s)', '', n))
         self._visible_rows = visible_rows
         self._original_value = ''
         self._original_rows = []
@@ -169,7 +164,7 @@ class ListEditor(QWidget):
         pin_base_font(self.view, header)
         header.setStretchLastSection(False)
         header.setSectionsMovable(False)
-        track_w, _ = toggle_track_size(base)
+        track_w = toggle_size().width()
         for i, column in enumerate(self.columns):
             if column.kind == TEXT:
                 header.setSectionResizeMode(i, QHeaderView.Stretch)
@@ -220,8 +215,8 @@ class ListEditor(QWidget):
                     toggle = Toggle(column.title)
                     self.tools.addWidget(toggle, 0)
                     self.add_toggles[i] = toggle
-            self.add_button = QPushButton(add_label if add_label is not None
-                                          else QCoreApplication.translate('semantic_qt', 'Add'))
+            self.add_button = Button(add_label if add_label is not None
+                                     else QCoreApplication.translate('widgets', 'Add'))
             self.add_button.clicked.connect(self.add_from_inputs)
             self.tools.addWidget(self.add_button, 0)
         self.add_prompt = PromptLabel()
@@ -238,7 +233,7 @@ class ListEditor(QWidget):
     def row_height(self):
         base = self.base_px()
         return max(QFontMetrics(self.font()).lineSpacing() + 2 * tokens.px(0.45, base),
-                   toggle_track_size(base)[1] + 6)
+                   toggle_size().height() + 6)
 
     def _fit_height(self):
         header = 0 if self.view.isHeaderHidden() else self.view.header().sizeHint().height()
@@ -276,7 +271,7 @@ class ListEditor(QWidget):
                 item.setText(c, '')
             else:
                 item.setText(c, str(value))
-        item.setToolTip(self.delete_column, QCoreApplication.translate('semantic_qt', 'Delete'))
+        item.setToolTip(self.delete_column, QCoreApplication.translate('widgets', 'Delete'))
         item.setSizeHint(0, QSize(0, self.row_height()))
         return item
 
@@ -412,7 +407,7 @@ class ListEditor(QWidget):
                 item.setBackground(c, error_brush if message else QBrush())
                 item.setForeground(c, error_text if message else QBrush())
             if message and not first:
-                first = QCoreApplication.translate('semantic_qt', 'Item {number}: {message}').format(
+                first = QCoreApplication.translate('widgets', 'Item {number}: {message}').format(
                     number=r + 1, message=message)
         self._filling = False
         return first

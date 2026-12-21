@@ -829,6 +829,123 @@ class MainSmoke(unittest.TestCase):
         cfg = WhisperConfig.from_pretrained(self.base)
         self.assertEqual((cfg.decoder_layers, cfg.num_mel_bins), (3, 128))
 
+    # ------------------------------------------------------------------ --noise-pool (#177 r7)
+
+    def noise_pool(self):
+        d = os.path.join(self.tmp, "pool")
+        os.makedirs(os.path.join(d, "wav"), exist_ok=True)
+        rng = np.random.RandomState(5)
+        with open(os.path.join(d, "manifest.jsonl"), "w", encoding="utf-8") as f:
+            for i in range(3):
+                sf.write(os.path.join(d, "wav", f"n{i}.wav"), (rng.randn(12000) * 0.2).astype("float32"), 16000)
+                f.write(json.dumps({"file": f"wav/n{i}.wav", "sha256": f"n{i}", "dur_s": 0.75}) + "\n")
+        return os.path.join(d, "manifest.jsonl")
+
+    def add_empty_rows(self, n=2):
+        """Append non-speech rows (empty text) to the test manifest, as build_train_mix_r7.py does."""
+        rng = np.random.RandomState(9)
+        with open(os.path.join(self.data, "manifest.jsonl"), "a", encoding="utf-8") as f:
+            for i in range(n):
+                sf.write(os.path.join(self.data, f"ns{i}.wav"), (rng.randn(16000) * 0.01).astype("float32"), 16000)
+                f.write(json.dumps({"audio": f"ns{i}.wav", "text": "", "duration": 1.0}) + "\n")
+
+    @contextlib.contextmanager
+    def spy_noise(self):
+        import noise_mix
+        real = noise_mix.NoiseMixer.__call__
+        seen = []
+
+        def spy(mixer, audio, key, epoch, text):
+            out = real(mixer, audio, key, epoch, text)
+            seen.append({"key": key, "epoch": epoch, "text": text, "changed": out is not audio
+                         and not np.array_equal(out, audio)})
+            return out
+        with mock.patch.object(noise_mix.NoiseMixer, "__call__", spy):
+            yield seen
+
+    def test_noise_mixes_training_rows_only_never_empty_rows_and_never_the_dev_set(self):
+        self.add_empty_rows()
+        pool = self.noise_pool()
+        with self.spy_noise() as seen:
+            self.train("n", **{"--noise-pool": pool, "--noise-prob": "1.0", "--max-steps": "6",
+                               "--dev-manifest": os.path.join(self.data, "manifest.jsonl"),
+                               "--dev-loss-every": "3"})
+        self.assertEqual(len(seen), 6 * 2 * 2)          # steps x grad_accum x batch: dev rows never come here
+        self.assertTrue(any(c["text"] == "" for c in seen))
+        for c in seen:
+            self.assertEqual(c["changed"], c["text"] != "", c)
+        self.assertEqual({c["epoch"] for c in seen}, {0, 1, 2})          # 10 rows, 5 batches per pass
+        self.assertIn("noise mixing: pool", self.log_text("n"))
+        self.assertIn("2 empty-text rows are never mixed", self.log_text("n"))
+
+    def test_the_users_copies_of_one_clip_get_noise_of_their_own(self):
+        with open(os.path.join(self.data, "manifest.jsonl"), encoding="utf-8") as f:
+            first = f.readline()
+        with open(os.path.join(self.data, "manifest.jsonl"), "a", encoding="utf-8") as f:
+            f.write(first)
+        with self.spy_noise() as seen:
+            self.train("c", **{"--noise-pool": self.noise_pool(), "--max-steps": "2"})
+        keys = [c["key"] for c in seen]
+        self.assertEqual(len(keys), len(set((k, c["epoch"]) for k, c in zip(keys, seen))))
+        self.assertTrue(all("|" in k for k in keys))
+
+    def test_noise_changes_the_training_resumes_bitwise_and_is_fingerprinted(self):
+        pool = self.noise_pool()
+        self.train("plain")
+        self.train("n", **{"--noise-pool": pool})
+        self.assert_different_adapter(self.final_adapter("plain"), self.final_adapter("n"))
+        with self.assertRaises(Crash):
+            self.train("r", crash_after=3, **{"--noise-pool": pool})
+        self.train("r", **{"--noise-pool": pool})
+        self.assert_same_adapter(self.final_adapter("n"), self.final_adapter("r"))
+        self.train("f", **{"--noise-pool": pool, "--max-steps": "2"})
+        for over in ({"--noise-pool": pool, "--noise-prob": "0.25"}, {}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("f", **{**over, "--max-steps": "4"})
+            self.assertEqual(cm.exception.code, 3)
+            self.assertIn("noise: checkpoint=", self.log_text("f").split("RESUME REFUSED")[-1])
+
+    def test_without_the_flag_nothing_is_mixed_and_nothing_is_logged(self):
+        with self.spy_noise() as seen:
+            self.train("o", **{"--max-steps": "2"})
+        self.assertEqual(seen, [])
+        self.assertNotIn("noise mixing", self.log_text("o"))
+        state = os.path.join(self.ckpt_root("o"), "ckpt-2", rt.META_FILE)
+        with open(state, encoding="utf-8") as f:
+            self.assertNotIn("noise", json.load(f)["fingerprint"])
+
+    def test_bad_noise_options_are_refused_at_start(self):
+        pool = self.noise_pool()
+        for over in ({"--noise-prob": "0.3"}, {"--noise-snr-max": "20"},
+                     {"--noise-pool": os.path.join(self.tmp, "nowhere.jsonl")},
+                     {"--noise-pool": pool, "--noise-prob": "0"},
+                     {"--noise-pool": pool, "--noise-snr-min": "20", "--noise-snr-max": "10"}):
+            with self.subTest(over), self.assertRaises(SystemExit) as cm:
+                self.train("x", **over)
+            self.assertEqual(cm.exception.code, 2)
+
+    def test_a_previous_text_prompt_never_comes_from_an_empty_row(self):
+        rows = [{"audio": f"{i}.wav", "text": "" if i % 2 else f"句{i}"} for i in range(40)]
+        for i in range(0, 40, 2):
+            j = self.t.pick_prev_index(i, rows, 0)
+            self.assertNotEqual(rows[j]["text"], "")
+            self.assertNotEqual(j, i)
+        # the r7 gate: on the real tokenizer every empty row is prefix + end, and no prompt is empty
+        import verify_nonspeech_r7 as v
+        ds_rows = [dict(r, _audio_root="/", duration=1.5) for r in rows]
+        ds = self.t.WhisperASRDataset(ds_rows, self.processor, timestamp_fraction=0.5, label_seed=0,
+                                      prompt_fraction=0.5, term_vocab=["甲乙", "丙丁"], live_text="甲乙")
+        out = v.check(ds, self.processor.tokenizer, 20)
+        self.assertEqual(out["empty"], 20)
+        self.assertGreater(out["empty_timestamp"], 0)
+        self.assertGreater(out["empty_notimestamps"], 0)
+        with self.assertRaises(SystemExit):
+            v.check(ds, self.processor.tokenizer, 19)
+        speech_only = [r for r in rows if r["text"]]
+        mixed = [self.t.pick_prev_index(i, speech_only, 0) for i in range(len(speech_only))]
+        again = [self.t.pick_prev_index(i, speech_only, 0) for i in range(len(speech_only))]
+        self.assertEqual(mixed, again)
+
 
 if __name__ == "__main__":
     unittest.main()

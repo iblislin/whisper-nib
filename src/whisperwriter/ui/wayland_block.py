@@ -13,10 +13,11 @@ desktop's own words (GNOME's dialog may not name the program).
 import functools
 import os
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import DividingHeader
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.wayland import remote_keys
@@ -57,7 +58,7 @@ BUTTONS = {remote_keys.NOT_ASKED: SET_UP, remote_keys.ASKING: SET_UP,
 def _post(relay, state, reason):
     """remote_keys' listener, on whichever thread changed the state: it holds the relay, never the
     block (.claude/rules/pyside-pitfalls.md, ui/widgets/worker_relay.py)."""
-    relay.ready.emit((state, reason))
+    relay.deliver((state, reason))
 
 
 def is_gnome(environ=None):
@@ -83,7 +84,7 @@ class WaylandBlock(QWidget):
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
         row = QHBoxLayout()
-        self.button = QPushButton()
+        self.button = Button()
         self.button.setObjectName('wayland_paste_set_up')
         self.button.setAutoDefault(False)
         self.button.clicked.connect(self.set_up)

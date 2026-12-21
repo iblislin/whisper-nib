@@ -17,14 +17,13 @@ made, so the skill that trains on them is offered there.
 
 Built once; nothing is created when the page is shown again.
 """
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from whisperwriter import icons
-from whisperwriter.ui import setting_actions, theme
+from whisperwriter.ui import setting_actions
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.tokens import ACTION_GAP_EM, px
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 
 DOWNLOAD_BUTTON = 'download_training_skill_button'
@@ -46,7 +45,8 @@ class TrainingSkillRow(QWidget):
         self.row.setObjectName('correction_actions_line')
         flow = FlowLayout(self.row, spacing=px(ACTION_GAP_EM, base))
         flow.addWidget(leading)
-        self.download_button = QPushButton(self.kit.tr(setting_actions.TRAINING_DOWNLOAD_TEXT))
+        self.download_button = Button(self.kit.tr(setting_actions.TRAINING_DOWNLOAD_TEXT),
+                                     icon='download-simple')
         self.download_button.setObjectName(DOWNLOAD_BUTTON)
         self.download_button.setToolTip(self.kit.tr(setting_actions.TRAINING_DOWNLOAD_TIP))
         self.download_button.setAutoDefault(False)
@@ -62,16 +62,6 @@ class TrainingSkillRow(QWidget):
         self.hint_label.setTextFormat(Qt.PlainText)
         layout.addWidget(self.hint_label)
         self.hint_label.hide()
-        self.render_icons()
-
-    def render_icons(self, dpr=None):
-        """The download button's Phosphor `download-simple` at 1 em for the screen's pixel ratio
-        (the group draws its own)."""
-        side = max(1, self.download_button.fontInfo().pixelSize())
-        ratio = self.devicePixelRatioF() if dpr is None else dpr
-        self.download_button.setIconSize(QSize(side, side))
-        self.download_button.setIcon(
-            icons.icon('download-simple', side, qcolor(theme.BUTTON_TEXT), ratio))
 
     # what setting_actions expects of a settings Field -----------------------------------------
     def set_hint(self, text):

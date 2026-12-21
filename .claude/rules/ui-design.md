@@ -94,7 +94,14 @@ extend this section rather than styling a page by hand.
 - Buttons: Fomantic button: no border, no bottom edge (rc.6 item 10: Fomantic 2.9.4's `.ui.button`
   shadow has a 0 offset, and a disabled button only fades at the same size). Every variant and
   state has one box size. The main action of a dialog is **primary**; neutral actions use the
-  default grey.
+  default grey. Every button is fomantic-qt's `Button` through `ui/widgets/buttons.py` (#199:
+  `Button(text, variant, icon=...)` with the variants default, primary, basic and red for the
+  destructive action; `circular=True`, `set_icon`, `set_menu` and `set_loading` are fomantic-qt's;
+  `Buttons` for a row of actions, `ButtonGroup` / `LabeledButtonGroup` for a choice, the chosen
+  member primary and `active`). An icon is an icon of `assets/phosphor/` by its name
+  (`icon='trash'`), and a button that shows only an icon gets its tooltip as its accessible
+  name. Raw `QPushButton`s are left only where fomantic-qt has no counterpart: the colour
+  swatches, the vertical tab items and the chip delete icon.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
   converted by `ui.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as
@@ -159,7 +166,7 @@ extend this section rather than styling a page by hand.
 | `bool` | **toggle switch** (Semantic `ui toggle checkbox`: track turns `PRIMARY` when on, knob slides right), label text to its right. Do not use plain checkboxes or toggle buttons for settings. Keyboard: Space toggles, focus ring visible. |
 | `str` with **fewer than 4** fixed options | **button group** (Semantic `ui buttons`, segmented; the selected option is `PRIMARY`; no `or` divider — that is for choosing between actions, not states). Must be keyboard-operable: Tab focuses the group, Left/Right move the selection. Do not use radio buttons. |
 | `str` with **exactly 4** fixed options | **button group only if the labels fit ONE row** at the settings window's minimum width, in EVERY interface language (zh-TW and English; measured with the real buttons against the width a control gets at that minimum, never guessed); otherwise a dropdown. The kind must not depend on the current language, so both languages are measured. Where the stored values are too long, the setting gives short `option_labels` (the stored value is unchanged) and, if the choice needs explaining, an `option_help` line. **The decision measures the group alone** (maintainer, 2026-12-10): an `action` button beside it (「Preview」) does not count. When the control and its action buttons do not fit one row, the buttons wrap to a line of their own, left-aligned under the control (`ui/widgets/action_row.py`, `Field.add_action_button`; the decision is made from the width the row is given, by no field name and no language), so a group never turns into a dropdown because of a button and a page is never wider than its viewport (#56: Top / Bottom / Left / Right fit alone; in English 「Preview」 wraps under them). `tests/test_settings_layout.py` measures every page of the form in both languages at the minimum width: a page may never ask for more than its viewport (the pages have no horizontal scroll bar). |
-| `str` with **5 or more** fixed options | dropdown (`QComboBox`, not editable) |
+| `str` with **5 or more** fixed options | dropdown (`ui/widgets/inputs.py` `Dropdown`, fomantic-qt's `Dropdown` since #16 F3; not editable; a list of more than 8 items scrolls) |
 
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
@@ -167,11 +174,11 @@ missing (`option_requires`) is greyed with the reason and still counts (prefer d
 hiding). So `input_method` is a two-button group on Windows (pynput, clipboard) although the schema
 lists four. `tests/test_settings_conformance.py` walks every setting under fake win32 and linux
 environments and asserts the widget class from this table.
-| `str` with suggested values but free input allowed | **editable** dropdown |
+| `str` with suggested values but free input allowed | **editable** dropdown (`ui/widgets/inputs.py` `EditableDropdown`: fomantic-qt's `Dropdown` with `search` and `allow_additions`) |
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
-| `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
-| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today only the status window's opacity, 1–100 %, #10, user 2026-12-09) | **Fomantic slider** (`semantic_qt.LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
+| `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
+| an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today only the status window's opacity, 1–100 %, #10, user 2026-12-09) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
 | file / directory path | **read-only** path display + 「瀏覽…」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
@@ -192,8 +199,7 @@ sits at the form's one standard gap (`FIELD_MARGIN_EM`) in every row that has it
 the short 「改回共用值」 ("Use shared value") and the full sentence is its tooltip.
 
 **List editors are ONE shared, reusable component** (`src/whisperwriter/ui/widgets/list_editor.py`, moved there from
-`semantic_qt/` in #16; the widgets of `src/whisperwriter/semantic_qt/` that fomantic-qt replaces are being migrated out of
-it — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
+the in-repo Semantic UI package in #16 and #207 — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:
@@ -279,8 +285,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 - **An icon, a unit or a short caption that belongs to an input is a Fomantic labeled input,
   never a loose widget beside it** (maintainer, 2026-12-14). Icon or caption before the value:
-  a left label joined to the input (`semantic_qt.IconPrefixedInput`, `.ui.labeled.input >
-  .label:first-child`); a unit after it: a right label (`semantic_qt.LabeledInput`, `.ui.right
+  a left label joined to the input (a dropdown: `Dropdown(label_icon=...)` of
+  `ui/widgets/inputs.py`; `.ui.labeled.input > .label:first-child`); a unit after it: a right label (a number input's `unit=`, fomantic-qt's `Input(label_side='right')`; the statistics of the 修正 page, `ui/widgets/stat_input.py` `StatInput`, `.ui.right
   labeled.input`); both sides when both apply. A free-standing `QLabel` icon next to an input is
   a design smell and is rejected in review — whoever proposes the design (the maintainer, an
   agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put
@@ -327,7 +333,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **Modes are an attached block, not hidden sections** (0.2.1 #59, user 2026-12-07): a setting
   that chooses a mode declares `ui(mode_switch=True)` and is shown as a Fomantic `top attached`
   button group (a bool as two buttons, e.g. 「本機模型｜API」, named by `option_labels`) with a
-  `bottom attached segment` (`semantic_qt.AttachedSegment`) right under it. Both options are
+  `bottom attached segment` (`ui/widgets/attached_segment.py` `AttachedSegment`) right under it. Both options are
   always in view; the segment holds only the selected mode's settings. Which settings belong
   in a switch's segment is data, their mode conditions (`when(..., hide=True)`) on that switch
   (the inner switch when there are two: the backend inside the local-model segment); a setting
@@ -403,14 +409,47 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   while running, `success` green when done, `error` red. **A download is fomantic-qt's
   `DownloadRow`** (#143): "已下載 X / Y MB" under the bar and the percentage in the middle of it,
   its `compact` form in the model lists; every size through its `format_size` /
-  `format_progress` (1 MB = 1,000,000 bytes). Any other progress is `semantic_qt.Progress`.
+  `format_progress` (1 MB = 1,000,000 bytes). **The transcripts queue and the audio export row are
+  `ui/widgets/labelled_progress.py`'s `LabelledProgress`** (fomantic-qt's `CenteredProgress`: the
+  percentage in the middle of the bar, the other words, such as 「解碼中」 or 「匯出 3 / 12」, as the
+  centred line under it; maintainer 2026-12-20, which replaces the #10 rule "no text in the bar" for
+  these two). A tiny bar (a table cell's share: `ui/widgets/tiny_progress.py`'s `TinyProgress`,
+  fomantic-qt's `Progress(size='tiny')`, #202) has no text. **There is no program-owned `Progress`
+  any more**: a new bar is one of these three, never a painted copy.
+- **Progress text is regular weight** (maintainer 2026-12-20): the line under a bar and the
+  percentage in it, in every display, although Fomantic's `.label` and `.bar > .progress` are bold.
+  It is the one token `PROGRESS_FONT_WEIGHT` (`'normal'`); `theme.configure_fomantic` hands it to
+  fomantic-qt's theme variables `progress.labelFontWeight` and `progress.progressFontWeight`
+  (`fomantic_qt.configure(variables=...)`). Do not set a progress text bold in a widget; change the
+  token.
+- **The engine-reload overlay is fomantic-qt's dimmer and loader** (#16 F5, #202):
+  `ui/widgets/dimmer.Dimmer` (fomantic-qt's `Dimmer`, inverted, that also takes the clicks and
+  follows the window / the region) with `ui/widgets/loader.Loader` in it (fomantic-qt's `Loader`
+  with its own text of several lines and `set_text`). Both read fomantic-qt's public API only
+  (`tests/test_widgets_feedback.py`).
+- **Every message is `ui/widgets/message.Message`** (#16 F5, #202): fomantic-qt's `Message`
+  (`ui message`: info, warning, positive or the grey default) with a row of buttons inside the box
+  (`add_action`), selectable text, and links when `rich=True`. A new message uses it; never a framed
+  `QLabel`. It reads fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
+- **A Cancel button beside a bar is the default grey button** (the app's plain `QPushButton`, and
+  fomantic-qt's `DownloadRow` default; maintainer 2026-12-20), not `basic` and not primary. Retry is
+  primary.
+- **The tiny bar is the CSS height**: `0.5em` of the `0.857rem` tiny font, the font not rounded to a
+  whole pixel first (0.5 * 0.857 * 17 px = 7.29, drawn 7 px, the same as fomantic-qt's).
 - **The one exception to "progress uses the `ui progress` look" is the floating label's progress
   bar** (#60, user 2026-12-10): it is carved into the label like the logo (`ui/widgets/groove.py`),
   in the LOGO's colours (`PROGRESS_GROOVE_*`, imported from `icons.LOGO_*`, never copied) with the
   label's engraved grey for the unfilled track, composited in device pixels. Windows keep Fomantic's
   `ui progress`; do not give a window a groove or the label a blue bar.
-- Message/confirm dialogs use a themed `semantic_qt` dialog (Semantic `ui modal` look: header,
-  content, actions with the primary action as the primary button) instead of raw `QMessageBox`.
+- **Every modal is `ui/widgets/modal.Modal`** (#16 F6, #203), a subclass of fomantic-qt's `Modal`
+  (`ui modal`: header, content, actions with the primary action as the primary button) instead of a
+  raw `QMessageBox` or a `QDialog`: `Modal.confirm` / `Modal.message` / `Modal(title, text, parent)`
+  with `exec()`, `content=` for a widget, `rich=True` for links, `blocking=False` and `show_modal()`
+  for a notice that stops nothing. It reads fomantic-qt's public API only (`tests/test_widgets_modal.py`
+  scans for a private name). The program chose: a click beside the box does not close it, every text
+  is selectable, the box takes 500 ms in and out (0 when the system's animations are off), `exec()`
+  returns as the box starts to go, the width follows the program's text size, a parent that is not on
+  screen (or no parent) gives a frameless window of its own without a dimmer.
 - On Linux the native file picker comes from the XDG desktop portal: `bin/whispernib` sets
   `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless one is set (user 2026-12-09), because without a
   desktop environment Qt otherwise falls back to its own unthemed dialog.
@@ -418,14 +457,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   expect it) and the tray icon itself (not stylable; its menu is themed).
 - **Enforced by a test** (`tests/test_theme_coverage.py`): it scans `src/` for every Qt widget
   class used and fails if a class is neither styled by the stylesheet / replaced by a
-  `semantic_qt` component nor in the explicit exceptions list. Audit 2026-12-05 found unstyled:
+  `ui/widgets` component nor in the explicit exceptions list. Audit 2026-12-05 found unstyled:
   `QProgressDialog` (updater download), `QMessageBox` (22 call sites), `QFileDialog` (→ exception).
 
 ## Applying settings: the 「需要重新啟動」 badge and the bottom action bar (rc.5 items 3, 4)
 
 - Every setting declares what applying it needs (`apply: live | reload_backend | restart`, in the
   model; a test fails for a field without it). A `restart` setting carries a small orange
-  Fomantic basic label 「需要重新啟動」 (role `field-badge`) next to its title — after the switch
+  Fomantic basic label 「需要重新啟動」 (fomantic-qt's `Label`, in the label row of the field's
+  `FormField`, #16 F4) next to its title — after the switch
   for a toggle — and no other setting carries one. Applying a changed `restart` setting shows a
   Message with 「立即重新啟動」; the program never restarts by itself.
 - The window's bottom action bar is fixed: a plain `ui button` 「還原」 on the left (grey, no
@@ -443,12 +483,16 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (`SettingsWindow.set_news`). The tooltip and accessible description say what is new. Opening
   the page removes it; the same news stays seen, newer news shows it again; seen is kept in memory
   only. Orange wins over blue. A page in front of an active, unminimised window gets no dot.
+- **A removed mark fades out** (either colour): the dot keeps its colour and its opacity goes
+  1 to 0 over `DURATION_FAST_MS` with `EASE_IN_OUT` (at once with less motion); the tooltip and
+  description go at once, and a new colour during the fade shows at once in full. Showing a dot
+  does not fade in.
 
 ## The main window's column and its pages (rc.5 items 16, 20, 21)
 
-- The tabs are a Fomantic `ui vertical tabular menu` (`semantic_qt.VerticalTabs`): a left column,
+- The tabs are a Fomantic `ui vertical tabular menu` (`ui/widgets/vertical_tabs.py` `VerticalTabs`; app-side because fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu, group headers, dot marks or keyboard focus, #16 F7): a left column,
   each item a Phosphor icon + text, compact (about 40 px), scrolling with the Qt default scroll
-  bar when the items do not fit. Groups are separated by a `ui dividing header`: the first group
+  bar when the items do not fit. Groups are separated by a `ui dividing header` (fomantic-qt's `Header`, `ui/widgets/header.py`): the first group
   holds the pages that are not settings — 狀態, 修正, 逐字稿 (#14), 診斷, 關於 (rc.8, user 2026-12-06: About
   and Diagnostics are not settings, so they leave the bottom of the settings group; About
   last, as most programs do) — then
@@ -460,7 +504,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   headers and under the items, `VTAB_GLIDE_MS`; the page itself changes at once, a click on the
   way turns it round from where it is, and at rest it is pixel for pixel the stylesheet's
   `:checked` item. Guarded by `tests/test_vertical_tabs.py` (`LooksAsBefore`, `Glide`).
-- A page that shows facts rather than settings (狀態, 診斷) is a `semantic_qt.Table`, never plain
+- A page that shows facts rather than settings (狀態, 診斷) is a table (`ui/widgets/table.py`, over fomantic-qt's `Table` since #205), never plain
   key/value lines; its figures that take time to measure (memory, GPU) are measured on a worker
   thread and refreshed only while the page is visible — never on the GUI thread, never in the
   background.
@@ -468,7 +512,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is built by main.py on the
   first visit, so start-up loads none of it. A queue item is two rows (the file name alone, its
   full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
-  detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
+  detail under the queue. The queue and the detail are the two fields of a `ui/widgets/field_row.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
   **The order in each state** (#122, maintainer 2026-12-15). One column, top to bottom: the drop
   zone, the queue and the list, the sentences, the export toolbox LAST. Two columns (a wide window,
@@ -485,7 +529,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   has scrolled up. Guarded by `tests/test_transcripts_view.py::DetailArrangement`.
   **The list opens a transcript by its row, not by a button** (#122): there is no eye button; a
   click on any cell of a row but the first (the tick box's cell, which keeps its own job:
-  selection for 「刪除選取」) opens it in the sentences area (`semantic_qt.Table.
+  selection for 「刪除選取」) opens it in the sentences area (`ui/widgets/table.Table.
   enable_row_activation`; an interrupted row keeps its 「繼續」 button, which resumes and does not
   open). The open transcript's row is highlighted as Fomantic's `.ui.table tr.active` (`ROW_ACTIVE`
   `#E0E0E0`, text `rgba(0,0,0,.87)`; docs/ui-theme.md), apart from the hover highlight, and it
@@ -510,7 +554,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
   (`ui/export_toolbox.py`) is the last thing of the detail, under the sentences (#122), row one the
   format, the range, the export buttons 「匯出字幕…」 and 「匯出音訊…」 (#123, below) and the 「進階」
-  toggle (the house `semantic_qt.Toggle`, after the button group, wrapping to the next line by the
+  toggle (the house `ui.widgets.toggle.Toggle`, fomantic-qt's `Checkbox`, after the button group, wrapping to the next line by the
   flow layout's width rule); behind 「進階」 are row two, the style (text colour, background colour,
   background opacity, font size), the format's hint, a live preview and the audio format (#123).
   **「進階」 is off by default** (the style is set once and left alone): the
@@ -566,7 +610,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   saying that a saved correction is a label for training, not a change of the model now; the four label
   statistics in equal columns across the whole width
   (`ui/widgets/equal_columns_layout.py`: four columns, else 2 x 2, else one, never wider than the page),
-  each ONE `ui labeled right labeled input` (`semantic_qt.LabeledInput(control, unit, icon=...)`: icon label,
+  each ONE `ui labeled right labeled input` (`ui/widgets/stat_input.py` `StatInput(unit, icon)`, fomantic-qt's `Input(label_icon=..., right_label=...)`: icon label,
   read-only number, unit label); and one `ui small progress` ratio bar (`ui/ratio_bar.py`) across the full
   width, a `BLUE` segment (corrected) and a `GREEN` one (exactly right) as wide as their shares of the
   labelled clips, no text, a tooltip with the count and percentage on each segment, an empty track when

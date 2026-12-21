@@ -27,9 +27,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
@@ -60,7 +62,13 @@ def tab_titles(w):
 
 
 def texts(widget):
-    return '\n'.join(label.text() for label in widget.findChildren(QLabel))
+    """Every label's text and every table cell's text under `widget` (#205: a table paints its
+    cells, so they are no QLabels)."""
+    from whisperwriter.ui.widgets.table import Table
+    cells = [str(t.cell(r, c)) for t in widget.findChildren(Table)
+             for r in range(t.row_count()) for c in range(t.column_count())
+             if isinstance(t.cell(r, c), str)]
+    return '\n'.join([label.text() for label in widget.findChildren(QLabel)] + cells)
 
 
 class StatusGroup(unittest.TestCase):
@@ -127,7 +135,7 @@ class StatusGroup(unittest.TestCase):
         self.assertEqual(caps, ['F14'])
 
     def test_no_start_and_no_pause_button_anywhere(self):
-        labels = [b.text().lower() for b in self.w.findChildren(QPushButton)]
+        labels = [b.text().lower() for b in self.w.findChildren(Button)]
         self.assertFalse(any('start' in t or '開始' in t or 'pause' in t or '暫停' in t
                              for t in labels), labels)
 
@@ -163,10 +171,10 @@ class CorrectionPage(unittest.TestCase):
     def test_the_button_asks_main_to_open_the_popup(self):
         seen = []
         self.w.correctionPopupRequested.connect(lambda: seen.append(1))
-        self.w.findChild(QPushButton, 'correction_open_popup_button').click()
+        self.w.findChild(Button, 'correction_open_popup_button').click()
         self.assertEqual(seen, [1])
         # #68 (maintainer 2026-12-19): the short text on the button, the sentence in its tooltip
-        button = self.w.findChild(QPushButton, 'correction_open_popup_button')
+        button = self.w.findChild(Button, 'correction_open_popup_button')
         self.assertEqual(button.text(), '浮動視窗')
         self.assertIn('以浮動視窗開啟這個畫面', button.toolTip())
         self.assertIn('這個頁面只記錄標註', button.toolTip())
@@ -179,26 +187,13 @@ class CorrectionPage(unittest.TestCase):
         self.assertIn('訓練 skill', note.text())
 
     def test_the_button_carries_the_arrow_square_out_icon_before_its_text(self):
-        """rc.6 item 18(d): Phosphor arrow-square-out, weight by PHYSICAL size, 1 em."""
-        from PySide6.QtCore import QSize, Qt
-        from whisperwriter import icons
-        from whisperwriter.semantic_qt.form import qcolor
-        from whisperwriter.ui import theme
-        button = self.w.findChild(QPushButton, 'correction_open_popup_button')
-        base = max(1, button.fontInfo().pixelSize())
-        self.assertFalse(button.icon().isNull())
-        self.assertEqual(button.iconSize(), QSize(base, base))
-        self.assertEqual(button.layoutDirection(), Qt.LeftToRight)     # icon before the text
-        for dpr in (1.0, 2.0):
-            self.w.correction_page.render_icon(dpr)
-            expected = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), dpr).toImage()
-            drawn = button.icon().pixmap(QSize(base, base), dpr).toImage()
-            self.assertEqual(drawn, expected, dpr)
-        thin = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), 2.0).toImage()
-        regular = icons.pixmap('arrow-square-out', base, qcolor(theme.BUTTON_TEXT), 1.0).toImage()
-        self.assertEqual(icons.weight_for(base, 1.0), 'regular')
-        self.assertEqual(icons.weight_for(base, 2.0), 'thin')
-        self.assertNotEqual(thin.size(), regular.size(), 'control: 2.0 renders twice the pixels')
+        """rc.6 item 18(d): Phosphor arrow-square-out before the text, drawn by fomantic-qt's
+        button (1 em, in the text colour; the weight follows the physical size, its own rule)."""
+        button = self.w.findChild(Button, 'correction_open_popup_button')
+        self.assertEqual(button.icon_name(), 'arrow-square-out')
+        icon, text_x = button.icon_rect(), button.text_x()
+        self.assertIsNotNone(icon)
+        self.assertLess(icon.right(), text_x, 'the icon is before the text')
 
     def test_showing_the_page_reloads_the_history(self):
         with mock.patch.object(self.w.correction_state, 'reload') as reload_:
@@ -222,7 +217,7 @@ class TranscriptsPage(unittest.TestCase):
         self.assertFalse(self.w.tabs.tab_button(2).icon().isNull())
 
     def test_there_is_no_button_that_opens_another_window(self):
-        self.assertIsNone(self.w.findChild(QPushButton, 'transcripts_open_window_button'))
+        self.assertIsNone(self.w.findChild(Button, 'transcripts_open_window_button'))
         self.assertFalse(hasattr(self.w.transcripts_page, 'summary'))
 
     def test_the_first_visit_asks_for_the_content_and_the_page_then_hosts_it(self):
@@ -377,16 +372,16 @@ class VerticalColumn(unittest.TestCase):
         self.w = build(self)
 
     def test_the_tabs_are_a_vertical_tabs_column(self):
-        from whisperwriter.semantic_qt import VerticalTabs
+        from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
         self.assertIsInstance(self.w.tabs, VerticalTabs)
 
     def test_every_item_has_a_phosphor_icon_that_exists_in_both_weights(self):
-        from PySide6.QtWidgets import QPushButton as Button
+        from PySide6.QtWidgets import QPushButton
         from whisperwriter import app_paths
         names = []
         for i in range(self.w.tabs.count()):
             button = self.w.tabs.tab_button(i)
-            self.assertIsInstance(button, Button)
+            self.assertIsInstance(button, QPushButton)
             self.assertFalse(button.icon().isNull(), self.w.tabs.tabText(i))
         for category in self.w.tab_categories:
             names.append(sw.TAB_ICONS[category])
@@ -416,7 +411,7 @@ class Sections(unittest.TestCase):
 
     def test_settings_still_work(self):
         self.assertGreater(len(self.w.settings), 20)
-        self.assertIsNotNone(self.w.findChild(QPushButton, 'settings_ok_button'))
+        self.assertIsNotNone(self.w.findChild(Button, 'settings_ok_button'))
 
     def test_about_shows_the_facts_and_copies_them(self):
         about = self.w.about_page
@@ -424,14 +419,14 @@ class Sections(unittest.TestCase):
         for label in ('版本', '更新管道', 'Commit', '建置日期', '模型', '辨識方式', 'Qt / PySide6'):
             self.assertIn(label, shown)
         self.assertIn('Sav Bell', shown)
-        about.findChild(QPushButton, 'about_copy_button').click()
+        about.findChild(Button, 'about_copy_button').click()
         copied = QApplication.clipboard().text()
         self.assertTrue(copied.startswith('WhisperNib\n版本：'), copied[:40])
 
     def test_the_about_facts_are_a_ui_table(self):
         # #9 (ui-design.md: tabular data is a `ui table`, never label lines): the same
-        # semantic_qt.Table as the diagnostics and status pages, one row per fact
-        from whisperwriter.semantic_qt import Table
+        # app table (fomantic-qt's, #205) as the diagnostics and status pages, one row per fact
+        from whisperwriter.ui.widgets.table import Table
         about = self.w.about_page
         tables = about.findChildren(Table)
         self.assertEqual(len(tables), 1)
@@ -440,8 +435,8 @@ class Sections(unittest.TestCase):
         self.assertEqual(table.row_count(), len(about.facts))
         self.assertGreater(table.row_count(), 5)        # control: the facts really are there
         for row, (name, value) in enumerate(about.facts):
-            self.assertEqual(table.cell(row, 0).toolTip(), str(name))
-            self.assertEqual(table.cell(row, 1).toolTip(), str(value))
+            self.assertEqual(table.tooltip(row, 0), str(name))
+            self.assertEqual(table.tooltip(row, 1), str(value))
         # none of the facts is left as a bare label outside the table
         outside = [label for label in about.findChildren(QLabel)
                    if label.text() in {str(v) for _n, v in about.facts if len(str(v)) > 3}
@@ -449,7 +444,7 @@ class Sections(unittest.TestCase):
         self.assertEqual([label.text() for label in outside], [])
 
     def test_the_updates_tab_version_block_is_a_ui_table(self):
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         block = self.w.updates_block
         self.assertIsInstance(block.table, Table)
         self.assertEqual(block.table.column_count(), 2)
@@ -458,7 +453,7 @@ class Sections(unittest.TestCase):
 
     def test_the_check_button_jumps_to_the_updates_tab(self):
         # rc.5 item 11: the check itself happens on the Updates tab (tests/test_updates_tab.py)
-        button = self.w.about_page.findChild(QPushButton, 'about_check_updates_button')
+        button = self.w.about_page.findChild(Button, 'about_check_updates_button')
         self.assertTrue(button.isEnabled())
         self.assertTrue(button.toolTip())
         self.w.tabs.setCurrentIndex(0)
@@ -467,9 +462,9 @@ class Sections(unittest.TestCase):
 
     def test_licence_buttons_open_files_or_are_disabled(self):
         about = self.w.about_page
-        licence = about.findChild(QPushButton, 'about_licence_apache_button')
-        notices = about.findChild(QPushButton, 'about_licence_notices_button')
-        self.assertIsNone(about.findChild(QPushButton, 'about_licence_gpl_button'))   # rc.8: no GPL button
+        licence = about.findChild(Button, 'about_licence_apache_button')
+        notices = about.findChild(Button, 'about_licence_notices_button')
+        self.assertIsNone(about.findChild(Button, 'about_licence_gpl_button'))   # rc.8: no GPL button
         self.assertTrue(licence.isEnabled())             # repo LICENSE (Apache-2.0)
         self.assertFalse(notices.isEnabled())            # only the MSI has it
         with mock.patch.object(aw.QDesktopServices, 'openUrl', return_value=True) as open_url:
@@ -485,7 +480,7 @@ class Diagnostics(unittest.TestCase):
             page = w.diagnostics_page
             page.refresh()
             shown = texts(page)
-            page.findChild(QPushButton, 'diagnostics_copy_button').click()
+            page.findChild(Button, 'diagnostics_copy_button').click()
             copied = QApplication.clipboard().text()
         self.assertFalse(SENTINEL in shown, 'the sentinel secret is on the diagnostics page')
         self.assertFalse(SENTINEL in copied, 'the sentinel secret was copied')
@@ -502,14 +497,14 @@ class Diagnostics(unittest.TestCase):
 
     def table_rows(self, w):
         """[(title, [(name, value, source)])] of the tables on the page."""
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         out = []
         for table in w.diagnostics_page.findChildren(Table):
             if table is w.diagnostics_page.errors.table:
                 continue        # 0.3.0 #69: 「最近的錯誤」 is the page's own, not a section
             rows = []
             for r in range(table.row_count()):
-                rows.append(tuple(table.cell(r, c).toolTip() for c in range(table.column_count())))
+                rows.append(tuple(table.tooltip(r, c) for c in range(table.column_count())))
             out.append((table, rows))
         return out
 
@@ -519,7 +514,7 @@ class Diagnostics(unittest.TestCase):
         w.diagnostics_page.refresh()
         tables = self.table_rows(w)
         self.assertEqual(len(tables), len(w.diagnostics_page.sections))
-        headers = [[table.header_cell(c).text() for c in range(table.column_count())] for table, _ in tables]
+        headers = [[table.headers[c] for c in range(table.column_count())] for table, _ in tables]
         self.assertIn(['名稱', '值', '來源'], headers)
         flat = [row for _, rows in tables for row in rows]
         self.assertTrue(any('PynputBackend' in row for row in flat), 'control: the runtime row is there')
@@ -531,13 +526,13 @@ class Diagnostics(unittest.TestCase):
         scroll = w.tabs.widget(w.diagnostics_index)
         self.assertEqual(scroll.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
         for table, rows in self.table_rows(w):
-            for r in range(len(rows)):
-                self.assertTrue(table.cell(r, 1).wordWrap())
+            # (#205: a painted table wraps every text; a long path may break in its cell)
+            self.assertEqual(table.overflow_wrap, 'anywhere')
 
     def test_rc5_item_6_the_copied_text_is_the_raw_values_not_the_wrapped_ones(self):
         w = build(self)
         w.diagnostics_page.refresh()
-        w.diagnostics_page.findChild(QPushButton, 'diagnostics_copy_button').click()
+        w.diagnostics_page.findChild(Button, 'diagnostics_copy_button').click()
         self.assertNotIn('\u200b', QApplication.clipboard().text())
 
     # #88: the body is built once; a later visit only touches what changed
@@ -552,12 +547,12 @@ class Diagnostics(unittest.TestCase):
             w.diagnostics_page.refresh()
 
     def test_88_an_unchanged_refresh_keeps_every_widget_and_rewrites_nothing(self):
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         w = build(self)
         page = w.diagnostics_page
         self.refresh_with(w, self.sections())
         before = [t for _, t in self.sections_tables(page)]
-        cells = [t.cell(0, 1) for t in before]
+        cells = [t.tooltip(0, 1) for t in before]
         with mock.patch.object(Table, 'set_rows', autospec=True) as set_rows, \
                 mock.patch.object(Table, 'set_text', autospec=True) as set_text:
             self.refresh_with(w, self.sections())
@@ -566,10 +561,10 @@ class Diagnostics(unittest.TestCase):
                           if c.args[0] is not page.errors.table], [])
         set_text.assert_not_called()
         self.assertEqual([t for _, t in self.sections_tables(page)], before)
-        self.assertEqual([t.cell(0, 1) for t in before], cells)
+        self.assertEqual([t.tooltip(0, 1) for t in before], cells)
 
     def sections_tables(self, page):
-        from whisperwriter.semantic_qt import Table
+        from whisperwriter.ui.widgets.table import Table
         return [(None, t) for t in page.findChildren(Table) if t is not page.errors.table]
 
     def test_88_a_changed_value_updates_the_cell_in_place(self):
@@ -577,12 +572,12 @@ class Diagnostics(unittest.TestCase):
         page = w.diagnostics_page
         self.refresh_with(w, self.sections('1'))
         table = self.sections_tables(page)[0][1]
-        cell = table.cell(0, 1)
+        rows = table.rows
         self.refresh_with(w, self.sections('2'))
         self.assertIs(self.sections_tables(page)[0][1], table)
-        self.assertIs(table.cell(0, 1), cell)
-        self.assertEqual(cell.toolTip(), '2')
-        self.assertEqual(table.cell(1, 1).toolTip(), 'fixed')
+        self.assertEqual(len(table.rows), len(rows))           # in place: the same rows
+        self.assertEqual(table.tooltip(0, 1), '2')
+        self.assertEqual(table.tooltip(1, 1), 'fixed')
         self.assertEqual(page.sections, self.sections('2'))
 
     def test_88_a_changed_row_count_or_title_rebuilds_to_the_new_shape(self):
@@ -592,7 +587,7 @@ class Diagnostics(unittest.TestCase):
         self.refresh_with(w, self.sections(extra_row=True))
         table = self.sections_tables(page)[0][1]
         self.assertEqual(table.row_count(), 3)
-        self.assertEqual(table.cell(2, 0).toolTip(), 'name c')
+        self.assertEqual(table.tooltip(2, 0), 'name c')
         self.refresh_with(w, self.sections(title='Gamma'))
         self.assertEqual(len(self.sections_tables(page)), 2)
         self.assertEqual(self.sections_tables(page)[0][1].row_count(), 2)
@@ -603,7 +598,7 @@ class Diagnostics(unittest.TestCase):
         w = build(self)
         opener = mock.MagicMock()
         w.set_log_folder_opener(opener)
-        w.diagnostics_page.findChild(QPushButton, 'diagnostics_open_logs_button').click()
+        w.diagnostics_page.findChild(Button, 'diagnostics_open_logs_button').click()
         opener.assert_called_once_with()
 
     def test_refreshed_when_its_tab_is_selected(self):
@@ -629,7 +624,7 @@ class PageSwitchTimerSpec(unittest.TestCase):
     visit (the maintainer measures this on Windows, where the probe cannot run)."""
 
     def setUp(self):
-        from whisperwriter.semantic_qt import VerticalTabs
+        from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
         self.tabs = VerticalTabs()
         self.addCleanup(dispose, self.tabs)
         for name in ('One', 'Two', 'Three'):

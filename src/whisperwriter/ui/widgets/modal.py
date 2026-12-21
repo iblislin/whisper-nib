@@ -1,0 +1,287 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+Every modal of the program as a Fomantic `ui tiny modal` (#16 F6, #203): fomantic-qt's `Modal`
+(a dimmer over the window and the box scaling in) behind the call shape the program has always
+used. It takes fomantic-qt's public API only (0.9.0): no private name of the library is read.
+
+    if Modal.confirm(parent, '刪除？', '確定要刪除嗎？', yes='刪除', no='取消'): ...
+    Modal.message(parent, '更新失敗', '連線逾時')
+
+    m = Modal('有尚未套用的修改', '要怎麼處理？', parent)
+    m.add_action('捨棄', 'discard')
+    m.add_action('繼續編輯', REJECT)
+    m.add_action('套用並關閉', 'apply', primary=True)
+    m.exec()                     # Modal.Accepted / Modal.Rejected, blocks in a local event loop
+    m.clicked_role()             # 'apply'; None after Esc
+
+A modal with widgets, links or a text that changes is the same class: `content=` takes a widget,
+`rich=True` allows links and bold (a text that looks like HTML is rich anyway, as a QLabel's
+auto text was), `set_text` / `set_title` change what it says, and
+`blocking=False` makes one that does not stop the program (`show_modal()` instead of `exec()`).
+
+Where it is shown
+- Over the window `parent` belongs to, when that window is on screen: the dimmer covers it, the
+  box is centred in it and the other windows of the program stay usable (a QDialog blocked all of
+  them). Closing that window ends `exec()`.
+- With no parent, or when the window is not on screen (hidden to the tray, not shown yet), in a
+  frameless window of its own, centred on the primary screen (the early start-up message of
+  main.py). There is no page to dim then, so only the box is drawn (`dimmer=False`). The window is
+  as wide as modal.css's computer width needs and cut to the box and its shadow (`setMask`).
+
+The options the program chose (the defaults of fomantic-qt are Fomantic's)
+- `closable=False`: a click beside the box does nothing, as the program's dimmer always did. Esc
+  closes.
+- `blocking=True` (the default) for what blocked before; `blocking=False` for the two notices
+  that never blocked (the restart warning and the Wayland notice).
+- `duration` stays 500 ms, the dimmer's fade time of the program and Fomantic's; with the system's
+  animations off it is 0. `exec()` returns when the box starts to scale OUT, so the answer does not
+  wait 500 ms; `confirm` and `message` delete the modal when it has gone (`dispose()`).
+- `selectable=True`: every text can be selected and copied (an error message), as before.
+- `width_follows_em=True`: the box grows with the program's larger text (3 actions fit).
+- The primary action takes the keyboard (`default_button`), so Enter chooses it.
+"""
+import math
+
+from fomantic_qt import modal as fomantic_modal
+from PySide6.QtCore import QCoreApplication, QEventLoop, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QRegion
+from PySide6.QtGui import Qt as QtGuiNamespace      # `mightBeRichText` is in this one
+from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
+
+from whisperwriter.ui import motion
+from whisperwriter.ui.rec_indicator import needs_mask, x11_compositor_running
+
+ACCEPT = 'accept'
+REJECT = 'reject'
+
+# A window of its own is as wide as modal.css's `computer` tier (from 992 px the box has a px
+# width, not a share of the window) and as tall as the box and its shadow.
+STANDALONE_WINDOW_WIDTH = 1000
+
+
+class StandaloneHost(QWidget):
+    """The window of a modal that has no window to be in: transparent, cut to the box, and cut to
+    the box without its shadow where the desktop cannot blend (X11 without a compositor)."""
+
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        platform = QGuiApplication.platformName()
+        self.masked = needs_mask(platform, x11_compositor_running() if platform == 'xcb' else True)
+        self.setAttribute(Qt.WA_TranslucentBackground, not self.masked)
+
+
+class Modal(fomantic_modal.Modal):
+    """See the module docstring."""
+
+    Accepted = 1        # what exec() returns, the values QDialog's constants have
+    Rejected = 0
+    _running = []       # the modals whose exec() is waiting, the newest last
+
+    def __init__(self, title, text='', parent=None, *, content=None, rich=False, blocking=True):
+        window = parent.window() if parent is not None else None
+        if window is not None and not (window.isVisible() and not window.isMinimized()):
+            window = None
+        self._standalone = StandaloneHost() if window is None else None
+        if self._standalone is not None:
+            self._standalone.resize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
+        super().__init__(
+            self._standalone or window, title, text, (), 'tiny', content=content,
+            text_format='rich' if rich or QtGuiNamespace.mightBeRichText(text) else 'plain', selectable=True, open_links=True,
+            closable=False, duration=0 if motion.motion_reduced() else None,
+            dimmer=self._standalone is None, blocking=blocking,
+            scrolling=self._standalone is None, width_follows_em=True)
+        if self._standalone is not None:
+            self._standalone.setWindowTitle(title)
+        self._role = None
+        self._result = self.Rejected
+        self._primary = None
+        self.phaseChanged.connect(self._phase_changed)
+
+    # actions -------------------------------------------------------------------------------
+    def add_action(self, text, role=REJECT, primary=False):
+        """A button in the actions bar; clicking it closes the modal with `role` ('accept'
+        accepts, anything else rejects; `clicked_role()` says which). The primary one is a
+        primary button and takes the keyboard."""
+        button = self.add_button(text, 'primary' if primary else 'default')
+        button.clicked.connect(lambda _checked=False, r=role: self.finish_with(r))
+        if primary:
+            self._primary = button
+            self.set_default_button(button)
+        self._refit()
+        return button
+
+    def actions(self):
+        return list(self.buttons)
+
+    def primary_button(self):
+        if self._primary is not None:
+            return self._primary
+        return self.buttons[-1] if self.buttons else None
+
+    def clicked_role(self):
+        """The role of the action that closed the modal; None after Esc."""
+        return self._role
+
+    def result(self):
+        return self._result
+
+    def finish_with(self, role):
+        """Close as if the action of `role` was clicked."""
+        self._role = role
+        self._result = self.Accepted if role == ACCEPT else self.Rejected
+        self.hide_modal()
+
+    def accept(self):
+        self._result = self.Accepted
+        self.hide_modal()
+
+    def reject(self):
+        self._result = self.Rejected
+        self.hide_modal()
+
+    def windowTitle(self):
+        return self.title()         # a widget in a window: the name of what it asks
+
+    # what the modal says and holds change the size of its window ------------------------------
+    def set_title(self, title):
+        super().set_title(title)
+        self._refit()
+
+    def set_text(self, text):
+        super().set_text(text)
+        self._refit()
+
+    def set_content(self, widget):
+        super().set_content(widget)
+        self._refit()
+
+    def set_button_visible(self, button, visible):
+        super().set_button_visible(button, visible)
+        self._refit()
+
+    # showing -------------------------------------------------------------------------------
+    def show_modal(self):
+        if self._standalone is not None:
+            self._place_standalone()
+            self._standalone.show()    # a shown window is activated by the window system
+        super().show_modal()
+        self._cut_standalone()
+
+    @classmethod
+    def running(cls):
+        """The modal whose `exec()` is waiting now (the newest), or None: what a QDialog's
+        `QApplication.activeModalWidget()` was."""
+        return Modal._running[-1] if Modal._running else None
+
+    def exec(self):
+        self._role = None
+        self._result = self.Rejected
+        loop = QEventLoop(self)
+        waiting = [True]
+
+        def quit_loop(*_args):
+            if waiting[0]:
+                loop.quit()
+
+        def phase(name):
+            if name in ('out', 'hidden'):       # the answer is in: do not wait for the fade
+                quit_loop()
+
+        self.phaseChanged.connect(phase)
+        # the window the modal is in goes away (closed, the program quits): nothing to wait for
+        host = self._standalone or self.parentWidget()
+        host.destroyed.connect(quit_loop)
+        Modal._running.append(self)
+        self.show_modal()
+        if self.phase() not in ('out', 'hidden'):
+            loop.exec()
+        waiting[0] = False
+        if self in Modal._running:
+            Modal._running.remove(self)
+        if isValid(self):
+            self.phaseChanged.disconnect(phase)
+        return self._result
+
+    def _phase_changed(self, name):
+        if name == 'hidden' and self._standalone is not None:
+            self._standalone.hide()
+
+    def _context(self):
+        return QSize(STANDALONE_WINDOW_WIDTH, STANDALONE_WINDOW_WIDTH)
+
+    def _place_standalone(self):
+        """Size the window to the box and its shadow and centre it on the primary screen."""
+        host = self._standalone
+        size = self.box_size(self._context())
+        host.resize(STANDALONE_WINDOW_WIDTH,
+                    math.ceil(size.height()) + 2 * fomantic_modal.OUTSET)
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            host.move(screen.availableGeometry().center() - host.rect().center())
+
+    def _cut_standalone(self):
+        """The window is the box and its shadow: the rest of it is transparent and takes no click."""
+        if self._standalone is None or self.phase() == 'hidden':
+            return
+        outset = fomantic_modal.OUTSET
+        box = self.box_geometry().toAlignedRect()
+        if not self._standalone.masked:
+            box = box.adjusted(-outset, -outset, outset, outset)
+        self._standalone.setMask(QRegion(box))
+
+    def _refit(self):
+        """The text, the title or the actions changed in a modal that is open: the window follows."""
+        if self._standalone is not None and self.phase() != 'hidden':
+            centre = self._standalone.geometry().center()
+            size = self.box_size(self._context())
+            self._standalone.resize(STANDALONE_WINDOW_WIDTH,
+                                    math.ceil(size.height()) + 2 * fomantic_modal.OUTSET)
+            self._standalone.move(centre - self._standalone.rect().center())
+            self.relayout()
+            self._cut_standalone()
+
+    def deleteLater(self):
+        standalone, self._standalone = self._standalone, None
+        super().deleteLater()
+        if standalone is not None:
+            standalone.hide()
+            standalone.deleteLater()
+
+    def dispose(self):
+        """Delete the modal when it has gone: `exec()` returns as the box starts to scale out."""
+        if self.phase() == 'hidden':
+            self.deleteLater()
+            return
+
+        def gone(name):
+            if name == 'hidden':
+                self.deleteLater()
+        self.phaseChanged.connect(gone)
+
+    # helpers -------------------------------------------------------------------------------
+    @classmethod
+    def confirm(cls, parent, title, text, yes=None, no=None):
+        """Ask; True when the primary action (`yes`, default OK) was chosen."""
+        yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
+        no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
+        m = cls(title, text, parent)
+        m.add_action(no, REJECT)
+        m.add_action(yes, ACCEPT, primary=True)
+        try:
+            return m.exec() == cls.Accepted
+        finally:
+            m.dispose()
+
+    @classmethod
+    def message(cls, parent, title, text, ok=None):
+        """Tell; one primary action (default OK) closes it."""
+        ok = ok if ok is not None else QCoreApplication.translate('widgets', 'OK')
+        m = cls(title, text, parent)
+        m.add_action(ok, ACCEPT, primary=True)
+        try:
+            m.exec()
+        finally:
+            m.dispose()

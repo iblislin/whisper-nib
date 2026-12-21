@@ -368,7 +368,7 @@ The losing launch needs nothing from `prepare`: the theme finds its assets throu
    shutting down), drop it and continue the loop.
 4. Sleep 200 ms and repeat.
 
-At the deadline the outcome is `NOT_RESPONDING`. The launch shows a themed `semantic_qt.Modal`:
+At the deadline the outcome is `NOT_RESPONDING`. The launch shows a themed `Modal` (`ui/widgets/modal.py`):
 
 - header 「WhisperWriter 已在執行但沒有回應」 (English source: *WhisperWriter is already
   running but not responding*);

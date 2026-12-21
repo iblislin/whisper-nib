@@ -138,7 +138,7 @@ class PopupCase(unittest.TestCase):
         wait_out_timers(self, cp.PASTE_DELAY_MS, 'a scheduled paste')
 
     def wait_exactly_one_paste(self):
-        """One paste, and no second one behind it (the list fires its Enter twice)."""
+        """One paste, and no second one behind it (once the list fired its Enter twice, #187)."""
         self.wait_paste()
         self.wait_no_paste()
 
@@ -709,6 +709,26 @@ class PopupCase(unittest.TestCase):
         self.assertEqual(len(self.weak()), 1)
         self.assertEqual(len(self.pasted), 1)
 
+    def test_enter_in_list_submits_once_when_the_first_submit_is_slow(self):
+        # #187: one Enter on the list used to reach submit() twice (itemActivated, then the
+        # propagated key) and only a 0.4 s debounce, measured from the start of the first call,
+        # kept the second out. A label write that takes longer (a loaded disk) let it through:
+        # two weak labels and two pastes. Here the write blocks the GUI thread past the debounce.
+        from whisperwriter.ui import correction_panel as panel_module
+        real = panel_module.record_weak
+
+        def slow_write(*args, **kwargs):
+            time.sleep(panel_module.SUBMIT_DEBOUNCE_S + 0.15)
+            return real(*args, **kwargs)
+
+        self.popup.open_popup()
+        self.popup.list.setFocus()
+        with mock.patch.object(panel_module, 'record_weak', slow_write):
+            QTest.keyClick(self.popup.list, Qt.Key_Return)
+        self.wait_exactly_one_paste()
+        self.assertEqual(len(self.weak()), 1)
+        self.assertEqual(len(self.pasted), 1)
+
     def test_play_button_plays_selected_wav(self):
         self.popup.open_popup()
         self.assertTrue(self.popup.play_button.isEnabled())
@@ -840,9 +860,9 @@ class PopupCase(unittest.TestCase):
     def test_buttons_use_phosphor_icons_not_glyphs(self):
         self.popup.open_popup()
         self.assertEqual(self.popup.play_button.text(), '')
-        self.assertFalse(self.popup.play_button.icon().isNull())
+        self.assertEqual(self.popup.play_button.icon_name(), 'play')
         self.assertEqual(self.popup.verify_button.text(), '標註')   # VERIFY_TEXT in zh_TW
-        self.assertFalse(self.popup.verify_button.icon().isNull())
+        self.assertIsNotNone(self.popup.verify_button.icon_rect())
         with open(cp.__file__, encoding='utf-8') as f:
             source = f.read()
         for glyph in ('▶', '✓', '↑', '↓'):
@@ -969,7 +989,7 @@ class PopupCase(unittest.TestCase):
         pattern = r"'#[0-9a-fA-F]{6}'"
         hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
         self.assertEqual(hex_lines, [])
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertRegex(f.read(), r"BODY_BACKGROUND = " + pattern)
 

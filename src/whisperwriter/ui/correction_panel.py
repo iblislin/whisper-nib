@@ -49,15 +49,16 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
-    QPushButton, QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths
 from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whisperwriter.ui.widgets.fonts import base_font
@@ -139,8 +140,11 @@ FONT_POINT_SIZE = theme.BASE_FONT_PT
 # until the list is full (read_recent); it is never read whole.
 READ_CHUNK_BYTES = 64 * 1024
 LABEL_CHARS = 30
-# Enter on the list fires submit twice (itemActivated + the propagated key); a second
-# submit inside this window is that echo, not a new request.
+# A second submit inside this window (a held-down Enter, a double tap) is an echo, not a new
+# request. It is NOT what makes one Enter on the list submit once: that is the list's event
+# filter (CorrectionPanel.eventFilter, #187), because the window is measured from the START of
+# the first submit, and a first submit that took longer than this (a slow label write) let the
+# echo through.
 SUBMIT_DEBOUNCE_S = 0.4
 # A source hands the panel raw audio at this rate (16-bit mono), the engines' input format.
 PCM_RATE = 16000
@@ -643,7 +647,7 @@ class _ShortcutTable(QWidget):
         self._grid.addWidget(widget, row, column, Qt.AlignVCenter)
 
     def _keycap(self):
-        # The app theme's `key` role (semantic_qt stylesheet: Fomantic `ui basic label`, the
+        # The app theme's `key` role (ui stylesheet: Fomantic `ui basic label`, the
         # keycap font and padding, the button's darker bottom edge); rc.4 wave E replaced the
         # inline stylesheet each keycap carried.
         cap = QLabel()
@@ -1123,19 +1127,15 @@ class CorrectionPanel(QWidget):
         self.player = player if player is not None else AudioPlayer(self)
         if self.player.parent() is None:
             self.player.setParent(self)
-        self.timeline = AudioTimeline(QIcon(), QIcon())
+        self.timeline = AudioTimeline()
         self.timeline.setFont(font)
         self.play_button = self.timeline.play_button
         self.play_button.setToolTip(translate('correction_popup',
                                               'Play / pause this recording'))
-        self.verify_button = QPushButton(tr(VERIFY_TEXT))
+        self.verify_button = Button(tr(VERIFY_TEXT), icon='check')
         self.verify_button.setToolTip(translate('correction_popup',
                                                 'Label only: no paste, the window stays open'))
         self.verify_button.setFocusPolicy(Qt.NoFocus)
-        self.verify_button.setFont(font)
-        # A Semantic button is 1em (its line-height) + 2 x .78571429em tall, the same as the
-        # circular play button; Qt would size it from the font's taller line spacing.
-        self.verify_button.setFixedHeight(self.timeline.diameter())
         recording = QHBoxLayout()
         recording.setSpacing(theme.px(0.5, base))
         recording.addWidget(self.timeline, 1)
@@ -1154,7 +1154,10 @@ class CorrectionPanel(QWidget):
         self._render_icons()
 
         self.list.currentRowChanged.connect(self._on_row_changed)
+        # Enter on the list is taken by eventFilter below. What is left of `itemActivated` is
+        # the mouse (a double click on the platforms where that activates).
         self.list.itemActivated.connect(lambda _item: self.submit())
+        self.list.installEventFilter(self)
         self.edit.submitted.connect(self.submit)
         self.edit.verified.connect(lambda: self.submit(verified=True))
         self.edit.textChanged.connect(self._text_typed)
@@ -1220,13 +1223,6 @@ class CorrectionPanel(QWidget):
     def _render_icons(self):
         """(Re)render the Phosphor icons for the screen the view is on (weight by physical
         size; ui-design.md)."""
-        ratio = self.devicePixelRatioF()
-        size = self.timeline.icon_px()
-        self.timeline.setIcons(
-            phosphor_icon('play', theme.BUTTON_TEXT_INVERTED, size, ratio),
-            phosphor_icon('pause', theme.BUTTON_TEXT_INVERTED, size, ratio))
-        self.verify_button.setIcon(phosphor_icon('check', theme.BUTTON_TEXT, size, ratio))
-        self.verify_button.setIconSize(QSize(size, size))
         self.shortcuts.refresh_icons()
         self._menu_icons = {}       # rendered again on the next menu (the screen may differ)
 
@@ -1601,7 +1597,7 @@ class CorrectionPanel(QWidget):
 
     def ask_delete(self):
         """The confirmation before a delete; True to go on. A themed Modal (ui-design.md)."""
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         return Modal.confirm(self.window(), tr(DELETE_TITLE), tr(DELETE_TEXT),
                              yes=tr(DELETE_YES), no=tr(DELETE_NO))
 
@@ -1654,11 +1650,22 @@ class CorrectionPanel(QWidget):
         item.setIcon(status_icon(action, self._icon_px, ratio))
         item.setData(Qt.UserRole, action)
 
+    def eventFilter(self, watched, event):
+        """Enter on the list submits once (#187). QListWidget answers the key by emitting
+        `itemActivated` and then IGNORING it, so it propagated to keyPressEvent: two submits for
+        one key. Only a debounce kept the second out, and a first submit that took longer than
+        the debounce (a slow label write, a stalled GUI thread) let it through: two weak labels
+        and two pastes for one Enter. The key is taken here instead, so it is one event with
+        one handler."""
+        if (watched is self.list and event.type() == QEvent.KeyPress
+                and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
+            self.submit()
+            return True
+        return super().eventFilter(watched, event)
+
     def submit(self, verified=False):
-        # Enter on the list reaches here twice: QListWidget emits itemActivated and then
-        # lets the key propagate to keyPressEvent. The popup used to close on submit, which
-        # made the second call a no-op; it now stays open (user, 2026-10-23), so a short
-        # debounce is what stops the same text being pasted twice.
+        # The debounce below is for a key held down or tapped twice; one Enter on the list is
+        # kept to one submit by eventFilter (#187).
         if not self.isVisible():
             return
         now = time.monotonic()

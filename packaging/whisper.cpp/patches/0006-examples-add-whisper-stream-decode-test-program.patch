@@ -1,0 +1,470 @@
+From 348454d4278ad14704ba2bc553c3a3f72fbf20a6 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Sun, 20 Dec 2026 00:18:25 +0800
+Subject: [PATCH 06/13] examples : add whisper-stream-decode test program
+
+Plays takes to a decoding stream in 30 ms chunks and writes one JSON
+line per decode (committed and provisional text and tokens, the step's
+time split) plus a timing summary; --api-test checks the error codes of
+the decoding API, including an abort and the recovery by reset.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ examples/CMakeLists.txt                  |   1 +
+ examples/stream-decode/CMakeLists.txt    |   8 +
+ examples/stream-decode/stream-decode.cpp | 416 +++++++++++++++++++++++
+ 3 files changed, 425 insertions(+)
+ create mode 100644 examples/stream-decode/CMakeLists.txt
+ create mode 100644 examples/stream-decode/stream-decode.cpp
+
+diff --git a/examples/CMakeLists.txt b/examples/CMakeLists.txt
+index 9dbd123..8cde8c1 100644
+--- a/examples/CMakeLists.txt
++++ b/examples/CMakeLists.txt
+@@ -108,6 +108,7 @@ else()
+     add_subdirectory(quantize)
+     add_subdirectory(vad-speech-segments)
+     add_subdirectory(stream-encode)
++    add_subdirectory(stream-decode)
+     add_subdirectory(parakeet-cli)
+     add_subdirectory(parakeet-quantize)
+     if (WHISPER_SDL2)
+diff --git a/examples/stream-decode/CMakeLists.txt b/examples/stream-decode/CMakeLists.txt
+new file mode 100644
+index 0000000..4757be9
+--- /dev/null
++++ b/examples/stream-decode/CMakeLists.txt
+@@ -0,0 +1,8 @@
++set(TARGET whisper-stream-decode)
++add_executable(${TARGET} stream-decode.cpp)
++
++include(DefaultTargetOptions)
++
++target_link_libraries(${TARGET} PRIVATE whisper ${CMAKE_THREAD_LIBS_INIT})
++
++install(TARGETS ${TARGET} RUNTIME)
+diff --git a/examples/stream-decode/stream-decode.cpp b/examples/stream-decode/stream-decode.cpp
+new file mode 100644
+index 0000000..8176a0b
+--- /dev/null
++++ b/examples/stream-decode/stream-decode.cpp
+@@ -0,0 +1,416 @@
++// Test and benchmark program for the streaming decoder path of include/whisper-stream.h
++// (params.decode: the block-causal encoder plus the model's own decoder, rule pad1-e).
++//
++// Plays each take (raw PCM, float32 little endian, 16 kHz mono) to a stream in small chunks, as a
++// recorder would, runs every step as soon as it is due and finishes the take at the end. Every
++// decode is written as one JSON line (-o): the take, the kind of step (block, cut, finish), the
++// piece and step k, the take's committed and provisional text, the piece's committed and
++// provisional tokens, and the step's time split (block = log-mel + encoder, ahead = the decoder's
++// extra look, decode = cross-attention memory + greedy decoding). A summary goes to stderr.
++//
++//   whisper-stream-decode -m model.bin -f take.f32 [-f more.f32 ...]   one take, files back to back
++//   whisper-stream-decode -m model.bin -L takes.tsv                     one take per line: name<TAB>path.f32
++//   whisper-stream-decode -m model.bin --api-test                       misuse returns error codes
++
++#include "whisper.h"
++#include "whisper-stream.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <map>
++#include <string>
++#include <vector>
++
++#ifdef __linux__
++#include <unistd.h>
++#endif
++
++namespace {
++
++double rss_mb() {
++#ifdef __linux__
++    FILE * f = fopen("/proc/self/statm", "r");
++    if (!f) return -1;
++    long pages = 0, res = 0;
++    if (fscanf(f, "%ld %ld", &pages, &res) != 2) res = -1;
++    fclose(f);
++    return res*(double) sysconf(_SC_PAGESIZE)/1e6;
++#else
++    return -1;
++#endif
++}
++
++double pct(std::vector<double> v, double p) {
++    if (v.empty()) return NAN;
++    std::sort(v.begin(), v.end());
++    const double x = p/100.0*(v.size() - 1);
++    const size_t i = (size_t) x;
++    const double t = x - i;
++    return i + 1 < v.size() ? v[i]*(1 - t) + v[i + 1]*t : v[i];
++}
++
++std::string json_str(const char * s) {
++    std::string o = "\"";
++    for (const char * p = s; *p; ++p) {
++        const unsigned char c = (unsigned char) *p;
++        if (c == '"' || c == '\\') { o += '\\'; o += (char) c; }
++        else if (c == '\n') o += "\\n";
++        else if (c == '\t') o += "\\t";
++        else if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
++        else o += (char) c;
++    }
++    return o + "\"";
++}
++
++std::string json_tokens(const whisper_token * t, int n) {
++    std::string o = "[";
++    for (int i = 0; i < n; ++i) {
++        if (i) o += ",";
++        o += std::to_string(t[i]);
++    }
++    return o + "]";
++}
++
++struct take {
++    std::string name;
++    std::vector<std::string> files;
++};
++
++struct options {
++    std::string model, out, list;
++    std::vector<std::string> inputs;
++    int n_threads = 4, chunk = 480, pad = 50, gpu_device = 0;
++    double cut_after = 24.0;
++    bool use_gpu = true, flash_attn = true, tanh_gelu = false, empty = true, api_test = false, quiet = false;
++    const char * language = "zh";
++};
++
++void usage(const char * argv0) {
++    fprintf(stderr,
++        "usage: %s -m model.bin (-f audio.f32 [-f more.f32 ...] | -L takes.tsv) [-o out.jsonl]\n"
++        "       [-t threads] [-ng] [-nfa] [-dev N] [--tanh] [--chunk samples] [--pad frames|-1]\n"
++        "       [--no-empty] [--cut-after s] [-l lang] [-q]\n"
++        "   or: %s -m model.bin --api-test\n", argv0, argv0);
++}
++
++bool read_f32(const std::string & path, std::vector<float> & out) {
++    FILE * f = fopen(path.c_str(), "rb");
++    if (!f) return false;
++    fseek(f, 0, SEEK_END);
++    const long n = ftell(f);
++    fseek(f, 0, SEEK_SET);
++    const size_t at = out.size();
++    out.resize(at + n/4);
++    const bool ok = fread(out.data() + at, 4, n/4, f) == (size_t) n/4;
++    fclose(f);
++    return ok;
++}
++
++struct runner {
++    options & o;
++    whisper_stream * s;
++    FILE * fo = nullptr;
++    std::map<std::string, std::vector<double>> ms; // block_ms etc. per kind
++    std::vector<double> step_total;                // block steps: block + ahead + decode
++    std::vector<double> passes;
++    int n_records = 0;
++
++    runner(options & o, whisper_stream * s) : o(o), s(s) {}
++
++    void record(const std::string & name, const char * kind) {
++        whisper_stream_text t;
++        if (whisper_stream_get_text(s, &t) != WHISPER_STREAM_OK) return;
++        int nc = 0, np = 0;
++        const whisper_token * ct = whisper_stream_get_tokens(s, WHISPER_STREAM_TOKENS_COMMITTED, &nc);
++        const whisper_token * pt = whisper_stream_get_tokens(s, WHISPER_STREAM_TOKENS_PROVISIONAL, &np);
++        n_records++;
++        const std::string k = kind;
++        ms[k + "_block"].push_back(t.block_ms);
++        ms[k + "_ahead"].push_back(t.ahead_ms);
++        ms[k + "_decode"].push_back(t.decode_ms);
++        if (k == "block") {
++            step_total.push_back(t.block_ms + t.ahead_ms + t.decode_ms);
++            passes.push_back(t.n_passes);
++        }
++        if (!fo) return;
++        fprintf(fo, "{\"take\": %s, \"kind\": \"%s\", \"piece\": %d, \"k\": %d, \"committed\": %s, \"provisional\": %s, "
++                    "\"ctok\": %s, \"ptok\": %s, \"block_ms\": %.2f, \"ahead_ms\": %.2f, \"decode_ms\": %.2f, \"passes\": %d}\n",
++                json_str(name.c_str()).c_str(), kind, t.piece, t.step, json_str(t.committed).c_str(),
++                json_str(t.provisional).c_str(), json_tokens(ct, nc).c_str(), json_tokens(pt, np).c_str(),
++                t.block_ms, t.ahead_ms, t.decode_ms, t.n_passes);
++    }
++
++    bool check(int rc, const char * what) {
++        if (rc != WHISPER_STREAM_OK) {
++            fprintf(stderr, "%s: %s\n", what, whisper_stream_status_str(rc));
++            return false;
++        }
++        return true;
++    }
++
++    bool drain(const std::string & name) {
++        for (;;) {
++            int ev = 0;
++            if (!check(whisper_stream_step(s, &ev), "step")) return false;
++            if (ev == WHISPER_STREAM_EVENT_NONE) return true;
++            if (ev == WHISPER_STREAM_EVENT_BLOCK) record(name, "block");
++            else if (ev == WHISPER_STREAM_EVENT_CUT) record(name, "cut");
++            else { fprintf(stderr, "unexpected event %d\n", ev); return false; }
++        }
++    }
++
++    bool run(const take & tk) {
++        std::vector<float> pcm;
++        for (const auto & f : tk.files) {
++            if (!read_f32(f, pcm)) { fprintf(stderr, "cannot read %s\n", f.c_str()); return false; }
++        }
++        if (!check(whisper_stream_reset(s), "reset")) return false;
++        for (size_t at = 0; at < pcm.size(); at += o.chunk) {
++            const int n = (int) std::min<size_t>(o.chunk, pcm.size() - at);
++            if (!check(whisper_stream_feed(s, pcm.data() + at, n), "feed")) return false;
++            if (!drain(tk.name)) return false;
++        }
++        if (!check(whisper_stream_finish(s, 0), "finish")) return false;
++        record(tk.name, "finish");
++        if (!o.quiet) {
++            whisper_stream_text t;
++            whisper_stream_get_text(s, &t);
++            fprintf(stderr, "%s: %.2f s, rss %.1f MB: %s\n", tk.name.c_str(), pcm.size()/16000.0, rss_mb(), t.committed);
++        }
++        return true;
++    }
++};
++
++// misuse of the decoding API returns error codes and never aborts
++int api_test(whisper_context * ctx, const options & o) {
++    int fails = 0, checks = 0;
++    auto expect = [&](int got, int want, const char * what) {
++        checks++;
++        if (got != want) {
++            fails++;
++            fprintf(stderr, "FAIL %s: got %d (%s), want %d\n", what, got, whisper_stream_status_str(got), want);
++        }
++    };
++    whisper_stream_params p = whisper_stream_default_params();
++    p.n_threads = o.n_threads;
++    int st = 0;
++
++    // bad decode parameters
++    p.decode = 1;
++    p.language = "xx-not-a-language";
++    expect(whisper_stream_init(ctx, p, &st) == nullptr ? st : 0, WHISPER_STREAM_ERR_ARG, "init: unknown language");
++    p.language = nullptr;
++    expect(whisper_stream_init(ctx, p, &st) == nullptr ? st : 0, WHISPER_STREAM_ERR_ARG, "init: NULL language");
++    p.language = "zh";
++    p.decode_pad = -2;
++    expect(whisper_stream_init(ctx, p, &st) == nullptr ? st : 0, WHISPER_STREAM_ERR_ARG, "init: decode_pad -2");
++    p.decode_pad = 50;
++
++    // decoding off: the text getters
++    {
++        whisper_stream_params q = whisper_stream_default_params();
++        q.n_threads = o.n_threads;
++        whisper_stream * s = whisper_stream_init(ctx, q, &st);
++        expect(s ? WHISPER_STREAM_OK : st, WHISPER_STREAM_OK, "init without decode");
++        if (s) {
++            whisper_stream_text t;
++            expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_ERR_STATE, "get_text without decode");
++            int n = -1;
++            expect(whisper_stream_get_tokens(s, WHISPER_STREAM_TOKENS_COMMITTED, &n) == nullptr && n == 0 ? 0 : 1, 0, "get_tokens without decode");
++            whisper_stream_free(s);
++        }
++    }
++
++    // decoding on
++    int aborts = 0;
++    p.abort_callback = [](void * d) { int * a = (int *) d; return *a > 0 && (*a)-- == 1; };
++    p.abort_callback_data = &aborts;
++    p.language = "zh";
++    whisper_stream * s = whisper_stream_init(ctx, p, &st);
++    expect(s ? WHISPER_STREAM_OK : st, WHISPER_STREAM_OK, "init with decode");
++    if (!s) return 1;
++    p.language = nullptr; // the stream must not have kept the pointer
++
++    whisper_stream_text t;
++    expect(whisper_stream_get_text(nullptr, &t), WHISPER_STREAM_ERR_ARG, "get_text NULL stream");
++    expect(whisper_stream_get_text(s, nullptr), WHISPER_STREAM_ERR_ARG, "get_text NULL text");
++    expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_OK, "get_text before any step");
++    expect(strcmp(t.committed, "") == 0 && strcmp(t.provisional, "") == 0 && t.step == 0 ? 0 : 1, 0, "empty text before any step");
++    int n = -1;
++    expect(whisper_stream_get_tokens(s, 7, &n) == nullptr && n == 0 ? 0 : 1, 0, "get_tokens bad kind");
++    expect(whisper_stream_get_tokens(nullptr, 0, &n) == nullptr && n == 0 ? 0 : 1, 0, "get_tokens NULL stream");
++
++    // one block of quiet noise, decoded
++    std::vector<float> pcm(16000*5);
++    unsigned seed = 1;
++    for (auto & v : pcm) { seed = seed*1103515245u + 12345u; v = ((seed >> 16) & 0x7fff)/32768.0f*0.01f - 0.005f; }
++    expect(whisper_stream_feed(s, pcm.data(), 16000*4 + 481), WHISPER_STREAM_OK, "feed 4.03 s + 1 sample");
++    int ev = 0;
++    expect(whisper_stream_step(s, &ev), WHISPER_STREAM_OK, "step 1");
++    expect(ev, WHISPER_STREAM_EVENT_BLOCK, "step 1 event");
++    expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_OK, "get_text after step 1");
++    expect(t.step == 1 && t.piece == 0 && !t.last && t.n_passes >= 1 ? 0 : 1, 0, "text after step 1: step, piece, passes");
++
++    // abort at the first decoder pass of step 2: ERR_ABORTED, then only reset helps
++    expect(whisper_stream_feed(s, pcm.data(), 16000*2), WHISPER_STREAM_OK, "feed 2 s");
++    aborts = 1;
++    expect(whisper_stream_step(s, &ev), WHISPER_STREAM_ERR_ABORTED, "step 2 aborted");
++    expect(whisper_stream_step(s, &ev), WHISPER_STREAM_ERR_STATE, "step after abort");
++    expect(whisper_stream_finish(s, 0), WHISPER_STREAM_ERR_STATE, "finish after abort");
++    expect(whisper_stream_ahead(s, 50), WHISPER_STREAM_ERR_STATE, "ahead after abort");
++    expect(whisper_stream_cut(s, 16000), WHISPER_STREAM_ERR_STATE, "cut after abort");
++    expect(whisper_stream_reset(s), WHISPER_STREAM_OK, "reset after abort");
++    expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_OK, "get_text after reset");
++    expect(strcmp(t.committed, "") == 0 && t.step == 0 ? 0 : 1, 0, "text cleared by reset");
++
++    // after the reset everything works again; finish decodes the last step
++    expect(whisper_stream_feed(s, pcm.data(), 16000*4 + 481), WHISPER_STREAM_OK, "feed after reset");
++    expect(whisper_stream_step(s, &ev), WHISPER_STREAM_OK, "step 1 after reset");
++    expect(ev, WHISPER_STREAM_EVENT_BLOCK, "step 1 after reset event");
++    expect(whisper_stream_step(s, &ev), WHISPER_STREAM_OK, "nothing due");
++    expect(ev, WHISPER_STREAM_EVENT_NONE, "nothing due event");
++    expect(whisper_stream_finish(s, 0), WHISPER_STREAM_OK, "finish");
++    expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_OK, "get_text after finish");
++    expect(t.last == 1 && t.piece == 0 && strcmp(t.provisional, "") == 0 ? 0 : 1, 0, "text after finish: last, piece, no provisional");
++    // an empty piece finishes with no frames and keeps the text
++    const std::string before = t.committed;
++    expect(whisper_stream_finish(s, 0), WHISPER_STREAM_OK, "finish an empty piece");
++    expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_OK, "get_text after empty finish");
++    expect(before == t.committed && t.piece == 1 && t.last == 1 && t.n_passes == 0 ? 0 : 1, 0, "empty finish keeps the text");
++
++    // a manual cut decodes the closed piece
++    expect(whisper_stream_feed(s, pcm.data(), 16000*3), WHISPER_STREAM_OK, "feed 3 s");
++    expect(whisper_stream_cut(s, 16000), WHISPER_STREAM_OK, "cut at 1 s");
++    expect(whisper_stream_get_text(s, &t), WHISPER_STREAM_OK, "get_text after cut");
++    expect(t.last == 1 && t.piece == 2 ? 0 : 1, 0, "text after cut: last, piece 2");
++
++    // the status text of the new code
++    expect(strcmp(whisper_stream_status_str(WHISPER_STREAM_ERR_ABORTED), "decoding aborted") == 0 ? 0 : 1, 0, "status text");
++
++    whisper_stream_free(s);
++    fprintf(stderr, "api-test: %d checks, %d failed\n", checks, fails);
++    printf("{\"api_test\": %s, \"checks\": %d, \"failed\": %d}\n", fails ? "\"FAIL\"" : "\"PASS\"", checks, fails);
++    return fails ? 1 : 0;
++}
++
++} // namespace
++
++int main(int argc, char ** argv) {
++    options o;
++    for (int i = 1; i < argc; ++i) {
++        const std::string a = argv[i];
++        auto next = [&]() -> const char * {
++            if (i + 1 >= argc) { usage(argv[0]); exit(2); }
++            return argv[++i];
++        };
++        if      (a == "-m")              o.model = next();
++        else if (a == "-f")              o.inputs.push_back(next());
++        else if (a == "-L")              o.list = next();
++        else if (a == "-o")              o.out = next();
++        else if (a == "-t")              o.n_threads = atoi(next());
++        else if (a == "-ng")             o.use_gpu = false;
++        else if (a == "-nfa")            o.flash_attn = false;
++        else if (a == "-dev")            o.gpu_device = atoi(next());
++        else if (a == "-l")              o.language = next();
++        else if (a == "--tanh")          o.tanh_gelu = true;
++        else if (a == "--chunk")         o.chunk = atoi(next());
++        else if (a == "--pad")           o.pad = atoi(next());
++        else if (a == "--no-empty")      o.empty = false;
++        else if (a == "--cut-after")     o.cut_after = atof(next());
++        else if (a == "--api-test")      o.api_test = true;
++        else if (a == "-q")              o.quiet = true;
++        else { usage(argv[0]); return 2; }
++    }
++    if (o.model.empty() || (!o.api_test && o.inputs.empty() && o.list.empty()) || o.chunk <= 0) {
++        usage(argv[0]);
++        return 2;
++    }
++
++    whisper_context_params cp = whisper_context_default_params();
++    cp.use_gpu    = o.use_gpu;
++    cp.flash_attn = o.flash_attn;
++    cp.gpu_device = o.gpu_device;
++    whisper_context * ctx = whisper_init_from_file_with_params_no_state(o.model.c_str(), cp);
++    if (!ctx) {
++        fprintf(stderr, "cannot load %s\n", o.model.c_str());
++        return 1;
++    }
++
++    if (o.api_test) {
++        const int rc = api_test(ctx, o);
++        whisper_free(ctx);
++        return rc;
++    }
++
++    std::vector<take> takes;
++    if (!o.list.empty()) {
++        FILE * f = fopen(o.list.c_str(), "r");
++        if (!f) { fprintf(stderr, "cannot read %s\n", o.list.c_str()); return 1; }
++        char line[4096];
++        while (fgets(line, sizeof line, f)) {
++            std::string l = line;
++            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
++            const size_t tab = l.find('\t');
++            if (l.empty() || tab == std::string::npos) continue;
++            takes.push_back({ l.substr(0, tab), { l.substr(tab + 1) } });
++        }
++        fclose(f);
++    } else {
++        takes.push_back({ o.inputs[0], o.inputs });
++    }
++
++    whisper_stream_params p = whisper_stream_default_params();
++    p.n_threads    = o.n_threads;
++    p.gelu         = o.tanh_gelu ? WHISPER_STREAM_GELU_TANH : WHISPER_STREAM_GELU_ERF;
++    p.cut_after    = o.cut_after;
++    p.decode       = 1;
++    p.language     = o.language;
++    p.decode_pad   = o.pad;
++    p.decode_empty = o.empty;
++    int st = 0;
++    whisper_stream * s = whisper_stream_init(ctx, p, &st);
++    if (!s) {
++        fprintf(stderr, "whisper_stream_init: %s\n", whisper_stream_status_str(st));
++        whisper_free(ctx);
++        return 1;
++    }
++
++    runner r(o, s);
++    if (!o.out.empty()) {
++        r.fo = fopen(o.out.c_str(), "w");
++        if (!r.fo) { fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 1; }
++    }
++    const double rss0 = rss_mb();
++    const auto t0 = std::chrono::steady_clock::now();
++    bool ok = true;
++    for (const auto & tk : takes) {
++        if (!r.run(tk)) { ok = false; break; }
++    }
++    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
++    if (r.fo) fclose(r.fo);
++
++    whisper_stream_info info;
++    whisper_stream_get_info(s, &info);
++    std::string summary = "{\"takes\": " + std::to_string(takes.size()) + ", \"records\": " + std::to_string(r.n_records);
++    char buf[256];
++    snprintf(buf, sizeof buf, ", \"wall_s\": %.2f, \"rss_mb_start\": %.1f, \"rss_mb_end\": %.1f", wall, rss0, rss_mb());
++    summary += buf;
++    auto add = [&](const std::string & name, const std::vector<double> & v) {
++        if (v.empty()) return;
++        snprintf(buf, sizeof buf, ", \"%s\": [%zu, %.1f, %.1f, %.1f]", name.c_str(), v.size(), pct(v, 50), pct(v, 90), pct(v, 100));
++        summary += buf;
++    };
++    add("step_ms", r.step_total);
++    for (const auto & kv : r.ms) add(kv.first + "_ms", kv.second);
++    add("passes", r.passes);
++    summary += ok ? ", \"result\": \"ok\"}" : ", \"result\": \"error\"}";
++    printf("%s\n", summary.c_str());
++
++    whisper_stream_free(s);
++    whisper_free(ctx);
++    return ok ? 0 : 1;
++}
+-- 
+2.56.1
+

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -296,6 +297,89 @@ class EndToEndTest(unittest.TestCase):
                 self.assertTrue(json.load(handle)['complete'])
 
 
+class AHungTestTest(unittest.TestCase):
+    """#194: a shard held in one test, in a lock or a C++ call that no `assert_within` can reach,
+    sat for 35 minutes at 0.3 % CPU with nothing in its log but the name of the test. Now the
+    shard dumps every thread's stack and ends when one test passes the per-test limit, and the
+    summary names the module that got no result."""
+
+    def test_a_test_that_never_returns_ends_the_shard_with_every_stack(self):
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            write(os.path.join(tests, 'test_blocks.py'), '''
+                import threading, unittest
+                class T(unittest.TestCase):
+                    def test_fine(self):
+                        pass
+
+                    def test_waits_for_ever(self):
+                        self.worker = threading.Thread(target=self.park_in_a_worker, daemon=True,
+                                                       name='parked-worker')
+                        self.worker.start()
+                        threading.Event().wait()
+
+                    def park_in_a_worker(self):
+                        threading.Event().wait()
+            ''')
+            write(os.path.join(tests, 'test_after.py'), '''
+                import unittest
+                class T(unittest.TestCase):
+                    def test_fine(self):
+                        pass
+            ''')
+            logs = os.path.join(d, 'logs')
+            env = dict(os.environ, WW_TEST_LIMIT_S='3')
+            started = time.monotonic()
+            proc = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--jobs', '2', '--tests-dir', tests, '--log-dir', logs,
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, env=env, timeout=60)
+            self.assertLess(time.monotonic() - started, 50)
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            self.assertIn('NO RESULT: module test_blocks', proc.stdout)
+            with open(os.path.join(logs, 'shard-01.log'), encoding='utf-8') as handle:
+                log = handle.read()
+            logs_text = log
+            if 'test_waits_for_ever' not in log:                 # the blocked module is shard 2
+                with open(os.path.join(logs, 'shard-02.log'), encoding='utf-8') as handle:
+                    logs_text = handle.read()
+            self.assertIn('Timeout (0:00:03)', logs_text)
+            self.assertIn('park_in_a_worker', logs_text, 'the stack of the OTHER thread')
+            self.assertIn('test_waits_for_ever', logs_text, 'the stack of the test thread')
+            # control: the module that was not blocked reported, so the shard that
+            # ended was the blocked one only
+            self.assertIn('test_after', proc.stdout)
+            self.assertNotIn('NO RESULT: module test_after', proc.stdout)
+
+    def test_the_limit_is_for_one_test_not_for_the_time_between_two_modules(self):
+        with tempfile.TemporaryDirectory() as d:
+            tests = os.path.join(d, 'tests')
+            # the shard runs the bigger file first (plan_runs weighs a module by its size)
+            write(os.path.join(tests, 'test_a_first.py'), '''
+                import unittest
+                # ''' + 'padding ' * 100 + '''
+                class T(unittest.TestCase):
+                    def test_fine(self):
+                        pass
+            ''')
+            write(os.path.join(tests, 'test_b_slow_import.py'), '''
+                import time, unittest
+                time.sleep(5)           # longer than the limit, and no test is running
+                class T(unittest.TestCase):
+                    def test_fine(self):
+                        pass
+            ''')
+            proc = subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
+                 '--jobs', '1', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),
+                 '--durations-file', os.path.join(d, 'durations.json')],
+                capture_output=True, text=True, env=dict(os.environ, WW_TEST_LIMIT_S='3'),
+                timeout=60)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn('Ran 2 tests', proc.stdout)
+
+
 class ModuleImportTest(unittest.TestCase):
     """A module that raises while it is imported (issue #24): SkipTest skips the module and
     the shard keeps running; any other exception is still an error, never a skip."""
@@ -519,7 +603,7 @@ class OrderDependenceTest(unittest.TestCase):
         # without QApplication", exit -6)
         ('test_transcript_job', 'test_status_preview'),
         # test_appimage leaves the program's theme on the application (#149)
-        ('test_appimage', 'test_semantic_labeled_buttons'),
+        ('test_appimage', 'test_widgets_buttons'),
         ('test_appimage', 'test_set_style_gc'),
         # the other two modules that used to make a QCoreApplication
         ('test_transcript_queue', 'test_status_preview'),

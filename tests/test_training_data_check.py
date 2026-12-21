@@ -5,8 +5,10 @@
 check_data.py`) on a made-up recordings folder: synthetic tones, invented labels, nothing real.
 
 One test per guard, each with the case that must pass beside it: the last row per clip decides;
-only `accept` / `edit` are labels; an `exclude` record is counted as excluded and never used (#186's
-hook, `is_excluded`); a clip named in the evaluation set (withdrawn ones too) stays out; a training
+only `accept` / `edit` are labels; an `exclude` record, or a name in training-exclusions.jsonl, is
+counted as excluded and never used (#186's hook, `is_excluded`, and the app's own reader, held to
+the same answer); a `silence` label is counted apart; a clip cut from an excluded record is left out
+of the evaluation set; a clip named in the evaluation set (withdrawn ones too) stays out; a training
 clip with the same AUDIO as an evaluation clip blocks; missing audio, a clip over 30 s and an empty
 label are left out and counted; minutes and the English share are measured; no evaluation set, or
 no usable clip, blocks; the minute and evaluation bands give the verdicts SKILL.md tells the user;
@@ -68,7 +70,16 @@ class Folder:
         self.root = tmp.name
         self.rows = []
         self.eval_rows = []
+        self.exclusions = []
         self.tone = 100
+
+    def exclude(self, wav, excluded=True):
+        """One line of training-exclusions.jsonl, as the app appends it (#186)."""
+        self.exclusions.append(json.dumps({'wav': wav, 'excluded': excluded,
+                                           'ts': '2026-12-20T00:00:00+00:00'}))
+
+    def raw_exclusion(self, line):
+        self.exclusions.append(line)
 
     def label(self, wav, action='edit', text='今天測試 Docker 部署', seconds=5.0, audio=True, **kw):
         self.tone += 7
@@ -98,6 +109,9 @@ class Folder:
             with open(os.path.join(self.root, 'evalset', 'evalset.jsonl'), 'w', encoding='utf-8') as f:
                 for r in self.eval_rows:
                     f.write(json.dumps(r, ensure_ascii=False) + '\n')
+        if self.exclusions:
+            with open(os.path.join(self.root, 'training-exclusions.jsonl'), 'w', encoding='utf-8') as f:
+                f.write(''.join(line + '\n' for line in self.exclusions))
         return self.root
 
     def report(self, *evalset_dirs):
@@ -166,6 +180,90 @@ class WhatCountsAsTrainingData(unittest.TestCase):
         r = self.f.report()
         self.assertEqual(r['train_minutes'], 1.0)
         self.assertEqual(r['train_english_share'], 0.5)
+
+
+class TheExclusionsFile(unittest.TestCase):
+    """#186: training-exclusions.jsonl (append-only, the last line per wav wins, read with the
+    app's rule); a silence label is an empty target, counted apart from training text."""
+
+    def setUp(self):
+        self.f = Folder(self)
+        self.f.evalclip('e1', 'eval-1.wav')
+
+    def test_an_excluded_record_in_the_file_is_counted_and_never_used(self):
+        self.f.label('a.wav', 'edit')
+        self.f.label('b.wav', 'edit')
+        self.f.exclude('b.wav')
+        r = self.f.report()
+        self.assertEqual((r['train_clips'], r['left_out']['excluded']), (1, 1))
+
+    def test_the_last_line_per_wav_decides_so_including_again_brings_it_back(self):
+        self.f.label('a.wav', 'edit')
+        self.f.label('b.wav', 'edit')
+        self.f.exclude('b.wav')
+        self.f.exclude('b.wav', False)
+        r = self.f.report()
+        self.assertEqual((r['train_clips'], r['left_out']['excluded']), (2, 0))
+
+    def test_lines_the_app_ignores_are_ignored_here_too(self):
+        self.f.label('a.wav', 'edit')
+        self.f.label('c.wav', 'edit')
+        self.f.label('d.wav', 'edit')
+        self.f.raw_exclusion('{not json')
+        self.f.raw_exclusion('[1, 2]')
+        self.f.raw_exclusion(json.dumps({'wav': '../c.wav', 'excluded': True}))
+        self.f.raw_exclusion(json.dumps({'wav': 'c.wav', 'excluded': 'yes'}))
+        self.f.raw_exclusion(json.dumps({'wav': 'd.wav', 'excluded': True}))
+        r = self.f.report()
+        self.assertEqual((r['train_clips'], r['left_out']['excluded']), (2, 1))   # a and c kept, d out
+
+    def test_the_check_and_the_app_read_the_same_set(self):
+        """The skill copies the app's reader (it runs outside the repository, so it cannot import
+        the module); this holds the copy to the app's answer on one shared fixture."""
+        from whisperwriter import training_exclusion as app
+        self.f.exclude('b.wav')
+        self.f.exclude('x.wav')
+        self.f.exclude('x.wav', False)
+        self.f.exclude('c.wav', True)
+        self.f.exclude('c.wav', False)
+        self.f.exclude('c.wav', True)
+        self.f.raw_exclusion('garbage')
+        self.f.raw_exclusion('"a string"')
+        self.f.raw_exclusion(json.dumps({'wav': 'sub/d.wav', 'excluded': True}))
+        self.f.raw_exclusion(json.dumps({'wav': 'e.wav', 'excluded': 1}))
+        self.f.raw_exclusion(json.dumps({'wav': 'f.wav', 'excluded': None}))
+        root = self.f.flush()
+        want = app.excluded_wavs(root)
+        self.assertEqual(want, {'b.wav', 'c.wav'})              # control: the fixture means something
+        self.assertEqual(check_data.excluded_wavs(root), want)
+        empty = Folder(self).flush()                            # no file at all
+        self.assertEqual(check_data.excluded_wavs(empty), app.excluded_wavs(empty))
+        self.assertEqual(check_data.excluded_wavs(empty), set())
+
+    def test_an_excluded_silence_label_counts_as_excluded(self):
+        self.f.label('quiet.wav', 'silence', text='')
+        self.f.exclude('quiet.wav')
+        r = self.f.report()
+        self.assertEqual((r['left_out']['excluded'], r['left_out']['silence']), (1, 0))
+
+    def test_a_silence_label_is_counted_apart_and_is_not_training_text(self):
+        self.f.label('a.wav', 'edit')
+        self.f.label('quiet.wav', 'silence', text='')
+        r = self.f.report()
+        self.assertEqual((r['train_clips'], r['left_out']['silence'], r['left_out']['not_a_label']),
+                         (1, 1, 0))
+
+    def test_an_eval_clip_cut_from_an_excluded_record_is_not_in_the_set(self):
+        f = Folder(self)
+        f.label('src.wav', 'edit')
+        f.label('kept.wav', 'edit')
+        f.exclude('src.wav')
+        f.evalclip('e1', 'eval-1.wav', source_wav='src.wav')
+        f.evalclip('e2', 'eval-2.wav', source_wav='kept.wav')
+        r = f.report()
+        self.assertEqual(r['eval_clips'], 1)                    # control: the clip cut from kept.wav
+        self.assertEqual(r['eval_audio_hashed'], 2)             # its audio still counts
+        self.assertEqual(r['overlap_by_name'], 1)               # kept.wav is named in the set
 
 
 class TheEvaluationSet(unittest.TestCase):
@@ -306,13 +404,22 @@ class ParityWithTheBuildStep(unittest.TestCase):
         f.label('f.wav', audio=False)
         f.label('named.wav')
         f.evalclip('e1', 'named.wav')
+        f.label('g.wav')
+        f.exclude('g.wav')                       # #186: excluded in the file, not by a row
+        f.label('quiet.wav', 'silence', text='')
         root = f.flush()
         report = check_data.check(root)
         rows, _n, _bad = build.last_rows_by_wav(os.path.join(root, 'corrections.jsonl'))
         from whisperwriter.evalset import store
-        entries, _counts = build.select(rows, root, store.eval_wavs(root, strict=True))
-        self.assertEqual(len(entries), 2)                       # control: a and b
-        self.assertEqual(report['train_clips'], len(entries))
+        from whisperwriter import training_exclusion
+        entries, _counts = build.select(rows, root, store.eval_wavs(root, strict=True),
+                                        excluded=training_exclusion.excluded_wavs(root))
+        training = [e for e in entries if not e.get('silence')]
+        self.assertEqual(len(training), 2)                      # control: a and b
+        self.assertEqual(report['train_clips'], len(training))
+        silence = [e for e in entries if e.get('silence')]
+        self.assertEqual(len(silence), 1)                       # control: quiet.wav
+        self.assertEqual(report['left_out']['silence'], len(silence))
 
 
 if __name__ == '__main__':

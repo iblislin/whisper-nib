@@ -39,9 +39,9 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import load_times  # noqa: E402
 from whisperwriter import main  # noqa: E402
-from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.ui.widgets.dimmer import Dimmer  # noqa: E402
+from whisperwriter.ui.widgets.loader import Loader  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
-from whisperwriter.semantic_qt import tokens  # noqa: E402
 from test_app_window import build, dispose  # noqa: E402
 from test_window_lifecycle import build_app, patched_config  # noqa: E402
 
@@ -63,7 +63,7 @@ def shown(testcase):
 
 
 def dimmers(w):
-    return w.findChildren(sq.Dimmer)
+    return w.findChildren(Dimmer)
 
 
 def action_bar(w):
@@ -87,13 +87,13 @@ class Overlay(unittest.TestCase):
     def test_it_shows_on_reload_start_and_hides_on_finish(self):
         self.w.set_reloading(True)
         [dimmer] = dimmers(self.w)
-        self.assertTrue(dimmer.inverted)                    # ui inverted dimmer
+        self.assertTrue(dimmer.inverted())                  # ui inverted dimmer
         self.assertTrue(dimmer.isVisibleTo(self.w))
         self.assertTrue(self.w.reload_overlay.is_active())
         self.w.set_reloading(False)
         self.assertEqual(dimmers(self.w), [])
         self.assertFalse(self.w.reload_overlay.is_active())
-        self.assertEqual(self.w.findChildren(sq.Loader), [])
+        self.assertEqual(self.w.findChildren(Loader), [])
 
     def test_it_covers_the_content_area_and_neither_the_tab_column_nor_the_action_bar(self):
         self.w.set_reloading(True)
@@ -111,7 +111,7 @@ class Overlay(unittest.TestCase):
 
     def test_the_loader_says_what_is_happening(self):
         self.w.set_reloading(True)
-        [loader] = self.w.findChildren(sq.Loader)
+        [loader] = self.w.findChildren(Loader)
         self.assertTrue(loader.inverted)                    # ui text loader in an inverted dimmer
         self.assertTrue(loader.is_running())
         self.assertIn('正在重新載入引擎…', loader.text())
@@ -122,7 +122,7 @@ class Overlay(unittest.TestCase):
         self.w.set_reloading(True)
         APP.processEvents()
         [dimmer] = dimmers(self.w)
-        [loader] = self.w.findChildren(sq.Loader)
+        [loader] = self.w.findChildren(Loader)
         centre = loader.geometry().center()
         self.assertLessEqual(abs(centre.x() - dimmer.width() // 2), 2)
         self.assertLessEqual(abs(centre.y() - dimmer.height() // 2), 2)
@@ -136,7 +136,7 @@ class Overlay(unittest.TestCase):
         self.clock.now += 60
         self.w.reload_overlay.tick()
         self.assertIn('已經過 67 秒', self.w.reload_overlay.text())
-        [loader] = self.w.findChildren(sq.Loader)
+        [loader] = self.w.findChildren(Loader)
         self.assertEqual(loader.text(), self.w.reload_overlay.text())
 
     def test_the_text_is_refreshed_by_a_timer_while_it_is_up(self):
@@ -165,7 +165,7 @@ class Overlay(unittest.TestCase):
         self.w.set_reloading(True)
         self.w.set_reloading(True, 5)
         self.assertEqual(len(dimmers(self.w)), 1)
-        self.assertEqual(len(self.w.findChildren(sq.Loader)), 1)
+        self.assertEqual(len(self.w.findChildren(Loader)), 1)
         self.assertIn('上次約 5 秒', self.w.reload_overlay.text())
 
     def test_stopping_with_nothing_up_is_harmless(self):
@@ -264,7 +264,7 @@ class WindowHiddenWhileItRuns(unittest.TestCase):
         [dimmer] = dimmers(w)
         self.assertTrue(dimmer.isVisibleTo(w))
         self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().geometry())
-        [loader] = w.findChildren(sq.Loader)
+        [loader] = w.findChildren(Loader)
         self.assertTrue(loader.isVisible())
         self.assertTrue(loader.is_running())
 
@@ -447,18 +447,19 @@ class TabSwitchWhileReloading(WiringBase):
         """The backdrop is up, and with it a loader the user can see and that turns."""
         w = self.window
         [dimmer] = dimmers(w)
-        [loader] = w.findChildren(sq.Loader)
+        [loader] = w.findChildren(Loader)
         self.assertTrue(dimmer.isVisible(), where)
         self.assertTrue(loader.isVisible(), where)
         self.assertTrue(loader.is_running(), where)
-        # on top: what the user would hit at the loader's text is the loader, not a page
-        point = w.mapFromGlobal(loader.label.mapToGlobal(loader.label.rect().center()))
-        self.assertIs(w.childAt(point), loader.label, where)
+        # on top: what the user would hit at the loader's text is the backdrop (the loader lets the
+        # mouse through to it), not a page
+        point = w.mapFromGlobal(loader.mapToGlobal(loader.rect().center()))
+        self.assertIs(w.childAt(point), dimmer, where)
         # and it really turns: the arc moves between two frames
         # (waited for, not looked at after 120 ms: a process held for longer than that on a loaded
         # machine comes out of the wait without one animation tick, 19 times of 20 when provoked)
-        before = loader.ring.phase()
-        self.assertTrue(self.pump(lambda: loader.ring.phase() != before), where)
+        before = loader.turn()
+        self.assertTrue(self.pump(lambda: loader.turn() != before), where)
         # the backdrop covers the whole content area, whichever page is shown
         self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().geometry(), where)
 
@@ -479,7 +480,7 @@ class TabSwitchWhileReloading(WiringBase):
         self.switch_to(0)
         self.finish()
         self.assertEqual(dimmers(self.window), [])
-        self.assertEqual(self.window.findChildren(sq.Loader), [])
+        self.assertEqual(self.window.findChildren(Loader), [])
         self.assertTrue(all(self.window.tabs.widget(i).isEnabled()
                             for i in range(self.window.tabs.count())))
         self.assertEqual(enabled_state(self.window), [True, False, True])
@@ -522,9 +523,12 @@ class Timing(unittest.TestCase):
         w = shown(self)
         w.set_reloading(True)
         [dimmer] = dimmers(w)
-        self.assertEqual(dimmer.animation.duration(), tokens.DIMMER_FADE_MS)
+        [animation] = dimmer.animations()
+        self.assertEqual(animation.duration(), 500)            # dimmer.css: the module's 500 ms fade
         dimmer.finish()
-        self.assertAlmostEqual(dimmer.alpha(), 0.85, places=2)
+        self.assertEqual(dimmer.phase(), 'shown')
+        self.assertEqual(dimmer.opacity(), 1.0)
+        self.assertAlmostEqual(dimmer.background().alphaF(), 0.85, places=2)
 
 
 if __name__ == '__main__':

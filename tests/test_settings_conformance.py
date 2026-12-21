@@ -41,10 +41,17 @@ from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, LabeledSlider, ListEditor,
-    NumberInput, PathField, TextArea, Toggle,
-)
+from theme_support import apply_theme_fresh  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
+from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -70,19 +77,10 @@ def themed(testcase):
         APP.setFont(font)
 
     testcase.addCleanup(restore)
-    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
-    # the same process may have built one (test_gui_thread_routing before test_max_duration):
-    # keep the configuration in force then, so a module passes in any shard order.
-    real_configure = theme.configure_fomantic
-
-    def configure_if_open(app):
-        try:
-            real_configure(app)
-        except RuntimeError:
-            pass
-
-    with mock.patch.object(theme, 'configure_fomantic', side_effect=configure_if_open):
-        return theme.apply_theme(APP)
+    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier test in the
+    # same process may have built one (test_gui_thread_routing before test_max_duration): the
+    # configuration is reset first (tests/theme_support.py), so a module passes in any order.
+    return apply_theme_fresh(APP)
 
 
 def dispose(widget):
@@ -131,8 +129,8 @@ def width_of(labels):
 
 
 def nearest_segment(widget):
-    """The innermost mode segment (semantic_qt.AttachedSegment) holding `widget`, or None."""
-    from whisperwriter.semantic_qt import AttachedSegment
+    """The innermost mode segment (ui.widgets.attached_segment.AttachedSegment) holding `widget`, or None."""
+    from whisperwriter.ui.widgets.attached_segment import AttachedSegment
     parent = widget.parentWidget()
     while parent is not None and not isinstance(parent, AttachedSegment):
         parent = parent.parentWidget()
@@ -168,9 +166,9 @@ class WidgetKindRules(unittest.TestCase):
         if kind == 'int' and meta.get('slider'):
             return (LabeledSlider,)       # #10: a percentage judged by eye between hard bounds
         if kind == 'int':
-            return (LabeledInput,) if unit else (NumberInput,)
+            return (NumberInput,)      # a unit is its right label
         if kind == 'float':
-            return (LabeledInput,) if unit else (DecimalInput,)
+            return (DecimalInput,)
         if meta.get('list') == 'hotkeys':
             return (settings_widgets.HotkeyListEditor,)
         if meta.get('list'):
@@ -201,12 +199,12 @@ class WidgetKindRules(unittest.TestCase):
                 return tuple(kind for kind in (ButtonGroup, Dropdown) if kind in allowed)
             return (Dropdown,)
         if meta.get('suggestions'):
-            return (Dropdown,)
+            return (EditableDropdown,)
         if meta.get('rows'):
             return (TextArea,)
         if meta.get('path'):
             return (PathField,)
-        return (QLineEdit,)
+        return (TextInput,)
 
     def four_option_kinds(self, setting, options):
         """The 4-option exception: a button group when the labels fit one row at the minimum
@@ -263,9 +261,10 @@ class WidgetKindRules(unittest.TestCase):
         for path, setting in w.settings.items():
             expected = self.expected(setting, environment)
             self.assertIsInstance(setting.widget, expected, f'{name}: {path}')
-            if isinstance(setting.widget, Dropdown):
-                self.assertEqual(setting.widget.isEditable(), 'suggestions' in setting.meta
-                                 and 'options' not in setting.meta, f'{name}: {path}')
+            if isinstance(setting.widget, (Dropdown, EditableDropdown)):
+                self.assertEqual(isinstance(setting.widget, EditableDropdown),
+                                 'suggestions' in setting.meta and 'options' not in setting.meta,
+                                 f'{name}: {path}')
 
     def test_win32(self):
         self.check_window('win32', ENVIRONMENTS['win32'])
@@ -353,7 +352,7 @@ class FontRules(unittest.TestCase):
                 for widget in widgets:
                     if not isinstance(widget, (QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox,
                                                QPlainTextEdit, QAbstractItemView, QHeaderView,
-                                               QPushButton)):
+                                               QPushButton, Button)):
                         continue
                     checked += 1
                     self.assertEqual(self.drawn_px(widget), base,
@@ -397,11 +396,8 @@ class NoHardCodedLiterals(unittest.TestCase):
     }
     COLOUR = re.compile(r'#[0-9A-Fa-f]{3,8}\b|\brgba?\(\s*\d')
     FILES = ['whisperwriter/ui/settings_window.py', 'whisperwriter/ui/settings_widgets.py'] + [
-        f'whisperwriter/semantic_qt/{name}'
-        for name in sorted(os.listdir(os.path.join(SRC, 'whisperwriter', 'semantic_qt')))
-        if name.endswith('.py') and name != 'tokens.py'
+        'whisperwriter/ui/widgets/stat_input.py',
     ] + [
-        # #16 (Task A2): the modules that moved out of semantic_qt keep being scanned
         'whisperwriter/ui/stylesheet.py', 'whisperwriter/ui/motion.py',
     ] + [
         f'whisperwriter/ui/widgets/{name}'

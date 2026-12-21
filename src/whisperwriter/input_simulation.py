@@ -52,6 +52,9 @@ _TYPING_LOCK = threading.RLock()
 
 # Longest we wait (s) for an external clipboard reader before giving up on restoring it.
 CLIPBOARD_READ_TIMEOUT_S = 1.0
+# Longest the typing worker waits (s) for one Windows clipboard call (#197): pyperclip's
+# OpenClipboard retries for 0.5 s, and a healthy read or write takes milliseconds.
+CLIPBOARD_CALL_TIMEOUT_S = 2.0
 # Longest we wait (s) for the user to let go of Ctrl/Shift/Alt/Super before pasting.
 MODIFIER_RELEASE_TIMEOUT_S = 1.5
 # How often (s) the held-modifier state is sampled while waiting.
@@ -87,6 +90,8 @@ _TYPING_CHECK_S = 0.25
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
 NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
+# GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
+PASTE_NOT_SET_UP = 'paste-not-set-up'
 
 
 class PasteResult(NamedTuple):
@@ -117,8 +122,9 @@ class TargetWindowGone(Exception):
 class PasteNotSent(Exception):
     """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or a Wayland desktop gave us no way
-    to send one (NO_PASTE_KEY, #49). The text is on the clipboard; error_log reports this as a paste
-    failure with its own code."""
+    to send one (NO_PASTE_KEY, #49); or GNOME's paste permission is not set up (PASTE_NOT_SET_UP,
+    #180). The text is on the clipboard; error_log reports this as a paste failure with its own
+    code."""
 
     def __init__(self, reason):
         self.paste_blocked = reason
@@ -174,6 +180,15 @@ def held_modifier_keycodes():
             disp.close()
         except Exception:
             pass
+
+
+def paste_key_hold_s():
+    """Seconds each step of the Windows Ctrl+V is held (`post_processing.paste_key_hold_ms`,
+    #184); 0 when the setting is missing or not a number, which is the old, instant chord."""
+    try:
+        return int(ConfigManager.get_config_value('post_processing', 'paste_key_hold_ms')) / 1000
+    except (TypeError, ValueError):
+        return 0
 
 
 def wait_for_modifiers_released(timeout=MODIFIER_RELEASE_TIMEOUT_S):
@@ -242,6 +257,55 @@ def read_clipboard_for_restore():
         except (pyperclip.PyperclipException, UnicodeDecodeError):
             return None
     return _read_x11_selection('clipboard')
+
+
+class ClipboardBusy(pyperclip.PyperclipException):
+    """A Windows clipboard call did not return within CLIPBOARD_CALL_TIMEOUT_S (#197)."""
+
+
+# One Windows clipboard call at a time. Taken by the caller and released by the helper thread
+# when the call returns, so a call that hangs keeps it, and the next one gives up instead of
+# queueing behind it (and running late, over a newer clipboard).
+_CLIPBOARD_CALL = threading.Lock()
+
+
+def _bounded_clipboard_call(what, call, *args):
+    """`call(*args)`'s value; a Windows clipboard call that cannot wait without a limit (#197).
+
+    EmptyClipboard and GetClipboardData send messages to the clipboard's owner and wait for them.
+    When the owner is our own GUI thread (Qt renders what it copied on demand) and that thread is
+    waiting for something else, the call never returns, and in #197 the typing worker hung in the
+    restore. Off the GUI thread the call therefore runs on a helper thread and the caller waits at
+    most CLIPBOARD_CALL_TIMEOUT_S, then raises ClipboardBusy; the helper is left to finish (a Win32
+    call cannot be interrupted). On the GUI thread it runs where it is: that thread answers its
+    own messages, and a helper would wait for the very thread that waits for it. The main-thread
+    test is _qt_owned_clipboard_text's. The call's own exceptions reach the caller."""
+    if not _CLIPBOARD_CALL.acquire(timeout=CLIPBOARD_CALL_TIMEOUT_S):
+        raise ClipboardBusy(f'clipboard {what}: an earlier clipboard call has not returned')
+    if threading.current_thread() is threading.main_thread():
+        try:
+            return call(*args)
+        finally:
+            _CLIPBOARD_CALL.release()
+    box = {}
+    done = threading.Event()
+
+    def run():
+        try:
+            box['value'] = call(*args)
+        except BaseException as error:      # handed to the caller
+            box['error'] = error
+        finally:
+            _CLIPBOARD_CALL.release()
+            done.set()
+
+    threading.Thread(target=run, name=f'clipboard-{what}', daemon=True).start()
+    if not done.wait(CLIPBOARD_CALL_TIMEOUT_S):
+        raise ClipboardBusy(
+            f'clipboard {what}: no answer within {CLIPBOARD_CALL_TIMEOUT_S:g} s')
+    if 'error' in box:
+        raise box['error']
+    return box.get('value')
 
 
 def _read_x11_selection(selection):
@@ -514,7 +578,25 @@ class X11Route:
 
 
 class WindowsRoute(X11Route):
-    """The same steps on Windows (the functions they call ask for the platform); the keys differ."""
+    """The same steps on Windows (the functions they call ask for the platform); the keys differ,
+    and no clipboard call waits without a limit (#197, `_bounded_clipboard_call`)."""
+
+    def read_selections(self):
+        try:
+            return _bounded_clipboard_call('read', read_clipboard_for_restore)
+        except ClipboardBusy as error:
+            ConfigManager.console_print(f'{error}; the clipboard will not be put back.')
+            return None
+
+    def set_selections(self, text):
+        # No answer: ClipboardBusy goes on, and the paste fails as any clipboard failure does.
+        _bounded_clipboard_call('set', pyperclip.copy, text)
+
+    def restore(self, saved):
+        try:
+            _bounded_clipboard_call('restore', pyperclip.copy, saved)
+        except ClipboardBusy as error:
+            ConfigManager.console_print(f'{error}; the pasted text stays on the clipboard.')
 
     def press_paste(self, typist, text, target, paste_key, erase, replace, note):
         """Optional BackSpace burst, then Ctrl+V, through pynput; returns (pasted, replaced, note).
@@ -544,16 +626,40 @@ class WindowsRoute(X11Route):
                             time.sleep(BACKSPACE_DELAY_MS / 1000)
                         replaced = erase
 
+            # The sleeps of a held chord (#184) stay inside the bracket: the hook that reports
+            # the user's keys sees ours at every step, and the echo margin starts only when the
+            # last key (Ctrl up) has gone.
             with typist.last_paste.synthetic():
-                with typist.keyboard.pressed(Key.ctrl):
-                    typist.keyboard.press('v')
-                    typist.keyboard.release('v')
+                self._press_ctrl_v(typist.keyboard, paste_key_hold_s())
                 typist.last_paste.arm(text, target)
         except BaseException:
             # A key that would not send leaves the caret anywhere: nothing may stay armed.
             typist.last_paste.disarm('the paste did not go out cleanly')
             raise
         return True, replaced, note
+
+    @staticmethod
+    def _press_ctrl_v(keyboard, hold):
+        """Ctrl down, wait `hold`, V down, wait, V up, wait, Ctrl up (#184): a program that reads
+        the keyboard once per frame sees a chord that spans a frame. The keys themselves are
+        pynput's, as before (the virtual key plus the layout's scan code). `hold` 0 is the old
+        chord, sent without any pause."""
+        if hold <= 0:
+            with keyboard.pressed(Key.ctrl):
+                keyboard.press('v')
+                keyboard.release('v')
+            return
+        keyboard.press(Key.ctrl)
+        try:
+            time.sleep(hold)
+            keyboard.press('v')
+            try:
+                time.sleep(hold)
+            finally:
+                keyboard.release('v')
+            time.sleep(hold)
+        finally:
+            keyboard.release(Key.ctrl)
 
 
 class WaylandRoute(X11Route):
@@ -572,6 +678,7 @@ class WaylandRoute(X11Route):
         self.remote = remote_keys.shared()      # asks the portal on a thread of its own
         self._by_compositor = False     # who holds the text set last
         self._press = None              # prepare()'s choice: presses a chord, returns whether it did
+        self._not_sent = NO_PASTE_KEY   # prepare()'s reason when it chose no way at all
 
     def recording_started(self):
         self.remote.recording_started()         # GNOME: the session opens while the user speaks
@@ -581,8 +688,16 @@ class WaylandRoute(X11Route):
 
     def prepare(self):
         state = self.remote.state
+        self._not_sent = NO_PASTE_KEY
         if state in remote_keys.PASTES:
             self._press = self._press_by_portal
+            return
+        if state == remote_keys.NOT_ASKED and wayland_session.is_gnome():
+            # #180, docs/wayland-design.md section 8: XWayland runs with -enable-ei-portal there, so
+            # an xdotool key becomes GNOME's own Remote Desktop dialog in the middle of the
+            # dictation and is lost. GNOME asks again after ~10 idle minutes and at each login, and
+            # nothing tells whether XWayland may send keys now: before "Set up", no key at all.
+            self._press, self._not_sent = None, PASTE_NOT_SET_UP
             return
         if state in (remote_keys.ASKING, remote_keys.REFUSED):
             # the desktop's dialog is open, or the user said no: going around either with another
@@ -685,7 +800,7 @@ class WaylandRoute(X11Route):
             if self._press is None or not self._press(paste_key):
                 # again: the selections end with a connection that was lost
                 self.set_selections(text)
-                raise PasteNotSent(NO_PASTE_KEY)
+                raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
             typist.last_paste.arm(text, target)
         return True, 0, note
 
@@ -734,13 +849,30 @@ class InputSimulator:
             # One long-lived dotool reading commands from our pipe.
             self.dotool_process = subprocess.Popen('dotool', stdin=subprocess.PIPE, text=True)
 
+    # How many recordings have started; take_over() compares it (class level: tests build with
+    # __new__)
+    takes = 0
+
     def remember_target_window(self):
         """Record the focused window, before our own status window can take the focus.
 
-        Called when recording starts; the value is kept until the next call.
+        Called when recording starts; the value is kept until the next call. Returns the number
+        of this take, for take_over().
         """
+        self.takes += 1
+        take = self.takes
         self.target_window_id = self.route.target()
         self.route.recording_started()
+        return take
+
+    def take_over(self, take):
+        """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never
+        reaches typewrite(), so this is where the route hears that it is over. Nothing when a newer
+        take has begun meanwhile: what the route holds is that take's. On the typing worker,
+        behind the take's own paste."""
+        with _TYPING_LOCK:
+            if take == self.takes:
+                self.route.paste_over()
 
     def typewrite(self, text, replace=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.

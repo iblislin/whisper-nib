@@ -11,8 +11,10 @@ tab, where the download used to be the 狀態 page's button and dialog.
      r3.2 q5_0     ...  ██░ 42%       [取消]
     下載位置：%LOCALAPPDATA%\\WhisperWriter\\models  [開啟資料夾]
 
-One row per models.MODEL_ASSETS entry (a semantic_qt Table): its name, size and state, and one
-action. The states, strongest first:
+One row per models.MODEL_ASSETS entry (the app's fomantic-qt Table, ui/widgets/table.py, #16 F8):
+its name, size and state, and one action. The name, the size and the action are `collapsing`
+columns (their text on one line, never wrapped); the state takes the rest. The states, strongest
+first:
 
     downloading  fomantic-qt's compact DownloadRow: a bar and 「N%」, the megabytes in its
                  tooltip; 「檢查中…」 while its checksum is verified   「取消」
@@ -20,13 +22,37 @@ action. The states, strongest first:
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
     in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
                  with no path set the newest model of the models folder)   no button
-    verifying    「檢查中…」 while the file is hashed            「使用」, disabled
+    verifying    「檢查中… 42%」 while the file is hashed (「檢查中…」 while it waits for the
+                 release's checksums)                         「使用」, disabled
+    queued       「等待檢查」 while another file is hashed first (#233)   「使用」, disabled
     downloaded   「已下載」                                    「使用」
     absent       「未下載」                                    「下載」
+
+A file that did not change since it was last checked shows its verdict at once (#233: the digests
+and the checksums are kept between runs); 「重新檢查」 under the list checks every file anew.
 
 「使用」 puts the file's path into the model path field, as 「瀏覽…」 would: it is an edit like
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
 undone by 還原. The list follows the field, not the stored value.
+
+The whisper.cpp list folds its 「舊版」 group (#188): the newest round's rows come first under the
+「最新」 group row, and the older rounds are under 「舊版」, a collapsible group row of the same table
+(fomantic-qt's: the accordion's chevron, the summary 「N 個模型，M 個已下載」, its slide). Its rows
+stay in the same table, so they line up with the columns above, and a closed row still counts for
+the column widths:
+
+     最新
+     r6 q8_0 ...
+     > 舊版  4 個模型，1 個已下載
+     r4 q8_0 ...          (while open)
+
+It opens by itself, with no slide while the list is built and with one after that, when a row the
+user works with comes into it (the model in use, which is also what a row picked with 「使用」 or a
+path typed into the field becomes, or a download in progress); nothing closes it but the user, a
+row that stays under work does not reopen what the user closed, and its row takes the keyboard
+focus (Tab; Enter or Space toggles it). While it slides, the rows above it never move (one painted
+table), and the page around the table grows or shrinks with it in the same pass
+(`Table.grow_with_page`), so nothing above the table moves either.
 
 The rows read update_ui.ModelController, which does every slow thing on a worker thread (the
 listing, hashing, the download); the list only looks at the disk with cheap stat calls.
@@ -35,21 +61,19 @@ A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); 
 window never names the setting.
 """
 import os
-import re
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                               QVBoxLayout, QWidget)
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from whisperwriter import ct2_models
-from whisperwriter import icons
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Span, Table
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.table import Block, Table, group
 from whisperwriter.ui import theme
 
 CONTEXT = 'model_list'
@@ -64,8 +88,14 @@ STATE_TEXT = {
     'in_use': QT_TRANSLATE_NOOP('model_list', 'In use'),
     'mismatch': QT_TRANSLATE_NOOP('model_list', 'Checksum mismatch'),
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
+    'queued': QT_TRANSLATE_NOOP('model_list', 'Waiting to be checked'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
 }
+# the row whose file is being hashed (#233)
+CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
+RECHECK = QT_TRANSLATE_NOOP('model_list', 'Check again')
+RECHECK_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'Read every model file again and compare it with the release\'s checksums')
 # the download row's: before the first byte, and the word in front of 「49.5 / 109.8 MB」
 WAITING = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
 DOWNLOADED = QT_TRANSLATE_NOOP('model_list', 'Downloaded')
@@ -83,6 +113,8 @@ DASH = '—'
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
 GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
+# states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
+HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch')
 
 
 def tr(text):
@@ -201,43 +233,56 @@ class ModelList(QWidget):
         self.title.setObjectName('model_list_title')
         self.title.setProperty(ROLE, 'field-label')
         layout.addWidget(self.title)
-        # the name and the size never wrap (_fit_columns); the state takes the rest
-        self.table = Table([tr(HEADER_MODEL), tr(HEADER_SIZE), tr(HEADER_STATE), tr(HEADER_ACTION)],
-                           stretch=(0, 0, 1, 0))
+        # the name, the size and the action never wrap (`collapsing`); the state takes the rest
+        headers = [tr(HEADER_MODEL), tr(HEADER_SIZE), tr(HEADER_STATE), tr(HEADER_ACTION)]
+        self.table = Table(headers, collapsing=self.collapsing_columns())
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
-        self._buttons = {}          # key -> QPushButton
+        self._buttons = {}          # key -> its Button
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
-        self.group_rows = []        # the rows that only name a group
-        self.group_members = {}     # a group's title row -> the keys under it
-        for title, group in self.groups():
-            if title:
+        self.group_rows = []        # the rows that only name a group (the folded one's apart)
+        self.group_members = {}     # a group's title row (the folded one's too) -> its keys
+        self.fold_keys = []         # the keys under the collapsible title row
+        self.fold_row = None        # the collapsible title row (#188), None when nothing folds
+        folded_titles = {tr(g) for g in self.folded_groups}
+        groups = self.groups()
+        self.fold_title = next((t for t, _ in groups if t and t in folded_titles), None)
+        for title, members in groups:
+            folded = title is not None and title == self.fold_title
+            if folded:
+                self.fold_row = len(rows)
+                self.fold_keys = [s.key for s in members]
+            elif title:
                 self.group_rows.append(len(rows))
-                self.group_members[len(rows)] = [s.key for s in group]
-                rows.append(Span(title, bold=True))
-            for spec in group:
+            if title:
+                self.group_members[len(rows)] = [s.key for s in members]
+                rows.append(group(title, collapsible=folded))
+            for spec in members:
                 cell = StateCell(wrap=self.compact)
-                button = QPushButton()
-                button.setObjectName(f'model_list_{spec.key}_button')
-                button.setAutoDefault(False)
-                button.clicked.connect(lambda _checked=False, key=spec.key: self.act(key))
+                button = self._make_button(spec.key)
                 self._cells[spec.key] = cell
                 self._buttons[spec.key] = button
                 self.row_of[spec.key] = len(rows)
-                rows.append([self.row_name(spec), DASH, cell, button])
+                # the state fills its cell and wraps at a space in a narrow window (a block)
+                rows.append([self.row_name(spec), DASH, Block(cell), button])
         self.table.set_rows(rows)
-        if self.compact:                # a header never wraps (it keeps its left padding, see
-            for column in range(self.table.column_count()):         # _fit_columns)
-                self.table.header_cell(column).setWordWrap(False)
+        for column in self.narrow_columns():
+            # a width of 1 px: the column is its longest word wide, and gets none of the rest
+            self.table.set_column_width(column, 1)
         for spec in self.specs:
-            self.table.cell(self.row_of[spec.key], 0).setToolTip(self.row_tip(spec))
+            self.table.set_tooltip(self.row_of[spec.key], 0, self.row_tip(spec))
         layout.addWidget(self.table)
+        # the folded group (#188): closed until something the user works with is inside
+        # (_show_fold); while it slides the page grows with the table in the same pass
+        self._working = set()       # the folded keys the user was working with at the last refresh
+        self._settled = False       # False until the first refresh has run (it opens with no slide)
+        if self.fold_row is not None:
+            self.table.grow_with_page()
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
-        self.message.content.setTextFormat(Qt.PlainText)
         self.message.hide()
         layout.addWidget(self.message)
         folder_row = QHBoxLayout()
@@ -246,14 +291,22 @@ class ModelList(QWidget):
         self.folder_label = MiddleElidedLabel()
         self.folder_label.setObjectName('model_list_folder')
         self.folder_label.setProperty(ROLE, 'field-hint')
-        self.open_button = QPushButton(tr(OPEN_FOLDER))
+        self.open_button = Button(tr(OPEN_FOLDER))
         self.open_button.setObjectName('model_list_open_folder')
         self.open_button.setAutoDefault(False)
         self.open_button.clicked.connect(self.open_folder)
+        # #233: check every file anew (shown only for a controller that can)
+        self.recheck_button = Button(tr(RECHECK))
+        self.recheck_button.setObjectName('model_list_recheck')
+        self.recheck_button.setAutoDefault(False)
+        self.recheck_button.setToolTip(tr(RECHECK_TIP))
+        self.recheck_button.clicked.connect(self.recheck)
         folder_row.addWidget(self.folder_label, 1, Qt.AlignVCenter)
+        folder_row.addWidget(self.recheck_button, 0, Qt.AlignVCenter)
         folder_row.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(folder_row)
         self.refresh()
+        self._settled = True
 
     # -- what a list of another catalogue changes (Ct2ModelList) -------------------------------
     # Both lists must fit the narrowest settings window with a long English state (#54, #56's
@@ -261,18 +314,23 @@ class ModelList(QWidget):
     # English), so a list is `compact`: a state wraps at a space, a name wraps at a space or a
     # hyphen, and 「下載」 is the icon alone (its text is the tooltip and the accessible name).
     compact = True
+    # the groups (their untranslated titles) that sit under an accordion title, closed at first
+    # (#188); the CT2 list has none
+    folded_groups = (GROUP_OLDER,)
 
     def catalogue(self):
         """The rows, in order."""
         return list(models.MODEL_ASSETS)
 
-    def no_wrap_columns(self):
-        """The columns whose cells never wrap (their width is the widest cell unwrapped)."""
-        return (1,)             # the size; the others give way in the narrowest window
+    def collapsing_columns(self):
+        """The columns whose cells never wrap and that take no extra width: the size and the
+        action (as wide as the widest button)."""
+        return (1, 3)
 
-    def breaking_columns(self):
-        """The columns that may break at a space or a hyphen when the window is narrow (their
-        minimum is the longest piece); the others keep `no_wrap_columns`."""
+    def narrow_columns(self):
+        """The columns as narrow as their longest word (a name breaks at a space): the name. The
+        state takes all the width left (#53's rule: a short name like 「r3.2 q8_0」 is never cut
+        inside a word)."""
         return (0,)
 
     def groups(self):
@@ -338,14 +396,63 @@ class ModelList(QWidget):
         controller = self.controller
         if controller is not None:
             if controller.listing is None:
-                controller.ensure_listing()
+                controller.ensure_listing()     # which starts the checks too
             else:
-                controller.start_checks()       # a file may have changed; cached when not
+                # a file may have changed: a stat per file; with the whisper.cpp controller no
+                # network and no hashing when none did (#233)
+                controller.start_checks()
         self.refresh()
 
     # -- reading -----------------------------------------------------------------------------
     def keys(self):
         return [spec.key for spec in self.specs]
+
+    def cell(self, key, column):
+        """The cell of `key`'s row in `column`: its text, or its widget."""
+        return self.table.cell(self.row_of[key], column)
+
+    def cell_tooltip(self, key, column):
+        return self.table.tooltip(self.row_of[key], column)
+
+    def set_cell_text(self, key, column, text):
+        self.table.set_text(self.row_of[key], column, text)
+
+    def summary_text(self):
+        """「N 個模型，M 個已下載」 for the folded group, from the states last shown. A row in use
+        counts only with a copy on this computer: a CT2 stock size named by the settings file is
+        in use before it is downloaded (#205)."""
+        specs = {s.key: s for s in self.specs}
+        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE
+                   and (self._states.get(key) != 'in_use' or self.local_files(specs[key])))
+        # a literal context and text, with a count: that is what lupdate reads as a plural text
+        return translate('model_list', '%n model(s), {downloaded} downloaded', '',
+                         len(self.fold_keys)).format(downloaded=have)
+
+    @property
+    def title_rows(self):
+        """Every group's title row, the collapsible one included, top to bottom."""
+        return sorted(self.group_members)
+
+    def fold_phase(self):
+        """'closed', 'opening', 'open' or 'closing' (None when no group is folded)."""
+        return None if self.fold_row is None else self.table.group_phase(self.fold_row)
+
+    def fold_summary(self):
+        return '' if self.fold_row is None else self.table.summary(self.fold_row)
+
+    def folded_open(self):
+        """Whether the folded group's rows are open (False when no group is folded)."""
+        return self.fold_row is not None and self.table.group_open(self.fold_row)
+
+    def working_keys(self):
+        """The folded rows the user is working with: the model in use (the list follows the
+        model path field, so a row picked with 「使用」 or a path typed there is the same), and
+        the one being downloaded."""
+        controller = self.controller
+        keys = {self.in_use_key()}
+        if controller is not None:
+            keys.add(controller.download_key)
+        return keys & set(self.fold_keys)
 
     def row_state(self, key):
         return self._states[key]
@@ -361,6 +468,13 @@ class ModelList(QWidget):
     def download_row(self, key):
         """The row's fomantic-qt DownloadRow: hidden unless it downloads."""
         return self._cells[key].download
+
+    def _make_button(self, key):
+        button = Button()
+        button.setObjectName(f'model_list_{key}_button')
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda _checked=False: self.act(key))
+        return button
 
     def button(self, key):
         return self._buttons[key]
@@ -380,8 +494,8 @@ class ModelList(QWidget):
             return 'mismatch'
         if key == in_use:
             return 'in_use'
-        if check == 'verifying':
-            return 'verifying'
+        if check in ('verifying', 'queued'):
+            return check
         if self.local_files(spec):
             return 'downloaded'
         return 'absent'
@@ -404,73 +518,44 @@ class ModelList(QWidget):
             reason = tr(NO_CONTROLLER)
         elif controller.list_error:
             reason = controller.list_error
-        self.message.setText(reason or '')
-        self.message.setVisible(bool(reason))
+        # #233: no network, so the listing and the checksums are the stored copies
+        notice = reason or getattr(controller, 'list_notice', None)
+        self.message.setText(notice or '')
+        self.message.setVisible(bool(notice))
+        self.recheck_button.setVisible(hasattr(controller, 'recheck'))
+        self.recheck_button.setEnabled(controller is not None and not controller.downloading)
         for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
-            self.table.set_text(self.row_of[spec.key], 1, self.size_text(spec))
+            self.set_cell_text(spec.key, 1, self.size_text(spec))
             self._show_state(spec, state)
             self._show_button(spec, state, self.can_download_row(spec))
         self._show_rows()
+        self._show_fold()
         folder = self.folder()
         self.folder_label.set_full_text(tr(FOLDER).format(folder=folder))
         self.folder_label.setToolTip(folder)
-        self._fit_columns()
 
     def _show_rows(self):
         """Leave out the rows `row_hidden` names, and a group none of whose rows is shown."""
         hidden = {spec.key: self.row_hidden(spec) for spec in self.specs}
         self.hidden_keys = {key for key, gone in hidden.items() if gone}
         for key, gone in hidden.items():
-            for column in range(self.table.column_count()):
-                self.table.cell(self.row_of[key], column).setVisible(not gone)
+            self.table.set_row_hidden(self.row_of[key], gone)
         for row, keys in self.group_members.items():
-            shown = any(not hidden[key] for key in keys)
-            for column in range(self.table.column_count()):
-                self.table.cell(row, column).setVisible(shown)
+            self.table.set_row_hidden(row, all(hidden[key] for key in keys))
 
-    def _fit_columns(self):
-        """The name and size columns as wide as their widest cell unwrapped (as the 狀態 page's
-        item column, #53): a column of Ignored-policy cells otherwise shrinks until a short
-        name like 「r3.2 q8_0」 breaks in two. Follows the font, the scale and the language."""
-        grid = self.table.findChild(QGridLayout)
-        for column in self.no_wrap_columns():
-            width = 0
-            # a group's title row is no name: it spans the row and takes no width
-            for cell in [self.table.header_cell(column)] + [
-                    self.table.cell(r, column) for r in range(self.table.row_count())
-                    if r not in self.group_rows]:
-                wrapped = cell.wordWrap()
-                cell.setWordWrap(False)
-                need = cell.sizeHint().width()
-                cell.setWordWrap(wrapped)
-                if self.compact and cell is self.table.header_cell(column):
-                    # a compact list's header may lose half of its right padding (table.css:
-                    # .7em, so .35em) rather than widen the column: the narrowest window must
-                    # still fit, and the text itself is never cut
-                    need -= theme.px(theme.TABLE_HEADER_PADDING_EM[1] / 2, _base(cell))
-                width = max(width, need)
-            grid.setColumnMinimumWidth(column, width)
-        for column in self.breaking_columns():
-            # as wide as its longest piece between break points (a space or a hyphen) plus the
-            # cell's padding: a name only breaks in the narrowest window, where the page must fit
-            width = 0
-            for r in range(self.table.row_count()):
-                if r in self.group_rows:            # a group's title spans the row: no name
-                    continue
-                cell = self.table.cell(r, column)
-                wrapped = cell.wordWrap()
-                cell.setWordWrap(False)
-                text = cell.text().replace(chr(0x200b), '')
-                padding = cell.sizeHint().width() - cell.fontMetrics().horizontalAdvance(text)
-                cell.setWordWrap(wrapped)
-                piece = max((cell.fontMetrics().horizontalAdvance(p)
-                             for p in re.split(r'(?<=[- ])', text)), default=0)
-                width = max(width, padding + piece)
-            header = self.table.header_cell(column)      # the header text is never cut either
-            width = max(width, header.sizeHint().width()
-                        - theme.px(theme.TABLE_HEADER_PADDING_EM[1] / 2, _base(header)))
-            grid.setColumnMinimumWidth(column, width)
+    def _show_fold(self):
+        """The folded group's summary, and it opens when a row the user works with has come into
+        it (#188): no slide while the list is being built, a slide after. Nothing here ever
+        closes it, and a row that stays under work does not reopen what the user closed."""
+        if self.fold_row is None:
+            return
+        self.table.set_summary(self.fold_row, self.summary_text())
+        working = self.working_keys()
+        arrived = working - self._working
+        self._working = working
+        if arrived and not self.folded_open():
+            self.table.open_group(self.fold_row, animate=self._settled)
 
     def size_text(self, spec):
         remote = self.controller.remote(spec.key) if self.controller is not None else None
@@ -494,10 +579,17 @@ class ModelList(QWidget):
             tip = self.controller.error(spec.key)
         elif state == 'mismatch':
             tip = tr(MISMATCH_TIP)
+        elif state == 'verifying':
+            percent = getattr(self.controller, 'check_percent', lambda _key: None)(spec.key)
+            if percent is not None:
+                cell.show_text(tr(CHECKING_PERCENT).format(percent=percent))
+                return
         cell.show_text(tr(STATE_TEXT[state]), tip)
 
     def _show_button(self, spec, state, can_download):
         button = self._buttons[spec.key]
+        # the download arrow belongs to the states that offer a download
+        button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
         if state == 'in_use':
             button.hide()
             return
@@ -507,13 +599,13 @@ class ModelList(QWidget):
             button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
             button.setEnabled(True)
             button.setToolTip('')
-            self._style(button, primary=False, download=False)
-        elif state in ('downloaded', 'verifying'):
+            self._style(button, primary=False)
+        elif state in ('downloaded', 'verifying', 'queued'):
             button.setText(tr(USE))
             button.setAccessibleName(tr(USE))
             button.setEnabled(state == 'downloaded')
             button.setToolTip(tr(USE_TIP))
-            self._style(button, primary=False, download=False)
+            self._style(button, primary=False)
         else:                                   # absent, mismatch, failed
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
@@ -521,19 +613,11 @@ class ModelList(QWidget):
             button.setEnabled(can_download and not busy)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
-            self._style(button, primary=spec.recommended and state == 'absent', download=True)
+            self._style(button, primary=spec.recommended and state == 'absent')
 
     @staticmethod
-    def _style(button, primary, download):
-        theme.mark(button, PRIMARY_VARIANT if primary else None)
-        if download:
-            side = max(1, button.fontInfo().pixelSize())
-            colour = theme.BUTTON_TEXT_INVERTED if primary else theme.BUTTON_TEXT
-            button.setIcon(icons.icon('download-simple', side, qcolor(colour),
-                                      button.devicePixelRatioF()))
-            button.setIconSize(QSize(side, side))
-        else:
-            button.setIcon(QIcon())
+    def _style(button, primary):
+        button.set_variant('primary' if primary else 'default')
 
     # -- actions -----------------------------------------------------------------------------
     def act(self, key):
@@ -548,6 +632,12 @@ class ModelList(QWidget):
             path = self.local_path(spec)
             if path:
                 self.useRequested.emit(path)
+        self.refresh()
+
+    def recheck(self):
+        """「重新檢查」 (#233): every local file is read again and compared anew."""
+        if self.controller is not None and hasattr(self.controller, 'recheck'):
+            self.controller.recheck()
         self.refresh()
 
     def folder(self):
@@ -577,7 +667,13 @@ class Ct2ModelList(ModelList):
     name, size, state and action; the model path is a FOLDER, so 「使用」 puts the downloaded
     folder into it. With no path the row 「使用中」 is the stock size the settings file names
     (`local.model`, whose `large` and `turbo` are aliases); the old dropdown is gone, the file
-    still loads. `name_value()` is that stored name."""
+    still loads. `name_value()` is that stored name.
+
+    The original OpenAI sizes fold as the whisper.cpp list's older rounds do (#205, maintainer
+    2026-12-20): a collapsible row, closed at first, that opens by itself when the model in use or
+    a download is among them; our own groups stay in view."""
+
+    folded_groups = (GROUP_OPENAI,)
 
     def __init__(self, path_value=None, name_value=None, parent=None):
         self.name_value = name_value or (lambda: None)
@@ -598,9 +694,7 @@ class Ct2ModelList(ModelList):
         return groups + [(tr(GROUP_OPENAI), stock)]
 
     def row_name(self, spec):
-        # a size such as medium.en may break after its dot in the narrowest window (a zero-width
-        # space; the text a person reads is spec.name)
-        return re.sub(r'\.(?=[a-z])', lambda m: '.' + chr(0x200b), spec.name)
+        return spec.name
 
     def row_tip(self, spec):
         return tr(STOCK_TIP).format(repo=spec.repo) if spec.repo else tr(OWN_TIP)

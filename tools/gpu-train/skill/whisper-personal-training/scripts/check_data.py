@@ -13,12 +13,16 @@ DIR is WhisperNib's recordings folder (the app's Diagnostics page lists it; the 
   tools/build_r4_user_set.py, which builds the training set), kept when that action is `accept` or
   `edit`; the text is `corrected_normalized` when tools/normalize_labels.py added it, else
   `corrected`; the audio is recordings/labeled/<wav>.
-* excluded records are never counted as training data: a last action `exclude`, and whatever
-  `is_excluded` says (the one hook for the app's exclusion of records from training, #186).
+* excluded records are never counted as training data (the user's "Exclude from training", #186):
+  a last action `exclude`, or the record's name in recordings/training-exclusions.jsonl, read with
+  the app's rule (whisperwriter.training_exclusion: the last line per wav wins).
+* a last action `silence` (the correction window's "no speech" label, #186) is an empty-target
+  example: it is counted apart, as `silence`, and is not training text.
 * the held-out evaluation set: recordings/evalset/evalset.jsonl (latest version of each clip;
-  withdrawn clips are not in the set, but their audio is still kept out of training), plus every
-  --evalset-dir (a recordings-style folder holding evalset/, or that evalset/ folder itself,
-  e.g. an evaluation set recorded on another computer).
+  withdrawn clips are not in the set, but their audio is still kept out of training; a clip cut
+  from an excluded record is left out of the set, as the app does), plus every --evalset-dir (a
+  recordings-style folder holding evalset/, or that evalset/ folder itself, e.g. an evaluation set
+  recorded on another computer).
 
 What it reports: labelled clips and minutes, what was left out and why, the share of clips with
 English (Latin) letters, the evaluation set's size, the overlap between training and evaluation
@@ -40,6 +44,8 @@ import wave
 
 KEEP_ACTIONS = ('accept', 'edit')
 EXCLUDE_ACTION = 'exclude'
+SILENCE_ACTION = 'silence'  # #186: an empty-target example, kept apart from training text
+EXCLUSIONS_FILE = 'training-exclusions.jsonl'     # written by the app (#186)
 MAX_SECONDS = 30.0          # Whisper hears 30 s; build_r4_user_set.py leaves longer clips out
 EXPECTED_FORMAT = (16000, 1, 2)     # the app records 16 kHz, mono, 16-bit PCM
 
@@ -63,14 +69,48 @@ ENGLISH_GAP_WARN = 0.25     # train and eval shares of clips with English differ
 _LATIN = re.compile(r'[A-Za-z]')
 
 
-# -- the one exclusion hook (#186) ----------------------------------------------------------------
+# -- the exclusion hook (#186) ---------------------------------------------------------------------
 
-def is_excluded(row, wav, rec_dir):
-    """Whether the user took this record out of training (#186: the correction window's "exclude
-    from training"). Today the app writes such a choice as a corrections.jsonl row whose action is
-    `exclude`. When #186 adds another record of it, this function, and only this function, is
-    where the check goes; the build step (tools/build_r4_user_set.py) carries the same rule."""
-    return row.get('action') == EXCLUDE_ACTION
+def _is_bare_wav(name):
+    """The same test as whisperwriter.training_exclusion._is_bare_wav."""
+    return isinstance(name, str) and bool(name) and os.path.basename(name) == name \
+        and name not in ('.', '..')
+
+
+def excluded_wavs(rec_dir):
+    """The wav names the user excluded from training in `rec_dir`. This copies the rule of
+    whisperwriter.training_exclusion.excluded_wavs (tests/test_training_data_check.py holds the
+    two to the same answer on one fixture): an append-only JSONL file, the LAST line per wav wins,
+    and a line that is not an object, has no bare wav name or has no boolean `excluded` is
+    ignored. A missing file excludes nothing."""
+    state = {}
+    try:
+        f = open(os.path.join(rec_dir, EXCLUSIONS_FILE), encoding='utf-8', errors='replace')
+    except OSError:
+        return set()
+    with f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            wav, flag = row.get('wav'), row.get('excluded')
+            if _is_bare_wav(wav) and isinstance(flag, bool):
+                state[wav] = flag
+    return {wav for wav, flag in state.items() if flag}
+
+
+def is_excluded(row, wav, excluded):
+    """Whether the user took this record out of training. Two sources, either one is enough: a
+    corrections.jsonl row whose last action is `exclude`, and the record's name in
+    training-exclusions.jsonl (`excluded` is excluded_wavs' set). The build step
+    (tools/build_r4_user_set.py) carries the same two rules."""
+    return row.get('action') == EXCLUDE_ACTION or wav in excluded
 
 
 # -- reading ----------------------------------------------------------------------------------
@@ -141,8 +181,10 @@ def eval_folder(path):
     return path
 
 
-def read_eval_set(folder):
-    """(active clips [(wav, text)], every wav name ever in the set, sha256 of every .wav there)."""
+def read_eval_set(folder, excluded=frozenset()):
+    """(active clips [(wav, text)], every wav name ever in the set, sha256 of every .wav there).
+    An active clip cut from a record in `excluded` is left out, as store.saved_clips does; its
+    names and audio still count, so it stays out of training (store.eval_wavs)."""
     rows, _bad = read_jsonl(os.path.join(folder, 'evalset.jsonl'))
     latest, order, loose = {}, [], []
     for obj in rows:
@@ -161,7 +203,8 @@ def read_eval_set(folder):
             if isinstance(val, str) and val:
                 names.add(val)
     active = [(obj.get('wav'), obj.get('ref_normalized') or obj.get('ref') or '')
-              for obj in every if obj.get('withdrawn') is not True and isinstance(obj.get('wav'), str)]
+              for obj in every if obj.get('withdrawn') is not True and isinstance(obj.get('wav'), str)
+              and not (isinstance(obj.get('source_wav'), str) and obj.get('source_wav') in excluded)]
     hashes = set()
     try:
         entries = sorted(os.listdir(folder))
@@ -180,6 +223,7 @@ def check(rec_dir, evalset_dirs=(), max_seconds=MAX_SECONDS):
     """The report as a dict (counts only)."""
     rows, malformed = read_jsonl(os.path.join(rec_dir, 'corrections.jsonl'))
     last = last_rows_by_wav(rows)
+    excluded = excluded_wavs(rec_dir)
     folders = []
     local = os.path.join(rec_dir, 'evalset')
     if os.path.isfile(os.path.join(local, 'evalset.jsonl')):
@@ -187,17 +231,22 @@ def check(rec_dir, evalset_dirs=(), max_seconds=MAX_SECONDS):
     folders += [eval_folder(d) for d in evalset_dirs]
     eval_clips, eval_names, eval_hashes = [], set(), set()
     for folder in folders:
-        active, names, hashes = read_eval_set(folder)
+        # The app's store leaves out a clip cut from an excluded record in ITS recordings folder
+        # only: another computer's source names are not this computer's records.
+        active, names, hashes = read_eval_set(folder, excluded if folder == local else frozenset())
         eval_clips += [(folder, wav, text) for wav, text in active]
         eval_names |= names
         eval_hashes |= hashes
 
-    left_out = {'excluded': 0, 'not_a_label': 0, 'in_eval_set_by_name': 0, 'missing_wav': 0,
-                'bad_header': 0, 'too_long': 0, 'empty_text': 0}
+    left_out = {'excluded': 0, 'silence': 0, 'not_a_label': 0, 'in_eval_set_by_name': 0,
+                'missing_wav': 0, 'bad_header': 0, 'too_long': 0, 'empty_text': 0}
     train, formats = [], {}
     for wav, row in last.items():
-        if is_excluded(row, wav, rec_dir):
+        if is_excluded(row, wav, excluded):
             left_out['excluded'] += 1
+            continue
+        if row.get('action') == SILENCE_ACTION:
+            left_out['silence'] += 1            # an empty-target example, not training text
             continue
         if row.get('action') not in KEEP_ACTIONS:
             left_out['not_a_label'] += 1        # e.g. `weak`: the user may not have read it

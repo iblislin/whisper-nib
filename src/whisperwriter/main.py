@@ -18,6 +18,7 @@ Several methods are borrowed by tests and tools that build a bare object with
 sibling methods through `self`.
 """
 import faulthandler
+import functools
 import os
 import re
 import signal
@@ -90,8 +91,11 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
+from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
+from whisperwriter import win_tray_select  # noqa: E402
+from whisperwriter.wayland import session as wayland_session  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -100,7 +104,7 @@ from whisperwriter.continuous_session import SessionBuffer  # noqa: E402
 from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetWindowGone  # noqa: E402
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
@@ -138,6 +142,8 @@ TRANSCRIPT_STOP_WAIT_S = 10.0
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
 
 NO_UPDATER_REASON = 'not a frozen build'
+# #209: the settings the update controller follows while the program runs
+UPDATE_SETTINGS = frozenset({'updates.auto_check', 'updates.channel'})
 
 TRAY_HINT_TITLE = 'WhisperNib'
 
@@ -182,8 +188,8 @@ RUN_AS_ADMIN_TEXT = QT_TRANSLATE_NOOP(
     'main', 'Then the hotkey works while a program that runs as administrator is in front.<br><br>'
             'Every start of WhisperNib then shows the Windows UAC prompt; a standard account needs '
             'an administrator\'s password there. While WhisperNib runs as administrator, files '
-            'cannot be dragged from Explorer into it. You can turn it off in Settings › Recording '
-            'options.')
+            'cannot be dragged from Explorer into it. You can turn it off in Settings › Misc › '
+            'Compatibility.')
 RUN_AS_ADMIN_YES = QT_TRANSLATE_NOOP('main', 'Switch to run as administrator')
 RUN_AS_ADMIN_NO = QT_TRANSLATE_NOOP('main', 'Not now')
 RUN_AS_ADMIN_RESTART_TITLE = QT_TRANSLATE_NOOP('main', 'Takes effect at the next start')
@@ -558,7 +564,7 @@ def _show_wayland_notice(host):
         return
     wayland_notice.dismiss()
     host.wayland_notice = wayland_notice.modal()
-    host.wayland_notice.show()
+    host.wayland_notice.show_modal()
 
 
 def _run_logged(what, function):
@@ -732,13 +738,22 @@ def report_not_responding(title=NOT_RESPONDING_TITLE, message=NOT_RESPONDING_MES
         asking.stop()
 
 
+def _window_handle(window):
+    """The native handle of `window` if it has one (0 otherwise); never creates one."""
+    try:
+        return int(window.internalWinId() or 0)
+    except (AttributeError, RuntimeError, TypeError):    # a stand-in, or the C++ object is gone
+        return 0
+
+
 def _bring_dialog_to_front():
     """SetForegroundWindow, through Qt. Windows refuses when the user has gone on to work in
     another window meanwhile, and that is right."""
-    dialog = QApplication.activeModalWidget()
+    dialog = Modal.running() or QApplication.activeModalWidget()
     if dialog is not None:
-        dialog.raise_()
-        dialog.activateWindow()
+        window = dialog.window()        # a Modal is in a window of its own or in the program's
+        window.raise_()
+        window.activateWindow()
 
 
 def report_still_starting():
@@ -917,7 +932,16 @@ class WhisperWriterApp(QObject):
                                          or NO_UPDATER_REASON)
 
     def show_window(self):
-        self._ensure_settings_window().bring_to_front()
+        # #191: what each opening did, so a click that "did nothing" leaves evidence: whether the
+        # window was built for it, how long it took, and (Windows) where the window ended up.
+        started = time.monotonic()
+        built = getattr(self, 'settings_window', None) is None
+        window = self._ensure_settings_window()
+        window.bring_to_front()
+        ms = (time.monotonic() - started) * 1000
+        where = win_tray_select.front_state(_window_handle(window))
+        print(f'Window: opened in {round(ms)} ms{" (built now)" if built else ""}'
+              f'{f", {where}" if where else ""}')
 
     def on_window_closed(self):
         if self._tray_hint_shown:
@@ -1253,10 +1277,21 @@ class WhisperWriterApp(QObject):
             self.settings_window.show_activation_keys()
         if 'misc.status_indicator' in changed:
             self.apply_status_indicator()
+        if changed & UPDATE_SETTINGS:
+            _run_logged('the update settings', self.apply_update_settings)
         if level == 'reload_backend':
             self.reload_backend()
         # API mode or the device may have changed before the engine is rebuilt
         _refresh_transcripts_engine(self)
+
+    def apply_update_settings(self):
+        """#209: the Updates settings take effect at once; the controller (the AppImage's too)
+        starts or stops its checks and switches the channel."""
+        controller = getattr(self, 'update_controller', None)
+        if controller is not None:
+            controller.apply_settings(
+                ConfigManager.get_config_value('updates', 'auto_check'),
+                ConfigManager.get_config_value('updates', 'channel'))
 
     def apply_status_indicator(self):
         gui_thread.assert_gui_thread('WhisperWriterApp.apply_status_indicator')
@@ -1374,7 +1409,7 @@ class WhisperWriterApp(QObject):
         override and saves, Later records nothing."""
         from whisperwriter import config_review
         from whisperwriter.ui.review_dialog import MODEL, ReviewDialog
-        from whisperwriter.semantic_qt import Modal
+        from whisperwriter.ui.widgets.modal import Modal
         from whisperwriter.ui.review_dialog import MODEL_TITLE
         from whisperwriter.i18n import translate as _translate
         manager = ConfigManager._require()
@@ -1396,7 +1431,7 @@ class WhisperWriterApp(QObject):
             window = self.settings_window
             if hasattr(window, 'show_model_scoped_values'):
                 window.show_model_scoped_values()
-        dialog.deleteLater()
+        dialog.dispose()
         self.refresh_model_review()
 
     def _show_reloading(self, reloading, last_seconds=None, first=False):
@@ -2118,6 +2153,9 @@ class WhisperWriterApp(QObject):
         # From the loop's first turn, not before: "ready" tells a second launch that this
         # process answers a wake request now (single_instance.mark_ready, #137).
         QTimer.singleShot(0, single_instance.mark_ready)
+        # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
+        # loop next happens to run Python
+        signal_wakeup.install(self.app)
         sys.exit(self.app.exec())
 
     # ----------------------------------------------------------------------------------
@@ -2164,9 +2202,11 @@ class WhisperWriterApp(QObject):
                 self.result_thread.stop_recording()
             return
 
+        self._take = None
         if self.input_simulator:
             # Before recording starts, so the paste target is the window that had the focus.
-            self.input_simulator.remember_target_window()
+            # The take's number goes to start_result_thread(), on this same thread (#180).
+            self._take = self.input_simulator.remember_target_window()
         self.start_result_thread()
 
     def on_deactivation(self):
@@ -2206,7 +2246,11 @@ class WhisperWriterApp(QObject):
     def start_result_thread(self):
         """Make and start the recorder. Called on the key listener's thread (on_activation) and
         on the GUI thread (nothing else); it touches no widget itself: the recorder's signals
-        reach the tray and the REC label as queued connections."""
+        reach the tray and the REC label as queued connections, and whatever else the label
+        needs is posted with _run_on_gui. On Windows the key listener's thread is the low-level
+        keyboard hook: a widget call there (hiding the transcript box) waits for the GUI thread,
+        and with a paste in progress that deadlocked the program (#197). Pinned by
+        tests/test_gui_thread_routing.py and tests/test_key_listener_scan.py."""
         if _thread_running(self.result_thread):
             return
         if _recording_mode() == 'continuous':
@@ -2216,8 +2260,11 @@ class WhisperWriterApp(QObject):
             # the focus NOW (on_activation remembered it before calling this), when it ends
             simulator = getattr(self, 'input_simulator', None)
             self._session = SessionBuffer(getattr(simulator, 'target_window_id', None))
-            if self.rec_indicator:
-                self.rec_indicator.set_session_text('')
+            indicator = self.rec_indicator
+            if indicator:
+                # Queued before thread.start(), so it reaches the label before the session's
+                # 'recording' does.
+                _run_on_gui(self, lambda: indicator.set_session_text(''))
         else:
             thread = ResultThread(self.local_model)
             self._session = None
@@ -2252,7 +2299,22 @@ class WhisperWriterApp(QObject):
         thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
         thread.finished.connect(self.reload_backend_if_pending)
+        # #180: also a take that pasted nothing (cancelled, too short, a session that heard
+        # nothing) ends the paste route's part in it; the number is what on_activation() was given
+        # by remember_target_window() (None without a simulator)
+        take, self._take = getattr(self, '_take', None), None
+        if take is not None:
+            thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
+
+    def end_take(self, take):
+        """The recorder of take number `take` has finished, whatever it delivered (#180). Queued on
+        the typing worker, behind any paste of that take: on GNOME this closes the RemoteDesktop
+        session its start opened, which only a paste closed before."""
+        simulator = getattr(self, 'input_simulator', None)
+        typist = getattr(self, 'typist', None)
+        if simulator is not None and typist is not None:
+            typist.submit(simulator.take_over, take)
 
     def stop_result_thread(self):
         if _thread_running(self.result_thread):
@@ -2380,6 +2442,9 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    # #180: in a Wayland session the windows go through XWayland, as the AppImage's AppRun has them,
+    # so that the REC label never takes the focus; before anything makes a QApplication
+    wayland_session.prefer_xwayland()
     # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
     # It writes nothing, so it may come before the single-instance claim.
     tls.use_os_trust_store()

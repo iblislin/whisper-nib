@@ -36,7 +36,7 @@ APP = QApplication.instance() or QApplication([])
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from test_settings_conformance import (  # noqa: E402
     ENVIRONMENTS, env_window, minimum_control_width, option_labels, themed, width_of,
 )
@@ -114,7 +114,7 @@ class TheWidget(unittest.TestCase):
 
     def test_the_title_is_translated(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
-        self.assertEqual(w.settings[PATH].field.label.text(), '狀態視窗位置')
+        self.assertEqual(w.settings[PATH].field.label_text(), '狀態視窗位置')
 
     def test_it_is_greyed_with_the_reason_while_the_status_window_is_off_and_keeps_its_value(self):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'], **{PATH: 'left'})

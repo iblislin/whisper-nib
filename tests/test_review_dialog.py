@@ -35,8 +35,7 @@ from whisperwriter import config_models  # noqa: E402
 from whisperwriter import config_review  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from whisperwriter.config_review import Row  # noqa: E402
-from whisperwriter.semantic_qt import Table  # noqa: E402
-from whisperwriter.semantic_qt.table import ZERO_WIDTH_SPACE  # noqa: E402
+from whisperwriter.ui.widgets.table import Table  # noqa: E402
 from whisperwriter.ui import review_dialog  # noqa: E402
 from whisperwriter.ui.review_dialog import IMPORT, MODEL, ReviewDialog  # noqa: E402
 from whisperwriter.ui.status_page import StatusPage  # noqa: E402
@@ -59,6 +58,13 @@ def model_rows():
 
 
 class TheDialog(unittest.TestCase):
+    def setUp(self):
+        # the box scales in over 500 ms: a test that looks inside it does not wait for that
+        from fomantic_qt import modal as fomantic_modal
+        patch = mock.patch.dict(fomantic_modal.SETTINGS, {'duration': 0})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def make(self, rows=None, kind=MODEL):
         dialog = ReviewDialog(model_rows() if rows is None else rows, kind, R32)
         self.addCleanup(dialog.deleteLater)
@@ -66,6 +72,7 @@ class TheDialog(unittest.TestCase):
 
     def test_the_folded_rows_are_one_ticked_summary_line_shown_on_demand(self):
         d = self.make()
+        d.show_modal()          # a modal that is not open has nothing visible in it
         self.assertIn('2', d.summary_text.text())
         self.assertTrue(d.summary_box.isChecked())
         self.assertFalse(d.items.isVisibleTo(d))
@@ -89,8 +96,9 @@ class TheDialog(unittest.TestCase):
         d = self.make()
         tables = d.findChildren(Table)
         self.assertEqual(len(tables), 1)
-        texts = ' | '.join(label.text().replace(ZERO_WIDTH_SPACE, '')
-                           for label in tables[0].findChildren(type(d.header)))
+        table = tables[0]
+        texts = ' | '.join(table.cell(r, c) for r in range(table.row_count())
+                           for c in range(table.column_count()))
         for expected in ('預設', '目前', '建議', '理由', '以下是會議紀錄。', '（未設定）',
                          REASON['zh_TW']):
             self.assertIn(expected, texts)
@@ -99,7 +107,7 @@ class TheDialog(unittest.TestCase):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtTest import QTest
         d = self.make()
-        d.show()
+        d.show_modal()
         label = d.summary_text
         QTest.mouseClick(label, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2))
         self.assertFalse(d.summary_box.isChecked())
@@ -110,11 +118,11 @@ class TheDialog(unittest.TestCase):
         rows = [Row(PROMPT, None, long, None, expanded=False, checked=True, model=R32)]
         d = self.make(rows)
         d.toggle_items()
-        d.show()
+        d.show_modal()
         APP.processEvents()
-        viewport = d.scroll.viewport().width()
-        self.assertLessEqual(d.body.minimumSizeHint().width(), viewport)
-        self.assertLessEqual(d.body.width(), viewport)
+        room = d.box_geometry().width()
+        self.assertLessEqual(d.body.minimumSizeHint().width(), room)
+        self.assertLessEqual(d.body.width(), room)
 
     def test_a_laid_out_row_can_be_ticked(self):
         d = self.make()
@@ -167,7 +175,11 @@ class NoRichText(unittest.TestCase):
         self.addCleanup(d.deleteLater)
         d.toggle_items()
         shown = [label for label in d.findChildren(QLabel) if self.MARKUP in label.text()]
-        self.assertGreaterEqual(len(shown), 4, 'control: the markup reached some labels')
+        # a table paints its cells as plain text (fomantic-qt, #205): they count for the control
+        cells = [t.cell(r, c) for t in d.findChildren(Table) for r in range(t.row_count())
+                 for c in range(t.column_count()) if self.MARKUP in str(t.cell(r, c))]
+        self.assertGreaterEqual(len(shown) + len(cells), 4,
+                                'control: the markup reached some labels and cells')
         for label in shown:
             self.assertEqual(label.textFormat(), Qt.PlainText, label.text())
         self.assertIn(self.MARKUP, d.item_texts[id(rows[0])])
@@ -178,7 +190,7 @@ class NoRichText(unittest.TestCase):
         self.addCleanup(page.deleteLater)
         page.set_model_review(self.MARKUP, 1)
         self.assertIn(self.MARKUP, page.review_message.text())
-        self.assertEqual(page.review_message.content.textFormat(), Qt.PlainText)
+        self.assertFalse(page.review_message.is_rich())
 
 
 class TheStatusNotice(unittest.TestCase):
@@ -425,7 +437,7 @@ class TheAppWiring(TheSettingsWindow):
         window.set_model_review = mock.Mock()
         self.cm.read_only = True
         with mock.patch.object(ReviewDialog, 'exec', return_value=QDialog.Accepted) as review, \
-                mock.patch('whisperwriter.semantic_qt.Modal.message') as message:
+                mock.patch('whisperwriter.ui.widgets.modal.Modal.message') as message:
             self.app(window).open_model_review()
         review.assert_not_called()
         message.assert_called_once()

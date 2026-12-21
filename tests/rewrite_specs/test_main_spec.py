@@ -54,7 +54,7 @@ from whisperwriter import main  # noqa: E402
 from whisperwriter import correction_ipc  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import single_instance  # noqa: E402
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
 MAIN_PATH = os.path.join(REPO, 'src', 'whisperwriter', 'main.py')
@@ -2636,10 +2636,23 @@ class ExitAndRestartSpec(Base):
         app = mock.Mock()
         app.exec.return_value = 5
         host = self.host(app=app)
-        with self.assertRaises(SystemExit) as caught:
-            host.run()
+        with mock.patch.object(main.signal_wakeup, 'install') as install:
+            with self.assertRaises(SystemExit) as caught:
+                host.run()
         self.assertEqual(caught.exception.code, 5)
         app.exec.assert_called_once_with()
+        install.assert_called_once_with(app)        # #180: signals wake the loop
+
+    def test_run_makes_signals_wake_the_loop_before_entering_it(self):
+        order = []
+        app = mock.Mock()
+        app.exec.side_effect = lambda: order.append('exec') or 0
+        host = self.host(app=app)
+        with mock.patch.object(main.signal_wakeup, 'install',
+                               lambda parent: order.append(('wakeup', parent))):
+            with self.assertRaises(SystemExit):
+                host.run()
+        self.assertEqual(order, [('wakeup', app), 'exec'])
 
     def test_run_tells_a_second_launch_it_is_ready_from_the_event_loops_first_turn(self):
         # #137: "ready" is set by a zero timer, so it is not set until the loop runs, and
@@ -2648,7 +2661,8 @@ class ExitAndRestartSpec(Base):
         app = mock.Mock()
         app.exec.side_effect = lambda: order.append('exec') or 0
         host = self.host(app=app)
-        with mock.patch.object(main, 'QTimer') as timer:
+        with mock.patch.object(main, 'QTimer') as timer, \
+                mock.patch.object(main.signal_wakeup, 'install', lambda parent: None):
             timer.singleShot.side_effect = lambda ms, fn: order.append(('timer', ms, fn))
             with self.assertRaises(SystemExit):
                 host.run()
@@ -3359,18 +3373,23 @@ class NotRespondingReportSpec(Base):
             def __init__(self, *args):
                 super().__init__(*args)
                 shown.append(self)
+                # what is asked of the window system is asked of the dialog's window (the Modal
+                # is a widget in it: its own raise_ is fomantic-qt's, inside the window)
+                window = self.window()
+                raised, activated = window.raise_, window.activateWindow
 
-            def raise_(self):
-                asked.append(('raise', self.isVisible()))
-                super().raise_()
+                def raise_():
+                    asked.append(('raise', window.isVisible()))
+                    raised()
 
-            def activateWindow(self):
-                asked.append(('activate', self.isVisible()))
-                super().activateWindow()
-                self.accept()
+                def activate():
+                    asked.append(('activate', window.isVisible()))
+                    activated()
+                    self.accept()
+                window.raise_, window.activateWindow = raise_, activate
 
-            def showEvent(self, event):
-                super().showEvent(event)
+            def show_modal(self):
+                super().show_modal()
                 # nobody asked: the dialog ends by itself, well after the request was due (0 ms)
                 QTimer.singleShot(300, self, self.accept)
         with mock.patch.object(main, 'Modal', Dialog), mock.patch.object(main, 'apply_theme'), \

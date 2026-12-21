@@ -7,7 +7,7 @@
 worker thread, follow label changes through the shared CorrectionState, and cache each clip's
 length by file name.
 
-Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_correction_label_stats.py
+Run: QT_QPA_PLATFORM=offscreen python tests/test_correction_label_stats.py
 """
 import os
 import sys
@@ -21,13 +21,13 @@ import threading
 import time
 import unittest
 import wave
-from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
 from wait_support import wait_out_timers  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
@@ -269,13 +269,6 @@ class StatsWidget(StatsCase):
         self.assertEqual(len(reads), 1)
 
 
-def _configure_if_open(app, _real=theme.configure_fomantic):
-    try:
-        _real(app)
-    except RuntimeError:
-        pass        # already frozen by an earlier module's widget: keep its configuration
-
-
 def apply_real_theme(case):
     """The real stylesheet and base font for a test case: sizes depend on them. The process is
     shared with other test modules (a leftover base font moved test_rec_indicator_session's wrap by
@@ -289,11 +282,10 @@ def apply_real_theme(case):
         set_style(APP, style)
 
     case.addCleanup(restore)
-    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier module in
-    # the same process may have built one: configure it only when that has not happened, so
-    # this module passes alone and in any shard order.
-    with mock.patch.object(theme, 'configure_fomantic', side_effect=_configure_if_open):
-        theme.apply_theme(APP)
+    # fomantic-qt's em size is frozen once any of its widgets exists, and an earlier test in the
+    # same process may have built one: the configuration is reset first (tests/theme_support.py),
+    # so this module passes alone and in any order.
+    apply_theme_fresh(APP)
 
 
 def switch_language(case, language):
@@ -380,7 +372,8 @@ class PageLayout(Recordings):
                     start, end = self.span(widget, page)
                     self.assertGreaterEqual(start, left, widget.objectName())
                     self.assertLessEqual(end, right, widget.objectName())
-                    self.assertGreaterEqual(widget.width(), widget.minimumSizeHint().width())
+                    # (a fluid input shrinks below its size hint; the floor is what its text needs)
+                    self.assertGreaterEqual(widget.width(), widget.minimumWidth())
                 bar = page.label_stats.bar
                 self.assertLessEqual(self.span(bar, page)[1], right)
                 # a row has fewer than four of them
@@ -396,21 +389,23 @@ class PageLayout(Recordings):
         self.assertLessEqual(self.page.minimumSizeHint().width(), theme.px(40, 16))
 
     def test_each_stat_has_an_icon_label_and_a_unit_label_joined_to_the_number(self):
+        from fomantic_qt.input import Input
         self.show_at(theme.px(110, 16))
         for key in KEYS:
             labeled = self.page.label_stats.labeled(key)
-            icon, number, unit = labeled.icon_label, labeled.control, labeled.label
-            self.assertEqual(self.span(icon)[1], self.span(number)[0], f'{key}: icon label touches the number')
-            self.assertEqual(self.span(number)[1], self.span(unit)[0], f'{key}: unit label touches the number')
+            self.assertIsInstance(labeled, Input, key)       # fomantic-qt's, a label on each side
+            icon, number, unit = labeled.label_rect(), labeled.field_rect(), labeled.right_label_rect()
+            self.assertEqual(icon.right(), number.left(), f'{key}: icon label touches the number')
+            self.assertEqual(number.right(), unit.left(), f'{key}: unit label touches the number')
             self.assertEqual(icon.height(), number.height(), key)
             self.assertEqual(unit.height(), number.height(), key)
-            self.assertEqual(self.origin(icon).y(), self.origin(number).y(), key)
-            self.assertTrue(unit.text(), key)
-            self.assertEqual(icon.text(), '', 'the icon label holds only the icon')
-        # the number itself carries both seams: square corners and a borderless edge on each side
-        number = self.page.label_stats.control('labelled')
-        self.assertEqual(number.property('semanticRole'), 'both-labeled-input-control')
-        self.assertIn('QLineEdit[semanticRole="both-labeled-input-control"]', APP.styleSheet())
+            self.assertEqual(icon.top(), number.top(), key)
+            self.assertTrue(labeled.unit(), key)
+            self.assertIsNotNone(labeled.label_icon, 'the icon label holds only the icon')
+            self.assertEqual(labeled.label_text, None, key)
+            self.assertAlmostEqual(unit.right(), labeled.width(), delta=1, msg=key)
+        # one input with both labels: the number's box is the input's field
+        self.assertIs(self.page.label_stats.control('labelled'), self.page.label_stats.labeled('labelled').field)
 
     def test_the_ratio_bar_is_the_third_row_across_the_full_width(self):
         self.show_at(theme.px(110, 16))
@@ -530,7 +525,7 @@ class NumberBoxes(StatsCase):
         for key in KEYS:
             labeled = stats.labeled(key)
             self.assertGreaterEqual(labeled.width(), labeled.sizeHint().width(), key)
-            self.assertGreaterEqual(labeled.label.width(), labeled.label.sizeHint().width(), key)
+            self.assertGreaterEqual(labeled.right_label_rect().width(), labeled.right_label_width() - 1, key)
 
 
 class StatIcons(StatsCase):

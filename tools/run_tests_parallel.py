@@ -39,12 +39,17 @@ How it works:
 - A module that raises `unittest.SkipTest` while it is imported is a skipped module: it counts
   once in `skipped`, its name and reason are printed in the summary, and the shard goes on.
   Any other import error is still an error.
+- One test runs at most TEST_LIMIT_S (300 s; `WW_TEST_LIMIT_S` overrides it): a shard held longer
+  dumps the stack of every thread into its log and ends, and the summary lists its unfinished
+  modules as `NO RESULT` (#194). Without it a test stuck in a lock or a Qt call held the shard for
+  the whole `--timeout`, an hour, with nothing in the log to name the wait.
 - The exit status is 0 only when every shard finished and no test failed or errored.
 
 Wrap it the way every test run on the workstation is wrapped (docs/dev-setup.md).
 Standard library only: it runs before any package is installed.
 """
 import argparse
+import faulthandler
 import gc
 import json
 import os
@@ -63,6 +68,7 @@ TESTS_DIR = os.path.join(REPO, 'tests')
 DURATIONS_FILE = os.path.join(REPO, '.test-durations.json')
 DEFAULT_JOBS = 12
 DEFAULT_TIMEOUT = 3600
+TEST_LIMIT_S = 300      # one test; the longest module of the suite takes 102 s (#194)
 
 # unittest.loader.VALID_MODULE_NAME, which discover() uses to accept a file name.
 VALID_MODULE_NAME = re.compile(r'[_a-z]\w*\.py$', re.IGNORECASE)
@@ -183,7 +189,8 @@ def _module_skip(seconds, reason):
 
 
 def reset_fomantic_config():
-    """Put fomantic-qt's process-wide root em and font family back to its defaults, unfrozen.
+    """Put fomantic-qt's process-wide root em, font family and theme variables back to its
+    defaults, unfrozen.
 
     fomantic-qt freezes that configuration at the first widget and then refuses a different
     `configure()`; the application theme configures it (the app font's size and family), so a
@@ -198,6 +205,9 @@ def reset_fomantic_config():
         config._em_px = config.FOMANTIC_EM_PX
         config._families = None
         config._frozen = False
+        apply_variables = getattr(config, '_apply_variables', None)   # fomantic-qt with variables
+        if apply_variables is not None:
+            apply_variables({})         # the app's regular progress weight (theme.configure_fomantic)
 
 
 def flush_deferred_deletes():
@@ -222,7 +232,7 @@ def collect_garbage_widgets():
     in some later module: on a worker thread, or inside a Qt call that walks a widget list, that
     is a crash blamed on the wrong module (.claude/rules/pyside-pitfalls.md). Measured over the
     whole suite on 2026-12-16: live garbage widgets were left at 2 of 271 module boundaries (8 by
-    test_semantic_qt, 2 by test_app_logging); at 83 there were also wrappers of widgets Qt had
+    the form-widgets module, 2 by test_app_logging); at 83 there were also wrappers of widgets Qt had
     deleted, 357,000 in all. The passes took 68 s of all shards together, 9 s of the worst one. Only when QtWidgets was
     imported: nothing else is at risk."""
     if 'PySide6.QtWidgets' in sys.modules:
@@ -270,6 +280,34 @@ def left_without_widgets(name):
                          f'abort it.'}
 
 
+def test_limit_s():
+    """How long one test may run before the shard dumps every stack and ends (WW_TEST_LIMIT_S
+    overrides it, for the test of this very mechanism)."""
+    try:
+        return float(os.environ.get('WW_TEST_LIMIT_S', ''))
+    except ValueError:
+        return TEST_LIMIT_S
+
+
+class WatchedResult(unittest.TextTestResult):
+    """A result that arms faulthandler's watchdog for every test (#194).
+
+    Every wait in the tests has a limit (tests/wait_support.py), but a test can still be held in
+    a place no such limit reaches: a lock, a join, a call into Qt. The shard then sat for the
+    whole shard timeout (an hour) at 0.3 % CPU, and its log held nothing but the name of the
+    test. The watchdog is C code on its own thread, so it fires while the main thread is stuck:
+    it writes the stack of EVERY thread to the shard log and ends the process, whose log then
+    names the wait. The parent reports the shard's modules as having no result."""
+
+    def startTest(self, test):
+        super().startTest(test)
+        faulthandler.dump_traceback_later(test_limit_s(), exit=True, file=sys.__stderr__)
+
+    def stopTest(self, test):
+        faulthandler.cancel_dump_traceback_later()
+        super().stopTest(test)
+
+
 def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     """Run `modules` one after another in this process and write the JSON result."""
     sys.path.insert(0, tests_dir)          # what discover does with its top-level dir
@@ -279,7 +317,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
     sys.stdout.flush()
     os.dup2(2, 1)
     loader = unittest.TestLoader()
-    runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2)
+    runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=WatchedResult)
     report = {'modules': {}}
     for index, name in enumerate(modules, 1):
         started = time.monotonic()

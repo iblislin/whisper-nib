@@ -35,14 +35,16 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QDialog, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from whisperwriter import error_log, simulate, skill_export, skill_install  # noqa: E402
-from whisperwriter.semantic_qt import Modal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 
 WIN = ENVIRONMENTS['win32']
@@ -92,7 +94,7 @@ class Case(unittest.TestCase):
         self.field = self.setting.field
 
     def button(self, name):
-        return self.field.findChild(QPushButton, name)
+        return self.field.findChild(Button, name)
 
     def base_url_text(self):
         return self.setting.widget.text()
@@ -145,8 +147,7 @@ class OnTheApiPageInChinese(Case):
 
     def test_the_overwrite_question_and_its_buttons_are_the_issues_words(self):
         os.makedirs(self.target)
-        with mock.patch.object(Modal, 'exec', return_value=QDialog.Rejected) as shown, \
-                mock.patch.object(Modal, 'show'):
+        with mock.patch.object(Modal, 'exec', return_value=QDialog.Rejected) as shown:
             made = []
             real_init = Modal.__init__
 
@@ -159,9 +160,9 @@ class OnTheApiPageInChinese(Case):
         (modal,) = made
         # a folder nobody recorded (made by hand, or by 0.3.1-rc.1 / rc.2): the one question of
         # #128 says so, names the folder and where the old one is kept
-        self.assertIn('沒有紀錄這份 skill 是哪個版本', modal.text_label.text())
-        self.assertIn(self.target, modal.text_label.text())
-        self.assertEqual([b.text() for b in modal.buttons()], ['取消', '更新'])
+        self.assertIn('沒有紀錄這份 skill 是哪個版本', modal.text())
+        self.assertIn(self.target, modal.text())
+        self.assertEqual([b.text() for b in modal.actions()], ['取消', '更新'])
         self.assertEqual(modal.primary_button().text(), '更新')
 
 
@@ -195,7 +196,7 @@ class Installing(Case):
         with mock.patch.object(Modal, 'exec', return_value=QDialog.Accepted) as shown:
             self.button(INSTALL).click()
             APP.processEvents()
-        shown.assert_called_once()                      # the semantic_qt Modal, run by its own exec
+        shown.assert_called_once()                      # the themed Modal, run by its own exec
 
     def test_an_existing_skill_asks_first_and_cancel_changes_nothing(self):
         os.makedirs(os.path.join(self.target, 'scripts'))

@@ -28,8 +28,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.config_upgrade import Option, Question  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, ChoiceModal, Modal  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
+from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -101,7 +103,7 @@ class OneModalForAllQuestions(Case):
         w = self.window()
         w.ask_upgrade_questions()
         modal = self.shown[0][2]
-        texts = {l.property(ROLE): l.text() for l in modal.content.findChildren(QLabel)
+        texts = {l.property(ROLE): l.text() for l in modal.rows.findChildren(QLabel)
                  if l.property(ROLE) in ('field-label', 'field-hint')}
         self.assertEqual(texts, {'field-label': 'Speed', 'field-hint': 'Where does the old speed go?'})
         group = modal.group('v5.speed')
@@ -114,7 +116,7 @@ class OneModalForAllQuestions(Case):
         w = self.window()
         w.ask_upgrade_questions()
         modal = self.shown[0][2]
-        self.assertEqual([b.text() for b in modal.buttons()], ['Decide later', 'Apply'])
+        self.assertEqual([b.text() for b in modal.actions()], ['Decide later', 'Apply'])
         self.assertEqual(modal.primary_button().text(), 'Apply')
 
     def test_it_is_asked_when_the_window_is_first_shown(self):
@@ -166,7 +168,7 @@ class Answering(Case):
         w = self.window()
         w.ask_upgrade_questions()
         self.assertFalse(w.schema_notice.isHidden())
-        self.assertIn('Settings', w.schema_notice.content.text())
+        self.assertIn('Settings', w.schema_notice.text())
 
     def test_the_notice_goes_once_the_questions_are_answered(self):
         self.upgrade_state(pending=[SPEED])
@@ -196,7 +198,7 @@ class ANewerFileIsReadOnly(Case):
     def test_the_notice_names_both_versions(self):
         w = self.newer()
         self.assertFalse(w.schema_notice.isHidden())
-        text = w.schema_notice.content.text()
+        text = w.schema_notice.text()
         self.assertIn(str(config_models.SCHEMA_VERSION + 4), text)
         self.assertIn(str(config_models.SCHEMA_VERSION), text)
 

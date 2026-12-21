@@ -16,8 +16,9 @@ that changes direction, the file types hidden), so showing the page again, or th
 builds nothing (ui-design.md, 'Pages are built once').
 """
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import QBoxLayout, QFrame, QLabel, QPushButton, QSizePolicy
+from PySide6.QtWidgets import QBoxLayout, QFrame, QLabel, QSizePolicy
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import tokens
@@ -75,7 +76,7 @@ class DropZone(QFrame):
             types=', '.join(self._extensions)))
         self.types_label.setProperty(ROLE, 'field-hint')
         self.types_label.setWordWrap(True)
-        self.choose_button = QPushButton(translate(CONTEXT, CHOOSE))
+        self.choose_button = Button(translate(CONTEXT, CHOOSE))
         self.choose_button.setObjectName('transcripts_choose_button')
         self.choose_button.clicked.connect(lambda _=False: self.chooseRequested.emit())
 

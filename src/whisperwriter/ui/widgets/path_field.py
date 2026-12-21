@@ -16,12 +16,13 @@ import os
 
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
 from PySide6.QtWidgets import (
-    QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QFileDialog, QHBoxLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
+from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import GROUP_POSITION, ROLE
+from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.stylesheet import ROLE
 
 DIRECTORY = 'directory'
 FILE = 'file'
@@ -38,9 +39,9 @@ def native_picker(parent, mode, caption, start, file_filter):
 class PathField(QWidget):
     changed = Signal()
 
-    # English source texts, translated where they are shown (context 'semantic_qt').
-    DEFAULT_TEXT = QT_TRANSLATE_NOOP('semantic_qt', 'Default (now: {path})')
-    DEFAULT_TEXT_UNKNOWN = QT_TRANSLATE_NOOP('semantic_qt', 'Default')
+    # English source texts, translated where they are shown (context 'widgets').
+    DEFAULT_TEXT = QT_TRANSLATE_NOOP('widgets', 'Default (now: {path})')
+    DEFAULT_TEXT_UNKNOWN = QT_TRANSLATE_NOOP('widgets', 'Default')
 
     def __init__(self, mode=DIRECTORY, default_text=None, caption=None, file_filter=None,
                  picker=None, validate=None, browse_text=None, clear_text=None,
@@ -52,16 +53,16 @@ class PathField(QWidget):
         asked at every browse, so it may create the folder."""
         super().__init__(parent)
         if file_filter is None:
-            file_filter = QCoreApplication.translate('semantic_qt', 'All Files (*)')
+            file_filter = QCoreApplication.translate('widgets', 'All Files (*)')
         if browse_text is None:
-            browse_text = QCoreApplication.translate('semantic_qt', 'Browse…')
+            browse_text = QCoreApplication.translate('widgets', 'Browse…')
         if clear_text is None:
-            clear_text = QCoreApplication.translate('semantic_qt', 'Clear')
+            clear_text = QCoreApplication.translate('widgets', 'Clear')
         self.mode = mode
         self._default_text = default_text
         self._caption = caption or (
-            QCoreApplication.translate('semantic_qt', 'Choose a folder') if mode == DIRECTORY
-            else QCoreApplication.translate('semantic_qt', 'Choose a file'))
+            QCoreApplication.translate('widgets', 'Choose a folder') if mode == DIRECTORY
+            else QCoreApplication.translate('widgets', 'Choose a file'))
         self._filter = file_filter
         self._picker = picker or native_picker
         self._validate = validate
@@ -83,12 +84,16 @@ class PathField(QWidget):
         # as tall as the attached buttons
         self.display.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         FocusFade.install(self.display)
-        self.browse_button = QPushButton(browse_text)
-        self.browse_button.setProperty(GROUP_POSITION, 'middle')
+        self.browse_button = Button(browse_text)
+        self.browse_button.set_corners((False, False, False, False))
         self.browse_button.clicked.connect(self.browse)
-        self.clear_button = QPushButton(clear_text)
-        self.clear_button.setProperty(GROUP_POSITION, 'last')
+        self.clear_button = Button(clear_text)
+        self.clear_button.set_corners((False, True, True, False))
         self.clear_button.clicked.connect(lambda: self.set_value(None, user=True))
+        # a button is a little shorter than the input beside it (Fomantic's own boxes): the buttons
+        # take the row's height, so the input and its action buttons are one bar (`ui action input`)
+        for button in (self.browse_button, self.clear_button):
+            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.row.addWidget(self.display, 1)
         self.row.addWidget(self.browse_button, 0)
         self.row.addWidget(self.clear_button, 0)
@@ -100,7 +105,7 @@ class PathField(QWidget):
 
     # The context DEFAULT_TEXT / DEFAULT_TEXT_UNKNOWN are translated in; a subclass that
     # replaces them with its own texts names its own context.
-    TRANSLATION_CONTEXT = 'semantic_qt'
+    TRANSLATION_CONTEXT = 'widgets'
 
     def translate(self, text):
         return QCoreApplication.translate(self.TRANSLATION_CONTEXT, text)

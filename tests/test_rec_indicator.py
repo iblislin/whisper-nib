@@ -160,7 +160,7 @@ class Tokens(unittest.TestCase):
         # rc.4 wave D moved the colours into the theme tokens: none is left in the module, and
         # the ones it imports are the Fomantic palette (control: the sweep finds tokens.py's).
         self.assertEqual(literals, [])
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertIn('#DB2828', re.findall(pattern, f.read()), 'control')
         used = {rec_indicator.RED, rec_indicator.LABEL_BACKGROUND, rec_indicator.LABEL_TEXT,
@@ -219,9 +219,9 @@ class NoWindowBackground(unittest.TestCase):
     """User 2026-12-05: no white rectangle around the floating badge -- only the label shape."""
 
     def test_outside_the_rounded_label_every_pixel_is_transparent(self):
-        from whisperwriter.ui.theme import apply_theme
+        from theme_support import apply_theme_fresh
         old_sheet, old_font = app.styleSheet(), app.font()
-        apply_theme(app)                      # the real app runs with the theme's stylesheet
+        apply_theme_fresh(app)                    # the real app runs with the theme's stylesheet
         self.addCleanup(app.setFont, old_font)
         self.addCleanup(set_style_sheet, app, old_sheet)
         badge = RecIndicator()
@@ -521,7 +521,7 @@ class Morph(unittest.TestCase):
     an in-out easing; the text switches at once; the window mask follows every frame."""
 
     def setUp(self):
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         self.tokens = tokens
         self.badge = RecIndicator()
         self.addCleanup(self.badge.deleteLater)

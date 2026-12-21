@@ -64,6 +64,8 @@
 
 和 Windows 同一個 commit、同樣的 cmake 選項：`GGML_BACKEND_DL`、`GGML_CPU_ALL_VARIANTS`、`GGML_VULKAN`。Linux 上 GCC 編得出 14 個 CPU 變體，全部保留（每個約 1.2 MB）。
 
+編的是 fork（#168、#208）：v1.9.6 加 `packaging/whisper.cpp/patches/` 的 patch 系列，`build-native.sh` 用 `git am` 套用，並要求結果的 tree hash 等於 `pins.env` 的 `WHISPER_CPP_PATCHED_TREE`。patch 檔進了 `build.sh` 的快取 key 與 workflow 的 cache key，換 patch 會重建。`whisper-server` 旁的 `fork.txt` 記錄用了哪些 patch。AppImage 只帶 `whisper-server` 與函式庫；patch 的測試程式（`whisper-stream-*`，`--api-test` 用）只在 `WCPP_TEST_PROGRAMS=1` 時建、不進 AppImage。從原始碼執行的人用 `tools/build-whispercpp-fork.sh`（只跑這一步，見 [`whispercpp-backend.md`](whispercpp-backend.md)）。
+
 - **沒有 `libvulkan.so.1` 或沒有 Vulkan 驅動**：`libggml-vulkan.so` 載入失敗，whisper-server 改用 CPU，照常啟動。實測四個容器都是這個情況，記錄寫 `whisper.cpp: device CPU`。不會有錯誤訊息，「狀態」頁的運算裝置會顯示 CPU。
 - 函式庫用 `$ORIGIN` 的 RPATH 找彼此，不靠 `LD_LIBRARY_PATH`。
 
@@ -178,7 +180,8 @@ COSMIC 與其他桌面沒有測。
 - **KWin 的快捷鍵**：KWin 預設把修飾鍵（Ctrl、Alt …）也送給 XWayland（系統設定的 Legacy X11 App Support），所以預設的右 Ctrl 在哪裡都收得到；改成一般按鍵就不一定。
 - **KDE 的貼上**：第一次會跳出「xdotool 希望控制輸入裝置」。按「允許」之後，等著的那一次貼上會補進去。「總是允許宣稱是 xdotool 的應用程式」記在 `kwinrc` 的 `XwaylandEisNoPromptApps`，它放行的是**任何**自稱 xdotool 的程式，可以在系統設定收回。
 - **KDE 的剪貼簿**：原本的內容若是 Wayland 程式複製的，而前景也是 Wayland 程式，X11 這邊讀到的剪貼簿是空的；0.3.3 因此放不回去。0.3.4 起用 data-control 協定直接問 KWin，放得回去。GNOME 沒有這個協定，但從 X11 這邊讀得到。
-- **GNOME 51 的貼上**：它用 `-enable-ei-portal` 啟動 Xwayland，xdotool 的按鍵因此要經過 XDG 的「遠端桌面」portal。對話框的標題是「遠端桌面」，不會寫是哪個程式要求的，也沒有「記住」可以選：打開「允許遠端互動」，再按「分享」，等著的那一次貼上會補進去，上方列會出現橘色的分享圖示。Xwayland 在 xdotool 最後一次使用的十分鐘後收回許可（`xwayland-xtest.c` 的 `disconnect_timer`），所以會再問。GNOME 46 的容器裡沒有這個步驟；哪一版開始的沒有查。
+- **GNOME 在按「設定」之前不送貼上鍵（#180）**：程式在 GNOME 上、RemoteDesktop 權限還沒設定時，不再用 xdotool 貼上，文字留在剪貼簿（不放回原本的內容），並說明要到「設定 › 錄音 › Wayland」按「設定」。原因是下面這一條：那個對話框會在口述中途跳出，按鍵與文字都會遺失，而且程式無法知道 Xwayland 當下有沒有許可（`docs/wayland-design.md` 第 8 節）。
+- **GNOME 51 的 Xwayland 與 xdotool**（#180 之前的行為）：它用 `-enable-ei-portal` 啟動 Xwayland，xdotool 的按鍵因此要經過 XDG 的「遠端桌面」portal。對話框的標題是「遠端桌面」，不會寫是哪個程式要求的，也沒有「記住」可以選：打開「允許遠端互動」，再按「分享」，等著的那一次貼上會補進去，上方列會出現橘色的分享圖示。Xwayland 在 xdotool 最後一次使用的十分鐘後收回許可（`xwayland-xtest.c` 的 `disconnect_timer`），所以會再問。GNOME 46 的容器裡沒有這個步驟；哪一版開始的沒有查。
 - **沒有類別的視窗（#140）**：前景是 Wayland 程式時，KDE 給 X11 的焦點視窗沒有 `WM_CLASS`，內附的 xdotool 讀它的類別會當掉（`getwindowclassname`，4.20251130.1 才修好）。`window_class()` 現在自己用 python-xlib 讀，讀不到就當成不認識的程式，用預設的 Ctrl+V。
 - **視窗為什麼走 XWayland**：`AppRun` 在 Wayland 工作階段把 `QT_QPA_PLATFORM` 設成 `xcb`（使用者設過就不動）。用 Qt 自己的 Wayland plugin 實測（sway），狀態標籤出現在畫面正中央、蓋住文字，**還搶走焦點，之後結束錄音的快捷鍵就收不到了**；走 XWayland 時整段口述完全正常。代價是非整數倍的縮放下，文字可能稍微模糊。
 - **完全沒有 XWayland**（沒有 `DISPLAY`）：程式起不來，`AppRun` 會用一句話說明（終端機與桌面通知），不再是一段 traceback。

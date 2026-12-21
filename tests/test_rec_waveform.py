@@ -392,13 +392,13 @@ class Coalescing(IndicatorCase):
 
 class Tokens(unittest.TestCase):
     def test_the_sizes_are_em_tokens_not_pixels(self):
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         for name in ('REC_WAVE_BAR_EM', 'REC_WAVE_GAP_EM', 'REC_WAVE_INSET_EM'):
             self.assertIsInstance(getattr(tokens, name), float, name)
 
     def test_the_shared_helper_leaves_the_audio_timeline_waveform_alone(self):
         import inspect
-        from whisperwriter.semantic_qt import waveform
+        from whisperwriter.ui.widgets import waveform
         self.assertTrue(callable(waveform.paint_peak_bars))
         self.assertIn('peaks_for_bars(self._peaks, count)', inspect.getsource(waveform.Waveform.paintEvent))
 

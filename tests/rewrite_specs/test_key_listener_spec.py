@@ -644,12 +644,17 @@ class EvdevBackendSpec(unittest.TestCase):
     def setUp(self):
         self.devices = {p: FakeDevice(p) for p in ('/dev/input/event0', '/dev/input/event1')}
         self.handlers = {}
+        # what the app had before start(); signal.signal answers with it, as the real one does
+        self.before = {signal.SIGTERM: signal.SIG_DFL, signal.SIGINT: signal.default_int_handler}
+        self.raised = []
         self.received = []
         self.cond = threading.Condition()
         patches = [
             mock.patch.object(evdev, 'list_devices', lambda: list(self.devices)),
             mock.patch.object(evdev, 'InputDevice', lambda path: self.devices[path]),
-            mock.patch.object(signal, 'signal', lambda sig, h: self.handlers.__setitem__(sig, h)),
+            mock.patch.object(signal, 'signal', self.fake_signal),
+            # #180: the handler sends the signal again once the backend has stopped
+            mock.patch.object(signal, 'raise_signal', self.raised.append),
         ]
         for p in patches:
             p.start()
@@ -657,6 +662,11 @@ class EvdevBackendSpec(unittest.TestCase):
         self.backend = kl.EvdevBackend()
         self.backend.on_input_event = self.on_event
         self.addCleanup(self.cleanup)
+
+    def fake_signal(self, sig, handler):
+        previous = self.handlers.get(sig, self.before.get(sig))
+        self.handlers[sig] = handler
+        return previous
 
     def cleanup(self):
         with Silence():
@@ -770,6 +780,17 @@ class EvdevBackendSpec(unittest.TestCase):
         self.assertEqual(s.lines()[0], 'Received termination signal. Stopping evdev backend...')
         self.assertTrue(all(d.closed for d in self.devices.values()))
         self.assertEqual(self.backend.devices, [])
+
+    def test_after_stopping_the_signal_does_what_it_did_before_start(self):
+        # #180: the handler used to swallow SIGTERM, and the program never ended (measured in
+        # tools/gnome-test: still running 30 s after the window manager's SIGTERM)
+        self.start()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with Silence():
+                self.handlers[sig](sig, None)
+            self.assertIs(self.handlers[sig], self.before[sig])
+            self.assertEqual(self.raised[-1], sig)
+        self.assertEqual(self.raised, [signal.SIGTERM, signal.SIGINT])
 
     def test_stop_ends_the_thread_and_closes_devices(self):
         before = set(threading.enumerate())

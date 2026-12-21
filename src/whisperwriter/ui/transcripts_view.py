@@ -23,7 +23,7 @@ and style, or, with 「匯出音訊…」 (#123), the audio of each line of the 
 「取消」, a cancel or a failure leaves nothing on disk). While the transcript being read is still running, a notice sits above its rows and the
 list follows the new rows to the bottom, unless the user has scrolled up.
 
-The two areas are columns of a `semantic_qt.FieldRow`, the settings window's own rule for a row
+The two areas are columns of a `ui.widgets.field_row.FieldRow`, the settings window's own rule for a row
 of fields: side by side when each can have `COLUMN_EM`, otherwise stacked, the queue above its
 detail (#122: so a narrow page reads drop zone, queue, list, sentences, toolbox). Side by side the
 columns are as tall as the page, and the sentence list takes the height the review has left (the
@@ -45,21 +45,21 @@ import sys
 import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
+    QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter import error_log, icons
+from whisperwriter.ui.widgets.buttons import Button, Buttons
+from whisperwriter import error_log
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import (
-    Buttons, DividingHeader, FieldRow, Message, Modal, Progress, Table,
-)
-from whisperwriter.ui.widgets.colour import qcolor
-from whisperwriter.ui.stylesheet import (
-    BASIC_VARIANT, ICON_ONLY, ICON_VARIANT, PRIMARY_VARIANT, RED_VARIANT, ROLE, VARIANT,
-)
+from whisperwriter.ui.widgets.field_row import FieldRow
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.header import DividingHeader
+from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
+from whisperwriter.ui.widgets.table import Table
+from whisperwriter.ui.widgets.modal import Modal
+from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.transcripts import audio_export, media, store as transcript_store
 from whisperwriter.ui import audio_export_job, drop_zone, motion, theme
 from whisperwriter.ui.audio_export_job import AudioExportJob
@@ -248,7 +248,7 @@ class QueueItem(QFrame):
         layout.addWidget(self.name_label)
         row = QHBoxLayout()
         row.setSpacing(pad_h)
-        self.progress = Progress()
+        self.progress = LabelledProgress()
         row.addWidget(self.progress, 1)
         self.eta_label = QLabel()
         self.eta_label.setProperty(ROLE, 'field-hint')
@@ -257,7 +257,7 @@ class QueueItem(QFrame):
             translate(CONTEXT, ETA_LEFT).format(time='0:00:00')))
         self.eta_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.eta_label)
-        self.cancel_button = QPushButton(translate(CONTEXT, CANCEL))
+        self.cancel_button = Button(translate(CONTEXT, CANCEL))
         row.addWidget(self.cancel_button)
         layout.addLayout(row)
 
@@ -334,11 +334,9 @@ class TranscriptsView(QWidget):
 
         self.requirement = Message(variant='warning')
         self.requirement.setObjectName('transcripts_requirement')
-        self.switch_button = QPushButton(translate(CONTEXT, SWITCH_LOCAL))
-        self.switch_button.setProperty(VARIANT, BASIC_VARIANT)
+        self.switch_button = Button(translate(CONTEXT, SWITCH_LOCAL), 'basic')
         self.switch_button.clicked.connect(lambda: self._on_switch_to_local())
-        self.download_button = QPushButton(translate(CONTEXT, DOWNLOAD_MODEL))
-        self.download_button.setProperty(VARIANT, BASIC_VARIANT)
+        self.download_button = Button(translate(CONTEXT, DOWNLOAD_MODEL), 'basic')
         self.download_button.clicked.connect(lambda: self._on_download_model())
         self.requirement.add_action(self.switch_button)
         self.requirement.add_action(self.download_button)
@@ -361,16 +359,12 @@ class TranscriptsView(QWidget):
         # (greyed until a transcript is ticked). No text: the words are the tooltip (the add
         # button's tooltip is set in refresh_engine) and the accessible name.
         self.file_buttons = Buttons()
-        self.add_button = QPushButton()
+        self.add_button = Button('', 'primary', icon='plus')
         self.add_button.setObjectName('transcripts_add_button')
-        self.add_button.setProperty(VARIANT, PRIMARY_VARIANT)
-        self.add_button.setProperty(ICON_ONLY, 'true')
         self.add_button.setAccessibleName(translate(CONTEXT, ADD_FILES))
         self.add_button.clicked.connect(self.choose_files)
-        self.delete_button = QPushButton()
+        self.delete_button = Button('', 'red', icon='trash')
         self.delete_button.setObjectName('transcripts_delete_button')
-        self.delete_button.setProperty(VARIANT, RED_VARIANT)
-        self.delete_button.setProperty(ICON_ONLY, 'true')
         self.delete_button.setAccessibleName(translate(CONTEXT, DELETE_SELECTED))
         self.delete_button.setToolTip(translate(CONTEXT, DELETE_SELECTED))
         self.delete_button.clicked.connect(self.delete_selected)
@@ -387,7 +381,9 @@ class TranscriptsView(QWidget):
         # no header over the list: the tab in the column on the left already says 「逐字稿」 (#103)
         self.past_table = Table(['', translate(CONTEXT, COL_FILE), translate(CONTEXT, COL_DATE),
                                  translate(CONTEXT, COL_LENGTH), translate(CONTEXT, COL_CUES),
-                                 ''], stretch=[0, 5, 5, 4, 2, 0])
+                                 ''], collapsing=(0, 2, 3, 4, 5))
+        # (the tick box, the date, the length, the cue count and the buttons on one line each,
+        # as wide as their text: only the file name gives way and wraps)
         # a click on a cell but the tick box's (and Up / Down, Enter, Space) opens the transcript
         self.past_table.enable_row_activation(inert_columns=(0,))
         self.past_table.rowActivated.connect(self._past_row_activated)
@@ -408,8 +404,7 @@ class TranscriptsView(QWidget):
         self.missing_message = Message(translate(CONTEXT, MISSING_HEADER),
                                        translate(CONTEXT, MISSING_TEXT), variant='warning')
         self.missing_message.setObjectName('transcripts_missing')
-        self.relocate_button = QPushButton(translate(CONTEXT, RELOCATE))
-        self.relocate_button.setProperty(VARIANT, BASIC_VARIANT)
+        self.relocate_button = Button(translate(CONTEXT, RELOCATE), 'basic')
         self.relocate_button.clicked.connect(self.relocate)
         self.missing_message.add_action(self.relocate_button)
         right_layout.addWidget(self.missing_message)
@@ -457,15 +452,8 @@ class TranscriptsView(QWidget):
     # -- icons -------------------------------------------------------------------------------
 
     def render_icons(self, dpr=None):
-        side = max(1, self.fontInfo().pixelSize())
         ratio = self.devicePixelRatioF() if dpr is None else dpr
-        for button, name, colour in (
-                (self.add_button, 'plus', theme.BUTTON_TEXT_INVERTED),
-                (self.delete_button, 'trash', theme.BUTTON_TEXT_INVERTED)):
-            button.setIconSize(QSize(side, side))
-            button.setIcon(icons.icon(name, side, qcolor(colour), ratio))
         self.drop_zone.render_icons(ratio)
-        self.toolbox.render_icons(ratio)
 
     def event(self, event):
         if event.type() == QEvent.DevicePixelRatioChange:
@@ -622,7 +610,6 @@ class TranscriptsView(QWidget):
         self._past_ids = [t.id for t in shown]
         self.past_table.set_rows(past_rows)
         self._sync_open_row()
-        self._fit_columns(self.past_table, {2: '0000-00-00', 3: '0:00:00', 4: '0000'})
         self.past_table.setVisible(bool(past_rows))
         self.delete_button.setEnabled(bool(self._checked))
         self.empty_hint.setVisible(not rows and not past_rows)
@@ -641,27 +628,6 @@ class TranscriptsView(QWidget):
 
     def queue_item(self, tid):
         return self._items.get(tid)
-
-    def _fit_columns(self, table, samples):
-        """Keep the short columns (date, length, count, time left) as wide as their longest
-        value, header and sample (`samples`: column -> what a later text change may hold):
-        only the file name column may give way and wrap. A table column otherwise shrinks
-        every cell below what its text needs."""
-        base = max(1, self.fontInfo().pixelSize())
-        pad_h = theme.px(theme.CELL_PADDING_EM[1], base)
-        for column, sample in samples.items():
-            header = table.header_cell(column)
-            bold = header.font()
-            bold.setBold(True)
-            widest = max(QFontMetrics(bold).horizontalAdvance(header.text()),
-                         header.fontMetrics().horizontalAdvance(sample))
-            for row in range(table.row_count()):
-                cell = table.cell(row, column)
-                widest = max(widest, cell.fontMetrics().horizontalAdvance(cell.toolTip()))
-            need = widest + 2 * pad_h + base
-            header.setMinimumWidth(need)
-            for row in range(table.row_count()):
-                table.cell(row, column).setMinimumWidth(need)
 
     @staticmethod
     def _name_text(transcript):
@@ -697,13 +663,8 @@ class TranscriptsView(QWidget):
         host = QWidget()
         layout = QHBoxLayout(host)
         layout.setContentsMargins(0, 0, 0, 0)
-        side = max(1, self.fontInfo().pixelSize())
-        ratio = self.devicePixelRatioF()
         for name, word, handler, enabled in entries:
-            button = QPushButton()
-            button.setProperty(VARIANT, ICON_VARIANT)
-            button.setIconSize(QSize(side, side))
-            button.setIcon(icons.icon(name, side, qcolor(theme.BUTTON_TEXT), ratio))
+            button = Button(icon=name)
             button.setToolTip(word)
             button.setAccessibleName(word)
             button.clicked.connect(handler)

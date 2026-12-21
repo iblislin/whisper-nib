@@ -33,22 +33,22 @@ import collections
 import threading
 from urllib.parse import urlsplit
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from whisperwriter import app_sign_in
 from whisperwriter import credentials
-from whisperwriter import icons
 from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Modal, Toggle
-from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.stylesheet import ROLE
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'api_account'
@@ -114,15 +114,14 @@ class SignOutModal(Modal):
     """「要登出嗎？」 with the revoke choice, checked by default (decision 4)."""
 
     def __init__(self, parent=None):
-        super().__init__(tr(MODAL_TITLE), tr(MODAL_TEXT), parent)
         self.revoke_toggle = Toggle(tr(MODAL_REVOKE), checked=True)
         self.revoke_toggle.setObjectName('api_account_revoke_toggle')
-        self.content_layout.addWidget(self.revoke_toggle)
+        super().__init__(tr(MODAL_TITLE), tr(MODAL_TEXT), parent, content=self.revoke_toggle)
         self.add_action(tr(CANCEL), REJECT)
         self.confirm_button = self.add_action(tr(MODAL_TITLE), ACCEPT, primary=True)
 
     def accept_sign_out(self):
-        self._finish(ACCEPT)
+        self.finish_with(ACCEPT)
 
     def confirmed(self):
         return self.clicked_role() == ACCEPT
@@ -161,7 +160,6 @@ class ApiAccountPanel(QWidget):
         self.hint = self._line('api_account_hint', layout)
         self.notice = Message(None, '', variant='warning')
         self.notice.setObjectName('api_account_notice')
-        self.notice.content.setTextFormat(Qt.PlainText)
         self.notice.hide()
         layout.addWidget(self.notice)
         self.buttons_holder = QWidget()
@@ -198,15 +196,9 @@ class ApiAccountPanel(QWidget):
         return label
 
     def _button(self, name, text, slot, layout, primary=False, icon=None):
-        button = QPushButton(tr(text))
+        button = Button(tr(text), 'primary' if primary else 'default', icon=icon)
         button.setObjectName(f'api_account_{name}_button')
         button.setAutoDefault(False)
-        if primary:
-            theme.mark(button, PRIMARY_VARIANT)
-        if icon:
-            side = max(1, button.fontInfo().pixelSize())
-            button.setIcon(icons.icon(icon, side, qcolor(theme.BUTTON_TEXT)))
-            button.setIconSize(QSize(side, side))
         button.clicked.connect(lambda _checked=False: slot())
         layout.addWidget(button)
         return button
@@ -380,7 +372,7 @@ class ApiAccountPanel(QWidget):
         modal = SignOutModal(self)
         modal.exec()
         confirmed, revoke = modal.confirmed(), modal.revoke()
-        modal.deleteLater()
+        modal.dispose()
         if not confirmed:
             return
         base_url = self.base_url()
@@ -421,7 +413,7 @@ class ApiAccountPanel(QWidget):
             result, error = work(), None
         except Exception as caught:           # reported as a fixed sentence by _on_done
             result, error = None, caught
-        relay.ready.emit((kind, result, error))
+        relay.deliver((kind, result, error))
 
     def _answered(self, answer):
         self._on_done(*answer)

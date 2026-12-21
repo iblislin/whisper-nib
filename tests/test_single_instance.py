@@ -1963,7 +1963,7 @@ print(json.dumps({'code': code, 'modules': sorted(sys.modules)}))
 
 # What the wake path must not load: the engine, the UI, the widget toolkit.
 HEAVY_MODULES = ('whisperwriter.transcription', 'whisperwriter.ui.app_window', 'PySide6.QtWidgets',
-                 'ctranslate2', 'faster_whisper', 'whisperwriter.semantic_qt')
+                 'ctranslate2', 'faster_whisper', 'whisperwriter.ui.widgets')
 
 
 @unittest.skipUnless(POSIX, 'a POSIX lock directory and a fake primary on a Unix socket')

@@ -690,13 +690,18 @@ class TheUserIsTold(PasteCase):
                     host.announce_paste.assert_not_called()
 
     def test_the_words(self):
-        for code in ('screen-locked', 'own-window', 'no-paste-key'):
+        for code in ('screen-locked', 'own-window', 'no-paste-key', 'paste-not-set-up'):
             self.assertIn(code, error_log.CODES)
             self.assertEqual(error_log.classify(PasteNotSent(code)), ('paste', code))
             self.assertIn(code, update_blockers.LEFT_ON_THE_CLIPBOARD)
             self.assertNotIn(code, error_log.QUIET_CODES)
             self.assertIn('clipboard', error_log.code_hint(code))
             self.assertIn('not pasted', error_log.code_summary(code))
+
+    def test_not_set_up_says_where_to_set_it_up(self):
+        # #180: the toast's next step is the button that ends it
+        self.assertIn('Settings > Recording options > Wayland', error_log.code_hint('paste-not-set-up'))
+        self.assertIn('"Set up"', error_log.code_hint('paste-not-set-up'))
 
     def test_the_dev_switch_takes_the_same_path(self):
         for kind in ('screen-locked', 'own-window'):

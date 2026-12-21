@@ -29,9 +29,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QEvent, QRect, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QCheckBox, QLineEdit, QPushButton, QScrollArea, QSystemTrayIcon)
+    QApplication, QScrollArea, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 
 def dispose(widget):
@@ -43,6 +45,8 @@ def dispose(widget):
     APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 from whisperwriter import main  # noqa: E402
+from whisperwriter.ui.widgets.inputs import TextInput  # noqa: E402
+from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 
@@ -242,7 +246,7 @@ class NoPause(unittest.TestCase):
         self.addCleanup(dispose, window)
         self.assertFalse(hasattr(window, 'pauseToggled'))
         self.assertFalse(hasattr(window, 'set_paused'))
-        self.assertIsNone(window.findChild(QPushButton, 'status_pause_button'))
+        self.assertIsNone(window.findChild(Button, 'status_pause_button'))
 
     def test_the_tray_has_no_paused_tooltip_state(self):
         from whisperwriter import tray
@@ -310,7 +314,7 @@ class SettingsClose(unittest.TestCase):
     def checkbox(self):
         # a toggle the default (local, ctranslate2) mode shows; use_api is a mode switch's
         # buttons since 0.2.1 #59
-        return self.w.findChild(QCheckBox, 'model_options_local_vad_filter_input')
+        return self.w.findChild(Toggle, 'model_options_local_vad_filter_input')
 
     def edit_something(self):
         box = self.checkbox()
@@ -352,12 +356,12 @@ class SettingsClose(unittest.TestCase):
         self.assertLessEqual(w.minimumWidth(), w.width())
 
     def test_buttons_row(self):
-        names = [b.objectName() for b in self.w.findChildren(QPushButton)
+        names = [b.objectName() for b in self.w.findChildren(Button)
                  if b.objectName().startswith('settings_')]
         self.assertEqual(names, ['settings_restart_now_button', 'settings_reset_button',
                                  'settings_apply_button', 'settings_ok_button'])
         # rc.5 item 4: no Cancel / Close button; the title bar's X closes
-        self.assertEqual(self.w.findChild(QPushButton, 'settings_ok_button').text(), '確定')
+        self.assertEqual(self.w.findChild(Button, 'settings_ok_button').text(), '確定')
 
     # --- closing ---------------------------------------------------------------------
 
@@ -372,7 +376,7 @@ class SettingsClose(unittest.TestCase):
         for how in ('ok', 'escape'):
             self.w.show()
             if how == 'ok':
-                self.w.findChild(QPushButton, 'settings_ok_button').click()
+                self.w.findChild(Button, 'settings_ok_button').click()
             else:
                 QTest.keyClick(self.w, Qt.Key_Escape)
             self.assertFalse(self.w.isVisible(), how)
@@ -422,7 +426,7 @@ class SettingsClose(unittest.TestCase):
 
     def test_text_edit_counts_as_dirty(self):
         self.w.show()
-        edit = next(e for e in self.w.findChildren(QLineEdit) if e.objectName().endswith('_input'))
+        edit = next(e for e in self.w.findChildren(TextInput) if e.objectName().endswith('_input'))
         edit.setText(edit.text() + 'x')
         self.question.return_value = 'keep'
         self.w.close()

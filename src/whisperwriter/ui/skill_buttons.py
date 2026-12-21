@@ -25,15 +25,11 @@ visibility), nothing is created on a revisit (ui-design.md, 'Pages are built onc
 """
 import threading
 
-from PySide6.QtCore import QEvent, QSize
-from PySide6.QtWidgets import QPushButton, QSizePolicy
+from PySide6.QtWidgets import QSizePolicy
 
-from whisperwriter import icons, skill_install
+from whisperwriter import skill_install
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Buttons
-from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import ICON_ONLY, RED_VARIANT, VARIANT
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.buttons import Button, Buttons
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'setting_actions:install_server_skill'
@@ -148,24 +144,21 @@ class SkillButtons(Buttons):
         self._again = False
         self._relay = WorkerRelay()         # no parent; the worker holds it too (rule 3)
         self._relay.ready.connect(self._answered)
-        self.main_button = QPushButton(tr(INSTALL_TEXT))
+        self.main_button = Button(tr(INSTALL_TEXT), icon='plus')
         self.main_button.setObjectName(names[0])
         self.main_button.setAutoDefault(False)
         self.main_button.clicked.connect(lambda _checked=False: on_main())
-        self.remove_button = QPushButton()
+        self.main_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.remove_button = Button('', 'red', icon='trash')
         self.remove_button.setObjectName(names[1])
         self.remove_button.setAutoDefault(False)
-        self.remove_button.setProperty(VARIANT, RED_VARIANT)
-        self.remove_button.setProperty(ICON_ONLY, 'true')
         self.remove_button.setAccessibleName(tr(REMOVE_TIP))
         self.remove_button.setToolTip(tr(REMOVE_TIP))
         self.remove_button.clicked.connect(lambda _checked=False: on_remove())
         # one box size in the group: the Chinese label makes the left button the taller one
-        for button in (self.main_button, self.remove_button):
-            button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.remove_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.add_button(self.main_button)
         self.add_button(self.remove_button)
-        self._icon = 'plus'
         self.apply(None)
 
     # the state -----------------------------------------------------------------------------
@@ -178,14 +171,14 @@ class SkillButtons(Buttons):
         trash button's presence."""
         self.inspection = inspection
         install_tip, update_tip = self._tips() if self._tips is not None else (None, None)
-        text, enabled, self._icon, tip = main_look(inspection, install_tip, update_tip)
+        text, enabled, icon, tip = main_look(inspection, install_tip, update_tip)
+        self.main_button.set_icon(icon)
         self.main_button.setText(text)
         self.main_button.setEnabled(enabled)
         self.main_button.setToolTip(tip)
         self.main_button.setAccessibleDescription(tip)
         installed = inspection is not None and inspection.installed
         self.set_visible(self.remove_button, installed)
-        self.render_icons()
 
     def refresh(self):
         """Read the folder again on a worker thread; the group shows the answer when it is in.
@@ -211,7 +204,7 @@ class SkillButtons(Buttons):
             result = (reader(), None)
         except Exception as error:          # reported on stdout by _answered; the text stays plain
             result = (None, error)
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     def _answered(self, result):
         self._busy = False
@@ -223,25 +216,7 @@ class SkillButtons(Buttons):
             self._again = False
             self.refresh()
 
-    # icons ---------------------------------------------------------------------------------
-    def render_icons(self, dpr=None):
-        """The icons at the pixel ratio of the screen (the weight follows the physical size)."""
-        side = max(1, self.main_button.fontInfo().pixelSize())
-        ratio = self.devicePixelRatioF() if dpr is None else dpr
-        self.main_button.setIconSize(QSize(side, side))
-        self.main_button.setIcon(icons.icon(self._icon, side, qcolor(theme.BUTTON_TEXT), ratio))
-        self.remove_button.setIconSize(QSize(side, side))
-        self.remove_button.setIcon(
-            icons.icon('trash', side, qcolor(theme.BUTTON_TEXT_INVERTED), ratio))
-
     def showEvent(self, event):
-        """The API settings come into view: the icons are drawn for this screen and the folder is
-        read again (on a worker thread)."""
+        """The API settings come into view: the folder is read again (on a worker thread)."""
         super().showEvent(event)
-        self.render_icons()
         self.refresh()
-
-    def event(self, event):
-        if event.type() == QEvent.DevicePixelRatioChange:
-            self.render_icons()
-        return super().event(event)

@@ -83,6 +83,45 @@ assets. `windows-msi.yml` creates the release only if absent too, and edits only
 either order works. Consequences to know about: whichever workflow creates the release names it,
 and `windows-msi.yml` rewrites the release notes when it finishes.
 
+## The milestone gate
+
+Before a tag push, create a GitHub milestone titled with the version (`0.3.6`) and assign to it
+every issue the release must contain. Each of the three workflows that a `v…` (or `win-v…`) tag
+starts (`windows-msi.yml`, `linux-appimage.yml`, `server.yml`) has the same two jobs, both calling
+`tools/release_milestone.py`:
+
+- `milestone-gate` runs first, and the build jobs of its workflow need it (`ffmpeg` and `msi`;
+  `build`; `images` and `compose-smoke`). It takes the version from the tag (`v0.3.6` and
+  `win-v0.3.6` give `0.3.6`) and looks for the milestone with that title among all milestones.
+- `milestone-close` runs last, after the release is published. It closes the milestone.
+
+| Case | `milestone-gate` |
+|---|---|
+| The milestone has an open issue | The run **fails** before any build. The log lists each open issue (`#n title`) and the milestone URL. |
+| The milestone has no open issue | It passes. |
+| No milestone has that title | It passes with a **warning**. |
+| The version is a pre-release (it contains `-`, for example `0.3.6-rc.1`) | It passes with a notice. It checks nothing. |
+| A manual run (no tag) | It checks nothing. The job still runs, because a skipped job would skip the jobs that need it. |
+
+To fix a failed gate, close each open issue or move it to another milestone. Then re-run the
+failed workflows on GitHub (Actions, *Re-run all jobs*). A re-run uses the same tag.
+
+`milestone-close` runs on a tag push only, when the main job of its workflow succeeded (`msi`,
+`release`, `release-assets`) and no job failed or was cancelled. It does nothing for a pre-release,
+and nothing if the milestone is closed already or does not exist. The three workflows run
+independently, so the first one that finishes closes the milestone. The others find it closed. This
+means a closed milestone does not prove that the other two workflows succeeded: check each of them.
+
+Only `milestone-close` has `issues: write`; `milestone-gate` has `issues: read`. The script uses
+the standard library and the `gh` CLI. To try it on your own computer:
+
+```
+python3 tools/release_milestone.py check v0.3.6 --repo iblislin/whisper-nib
+python3 tools/release_milestone.py close v0.3.6 --repo iblislin/whisper-nib --dry-run
+```
+
+`tests/test_release_milestone.py` pins the script and the wiring of the three workflows.
+
 ## The `win-v` mirror (until 0.4.0)
 
 Every build older than 0.3.0 only looks at `win-vX.Y.Z` releases, so an installed 0.2.x would never

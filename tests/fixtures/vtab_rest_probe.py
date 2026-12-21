@@ -23,7 +23,9 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 
 app = QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import VerticalTabs, tokens, vertical_tabs  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.widgets import vertical_tabs  # noqa: E402
+from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
 from whisperwriter.ui import motion, theme  # noqa: E402
 from whisperwriter.ui.settings_window import tab_icon  # noqa: E402
 
@@ -36,7 +38,7 @@ class OldButton(vertical_tabs._TabButton):
         QPushButton.paintEvent(self, event)
         if self._mark is not None:
             painter = QPainter(self)
-            self._draw_mark(painter)
+            self._draw_mark(painter, self._mark, 1.0)
             painter.end()
 
 

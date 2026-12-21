@@ -82,8 +82,7 @@ does not go into the report.
 
 ## Resuming after compaction
 
-Reports live in the session scratchpad:
-`/tmp/claude-1000/-home-iblis/8313396a-ba36-4baf-9833-7246addafb87/scratchpad/pilot/`.
+Reports live in a temporary working folder.
 Remote state is authoritative over any report — check it directly:
 
     ssh gpu-host 'docker ps --filter name=bt- --format "{{.Names}} {{.Status}}"; cat ~/gpu-train/logs/tts/progress.txt; nvidia-smi'

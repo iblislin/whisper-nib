@@ -38,7 +38,8 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from test_settings_widgets import patched_config  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, DividingHeader  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui import activity_heatmap as ah  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -206,7 +207,8 @@ class Widget(unittest.TestCase):
             self.assertFalse(hasattr(self.heatmap, gone), gone)
         self.assertEqual(self.heatmap.findChildren(DividingHeader), [])
         self.assertEqual(self.heatmap.findChildren(ButtonGroup), [self.group()])    # only the new one
-        texts = [label.text() for label in self.heatmap.findChildren(QLabel)]
+        group = self.group()
+        texts = [group.unit(key) for key in group.options()]
         self.assertEqual(sorted(texts), sorted(['字', '段', 'token']))      # the units, no sentence
         self.assertEqual(sorted(b.text() for b in self.group().buttons), ['231', '6,777', '7,730'])
 
@@ -327,8 +329,8 @@ class Widget(unittest.TestCase):
 
     def test_words_is_chosen_at_first_and_its_button_is_primary(self):
         self.assertEqual(self.heatmap.shown_metric(), 'words')
-        self.assertEqual([self.group().button(k).property('semantic') for k in self.group().options()],
-                         ['primary', None, None])
+        self.assertEqual([self.group().button(k).variant for k in self.group().options()],
+                         ['primary', 'default', 'default'])
 
     def test_clicking_a_button_colours_the_grid_by_its_metric_and_makes_it_primary(self):
         grid = self.heatmap.grid
@@ -339,7 +341,7 @@ class Widget(unittest.TestCase):
             self.assertEqual(grid.shown, key)
             self.assertEqual(grid.value_on(DAY), expected)
             self.assertEqual([k for k in self.group().options()
-                              if self.group().button(k).property('semantic') == 'primary'], [key])
+                              if self.group().button(k).variant == 'primary'], [key])
 
     def test_clicking_the_unit_label_chooses_too(self):
         self.heatmap.show()
@@ -480,8 +482,8 @@ class Remembered(unittest.TestCase):
         again = self.build()
         self.assertEqual((again.shown_metric(), again.metric_group.value()), ('tokens', 'tokens'))
         self.assertEqual(again.grid.shown, 'tokens')
-        self.assertEqual([again.metric_group.button(k).property('semantic') for k in again.metric_group.options()],
-                         [None, None, 'primary'])
+        self.assertEqual([again.metric_group.button(k).variant for k in again.metric_group.options()],
+                         ['default', 'default', 'primary'])
 
     def test_every_change_is_saved_not_only_the_first(self):
         heatmap = self.build()
@@ -732,7 +734,7 @@ class OnTheStatusPage(unittest.TestCase):
         self.assertEqual([type(w).__name__ for w in shown], ['LogoBanner'])
 
     def test_the_page_has_no_dictation_activity_heading_any_more(self):
-        from whisperwriter.semantic_qt import DividingHeader
+        from whisperwriter.ui.widgets.header import DividingHeader
         self.assertEqual([h.text() for h in self.page.findChildren(DividingHeader)
                           if '口述' in h.text()], [])
 

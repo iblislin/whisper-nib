@@ -49,8 +49,7 @@ from whisperwriter import install_files
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Modal, is_loading, set_loading
-from whisperwriter.semantic_qt.modal import ACCEPT, REJECT
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
 
 # English source texts (context 'update_ui'), translated where they are shown.
@@ -77,7 +76,7 @@ def new_model_modal(rnd, parent=None):
     text = translate('update_ui', NEW_MODEL_TEXT).format(name=html.escape(rnd.name))
     text += '<br><br><a href="{url}">{label}</a>'.format(
         url=html.escape(rnd.card, quote=True), label=translate('update_ui', NEW_MODEL_CARD))
-    modal = Modal(tr(NEW_MODEL_TITLE), text, parent)
+    modal = Modal(tr(NEW_MODEL_TITLE), text, parent, rich=True)
     modal.add_action(translate('update_ui', 'Later'), REJECT)
     modal.add_action(translate('update_ui', 'Download'), ACCEPT, primary=True)
     return modal
@@ -90,7 +89,7 @@ def ask_new_model(rnd, parent=None):
     try:
         return modal.exec() == Modal.Accepted
     finally:
-        modal.deleteLater()
+        modal.dispose()
 
 
 def update_label(version):
@@ -147,14 +146,15 @@ class RestartWarning(Modal):
     does not block the program. warn(True) offers 「立即修復」 (#133), which keeps the dialog open,
     emits repairRequested and waits for show_result(); with False, and after a repair that failed,
     the advice is to install again after the restart. One dialog serves the whole run: an update
-    refused for the same reason calls warn() again.
+    refused for the same reason calls warn() again. It has no parent, so it is a window of its own
+    (a modal of fomantic-qt that does not block, `blocking=False`).
     """
     repairRequested = Signal()
 
     def __init__(self, installed, parent=None):
         super().__init__(translate('update_ui', 'WhisperNib will not start after the next restart'),
-                         parent=parent)
-        self.title = self.windowTitle()
+                         '', parent, rich=True, blocking=False)
+        self.first_title = self.title()
         self.advice = translate(
             'update_ui',
             'An earlier update could not replace a file that was in use, so Windows will put an '
@@ -170,54 +170,55 @@ class RestartWarning(Modal):
             '<br><br>「Repair now」 replaces that waiting old file with a copy of the one in use, '
             'so the restart changes nothing. It takes a moment, needs no administrator rights, '
             'and your settings are kept.')
-        self.setModal(False)
+        self.repairable = False
         self.close_button = self.add_action(translate('update_ui', 'Close'), REJECT)
         self.repair_button = self.add_action(
             translate('update_ui', 'Repair now'), ACCEPT, primary=True)
 
     def warn(self, repairable):
         """Show the warning, in front; a repair that is running goes on and keeps its text."""
-        if not is_loading(self.repair_button):
-            self._say(self.title, self.offer if repairable else self.advice, repairable)
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        if not self.repair_button.is_loading():
+            self._say(self.first_title, self.offer if repairable else self.advice, repairable)
+        self.show_modal()
+        window = self.window()
+        window.raise_()
+        window.activateWindow()
 
-    def _finish(self, role):
+    def finish_with(self, role):
         if role != ACCEPT:
-            super()._finish(role)
-        elif not is_loading(self.repair_button):
-            set_loading(self.repair_button, True)
+            super().finish_with(role)
+        elif not self.repair_button.is_loading():
+            self.repair_button.set_loading(True)
             self.repairRequested.emit()
 
     def show_result(self, repaired):
         """Say how the repair ended, also when the dialog was closed meanwhile."""
-        set_loading(self.repair_button, False)
+        self.repair_button.set_loading(False)
         if repaired:
             self._say(translate('update_ui', 'Repaired: restarting Windows is safe now'), translate(
                 'update_ui',
                 'WhisperNib will start as usual after the restart. The next update can be '
                 'installed once Windows has restarted.'))
         else:
-            self._say(self.title, translate('update_ui', 'The repair did not succeed.')
+            self._say(self.first_title, translate('update_ui', 'The repair did not succeed.')
                       + '<br><br>' + self.advice)
-        self.show()
+        self.show_modal()
 
     def _say(self, title, text, repairable=False):
-        self.setWindowTitle(title)
-        self.header.setText(title)
-        self.text_label.setText(text)
-        self.text_label.show()
-        self.repair_button.setVisible(repairable)
-        self._main_button().setDefault(True)        # Qt takes it from the other one
-        self._main_button().setFocus()
-        self.adjustSize()
+        self.repairable = repairable
+        self.set_title(title)
+        self.set_text(text)
+        self.set_button_visible(self.repair_button, repairable)
+        main = self._main_button()
+        self.set_default_button(main)
+        if self.phase() == 'shown':
+            main.setFocus()
 
     def _main_button(self):
-        return self.close_button if self.repair_button.isHidden() else self.repair_button
+        return self.repair_button if self.repairable else self.close_button
 
     def primary_button(self):
-        return self._main_button()                  # what Modal gives the keyboard when shown
+        return self._main_button()
 
 
 class UpdateController(QObject):
@@ -292,7 +293,10 @@ class UpdateController(QObject):
         app = QCoreApplication.instance()
         if app is not None:         # 「結束」 while an update waits: its file is of no use any more
             app.aboutToQuit.connect(self.cancel)
-        self.timer = None
+        self.timer = None            # the daily check (_schedule_checks)
+        self._first_check = None     # the check soon after start
+        self._started = False        # start() has run
+        self._recheck = False        # the channel changed while a check ran: ask again
         self.check_action = None
         self.update_action = None
         self.checkFinished.connect(self.on_check_finished)
@@ -354,15 +358,88 @@ class UpdateController(QObject):
         self.report_last_result()
         if self.install_dir and sys.platform == 'win32':
             QTimer.singleShot(RESTART_CHECK_DELAY_S * 1000, self, self.check_restart)
-        if self.updater is None or not self.auto_check:
-            if self.updater is not None:
-                print('updater: automatic checks off (updates.auto_check: false)')
+        self._started = True
+        if self.updater is None:
             return
-        QTimer.singleShot(updater.FIRST_CHECK_DELAY_S * 1000, lambda: self.check(manual=False))
-        self.timer = QTimer(self)
-        self.timer.setInterval(updater.CHECK_INTERVAL_S * 1000)
-        self.timer.timeout.connect(lambda: self.check(manual=False))
-        self.timer.start()
+        if self.auto_check:
+            self._schedule_checks()
+        else:
+            print('updater: automatic checks off (updates.auto_check: false)')
+
+    def _schedule_checks(self):
+        """The first check soon, then one every CHECK_INTERVAL_S: both are timers of this
+        object, so turning the setting off can stop them (#209). Idempotent."""
+        if self._first_check is None:
+            self._first_check = QTimer(self)
+            self._first_check.setSingleShot(True)
+            self._first_check.setInterval(updater.FIRST_CHECK_DELAY_S * 1000)
+            self._first_check.timeout.connect(lambda: self.check(manual=False))
+        if self.timer is None:
+            self.timer = QTimer(self)
+            self.timer.setInterval(updater.CHECK_INTERVAL_S * 1000)
+            self.timer.timeout.connect(lambda: self.check(manual=False))
+        if not self.timer.isActive():
+            self._first_check.start()
+            self.timer.start()
+
+    def _stop_checks(self):
+        for timer in (self._first_check, self.timer):
+            if timer is not None:
+                timer.stop()
+
+    # -- the settings, applied live (#209) -----------------------------------------------------
+
+    def apply_settings(self, auto_check, channel):
+        """`updates.auto_check` and `updates.channel` changed (main.on_settings_applied).
+
+        auto_check: turned on, the first check and the daily timer start as they do at start-up;
+        turned off, both stop (a check that is running ends and reports as usual). channel: the
+        next check uses it; a version announced on the old channel that the new one does not
+        offer is withdrawn, and one check runs at once."""
+        auto_check = auto_check is not False
+        if auto_check != self.auto_check:
+            self.auto_check = auto_check
+            if self._started and self.updater is not None:
+                if auto_check:
+                    print('updater: automatic checks on')
+                    self._schedule_checks()
+                else:
+                    print('updater: automatic checks off')
+                    self._stop_checks()
+        if self.updater is None:
+            return
+        channel = updater.normalize_channel(channel)
+        if channel == self.updater.channel:
+            return
+        print(f'updater: channel {self.updater.channel} -> {channel}')
+        self.updater.channel = channel
+        self._withdraw_unoffered(channel)
+        if not self._started:
+            return                  # start() has not run: the first check is still to come
+        if self.checking:
+            self._recheck = True    # the running check asked the old channel: its answer is dropped
+        else:
+            self.check(manual=False)
+
+    def _withdraw_unoffered(self, channel):
+        """The announced version is gone when `channel` does not offer its tag (an -rc after the
+        switch back to stable): the tray item, the page's state and its news dot, and the note that
+        it was announced. A download under way is not touched: it is the user's decision."""
+        pending = self.pending
+        if pending is None or updater.tag_version(pending.tag, channel) is not None:
+            return
+        if self.state in UNDER_WAY:
+            return
+        print(f'updater: {pending.version} is not offered on the {channel} channel any more')
+        self.announced.discard(pending.version)
+        self.pending = None
+        self._confirmed = False
+        self._phase = None
+        if self.last_check and self.last_check[0] == 'available':
+            self.last_check = None
+        if self.update_action is not None:
+            self.update_action.setVisible(False)
+        self.stateChanged.emit()
 
     def report_last_result(self):
         installed = getattr(self.updater, 'installed', None) or self.installed
@@ -435,6 +512,12 @@ class UpdateController(QObject):
             self.check_action.setEnabled(True)
         if self.state in UNDER_WAY:
             # confirmed while this check ran: `pending` is what is being installed
+            return
+        if self._recheck:
+            # the channel changed while it ran (#209): this answer is for the old one
+            self._recheck = False
+            self.stateChanged.emit()
+            self.check(manual=False)
             return
         if error is not None:
             self.last_check = ('error', str(error))
@@ -547,6 +630,7 @@ class UpdateController(QObject):
         upd, updates_dir, checks = self.updater, self.updates_dir, self._last_checks()
 
         def work():
+            updater.check_installer_allowed()               # #164: a policy forbids it: no download
             if folder:
                 updater.check_nothing_queued(folder)        # #130: before anything is downloaded
             path = upd.download(update, updates_dir, cancel=event,
@@ -563,6 +647,7 @@ class UpdateController(QObject):
         folder, before_install = self.install_dir, self.before_install
 
         def checks():
+            updater.check_installer_allowed()               # #164: a policy may have come since
             if folder:
                 updater.check_nothing_queued(folder)
             if before_install is not None:
@@ -693,7 +778,73 @@ def tr_models(text):
     return translate('update_ui', text)
 
 
-VERIFYING = 'verifying'     # check(key) while the row's local file is being hashed
+VERIFYING = 'verifying'     # check(key) while the row's local file is being hashed (or its
+                            # digest waits for the release's SHA256SUMS.txt)
+QUEUED = 'queued'           # check(key) while its file waits for its turn to be hashed (#233)
+
+# the user-visible offline note of the model list (#233)
+LISTING_OFFLINE = QT_TRANSLATE_NOOP(
+    'update_ui', 'GitHub cannot be reached: the models and checksums are as last fetched.')
+
+
+class HashJobs:
+    """The files the one hashing thread still has to read (#233), in order: (key, paths).
+    Plain Python, so a worker may hold it (.claude/rules/pyside-pitfalls.md rule 3). `add`
+    says whether a thread must be started; `next` hands out the next job, and None (after
+    which the thread ends) once there is none, atomically with `add`."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._jobs = []
+        self._running = False
+
+    def add(self, jobs):
+        with self._lock:
+            self._jobs.extend(jobs)
+            start = bool(self._jobs) and not self._running
+            self._running = self._running or start
+            return start
+
+    def next(self):
+        with self._lock:
+            if not self._jobs:
+                self._running = False
+                return None
+            return self._jobs.pop(0)
+
+
+def _hash_work(jobs, cache, relay, cancel):
+    """The hashing thread: one file after another, each row's percentage on the relay. Holds
+    no widget and no controller (rule 3): the queue, the cache, the relay and the event."""
+    while not cancel.is_set():
+        job = jobs.next()
+        if job is None:
+            return
+        key, paths = job
+        relay.send('_hashProgress', cancel, key, 0)
+        last = [0]
+
+        def progress(done, total, key=key, last=last):
+            percent = int(done * 100 / total) if total else 0
+            if percent != last[0]:
+                last[0] = percent
+                relay.send('_hashProgress', cancel, key, percent)
+        for path in paths:
+            if cancel.is_set():
+                return
+            try:
+                cache.digest(path, cancel, progress)
+            except Exception as e:      # a file vanishing mid-way must not strand a row
+                print(f'models: could not check {os.path.basename(path)}: {type(e).__name__}')
+        if not cancel.is_set():
+            relay.send('_hashDone', cancel, key)
+
+
+def _load_stores(cache, release_cache):
+    """The digests and the stored SHA256SUMS.txt read from their files, on a worker (#88: no
+    file read on show): the stored sums, for comparing before the network answers."""
+    cache.load()
+    return models.stored_expected(release_cache)
 
 
 class ModelController(QObject):
@@ -712,6 +863,18 @@ class ModelController(QObject):
     when that model becomes the one in use). `redownload()` (#62) downloads a catalogue model
     again over a corrupt file, in place. `client_factory()` returns (updater.Updater-like client
     or None, reason).
+
+    Verifying what is already on disk (#233) costs nothing when nothing changed: the digests
+    (`digests`, models.DIGESTS, kept in a file) and the release's SHA256SUMS.txt
+    (`release_cache`, models.RELEASE_CACHE, with their ETags) outlive the process, so a row
+    whose file did not change shows its verdict as soon as the list is shown, with no network
+    and no hashing; the listing asks GitHub only whether a release changed, and a
+    SHA256SUMS.txt the release still lists is not requested. Showing the list again (a tab
+    switch) only looks at the files (stat); a file that changed or is new is hashed on the one
+    hashing thread, one after another: the row being read shows its percentage, the others
+    「等待檢查」. Hashing does not wait for the network, and a row is compared once both the
+    digest and the sums are there. `recheck()` (the list's 「重新檢查」) fetches the sums again
+    and hashes every file anew.
     """
     listingChanged = Signal()
     rowChanged = Signal(str)
@@ -719,32 +882,49 @@ class ModelController(QObject):
     _listFinished = Signal(object, object)          # listing, error
     _downloadProgress = Signal(str, object, object)  # key, done bytes, total bytes
     _downloadFinished = Signal(str, object, object)  # key, path, error
-    _modelChecked = Signal(object, object, object)   # cancel event, RemoteModel, LocalCheck
+    _storesLoaded = Signal(object, object)          # stored sums, error
+    _sumsFinished = Signal(object, object, object)  # token, {name: sha256}, error
+    _hashProgress = Signal(object, str, int)        # cancel event, key, percent
+    _hashDone = Signal(object, str)                 # cancel event, key
 
     def __init__(self, client_factory, notify, on_installed, parent=None, models_dir=None,
-                 digests=None):
+                 digests=None, release_cache=None):
         super().__init__(parent)
         self.client_factory = client_factory
         self.notify = notify
         self.on_installed = on_installed
         self.models_dir = models_dir or models.models_dir
         self.digests = digests              # a models.DigestCache; the app-wide one when None
+        # a models.ResponseCache; the app-wide one when None
+        self.release_cache = release_cache
         self.client = None
         self.client_reason = None
         self.listing = None
         self.list_error = None
+        self.list_notice = None             # the listing came from the stored copy: why
         self.listing_busy = False
         self.download_key = None
         self.cancel_event = None
         self.check_cancel = None
-        self._checks = {}                   # key -> models.LocalCheck or VERIFYING
+        self._checks = {}                   # key -> models.LocalCheck, VERIFYING or QUEUED
         self._progress = {}                 # key -> (done, total) of the running download
         self._errors = {}                   # key -> why its last download failed
         self._queued = None                 # (key, replace) waiting for the listing
+        # #233: the checks
+        self._stores = None                 # None, 'loading', 'loaded'
+        self._expected = None               # {name: sha256}: fetched, else stored; None: none yet
+        self._sums = None                   # None (not fetched this run), 'busy', 'done', 'failed'
+        self._sums_token = None
+        self._jobs = HashJobs()
+        self._waiting = set()               # keys queued for, or in, the hashing thread
+        self._percent = {}                  # key -> percent of the file being hashed
         self._listFinished.connect(self.on_list_finished)
         self._downloadProgress.connect(self.on_download_progress)
         self._downloadFinished.connect(self.on_download_finished)
-        self._modelChecked.connect(self.on_model_checked)
+        self._storesLoaded.connect(self._on_stores_loaded)
+        self._sumsFinished.connect(self._on_sums_finished)
+        self._hashProgress.connect(self._on_hash_progress)
+        self._hashDone.connect(self._on_hash_done)
         self._relay = WorkerRelay()         # as UpdateController's
         self._relay.ready.connect(self._from_worker)
 
@@ -757,8 +937,14 @@ class ModelController(QObject):
         return self.download_key is not None
 
     def check(self, key):
-        """The row's models.LocalCheck, VERIFYING while it is hashed, None before any check."""
+        """The row's models.LocalCheck; VERIFYING while it is hashed (or waits for the sums),
+        QUEUED while it waits for its turn; None before any check or with no file."""
         return self._checks.get(key)
+
+    def check_percent(self, key):
+        """How much of the row's file the hashing thread has read (0-100), or None when it is
+        not the one being read (#233)."""
+        return self._percent.get(key) if self._checks.get(key) == VERIFYING else None
 
     def progress(self, key):
         """(done, total) bytes while `key` downloads, else None."""
@@ -794,17 +980,28 @@ class ModelController(QObject):
 
     def ensure_listing(self):
         """Fetch the release's listing on a worker thread, unless it is here or on its way. A
-        failed fetch is tried again on the next call."""
+        failed fetch is tried again on the next call. The local files are checked meanwhile
+        (#233: hashing does not wait for the network)."""
         if self.listing is not None or self.listing_busy:
             return
         client = self._ensure_client()
         if client is None:
             self.list_error = self._cannot_download_text()
             self.listingChanged.emit()
+            self._no_sums()
+            self.start_checks()
             return
         self.listing_busy = True
-        updater.Worker(lambda: models.fetch_listing(client),
+        cache = self._release_cache()
+        updater.Worker(lambda: models.fetch_listing(client, cache),
                        functools.partial(self._relay.send, '_listFinished')).start()
+        self.start_checks()
+
+    def _release_cache(self):
+        return models.RELEASE_CACHE if self.release_cache is None else self.release_cache
+
+    def _cache(self):
+        return self.digests or models.DIGESTS
 
     def on_list_finished(self, listing, error):
         self.listing_busy = False
@@ -817,8 +1014,12 @@ class ModelController(QObject):
             if queued is not None:
                 self.notify(tr_models(MODEL_DIALOG_TITLE), self.list_error)
                 self._drop_queued(queued[0])
+            self._no_sums()
             return
         self.listing, self.list_error = listing, None
+        self.list_notice = tr_models(LISTING_OFFLINE) if getattr(listing, 'offline', False) else None
+        if self._sums == 'failed':          # the listing failed before: the sums may come now
+            self._sums = None
         self.listingChanged.emit()
         if queued is not None:
             key, replace = queued
@@ -837,45 +1038,152 @@ class ModelController(QObject):
         self.rowChanged.emit(key)
 
     # -- verifying what is already there (rc.6 item 16) ---------------------------------------
+    def _remotes(self):
+        """The models whose files are checked: the listing's, or before it arrived every
+        catalogue model (only its spec is needed to find its files)."""
+        if self.listing is not None:
+            return list(self.listing.models)
+        return [models.RemoteModel(spec, None, 0) for spec in models.MODEL_ASSETS]
+
     def start_checks(self):
-        """Hash every local candidate of every listed model on a worker thread and compare it
-        with the release's SHA256SUMS.txt; each verdict comes back through a queued signal.
-        A file that did not change is not hashed again (the DigestCache)."""
-        if self.listing is None:
+        """Bring every row's check up to date with what is on disk (the list is shown, a
+        download ended). Cheap when nothing changed (#233): a stat per file and a look into the
+        digests; a file that is new or changed is queued for the hashing thread, and a row that
+        is waiting or being hashed is left to it. The release's SHA256SUMS.txt is asked for
+        once per run (when the listing is there)."""
+        if self._stores != 'loaded':
+            self._load_stores()
             return
-        pending = [r for r in self.listing.models
-                   if r.key != self.download_key and models.local_candidates(r)]
-        for remote in self.listing.models:
-            if remote not in pending and remote.key != self.download_key:
-                self._set_check(remote.key, None)
-        if not pending:
+        self._fetch_sums()
+        cache = self._cache()
+        jobs = []
+        for remote in self._remotes():
+            key = remote.key
+            if key == self.download_key or key in self._waiting:
+                continue
+            paths = models.local_candidates(remote)
+            if not paths:
+                self._set_check(key, None)
+                continue
+            known = [(p, cache.known(p)) for p in paths]
+            unknown = [p for p, digest in known if digest is None]
+            check = self._verdict(remote, known)
+            if unknown and not (isinstance(check, models.LocalCheck) and check.state == 'verified'):
+                self._waiting.add(key)
+                jobs.append((key, unknown))
+                self._set_check(key, QUEUED)
+            else:
+                self._set_check(key, check)
+        if jobs:
+            if self.check_cancel is None:
+                self.check_cancel = threading.Event()
+            if self._jobs.add(jobs):
+                threading.Thread(target=_hash_work, daemon=True, name='model-verify',
+                                 args=(self._jobs, cache, self._relay, self.check_cancel)).start()
+
+    def recheck(self):
+        """「重新檢查」 (#233): ask for the release's SHA256SUMS.txt again and hash every local
+        file anew, whatever the digests say. Not while a download runs."""
+        if self.downloading:
             return
         self._stop_checks()
-        cancel = self.check_cancel = threading.Event()
-        client, listing = self.client, self.listing
-        cache, relay = self.digests or models.DIGESTS, self._relay
-        for remote in pending:
-            self._set_check(remote.key, VERIFYING)
+        cache = self._cache()
+        for remote in self._remotes():
+            for path in models.local_candidates(remote):
+                cache.forget(path)
+        if self._sums != 'busy':
+            self._sums = None
+        self.start_checks()
 
-        def work():
-            try:
-                expected = models.fetch_expected(client, listing)
-            except Exception as e:          # no network, 401 ...: compare with nothing
-                print(f'models: could not read the checksums to verify local files: '
-                      f'{type(e).__name__}')
-                expected = None
-            for remote in pending:
-                if cancel.is_set():
-                    return
-                try:
-                    check = models.check_local(remote, expected, cache, cancel=cancel)
-                except Exception as e:      # a file vanishing mid-way must not strand a row
-                    print(f'models: could not check {remote.file}: {type(e).__name__}')
-                    check = models.LocalCheck('unverified', None)
-                if not cancel.is_set():
-                    relay.send('_modelChecked', cancel, remote, check)
+    def _verdict(self, remote, known):
+        """The check of a row whose digests are `known` ([(path, sha256 or None)]): VERIFYING
+        while the sums are still on their way and there is nothing stored to compare with."""
+        if self._expected is None and self._sums in (None, 'busy'):
+            return VERIFYING
+        return models.verdict(remote, self._expected, known)
 
-        threading.Thread(target=work, daemon=True, name='model-verify').start()
+    def _refresh_verdicts(self):
+        """The sums changed: compare again every row that is not waiting for its hash."""
+        cache = self._cache()
+        for remote in self._remotes():
+            key = remote.key
+            if key == self.download_key or key in self._waiting:
+                continue
+            paths = models.local_candidates(remote)
+            if paths:
+                self._set_check(key, self._verdict(remote, [(p, cache.known(p)) for p in paths]))
+
+    def _load_stores(self):
+        """Read the digests and the stored sums on a worker (#88: no file read on show); the
+        rows with a file show 「檢查中…」 until then (milliseconds)."""
+        if self._stores is not None:
+            return
+        self._stores = 'loading'
+        for remote in self._remotes():
+            if remote.key != self.download_key and models.local_candidates(remote):
+                self._set_check(remote.key, VERIFYING)
+        cache, release_cache = self._cache(), self._release_cache()
+        updater.Worker(lambda: _load_stores(cache, release_cache),
+                       functools.partial(self._relay.send, '_storesLoaded')).start()
+
+    def _on_stores_loaded(self, stored, error):
+        self._stores = 'loaded'
+        if error is None and stored and self._expected is None:
+            self._expected = stored
+        self.start_checks()
+
+    def _fetch_sums(self):
+        if self._sums is not None or self.listing is None or self.client is None:
+            return
+        self._sums = 'busy'
+        token = self._sums_token = object()
+        client, listing, cache = self.client, self.listing, self._release_cache()
+        updater.Worker(lambda: models.fetch_expected(client, listing, cache),
+                       functools.partial(self._relay.send, '_sumsFinished', token)).start()
+
+    def _on_sums_finished(self, token, expected, error):
+        if token is not self._sums_token:
+            return                          # a re-check asked again meanwhile
+        if error is not None or expected is None:
+            # no network, 401 ...: compare with what is stored, else with nothing
+            print(f'models: could not read the checksums to verify local files: '
+                  f'{type(error).__name__}')
+            self._sums = 'failed'
+        else:
+            self._sums, self._expected = 'done', expected
+        self._refresh_verdicts()
+
+    def _no_sums(self):
+        """No listing, so no sums this time: rows compare with what is stored, or say
+        unverified, instead of waiting."""
+        if self._sums in (None, 'busy'):
+            self._sums = 'failed'
+            self._sums_token = None
+            self._refresh_verdicts()
+
+    def _on_hash_progress(self, cancel, key, percent):
+        if cancel is not self.check_cancel or key not in self._waiting:
+            return
+        self._percent[key] = percent
+        if self._checks.get(key) != VERIFYING:
+            self._checks[key] = VERIFYING
+        self.rowChanged.emit(key)
+
+    def _on_hash_done(self, cancel, key):
+        if cancel is not self.check_cancel:
+            return
+        self._waiting.discard(key)
+        self._percent.pop(key, None)
+        if key == self.download_key:
+            return
+        remote = next((r for r in self._remotes() if r.key == key), None)
+        if remote is None:
+            return
+        cache = self._cache()
+        # a file that could not be read, or changed while it was, has no digest: it counts as
+        # not there (models.verdict) until the list looks again
+        known = [(p, cache.known(p)) for p in models.local_candidates(remote)]
+        self._set_check(key, self._verdict(remote, known) if known else None)
 
     def _set_check(self, key, check):
         if self._checks.get(key) != check:
@@ -883,14 +1191,13 @@ class ModelController(QObject):
             self.rowChanged.emit(key)
 
     def _stop_checks(self):
+        """Stop the hashing thread; what it had not read is forgotten (not in the digests)."""
         event, self.check_cancel = self.check_cancel, None
         if event is not None:
             event.set()
-
-    def on_model_checked(self, cancel, remote, check):
-        if cancel is not self.check_cancel or remote.key == self.download_key:
-            return                          # a stale verdict
-        self._set_check(remote.key, check)
+        self._jobs = HashJobs()
+        self._waiting.clear()
+        self._percent.clear()
 
     # -- the download ------------------------------------------------------------------------
     def download(self, key, replace=None):
@@ -926,14 +1233,14 @@ class ModelController(QObject):
         self.stateChanged.emit()
         self.rowChanged.emit(key)
         client, listing, event = self.client, self.listing, self.cancel_event
-        relay = self._relay
+        relay, digests = self._relay, self._cache()
         if replace:
             folder, name = os.path.split(replace)
         else:
             folder, name = self.models_dir(), None
         updater.Worker(
             lambda: models.download_model(
-                client, listing, remote, folder, cancel=event, name=name,
+                client, listing, remote, folder, cancel=event, name=name, digests=digests,
                 progress=functools.partial(relay.send, '_downloadProgress', key)),
             functools.partial(relay.send, '_downloadFinished', key)).start()
 

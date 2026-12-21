@@ -459,7 +459,7 @@ class G_TheSetting(unittest.TestCase):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_font']
         self.assertEqual(setting.kind, 'button_group')
-        self.assertEqual(setting.field.label.text(), '逐字稿框字型')
+        self.assertEqual(setting.field.label_text(), '逐字稿框字型')
 
 
 class G_TypingSetting(unittest.TestCase):
@@ -501,13 +501,13 @@ class G_TypingSetting(unittest.TestCase):
 
     def test_the_window_shows_a_number_input_from_0_to_1000_in_steps_of_10(self):
         from test_settings_conformance import ENVIRONMENTS, env_window
-        from whisperwriter.semantic_qt import LabeledInput
+        from whisperwriter.ui.widgets.number_input import NumberInput
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_typing_ms']
-        self.assertIsInstance(setting.widget, LabeledInput)
-        control = setting.widget.control
+        self.assertIsInstance(setting.widget, NumberInput)
+        control = setting.widget
         self.assertEqual((control.minimum(), control.maximum(), control.singleStep()), (0, 1000, 10))
-        self.assertEqual(setting.field.label.text(), '逐字稿框打字速度')
+        self.assertEqual(setting.field.label_text(), '逐字稿框打字速度')
 
 
 class N_EnvOverrideRemoved(unittest.TestCase):
@@ -843,10 +843,15 @@ class K_Typing(unittest.TestCase):
         self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '今天好')
 
-    def test_a_replaced_text_shows_at_once(self):
+    def test_a_replaced_text_shows_at_once_where_the_old_one_was_and_types_only_the_rest(self):
+        # #234: what replaces shown characters shows at once in their place (a cross-fade); only
+        # the characters past what was shown are new, and only they are typed
         self.place('今天好')
         self.box.advance_typing()             # shows '今'
         self.place('明天')                    # does not start with '今': no retyping
+        self.assertEqual(self.box.shown_text(), '明')
+        self.assertTrue(self.box.typing_pending())
+        self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '明天')
         self.assertFalse(self.box.typing_pending())
         self.assertFalse(self.box._timer.isActive())

@@ -40,8 +40,9 @@ label's height is the same with and without it. The bar is NOT Fomantic's `ui pr
 keep that one) but is carved into the label like the logo (#60, ui/widgets/groove.py): a groove
 lit from above, the filled part in the logo's floor colour with the dark upper wall, the unfilled
 track in the label's own engraved grey (ENGRAVE_INK over the label, like the Transcribing logo
-glyph), a white rim under both, offset by half the groove's height, all composited in device
-pixels so it is crisp at any device pixel ratio. The value (0..1, or None for no bar) is computed
+glyph), a white rim under both, offset by a quarter of the groove's height, rounded up, all
+composited in device pixels so it is crisp at any device pixel ratio. The value (0..1, or None
+for no bar) is computed
 off the GUI thread (transcribe_progress.py) and only stored by `set_progress`; the fill eases to it
 on the repaint timer's tick like the fade under the pointer (`.bar { transition: width .1s ease }`,
 unchanged), with no timer of its own, and the bar is part of the label's paint, so the background
@@ -125,6 +126,11 @@ from whisperwriter.ui.theme import (
 # 2026-12-06, made a setting 2026-12-09, #10) and PULSE_MS / PULSE_MIN_OPACITY (Recording's white Phosphor
 # `record` fades to .35 and back every 1.6 s: it says "live" without pulling the eye from the
 # text being dictated; Fomantic has no label pulse).
+
+# #234: how long a preview held with no segment in flight waits for the recorder's cut to arrive
+# (it comes from another thread, a few ms apart) before it is taken for one whose text is already
+# in. WhisperNib's own choice: the scale's shortest step, far above the measured gap.
+HELD_CHECK_MS = DURATION_FAST_MS
 WHITE = BUTTON_TEXT_INVERTED    # label.css: a coloured label's text is #FFFFFF
 # Transcribing shows the logo's glyph (assets/logo/logo.svg, Thin, no blue square) engraved
 # into the label: a white highlight one device px below, the glyph on top in ENGRAVE_INK laid
@@ -364,6 +370,9 @@ class RecIndicator(QWidget):
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide)
+        self._held_check = QTimer(self)             # see set_preview (#234)
+        self._held_check.setSingleShot(True)
+        self._held_check.timeout.connect(self._check_held)
         self._text = ''
         self._status = None                          # what updateStatus last showed
         self._error_reason = None                    # the short reason the next error label says (#69)
@@ -408,6 +417,7 @@ class RecIndicator(QWidget):
         self._partial = ''                           # streaming partial text after the wave (#66)
         self._session_text = ''                      # what the continuous session has said so far (#75)
         self._preview = ('', '')                     # the live Whisper preview: (final, provisional) (#71)
+        self._held = []                              # previews of cut segments awaiting their text (#234)
         self._recognising = False                    # a segment is being recognised: a spinner (#108)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
@@ -591,15 +601,37 @@ class RecIndicator(QWidget):
         `final` no longer changes and is drawn in the transcript box's normal colour, `provisional`
         may still change and follows it in grey. It is shown in the transcript box beside the label
         (after a continuous session's text so far), only while recording, and only for the newest
-        take (`streaming_partials.current_take()`); every new label (any status) drops it."""
+        take (`streaming_partials.current_take()`); every new label (any status) drops it.
+
+        An empty preview never takes text off the screen (#234). The worker sends one when the
+        continuous recorder cuts a segment (or when it gives up): the preview shown until then is
+        HELD, still drawn where it was, until that segment's own text arrives in the session text
+        (`set_session_text` lets the oldest held preview go as the text grows, and the box then only
+        changes what differs) or no segment is in flight any more (`set_recognising(False)`). The
+        recorder's cut (the spinner's count) and the worker's empty preview come from two threads, in
+        either order: a preview held while the session has text and nothing is in flight is checked
+        again HELD_CHECK_MS later and let go unless a segment is in flight by then (otherwise its text
+        had already arrived). Without session text (one take) a held preview stays until the take
+        ends, which drops it."""
         gui_thread.assert_gui_thread('RecIndicator.set_preview')
         if not self._wave or take != streaming_partials.current_take():
             return
         preview = _collapsed_preview(final, provisional)
         if preview == self._preview:
             return
+        if preview == ('', ''):
+            self._held.append(self._preview)
+            if self._session_text and not self._recognising:
+                self._held_check.start(HELD_CHECK_MS)
         self._preview = preview
         self._sync_box()
+
+    def _check_held(self):
+        """HELD_CHECK_MS after a preview was held with nothing in flight (#234): still nothing in
+        flight means its segment's text was already in, so the held preview goes."""
+        if self._held and self._session_text and not self._recognising:
+            self._held = []
+            self._sync_box()
 
     # -- a continuous session's text so far (#75, #89) --------------------------------------
 
@@ -621,6 +653,10 @@ class RecIndicator(QWidget):
         text = ' '.join((text or '').split())
         if text == self._session_text:
             return
+        if not text:
+            self._held = []
+        elif self._held and len(text) > len(self._session_text):
+            self._held.pop(0)       # the oldest cut segment's text is in: its preview goes (#234)
         self._session_text = text
         self._sync_box()
 
@@ -629,6 +665,7 @@ class RecIndicator(QWidget):
         gui_thread.assert_gui_thread('RecIndicator.end_session_text')
         self._recognising = False
         self._session_text = ''
+        self._held = []
         self._sync_box()
 
     def recognising(self):
@@ -645,6 +682,8 @@ class RecIndicator(QWidget):
         if recognising == self._recognising:
             return
         self._recognising = recognising
+        if not recognising:
+            self._held = []         # every segment's text is in: no held preview is waiting (#234)
         self._sync_box()
 
     def _sync_box(self):
@@ -655,12 +694,20 @@ class RecIndicator(QWidget):
         if self._screen_rect is None:
             return
         font = transcript_font(self._transcript_font_source())
-        final, provisional = self._preview
-        self._box.place(self._session_text + final, font, self.geometry(),
-                        self._anchor[0] == 'bottom', self._screen_rect,
+        text, grey = self._session_text, []
+        for final, provisional in self._held + [self._preview]:    # held previews first (#234)
+            text += final
+            if provisional:
+                grey.append((len(text), len(text) + len(provisional)))
+                text += provisional
+        self._box.place(text, font, self.geometry(), self._anchor[0] == 'bottom', self._screen_rect,
                         typing_ms=self._transcript_typing_source(),
-                        recognising=self._recognising, provisional=provisional)
+                        recognising=self._recognising, grey=grey)
         self._refresh_shape()
+
+    def held_previews(self):
+        """The previews of cut segments still shown while their text is awaited (#234)."""
+        return list(self._held)
 
     @staticmethod
     def _configured_transcript_font():
@@ -745,8 +792,9 @@ class RecIndicator(QWidget):
         of the engraving (0.3.0 #60), 0.5em of a `ui tiny progress`'s 12/14 font (both of the BASE
         font like the corner radius) tall, as wide as the label's inside. It is placed on whole
         DEVICE pixels, so the engraving is composited without resampling at any ratio; its rim
-        (half as tall again, below it) is not part of this rectangle, but the groove and its rim
-        together are centred in the bottom padding, so the label's height does not change."""
+        (a quarter of the groove's height, rounded up, below it) is not part of this rectangle,
+        but the groove and its rim together are centred in the bottom padding, so the label's height
+        does not change."""
         if self._progress is None:
             return None
         base = QFont()
@@ -1111,8 +1159,9 @@ class RecIndicator(QWidget):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
         self._partial = ''      # and so is its partial text (#66)
-        if self._preview != ('', ''):       # and the live preview, out of the box too (#71)
+        if self._preview != ('', '') or self._held:     # and the live preview, out of the box too (#71)
             self._preview = ('', '')
+            self._held = []
             self._sync_box()
         self._take_icon = None  # and the take's seasonal icon: the next take draws again (#82)
         self._reset_hover()    # the next label starts unfaded, wherever the pointer is
@@ -1220,6 +1269,7 @@ class RecIndicator(QWidget):
         self._wave = wave
         self._partial = ''          # partial text belongs to one recording (#66)
         self._preview = ('', '')    # and so does the live preview (#71); placing the label syncs the box
+        self._held = []             # with the previews it held (#234)
         self._progress = None       # a bar belongs to one transcription; the next value shows it again
         self._progress_started = None
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence

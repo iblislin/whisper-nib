@@ -27,11 +27,13 @@ import html
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QTextDocumentFragment
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
 
 from whisperwriter import update_ui
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message, Table
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui import theme
 
 # (context 'app_window', where these texts were before the block moved out of it)
@@ -48,11 +50,9 @@ def tr(text):
 
 
 def _button(text, name, slot, primary=False):
-    button = QPushButton(text)
+    button = Button(text, 'primary' if primary else 'default')
     button.setObjectName(name)
     button.setAutoDefault(True)         # Enter presses the one that has the focus
-    if primary:
-        theme.mark(button, theme.PRIMARY_VARIANT)
     button.clicked.connect(slot)
     return button
 
@@ -67,7 +67,7 @@ class UpdatesBlock(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, max(1, self.fontInfo().pixelSize())))
-        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)], stretch=(2, 7))
+        self.table = Table([tr(NAME_HEADER), tr(VALUE_HEADER)])
         self.table.set_rows([(name, str(value)) for name, value in facts])
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
@@ -81,10 +81,7 @@ class UpdatesBlock(QWidget):
         buttons.addStretch(1)
         layout.addLayout(buttons)
 
-        self.message = Message(None, '', variant='info')
-        self.message.content.setTextFormat(Qt.RichText)
-        self.message.content.setTextInteractionFlags(Qt.TextBrowserInteraction)
-        self.message.content.setOpenExternalLinks(True)
+        self.message = Message(None, '', variant='info', rich=True)
         layout.addWidget(self.message)
         self.decline_button = _button(
             translate('app_window', 'Cancel'), 'updates_decline_button',

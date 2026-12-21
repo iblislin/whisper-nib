@@ -342,6 +342,7 @@ class StartForTake(ConfigBase):
         self.cm.config['misc']['whisper_stream_preview'] = True
         paths = {'encoder': 'e', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
         seen = []
+        before = set(sys.modules)
         with mock.patch.object(ws, 'PreviewWorker') as worker, \
                 mock.patch.object(ws, 'find_model', return_value=paths), \
                 mock.patch.object(ws, 'available', return_value=True):
@@ -349,7 +350,11 @@ class StartForTake(ConfigBase):
             take = sp.current_take()
             worker.call_args.args[1]('x', 'y')
         self.assertEqual(seen, [(take, 'x', 'y')])
-        self.assertNotIn('torch', sys.modules)
+        # what the call imported, not what the process holds: another module of the same shard
+        # may have imported torch already (faster_whisper does where torch is installed, #166)
+        imported = [name for name in set(sys.modules) - before
+                    if name.split('.')[0] == 'torch' or name.endswith('whisper_stream_engine')]
+        self.assertEqual(imported, [])
 
     def test_the_recorder_prefers_the_whisper_preview_and_falls_back_to_the_partials(self):
         recorder = mock.Mock()

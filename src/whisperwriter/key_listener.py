@@ -414,6 +414,7 @@ class EvdevBackend(InputBackend):
         self.thread = None
         self._stopping = threading.Event()
         self._evdev = None
+        self._previous_handlers = {}        # signal number -> the handler start() replaced
 
     @classmethod
     def is_available(cls):
@@ -437,16 +438,26 @@ class EvdevBackend(InputBackend):
         self.key_map = {getattr(evdev.ecodes, code_name): KeyCode[key_name]
                         for code_name, key_name in _evdev_name_table().items()}
         self.devices = [evdev.InputDevice(device_path) for device_path in evdev.list_devices()]
-        # Process-wide side effect, only possible from the main thread (spec quirk, kept).
-        signal.signal(signal.SIGTERM, self._on_termination_signal)
-        signal.signal(signal.SIGINT, self._on_termination_signal)
+        # Process-wide side effect, only possible from the main thread (spec quirk, kept). What was
+        # there before is kept for the signal to go on to (#180).
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            previous = signal.signal(signum, self._on_termination_signal)
+            if previous != self._on_termination_signal:     # a second start() keeps the first's
+                self._previous_handlers[signum] = previous
         self._stopping.clear()
         self.thread = threading.Thread(target=self._listen_loop)
         self.thread.start()
 
     def _on_termination_signal(self, signum, frame):
+        """Stop the reader, then let the signal do what it did before start() (#180): this handler
+        used to end at stop(), so a SIGTERM (the window manager, systemd, the session's end) never
+        ended the program. The handler from before is put back and the signal sent again; with the
+        default one the process ends as it does without this backend."""
         print('Received termination signal. Stopping evdev backend...')
         self.stop()
+        previous = self._previous_handlers.get(signum)
+        signal.signal(signum, signal.SIG_DFL if previous is None else previous)
+        signal.raise_signal(signum)
 
     def _listen_loop(self):
         while not self._stopping.is_set():

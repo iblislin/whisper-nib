@@ -20,13 +20,15 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from run_tests_parallel import reset_fomantic_config  # noqa: E402
+from theme_support import apply_theme_fresh  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QComboBox, QLabel, QPushButton, QStyledItemDelegate, QSystemTrayIcon)
+    QApplication, QLabel, QPushButton, QSystemTrayIcon, QWidget)
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
 from whisperwriter.ui import theme  # noqa: E402
@@ -39,9 +41,6 @@ def themed(testcase):
     """Apply the theme to the shared QApplication and undo it after the test, so the other
     test modules in the same run keep Qt's defaults."""
     font, palette, sheet = APP.font(), APP.palette(), APP.styleSheet()
-    # The settings window holds fomantic-qt widgets since #144 (the download rows), and the first
-    # one freezes that library's font: a test before this one may have built an unthemed window.
-    reset_fomantic_config()
 
     def restore():
         # The helpers' application event filter would otherwise stay on for every later
@@ -52,7 +51,10 @@ def themed(testcase):
         APP.setFont(font)
 
     testcase.addCleanup(restore)
-    return theme.apply_theme(APP)
+    # The settings window holds fomantic-qt widgets since #144 and #198, and the first one freezes
+    # that library's configuration: apply_theme_fresh deletes what an earlier test left to
+    # `deleteLater` and resets the configuration first (tests/theme_support.py).
+    return apply_theme_fresh(APP)
 
 
 def dispose(widget):
@@ -67,11 +69,11 @@ def dispose(widget):
 class Stylesheet(unittest.TestCase):
     def test_built_from_semantic_tokens(self):
         sheet = theme.build_stylesheet(17)
-        for token in ('#2185D0', '#1B1C1D', '#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
+        for token in ('#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
                       'rgba(34, 36, 38, 0.15)'):
             self.assertIn(token, sheet)
         for selector in ('QPushButton', 'QTabBar::tab:selected', 'QTabWidget::pane',
-                         'QLineEdit:focus', 'QComboBox::down-arrow', 'QCheckBox::indicator:checked'):
+                         'QLineEdit:focus', 'QCheckBox::indicator:checked'):
             self.assertIn(selector, sheet)
 
     def test_paddings_scale_with_the_base_font(self):
@@ -81,7 +83,7 @@ class Stylesheet(unittest.TestCase):
 
     def test_images_exist_and_load(self):
         # A missing image would leave every checked box blank, silently.
-        for name in (theme.CHECKMARK_IMAGE, theme.CARET_IMAGE):
+        for name in (theme.CHECKMARK_IMAGE,):
             path = theme.asset_url(name)
             self.assertTrue(os.path.isfile(path), path)
             self.assertFalse(QPixmap(path).isNull(), path)
@@ -92,6 +94,14 @@ class Stylesheet(unittest.TestCase):
         self.addCleanup(button.deleteLater)
         theme.mark(button, theme.PRIMARY_VARIANT)
         self.assertEqual(button.property(theme.VARIANT), 'primary')
+
+    def test_mark_restyles_a_fomantic_button(self):
+        button = Button('x')
+        self.addCleanup(button.deleteLater)
+        theme.mark(button, theme.PRIMARY_VARIANT)
+        self.assertEqual(button.kind, 'primary')
+        theme.mark(button, None)
+        self.assertEqual(button.kind, 'default')
 
 
 class Applied(unittest.TestCase):
@@ -109,7 +119,9 @@ class Applied(unittest.TestCase):
         self.assertEqual(cp.FONT_POINT_SIZE, theme.BASE_FONT_PT)
         w = sw.SettingsWindow()
         self.addCleanup(dispose, w)
-        label = w.findChild(QLabel, 'model_options_common_language_label') or w.findChildren(QLabel)[0]
+        # the widget that draws the field's label (fomantic-qt's FormField, #16 F4)
+        label = w.findChild(QWidget, 'model_options_common_language_label')
+        self.assertIsNotNone(label, 'control: the label widget is found')
         self.assertEqual(label.font().pointSize(), theme.BASE_FONT_PT)
         popup = cp.CorrectionPopup()
         self.addCleanup(dispose, popup)
@@ -201,15 +213,11 @@ class Applied(unittest.TestCase):
         self.assertAlmostEqual(icon_left, left + 2, delta=2, msg=(icon_left, icon_right, text_left))
         self.assertAlmostEqual(text_left - icon_right, gap, delta=2, msg=(icon_left, icon_right, text_left))
 
-    def test_ok_is_primary_and_combos_use_a_styled_delegate(self):
+    def test_ok_is_primary(self):
         w = sw.SettingsWindow()
         self.addCleanup(dispose, w)
-        save = w.findChild(QPushButton, 'settings_ok_button')
-        self.assertEqual(save.property(theme.VARIANT), theme.PRIMARY_VARIANT)
-        combos = w.findChildren(QComboBox)
-        self.assertTrue(combos)
-        for combo in combos:
-            self.assertIsInstance(combo.itemDelegate(), QStyledItemDelegate, combo.objectName())
+        save = w.findChild(Button, 'settings_ok_button')
+        self.assertEqual(save.kind, theme.PRIMARY_VARIANT)
 
     def screen(self, width, height):
         screen = mock.MagicMock()
@@ -231,7 +239,7 @@ class Applied(unittest.TestCase):
         APP.processEvents()
         self.addCleanup(w.hide)
         for name in ('settings_reset_button', 'settings_apply_button', 'settings_ok_button'):
-            button = w.findChild(QPushButton, name)
+            button = w.findChild(Button, name)
             bottom_right = button.mapTo(w, QPoint(button.width() - 1, button.height() - 1))
             self.assertTrue(w.rect().contains(bottom_right), (name, bottom_right, w.rect()))
         # 1280 is wide enough for the column of tab titles plus the form.

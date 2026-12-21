@@ -1,7 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-「系統管理員權限」 at the top of the Recording options tab, Windows only (#159): the two ways to run
+「相容性」 (Compatibility) at the end of the Misc tab, Windows only (#159; it sat at the top of
+Recording options until the maintainer moved it, 2026-12-20): the two ways to run
 WhisperNib as administrator, so that the hotkey works while a program run as administrator is in
 front (run_as_admin.py has the mechanism and the measurements).
 
@@ -17,23 +18,25 @@ The state lives outside the form, so the block is not part of Apply: like the sk
 it is read on a worker thread when the block is shown and after each change, never on the GUI
 thread and never at start-up. Until the answer is in, both toggles are disabled. From source (no
 installed exe) both are greyed with the reason. Built once; a state change only updates the
-toggles, the notes and the message (ui-design.md, 'Pages are built once').
+toggles (their notes are their tooltips) and the message (ui-design.md, 'Pages are built once').
 """
 import subprocess
 import threading
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import run_as_admin
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import DividingHeader, Message, Toggle
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui import theme
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, ROLE
+from whisperwriter.ui.widgets.toggle import Toggle
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 
 CONTEXT = 'run_as_admin_block'
-HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Administrator rights')
+HEADER = QT_TRANSLATE_NOOP('run_as_admin_block', 'Compatibility')
 RUN_AS = QT_TRANSLATE_NOOP('run_as_admin_block', 'Run as administrator')
 RUN_AS_NOTE = QT_TRANSLATE_NOOP(
     'run_as_admin_block',
@@ -87,13 +90,15 @@ def change_task(exe, system, on, environ=None):
 
 
 class RunAsAdminBlock(QWidget):
-    """The header, two toggles with their notes, and a message for the restart or a failure.
+    """The header, two toggles (their notes are their tooltips), and a message for the restart or
+    a failure.
 
     exe: the installed WhisperNib.exe (None from source: both toggles greyed); system: the Win32
     calls (run_as_admin.default_system()); winreg, run, environ: passed on, for the tests."""
     restartRequested = Signal()
 
-    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None):
+    def __init__(self, exe, system, winreg=None, run=subprocess.run, environ=None, parent=None,
+                 header=True):
         super().__init__(parent)
         self.setObjectName('run_as_admin_block')
         self.exe, self.system, self.winreg, self.run, self.environ = exe, system, winreg, run, environ
@@ -105,16 +110,16 @@ class RunAsAdminBlock(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         base = max(1, self.fontInfo().pixelSize())
         layout.setSpacing(theme.px(theme.FIELD_MARGIN_EM, base))
-        layout.addWidget(DividingHeader(tr(HEADER)))
-        self.layer_toggle, self.layer_note = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
-        self.task_toggle, self.task_note = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
+        if header:      # the settings window omits it: the section's own header is above (#184)
+            layout.addWidget(DividingHeader(tr(HEADER)))
+        self.layer_toggle = self._row(layout, 'run_as_admin_toggle', RUN_AS, RUN_AS_NOTE)
+        self.task_toggle = self._row(layout, 'run_as_admin_logon_toggle', LOGON, LOGON_NOTE)
         self.layer_toggle.toggled.connect(self._layer_toggled)
         self.task_toggle.toggled.connect(self._task_toggled)
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('run_as_admin_message')
-        self.restart_button = QPushButton(tr(RESTART_NOW))
+        self.restart_button = Button(tr(RESTART_NOW), 'primary')
         self.restart_button.setObjectName('run_as_admin_restart_button')
-        theme.mark(self.restart_button, PRIMARY_VARIANT)
         self.restart_button.clicked.connect(self.restartRequested)
         self.message.add_action(self.restart_button)
         layout.addWidget(self.message)
@@ -127,16 +132,11 @@ class RunAsAdminBlock(QWidget):
         row = QHBoxLayout()
         toggle = Toggle(tr(text))
         toggle.setObjectName(name)
-        toggle.setToolTip(tr(note_text))
+        toggle.setToolTip(tr(note_text))     # the note is the tooltip: no label of its own (#210)
         row.addWidget(toggle)
         row.addStretch(1)
         layout.addLayout(row)
-        note = QLabel(tr(note_text).replace('\n\n', '\n'))     # the paragraphs, without a gap
-        note.setTextFormat(Qt.PlainText)
-        note.setWordWrap(True)
-        note.setProperty(ROLE, 'field-hint')
-        layout.addWidget(note)
-        return toggle, note
+        return toggle
 
     # state -----------------------------------------------------------------------------------
     def apply_state(self, state):
@@ -183,11 +183,11 @@ class RunAsAdminBlock(QWidget):
             result = ('read', read_state(exe, system, winreg, run, environ), None)
         except Exception as error:      # noqa: BLE001 -- shown as "not known"; printed below
             result = ('read', None, error)
-        relay.ready.emit(result)
+        relay.deliver(result)
 
     @staticmethod
     def _task_work(relay, exe, system, on, environ):             # worker: holds no widget
-        relay.ready.emit(('task', change_task(exe, system, on, environ), None))
+        relay.deliver(('task', change_task(exe, system, on, environ), None))
 
     def _answered(self, message):
         kind, value, error = message
@@ -235,6 +235,6 @@ class RunAsAdminBlock(QWidget):
         self.message.show()
 
     def showEvent(self, event):
-        """The Recording options come into view: read the state again (on a worker thread)."""
+        """The Misc page comes into view: read the state again (on a worker thread)."""
         super().showEvent(event)
         self.refresh()

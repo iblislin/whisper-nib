@@ -33,9 +33,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, Qt, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QFileDialog, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 import transcript_job_support as support  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
@@ -199,7 +201,7 @@ class Case(unittest.TestCase):
     @staticmethod
     def buttons(widget):
         """The icon buttons of a table cell by their word (the tooltip)."""
-        return {b.toolTip(): b for b in widget.findChildren(QPushButton)}
+        return {b.toolTip(): b for b in widget.findChildren(Button)}
 
 
 class EngineRequirement(Case):
@@ -512,12 +514,12 @@ class AddAndDeleteGroup(Case):
         window = self.window(None)
         group = window.file_buttons
         self.assertEqual(group.buttons, [window.add_button, window.delete_button])
-        self.assertEqual(window.add_button.property('semanticGroup'), 'first')
-        self.assertEqual(window.delete_button.property('semanticGroup'), 'last')
-        self.assertEqual(window.delete_button.property('semantic'), 'red')
-        self.assertEqual(window.add_button.property('semantic'), 'primary')
-        self.assertFalse(window.add_button.icon().isNull())
-        self.assertFalse(window.delete_button.icon().isNull())
+        self.assertEqual(window.add_button.corners, (True, False, False, True))
+        self.assertEqual(window.delete_button.corners, (False, True, True, False))
+        self.assertEqual(window.delete_button.kind, 'red')
+        self.assertEqual(window.add_button.kind, 'primary')
+        self.assertIsNotNone(window.add_button.icon_rect())
+        self.assertIsNotNone(window.delete_button.icon_rect())
         self.assertTrue(group.isVisible())
 
     def test_both_buttons_are_icon_only_with_their_word_as_tooltip_and_name(self):
@@ -525,7 +527,7 @@ class AddAndDeleteGroup(Case):
         add, delete = window.add_button, window.delete_button
         for button in (add, delete):
             self.assertEqual(button.text(), '', 'no visible text: the word is the tooltip')
-            self.assertFalse(button.icon().isNull())
+            self.assertIsNotNone(button.icon_rect())
             self.assertNotEqual(button.accessibleName(), '')
             self.assertNotIn('…', button.toolTip())
         self.assertEqual(add.accessibleName(), '加入檔案')
@@ -580,7 +582,9 @@ class AddAndDeleteGroup(Case):
         self.queue.queued = [self.transcript(name='w.mp4', status=tstore.QUEUED, n=0).id]
         self.transcript(name='old.mp4')
         window = self.window(None)
+        from whisperwriter.ui.widgets.header import DividingHeader
         texts = [w.text() for w in window.findChildren(QLabel)]
+        texts += [w.text() for w in window.findChildren(DividingHeader)]     # drawn, not a QLabel
         self.assertIn('佇列', texts, 'control: the labels of the page were read')
         self.assertNotIn('逐字稿', texts, 'the tab in the left column says it')
         self.assertFalse(hasattr(window, 'past_header'))
@@ -592,10 +596,10 @@ class Lists(Case):
         window = self.window(None)
         table = window.past_table
         self.assertEqual(table.row_count(), 1)
-        self.assertEqual(table.cell(0, 1).toolTip(), SOURCE_NAME)
-        self.assertEqual(table.cell(0, 3).toolTip(), '1:02:05')
-        self.assertEqual(table.cell(0, 4).toolTip(), '4')
-        self.assertEqual(table.cell(0, 2).toolTip()[:4], time.strftime('%Y', time.localtime(
+        self.assertEqual(table.tooltip(0, 1), SOURCE_NAME)
+        self.assertEqual(table.tooltip(0, 3), '1:02:05')
+        self.assertEqual(table.tooltip(0, 4), '4')
+        self.assertEqual(table.tooltip(0, 2)[:4], time.strftime('%Y', time.localtime(
             record.created)))
         self.assertFalse(window.empty_hint.isVisible())
 
@@ -618,7 +622,7 @@ class Lists(Case):
         item = window.queue_item(running.id)
         self.assertEqual(item.progress.percent(), 50)
         self.assertIn('0:00:30', item.eta_label.text())
-        self.assertEqual(window.queue_item(waiting.id).progress.label_text(), '排隊中')
+        self.assertEqual(window.queue_item(waiting.id).progress.line(), '排隊中')
         self.assertEqual(window.queue_item(waiting.id).eta_label.text(), '')
         window.queue_item(waiting.id).cancel_button.click()
         self.assertEqual(self.queue.cancelled, [waiting.id])
@@ -626,7 +630,7 @@ class Lists(Case):
     def test_interrupted_row_offers_resume_when_start_is_possible(self):
         record = self.transcript(status=tstore.INTERRUPTED)
         window = self.window(None)
-        self.assertIn('已中斷', window.past_table.cell(0, 1).toolTip())
+        self.assertIn('已中斷', window.past_table.tooltip(0, 1))
         resume = self.buttons(window.past_table.cell_widget(0, 5))['繼續']
         self.assertTrue(resume.isEnabled())
         resume.click()
@@ -681,16 +685,16 @@ class OpeningFromTheList(Case):
         order = [window._past_ids.index(r.id) for r in records]
         return window, dict(zip((r.id for r in records), order))
 
-    def row_cells(self, window, row):
-        table = window.past_table
-        return [table.cell(row, column) for column in range(table.column_count())]
-
     def active_rows(self, window):
+        # #205: the rows of fomantic-qt's table carry their state (`tr.active`)
         table = window.past_table
-        return [row for row in range(table.row_count())
-                if all(c.property('semanticActive') for c in self.row_cells(window, row))
-                and not any(c.property('semanticActive') for r in range(table.row_count())
-                            if r != row for c in self.row_cells(window, r))]
+        return [row for row in range(table.row_count()) if table.rows[row].state == 'active']
+
+    def click_cell(self, window, row, column, at=None):
+        table = window.past_table
+        rect = table.cell_rect(row, column)
+        point = rect.center().toPoint() if at is None else (rect.topLeft() + at).toPoint()
+        QTest.mouseClick(table, Qt.LeftButton, Qt.NoModifier, point)
 
     def test_there_is_no_eye_button_and_an_interrupted_row_keeps_only_resume(self):
         self.transcript(name='done.mp4')
@@ -702,7 +706,7 @@ class OpeningFromTheList(Case):
             widget = table.cell_widget(row, 5)
             words.append(sorted(self.buttons(widget)) if widget is not None else [])
         self.assertEqual(sorted(words), [[], ['繼續']])
-        everything = [b.toolTip() for b in window.findChildren(QPushButton)]
+        everything = [b.toolTip() for b in window.findChildren(Button)]
         self.assertNotIn('開啟', everything)
 
     def test_a_click_on_every_cell_but_the_tick_box_opens_the_transcript(self):
@@ -712,8 +716,7 @@ class OpeningFromTheList(Case):
         for column in range(1, window.past_table.column_count()):
             window._show_review(None)
             self.assertIsNone(window.source)
-            cell = window.past_table.cell(row, column)
-            QTest.mouseClick(cell, Qt.LeftButton)
+            self.click_cell(window, row, column)
             with self.subTest(column=column):
                 self.assertIsNotNone(window.source, f'column {column}')
                 self.assertEqual(window.source.tid, target)
@@ -721,8 +724,7 @@ class OpeningFromTheList(Case):
 
     def test_a_click_on_the_tick_box_cell_does_not_open_it_and_the_box_keeps_its_job(self):
         window, _rows = self.three()
-        cell = window.past_table.cell(0, 0)
-        QTest.mouseClick(cell, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2))      # its padding
+        self.click_cell(window, 0, 0, QPointF(2, 2))                         # its padding
         self.assertIsNone(window.source)
         box = window.past_table.cell_widget(0, 0)
         self.assertIsInstance(box, QCheckBox)
@@ -747,8 +749,9 @@ class OpeningFromTheList(Case):
         tid = next(iter(rows))
         window.open_transcript(tid)
         APP.processEvents()
-        cell = window.past_table.cell(rows[tid], 1)
-        colour = cell.grab().toImage().pixelColor(2, cell.height() // 2)
+        table = window.past_table
+        rect = table.cell_rect(rows[tid], 1).toRect()
+        colour = table.grab(rect).toImage().pixelColor(2, rect.height() // 2)
         self.assertEqual(colour.name().upper(), tokens.ROW_ACTIVE)
         self.assertNotEqual(tokens.ROW_ACTIVE, tokens.ROW_HOVER)
 
@@ -1131,8 +1134,8 @@ class Exporting(Case):
         self.assertTrue(button.isVisible())
         self.assertIs(button.parentWidget(), window.toolbox.export_button.parentWidget(),
                       'one group with 「匯出…」')
-        self.assertEqual(window.toolbox.export_button.property('semanticGroup'), 'first')
-        self.assertEqual(button.property('semanticGroup'), 'last')
+        self.assertEqual(window.toolbox.export_button.corners, (True, False, False, True))
+        self.assertEqual(button.corners, (False, True, True, False))
 
     def test_the_folder_button_tooltip_lists_the_folder_and_the_exported_files(self):
         record = self.transcript(n=2)
@@ -1627,7 +1630,7 @@ class Themed(Case):
         window.set_checked(record.id)
         rules = parse_rules(APP.styleSheet())
         self.assertGreater(len(rules), 50, 'control: the application stylesheet is parsed')
-        self.assertGreater(len(window.findChildren(QPushButton)), 6, 'control: widgets exist')
+        self.assertGreater(len(window.findChildren(Button)), 6, 'control: widgets exist')
         self.assertTrue(window.toolbox.isVisible(), 'control: the toolbox is in the walk')
         self.assertTrue(window.drop_zone.isVisible(), 'control: so is the drop zone')
         self.assertEqual(unstyled({'transcripts': window}, rules), {})
@@ -1721,7 +1724,7 @@ class TwoRowQueue(Case):
         for tid in (record.id, waiting.id):
             with self.subTest(tid=tid):
                 item = window.queue_item(tid)
-                self.assertEqual(item.findChildren(QPushButton), [item.cancel_button])
+                self.assertEqual(item.findChildren(Button), [item.cancel_button])
                 self.assertEqual(item.cancel_button.text(), '取消')
         window.queue_item(record.id).cancel_button.click()
         self.assertEqual(self.queue.cancelled, [record.id])
@@ -1835,7 +1838,7 @@ class AutoScroll(Case):
 
 class Responsive(Case):
     """#80: two columns when the page is wide enough, one column otherwise, by the rule the
-    settings window's rows use (semantic_qt.RowLayout)."""
+    settings window's rows use (ui.widgets.field_row.RowLayout)."""
 
     def wide_view(self):
         record = self.transcript(n=3)
@@ -1873,7 +1876,7 @@ class Responsive(Case):
                 self.assertEqual(window.two_columns(), two)
 
     def test_the_break_is_the_one_of_the_settings_rows(self):
-        from whisperwriter.semantic_qt import RowLayout
+        from whisperwriter.ui.widgets.field_row import RowLayout
         window = self.wide_view()
         self.assertIsInstance(window.columns.row_layout, RowLayout)
         column = window.columns.row_layout.column_width()

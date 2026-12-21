@@ -1,10 +1,10 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-「系統管理員權限」 at the top of Recording options (#159, ui/run_as_admin_block.py), and the click on
+「相容性」 at the end of the 「其他」 page (#159, ui/run_as_admin_block.py), and the click on
 the elevated-window notice that turns 「以系統管理員身分執行」 on (main.offer_run_as_admin).
 
-What is pinned: the block exists on Windows only, at the top of Recording options; both toggles are
+What is pinned: the block exists on Windows only, at the end of the Misc page, headed 「相容性」; both toggles are
 disabled until the state is read on a worker thread, then follow the registry and the task; the
 first toggle writes the RUNASADMIN layer at once and offers 「立即重新啟動」, which reaches the
 window's restart signal; the logon toggle is greyed with the reason for a standard account, runs
@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -39,7 +39,9 @@ from test_run_as_admin import EXE, FakeSystem, FakeWinreg, winerror  # noqa: E40
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from whisperwriter import run_as_admin as ra  # noqa: E402
+from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui import run_as_admin_block as rab  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui.widgets.widget_lists import all_widgets  # noqa: E402
 
 
@@ -123,9 +125,37 @@ class ReadingTheState(BlockCase):
         self.assertEqual(block.layer_toggle.text(), '以系統管理員身分執行')
         self.assertEqual(block.task_toggle.text(), '登入時以最高權限自動啟動（不再詢問）')
         for text in ('UAC', '系統管理員的密碼', '拖進'):
-            self.assertIn(text, block.layer_note.text())
             self.assertIn(text, block.layer_toggle.toolTip())
-        self.assertIn('只對系統管理員帳號有用', block.task_note.text())
+        self.assertIn('只對系統管理員帳號有用', block.task_toggle.toolTip())
+
+
+class TheNotesAreTheTooltips(BlockCase):
+    """#210: each toggle's note is its tooltip; the block shows no note label of its own."""
+
+    def test_no_note_label_in_the_block(self):
+        block = self.block()
+        labels = block.findChildren(QLabel)
+        self.assertEqual([label for label in labels if label.property(ROLE) == 'field-hint'], [])
+        texts = [label.text() for label in labels]
+        for note in (rab.RUN_AS_NOTE, rab.LOGON_NOTE):
+            folded = rab.tr(note).replace('\n\n', '\n')
+            self.assertFalse(any(folded in text for text in texts))
+
+    def test_each_toggle_tooltip_is_its_note(self):
+        block = self.shown(self.block(layer=True, task=True))
+        self.assertEqual(block.layer_toggle.toolTip(), rab.tr(rab.RUN_AS_NOTE))
+        self.assertEqual(block.task_toggle.toolTip(), rab.tr(rab.LOGON_NOTE))
+
+    def test_not_installed_reason_comes_first(self):
+        block = self.block(exe=None)
+        reason = rab.tr(rab.NOT_INSTALLED)
+        self.assertEqual(block.layer_toggle.toolTip(), f'{reason}\n\n{rab.tr(rab.RUN_AS_NOTE)}')
+        self.assertEqual(block.task_toggle.toolTip(), f'{reason}\n\n{rab.tr(rab.LOGON_NOTE)}')
+
+    def test_not_admin_reason_comes_first(self):
+        block = self.shown(self.block(admin=False))
+        self.assertEqual(block.task_toggle.toolTip(),
+                         f'{rab.tr(rab.NOT_ADMIN)}\n\n{rab.tr(rab.LOGON_NOTE)}')
 
 
 class TheLayerToggle(BlockCase):
@@ -207,13 +237,37 @@ class InTheSettingsWindow(unittest.TestCase):
     def setUp(self):
         themed(self)
 
-    def test_windows_only_at_the_top_of_recording_options(self):
+    def test_windows_only_at_the_end_of_the_misc_page(self):
         win = env_window(self, ENVIRONMENTS['win32'])
         self.assertIsNotNone(win.run_as_admin_block)
-        layout = win.tab_pages['recording_options'].widget().layout()
-        self.assertIs(layout.itemAt(0).widget(), win.run_as_admin_block)
+        layout = win.tab_pages['misc'].widget().layout()
+        # the last widget of the page, before its closing spacer; not on Recording options
+        widgets = [layout.itemAt(i).widget() for i in range(layout.count())]
+        widgets = [w for w in widgets if w is not None]
+        self.assertIs(widgets[-1], win.run_as_admin_block)
+        recording = win.tab_pages['recording_options'].widget().layout()
+        self.assertNotIn(win.run_as_admin_block,
+                         [recording.itemAt(i).widget() for i in range(recording.count())])
+        self.assertEqual(win.tabs.tabText(win.tabs.indexOf(win.tab_pages['misc'])), '其他')
+        # one 「相容性」 header, the page's own section header above the paste key setting (#184);
+        # the block under it has none of its own
+        self.assertEqual(win.run_as_admin_block.findChildren(DividingHeader), [])
+        headers = [w for w in widgets if isinstance(w, DividingHeader)
+                   and w.objectName() == 'misc_Compatibility_header']
+        self.assertEqual([h.text() for h in headers], ['相容性'])
+        names = [w.objectName() for w in widgets]
+        self.assertEqual(names[-3:], ['misc_Compatibility_header',
+                                      'post_processing_paste_key_hold_ms_field',
+                                      'run_as_admin_block'])
         linux = env_window(self, ENVIRONMENTS['linux (all tools)'])
         self.assertIsNone(linux.run_as_admin_block)
+        # nothing of the section where it does not exist (#184)
+        linux_page = linux.tab_pages['misc'].widget().layout()
+        shown = [linux_page.itemAt(i).widget() for i in range(linux_page.count())]
+        self.assertNotIn('post_processing_paste_key_hold_ms_field',
+                         [w.objectName() for w in shown if w is not None and not w.isHidden()])
+        self.assertTrue(all(h.isHidden() for h, _ in linux.sections
+                            if h.objectName() == 'misc_Compatibility_header'))
 
     def test_restart_now_reaches_the_window_signal(self):
         win = env_window(self, ENVIRONMENTS['win32'])

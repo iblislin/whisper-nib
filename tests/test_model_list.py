@@ -129,7 +129,7 @@ class ControllerCase(Temp):
         ctl = update_ui.ModelController(
             factory or (lambda: (self.client, 'enabled')), lambda t, m: self.notes.append(m),
             self.installed.append, models_dir=lambda: self.dir,
-            digests=models.DigestCache())
+            digests=models.DigestCache(), release_cache=models.ResponseCache())
         self.addCleanup(ctl.shutdown)
         return ctl
 
@@ -187,7 +187,9 @@ class Checks(ControllerCase):
         self.assertIsNone(self.ctl.check('f16'), 'no file, nothing to check')
 
     def settled(self, key):
-        return pump(lambda: self.ctl.check(key) not in (None, update_ui.VERIFYING))
+        # #233: QUEUED (waiting for the hashing thread) is not a verdict either
+        return pump(lambda: self.ctl.check(key) not in (None, update_ui.VERIFYING,
+                                                        update_ui.QUEUED))
 
     def test_a_file_that_differs_is_a_mismatch(self):
         self.put(Q8, b'not the release')
@@ -379,9 +381,8 @@ class Placement(ListCase):
         self.assertIsInstance(self.list, ModelList)
         self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
         self.assertEqual(self.list.title.text(), '可用的模型')
-        row = self.list.row_of['q8_0']
-        self.assertEqual(self.list.table.cell(row, 0).toolTip(), Q8)
-        self.assertIn('r3.2 q8_0', self.list.table.cell(row, 0).text())
+        self.assertEqual(self.list.cell_tooltip('q8_0', 0), Q8)
+        self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
 
     def test_the_list_is_its_own_block_right_under_the_field(self):
         # the field's hover and focus highlight covers the path input only (#65 follow-up)
@@ -404,22 +405,23 @@ class Placement(ListCase):
 
     def test_the_size_never_wraps_and_a_name_breaks_only_between_its_words(self):
         # #56: the list must fit the narrowest English window, so the name column gives way at
-        # a space or a hyphen; the size is never broken
-        from PySide6.QtWidgets import QGridLayout
-        grid = self.list.table.findChild(QGridLayout)
+        # a space; the size and the action are never broken (#16 F8: fomantic-qt's `collapsing`
+        # columns, and the name a column as narrow as its longest word)
+        from fomantic_qt import table as fomantic_table
+        t = self.list.table
+        self.assertEqual(t.collapsing, (1, 3))
+        self.assertEqual(t.column_width(0), 1.0)
         row = self.list.row_of['q8_0']
-        size = self.list.table.cell(row, 1)
-        size.setWordWrap(False)
-        unwrapped = size.sizeHint().width()
-        size.setWordWrap(True)
-        self.assertGreaterEqual(grid.columnMinimumWidth(1), unwrapped)
-        name = self.list.table.cell(row, 0)
-        words = [w for w in name.text().split(' ') if w]
-        self.assertGreater(len(words), 1)                   # control: 「r3.2 q8_0」 has a break
-        longest = max(name.fontMetrics().horizontalAdvance(w) for w in words)
-        self.assertGreaterEqual(grid.columnMinimumWidth(0), longest)    # never inside a word
-        self.assertLess(grid.columnMinimumWidth(0),
-                        name.fontMetrics().horizontalAdvance(name.text()) + longest)
+        self.assertGreater(len(self.list.cell('q8_0', 0).split(' ')), 1)  # control: a break
+        # at the narrowest the table can be: the name breaks between its words only, the size
+        # stays one line
+        narrow = fomantic_table.layout(t.headers, t.rows, t.celled, t.compact, t.very_basic,
+                                       width=0, collapsing=t.collapsing, widths={0: 1.0})
+        self.assertEqual(narrow.lines[row][1], [self.list.cell('q8_0', 1)])
+        self.assertEqual(' '.join(narrow.lines[row][0]), self.list.cell('q8_0', 0))
+        self.assertGreater(len(narrow.lines[row][0]), 1, 'the name gave way at its space')
+        # with room, the name is one line too
+        self.assertEqual(t.layout().lines[row][0], [self.list.cell('q8_0', 0)])
 
     def test_only_the_two_model_paths_declare_a_list(self):
         # the whisper.cpp model file (0.2.1 #65) and the CT2 model folder (#54); the other panel
@@ -463,8 +465,7 @@ class Placement(ListCase):
     def test_showing_the_tab_fetches_the_listing_and_the_sizes(self):
         self.assertEqual(self.gh.seen, [], 'nothing before the list is shown')
         self.show_list()
-        row = self.list.row_of['f16']
-        self.assertTrue(pump(lambda: self.list.table.cell(row, 1).text() == '1.0 GB'))
+        self.assertTrue(pump(lambda: self.list.cell('f16', 1) == '1.0 GB'))
 
 
 class States(ListCase):
@@ -500,46 +501,59 @@ class States(ListCase):
         self.assertEqual(self.state('f16'), 'absent')
 
     def test_the_newest_round_comes_first_under_its_own_title_and_the_older_one_below(self):
-        self.assertEqual([self.list.table.cell(r, 0).text() for r in self.list.group_rows],
-                         ['最新', '舊版'])
-        self.assertEqual(sorted(self.list.group_members.values()),
-                         sorted([['r6-q8_0', 'r6-f16'], ['r4-q8_0', 'r4-f16', 'q8_0', 'f16']]))
+        # #188: 「最新」 is a title row of the table; 「舊版」 is a collapsible title row of the
+        # same table (#16 F8), and its rows follow it in that table
+        table = self.list.table
+        self.assertEqual([table.cell(r, 0) for r in self.list.group_rows], ['最新'])
+        self.assertEqual(self.list.fold_title, '舊版')
+        self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
+        self.assertEqual(table.groups(), [self.list.fold_row])
+        self.assertEqual(self.list.group_members[self.list.group_rows[0]], ['r6-q8_0', 'r6-f16'])
+        self.assertEqual(self.list.fold_keys, ['r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         # r6 on top, then r4, then r3.2: the older rounds under 「舊版」 in order, newest first
-        order = ['r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16']
-        rows = [self.list.row_of[k] for k in order]
-        self.assertEqual(rows, sorted(rows))
-        self.assertLess(self.list.group_rows[0], rows[0])
-        self.assertLess(rows[1], self.list.group_rows[1])
-        self.assertLess(self.list.group_rows[1], rows[2])
+        newest = [self.list.row_of[k] for k in ('r6-q8_0', 'r6-f16')]
+        older = [self.list.row_of[k] for k in self.list.fold_keys]
+        self.assertEqual(newest, sorted(newest))
+        self.assertEqual(older, sorted(older))
+        self.assertLess(self.list.group_rows[0], newest[0])
+        self.assertEqual(self.list.fold_row, newest[-1] + 1)
+        self.assertEqual(table.group_rows(self.list.fold_row), older)
+        layout = self.list.layout()
+        self.assertLess(layout.indexOf(self.list.table), layout.indexOf(self.list.message))
 
-    def test_a_group_title_is_one_bold_left_aligned_cell_across_every_column(self):
+    def test_a_group_title_is_one_bold_cell_across_every_column(self):
+        from fomantic_qt.table import Span
         self.show_list()
         table = self.list.table
-        last = table.column_count() - 1
-        for r in self.list.group_rows:
-            title = table.cell(r, 0)
-            self.assertTrue(all(table.cell(r, c) is title for c in range(table.column_count())))
-            self.assertTrue(title.font().bold())
-            self.assertFalse(title.font().italic())
-            self.assertTrue(title.alignment() & Qt.AlignLeft)
-            first_model = table.cell(r + 1, 0).geometry()
-            last_model = table.cell(r + 1, last).geometry()
-            self.assertEqual(title.geometry().left(), first_model.left())
-            self.assertEqual(title.geometry().right(), last_model.right())
+        for r in self.list.group_rows + [self.list.fold_row]:
+            (title,) = table.rows[r].cells
+            self.assertIsInstance(title, Span)
+            self.assertEqual(title.columns, table.column_count())
+            self.assertTrue(title.bold)
+            first, last = table.cell_rect(r + 1, 0), table.cell_rect(r + 1, table.column_count() - 1)
+            self.assertEqual(table.cell_rect(r, 0).left(), first.left())
+            self.assertEqual(table.cell_rect(r, 0).right(), last.right())
 
-    def test_a_bold_group_title_never_widens_the_name_column(self):
-        grid = self.list.table.findChild(QGridLayout)
-        widths = [grid.columnMinimumWidth(c) for c in range(self.list.table.column_count())]
+    def test_a_long_group_title_wraps_and_never_widens_the_table(self):
+        # a title wider than the table wraps in its row (a long translation); the size and the
+        # action keep their width and the table stays as wide as its layout (#16 F8: in
+        # fomantic-qt a title row is a span, so unlike the old grid it may make the name give
+        # way at its space, as a browser's table does)
+        self.show_list()
+        table = self.list.table
+        widths, width = list(table.layout().col_w), table.width()
         for r in self.list.group_rows:
-            self.list.table.cell(r, 0).setText('W' * 300)
+            table.set_text(r, 0, 'Wide ' * 80)
         self.list.refresh()
-        self.assertEqual([grid.columnMinimumWidth(c)
-                          for c in range(self.list.table.column_count())], widths)
+        lay = table.layout()
+        self.assertEqual([lay.col_w[c] for c in (1, 3)], [widths[c] for c in (1, 3)])
+        self.assertEqual(table.width(), width)
+        self.assertGreater(len(lay.lines[self.list.group_rows[0]][0]), 1, 'the title wrapped')
 
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
         from whisperwriter.ui import theme
         primary = {k for k in self.list.keys()
-                   if self.list.button(k).property(theme.VARIANT) == theme.PRIMARY_VARIANT}
+                   if self.list.button(k).kind == theme.PRIMARY_VARIANT}
         self.assertEqual(primary, {'r6-q8_0'})
 
     def test_a_downloaded_model_not_in_use_offers_use(self):
@@ -632,6 +646,287 @@ class States(ListCase):
         self.assertFalse(self.list.button('q8_0').isEnabled())
         self.assertIn('update token absent', self.list.message.text())
         self.assertFalse(self.list.message.isHidden())
+
+
+class FoldedOlder(ControllerCase):
+    """#188: the whisper.cpp list's older rounds are one collapsible group row of the table under
+    the newest round (#16 F8: fomantic-qt's collapsible row), closed until something the user
+    works with is inside."""
+
+    NEWEST = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
+    OLDER = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
+
+    def make(self, path=None):
+        """A list whose model path field holds `path` (a mutable cell: panel.field['path'])."""
+        from whisperwriter.ui.model_list import ModelList
+        field = {'path': path}
+        panel = ModelList(path_value=lambda: field['path'])
+        panel.field = field
+        panel.resize(700, 500)
+
+        def tear_down():
+            panel.hide()
+            panel.deleteLater()
+        self.addCleanup(tear_down)
+        return panel
+
+    def phase(self, panel):
+        return panel.fold_phase()
+
+    def settle(self, panel, phase='open'):
+        assert_within(self, lambda: panel.fold_phase() == phase, f'the fold {phase}')
+
+    def title_summary(self, panel):
+        return panel.fold_summary()
+
+    # -- what it is ------------------------------------------------------------------------
+    def test_the_older_group_is_one_collapsible_row_titled_older_and_it_starts_closed(self):
+        panel = self.make()
+        table = panel.table
+        self.assertEqual(panel.fold_title, '舊版')
+        self.assertEqual(table.groups(), [panel.fold_row])
+        self.assertTrue(table.rows[panel.fold_row].collapsible)
+        self.assertEqual(self.phase(panel), 'closed')
+        self.assertFalse(panel.folded_open())
+        self.assertEqual(table.focusPolicy(), Qt.TabFocus)
+        # one table: 「最新」, its two rows, 「舊版」 and its four rows
+        self.assertEqual(table.row_count(), 1 + 2 + 1 + 4)
+        self.assertEqual(len(table.group_rows(panel.fold_row)), 4)
+        panel.show()
+        self.assertFalse(panel.button('q8_0').isVisible())
+        self.assertTrue(panel.button('r6-q8_0').isVisible())
+
+    def test_the_header_and_the_newest_rows_are_as_they_were(self):
+        panel = self.make()
+        self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
+        self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
+                         ['r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 6)
+
+    def test_the_folded_rows_line_up_with_the_ones_above(self):
+        # the newest model is in use and an older one is downloaded: its 「使用」 button is wider
+        # than the download icon of the rows above, and the action column still lines up (one
+        # table: the same columns), and opening the group changes no column
+        self.put(self.NEWEST, b'newest')
+        self.put(self.OLDER, b'older')
+        os.utime(os.path.join(self.dir, self.OLDER), (1, 1))
+        panel = self.make()
+        panel.show()
+        closed = list(panel.table.layout().col_w)
+        panel.table.open_group(panel.fold_row, animate=False)
+        self.assertEqual(panel.button('r4-q8_0').text(), '使用')
+        self.assertEqual(panel.button('r6-f16').text(), '')
+        for _ in range(5):
+            APP.processEvents()
+        self.assertEqual(panel.table.layout().col_w, closed)
+        a, b = panel.button('r6-f16'), panel.button('r4-q8_0')
+        self.assertTrue(a.isVisible() and b.isVisible())        # control: both are laid out
+        self.assertEqual(a.mapTo(panel, a.rect().topLeft()).x(),
+                         b.mapTo(panel, b.rect().topLeft()).x())
+        for column in range(4):
+            self.assertEqual(panel.table.cell_rect(panel.row_of['r6-f16'], column).left(),
+                             panel.table.cell_rect(panel.row_of['q8_0'], column).left())
+
+    def test_the_ct2_list_folds_its_openai_sizes_only(self):
+        # #205: the CT2 list folds its 「OpenAI 原版」 group the same way (tests/test_ct2_model_list)
+        from whisperwriter.ui.model_list import Ct2ModelList
+        panel = Ct2ModelList()
+        self.addCleanup(panel.deleteLater)
+        self.assertEqual(panel.table.groups(), [panel.fold_row])
+        self.assertEqual(panel.fold_title, 'OpenAI 原版')
+
+    # -- opening by itself ---------------------------------------------------------------
+    def test_the_model_in_use_opens_it_at_once_with_no_slide(self):
+        self.put(self.OLDER, b'older')                  # the only model: the one in use
+        panel = self.make()
+        self.assertEqual(panel.row_state('r4-q8_0'), 'in_use')
+        self.assertEqual(self.phase(panel), 'open')     # not 'opening': built open, no animation
+        self.assertTrue(panel.folded_open())
+
+    def test_an_in_use_model_in_the_newest_round_leaves_it_closed(self):
+        self.put(self.NEWEST, b'newest')
+        self.put(self.OLDER, b'older')
+        os.utime(os.path.join(self.dir, self.OLDER), (1, 1))
+        panel = self.make()
+        self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+        self.assertEqual(panel.row_state('r4-q8_0'), 'downloaded')
+        self.assertEqual(self.phase(panel), 'closed', 'downloaded is not worked with')
+
+    def test_a_row_chosen_later_opens_it_with_a_slide(self):
+        # 「使用」 and a path typed into the field both land in the field the list follows
+        self.put(self.NEWEST, b'newest')
+        older = self.put(self.OLDER, b'older')
+        panel = self.make(os.path.join(self.dir, self.NEWEST))
+        self.assertEqual(self.phase(panel), 'closed')
+        panel.field['path'] = older
+        panel.refresh()
+        self.assertEqual(panel.row_state('r4-q8_0'), 'in_use')
+        self.assertEqual(self.phase(panel), 'opening', 'after construction it slides')
+        self.settle(panel)
+
+    def test_a_download_in_progress_opens_it(self):
+        self.slow_model()
+        panel = self.make()
+        panel.set_controller(self.ctl)
+        panel.show()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertEqual(self.phase(panel), 'closed', 'control: nothing is downloading')
+        panel.button('q8_0').click()
+        self.assertEqual(self.ctl.download_key, 'q8_0')
+        self.assertEqual(panel.row_state('q8_0'), 'downloading')
+        self.assertEqual(self.phase(panel), 'opening')
+        self.assertFalse(panel.download_row('q8_0').isHidden())
+        self.settle(panel)
+        self.let_it_finish()            # #185's held download ends only when released
+        self.assertTrue(pump(lambda: self.ctl.download_key is None))
+
+    def test_nothing_the_user_opened_is_closed_by_the_list(self):
+        panel = self.make()
+        panel.table.open_group(panel.fold_row, animate=False)
+        self.put(self.NEWEST, b'newest')                # the model in use moves to the newest round
+        panel.refresh()
+        self.assertEqual(panel.row_state('r6-q8_0'), 'in_use')
+        self.assertEqual(self.phase(panel), 'open')
+        self.put(self.OLDER, b'older')
+        panel.field['path'] = os.path.join(self.dir, self.OLDER)
+        panel.refresh()
+        panel.field['path'] = os.path.join(self.dir, self.NEWEST)
+        panel.refresh()
+        self.assertEqual(self.phase(panel), 'open')
+
+    def test_what_the_user_closed_stays_closed_while_the_same_row_is_still_worked_with(self):
+        self.put(self.OLDER, b'older')
+        panel = self.make()
+        self.assertEqual(self.phase(panel), 'open')
+        panel.table.close_group(panel.fold_row)
+        self.settle(panel, 'closed')
+        for _ in range(3):
+            panel.refresh()                             # every progress tick refreshes
+        self.assertEqual(self.phase(panel), 'closed')
+
+    # -- the summary ---------------------------------------------------------------------
+    def test_the_summary_counts_the_models_and_the_downloaded_ones(self):
+        panel = self.make()
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        self.put(self.OLDER, b'older')
+        self.put(F16, b'f' * 10)
+        panel.refresh()
+        self.assertEqual(self.title_summary(panel), '4 個模型，2 個已下載')
+
+    def test_a_model_in_the_newest_round_is_not_counted(self):
+        self.put(self.NEWEST, b'newest')
+        panel = self.make()
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+
+    def test_the_summary_follows_a_finished_download_and_a_deleted_model(self):
+        panel = self.make()
+        panel.set_controller(self.ctl)
+        panel.show()
+        self.assertTrue(pump(lambda: self.ctl.listing is not None))
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+        panel.button('q8_0').click()
+        self.assertTrue(pump(lambda: self.installed))
+        assert_within(self, lambda: self.title_summary(panel) == '4 個模型，1 個已下載',
+                      'the summary to count the finished download')
+        os.remove(os.path.join(self.dir, Q8))               # deleted outside the program
+        self.ctl.start_checks()
+        panel.refresh()
+        self.assertEqual(self.title_summary(panel), '4 個模型，0 個已下載')
+
+    def test_the_summary_in_english_reads_a_singular_and_a_plural(self):
+        from whisperwriter import i18n
+        text = i18n.translate_in('en', 'model_list', '%n model(s), {downloaded} downloaded')
+        self.assertIn('{downloaded} downloaded', text)
+        self.assertEqual(text.split(',')[0], '%n model')     # the singular form; "%n models" follows
+
+    # -- the keyboard ----------------------------------------------------------------------
+    def test_tab_reaches_the_title_and_enter_and_space_toggle_it(self):
+        from PySide6.QtTest import QTest
+        panel = self.make()
+        panel.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(panel))
+        table = panel.table
+        self.assertEqual(table.focusPolicy(), Qt.TabFocus)
+        before = table.previousInFocusChain()
+        while not (before.isVisible() and before.isEnabled() and before.focusPolicy() & Qt.TabFocus):
+            before = before.previousInFocusChain()     # the widget Tab leaves for the title
+        before.setFocus(Qt.TabFocusReason)
+        QTest.keyClick(before, Qt.Key_Tab)
+        self.assertIs(QApplication.focusWidget(), table)
+        self.assertEqual(table.focused_group(), panel.fold_row)
+        QTest.keyClick(table, Qt.Key_Return)
+        self.assertIn(self.phase(panel), ('opening', 'open'))
+        self.settle(panel)
+        QTest.keyClick(table, Qt.Key_Space)
+        self.assertIn(self.phase(panel), ('closing', 'closed'))
+        self.settle(panel, 'closed')
+
+    def test_a_closed_group_takes_no_tab_stop_inside_it(self):
+        panel = self.make()
+        panel.show()
+        self.assertFalse(panel.button('q8_0').isVisible())
+        self.assertFalse(panel.download_row('q8_0').isVisible())
+
+
+class FoldRowInTheTable(ListCase):
+    """#188, maintainer 2026-12-20 on 0.3.5: the 「舊版」 fold is a row of the table (#16 F8: a
+    collapsible row of the same fomantic-qt table, right under the newest rows, as tall as the
+    「最新」 row), and its slide never moves the rows above it nor anything above the table. In the
+    settings window, whose page is several widgets deep in a scroll area: that depth is what made
+    the rows above give way while the page caught up (0.3.5)."""
+
+    def setUp(self):
+        super().setUp()
+        self.show_list()
+        table, row = self.list.table, self.list.fold_row
+        if table.group_phase(row) != 'closed':          # the fold starts closed in these tests
+            table.close_group(row, animate=False)
+        for _ in range(5):
+            APP.processEvents()
+
+    def test_the_fold_row_is_a_row_of_the_table_under_its_last_row(self):
+        table, row = self.list.table, self.list.fold_row
+        lay = table.layout()
+        self.assertTrue(table.is_group(row) and table.rows[row].collapsible)
+        self.assertTrue(lay.shown[row - 1] and lay.shown[row])          # control: laid out
+        self.assertEqual(lay.rows[row].top(), lay.rows[row - 1].bottom(), 'no gap')
+        self.assertEqual((lay.rows[row].left(), lay.rows[row].right()),
+                         (lay.rows[row - 1].left(), lay.rows[row - 1].right()))
+        # as tall as the 「最新」 row (which, the first body row, has no top border of its own)
+        top = self.list.group_rows[0]
+        self.assertEqual(lay.rows[row].height() - lay.boxes[row][0].border[0],
+                         lay.rows[top].height() - lay.boxes[top][0].border[0])
+        # closed, it is the table's last row: the frame ends under it
+        self.assertAlmostEqual(lay.height, lay.rows[row].bottom() + lay.border, places=3)
+
+    def test_nothing_above_the_fold_moves_while_it_opens(self):
+        table, row = self.list.table, self.list.fold_row
+        above = list(range(row + 1))
+
+        def where():
+            lay = table.layout()
+            top = table.mapTo(self.list, table.rect().topLeft()).y()
+            return ([(lay.rows[r].top() + top, lay.rows[r].height()) for r in above],
+                    self.list.title.geometry(), table.y())
+        before = where()
+        start_height = self.list.height()
+        table.open_group(row)                               # the user's click: a slide
+        slide = table.group_animation(row)
+        slide.pause()                                       # stepped by hand, frame by frame
+        heights = []
+        for t in range(0, slide.duration() + 1, 25):
+            slide.setCurrentTime(t)
+            APP.processEvents()                             # one pass of the event loop
+            heights.append((self.list.height(), table.height()))
+            self.assertEqual(where(), before, f'at {t} ms')
+            # the page took the table's new height in the same pass: the list holds it whole
+            self.assertGreaterEqual(self.list.height(),
+                                    table.y() + table.height(), f'at {t} ms')
+        slide.setCurrentTime(slide.duration())
+        slide.stop()
+        # control: the slide ran and the list grew with it, step by step
+        self.assertGreater(heights[-1][0], start_height)
+        self.assertGreater(len(set(heights)), 5, heights)
 
 
 class Use(ListCase):
