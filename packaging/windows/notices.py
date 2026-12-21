@@ -20,7 +20,7 @@ Two parts:
    font (SIL OFL 1.1), and the model weights.
    A model's licence is written only when it was verified at its source or a file in this
    repository states it; what is not settled (the fine-tuned weights' own licence) is said to
-   be not settled, pointing at the model card docs/models/whisper-turbo-zhtw-r6.md -- never a
+   be not settled, pointing at the model card docs/models/whisper-turbo-zhtw-r7.1.md -- never a
    guess.
 
 The workflow runs `ci.py notices` before PyInstaller and fails when a locked package is
@@ -39,10 +39,10 @@ SEE_MODEL_CARD = 'licence: see model card'
 # #41: the bundled model's card, and the licence line written for it (every fact behind it is cited
 # in the card). Change the line when the maintainer chooses a licence for the weights.
 # #42: renamed from docs/models/breeze-turbo-r32.md, which stays as a pointer (0.2.0 links to it).
-# #78, #152: the MSI bundles the newest round (r6), so the entry and the link are r6's; the r4
-# and r3.2 cards stay in the repository (the app still lists those rounds, and older versions
-# link to them).
-MODEL_CARD_PATH = 'docs/models/whisper-turbo-zhtw-r6.md'
+# #78, #152, #177: the MSI bundles the newest round (r7.1), so the entry and the link are r7.1's;
+# the r6, r4 and r3.2 cards stay in the repository (the app still lists those rounds, and older
+# versions link to them).
+MODEL_CARD_PATH = 'docs/models/whisper-turbo-zhtw-r7.1.md'
 MODEL_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + MODEL_CARD_PATH
 MODEL_CARD_LICENCE = ('fine-tuned weights Apache-2.0; base model MIT (Copyright (c) 2022 OpenAI); '
                       'training data and their licences: ' + SEE_MODEL_CARD)
@@ -387,10 +387,14 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
         # maintainer's own recordings); #152: it bundles r6 now. r6 was trained on recorded
         # human speech only (Common Voice 17 and 25 zh-TW, NTUML2021, the maintainer's own
         # recordings, which are not distributed): no BreezyVoice and no other synthetic speech
-        # (model card, "沒有合成語音"; docs/train-data-licences.md).
-        Entry('Model: ggml-whisper-turbo-zhtw-r6 (bundled speech model; LoRA fine-tune of '
+        # (model card, "沒有合成語音"; docs/train-data-licences.md). #177: it bundles r7.1 now:
+        # r6's speech (less 18 NTUML2021 rows) plus background noise mixed in and empty-text
+        # non-speech rows, from recordings under public domain, CC0 or CC BY only (the authors
+        # are listed in the model release's ATTRIBUTION.txt); still no synthetic speech.
+        Entry('Model: ggml-whisper-turbo-zhtw-r7.1 (bundled speech model; LoRA fine-tune of '
               'whisper-large-v3-turbo, trained on recorded human speech only, no synthetic '
-              'speech; not derived from MediaTek Breeze-ASR-25)', 'r6',
+              'speech, with background noise from public-domain, CC0 and CC BY recordings; '
+              'not derived from MediaTek Breeze-ASR-25)', 'r7.1',
               MODEL_CARD_LICENCE, openai_mit, MODEL_CARD_URL),
         # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
         # 2020-present Silero Team".

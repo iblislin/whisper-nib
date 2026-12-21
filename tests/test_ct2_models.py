@@ -255,10 +255,10 @@ class OurOwnModel(unittest.TestCase):
                          (data['key'], data['name'], data['tag'], data['prefix']))
         self.assertTrue(own.prefix.startswith('ct2-') and own.prefix.endswith('-'))
         self.assertIn(own.key.split('-')[-1], own.tag)        # the release of the same round
-        # the round of #152: r6, one asset per file, no archive (r4 until then)
+        # the round of #177: r7.1, one asset per file, no archive (r6 from #152, r4 until then)
         self.assertEqual((own.key, own.name, own.tag, own.prefix),
-                         ('whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw r6',
-                          'models-whisper-turbo-zhtw-r6', 'ct2-whisper-turbo-zhtw-r6-'))
+                         ('whisper-turbo-zhtw-r7.1', 'whisper-turbo-zhtw r7.1',
+                          'models-whisper-turbo-zhtw-r7.1', 'ct2-whisper-turbo-zhtw-r7.1-'))
 
     def test_the_generator_and_the_written_file_name_the_same_round(self):
         # #152: tools/ct2_catalogue.py writes `own` from its OWN constant (it used to keep whatever
@@ -271,18 +271,19 @@ class OurOwnModel(unittest.TestCase):
         self.assertEqual(tool.OWN, ct2_models._read_catalogue()['own'])
         self.assertEqual(tool.OWN[0]['tag'], models.NEWEST.tag)    # the same round as the whisper.cpp list
 
-    def test_r6_is_the_recommended_round_and_r4_is_older(self):
+    def test_r7_1_is_the_recommended_round_and_r6_and_r4_are_older(self):
         # #154: the `own` list is newest first, the first entry the only recommended one, and the
         # rounds are the whisper.cpp list's (same release tags, same order)
         own = ct2_models.own_models()
         self.assertEqual([s.key for s in own],
-                         ['whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
-        self.assertEqual([s.recommended for s in own], [True, False])
-        self.assertEqual([s.tag for s in own], [r.tag for r in models.ROUNDS[:2]])
+                         ['whisper-turbo-zhtw-r7.1', 'whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'])
+        self.assertEqual([s.recommended for s in own], [True, False, False])
+        self.assertEqual([s.tag for s in own], [r.tag for r in models.ROUNDS[:3]])
         self.assertEqual([s.prefix for s in own],
-                         ['ct2-whisper-turbo-zhtw-r6-', 'ct2-whisper-turbo-zhtw-r4-'])
+                         ['ct2-whisper-turbo-zhtw-r7.1-', 'ct2-whisper-turbo-zhtw-r6-',
+                          'ct2-whisper-turbo-zhtw-r4-'])
         self.assertEqual(len({s.key for s in ct2_models.catalogue()}), len(ct2_models.catalogue()))
-        self.assertIs(ct2_models.spec_of('whisper-turbo-zhtw-r4'), own[1])
+        self.assertIs(ct2_models.spec_of('whisper-turbo-zhtw-r4'), own[2])
 
     def test_pointing_it_at_another_round_changes_the_release_the_assets_and_the_folder(self):
         r5 = ct2_models.Ct2Spec('whisper-turbo-zhtw-r5', 'zhtw r5', ct2_models.WHISPERNIB,

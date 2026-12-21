@@ -1133,7 +1133,7 @@ class Exporting(Case):
         self.assertFalse(hasattr(window, 'export_notice'), 'there is no separate notice any more')
         self.assertTrue(button.isVisible())
         self.assertIs(button.parentWidget(), window.toolbox.export_button.parentWidget(),
-                      'one group with 「匯出…」')
+                      'one group with 「匯出字幕」')
         self.assertEqual(window.toolbox.export_button.corners, (True, False, False, True))
         self.assertEqual(button.corners, (False, True, True, False))
 
@@ -1233,7 +1233,7 @@ class Exporting(Case):
 
 
 class AudioExport(Case):
-    """#123: 「匯出音訊…」 writes the audio of each line as a file of its own, cut from the SOURCE
+    """#123: 「匯出音訊」 writes the audio of each line as a file of its own, cut from the SOURCE
     file by FFmpeg on a thread of its own. tests/fake_ffmpeg.py is the ffmpeg here (it records its
     command line and writes some bytes); tests/test_audio_export.py runs the real one."""
 

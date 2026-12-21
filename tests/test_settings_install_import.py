@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #112: Settings > API has 「安裝到 Claude Code」 (copies the server setup skill into Claude Code's
-skills folder) and 「匯入連線設定…」 (reads a `whispernib-connection.json` and fills the Base URL);
+skills folder) and 「匯入連線設定」 (reads a `whispernib-connection.json` and fills the Base URL);
 both are `ui(action=[...])` on the Base URL next to 「下載伺服器架設 skill」
 (ui/setting_actions.py; the logic is tests/test_skill_install.py and tests/test_connection_file.py).
 
@@ -103,7 +103,7 @@ class Case(unittest.TestCase):
 class OnTheApiPage(Case):
     def test_both_buttons_are_there_beside_the_download_in_english(self):
         self.assertEqual(self.button(INSTALL).text(), 'Install for Claude Code')
-        self.assertEqual(self.button(IMPORT).text(), 'Import connection…')
+        self.assertEqual(self.button(IMPORT).text(), 'Import connection')
         self.assertEqual(self.button(DOWNLOAD).text(), 'Download the server setup skill')
         for name in (INSTALL, IMPORT, DOWNLOAD):
             self.assertTrue(self.button(name).isVisible(), name)
@@ -133,7 +133,7 @@ class OnTheApiPageInChinese(Case):
 
     def test_the_buttons_read_the_issues_words(self):
         self.assertEqual(self.button(INSTALL).text(), '安裝到 Claude Code')
-        self.assertEqual(self.button(IMPORT).text(), '匯入連線設定…')
+        self.assertEqual(self.button(IMPORT).text(), '匯入連線設定')
 
     def test_the_page_does_not_ask_for_more_than_its_viewport_at_the_minimum_width(self):
         self.window.resize(self.window.minimumSize())

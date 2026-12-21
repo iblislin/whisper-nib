@@ -688,6 +688,17 @@ class PageSwitch(Base):
         self.assertEqual(opened, [True])
         self.assertEqual(page.cursor_trace.open_button.text(), 'Open the log folder')
 
+    def test_what_it_records_is_the_tooltip_of_the_switch_and_the_button(self):
+        """#237: no paragraph between them; the words are a tooltip (a Fomantic popup)."""
+        from PySide6.QtWidgets import QLabel
+        from whisperwriter.ui import cursor_trace_block as module
+        block = self.page(self.tracer()).cursor_trace
+        for widget in (block.toggle, block.open_button):
+            self.assertIn('cursor-trace.log', widget.toolTip())
+            self.assertEqual(widget.toolTip(), module.tr(module.NOTE))
+        self.assertEqual([w for w in block.findChildren(QLabel) if 'cursor-trace.log' in w.text()],
+                         [], 'a paragraph of the note is still on the page')
+
     def test_a_refresh_creates_no_widget(self):
         from whisperwriter.ui.widgets.widget_lists import all_widgets
         page = self.page(self.tracer())

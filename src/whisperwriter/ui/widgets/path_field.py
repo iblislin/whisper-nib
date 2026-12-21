@@ -4,7 +4,7 @@
 `ui action file input` (Fomantic 2.9.4): a file or folder path is chosen, never typed.
 
 A read-only display shows the chosen path, or 「預設（目前：<resolved default>）」 when the
-value is null; 「瀏覽…」 opens the platform's NATIVE file / folder picker; 「清除」 goes back to
+value is null; 「瀏覽」 opens the platform's NATIVE file / folder picker; 「清除」 goes back to
 the default. Browsers never let a user type a file path either, and a typed path is where
 typos, relative paths and quoting problems come from.
 
@@ -55,7 +55,7 @@ class PathField(QWidget):
         if file_filter is None:
             file_filter = QCoreApplication.translate('widgets', 'All Files (*)')
         if browse_text is None:
-            browse_text = QCoreApplication.translate('widgets', 'Browse…')
+            browse_text = QCoreApplication.translate('widgets', 'Browse')
         if clear_text is None:
             clear_text = QCoreApplication.translate('widgets', 'Clear')
         self.mode = mode
@@ -123,7 +123,7 @@ class PathField(QWidget):
             self.changed.emit()
 
     def start_dir(self):
-        """The absolute folder 「瀏覽…」 opens in (0.2.1 #63), never the working directory (a
+        """The absolute folder 「瀏覽」 opens in (0.2.1 #63), never the working directory (a
         relative start is resolved against it, and a frozen build's is its `_internal`):
         1. the value is an existing file (a folder, for a folder field) -> its folder (itself);
         2. the value's folder exists -> that folder;

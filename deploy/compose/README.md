@@ -253,7 +253,7 @@ the proxy would route to it while it lives.)
    The administrator sees every key and its usage and can revoke any of them at `/admin`.
 
 People then either use the app, or the web page. **In the app** (0.3.0 and later), they enter the
-server's address in Settings › API and press 「登入…」 ("Sign in…"): the browser opens
+server's address in Settings › API and press 「登入」 ("Sign in"): the browser opens
 `PUBLIC_URL`, they sign in and press Allow, and the key goes straight into the operating system's
 credential store without being shown or copied (signing out in the app revokes it here). **On the
 web page**, they open `PUBLIC_URL`, sign in, press "Create key" (the key is shown once) and put it

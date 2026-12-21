@@ -7,8 +7,9 @@ the paste permission of the RemoteDesktop portal, its state, and the button that
 Shown only in a Wayland session on Linux, and only once the desktop is known to offer the portal
 (GNOME, KDE): elsewhere the paste needs no permission (sway, Hyprland) or cannot have one. The
 permission itself is whisperwriter/wayland/remote_keys.py; this block only shows it and starts
-set_up(). Before the desktop's dialog opens, the block says what it will look like, in the
-desktop's own words (GNOME's dialog may not name the program).
+set_up(). Before the desktop's dialog opens, the tooltip of the title and of the button says what
+it will look like, in the desktop's own words (GNOME's dialog may not name the program; #237: it
+is a tooltip, not a paragraph beside the button).
 """
 import functools
 import os
@@ -18,7 +19,6 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.header import DividingHeader
-from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.wayland import remote_keys
 
@@ -73,16 +73,16 @@ class WaylandBlock(QWidget):
         self.remote = remote
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(DividingHeader(translate(CONTEXT, HEADER)))
+        self.header = DividingHeader(translate(CONTEXT, HEADER))
+        layout.addWidget(self.header)
         self.state_label = QLabel()
         self.state_label.setObjectName('wayland_paste_state')
         self.state_label.setWordWrap(True)
         layout.addWidget(self.state_label)
-        self.hint = QLabel(translate(CONTEXT, HINT_GNOME if (is_gnome() if gnome is None else gnome)
-                                     else HINT_OTHER))
-        self.hint.setProperty(ROLE, 'field-hint')
-        self.hint.setWordWrap(True)
-        layout.addWidget(self.hint)
+        # what the desktop will ask (#237): the tooltip of the title and of the button, while
+        # there is something to ask for; plain text, so a Fomantic popup
+        self.hint = translate(CONTEXT, HINT_GNOME if (is_gnome() if gnome is None else gnome)
+                              else HINT_OTHER)
         row = QHBoxLayout()
         self.button = Button()
         self.button.setObjectName('wayland_paste_set_up')
@@ -112,8 +112,9 @@ class WaylandBlock(QWidget):
         if reason in REASONS:
             text = f'{text} {translate(CONTEXT, REASONS[reason])}'
         self.state_label.setText(text)
-        self.hint.setVisible(state in (remote_keys.NOT_ASKED, remote_keys.ASKING,
-                                       remote_keys.REFUSED, remote_keys.ALLOWED_ONCE))
+        tip = self.hint if state in BUTTONS else ''
+        self.header.setToolTip(tip)
+        self.button.setToolTip(tip)
         self.button.setVisible(state in BUTTONS)
         self.button.setEnabled(state != remote_keys.ASKING)
         if state in BUTTONS:

@@ -211,7 +211,7 @@ Or import a connection file instead of typing the address, made on the machine t
 scripts/write-connection.sh http://<address>:18080/v1 no-sign-in
 ```
 
-then Settings, API, 「匯入連線設定…」, press Apply. The importer accepts this address (a private
+then Settings, API, 「匯入連線設定」, press Apply. The importer accepts this address (a private
 `http` address; the form shows its usual plain-http warning, which is true: nothing here is encrypted,
 and the only protection is the adapter and the firewall rule). The page says "This server has no
 sign-in: enter an API key below if it asks for one": this server does not, so leave the key empty.
