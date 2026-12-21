@@ -225,7 +225,9 @@ class IndicatorWaveform(unittest.TestCase):
         timers = len(self.badge.findChildren(QTimer))
         animations = len(self.badge.findChildren(QVariantAnimation))
         children = len(self.badge.children())
-        self.assertEqual(timers, 2, 'the hide timer and the one repaint timer')
+        # the hide timer, the one repaint timer and the held-preview check (#234; idle unless a
+        # preview is held with nothing in flight, never started by a level)
+        self.assertEqual(timers, 3, 'the hide timer, the one repaint timer and the held-preview check')
         self.assertEqual(animations, 2, 'the pulse and the morph')
         for i in range(500):
             self.badge.push_level((i % 7) / 7)

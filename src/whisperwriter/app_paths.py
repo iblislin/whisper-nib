@@ -214,6 +214,26 @@ def ui_state_path(environ=None):
     return os.path.join(user_data_dir(environ), UI_STATE_FILE)
 
 
+MODEL_DIGESTS_FILE = 'model-digests.json'
+
+
+def model_digests_path(environ=None):
+    """The SHA-256 of each model file already hashed or downloaded, by path, size and
+    modification time (models.DigestCache, #233): a small JSON in the per-user data dir, so an
+    unchanged model is not hashed again after a restart."""
+    return os.path.join(user_data_dir(environ), MODEL_DIGESTS_FILE)
+
+
+RELEASE_CACHE_FILE = 'release-cache.json'
+
+
+def release_cache_path(environ=None):
+    """The models releases and their SHA256SUMS.txt as last fetched, with their ETags
+    (updater.ResponseCache, #233): the model list asks GitHub only whether they changed, and
+    still has them without a network."""
+    return os.path.join(user_data_dir(environ), RELEASE_CACHE_FILE)
+
+
 ERROR_LOG_FILE = 'recent-errors.json'
 
 

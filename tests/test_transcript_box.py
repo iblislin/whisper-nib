@@ -846,10 +846,15 @@ class K_Typing(unittest.TestCase):
         self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '今天好')
 
-    def test_a_replaced_text_shows_at_once(self):
+    def test_a_replaced_text_shows_at_once_where_the_old_one_was_and_types_only_the_rest(self):
+        # #234: what replaces shown characters shows at once in their place (a cross-fade); only
+        # the characters past what was shown are new, and only they are typed
         self.place('今天好')
         self.box.advance_typing()             # shows '今'
         self.place('明天')                    # does not start with '今': no retyping
+        self.assertEqual(self.box.shown_text(), '明')
+        self.assertTrue(self.box.typing_pending())
+        self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '明天')
         self.assertFalse(self.box.typing_pending())
         self.assertFalse(self.box._timer.isActive())
