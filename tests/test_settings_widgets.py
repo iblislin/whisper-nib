@@ -38,7 +38,10 @@ from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
 from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea,
+    ButtonGroup, DecimalInput, ListEditor, NumberInput, TextArea,
+)
+from whisperwriter.ui.widgets.inputs import (  # noqa: E402
+    Dropdown, EditableDropdown, QssDropdown, TextInput,
 )
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
@@ -116,10 +119,10 @@ class WidgetByRule(unittest.TestCase):
         w = window(self)
         expected = {
             'toggle': Toggle, 'number': NumberInput, 'decimal': DecimalInput,
-            'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': Dropdown,
+            'button_group': ButtonGroup, 'dropdown': (Dropdown, QssDropdown), 'editable_dropdown': EditableDropdown,
             'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
             'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
-            'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
+            'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
             'slider': LabeledSlider,      # #10
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
@@ -133,9 +136,9 @@ class WidgetByRule(unittest.TestCase):
                 want = LabeledInput
             self.assertIsInstance(s.widget, want, path)
             if s.kind == 'dropdown':
-                self.assertFalse(s.widget.isEditable(), path)
+                self.assertNotIsInstance(s.widget, EditableDropdown, path)
             if s.kind == 'editable_dropdown':
-                self.assertTrue(s.widget.isEditable(), path)
+                self.assertTrue(s.widget.isEditable(), path)     # a QComboBox you can type in
 
     def test_the_wishlist_fields(self):
         w = window(self)
@@ -647,7 +650,7 @@ class BaseUrlPlaceholder(unittest.TestCase):
 
     def test_the_field_is_empty_and_shows_openais_address_as_its_placeholder(self):
         w, url = self.url()
-        self.assertIsInstance(url.widget, QLineEdit)
+        self.assertIsInstance(url.widget, TextInput)
         self.assertEqual(url.widget.text(), '')
         self.assertEqual(url.widget.placeholderText(), self.OPENAI)
         self.assertEqual(w.changed_paths(), [])

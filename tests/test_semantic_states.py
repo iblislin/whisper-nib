@@ -46,6 +46,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import semantic_qt as sq  # noqa: E402
 from whisperwriter.semantic_qt.waveform import Waveform  # noqa: E402
+from whisperwriter.ui.widgets.inputs import EditableDropdown, QssDropdown  # noqa: E402
 from whisperwriter.semantic_qt import tokens  # noqa: E402
 from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
 from test_theme import themed  # noqa: E402
@@ -189,7 +190,7 @@ class Palette(Themed):
 
 class DropdownCurrentItem(Themed):
     def test_the_current_item_is_bold_in_the_list(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')], 'b'))
+        box = self.keep(QssDropdown([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')], 'b'))
 
         def bold(index):
             font = box.model().index(index, 0).data(Qt.FontRole)
@@ -199,14 +200,14 @@ class DropdownCurrentItem(Themed):
         self.assertEqual([bold(0), bold(1), bold(2)], [False, False, True])
 
     def test_new_items_keep_the_current_one_bold(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'))
+        box = self.keep(QssDropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'))
         box.set_items([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')])
         self.assertTrue(box.model().index(0, 0).data(Qt.FontRole).bold())
         self.assertFalse(box.model().index(2, 0).data(Qt.FontRole) is not None
                          and box.model().index(2, 0).data(Qt.FontRole).bold())
 
     def test_an_editable_dropdown_marks_no_item_it_does_not_match(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha')], None, editable=True))
+        box = self.keep(EditableDropdown([('a', 'Alpha')], None))
         box.setEditText('typed')
         font = box.model().index(0, 0).data(Qt.FontRole)
         self.assertFalse(font is not None and font.bold())
@@ -214,7 +215,7 @@ class DropdownCurrentItem(Themed):
 
 class DropdownEditableKeepsTyping(Themed):
     def test_marking_the_current_item_does_not_reset_the_typed_text(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha')], 'zzz', editable=True))
+        box = self.keep(EditableDropdown([('a', 'Alpha')], 'zzz'))
         self.assertEqual(box.currentText(), 'zzz')
         self.assertEqual(box.value(), 'zzz')
         box.setEditText('typed')
@@ -223,7 +224,7 @@ class DropdownEditableKeepsTyping(Themed):
 
 class DropdownListRendering(Themed):
     def test_the_current_row_is_drawn_bolder_in_the_open_list(self):
-        box = self.keep(sq.Dropdown([('a', 'MMMMMM'), ('b', 'MMMMMM')], 'b'), width=300)
+        box = self.keep(QssDropdown([('a', 'MMMMMM'), ('b', 'MMMMMM')], 'b'), width=300)
         view = box.view()
         view.setFixedSize(300, 160)
         view.ensurePolished()

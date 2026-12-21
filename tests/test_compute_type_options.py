@@ -34,7 +34,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, Dropdown  # noqa: E402
+from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown  # noqa: E402
 from whisperwriter.ui.stylesheet import GROUP_POSITION  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 
@@ -100,9 +101,8 @@ class Window(unittest.TestCase):
 
     def test_a_hidden_row_cannot_be_chosen_from_the_keyboard(self):
         _w, setting, _device = self.window(**{DEVICE: 'cpu', PATH: 'default'})
-        model = setting.widget.model()
         enabled = [setting.widget.itemData(i) for i in range(setting.widget.count())
-                   if model.item(i).isEnabled()]
+                   if setting.widget.is_item_enabled(i)]
         self.assertEqual(enabled, CPU_SET)
 
     def test_an_old_int8_on_cuda_shows_int8_fp16_and_is_returned_unchanged(self):

@@ -43,8 +43,11 @@ from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, Dropdown, LabeledInput, ListEditor,
+    AttachedSegment, ButtonGroup, ChipEditor, DecimalInput, LabeledInput, ListEditor,
     NumberInput, PathField, TextArea,
+)
+from whisperwriter.ui.widgets.inputs import (  # noqa: E402
+    Dropdown, EditableDropdown, QssDropdown, TextInput,
 )
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
@@ -174,7 +177,7 @@ class WidgetKindRules(unittest.TestCase):
         if meta.get('options_from') == 'sound_devices':
             return (settings_widgets.SoundDeviceInput,)
         if meta.get('options_from'):
-            return (Dropdown,)
+            return (Dropdown, QssDropdown)      # a list over MAX_MENU_ITEMS (the languages) scrolls
         if 'options' in meta:
             # #51: options that follow another setting (`option_when`) are counted per value
             # of it; one kind must hold for every value (one list without option_when)
@@ -195,12 +198,12 @@ class WidgetKindRules(unittest.TestCase):
                 return tuple(kind for kind in (ButtonGroup, Dropdown) if kind in allowed)
             return (Dropdown,)
         if meta.get('suggestions'):
-            return (Dropdown,)
+            return (EditableDropdown,)
         if meta.get('rows'):
             return (TextArea,)
         if meta.get('path'):
             return (PathField,)
-        return (QLineEdit,)
+        return (TextInput,)
 
     def four_option_kinds(self, setting, options):
         """The 4-option exception: a button group when the labels fit one row at the minimum
@@ -257,9 +260,10 @@ class WidgetKindRules(unittest.TestCase):
         for path, setting in w.settings.items():
             expected = self.expected(setting, environment)
             self.assertIsInstance(setting.widget, expected, f'{name}: {path}')
-            if isinstance(setting.widget, Dropdown):
-                self.assertEqual(setting.widget.isEditable(), 'suggestions' in setting.meta
-                                 and 'options' not in setting.meta, f'{name}: {path}')
+            if isinstance(setting.widget, (Dropdown, QssDropdown)):
+                self.assertEqual(isinstance(setting.widget, EditableDropdown),
+                                 'suggestions' in setting.meta and 'options' not in setting.meta,
+                                 f'{name}: {path}')
 
     def test_win32(self):
         self.check_window('win32', ENVIRONMENTS['win32'])

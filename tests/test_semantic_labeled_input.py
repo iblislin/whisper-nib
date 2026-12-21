@@ -125,11 +125,12 @@ class IconLabelFirst(Themed):
 
     def make(self):
         from PySide6.QtGui import QColor as Colour, QIcon, QPixmap
-        from whisperwriter.semantic_qt import Dropdown, IconPrefixedInput
+        from whisperwriter.semantic_qt import IconPrefixedInput
+        from whisperwriter.ui.widgets.inputs import QssDropdown
         pixmap = QPixmap(14, 14)
         pixmap.fill(QColor('#000000'))
         icon = QIcon(pixmap)
-        return IconPrefixedInput(Dropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'), icon, 14), Colour
+        return IconPrefixedInput(QssDropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'), icon, 14), Colour
 
     def test_the_label_comes_first_and_the_control_after_it(self):
         w, _ = self.make()

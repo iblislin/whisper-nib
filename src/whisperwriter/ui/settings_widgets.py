@@ -14,7 +14,7 @@ WhisperWriter-specific settings widgets, composed from the generic `semantic_qt`
   form of these settings); a comma-separated string is still read, as the loader reads it.
 """
 from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from whisperwriter import config_models
 from whisperwriter import icons
@@ -23,7 +23,8 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import (
     ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
-from whisperwriter.semantic_qt import Dropdown, FocusFade, IconPrefixedInput, Message
+from whisperwriter.semantic_qt import IconPrefixedInput, Message
+from whisperwriter.ui.widgets.inputs import QssDropdown, TextInput
 from whisperwriter.ui.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
 from whisperwriter.ui.widgets.chip_editor import ChipEditor
 from whisperwriter.ui.widgets.colour import qcolor
@@ -351,9 +352,8 @@ class WinHotkeyInput(QWidget):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.display = QLineEdit()
+        self.display = TextInput()
         self.display.setReadOnly(True)
-        FocusFade.install(self.display)
         self.capture = KeyCaptureButton(source_provider, namer=win_hotkey_name)
         layout.addWidget(self.display, 1)
         layout.addWidget(self.capture, 0)
@@ -507,7 +507,8 @@ class SoundDeviceInput(QWidget):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.dropdown = Dropdown()
+        # the stylesheet's dropdown: a fomantic-qt one cannot be joined to the icon label
+        self.dropdown = QssDropdown()
         # rc.6 item 18 (c): an icon button; the word is its tooltip and its accessible name
         refresh = translate('settings_widgets', 'Refresh')
         base = max(1, self.fontInfo().pixelSize())

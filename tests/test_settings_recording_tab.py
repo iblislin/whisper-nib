@@ -28,7 +28,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import Dropdown, IconPrefixedInput  # noqa: E402
+from whisperwriter.semantic_qt import IconPrefixedInput  # noqa: E402
+from whisperwriter.ui.widgets.inputs import QssDropdown  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
@@ -62,7 +63,7 @@ class DevicePrefixLabel(unittest.TestCase):
             prefix = widget.prefix
             self.assertIsInstance(prefix, IconPrefixedInput)
             self.assertIs(prefix.control, widget.dropdown)
-            self.assertIsInstance(widget.dropdown, Dropdown)
+            self.assertIsInstance(widget.dropdown, QssDropdown)
             self.assertEqual(prefix.label.text(), '')          # the icon and nothing else
             self.assertFalse(prefix.label.icon.isNull())
             self.assertEqual(prefix.label.property(ROLE), 'left-input-label')
