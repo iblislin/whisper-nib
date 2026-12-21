@@ -3,7 +3,7 @@
 """
 The application-wide look: Semantic UI 2.5.0 (tokens in `ui/tokens.py`, one stylesheet in
 `ui/stylesheet.py`), plus WhisperWriter's own choices on top of it (one base font size, the
-field label size, the tray menu font, the bundled tick and caret images).
+field label size, the tray menu font, the bundled tick image).
 
 Every colour, radius, padding and font weight comes from semantic-ui-css 2.5.0 (MIT) via
 `ui.tokens`; docs/ui-theme.md says which rule each value comes from. This module
@@ -181,8 +181,6 @@ CHART_LEGEND_SWATCH_EM = 1.6     # the line sample before a legend entry
 CHART_LEGEND_GAP_EM = 1.0        # between two legend entries
 
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
-CARET_IMAGE = 'theme-caret-down.png'
-CARET_UP_IMAGE = 'theme-caret-up.png'
 
 
 def _px(em, base_px):
@@ -221,9 +219,8 @@ def build_stylesheet(base_px):
     menu_font_px = max(base_px, round(base_px * MENU_FONT_PT / BASE_FONT_PT))
     label_font_px = max(base_px, round(base_px * LABEL_FONT_PT / BASE_FONT_PT))
     return _sheet.build_stylesheet(
-        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE), caret_url=asset_url(CARET_IMAGE),
-        menu_font_px=menu_font_px, label_font_px=label_font_px,
-        caret_up_url=asset_url(CARET_UP_IMAGE))
+        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE),
+        menu_font_px=menu_font_px, label_font_px=label_font_px)
 
 
 def configure_fomantic(app, font=None):

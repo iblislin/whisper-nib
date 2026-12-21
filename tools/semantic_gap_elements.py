@@ -135,18 +135,18 @@ ELEMENTS = [
     element('Action input (path display)', ['QLineEdit[action-input-control]'],
             'elements/input: ui action input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Number input', ['widgets.NumberInput', 'widgets.DecimalInput'],
-            'elements/input: ui input (type=number)', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Right labeled number input',
-            ['widgets.NumberInput[labeled-input-control]',
-             'widgets.DecimalInput[labeled-input-control]', 'widgets.LabeledInput',
-             'QLabel[input-label]'],
-            'elements/input: ui right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            notes='the harness has the left labeled input; the right one is pending',
-            fixed='hover (as the text input)', was={'states': {'hover': N}}),
+    element('Number input', ['fomantic_qt.number_input.NumberInput',
+                             'fomantic_qt.number_input._IntEditor',
+                             'fomantic_qt.number_input._DoubleEditor'],
+            'elements/input: ui input (type=number)', HARNESS, 'number-input',
+            S(NA, NA, Y, Y, NA), 'painted',
+            notes='#207 (fomantic-qt row `number-input`): `ui/widgets/number_input.py` `NumberInput` '
+                  'and `DecimalInput` keep the names of a `QSpinBox`; the unit is the module\'s right '
+                  'label (`ui right labeled input`). Fomantic\'s input has no hover rule, so the '
+                  'border no longer darkens under the pointer'),
     element('Labeled input with a label on both sides',
-            ['QLineEdit[both-labeled-input-control]', 'widgets.IconLabel[left-input-label]'],    # the read-only statistics of the 修正 page (#105)
+            ['QLineEdit[both-labeled-input-control]', 'widgets.IconLabel[left-input-label]',
+             'widgets.LabeledInput', 'QLabel[input-label]'],    # the read-only statistics of the 修正 page (#105)
             'elements/input: ui labeled right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='an icon label before the number and the unit label after it, both joined to it '
                   '(the harness has each side alone); the statistics of the 修正 page'),

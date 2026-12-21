@@ -154,10 +154,10 @@ hiddenimports = [
     'whisperwriter.ui.correction_popup', 'whisperwriter.ui.rec_indicator',
     'whisperwriter.ui.settings_window', 'whisperwriter.ui.settings_widgets',
     'whisperwriter.ui.theme',
-    # #207: what is left of the in-repo Semantic UI package (number inputs, labeled input,
-    # attached segment) until fomantic-qt's counterparts are adopted
-    'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.inputs',
-    'whisperwriter.semantic_qt.labeled_input', 'whisperwriter.semantic_qt.segment',
+    # #207: what is left of the in-repo Semantic UI package (the labeled input of the 修正
+    # page's statistics, the attached segment) until fomantic-qt's counterparts fit
+    'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.labeled_input',
+    'whisperwriter.semantic_qt.segment',
     'whisperwriter.ui.widgets.table',      # #205: the app's table over fomantic-qt's
     # #16 A2, #207: the app-owned widgets and helpers
     'whisperwriter.ui.tokens', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.motion',
@@ -170,6 +170,7 @@ hiddenimports = [
     'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
     'whisperwriter.ui.widgets.slider',
     'whisperwriter.ui.widgets.detach', 'whisperwriter.ui.widgets.text_area',
+    'whisperwriter.ui.widgets.number_input',
     # #16 F4: the form states of the stylesheet inputs and the row of side-by-side fields
     'whisperwriter.ui.widgets.form', 'whisperwriter.ui.widgets.form_state',
     'whisperwriter.ui.widgets.field_row',

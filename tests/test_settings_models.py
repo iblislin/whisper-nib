@@ -139,11 +139,9 @@ class H1WidgetsByRule(unittest.TestCase):
                 expected = setting.kind
             self.assertEqual(setting.kind, expected, path)
             cls = KIND_CLASS[expected]
-            # rc.4 wave D: single-value lists are chip grids, a unit field a labeled input
+            # rc.4 wave D: single-value lists are chip grids
             if expected == 'list' and entry['list'] != 'replacements':
                 cls = 'ChipEditor'
-            if expected in ('number', 'decimal') and entry.get('suffix'):
-                cls = 'LabeledInput'
             self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')

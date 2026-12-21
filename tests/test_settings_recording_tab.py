@@ -195,7 +195,7 @@ class TimingRow(unittest.TestCase):
 
     def test_they_stack_as_before_when_they_do_not_fit(self):
         from whisperwriter.ui.widgets.field_row import FieldRow
-        from whisperwriter.semantic_qt.inputs import NumberInput
+        from whisperwriter.ui.widgets.number_input import NumberInput
         from whisperwriter.ui.widgets.form import Field
         themed(self)
         row = FieldRow(8)

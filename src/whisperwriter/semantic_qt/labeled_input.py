@@ -17,8 +17,6 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from whisperwriter.ui.stylesheet import ROLE
 
-from .inputs import DecimalInput, NumberInput
-
 CONTROL_ROLE = 'labeled-input-control'
 LABEL_ROLE = 'input-label'
 # `ui labeled input`: the label comes first (before the input): the icon label of a labeled input
@@ -119,12 +117,3 @@ class IconLabel(QLabel):
         self.icon.paint(painter, target, Qt.AlignCenter,
                         QIcon.Normal if self.isEnabled() else QIcon.Disabled)
         painter.end()
-
-
-def number_with_unit(minimum, maximum, step, value, unit, decimals=None, parent=None):
-    """A NumberInput (or, with `decimals`, a DecimalInput) in a right labeled input."""
-    if decimals is None:
-        control = NumberInput(minimum, maximum, step, value)
-    else:
-        control = DecimalInput(minimum, maximum, step, decimals, value)
-    return LabeledInput(control, unit, parent)

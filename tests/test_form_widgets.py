@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The generic Semantic UI form widgets (number inputs, text area, list editor): wheel-safe, focus fade,
-and the list editor's round trip.
+The generic Semantic UI form widgets (text area, list editor): focus fade and the list editor's
+round trip. The number inputs are tests/test_widgets_number_input.py.
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_form_widgets.py
 """
@@ -22,58 +22,16 @@ from wait_support import assert_within  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QWheelEvent  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
 from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
 from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE  # noqa: E402
 from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui import tokens  # noqa: E402
-
-
-def wheel(widget, steps=1):
-    """Send a wheel event (one notch per step, upwards) to widget."""
-    event = QWheelEvent(QPointF(5, 5), QPointF(widget.mapToGlobal(QPoint(5, 5))), QPoint(0, 0),
-                        QPoint(0, 120 * steps), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
-    QApplication.sendEvent(widget, event)
-    return event
-
-
-class WheelOnlyWhenFocused(unittest.TestCase):
-    def setUp(self):
-        self.host = QWidget()
-        self.addCleanup(self.host.deleteLater)
-        layout = QVBoxLayout(self.host)
-        self.number = NumberInput(0, 100, 1, 50)
-        self.decimal = DecimalInput(0.0, 1.0, 0.1, 1, 0.5)
-        self.other = QLineEdit()
-        for w in (self.number, self.decimal, self.other):
-            layout.addWidget(w)
-        self.host.show()
-        self.other.setFocus()
-        APP.processEvents()
-
-    def test_unfocused_wheel_changes_nothing_and_is_passed_on(self):
-        for widget, value in ((self.number, lambda: self.number.value()),
-                              (self.decimal, lambda: self.decimal.value())):
-            before = value()
-            event = wheel(widget)
-            self.assertEqual(value(), before, type(widget).__name__)
-            self.assertFalse(event.isAccepted(), 'ignored, so the scroll area scrolls')
-            self.assertEqual(widget.focusPolicy(), Qt.StrongFocus)
-
-    def test_focused_wheel_edits(self):
-        self.number.setFocus()
-        APP.processEvents()
-        if not self.number.hasFocus():
-            self.skipTest('offscreen platform gave no focus')
-        wheel(self.number)
-        self.assertEqual(self.number.value(), 51)
 
 
 class Inputs(unittest.TestCase):
@@ -84,33 +42,6 @@ class Inputs(unittest.TestCase):
         self.assertLess(short.height(), tall.height())
         self.assertTrue(short.tabChangesFocus())
         self.assertEqual(short.property('semanticRole'), 'textarea')
-
-
-class SpinBoxShowAnnouncement(unittest.TestCase):
-    """#88: showing a spin box announces its text only when the show rewrote it (a validator
-    would keep a stale verdict); a settled text announced on every show ran the whole settings
-    validation three times when the Recording tab opened."""
-
-    def shown(self, widget, before=None):
-        seen = []
-        widget.lineEdit().textChanged.connect(seen.append)
-        if before is not None:
-            widget.lineEdit().setText(before)    # half-typed text the value does not match
-            seen.clear()
-        widget.show()
-        APP.processEvents()
-        widget.hide()
-        return seen
-
-    def test_a_settled_text_is_not_announced_on_show(self):
-        self.assertEqual(self.shown(NumberInput(0, 100, 1, 50)), [])
-        self.assertEqual(self.shown(DecimalInput(0.0, 1.0, 0.1, 2, 0.5)), [])
-
-    def test_a_rewritten_text_is_announced_on_show(self):
-        number = NumberInput(0, 100, 1, 50)
-        self.assertEqual(self.shown(number, before='500'), ['50'])   # above the range
-        decimal = DecimalInput(0.0, 1.0, 0.1, 2, 0.5)
-        self.assertEqual(self.shown(decimal, before='7'), ['0.50'])
 
 
 # The field's tests moved to tests/test_widgets_form.py with the adapter (#16, Task F4).

@@ -150,9 +150,9 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
 class SemanticQtIsGone(unittest.TestCase):
     """#16 Task Z (#207): the in-repo `semantic_qt` package is deleted."""
 
-    # The modules still in the package: the number-input and attached-segment widgets wait for
-    # fomantic-qt's `number_input.NumberInput` and `segment.Segment(attached='bottom')`.
-    PENDING = {'inputs', 'labeled_input', 'segment'}
+    # The modules still in the package: the labeled input of the 修正 page's statistics and the
+    # attached segment wait for fomantic-qt (see their module docstrings).
+    PENDING = {'labeled_input', 'segment'}
     SCANNED = ('src', 'tests', 'tools', 'packaging')
 
     @staticmethod

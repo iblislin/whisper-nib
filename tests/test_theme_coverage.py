@@ -270,7 +270,7 @@ class Live(unittest.TestCase):
 
     @classmethod
     def build_windows(cls):
-        from whisperwriter.semantic_qt.labeled_input import number_with_unit
+        from whisperwriter.ui.widgets.number_input import number_with_unit
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
         from whisperwriter.ui.widgets.path_field import PathField
         from PySide6.QtWidgets import QVBoxLayout

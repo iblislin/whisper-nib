@@ -177,7 +177,7 @@ environments and asserts the widget class from this table.
 | `str` with suggested values but free input allowed | **editable** dropdown (`ui/widgets/inputs.py` `EditableDropdown`: fomantic-qt's `Dropdown` with `search` and `allow_additions`) |
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
-| `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
+| `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
 | an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today only the status window's opacity, 1–100 %, #10, user 2026-12-09) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
 | file / directory path | **read-only** path display + 「瀏覽…」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
@@ -286,7 +286,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **An icon, a unit or a short caption that belongs to an input is a Fomantic labeled input,
   never a loose widget beside it** (maintainer, 2026-12-14). Icon or caption before the value:
   a left label joined to the input (a dropdown: `Dropdown(label_icon=...)` of
-  `ui/widgets/inputs.py`; `.ui.labeled.input > .label:first-child`); a unit after it: a right label (`semantic_qt.labeled_input.LabeledInput`, `.ui.right
+  `ui/widgets/inputs.py`; `.ui.labeled.input > .label:first-child`); a unit after it: a right label (a number input's `unit=`, fomantic-qt's `Input(label_side='right')`; the statistics of the 修正 page, `semantic_qt.labeled_input.LabeledInput`, `.ui.right
   labeled.input`); both sides when both apply. A free-standing `QLabel` icon next to an input is
   a design smell and is rejected in review — whoever proposes the design (the maintainer, an
   agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put

@@ -38,8 +38,7 @@ from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
-from whisperwriter.semantic_qt.labeled_input import LabeledInput, number_with_unit  # noqa: E402
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
 from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
 from whisperwriter.ui.widgets.form import Field  # noqa: E402
 from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
@@ -894,8 +893,8 @@ class Setting:
 
     @property
     def spin(self):
-        """The spin box of a number or decimal setting (inside its unit label, if any)."""
-        return self.widget.control if isinstance(self.widget, LabeledInput) else self.widget
+        """The number input of a number or decimal setting (its unit, if any, is its right label)."""
+        return self.widget
 
     # reading and writing -------------------------------------------------------------------
     def changed_signals(self):

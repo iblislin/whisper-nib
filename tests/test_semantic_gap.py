@@ -78,7 +78,7 @@ class Walk(unittest.TestCase):
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _line, cls in self.raw}
         self.assertIn('QLabel', classes)              # control: known to be created in src/whisperwriter/ui
-        self.assertTrue(all(not path.startswith(('semantic_qt/inputs.py', 'semantic_qt/labeled_input.py', 'semantic_qt/segment.py', 'ui/widgets/')) for path, _l, _c in self.raw))
+        self.assertTrue(all(not path.startswith(('semantic_qt/labeled_input.py', 'semantic_qt/segment.py', 'ui/widgets/')) for path, _l, _c in self.raw))
 
     # -- the registry against the walk ---------------------------------------------------------
     def test_registry_and_walk_agree(self):

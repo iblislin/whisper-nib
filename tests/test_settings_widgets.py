@@ -40,7 +40,7 @@ from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
 from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
 from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
@@ -127,15 +127,12 @@ class WidgetByRule(unittest.TestCase):
             'slider': LabeledSlider,      # #10
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
-        from whisperwriter.semantic_qt.labeled_input import LabeledInput
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
         for path, s in w.settings.items():
             want = expected[s.kind]
-            # rc.4 wave D: single-value lists are chip grids; a unit field is a labeled input
+            # rc.4 wave D: single-value lists are chip grids
             if s.kind == 'list' and s.meta['list'] != 'replacements':
                 want = ChipEditor
-            if s.kind in ('number', 'decimal') and s.meta.get('suffix'):
-                want = LabeledInput
             self.assertIsInstance(s.widget, want, path)
             if s.kind == 'dropdown':
                 self.assertNotIsInstance(s.widget, EditableDropdown, path)

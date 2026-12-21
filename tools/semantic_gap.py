@@ -226,8 +226,8 @@ def element_key(row):
         return row.fomantic
     key = row.cls
     # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
-    if row.module.startswith(('whisperwriter.semantic_qt.inputs', 'whisperwriter.semantic_qt.labeled_input',
-                              'whisperwriter.semantic_qt.segment', 'whisperwriter.ui.widgets')):
+    if row.module.startswith(('whisperwriter.semantic_qt.labeled_input', 'whisperwriter.semantic_qt.segment',
+                              'whisperwriter.ui.widgets')):
         key = f'widgets.{row.cls}'
     if role:
         key += f'[{role}]'
@@ -329,7 +329,7 @@ class Scenes:
         return rec, script
 
     def build(self):
-        from whisperwriter.semantic_qt.inputs import NumberInput
+        from whisperwriter.ui.widgets.number_input import NumberInput
         from whisperwriter.ui.widgets.chip_editor import ChipEditor
         from whisperwriter.ui.widgets.form import Field
         from whisperwriter.ui import correction_popup as cp
@@ -548,7 +548,7 @@ def _root_name(func):
 
 def raw_widgets_in_source(package=PACKAGE):
     """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/ui/widgets/
-    and the semantic_qt remnant (semantic_qt.inputs, semantic_qt.labeled_input, semantic_qt.segment) (a call is a creation; an isinstance check or an import is not).
+    and the semantic_qt remnant (semantic_qt.labeled_input, semantic_qt.segment) (a call is a creation; an isinstance check or an import is not).
 
     A constructor of a fomantic_qt class is not a raw Qt widget even when its name is one Qt also
     has (#16, Task A3): calls through a name or module alias imported from fomantic_qt are skipped."""
@@ -561,8 +561,7 @@ def raw_widgets_in_source(package=PACKAGE):
                 continue
             path = os.path.join(root, name)
             rel = os.path.relpath(path, package).replace(os.sep, '/')
-            if rel.startswith(('semantic_qt/inputs.py', 'semantic_qt/labeled_input.py', 'semantic_qt/segment.py',
-                               'ui/widgets/')):
+            if rel.startswith(('semantic_qt/labeled_input.py', 'semantic_qt/segment.py', 'ui/widgets/')):
                 continue
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())

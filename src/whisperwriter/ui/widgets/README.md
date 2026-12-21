@@ -6,8 +6,8 @@ The adapter layer of #16 (`docs/superpowers/plans/2026-12-09-adopt-fomantic-qt.m
 keeps the app's call shapes over a fomantic-qt component, or is an app-specific widget with no
 fomantic-qt counterpart (list and chip editors, path field, waveform, flow layout, field row,
 text area, `detach`). The in-repo Semantic UI package that these came from was emptied by #207;
-what is left in it (`semantic_qt.inputs` number inputs, `semantic_qt.labeled_input`, `semantic_qt.segment`) waits for fomantic-qt's
-`number_input.NumberInput` and `segment.Segment(attached='bottom')` to be adopted.
+what is left in it (`semantic_qt.labeled_input`, `semantic_qt.segment`) waits for fomantic-qt's
+`Input` to take a label on both sides and for `segment.Segment(attached='bottom')` to sit flush in a layout.
 
 The component table below is the older description of the package these widgets came from; where
 a row says a component moved, that module is the one to read.
@@ -29,13 +29,13 @@ from PySide6.QtGui import QFontInfo
 
 app.setStyle('Fusion')                       # native styles ignore parts of a stylesheet
 base_px = QFontInfo(app.font()).pixelSize()
-app.setStyleSheet(build_stylesheet(base_px, checkmark_url=..., caret_url=..., caret_up_url=...))
+app.setStyleSheet(build_stylesheet(base_px, checkmark_url=...))
 
 field = Field(None, Toggle('Use api'), 'What the toggle does')    # tooltip on label + input
 ```
 
-Images: a Qt stylesheet `url("data:...")` loads nothing (Qt 6.12), so the checkbox tick and the
-dropdown / number-input carets are passed in as PNG paths.
+Images: a Qt stylesheet `url("data:...")` loads nothing (Qt 6.12), so the checkbox tick is passed in
+as a PNG path.
 
 ## Components
 
@@ -46,7 +46,7 @@ dropdown / number-input carets are passed in as PNG paths.
 | ~~`Buttons` / `ButtonGroup` / `LabeledButtonGroup` / `set_loading`~~ | moved to `whisperwriter.ui.widgets.buttons` (#199) | fomantic-qt's `Button` (every variant, the icon forms, the loading ring) and `LabeledButton` behind the app's call shapes; the chosen member of a group is primary, the group is one tab stop |
 | `AttachedSegment` | `ui bottom attached segment` | A container (`content_layout`) that joins the top attached element above it: `#D4D4D5` border with none on top, bottom corners round, `1em` padding (segment.css); no bottom shadow (QSS draws none) |
 | ~~`Dropdown`~~ | moved to `whisperwriter.ui.widgets.inputs` (#200): `Dropdown` over fomantic-qt's `Dropdown`; the editable one is `EditableDropdown` there, and the icon label of a dropdown is `Dropdown(label_icon=...)` | (value, label) items; `value()` returns the value; wheel only when focused |
-| `NumberInput` / `DecimalInput` | `ui input` with `<input type="number">` | Explicit range, step, decimals; wheel only when focused |
+| ~~`NumberInput` / `DecimalInput`~~ | moved to `whisperwriter.ui.widgets.number_input` (#207) | fomantic-qt's `number_input.NumberInput` behind the names of a `QSpinBox`; the unit is its right label (`number_with_unit`); the wheel edits only while focused |
 | `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |
 | `ListEditor` | selectable `ui table` rows + `ui action input` | A list stored as one string: add (Enter), delete (×, Delete key), drag or Alt+Up/Down to reorder, item count; `parse`/`serialise`/`validate_row` supplied by the caller; returns the original string byte for byte while unchanged. Columns can be text or toggle (pair lists) |
 | `Field` | `ui form .field` (stacked) | Bold label above, full-width control, error prompt below; the whole field is one hover target (`table.css` selectable row background); minimum control height strut; disable with a reason in the tooltip |
@@ -60,7 +60,7 @@ dropdown / number-input carets are passed in as PNG paths.
 | `popup_text` | `ui popup` | Tooltip text wrapped at the popup's max width (250 px at 14 px rem, scaled) |
 | `ChipEditor` / `Chip` | `ui labels` (removable `.ui.label`), keycap variant `.ui.basic.label` | Single-value lists as chips in 3 equal columns: delete x, drag (or Alt+arrows) to reorder, Delete key, `plus` icon button / Enter to add, item count; `keycap=True` with a caller-supplied add action (a key-capture button), and with `parts=` (value -> key labels) one `small basic label` keycap per key of a chord; a key never clips: the keys wrap (`FlowLayout`) and the chip grid uses fewer columns when a chord does not fit one line. Same API as `ListEditor` |
 | `FlowLayout` | CSS `flex-wrap: wrap` | Items at their size hints, left to right, wrapping to a new line; minimum width = the widest item, height depends on width (`heightForWidth`). No look of its own |
-| `LabeledInput` / `number_with_unit` | `ui right labeled input` | A number input with its unit in a filled label; the error state tints the label (`#ECD1D1`) |
+| `LabeledInput` | `ui labeled right labeled input` | Stays in `semantic_qt.labeled_input` for the 修正 page's statistics (an icon label first, the unit label last); a number input's unit is `NumberInput(unit=...)` since #207 |
 | `FieldRow` / `RowLayout` | `ui equal width fields` + `stackable` | Fields side by side in one row, an equal column each, the label above its control as in a stacked form; where a column would be narrower than the widest field's size hint they stack (Fomantic's media query, here the row's own width). No look of its own |
 | `IconLabel` | `ui labeled input` (label first) | A filled label that holds only an icon, the first part of a `LabeledInput` with an `icon` (the correction page's statistics). The dropdown behind an icon label is fomantic-qt's `Dropdown(label_icon=...)` since #200 |
 | `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽…」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |

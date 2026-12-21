@@ -240,9 +240,10 @@ class C3KeycapsPerKey(unittest.TestCase):
 
 class C4UnitFields(unittest.TestCase):
     def test_unit_fields_are_right_labeled_inputs(self):
-        from whisperwriter.semantic_qt.labeled_input import LabeledInput
+        from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput
         w = env_window(self, LIN)
-        units = {p: s.widget.unit() for p, s in w.settings.items() if isinstance(s.widget, LabeledInput)}
+        units = {p: s.widget.unit() for p, s in w.settings.items()
+                 if isinstance(s.widget, (NumberInput, DecimalInput)) and s.widget.unit()}
         self.assertEqual(units, {'recording_options.silence_duration': 'ms',
                                  'recording_options.min_duration': 'ms',
                                  'recording_options.max_duration': 'ms',     # 0.2.1 #60
