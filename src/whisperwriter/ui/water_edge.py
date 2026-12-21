@@ -18,12 +18,12 @@ boundary, and REC's colour from `s` past it. All lengths are fractions of REC's 
 label's colour with the band drawn into it, built column by column from cached profiles (the
 boundary is quantised to 1/8 device px, so a few hundred profiles cover every frame) and handed to
 Qt as one block, turned a quarter by Qt: per frame the Python work is one multiply-add per column
-and wave and one join, no per-pixel work (0.2 ms at 1x, 0.3 ms at 1.5x on the 489 x 82 label).
+and wave and one join, no per-pixel work (0.25 ms at 1x, 0.35 ms at 1.5x on the 489 x 82 label).
 It owns no timer; RecIndicator decides when to ask for a frame (rec_indicator.water_animating).
 """
 import math
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QBrush, QImage, QPainter, QTransform
 
 from whisperwriter.ui.tokens import (
@@ -74,6 +74,13 @@ class Geometry:
 
     def key(self):
         return (self.band, self.run_on, self.rows)
+
+
+def band_rect(width, height, dpr, edge):
+    """The part of a `width` x `height` label (logical px, its own coordinates) the water edge can
+    change on `edge` ('top' or 'bottom'): the rows the fade covers, never more than the label."""
+    rows = min(height, math.ceil(Geometry(height, dpr).rows / dpr) + 1)
+    return QRect(0, 0 if edge == 'top' else height - rows, width, rows)
 
 
 class WaterEdge:
@@ -129,19 +136,23 @@ class WaterEdge:
         multiplications, not sin() calls (the same value as `wave()`)."""
         key = (w_dev, width, dpr)
         if key != self._columns_key:
+            assert len(WATER_WAVELENGTHS) == len(WATER_PERIODS_S) == len(WATER_PHASES) == 3
             self._columns_key = key
             columns = [[(x + 0.5) / dpr / width for x in range(w_dev)]] * len(WATER_WAVELENGTHS)
             self._columns = [
                 ([math.sin(2 * math.pi * f / wavelength + phase) for f in fractions],
                  [math.cos(2 * math.pi * f / wavelength + phase) for f in fractions])
                 for fractions, wavelength, phase in zip(columns, WATER_WAVELENGTHS, WATER_PHASES)]
-        total = [0.0] * w_dev
-        for (sines, cosines), period in zip(self._columns, WATER_PERIODS_S):
-            c, s = math.cos(2 * math.pi * t / period), math.sin(2 * math.pi * t / period)
-            total = [v + sa * c - ca * s for v, sa, ca in zip(total, sines, cosines)]
+        # the three waves in one pass over the columns (a pass per wave costs half as much again)
+        (s1, c1), (s2, c2), (s3, c3) = self._columns
+        k1, k2, k3 = (2 * math.pi * t / period for period in WATER_PERIODS_S)
+        cos1, sin1, cos2, sin2, cos3, sin3 = (math.cos(k1), math.sin(k1), math.cos(k2), math.sin(k2),
+                                              math.cos(k3), math.sin(k3))
         centre = geometry.band / 2 * BOUNDARY_STEPS_PER_PX
         scale = geometry.half_swing * BOUNDARY_STEPS_PER_PX / len(WATER_WAVELENGTHS)
-        return [round(centre + scale * v) for v in total]
+        return [round(centre + scale * (a1 * cos1 - b1 * sin1 + a2 * cos2 - b2 * sin2
+                                        + a3 * cos3 - b3 * sin3))
+                for a1, b1, a2, b2, a3, b3 in zip(s1, c1, s2, c2, s3, c3)]
 
     def band_image(self, t, width, height, dpr, edge, box, label):
         """The band alone: a QImage `width` x (rows the fade needs) device px, row 0 on the shared
@@ -150,7 +161,8 @@ class WaterEdge:
         self._prepare(geometry, box, label)
         w_dev = round(width * dpr)
         rows = min(geometry.rows, round(height * dpr))
-        profiles = [self._profile(step, geometry)
+        known = self._pixels            # a profile is built the first time its boundary is asked for
+        profiles = [known.get(step) or self._profile(step, geometry)
                     for step in self._boundary_steps(t, width, w_dev, dpr, geometry)]
         if rows < geometry.rows:        # a label shorter than the fade: only what fits
             profiles = [profile[:rows * 4] for profile in profiles]

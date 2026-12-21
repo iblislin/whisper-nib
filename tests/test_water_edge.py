@@ -29,8 +29,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
-from PySide6.QtCore import QAbstractAnimation, QRect  # noqa: E402
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPainter, QRegion  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -38,7 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter.ui import motion, tokens, water_edge  # noqa: E402
 from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui.theme import LABEL_BACKGROUND, RED  # noqa: E402
-from whisperwriter.ui.water_edge import Geometry, WaterEdge, alpha_at, wave  # noqa: E402
+from whisperwriter.ui.water_edge import Geometry, WaterEdge, alpha_at, band_rect, wave  # noqa: E402
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 
 BOX = QColor(224, 225, 226, 204)
@@ -310,15 +310,15 @@ class C_TheLabel(Case):
         self.now += 3.0
         self.assertNotEqual(first, self.grab())
 
-    def test_paints_inside_one_tick_reuse_the_brush_and_the_next_tick_builds_a_new_one(self):
+    def test_paints_inside_one_frame_reuse_the_brush_and_the_next_frame_builds_a_new_one(self):
         self.open()
         with mock.patch.object(self.badge._water, 'brush', wraps=self.badge._water.brush) as brush:
             self.grab()
             self.grab()
-            self.now += 0.01                                    # inside the same 1/30 s tick
+            self.now += 0.01                                    # inside the same frame
             self.grab()
             self.assertEqual(brush.call_count, 1)
-            self.now += 0.2                                     # several ticks later
+            self.now += 0.2                                     # several frames later
             self.grab()
             self.assertEqual(brush.call_count, 2)
 
@@ -398,6 +398,92 @@ class D_Masked(C_TheLabel):
         first = self.grab()
         self.now += 3.0
         self.assertNotEqual(first, self.grab())
+
+
+class BandRepaint:
+    """The edge repaints only the band it lives in (#192), at WATER_FPS, and that is enough."""
+
+    def stand_in_transcribing(self):
+        self.open()
+        self.badge.updateStatus('transcribing')         # the icon does not pulse: only the tick repaints
+        self.assertNotEqual(self.badge.pulse.state(), QAbstractAnimation.Running)
+
+    def test_the_tick_repaints_the_band_only_and_at_most_water_fps_a_second(self):
+        self.stand_in_transcribing()
+        rects = []
+        with mock.patch.object(self.badge, 'update', side_effect=lambda *a: rects.append(a)):
+            frames = 0
+            for _ in range(60):                         # 2 s of the 30 Hz repaint timer
+                self.now += 1 / 30
+                before = len(rects)
+                self.badge._repaint_levels()
+                frames += len(rects) - before
+        self.assertTrue(rects)                          # control: it does ask for frames
+        self.assertTrue(all(len(a) == 1 and a[0] == self.badge.water_band_rect() for a in rects))
+        self.assertLessEqual(frames, 2 * tokens.WATER_FPS + 1)
+        self.assertGreaterEqual(frames, 2 * tokens.WATER_FPS - 2)
+
+    def test_the_band_is_a_strip_along_the_shared_edge_and_not_the_whole_label(self):
+        self.open()
+        band, label = self.badge.water_band_rect(), self.badge.rect()
+        self.assertEqual(band.width(), label.width())
+        self.assertLess(band.height(), label.height() * 0.6)
+        self.assertEqual(band.top() if self.position == 'bottom' else band.bottom(),
+                         label.top() if self.position == 'bottom' else label.bottom())
+
+    def test_nothing_outside_the_band_changes_from_one_frame_to_the_next(self):
+        self.open()
+        band = self.badge.water_band_rect()
+        start = self.grab()
+        for seconds in (1.7, 4.0, 6.3, 9.1):
+            self.now = 100.0 + seconds
+            frame = self.grab()
+            self.assertNotEqual(frame, start)           # control: the edge moved
+            for y in range(frame.height()):
+                if band.top() <= y <= band.bottom():
+                    continue
+                for x in range(0, frame.width(), 7):
+                    self.assertEqual(frame.pixel(x, y), start.pixel(x, y), (seconds, x, y))
+
+    def test_repainting_only_the_band_gives_the_same_picture_as_repainting_everything(self):
+        self.open()
+        band = self.badge.water_band_rect()
+        screen = self.grab()
+        self.now += 2.5
+        whole = self.grab()
+        self.assertNotEqual(screen, whole)
+        # what the window system does with a partial update: the exposed rectangle is cleared to
+        # transparent, then painted; the rest of the window keeps the last picture
+        painter = QPainter(screen)
+        painter.setCompositionMode(QPainter.CompositionMode_Clear)
+        painter.fillRect(band, Qt.transparent)
+        painter.end()
+        self.badge.render(screen, QPoint(band.x(), band.y()), QRegion(band))
+        self.assertEqual(screen, whole)
+
+
+class G_BandRepaintAbove(BandRepaint, Case):
+    position = 'bottom'
+
+
+class H_BandRepaintBelow(BandRepaint, Case):
+    position = 'top'
+
+
+class I_BandRect(unittest.TestCase):
+    def test_it_covers_the_rows_the_fade_needs_at_every_scale(self):
+        for dpr in (1.0, 1.25, 1.5, 2.0):
+            geometry = Geometry(82, dpr)
+            top = band_rect(489, 82, dpr, 'top')
+            bottom = band_rect(489, 82, dpr, 'bottom')
+            self.assertGreaterEqual(top.height() * dpr, geometry.rows)
+            self.assertEqual((top.top(), bottom.bottom()), (0, 81))
+            self.assertEqual((top.width(), bottom.height()), (489, top.height()))
+
+    def test_a_label_shorter_than_the_fade_gives_the_whole_label(self):
+        self.assertEqual(band_rect(100, 3, 1.0, 'top'), QRect(0, 0, 100, 3))
+        self.assertEqual(band_rect(100, 3, 1.0, 'bottom'), QRect(0, 0, 100, 3))
+        self.assertLess(band_rect(100, 10, 1.0, 'top').height(), 10)        # control: a taller one is cut
 
 
 class E_Scale(Case):

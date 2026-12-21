@@ -398,6 +398,12 @@ WATER_RUNON_FRACTION = 19.8 / 87
 WATER_WAVELENGTHS = (1.0, 0.6, 0.37)
 WATER_PERIODS_S = (6.0, -8.5, 11.0)
 WATER_PHASES = (3.909, 0.065, 1.040)
+# How many frames of the edge a second are drawn: 10, every third tick of the label's 30 Hz repaint
+# timer. At the periods of 6 to 11 s the boundary travels at most about 4 px a second (a swing of a
+# few pixels on the 87 px label), so about 0.4 px between two frames, below what the eye separates
+# in a slow drift, and a frame costs a repaint of the band; WhisperNib's own choice (the lowest rate
+# that still looks smooth).
+WATER_FPS = 10
 # The typing effect of the transcript box (#89 follow-up): new text appears one user-perceived
 # character at a time. TYPING_CHAR_MS is WhisperNib's own choice: the maintainer asked for 50 or 100 ms
 # (2026-12-13, 50 was the first choice), tried 50 and then 30, and chose 20 ms on 2026-12-14 after using

@@ -320,11 +320,17 @@ Behaviour: the edge is repainted only while the box is shown and the label visib
 repaint timer (the tick of the waveform, hover and progress: no timer of its own, `RecIndicator.
 water_animating`); t counts from the moment the box opened. With less motion asked for
 (`motion.motion_reduced()`, the system setting `glide_to` reads) it is a still edge at t = 0. One frame
-is built from cached per-boundary column profiles and handed to Qt as one image (0.2 ms at 1x and
-0.3 ms at 1.5x for the 489 x 82 px label on the development machine, offscreen). The brush is rebuilt at most
-once per tick of the repaint timer (30 a second, `WAVE_FPS`): the icon's pulse repaints the label twice as
-often, and those paints reuse it. While the icon pulses the tick adds no repaint of its own; in the Transcribing
-state, where nothing else repaints, the tick is a repaint of the label (30 a second). Text contrast measured in the
+is built from cached per-boundary column profiles and handed to Qt as one image (0.25 ms at 1x and
+0.35 ms at 1.5x for the 489 x 82 px label on the development machine, offscreen). There are `WATER_FPS`
+(10) frames a second, every third tick of the repaint timer; the boundary moves about 0.4 px between two
+frames. The brush is rebuilt once per frame, and the icon's pulse, which repaints the label 60 times a second,
+reuses it. A frame repaints only the strip the fade lives in (`water_band_rect()`, `update(QRect)`; the box
+draws nothing of the edge and is not repainted), and while the icon pulses the tick adds no repaint at all.
+Measured offscreen over 10 s as a share of one core, label and box shown: recording 16.3 % (13.4 % without the
+water edge) at 1x and 18.0 % (18.3 %) at 1.5x, which is the pulse's 62 repaints a second and within the noise of
+the measurement; Transcribing, where nothing else repaints, 2.0 % at 1x and 1.8 % at 1.5x (0.7 % without the
+edge: the label's own 30 Hz tick), about 1 ms for each of the 10 repaints a second, most of it Qt's cost of a
+repaint of the translucent window. Text contrast measured in the
 prototypes, white on the lightest fill the wave can put at the top row of the glyphs: 4.05 to 4.11:1
 at the worst crest (plain REC red 4.23:1).
 
