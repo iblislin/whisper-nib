@@ -25,6 +25,7 @@ import subprocess   # transcription.shutil / .subprocess / .sys (the same stdlib
 import sys          # OpenCC code in postprocess uses)
 import threading
 import time
+import unicodedata
 from collections import namedtuple
 from datetime import datetime
 
@@ -1101,6 +1102,24 @@ def log_decode(name, decoded_with):
 # Entry point
 # ---------------------------------------------------------------------------------------------
 
+def is_only_punctuation(text):
+    """True when `text` has at least one character and every non-space character is punctuation
+    (Unicode category P*: ASCII, full-width and CJK marks, quotation marks, brackets, dashes,
+    the ellipsis). Symbols that are not punctuation (S*: an emoji, '$', '+') count as text, and
+    so do digits and letters. An empty or blank text is False: it already is an empty result.
+
+    r7 answers non-speech with a lone 「。」 (#231); `transcribe()` treats such a result as empty.
+    """
+    seen = False
+    for char in text:
+        if char.isspace():
+            continue
+        if not unicodedata.category(char).startswith('P'):
+            return False
+        seen = True
+    return seen
+
+
 def transcribe(audio_data, local_model=None, context=None, session=None):
     """Recording in, post-processed text out; called on the ResultThread.
 
@@ -1111,7 +1130,8 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
 
     Saves the recording first when misc.save_recordings > 0 (an OSError there is logged and
     the dictation goes on), times engine plus post-processing, and logs the final text to
-    index.tsv. Engine errors propagate to the caller.
+    index.tsv. Engine errors propagate to the caller. A result that is only punctuation
+    (`is_only_punctuation`, #231) is returned as '' and logged as an empty text.
     """
     if audio_data is None:
         return ''
@@ -1143,6 +1163,11 @@ def transcribe(audio_data, local_model=None, context=None, session=None):
         else:
             raw = transcribe_local(audio_data, local_model, **extra)
     result = post_process_transcription(raw)
+    if is_only_punctuation(result):
+        # #231: an empty result from here on, whatever the engine: nothing is typed, counted or
+        # offered in the correction history. The recording is still saved, as for any empty one.
+        _say(f'Dropped a result that is only punctuation ({result.strip()}).')
+        result = ''
     decoded_with = decode_log.take_note()
 
     if saved_name is not None:
