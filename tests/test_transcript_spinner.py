@@ -81,6 +81,7 @@ class ShowCounter(QObject):
 class BoxCase(unittest.TestCase):
     def setUp(self):
         self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
+        self.box._reduced_motion = lambda: False    # #234: less motion types at once; not here
         self.addCleanup(self.box.deleteLater)
         self.addCleanup(self.box.hide)
         self.font = transcript_font('interface')        # the size the box really has
@@ -438,6 +439,7 @@ class G_On_the_label(unittest.TestCase):
                                   transcript_typing_source=lambda: 0, opacity_source=lambda: 80)
         self.badge._screen_for_label = lambda: FakeScreen(self.screen)
         self.box = self.badge.transcript_box()
+        self.box._reduced_motion = lambda: False    # #234: less motion types at once; not here
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
         self.addCleanup(self.box.hide)

@@ -104,6 +104,7 @@ class Case(unittest.TestCase):
                                   opacity_source=lambda: self.opacity)
         self.badge._screen_for_label = lambda: FakeScreen(self.screen)
         self.box = self.badge.transcript_box()
+        self.box._reduced_motion = lambda: False    # #234: less motion types at once; not here
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
         self.addCleanup(self.box.hide)
@@ -776,10 +777,12 @@ class J_Centred(unittest.TestCase):
 class K_Typing(unittest.TestCase):
     """New text types in one user-perceived character per step, driven by advance_typing() (the timer
     calls it; the tests call it directly, so no wall-clock time is involved). The box is laid out from
-    the shown part, so it grows as it types; a corrected text shows at once."""
+    the shown part, so it grows as it types; a corrected text is overtyped in place, then the rest
+    typed (#234, tests/test_preview_settling.py)."""
 
     def setUp(self):
         self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
+        self.box._reduced_motion = lambda: False    # the desktop's setting must not decide the test
         self.addCleanup(self.box.deleteLater)
         self.font = QApplication.font()
         self.screen = QRect(0, 0, 1600, 900)
@@ -843,24 +846,33 @@ class K_Typing(unittest.TestCase):
         self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '今天好')
 
-    def test_a_replaced_text_shows_at_once_where_the_old_one_was_and_types_only_the_rest(self):
-        # #234: what replaces shown characters shows at once in their place (a cross-fade); only
-        # the characters past what was shown are new, and only they are typed
+    def test_a_replaced_text_is_overtyped_where_the_old_one_was_then_the_rest_typed(self):
+        # #234: replace mode for the characters shown, then insert mode for the rest
         self.place('今天好')
         self.box.advance_typing()             # shows '今'
         self.place('明天')                    # does not start with '今': no retyping
+        self.assertEqual(self.box.shown_text(), '今')
+        self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '明')
-        self.assertTrue(self.box.typing_pending())
         self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '明天')
         self.assertFalse(self.box.typing_pending())
         self.assertFalse(self.box._timer.isActive())
 
-    def test_a_corrected_text_shows_at_once_when_it_no_longer_starts_with_the_shown_part(self):
+    def test_a_corrected_text_is_overtyped_where_it_differs(self):
         self.place('今天')
         self.type_all()
         self.place('明天')
-        self.assertEqual(self.box.shown_text(), '明天')
+        self.assertEqual(self.box.shown_text(), '今天')
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '明天')       # '天' stayed: only '今' changed
+        self.assertFalse(self.box.typing_pending())
+
+    def test_with_less_motion_a_text_shows_at_once(self):
+        self.box._reduced_motion = lambda: True
+        self.place('今天好')
+        self.assertEqual(self.box.shown_text(), '今天好')
+        self.assertFalse(self.box.typing_pending())
 
     def test_a_character_is_never_split_a_surrogate_pair_or_a_combining_sequence(self):
         text = 'a\U0001F44D\U0001F3FD\U00020000éb'   # a, thumbs up + skin tone, CJK ext. B, e + accent, b
