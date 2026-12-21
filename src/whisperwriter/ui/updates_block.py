@@ -72,7 +72,7 @@ class UpdatesBlock(QWidget):
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
         self.check_button = _button(
-            translate('app_window', 'Check for updates'), 'updates_check_button', self._check)
+            translate('app_window', 'Check for updates'), 'updates_check_button', self.check_now)
         self.install_button = _button(
             translate('app_window', 'Download and update'), 'updates_install_button',
             lambda: self._controller.start_update(), primary=True)
@@ -121,8 +121,19 @@ class UpdatesBlock(QWidget):
             controller.stateChanged.connect(self.refresh)
         self.refresh()
 
-    def _check(self):
-        if self._controller is not None:
+    def can_check(self):
+        """Whether 「檢查更新」 is on: there is a controller, and no check or update is under way."""
+        controller = self._controller
+        if controller is None:
+            return False
+        state = controller.state
+        return state not in update_ui.UNDER_WAY and state != update_ui.CHECKING and not controller.stopping
+
+    def check_now(self):
+        """Start the check 「檢查更新」 starts, unless the button is off (a check is running or an
+        update is under way, and then the page only shows it). The About page's button calls this
+        too (#244), so there is one check and one rule for when it may start."""
+        if self.can_check():
             self._controller.check(manual=True)
 
     # -- keyboard -----------------------------------------------------------------------------
@@ -179,11 +190,9 @@ class UpdatesBlock(QWidget):
         follow = state != self._state and focus is not None and (
             focus is self or self.isAncestorOf(focus))
         self._state = state
-        under_way = state in update_ui.UNDER_WAY
         self._show_message(controller, state)
         self._show_row(controller, state)
-        self.check_button.setEnabled(controller is not None and not under_way
-                                     and state != update_ui.CHECKING and not controller.stopping)
+        self.check_button.setEnabled(self.can_check())
         self.install_button.setVisible(state in (update_ui.AVAILABLE, update_ui.CANCELLED))
         self.install_button.setEnabled(controller is not None and not controller.stopping)
         for button in (self.decline_button, self.confirm_button):
