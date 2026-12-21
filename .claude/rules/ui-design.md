@@ -199,8 +199,7 @@ sits at the form's one standard gap (`FIELD_MARGIN_EM`) in every row that has it
 the short 「改回共用值」 ("Use shared value") and the full sentence is its tooltip.
 
 **List editors are ONE shared, reusable component** (`src/whisperwriter/ui/widgets/list_editor.py`, moved there from
-`semantic_qt/` in #16; the widgets of `src/whisperwriter/semantic_qt/` that fomantic-qt replaces are being migrated out of
-it — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
+the in-repo Semantic UI package in #16 and #207 — app-specific composition such as key capture or the DSL lives in `src/whisperwriter/ui/`), configured per
 setting rather than copied: a plain ordered list (hotwords), a plain set-like list (opencc_keep),
 and a **pair list** for `replacements` (columns: wrong → right, plus a toggle for the DSL's loose
 `~` prefix). The component takes a parse/serialise pair (`set_value`/`value()`: the stored list of items, never a delimited string; a legacy comma string is still read) so an untouched value is returned as it was:
@@ -287,7 +286,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **An icon, a unit or a short caption that belongs to an input is a Fomantic labeled input,
   never a loose widget beside it** (maintainer, 2026-12-14). Icon or caption before the value:
   a left label joined to the input (a dropdown: `Dropdown(label_icon=...)` of
-  `ui/widgets/inputs.py`; `.ui.labeled.input > .label:first-child`); a unit after it: a right label (`semantic_qt.LabeledInput`, `.ui.right
+  `ui/widgets/inputs.py`; `.ui.labeled.input > .label:first-child`); a unit after it: a right label (`semantic_qt.labeled_input.LabeledInput`, `.ui.right
   labeled.input`); both sides when both apply. A free-standing `QLabel` icon next to an input is
   a design smell and is rejected in review — whoever proposes the design (the maintainer, an
   agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put
@@ -334,7 +333,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - **Modes are an attached block, not hidden sections** (0.2.1 #59, user 2026-12-07): a setting
   that chooses a mode declares `ui(mode_switch=True)` and is shown as a Fomantic `top attached`
   button group (a bool as two buttons, e.g. 「本機模型｜API」, named by `option_labels`) with a
-  `bottom attached segment` (`semantic_qt.AttachedSegment`) right under it. Both options are
+  `bottom attached segment` (`semantic_qt.segment.AttachedSegment`) right under it. Both options are
   always in view; the segment holds only the selected mode's settings. Which settings belong
   in a switch's segment is data, their mode conditions (`when(..., hide=True)`) on that switch
   (the inner switch when there are two: the backend inside the local-model segment); a setting
@@ -458,7 +457,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   expect it) and the tray icon itself (not stylable; its menu is themed).
 - **Enforced by a test** (`tests/test_theme_coverage.py`): it scans `src/` for every Qt widget
   class used and fails if a class is neither styled by the stylesheet / replaced by a
-  `semantic_qt` component nor in the explicit exceptions list. Audit 2026-12-05 found unstyled:
+  `ui/widgets` component nor in the explicit exceptions list. Audit 2026-12-05 found unstyled:
   `QProgressDialog` (updater download), `QMessageBox` (22 call sites), `QFileDialog` (→ exception).
 
 ## Applying settings: the 「需要重新啟動」 badge and the bottom action bar (rc.5 items 3, 4)
@@ -611,7 +610,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   saying that a saved correction is a label for training, not a change of the model now; the four label
   statistics in equal columns across the whole width
   (`ui/widgets/equal_columns_layout.py`: four columns, else 2 x 2, else one, never wider than the page),
-  each ONE `ui labeled right labeled input` (`semantic_qt.LabeledInput(control, unit, icon=...)`: icon label,
+  each ONE `ui labeled right labeled input` (`semantic_qt.labeled_input.LabeledInput(control, unit, icon=...)`: icon label,
   read-only number, unit label); and one `ui small progress` ratio bar (`ui/ratio_bar.py`) across the full
   width, a `BLUE` segment (corrected) and a `GREEN` one (exactly right) as wide as their shares of the
   labelled clips, no text, a tooltip with the count and percentage on each segment, an empty track when

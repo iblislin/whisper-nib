@@ -50,7 +50,7 @@ GROUP_POSITION = 'semanticGroup'
 # Set on the selected button of a group while the group has keyboard focus.
 GROUP_FOCUS = 'semanticGroupFocus'
 # Fomantic's `attached` variation: 'top' on the buttons of a `top attached buttons` group,
-# 'bottom' on a `bottom attached segment` (semantic_qt.AttachedSegment), 0.2.1 #59.
+# 'bottom' on a `bottom attached segment` (semantic_qt.segment.AttachedSegment), 0.2.1 #59.
 ATTACHED = 'semanticAttached'
 # Widgets in Semantic's form error state.
 ERROR = 'semanticError'

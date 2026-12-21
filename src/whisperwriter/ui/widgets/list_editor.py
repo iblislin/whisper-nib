@@ -120,9 +120,9 @@ class ListEditor(QWidget):
         self._validate_row = validate_row or (lambda row: None)
         self.unique = unique
         self.duplicate_message = duplicate_message if duplicate_message is not None else \
-            QCoreApplication.translate('semantic_qt', 'Duplicate item')
+            QCoreApplication.translate('widgets', 'Duplicate item')
         self._count_text = count_text or (
-            lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
+            lambda n: QCoreApplication.translate('widgets', '%n item(s)', '', n))
         self._visible_rows = visible_rows
         self._original_value = ''
         self._original_rows = []
@@ -216,7 +216,7 @@ class ListEditor(QWidget):
                     self.tools.addWidget(toggle, 0)
                     self.add_toggles[i] = toggle
             self.add_button = Button(add_label if add_label is not None
-                                     else QCoreApplication.translate('semantic_qt', 'Add'))
+                                     else QCoreApplication.translate('widgets', 'Add'))
             self.add_button.clicked.connect(self.add_from_inputs)
             self.tools.addWidget(self.add_button, 0)
         self.add_prompt = PromptLabel()
@@ -271,7 +271,7 @@ class ListEditor(QWidget):
                 item.setText(c, '')
             else:
                 item.setText(c, str(value))
-        item.setToolTip(self.delete_column, QCoreApplication.translate('semantic_qt', 'Delete'))
+        item.setToolTip(self.delete_column, QCoreApplication.translate('widgets', 'Delete'))
         item.setSizeHint(0, QSize(0, self.row_height()))
         return item
 
@@ -407,7 +407,7 @@ class ListEditor(QWidget):
                 item.setBackground(c, error_brush if message else QBrush())
                 item.setForeground(c, error_text if message else QBrush())
             if message and not first:
-                first = QCoreApplication.translate('semantic_qt', 'Item {number}: {message}').format(
+                first = QCoreApplication.translate('widgets', 'Item {number}: {message}').format(
                     number=r + 1, message=message)
         self._filling = False
         return first

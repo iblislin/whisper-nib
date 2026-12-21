@@ -1,31 +1,29 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-# semantic_qt — Semantic UI 2.5.0 components for PySide6
+# ui/widgets: the app's widgets over fomantic-qt, and the ones it owns
 
-> **#16 (Task A2).** `tokens.py`, `stylesheet.py`, `motion.py`, `LICENSES/` and the app-owned
-> widgets (`list_editor`, `chip_editor`, `flow_layout`, `path_field`, `waveform`, `scrollbar`,
-> `fonts`, `icons`, the theme helpers `app`) moved to `src/whisperwriter/ui/` (`ui/tokens.py`,
-> `ui/stylesheet.py`, `ui/motion.py`, `ui/LICENSES/`, `ui/widgets/`). The old module names here
-> are aliases of the moved modules, and this package is deleted when fomantic-qt has replaced
-> the rest of it (see `docs/superpowers/plans/2026-12-09-adopt-fomantic-qt.md`). The text
-> below describes the package as it was before the move.
+The adapter layer of #16 (`docs/superpowers/plans/2026-12-09-adopt-fomantic-qt.md`): a module here
+keeps the app's call shapes over a fomantic-qt component, or is an app-specific widget with no
+fomantic-qt counterpart (list and chip editors, path field, waveform, flow layout, field row,
+text area, `detach`). The in-repo Semantic UI package that these came from was emptied by #207;
+what is left in it (`semantic_qt.inputs` number inputs, `semantic_qt.labeled_input`, `semantic_qt.segment`) waits for fomantic-qt's
+`number_input.NumberInput` and `segment.Segment(attached='bottom')` to be adopted.
 
-A small, self-contained component set that reproduces [Semantic UI](https://semantic-ui.com/)
-2.5.0's look and behaviour one to one in Qt 6 widgets. It imports nothing but PySide6 and the
-Python standard library, so it can be lifted out of WhisperWriter as its own library.
+The component table below is the older description of the package these widgets came from; where
+a row says a component moved, that module is the one to read.
 
-Every colour, padding, radius and timing is copied from `semantic-ui-css` 2.5.0 (MIT) and kept in
-`tokens.py`, each group commented with the CSS file it comes from (a few values come from
-Fomantic-UI 2.9.4, also MIT). Both MIT texts are in `LICENSES/`; keep that folder when lifting
-the package out. Lengths Semantic gives in
-`em`/`rem` stay in those units and are converted against the application's base font
-(`tokens.px(em, base_px)`), so the proportions stay Semantic's at any font size.
+The in-repo look reproduces [Semantic UI](https://semantic-ui.com/) 2.5.0 (and Fomantic-UI 2.9.4)
+in Qt 6 widgets. Every colour, padding, radius and timing is copied from the CSS (MIT) and kept in
+`ui/tokens.py`, each group commented with the CSS file it comes from; both MIT texts are in
+`ui/LICENSES/`. Lengths Semantic gives in `em`/`rem` stay in those units and are converted against
+the application's base font (`tokens.px(em, base_px)`), so the proportions stay Semantic's at any
+font size.
 
 ## Using it
 
 ```python
-# inside WhisperWriter the package is whisperwriter.semantic_qt; lifted out, it is semantic_qt
-from whisperwriter.semantic_qt import build_stylesheet, Field
+from whisperwriter.ui.stylesheet import build_stylesheet
+from whisperwriter.ui.widgets.form import Field
 from whisperwriter.ui.widgets.toggle import Toggle   # #198: fomantic-qt's toggle (Checkbox)
 from PySide6.QtGui import QFontInfo
 

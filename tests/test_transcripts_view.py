@@ -1838,7 +1838,7 @@ class AutoScroll(Case):
 
 class Responsive(Case):
     """#80: two columns when the page is wide enough, one column otherwise, by the rule the
-    settings window's rows use (semantic_qt.RowLayout)."""
+    settings window's rows use (ui.widgets.field_row.RowLayout)."""
 
     def wide_view(self):
         record = self.transcript(n=3)
@@ -1876,7 +1876,7 @@ class Responsive(Case):
                 self.assertEqual(window.two_columns(), two)
 
     def test_the_break_is_the_one_of_the_settings_rows(self):
-        from whisperwriter.semantic_qt import RowLayout
+        from whisperwriter.ui.widgets.field_row import RowLayout
         window = self.wide_view()
         self.assertIsInstance(window.columns.row_layout, RowLayout)
         column = window.columns.row_layout.column_width()

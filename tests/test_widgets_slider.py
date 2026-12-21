@@ -196,7 +196,7 @@ class Input(unittest.TestCase):
     def test_a_hidden_slider_never_takes_a_key_even_after_an_enter(self):
         # Qt can send an enter to a slider that is hidden (a stale under-mouse widget). It must
         # not then hold the application-wide key filter and swallow arrows meant for others.
-        # (894a0fe fixed it in semantic_qt; fomantic-qt 0.8.0 carries the same fix.)
+        # (894a0fe fixed it in the app's own slider; fomantic-qt 0.8.0 carries the same fix.)
         w = make(self)
         w.hide()
         other = QWidget()

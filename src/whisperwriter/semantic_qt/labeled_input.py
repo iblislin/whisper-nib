@@ -15,8 +15,9 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
+from whisperwriter.ui.stylesheet import ROLE
+
 from .inputs import DecimalInput, NumberInput
-from .stylesheet import ROLE
 
 CONTROL_ROLE = 'labeled-input-control'
 LABEL_ROLE = 'input-label'

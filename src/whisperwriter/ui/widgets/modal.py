@@ -265,8 +265,8 @@ class Modal(fomantic_modal.Modal):
     @classmethod
     def confirm(cls, parent, title, text, yes=None, no=None):
         """Ask; True when the primary action (`yes`, default OK) was chosen."""
-        yes = yes if yes is not None else QCoreApplication.translate('semantic_qt', 'OK')
-        no = no if no is not None else QCoreApplication.translate('semantic_qt', 'Cancel')
+        yes = yes if yes is not None else QCoreApplication.translate('widgets', 'OK')
+        no = no if no is not None else QCoreApplication.translate('widgets', 'Cancel')
         m = cls(title, text, parent)
         m.add_action(no, REJECT)
         m.add_action(yes, ACCEPT, primary=True)
@@ -278,7 +278,7 @@ class Modal(fomantic_modal.Modal):
     @classmethod
     def message(cls, parent, title, text, ok=None):
         """Tell; one primary action (default OK) closes it."""
-        ok = ok if ok is not None else QCoreApplication.translate('semantic_qt', 'OK')
+        ok = ok if ok is not None else QCoreApplication.translate('widgets', 'OK')
         m = cls(title, text, parent)
         m.add_action(ok, ACCEPT, primary=True)
         try:

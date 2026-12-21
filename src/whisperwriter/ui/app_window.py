@@ -33,7 +33,7 @@ from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.dimmer import Dimmer
 from whisperwriter.ui.widgets.loader import Loader
 from whisperwriter.ui.widgets.table import Table
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button

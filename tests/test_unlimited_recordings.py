@@ -32,7 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.semantic_qt import NumberInput  # noqa: E402
+from whisperwriter.semantic_qt.inputs import NumberInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402

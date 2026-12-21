@@ -13,7 +13,7 @@ own tests and harness own the look: paddings, colours, widths):
   row (`tr.active`), the table keeping its tab stop;
 - the review focus of the family template: the app font, zh-TW text, the layout's width.
 
-Moved from tests/test_semantic_table.py (semantic_qt.Table, rc.5 items 6 and 21).
+Moved from tests/test_semantic_table.py (the former in-repo table, rc.5 items 6 and 21).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_table
 """

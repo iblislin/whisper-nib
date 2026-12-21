@@ -502,7 +502,7 @@ class G_TypingSetting(unittest.TestCase):
 
     def test_the_window_shows_a_number_input_from_0_to_1000_in_steps_of_10(self):
         from test_settings_conformance import ENVIRONMENTS, env_window
-        from whisperwriter.semantic_qt import LabeledInput
+        from whisperwriter.semantic_qt.labeled_input import LabeledInput
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_typing_ms']
         self.assertIsInstance(setting.widget, LabeledInput)

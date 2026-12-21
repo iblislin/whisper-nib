@@ -6,7 +6,7 @@
 The setting declares its start folder in its metadata, `ui(browse_start=...)`, never by name in
 the window: the model paths start in the models folder (models.models_dir(), created first when
 missing), the VAD model in the install dir's `models`, whisper-server in the install dir's
-`whisper.cpp`. The rules about the current value are semantic_qt.PathField.start_dir's
+`whisper.cpp`. The rules about the current value are ui.widgets.path_field.PathField.start_dir's
 (tests/test_semantic_path_field.py); here: the declarations, their resolution, and that the
 models folder is created at start-up (a failure is logged, not fatal).
 

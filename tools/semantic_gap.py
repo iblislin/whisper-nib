@@ -9,9 +9,9 @@ Two independent passes find the elements:
 
   (a) a LIVE walk: every window, page, modal and popup is built offscreen
       at its minimum size in zh-TW, and every widget in it is listed with its class, object
-      name, the semantic_qt component it is (if any), its dynamic properties and the states the
+      name, the app widget it is (if any), its dynamic properties and the states the
       stylesheet gives it (hover / pressed / focus / disabled / checked);
-  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whisperwriter/semantic_qt/.
+  (b) a SOURCE scan (AST) for raw Qt widgets created outside src/whisperwriter/ui/widgets/.
 
 `tools/semantic_gap_elements.py` is the hand-kept registry that says, per element kind, which
 Fomantic component and variation it is, its status (harness / styled / plain) and which states
@@ -213,7 +213,7 @@ FOMANTIC_PREFIX = 'fomantic_qt.'
 
 
 def element_key(row):
-    """The registry key of a widget: '<class>' or '<class>[role]' (semantic_qt classes keep
+    """The registry key of a widget: '<class>' or '<class>[role]' (the app's widget classes keep
     their own name; a plain Qt class is told apart by its semanticRole / variant)."""
     role = row.props.get('semanticRole')
     variant = row.props.get('semantic')
@@ -226,8 +226,9 @@ def element_key(row):
         return row.fomantic
     key = row.cls
     # #16 (Task A2): the widgets that moved to ui/widgets keep their registry names
-    if row.module.startswith(('whisperwriter.semantic_qt', 'whisperwriter.ui.widgets')):
-        key = f'semantic_qt.{row.cls}'
+    if row.module.startswith(('whisperwriter.semantic_qt.inputs', 'whisperwriter.semantic_qt.labeled_input',
+                              'whisperwriter.semantic_qt.segment', 'whisperwriter.ui.widgets')):
+        key = f'widgets.{row.cls}'
     if role:
         key += f'[{role}]'
     elif variant:
@@ -328,7 +329,9 @@ class Scenes:
         return rec, script
 
     def build(self):
-        from whisperwriter import semantic_qt as sq
+        from whisperwriter.semantic_qt.inputs import NumberInput
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whisperwriter.ui.widgets.form import Field
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter import update_ui
         from whisperwriter import updater
@@ -443,16 +446,16 @@ class Scenes:
         states = QWidget()
         states.setWindowTitle('states')
         column = QVBoxLayout(states)
-        normal = sq.Field('Number', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
-        errored = sq.Field('Number (error)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        normal = Field('Number', NumberInput(0, 10, 1, 5), 'a tooltip')
+        errored = Field('Number (error)', NumberInput(0, 10, 1, 5), 'a tooltip')
         errored.set_error('out of range')
-        off = sq.Field('Number (disabled)', sq.NumberInput(0, 10, 1, 5), 'a tooltip')
+        off = Field('Number (disabled)', NumberInput(0, 10, 1, 5), 'a tooltip')
         off.set_enabled_with_reason(False, 'only with another setting')
         done = TinyProgress()
         done.set_percent(100)
-        chips = sq.ChipEditor()
+        chips = ChipEditor()
         chips.set_text('alpha, beta')
-        keycaps = sq.ChipEditor(keycap=True)
+        keycaps = ChipEditor(keycap=True)
         keycaps.set_text('alpha, beta')
         for widget in (normal, errored, off, done, chips, keycaps):
             column.addWidget(widget)
@@ -544,8 +547,8 @@ def _root_name(func):
 
 
 def raw_widgets_in_source(package=PACKAGE):
-    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/semantic_qt/
-    and src/whisperwriter/ui/widgets/ (a call is a creation; an isinstance check or an import is not).
+    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/ui/widgets/
+    and the semantic_qt remnant (semantic_qt.inputs, semantic_qt.labeled_input, semantic_qt.segment) (a call is a creation; an isinstance check or an import is not).
 
     A constructor of a fomantic_qt class is not a raw Qt widget even when its name is one Qt also
     has (#16, Task A3): calls through a name or module alias imported from fomantic_qt are skipped."""
@@ -558,7 +561,8 @@ def raw_widgets_in_source(package=PACKAGE):
                 continue
             path = os.path.join(root, name)
             rel = os.path.relpath(path, package).replace(os.sep, '/')
-            if rel.startswith(('semantic_qt/', 'ui/widgets/')):
+            if rel.startswith(('semantic_qt/inputs.py', 'semantic_qt/labeled_input.py', 'semantic_qt/segment.py',
+                               'ui/widgets/')):
                 continue
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())

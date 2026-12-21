@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.widgets.waveform import AudioTimeline, Waveform, format_time, peaks_for_bars  # noqa: E402
 
 
@@ -46,7 +46,7 @@ class WaveformCase(unittest.TestCase):
 
     def test_depends_only_on_pyside6_and_the_app_theme(self):
         """The waveform is the app's own widget (#16, Task A2 moved it to ui/widgets): it may use
-        the app's tokens, stylesheet and motion, and must not lean on semantic_qt, which is
+        the app's tokens, stylesheet and motion, and must not lean on the in-repo Semantic UI package, which is
         being replaced."""
         path = os.path.join(REPO, 'src', 'whisperwriter', 'ui', 'widgets', 'waveform.py')
         with open(path, encoding='utf-8') as f:

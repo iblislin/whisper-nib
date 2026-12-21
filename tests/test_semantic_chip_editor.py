@@ -32,9 +32,12 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import ChipEditor, build_stylesheet, has_error_state, tokens  # noqa: E402
-from whisperwriter.semantic_qt.chip_editor import CHIP_MIME  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import CHIP_MIME  # noqa: E402
+from whisperwriter.ui.stylesheet import ERROR, ROLE  # noqa: E402
 
 
 class Base(unittest.TestCase):

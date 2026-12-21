@@ -8,10 +8,10 @@ Two checks:
 
 - static: every QWidget class named in the code under src/ is styled by the application
   stylesheet (a rule whose subject is that class or one of its Qt base classes, with no
-  property qualifier), is a plain container, is replaced by a semantic_qt component, or is
+  property qualifier), is a plain container, is replaced by an app widget (ui/widgets), or is
   on an explicit exception list;
 - live: every widget in the live widget tree of each window (settings, main, status,
-  correction popup, the eval tool's two windows, and the semantic_qt components) is reached by
+  correction popup, the eval tool's two windows, and the ui/widgets components) is reached by
   a stylesheet rule -- the app's or one its ancestors set -- matched on its class chain, its
   dynamic properties and its object name, or is a plain container.
 
@@ -54,7 +54,7 @@ CONTAINERS = {'QWidget', 'QMainWindow', 'QFrame', 'QStackedWidget', 'QScrollArea
 # The tray icon is not a QWidget; its QMenu is styled.
 NATIVE = {'QFileDialog': 'the OS file picker, native on purpose'}
 
-# Named only inside the semantic_qt component that themes it.
+# Named only inside the ui/widgets component that themes it.
 REPLACED = {}
 
 # Still unstyled, each with the wave that removes it. The test fails when an entry is no
@@ -238,7 +238,7 @@ class Static(unittest.TestCase):
                 continue
             problems.append(f'{name} in {sorted(files)}')
         self.assertEqual(problems, [], 'style it in ui/stylesheet.py, replace it with a '
-                                       'semantic_qt component, or list it with a reason')
+                                       'ui/widgets component, or list it with a reason')
 
     def test_pending_entries_are_still_needed(self):
         stale = [name for name in PENDING if name in self.subjects or name not in self.used]
@@ -270,7 +270,9 @@ class Live(unittest.TestCase):
 
     @classmethod
     def build_windows(cls):
-        from whisperwriter import semantic_qt as sq
+        from whisperwriter.semantic_qt.labeled_input import number_with_unit
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
+        from whisperwriter.ui.widgets.path_field import PathField
         from PySide6.QtWidgets import QVBoxLayout
         from whisperwriter.ui import correction_popup as cp
         from whisperwriter.evalset import ui as eval_ui
@@ -295,15 +297,15 @@ class Live(unittest.TestCase):
         progress = TinyProgress()
         progress.set_percent(40)
         column.addWidget(progress)
-        chips = sq.ChipEditor()
+        chips = ChipEditor()
         chips.set_text('a, b')
         column.addWidget(chips)
-        keys = sq.ChipEditor(keycap=True, adder=False, add_widget=QPushButton('錄製'))
+        keys = ChipEditor(keycap=True, adder=False, add_widget=QPushButton('錄製'))
         keys.set_text('ctrl+shift+space')
         column.addWidget(keys)
-        column.addWidget(sq.PathField(default_text=lambda: '/tmp'))
-        column.addWidget(sq.number_with_unit(0, 10, 1, 5, '秒'))
-        windows['semantic_qt components'] = modal
+        column.addWidget(PathField(default_text=lambda: '/tmp'))
+        column.addWidget(number_with_unit(0, 10, 1, 5, '秒'))
+        windows['ui/widgets components'] = modal
         return windows
 
     def test_the_matcher_sees_styled_and_unstyled_widgets(self):

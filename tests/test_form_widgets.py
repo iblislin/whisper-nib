@@ -1,16 +1,15 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-The generic Semantic UI components in src/whisperwriter/semantic_qt/: self-contained, keyboard-operable,
-wheel-safe, and the list editor's round trip.
+The generic Semantic UI form widgets (number inputs, text area, list editor): wheel-safe, focus fade,
+and the list editor's round trip.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_semantic_qt.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_form_widgets.py
 """
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
-import ast
 import os
 import sys
 import unittest
@@ -30,14 +29,11 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # n
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import semantic_qt  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    Column, DecimalInput, FocusFade, ListEditor, NumberInput,
-    TextArea, TOGGLE, has_error_state,
-)
-from whisperwriter.semantic_qt import tokens  # noqa: E402
-
-PACKAGE = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt')
+from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 
 
 def wheel(widget, steps=1):
@@ -46,63 +42,6 @@ def wheel(widget, steps=1):
                         QPoint(0, 120 * steps), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
     QApplication.sendEvent(widget, event)
     return event
-
-
-class SelfContained(unittest.TestCase):
-    """The package is meant to be extracted as its own library: PySide6 + stdlib only."""
-
-    def test_imports_only_pyside6_stdlib_and_itself(self):
-        allowed_roots = {'PySide6', 'html', 'math', 're', 'os', 'sys', 'enum', 'typing', 'functools',
-                         'shutil', 'subprocess', 'ctypes',      # motion.py: the OS motion setting
-                         'importlib'}                           # __init__: the lazy moved names
-        # #16 (Task A2): the modules that moved to whisperwriter.ui leave an alias behind, and
-        # form.py takes the colour helpers from their new home. These are the ONLY files that
-        # may name whisperwriter.ui, until Task Z deletes the package; any other file doing so
-        # is a new dependency on the app and fails here.
-        temporary_ui_imports = {
-            'app.py', 'chip_editor.py', 'field_row.py', 'flow_layout.py', 'fonts.py', 'form.py',
-            'icons.py', 'inputs.py', 'list_editor.py', 'motion.py', 'path_field.py', 'scrollbar.py', 'stylesheet.py',
-            'tokens.py', 'waveform.py',
-        }
-        files = [f for f in os.listdir(PACKAGE) if f.endswith('.py')]
-        self.assertGreaterEqual(len(files), 7, 'control: the package files are found')
-        names_ui = set()
-        for name in files:
-            with open(os.path.join(PACKAGE, name), encoding='utf-8') as f:
-                tree = ast.parse(f.read())
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    roots = {a.name.split('.')[0] for a in node.names}
-                elif isinstance(node, ast.ImportFrom):
-                    if node.level:      # relative: inside the package
-                        continue
-                    if node.module.startswith('whisperwriter.ui'):
-                        names_ui.add(name)
-                        continue
-                    roots = {node.module.split('.')[0]}
-                else:
-                    continue
-                self.assertLessEqual(roots, allowed_roots, f'{name}: {roots}')
-        self.assertEqual(names_ui, temporary_ui_imports)
-
-    def test_every_file_carries_the_apache_header(self):
-        for name in sorted(os.listdir(PACKAGE)):
-            if not name.endswith(('.py', '.md')):
-                continue
-            with open(os.path.join(PACKAGE, name), encoding='utf-8') as f:
-                head = f.read().split('\n')[:2]
-            self.assertIn('Copyright 2026 Iblis Lin <iblis@apache.org>', head[0], name)
-            self.assertIn('SPDX-License-Identifier: Apache-2.0', head[1], name)
-
-    def test_readme_lists_every_exported_component(self):
-        with open(os.path.join(PACKAGE, 'README.md'), encoding='utf-8') as f:
-            readme = f.read()
-        for name in ('ListEditor', 'TextArea', 'NumberInput',
-                     'DecimalInput', 'Field', 'PromptLabel', 'FocusFade', 'popup_text',
-                     'ChipEditor', 'LabeledInput', 'PathField',
-                     'ScrollbarFade', 'install_theme_helpers'):
-            self.assertIn(f'`{name}`', readme, name)
-            self.assertIn(name, semantic_qt.__all__ + ['PromptLabel'], name)
 
 
 class WheelOnlyWhenFocused(unittest.TestCase):

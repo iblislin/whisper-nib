@@ -30,7 +30,8 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import Field, NumberInput  # noqa: E402
+from whisperwriter.semantic_qt.inputs import NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
 
 from whisperwriter.ui import typing_preview  # noqa: E402
 from whisperwriter.ui.transcript_box import grapheme_ends  # noqa: E402

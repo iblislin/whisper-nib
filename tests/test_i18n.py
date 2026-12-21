@@ -247,7 +247,7 @@ class E_Plurals(unittest.TestCase):
         use_language('en')
         self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 1), '1 word')
         self.assertEqual(i18n.translate('settings_widgets', '%n word(s)', '', 2), '2 words')
-        self.assertEqual(i18n.translate('semantic_qt', '%n item(s)', '', 0), '0 items')
+        self.assertEqual(i18n.translate('widgets', '%n item(s)', '', 0), '0 items')
 
     def test_zh_tw(self):
         from i18n_support import use_language

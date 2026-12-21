@@ -42,10 +42,12 @@ from PySide6.QtWidgets import (  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import semantic_qt as sq  # noqa: E402
-from whisperwriter.semantic_qt.waveform import Waveform  # noqa: E402
-from whisperwriter.semantic_qt import tokens  # noqa: E402
-from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
+from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.form_state import set_error_state  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui.widgets.waveform import Waveform  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -100,9 +102,9 @@ class InputHover(Themed):
     def inputs(self):
         return {
             'QLineEdit': QLineEdit('abc'),
-            'NumberInput': sq.NumberInput(0, 10, 1, 5),
-            'DecimalInput': sq.DecimalInput(0, 1, 0.1, 0.5, 1),
-            'TextArea': sq.TextArea('abc', rows=2),
+            'NumberInput': NumberInput(0, 10, 1, 5),
+            'DecimalInput': DecimalInput(0, 1, 0.1, 0.5, 1),
+            'TextArea': TextArea('abc', rows=2),
             'QPlainTextEdit': QPlainTextEdit('abc'),
         }
 
@@ -130,7 +132,7 @@ class InputHover(Themed):
     def test_the_error_look_wins_over_hover(self):
         for name, widget in self.inputs().items():
             self.keep(widget)
-            sq.set_error_state(widget, True)
+            set_error_state(widget, True)
             self.assertTrue(near(edge(widget, hovered=True), blend(tokens.ERROR_BORDER, self.under(widget))), name)
 
     def test_focus_is_defined_after_hover_so_it_wins(self):

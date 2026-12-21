@@ -39,7 +39,7 @@ class EvalToolColours(unittest.TestCase):
 
     def test_status_colours_are_tokens(self):
         from whisperwriter.evalset import ui
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         self.assertIn(tokens.ERROR_TEXT, ui.ERROR_STYLE)
         self.assertIn(tokens.LABEL_TEXT, ui.INFO_STYLE)
 

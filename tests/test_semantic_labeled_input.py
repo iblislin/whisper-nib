@@ -26,11 +26,13 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # n
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import (  # noqa: E402
-    DecimalInput, Field, LabeledInput, NumberInput, build_stylesheet, has_error_state,
-    number_with_unit, set_error_state, tokens,
-)
-from whisperwriter.semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
+from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.semantic_qt.labeled_input import LabeledInput, number_with_unit  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state, set_error_state  # noqa: E402
+from whisperwriter.ui.stylesheet import ERROR, ROLE  # noqa: E402
 
 
 def close(a, b, tolerance=3):
@@ -128,7 +130,7 @@ class LabelOnBothSides(Themed):
         from PySide6.QtGui import QIcon, QPixmap
         pixmap = QPixmap(14, 14)
         pixmap.fill(QColor('#000000'))
-        from whisperwriter.semantic_qt.form import FocusFade
+        from whisperwriter.ui.widgets.form_state import FocusFade
         control = QLineEdit('12')
         FocusFade.install(control)
         return LabeledInput(control, 'min', icon=QIcon(pixmap), icon_side=14)

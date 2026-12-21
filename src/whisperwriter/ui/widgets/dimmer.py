@@ -25,7 +25,7 @@ What fomantic-qt's dimmer leaves to the owner, and this class does
 from fomantic_qt import dimmer as fomantic_dimmer
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt
 
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 
 
 class Dimmer(fomantic_dimmer.Dimmer):

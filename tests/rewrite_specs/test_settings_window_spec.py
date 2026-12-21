@@ -58,15 +58,19 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    ChipEditor, DecimalInput, Field, FieldRow, FocusFade,
-    LabeledInput, ListEditor, NumberInput, TextArea, has_error_state,
-)
+from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.semantic_qt.labeled_input import LabeledInput  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT  # noqa: E402
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402

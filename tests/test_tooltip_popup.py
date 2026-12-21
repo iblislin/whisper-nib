@@ -620,7 +620,7 @@ class NeverStuck(Base):
 
 class Form(Base):
     def test_a_setting_description_is_plain_text_so_the_popup_can_show_it(self):
-        from whisperwriter.semantic_qt import Field
+        from whisperwriter.ui.widgets.form import Field
         edit = QLineEdit(self.window)
         field = Field('Label', edit, 'what it does')
         self.addCleanup(field.deleteLater)

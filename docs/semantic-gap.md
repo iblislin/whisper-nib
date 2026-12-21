@@ -11,7 +11,7 @@ Counted per element KIND (containers are not counted); the platform elements del
 | start of rc.5 | 9 | 39 | 7 | 55 |
 | after rc.5 | 9 | 42 | 4 | 55 |
 
-Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
+Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by an app-owned widget) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
 The walk covered **27** scenes. Widgets of a `plain` element in them: none. (Widget counts are not in this document: they follow the machine, e.g. how many rows the diagnostics table has; `tools/semantic_gap.py --walk` prints them.)
 
@@ -19,7 +19,7 @@ States still **missing** where Fomantic defines them and the application can rea
 
 ## Legend
 
-- **harness**: the widget IS a `fomantic_qt` class (the walk reports it as `fomantic_qt.<module>.<Class>`, #16) and fomantic-qt (`coverage.yaml`) has a component with a harness for this component AND variation; the row names it. An element still drawn by `semantic_qt` is `styled`, with `harness after #16 F<n>` in its notes.
+- **harness**: the widget IS a `fomantic_qt` class (the walk reports it as `fomantic_qt.<module>.<Class>`, #16) and fomantic-qt (`coverage.yaml`) has a component with a harness for this component AND variation; the row names it. An element still drawn by an app-owned widget is `styled`, with `harness after #16 F<n>` in its notes.
 - **styled**: approximated by our theme (values from the Fomantic CSS, `docs/ui-theme.md`), no harness verifies this variation, or the element is app-specific.
 - **plain**: the plain Qt look, or absent where Fomantic has the element.
 - states: `yes` present; **no** missing (Fomantic defines it and the application can reach it); `n/a` Fomantic has none for this component or the application never shows it. `active` is the pressed look, or the selected / on look Fomantic calls `.active`.
@@ -116,15 +116,15 @@ Notes per element:
 - **Tooltip**: a fomantic-qt `Popup` since #25 (F10), created on demand by ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip
 - **Dividing header**: fomantic-qt's `Header(dividing=True, width=None)` inside the margins header.css gives a header (ui/widgets/header.py, #16 F7); the settings sections, the status page, the vertical tabs' group titles
 - **Vertical tabs pane**: the harness has default, basic, raised, stacked and padded segments
-- **Mode segment**: 0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation
+- **Mode segment**: 0.2.1 #59: the settings of the mode a widgets.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation
 - **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
 - **Plain text**: text colour is the palette's WindowText
 - **Waveform seek bar**: ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
 - **Slider**: #16 F9: `ui/widgets/slider.py` `Slider(FomanticSlider)`, width=None so it follows its layout; the thumb lights (#F2F2F2, 0.3 s `ease`) under the pointer and while the slider has focus; disabled paints the whole slider at 0.5 opacity as one group (slider.css `.ui.disabled.slider`). The read-out beside it is a plain label inside `ui/widgets/slider.py` `LabeledSlider`
 - **Recording badge**: drawn by ui/rec_indicator.py, pulses while recording (no Fomantic pulse)
 - **Page logo**: ui/app_window.py (rc.6 item 4): the engraved logo at the top of the 狀態 and 診斷 pages, rendered by icons.logo_pixmap; a picture has no states
-- **Activity heatmap grid**: ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring and a popup tooltip; the metric is chosen by three semantic_qt.LabeledButtonGroup totals under it
-- **Token rate chart**: ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y from 0, X from dictation 1; the hovered point is ringed and named in a popup tooltip; the length is chosen by a semantic_qt.ButtonGroup above it
+- **Activity heatmap grid**: ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring and a popup tooltip; the metric is chosen by three widgets.LabeledButtonGroup totals under it
+- **Token rate chart**: ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y from 0, X from dictation 1; the hovered point is ringed and named in a popup tooltip; the length is chosen by a widgets.ButtonGroup above it
 - **Tray menu**: item hover is `QMenu::item:selected`
 
 ### Not widgets in the tree
@@ -138,7 +138,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `semantic_qt.AudioTimeline`, `semantic_qt.ChipEditor`, `semantic_qt.FieldRow`, `semantic_qt.LabeledSlider`, `semantic_qt.Dropdown`, `semantic_qt.EditableDropdown`, `semantic_qt.ListEditor`, `semantic_qt.DividingHeader`, `semantic_qt._Header`, `semantic_qt.VerticalTabs`, `semantic_qt._ChipArea`, `semantic_qt._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -172,7 +172,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **recording badge**: Recording badge
 - **tray menu**: Tray menu
 
-## Source scan: raw Qt widgets created outside `src/whisperwriter/semantic_qt/`
+## Source scan: raw Qt widgets created outside `src/whisperwriter/ui/widgets/`
 
 Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. A raw widget is fine when the stylesheet styles its class; the column says which element it becomes.
 

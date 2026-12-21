@@ -1,52 +1,12 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-semantic_qt: Semantic UI 2.5.0 components for PySide6 (Qt 6).
+semantic_qt: what is left of the in-repo Semantic UI widgets (#16, Task Z, #207).
 
-Self-contained: imports nothing but PySide6 and the standard library. See README.md for the
-component list and their Semantic UI counterparts.
-
-#16 (Task A2): the app-owned modules (tokens, stylesheet, motion, fonts, scrollbar, theme
-helpers, icons, flow layout, waveform, list editor, chip editor, path field) moved to
-whisperwriter.ui; the old module names are aliases of the moved modules and go with this
-package in Task Z. The list editor, chip editor and path field build on this package's form
-module, so their names are resolved on first use (`__getattr__`) instead of
-being imported here: importing them eagerly would make this package and theirs wait for each
-other when the moved module is the first one imported.
+Every module that was only an alias of a moved one is gone, and the app-specific widgets live in
+`whisperwriter.ui.widgets`. Three modules stay until fomantic-qt's counterparts are adopted:
+`inputs` (NumberInput, DecimalInput: `fomantic_qt.number_input.NumberInput`), `labeled_input`
+(LabeledInput, IconLabel, number_with_unit: its unit label and left icon label) and `segment`
+(AttachedSegment: `fomantic_qt.segment.Segment(attached='bottom')`). Import them from their
+modules; this package exports nothing itself.
 """
-from .app import ThemeHelpers, install_theme_helpers, remove_theme_helpers, theme_helpers
-from .field_row import FieldRow, RowLayout
-from .fonts import base_font, pin_base_font
-from .form import (
-    Field, FocusFade, PromptLabel, has_error_state, popup_text, set_error_state, set_note,
-)
-from .inputs import DecimalInput, NumberInput, TextArea
-from .labeled_input import IconLabel, LabeledInput, number_with_unit
-from .scrollbar import ScrollbarFade
-from .segment import AttachedSegment
-from .stylesheet import build_stylesheet
-
-__all__ = [
-    'AttachedSegment', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Field', 'FieldRow', 'FocusFade',
-    'IconLabel', 'LabeledInput', 'ListEditor', 'base_font', 'number_with_unit', 'pin_base_font',
-    'NumberInput', 'PathField', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
-    'build_stylesheet', 'has_error_state', 'install_theme_helpers',
-    'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_note',
-    'theme_helpers',
-]
-
-
-_MOVED_LAZY = {
-    'Chip': 'chip_editor', 'ChipEditor': 'chip_editor',
-    'Column': 'list_editor', 'ListEditor': 'list_editor', 'TEXT': 'list_editor',
-    'TOGGLE': 'list_editor',
-    'PathField': 'path_field',
-}
-
-
-def __getattr__(name):
-    module = _MOVED_LAZY.get(name)
-    if module is None:
-        raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
-    import importlib
-    return getattr(importlib.import_module(f'{__name__}.{module}'), name)

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget  # noqa
 
 app = QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.widgets import vertical_tabs  # noqa: E402
 from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs  # noqa: E402
 from whisperwriter.ui import motion, theme  # noqa: E402

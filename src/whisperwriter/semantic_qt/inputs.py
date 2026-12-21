@@ -1,20 +1,20 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Semantic UI inputs: number inputs and the form textarea (the dropdown and the text input moved
-to `ui/widgets/inputs.py` with #16, Task F3).
+Semantic UI number inputs (the dropdown and the text input moved to `ui/widgets/inputs.py` with
+#16, Task F3; the textarea to `ui/widgets/text_area.py`, #207).
+
+PENDING (#207): this module is one of the few left in `semantic_qt/`. fomantic-qt's
+`number_input.NumberInput` is the counterpart; the number-input family has not been migrated yet.
 
 Number inputs change their value with the mouse wheel only while they have keyboard focus;
 otherwise the wheel event goes to the parent, so scrolling a long form never edits a value by
 accident.
 """
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QDoubleSpinBox, QPlainTextEdit, QSpinBox
+from PySide6.QtWidgets import QDoubleSpinBox, QSpinBox
 
-from . import tokens
 from whisperwriter.ui.widgets.form_state import FocusFade
-from .stylesheet import ROLE
 
 
 class _WheelOnlyWhenFocused:
@@ -75,34 +75,3 @@ class DecimalInput(_ResyncOnShow, _WheelOnlyWhenFocused, QDoubleSpinBox):
         if value is not None:
             self.setValue(float(value))
         FocusFade.install(self)
-
-
-class TextArea(QPlainTextEdit):
-    """`.ui.form textarea`: Semantic padding and line height, `rows` lines tall.
-
-    Tab moves the focus on (a form field, not a code editor).
-    """
-
-    def __init__(self, text='', rows=4, parent=None):
-        super().__init__(parent)
-        self.setProperty(ROLE, 'textarea')
-        self.setTabChangesFocus(True)
-        self.setPlainText(text or '')
-        self._rows = rows
-        FocusFade.install(self)
-        self._fit_rows()
-
-    def _fit_rows(self):
-        fm = QFontMetrics(self.font())
-        base_px = max(1, self.fontInfo().pixelSize())
-        line = max(fm.lineSpacing(), round(base_px * tokens.TEXTAREA_LINE_HEIGHT))
-        pad = 2 * tokens.px(tokens.TEXTAREA_PADDING_EM[0], base_px)
-        self.setFixedHeight(self._rows * line + pad + 2 * self.frameWidth() + 2 * round(self.document().documentMargin()))
-
-    def changeEvent(self, event):
-        super().changeEvent(event)
-        if event.type() == event.Type.FontChange:
-            self._fit_rows()
-
-    def text(self):
-        return self.toPlainText()

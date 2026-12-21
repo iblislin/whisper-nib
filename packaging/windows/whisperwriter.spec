@@ -154,19 +154,12 @@ hiddenimports = [
     'whisperwriter.ui.correction_popup', 'whisperwriter.ui.rec_indicator',
     'whisperwriter.ui.settings_window', 'whisperwriter.ui.settings_widgets',
     'whisperwriter.ui.theme',
-    # the Semantic UI component package the settings window is built from
-    'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.tokens',
-    'whisperwriter.semantic_qt.stylesheet', 'whisperwriter.semantic_qt.form',
-    'whisperwriter.semantic_qt.inputs',
-    'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
-    'whisperwriter.semantic_qt.chip_editor',
-    'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
-    'whisperwriter.semantic_qt.path_field',
-    'whisperwriter.semantic_qt.scrollbar',
-    'whisperwriter.semantic_qt.waveform',
+    # #207: what is left of the in-repo Semantic UI package (number inputs, labeled input,
+    # attached segment) until fomantic-qt's counterparts are adopted
+    'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.inputs',
+    'whisperwriter.semantic_qt.labeled_input', 'whisperwriter.semantic_qt.segment',
     'whisperwriter.ui.widgets.table',      # #205: the app's table over fomantic-qt's
-    # #16 A2: the app-owned widgets and helpers that moved out of semantic_qt (the old module
-    # names above are aliases of these)
+    # #16 A2, #207: the app-owned widgets and helpers
     'whisperwriter.ui.tokens', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.motion',
     'whisperwriter.ui.widgets', 'whisperwriter.ui.widgets.colour',
     'whisperwriter.ui.widgets.fonts', 'whisperwriter.ui.widgets.theme_helpers',
@@ -176,6 +169,7 @@ hiddenimports = [
     'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
     'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
     'whisperwriter.ui.widgets.slider',
+    'whisperwriter.ui.widgets.detach', 'whisperwriter.ui.widgets.text_area',
     # #16 F4: the form states of the stylesheet inputs and the row of side-by-side fields
     'whisperwriter.ui.widgets.form', 'whisperwriter.ui.widgets.form_state',
     'whisperwriter.ui.widgets.field_row',

@@ -12,7 +12,7 @@ dimmer that is removed) inside a shown window, with the `ShownWindows` recorder 
 requires that no top-level widget is shown.
 
 The last test is a scan: `src/` has no bare `setParent(None)`; it goes through
-`whisperwriter.semantic_qt.detach.detach`, which hides first.
+`whisperwriter.ui.widgets.detach.detach`, which hides first.
 
 Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_detached_widgets_show_no_window.py
 """
@@ -41,7 +41,8 @@ from test_settings_widgets import patched_config  # noqa: E402
 from test_status_page import FACTS  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter import resources  # noqa: E402
-from whisperwriter import semantic_qt as sq  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
 from whisperwriter.ui import app_window, correction_panel  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button, is_loading, set_loading  # noqa: E402
@@ -181,7 +182,7 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
     def test_a_field_that_loses_its_badge_shows_no_window(self):
         for title in ('Input method', None):
             with self.subTest(title=title):
-                field = self.host(sq.Field(title, QLabel('control')), height=200)
+                field = self.host(Field(title, QLabel('control')), height=200)
                 field.set_badge('Restart required')
                 settle()
 
@@ -213,7 +214,7 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
 
     # ui/widgets/chip_editor.py ---------------------------------------------------------------
     def test_a_chip_editor_that_loses_chips_shows_no_window(self):
-        editor = self.host(sq.ChipEditor(), height=300)
+        editor = self.host(ChipEditor(), height=300)
         editor.set_rows([('a',), ('b',), ('c',), ('d',)])
         settle()
 
@@ -246,7 +247,7 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
     def test_no_source_file_detaches_a_widget_with_a_bare_set_parent_none(self):
         """Every removal goes through `detach` (which hides first); the one file allowed to call
         `setParent(None)` is the helper itself."""
-        allowed = {os.path.join('semantic_qt', 'detach.py')}
+        allowed = {os.path.join('ui', 'widgets', 'detach.py')}
         pattern = re.compile(r'\bsetParent\(\s*None\s*\)')
         found, scanned = [], 0
         for folder, _dirs, files in os.walk(SRC):
@@ -263,12 +264,12 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
                         if pattern.search(line.split('#', 1)[0]):
                             found.append(f'{relative}:{n}')
         self.assertGreater(scanned, 50, 'the scan read almost nothing')
-        self.assertEqual(found, [], 'use whisperwriter.semantic_qt.detach.detach(widget): ' + ', '.join(found))
+        self.assertEqual(found, [], 'use whisperwriter.ui.widgets.detach.detach(widget): ' + ', '.join(found))
 
     def test_the_scan_finds_a_bare_call_when_there_is_one(self):
         """The control of the scan: the helper itself holds the call, so a scan that did not
         look at it would be the one that found nothing."""
-        with open(os.path.join(SRC, 'semantic_qt', 'detach.py'), encoding='utf-8') as f:
+        with open(os.path.join(SRC, 'ui', 'widgets', 'detach.py'), encoding='utf-8') as f:
             self.assertRegex(f.read(), r'setParent\(\s*None\s*\)')
 
 

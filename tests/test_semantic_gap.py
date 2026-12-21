@@ -71,14 +71,14 @@ class Walk(unittest.TestCase):
         self.assertTrue({'模型', '錄音', '後處理', '其他', '更新', '關於', '診斷', '修正'} <= titles, titles)
 
     def test_the_walk_reports_states_for_widgets_it_knows_have_them(self):
-        buttons = [r for r in self.rows if r.key() == 'semantic_qt._TabButton[vtab]']      # a raw button
+        buttons = [r for r in self.rows if r.key() == 'widgets._TabButton[vtab]']      # a raw button
         self.assertTrue(buttons)
         self.assertTrue(all({'hover', 'focus', 'pressed', 'disabled'} <= r.states for r in buttons))
 
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _line, cls in self.raw}
         self.assertIn('QLabel', classes)              # control: known to be created in src/whisperwriter/ui
-        self.assertTrue(all(not path.startswith(('semantic_qt/', 'ui/widgets/')) for path, _l, _c in self.raw))
+        self.assertTrue(all(not path.startswith(('semantic_qt/inputs.py', 'semantic_qt/labeled_input.py', 'semantic_qt/segment.py', 'ui/widgets/')) for path, _l, _c in self.raw))
 
     # -- the registry against the walk ---------------------------------------------------------
     def test_registry_and_walk_agree(self):
@@ -181,7 +181,7 @@ class FomanticClaims(unittest.TestCase):
         row = fake_row('fomantic_qt.button', 'Button')
         self.assertEqual(row.key(), 'fomantic_qt.button.Button')
         # control: the same class name from the old package keeps its old key
-        self.assertEqual(fake_row('whisperwriter.semantic_qt.buttons', 'Buttons').key(), 'semantic_qt.Buttons')
+        self.assertEqual(fake_row('whisperwriter.ui.widgets.buttons', 'Buttons').key(), 'widgets.Buttons')
 
     def test_an_adapter_over_a_fomantic_class_is_reported_as_that_class(self):
         # #198: `Toggle(Checkbox)` lives in the app's ui/widgets but IS a fomantic_qt Checkbox
@@ -192,7 +192,7 @@ class FomanticClaims(unittest.TestCase):
         self.assertEqual(gap.problems([row], [entry]), [])
         # control: the same row without the fomantic base class keeps the app's key
         plain = fake_row('whisperwriter.ui.widgets.toggle', 'Toggle')
-        self.assertEqual(plain.key(), 'semantic_qt.Toggle')
+        self.assertEqual(plain.key(), 'widgets.Toggle')
 
     def test_the_live_walk_finds_the_fomantic_class_of_an_adapter(self):
         # describe() reads it off the widget's MRO. The classes are stand-ins with the modules
@@ -218,7 +218,7 @@ class FomanticClaims(unittest.TestCase):
                             for line in found), found)
 
     def test_a_harness_row_must_be_a_fomantic_widget(self):
-        for module, cls, key in (('whisperwriter.semantic_qt.buttons', 'Buttons', 'semantic_qt.Buttons'),
+        for module, cls, key in (('whisperwriter.ui.widgets.buttons', 'Buttons', 'widgets.Buttons'),
                                  ('PySide6.QtWidgets', 'QLineEdit', 'QLineEdit')):
             found = gap.problems([fake_row(module, cls)], [self.harness_entry([key])])
             self.assertTrue(any(key in line and 'fomantic_qt' in line for line in found), (key, found))
@@ -229,10 +229,10 @@ class FomanticClaims(unittest.TestCase):
 
     def test_a_harness_row_mixing_both_libraries_is_reported(self):
         rows = [fake_row('fomantic_qt.button', 'Button'),
-                fake_row('whisperwriter.semantic_qt.buttons', 'Buttons')]
-        entry = self.harness_entry(['fomantic_qt.button.Button', 'semantic_qt.Buttons'])
+                fake_row('whisperwriter.ui.widgets.buttons', 'Buttons')]
+        entry = self.harness_entry(['fomantic_qt.button.Button', 'widgets.Buttons'])
         found = gap.problems(rows, [entry])
-        self.assertTrue(any('semantic_qt.Buttons' in line for line in found), found)
+        self.assertTrue(any('widgets.Buttons' in line for line in found), found)
 
     def test_a_fomantic_constructor_is_not_a_raw_qt_widget(self):
         import tempfile

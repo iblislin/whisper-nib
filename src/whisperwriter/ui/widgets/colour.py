@@ -4,7 +4,7 @@
 Colour and text helpers every window shares: a QColor from a token, tooltip text wrapped like a
 Fomantic popup, and a note line's level.
 
-They were part of `semantic_qt/form.py` (#16, Task A2 moved them here: none of them has a
+They were part of the former in-repo form module (#16, Task A2 moved them here: none of them has a
 fomantic-qt counterpart, and every window uses them whichever widget library draws its boxes).
 """
 import html

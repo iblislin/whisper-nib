@@ -1,15 +1,15 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-WhisperWriter-specific settings widgets, composed from the generic `semantic_qt` components:
+WhisperWriter-specific settings widgets, composed from the generic `ui.widgets` components:
 
 - KeyCaptureButton: 「錄製」 records a hotkey with the app's own key listener (key_capture.py);
 - HotkeyListEditor: activation_key, a list of recorded chords;
 - WinHotkeyInput: correction_popup.hotkey, one recorded Windows hotkey;
 - SoundDeviceInput: the present input devices plus 系統預設（目前：<name>）, with a refresh;
-- SettingPathField: a path chosen with the native picker, never typed (semantic_qt.PathField),
+- SettingPathField: a path chosen with the native picker, never typed (ui.widgets.path_field.PathField),
   with a note while an environment variable overrides it;
-- the parse / serialise / validate functions that make semantic_qt.ListEditor edit hotwords,
+- the parse / serialise / validate functions that make ui.widgets.list_editor.ListEditor edit hotwords,
   opencc_keep and the replacements DSL: they load and save a list of items (rc.8: the stored
   form of these settings); a comma-separated string is still read, as the loader reads it.
 """
@@ -571,7 +571,7 @@ ENV_OVERRIDE_NOTE = QT_TRANSLATE_NOOP(
 
 
 class SettingPathField(PathField):
-    """A path setting (ui-design.md: never typed): semantic_qt.PathField, whose null value
+    """A path setting (ui-design.md: never typed): ui.widgets.path_field.PathField, whose null value
     says what it resolves to, plus a note under it while an environment variable overrides
     the setting (precedence env var > config > default).
 

@@ -31,7 +31,7 @@ from whisperwriter.config_upgrade import Option, Question  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402

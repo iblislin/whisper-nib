@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
 
 
 class N1PasteNotices(unittest.TestCase):
@@ -138,7 +138,7 @@ MOVED_TOKENS = {
     'whisperwriter.ui.correction_popup': ('BODY_BACKGROUND', 'READONLY_BACKGROUND', 'READONLY_TEXT',
                             'TABLE_ROW_BORDER', 'LIGHT_TEXT', 'KEYCAP_FONT_EM',
                             'KEYCAP_PADDING_EM', 'CELL_PADDING_EM'),
-    'whisperwriter.semantic_qt.waveform': ('WAVE_UNPLAYED', 'WAVE_BAR_PX', 'WAVE_GAP_PX', 'WAVE_PLAYHEAD_PX'),
+    'whisperwriter.ui.widgets.waveform': ('WAVE_UNPLAYED', 'WAVE_BAR_PX', 'WAVE_GAP_PX', 'WAVE_PLAYHEAD_PX'),
     'whisperwriter.ui.rec_indicator': ('RED', 'LABEL_BACKGROUND', 'LABEL_TEXT', 'ENGRAVE_INK',
                          'LABEL_PADDING_EM', 'LABEL_ICON_GAP_EM', 'ABSOLUTE_RADIUS_PX',
                          'BADGE_MARGIN_EM', 'PULSE_MS', 'PULSE_MIN_OPACITY',

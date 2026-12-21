@@ -58,7 +58,7 @@ from whisperwriter import record_delete, training_exclusion
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter import text_diff
-from whisperwriter.semantic_qt.detach import detach
+from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whisperwriter.ui.widgets.fonts import base_font
@@ -647,7 +647,7 @@ class _ShortcutTable(QWidget):
         self._grid.addWidget(widget, row, column, Qt.AlignVCenter)
 
     def _keycap(self):
-        # The app theme's `key` role (semantic_qt stylesheet: Fomantic `ui basic label`, the
+        # The app theme's `key` role (ui stylesheet: Fomantic `ui basic label`, the
         # keycap font and padding, the button's darker bottom edge); rc.4 wave E replaced the
         # inline stylesheet each keycap carried.
         cap = QLabel()

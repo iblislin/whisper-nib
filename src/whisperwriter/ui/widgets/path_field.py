@@ -39,9 +39,9 @@ def native_picker(parent, mode, caption, start, file_filter):
 class PathField(QWidget):
     changed = Signal()
 
-    # English source texts, translated where they are shown (context 'semantic_qt').
-    DEFAULT_TEXT = QT_TRANSLATE_NOOP('semantic_qt', 'Default (now: {path})')
-    DEFAULT_TEXT_UNKNOWN = QT_TRANSLATE_NOOP('semantic_qt', 'Default')
+    # English source texts, translated where they are shown (context 'widgets').
+    DEFAULT_TEXT = QT_TRANSLATE_NOOP('widgets', 'Default (now: {path})')
+    DEFAULT_TEXT_UNKNOWN = QT_TRANSLATE_NOOP('widgets', 'Default')
 
     def __init__(self, mode=DIRECTORY, default_text=None, caption=None, file_filter=None,
                  picker=None, validate=None, browse_text=None, clear_text=None,
@@ -53,16 +53,16 @@ class PathField(QWidget):
         asked at every browse, so it may create the folder."""
         super().__init__(parent)
         if file_filter is None:
-            file_filter = QCoreApplication.translate('semantic_qt', 'All Files (*)')
+            file_filter = QCoreApplication.translate('widgets', 'All Files (*)')
         if browse_text is None:
-            browse_text = QCoreApplication.translate('semantic_qt', 'Browse…')
+            browse_text = QCoreApplication.translate('widgets', 'Browse…')
         if clear_text is None:
-            clear_text = QCoreApplication.translate('semantic_qt', 'Clear')
+            clear_text = QCoreApplication.translate('widgets', 'Clear')
         self.mode = mode
         self._default_text = default_text
         self._caption = caption or (
-            QCoreApplication.translate('semantic_qt', 'Choose a folder') if mode == DIRECTORY
-            else QCoreApplication.translate('semantic_qt', 'Choose a file'))
+            QCoreApplication.translate('widgets', 'Choose a folder') if mode == DIRECTORY
+            else QCoreApplication.translate('widgets', 'Choose a file'))
         self._filter = file_filter
         self._picker = picker or native_picker
         self._validate = validate
@@ -105,7 +105,7 @@ class PathField(QWidget):
 
     # The context DEFAULT_TEXT / DEFAULT_TEXT_UNKNOWN are translated in; a subclass that
     # replaces them with its own texts names its own context.
-    TRANSLATION_CONTEXT = 'semantic_qt'
+    TRANSLATION_CONTEXT = 'widgets'
 
     def translate(self, text):
         return QCoreApplication.translate(self.TRANSLATION_CONTEXT, text)

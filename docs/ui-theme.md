@@ -6,13 +6,16 @@ Semantic UI's button, tabular menu, input, dropdown and checkbox components into
 stylesheet, and sets one base font size for the whole application.
 
 Since 0.2.0-rc.3 the generic components (toggle, button group, textarea, number inputs,
-dropdowns, form field, error prompt, focus fade) live in the package
-**`src/whisperwriter/semantic_qt/`** (Apache-2.0, see its `README.md`), which #16 is replacing
-with fomantic-qt one family at a time. The tokens (`ui/tokens.py`), the stylesheet
+dropdowns, form field, error prompt, focus fade) lived in an in-repo package, which #16 replaced
+with fomantic-qt one family at a time and #207 emptied. What stays of it is the number inputs,
+the labeled input and the attached segment (**`semantic_qt.inputs`**, **`semantic_qt.labeled_input`**,
+**`semantic_qt.segment`**, until fomantic-qt's `number_input.NumberInput` and
+`segment.Segment(attached='bottom')` are adopted); the other components are fomantic-qt's, behind
+the adapters of `ui/widgets/` (see its `README.md`). The tokens (`ui/tokens.py`), the stylesheet
 (`ui/stylesheet.py`), the motion helpers (`ui/motion.py`) and the widgets that no Fomantic
 component replaces (list and chip editors, path field, waveform, scroll bar fade, theme helpers,
-`ui/widgets/`) moved to `src/whisperwriter/ui/` in #16 (Task A2); the old module names in
-`semantic_qt/` are aliases until that package is deleted. `ui/theme.py` re-exports the tokens
+`ui/widgets/`) moved to `src/whisperwriter/ui/` in #16 (Task A2), the textarea (`ui/widgets/text_area.py`)
+and `detach` (`ui/widgets/detach.py`) in #207. `ui/theme.py` re-exports the tokens
 and adds WhisperNib's own choices: the base font, the larger field label, the tray menu font,
 and the bundled images; it also configures fomantic-qt with the app's em size and font family
 (`configure_fomantic`).
@@ -95,7 +98,7 @@ listed below.
 | table stripe | `TABLE_STRIPE` | `rgba(0, 0, 50, .02)` on every second row | `.ui.striped.table > tr:nth-child(2n)` |
 | table row divider, cell border | `TABLE_ROW_BORDER` | `1px solid rgba(34,36,38,.1)` top and left (celled) | `.ui.table tr td`, `.ui.celled.table tr td` |
 | table row hover | `ROW_HOVER` / `ROW_HOVER_TEXT` | whole row `rgba(0,0,0,.05)` / `rgba(0,0,0,.95)` | `.ui.selectable.table > tbody > tr:hover` |
-| table row active (#122) | `ROW_ACTIVE` / `ROW_ACTIVE_TEXT` | whole row `#E0E0E0` / `rgba(0,0,0,.87)`, and the same under the pointer (distinct from the hover `rgba(0,0,0,.05)`); the open transcript of the 逐字稿 list | `.ui.table tr.active`, `.ui.selectable.table tr.active:hover` (table.css; `tests/test_semantic_qt.py` reads both from the vendored fomantic.css) |
+| table row active (#122) | `ROW_ACTIVE` / `ROW_ACTIVE_TEXT` | whole row `#E0E0E0` / `rgba(0,0,0,.87)`, and the same under the pointer (distinct from the hover `rgba(0,0,0,.05)`); the open transcript of the 逐字稿 list | `.ui.table tr.active`, `.ui.selectable.table tr.active:hover` (table.css; `tests/test_form_widgets.py` reads both from the vendored fomantic.css) |
 | vertical tab item (rc.5 item 16) | `VTAB_PADDING_EM`, `VTAB_ICON_EM`, `VTAB_ICON_GAP_EM` | horizontal `1.14285714em`; vertical `.4em` (decided 2026-12-06, about 40 px per item with a 1.15em icon; Fomantic's is `.92857143em`) | `.ui.vertical.menu .item` |
 | vertical tab, selected | `VTAB_RADIUS_PX` | white, `1px solid #D4D4D5` without the right border (it joins the pane), bold, radius `4px 0 0 4px`; unselected items carry the divider as their right border | `.ui.vertical.tabular.menu .active.item` |
 | vertical tab header | `VTAB_HEADER_MARGIN_EM` | a `ui dividing header` with `.6em` / `.15em` margins for the narrow column | `.ui.dividing.header` |
@@ -126,8 +129,8 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | tooltip | `TOOLTIP_PADDING_EM` | `.833em 1em`, base font, `qproperty-margin: 0` | `popup.css [data-tooltip]::after` (`@tooltipPadding`, `font-size: 1rem`) |
 | filled label | `LABEL_BACKGROUND`, `LABEL_TEXT`, `LABEL_PADDING_EM` | `#E8E8E8`, `rgba(0,0,0,.6)` bold, `.5833em .833em` | `label.css .ui.label` |
 | right labeled input | `LABELED_INPUT_LABEL_PADDING_EM` | `.78571429em .833em`; input right corners square, right edge transparent (focus colour when focused) | `input.css .ui.labeled.input > .label`, `.ui[class*="right labeled"].input > input` |
-| labeled input (label first, icon only) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.IconLabel` in a `LabeledInput`; a dropdown's is fomantic-qt's `Dropdown(label_icon=...)`, #16 F3; 0.2.1 #33) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
-| labeled input (label on both sides, #105) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.LabeledInput(control, unit, icon=, icon_side=)`; the left label is an `IconLabel`, the right one the unit label) | both labels `.78571429em .833em`; the input's four corners square and BOTH side borders transparent (the focus colour on both while focused), the outer corners of the two labels round | `input.css .ui.labeled.input` with a leading `.label` and `.ui[class*="right labeled"].input > .label`, both sides at once; the correction page's four statistics |
+| labeled input (label first, icon only) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.labeled_input.IconLabel` in a `LabeledInput`; a dropdown's is fomantic-qt's `Dropdown(label_icon=...)`, #16 F3; 0.2.1 #33) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
+| labeled input (label on both sides, #105) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.labeled_input.LabeledInput(control, unit, icon=, icon_side=)`; the left label is an `IconLabel`, the right one the unit label) | both labels `.78571429em .833em`; the input's four corners square and BOTH side borders transparent (the focus colour on both while focused), the outer corners of the two labels round | `input.css .ui.labeled.input` with a leading `.label` and `.ui[class*="right labeled"].input > .label`, both sides at once; the correction page's four statistics |
 | labeled input error | `LABEL_ERROR_BACKGROUND`, `LABEL_ERROR_TEXT`, `LABEL_ERROR_BORDER` | `#ECD1D1`, `#9F3A38`, `#E0B4B4` | `form.css .field.error .ui.label`; `input.css .right.labeled.input.error > input + .ui.label` |
 | chips | `LABELS_GAP_EM`, `LABEL_DELETE_FONT_EM`, `LABEL_DELETE_OPACITY`, `LABEL_DELETE_GAP_EM` | `.5em`, `.92857143em`, `.5` (1 on hover), `.5em` | `.ui.labels > .label`, `.ui.label > .delete.icon` |
 | keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `KEYCAP_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperNib's own |
@@ -267,7 +270,7 @@ not the only cue.
 | median line | `CHART_MEDIAN` (= `GREY`), `CHART_MEDIAN_LINE_EM`, `CHART_MEDIAN_DASH` | `#767676`, 0.12 em wide (about 2 px at 13 pt, so the dashes read beside the hairline data; unchanged by #193), dashes 4 : 3 line widths | `GREY` is `colors.css` `.grey` (`@grey`, the basic loader's arc); width and dash are ours |
 | legend | `CHART_LEGEND_SWATCH_EM`, `CHART_LEGEND_GAP_EM`, `CHART_LABEL_GAP_EM`, `CHART_LABEL_FONT_EM`, `HINT_TEXT` | sample 1.6 em, 1 em between entries, 0.5 em between a sample and its name | ours; the type is the tick names' |
 
-### 0.2.2 additions: the labeled button (#73, `src/whisperwriter/semantic_qt/labeled_buttons.py`)
+### 0.2.2 additions: the labeled button (#73, `ui/widgets/buttons.py`)
 
 A `ui labeled button` (a button joined to a `ui basic label`) used as one choice of a group. Every
 value is a token already recorded above; nothing new is added.
@@ -316,7 +319,7 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
   1 px border, so its padding gives up that pixel on every side to keep the grey button's box.
 - **No opacity.** `.ui.button:disabled { opacity: .45 }` becomes a lighter text colour.
 - **Vertical tabs (rc.5 item 16).** The main window's tabs are `ui.widgets.vertical_tabs.VerticalTabs`
-  (moved out of `semantic_qt` in #16 F7; fomantic-qt 0.8.0's `Menu` cannot carry it, see
+  (moved in #16 F7; fomantic-qt 0.8.0's `Menu` cannot carry it, see
   `docs/semantic-gap.md`): a `ui vertical tabular menu` column (icon + text items drawn by the stylesheet's
   `QPushButton[semanticRole="vtab"]` rules) beside a `ui attached segment` pane without its
   left border. The column scrolls with the Qt default scroll bar when the items do not fit.

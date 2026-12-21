@@ -547,7 +547,7 @@ class ReadTests(UiTestCase):
 
 
 def table_rows(table):
-    """The text of every body cell of a semantic_qt Table, zero-width breaks removed."""
+    """The text of every body cell of a table, zero-width breaks removed."""
     return [[table.cell(r, c) for c in range(table.column_count())]
             for r in range(table.row_count())]
 

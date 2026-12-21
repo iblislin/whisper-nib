@@ -40,9 +40,9 @@ from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    DecimalInput, ListEditor, NumberInput, TextArea,
-)
+from whisperwriter.semantic_qt.inputs import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
@@ -127,7 +127,8 @@ class WidgetByRule(unittest.TestCase):
             'slider': LabeledSlider,      # #10
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
-        from whisperwriter.semantic_qt import ChipEditor, LabeledInput
+        from whisperwriter.semantic_qt.labeled_input import LabeledInput
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
         for path, s in w.settings.items():
             want = expected[s.kind]
             # rc.4 wave D: single-value lists are chip grids; a unit field is a labeled input
