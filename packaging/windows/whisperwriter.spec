@@ -154,21 +154,8 @@ hiddenimports = [
     'whisperwriter.ui.correction_popup', 'whisperwriter.ui.rec_indicator',
     'whisperwriter.ui.settings_window', 'whisperwriter.ui.settings_widgets',
     'whisperwriter.ui.theme',
-    # the Semantic UI component package the settings window is built from
-    'whisperwriter.semantic_qt', 'whisperwriter.semantic_qt.tokens',
-    'whisperwriter.semantic_qt.stylesheet', 'whisperwriter.semantic_qt.form',
-    'whisperwriter.semantic_qt.inputs',
-    'whisperwriter.semantic_qt.button_group', 'whisperwriter.semantic_qt.buttons',
-    'whisperwriter.semantic_qt.list_editor', 'whisperwriter.semantic_qt.app',
-    'whisperwriter.semantic_qt.chip_editor',
-    'whisperwriter.semantic_qt.icons', 'whisperwriter.semantic_qt.labeled_input',
-    'whisperwriter.semantic_qt.message',
-    'whisperwriter.semantic_qt.path_field',
-    'whisperwriter.semantic_qt.scrollbar',
-    'whisperwriter.semantic_qt.waveform',
     'whisperwriter.ui.widgets.table',      # #205: the app's table over fomantic-qt's
-    # #16 A2: the app-owned widgets and helpers that moved out of semantic_qt (the old module
-    # names above are aliases of these)
+    # #16 A2, #207: the app-owned widgets and helpers
     'whisperwriter.ui.tokens', 'whisperwriter.ui.stylesheet', 'whisperwriter.ui.motion',
     'whisperwriter.ui.widgets', 'whisperwriter.ui.widgets.colour',
     'whisperwriter.ui.widgets.fonts', 'whisperwriter.ui.widgets.theme_helpers',
@@ -178,11 +165,22 @@ hiddenimports = [
     'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
     'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
     'whisperwriter.ui.widgets.slider',
+    'whisperwriter.ui.widgets.detach', 'whisperwriter.ui.widgets.text_area',
+    'whisperwriter.ui.widgets.number_input', 'whisperwriter.ui.widgets.stat_input',
+    'whisperwriter.ui.widgets.attached_segment',
+    # #16 F4: the form states of the stylesheet inputs and the row of side-by-side fields
+    'whisperwriter.ui.widgets.form', 'whisperwriter.ui.widgets.form_state',
+    'whisperwriter.ui.widgets.field_row',
+    # #16 F3: the dropdown and the text input (fomantic-qt's Dropdown and Input)
+    'whisperwriter.ui.widgets.inputs',
+    # #16 F2: the buttons, the button groups and the loading button over fomantic-qt's Button
+    'whisperwriter.ui.widgets.buttons',
     # #16 F6: every modal (fomantic-qt's Modal) and the rows of the settings upgrade
     'whisperwriter.ui.widgets.modal', 'whisperwriter.ui.widgets.choice_modal',
     # #16 F5 (#202): the progress bars, the reload overlay's dimmer and loader
     'whisperwriter.ui.widgets.tiny_progress', 'whisperwriter.ui.widgets.labelled_progress',
     'whisperwriter.ui.widgets.dimmer', 'whisperwriter.ui.widgets.loader',
+    'whisperwriter.ui.widgets.message',
     # rc.5 item 21: the 「狀態」 page and its measurements; psutil is imported inside functions
     'whisperwriter.ui.status_page', 'whisperwriter.resources', 'psutil',
     # rc.6 item 5: the prompt-token counters; `tokenizers` is imported inside a function

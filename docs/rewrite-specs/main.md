@@ -802,7 +802,9 @@ offered to the status page as the fact `last_api_timing`.
   On Linux a frozen program that runs from an AppImage (#33, `appimage.current_file()`, which follows a file renamed meanwhile) starts the
   `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
   process.
-- `run()`: `sys.exit(app.exec())`.
+- `run()`: `signal_wakeup.install(app)` (#180: a signal's Python handler, the evdev backend's
+  SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
+  then `sys.exit(app.exec())`.
 
 ## 17. Activation key handling
 
@@ -839,8 +841,8 @@ In this order; the first rule that applies ends the call:
    being said and transcribe what is queued — not a cancel); in every other mode do nothing.
    Return in all cases: a second recording is never started.
 7. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
-   the recording starts, so the paste target is the window that had focus), then
-   `self.start_result_thread()`.
+   the recording starts, so the paste target is the window that had focus), its answer (the take's
+   number, #180) kept as `_take` (None without a simulator), then `self.start_result_thread()`.
 
 ### 17.2 `on_deactivation()` — the chord was released
 
@@ -867,8 +869,13 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
-  during the recording happens when it is over). The tray connection is unconditional: with the
-  label off the tray icon is the only status feedback.
+  during the recording happens when it is over); then (#180) when `_take` is not None, `finished` →
+  `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
+  unconditional: with the label off the tray icon is the only status feedback.
+- `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the
+  paste route hears that a take is over also when it delivered nothing (cancelled, too short, a
+  session that heard nothing); queued behind the take's own paste. On GNOME this closes the
+  RemoteDesktop session the take's start opened.
 - Then `result_thread.start()` — after all connections.
 
 ### 17.4 `stop_result_thread()`
@@ -934,8 +941,12 @@ in the correction history like every other transcription, and `stop_result_threa
 
 ## 18. The `if __name__ == '__main__'` block
 
-In this order. First `tls.use_os_trust_store()`: it comes before any HTTPS, and it writes
-nothing (pinned by `tests/test_tls.py`).
+In this order. First `wayland_session.prefer_xwayland()` (#180): in a Wayland session with
+XWayland and no `QT_QPA_PLATFORM` of the user's, Qt's windows go through XWayland (`xcb`), as
+`packaging/linux/AppRun` has them, so the REC label never takes the focus; it comes before anything
+makes a QApplication (pinned by `tests/test_qt_platform_choice.py`). Then
+`tls.use_os_trust_store()`: it comes before any HTTPS, and it writes nothing (pinned by
+`tests/test_tls.py`).
 
 **(0) The single-instance guard** (0.2.1, replacing the rc.8 [QUIRK] of §1 and §10;
 `docs/single-instance-design.md`).

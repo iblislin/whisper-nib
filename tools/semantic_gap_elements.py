@@ -15,7 +15,7 @@ Status
              `fomantic_qt.<module>.<Class>`, every key of the row is such a class, and fomantic-qt
              ($FOMANTIC_QT_DIR, else ~/git/fomantic-qt; coverage.yaml) has a component with a
              harness for this component AND variation; `harness` names its coverage row. A row
-             still on semantic_qt widgets is `styled` and says `harness after #16 F<n>` in its notes.
+             still on an app-owned widget is `styled` and says `harness after #16 F<n>` in its notes.
   styled     approximated by our theme: the look comes from Fomantic's values, no harness
              verifies this variation (or the element is app-specific).
   plain      the plain Qt look, or absent where Fomantic has the element.
@@ -57,52 +57,53 @@ def S(hover=NA, active=NA, focus=NA, disabled=NA, loading=NA):
 
 ELEMENTS = [
     # -- buttons ---------------------------------------------------------------------------------
-    element('Button (grey, primary, basic)',
-            ['QPushButton', 'QPushButton[primary]', 'QPushButton[basic]', 'KeyCaptureButton'],
-            'elements/button: ui button, ui primary button, ui basic button', STYLED, None,
-            S(Y, Y, Y, Y, Y), 'qss',
-            notes='harness after #16 F2 (fomantic-qt row `button`). '
-                  'KeyCaptureButton is a grey button that shows the pressed look while it records. '
-                  'Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent '
-                  '(stylesheet) and a ring with a rotating arc is painted over it.',
-            fixed='loading: `set_loading` (button.css `.ui.loading.button`)',
+    element('Button (grey, primary, basic, red)', ['fomantic_qt.button.Button'],
+            'elements/button: ui button, ui primary button, ui basic button, ui icon button, '
+            'ui loading button', HARNESS, 'button', S(Y, Y, Y, Y, Y), 'painted',
+            notes='#199 (#16 F2, fomantic-qt row `button`): `ui/widgets/buttons.py` `Button` '
+                  'is a subclass of fomantic-qt\'s `Button` (grey, primary, basic, red; the icon '
+                  'button, the icon before the text and `set_icon`, `circular`, `set_menu`, '
+                  '`set_loading`), every action button of the app. The red destructive button '
+                  '(#103, #128), the circular play button of the recording timeline, the dev '
+                  'menu button of the recent errors, KeyCaptureButton (it shows the pressed look '
+                  'while it records) and the members of a button group are these buttons too. '
+                  'The few raw QPushButtons left (the colour swatches, the vertical tab items, '
+                  'the chip delete icon) keep the stylesheet',
+            fixed='loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: '
+                  'fomantic-qt\'s own padding',
             was={'states': {'loading': N}},
             deferred='nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) '
                      'could show it while a check runs'),
-    element('Icon button', ['QPushButton[icon]'], 'elements/button: ui icon button', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss', notes='the harness has no icon button yet'),
-    element('Button group (choose a state)', ['semantic_qt.ButtonGroup'],
+    element('Button group (choose a state)', ['widgets.ButtonGroup'],
             'elements/button: ui buttons (the selected member primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
-            notes='the harness group has a default `.active` member; a primary one is pending'),
+            notes='#199: `ui/widgets/buttons.py` `ButtonGroup`, a row of the app\'s fomantic-qt '
+                  'buttons; fomantic-qt\'s own `ButtonGroup` marks the chosen member `.active` '
+                  '(grey) and wraps at the ends, the app\'s chosen one is primary, the arrows '
+                  'stop at the ends, Home / End jump, an option can be greyed or hidden'),
     element('Labeled button group (choose a state)',
-            ['semantic_qt.LabeledButtonGroup', 'semantic_qt._Pair',
-             'QLabel[labeled-button-label]'],
+            ['widgets.LabeledButtonGroup', 'fomantic_qt.button.LabeledButton',
+             'fomantic_qt.label.Label'],
             'elements/button: ui labeled button (a basic label joined to a button), as a choice',
             STYLED, None, S(Y, Y, Y, Y, NA), 'composite',
-            notes='0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are '
-                  'buttons with a basic label (the unit) joined to their right; the chosen one is '
-                  'primary; the buttons are the Button group states, the label has none'),
-    element('Button group (actions)', ['semantic_qt.Buttons', 'SkillButtons'],
+            notes='0.2.2 #73, #199: `LabeledButtonGroup`, a ButtonGroup whose options are '
+                  'fomantic-qt\'s `LabeledButton`s (a button with a basic label, the unit, joined '
+                  'to its right); the chosen one is primary; the buttons are the Button states, '
+                  'the label has none'),
+    element('Button group (actions)', ['widgets.Buttons', 'SkillButtons'],
             'elements/button: ui buttons (grey + primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
-            notes='coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, '
-                  '#128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only '
-                  'red trash button'),
-    element('Button (red, destructive)', ['QPushButton[red]'],
-            'elements/button: ui red button', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page\'s '
-                  '「刪除選取」, #128 the trash button that removes the skill from Claude Code; '
-                  'both icon-only (`semanticIconOnly`: the icon button\'s padding)'),
-    element('Vertical tab item', ['semantic_qt._TabButton[vtab]', 'semantic_qt._Highlight'],
+            notes='#199: `Buttons` sets the corners (`Button.set_corners`) so only the group\'s '
+                  'outer ones are round. SkillButtons (ui/skill_buttons.py, #128) is this group '
+                  'for 「安裝到 Claude Code」: a grey button and an icon-only red trash button'),
+    element('Vertical tab item', ['widgets._TabButton[vtab]', 'widgets._Highlight'],
             'collections/menu: ui vertical tabular menu .item', STYLED, None,
             S(Y, Y, Y, Y, NA), 'qss',
             notes='stays app-side after #16 F7: fomantic-qt 0.8.0\'s `Menu` has no icon items in '
                   'a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden '
                   'items, dot marks, keyboard focus or moving highlight; the active item\'s box '
                   'is one widget that glides from item to item (#147), drawn by the same qss'),
-    element('Chip delete icon', ['semantic_qt._DeleteButton[chip-delete]'],
+    element('Chip delete icon', ['widgets._DeleteButton[chip-delete]'],
             'elements/label: .delete.icon', STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip '
                   'is the keyboard stop'),
@@ -117,41 +118,38 @@ ELEMENTS = [
                   'toggles on it)',
             fixed='active: the pressed label text (checkbox.css `input:active ~ label`)',
             was={'states': {'active': N}}),
-    element('Text input', ['QLineEdit'], 'elements/input: ui input', STYLED, None,
-            S(Y, NA, Y, Y, NA), 'qss',
-            notes='harness after #16 F3 (fomantic-qt row `input`). '
-                  '`:active` is overridden by `:focus` (later in input.css) and a pressed input is '
-                  'always focused, so it is never visible; the hover border is input.css:106',
+    element('Text input', ['fomantic_qt.input.Input'], 'elements/input: ui input', HARNESS,
+            'input', S(NA, NA, Y, Y, NA), 'painted',
+            notes='#16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is '
+                  '`Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` '
+                  '`StatInput` is the same input with a label on each side (#207, the statistics '
+                  'of the 修正 page, fomantic-qt 0.14.0). Fomantic\'s input has no '
+                  'hover rule (the stylesheet input darkened its border under the pointer); '
+                  '`:active` is overridden by `:focus` (later in input.css) and a pressed input '
+                  'is always focused, so it is never visible'),
+    element('Plain line edit (list and chip editors)', ['QLineEdit'], 'elements/input: ui input',
+            STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
+            notes='the add row of a list editor and the chip editor\'s edit box stay on the '
+                  'stylesheet (fomantic-qt\'s `Input` has no icon-and-button row to put in a '
+                  'table cell)',
             fixed='hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`)',
             was={'states': {'hover': N}}),
     element('Action input (path display)', ['QLineEdit[action-input-control]'],
             'elements/input: ui action input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Number input', ['semantic_qt.NumberInput', 'semantic_qt.DecimalInput'],
-            'elements/input: ui input (type=number)', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Right labeled number input',
-            ['semantic_qt.NumberInput[labeled-input-control]',
-             'semantic_qt.DecimalInput[labeled-input-control]', 'semantic_qt.LabeledInput',
-             'QLabel[input-label]'],
-            'elements/input: ui right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            notes='the harness has the left labeled input; the right one is pending',
-            fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Labeled input with a label on both sides',
-            ['QLineEdit[both-labeled-input-control]'],    # the read-only statistics of the 修正 page (#105)
-            'elements/input: ui labeled right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            notes='an icon label before the number and the unit label after it, both joined to it '
-                  '(the harness has each side alone); the statistics of the 修正 page'),
-    element('Left labeled dropdown (icon label)',
-            ['semantic_qt.Dropdown[left-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]',
-             'semantic_qt.IconPrefixedInput'],
-            'elements/input: ui labeled input', STYLED, None, S(Y, Y, Y, Y, NA), 'qss',
-            notes='the sound-device dropdown with a label holding only a Phosphor icon before it '
-                  '(the harness has the left labeled input as a text input, not a dropdown)'),
-    element('Textarea', ['semantic_qt.TextArea[textarea]'], 'collections/form: ui form textarea',
+    element('Number input', ['fomantic_qt.number_input.NumberInput',
+                             'fomantic_qt.number_input._IntEditor',
+                             'fomantic_qt.number_input._DoubleEditor'],
+            'elements/input: ui input (type=number)', HARNESS, 'number-input',
+            S(NA, NA, Y, Y, NA), 'painted',
+            notes='#207 (fomantic-qt row `number-input`): `ui/widgets/number_input.py` `NumberInput` '
+                  'and `DecimalInput` keep the names of a `QSpinBox`; the unit is the module\'s right '
+                  'label (`ui right labeled input`). Fomantic\'s input has no hover rule, so the '
+                  'border no longer darkens under the pointer'),
+    element('Textarea', ['widgets.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
-    element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit', 'semantic_qt.DiffPlainTextEdit'],
+    element('Plain text box', ['QPlainTextEdit', '_TextEdit', '_RefEdit', 'widgets.DiffPlainTextEdit'],
             'collections/form: ui form textarea', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='border, radius and focus colour only (no padding rule, so a window may size the '
                   'box from the font)',
@@ -159,22 +157,32 @@ ELEMENTS = [
             masked={'disabled': 'no rule: Fusion\'s own disabled text (#BEBEBE) is within 4 '
                                 'levels of DISABLED_TEXT over white (tests/test_semantic_states.py '
                                 'measures it)'}),
-    element('Dropdown', ['semantic_qt.Dropdown'], 'modules/dropdown: ui selection dropdown',
-            STYLED, None, S(Y, Y, Y, Y, NA), 'qss',
-            notes='harness after #16 F3 (fomantic-qt row `dropdown`). the editable one is `ui search selection dropdown` (search is pending in the '
-                  'harness); `active` is the open look'),
-    element('Dropdown list item', ['QListView', 'QFrame'],
-            'modules/dropdown: .menu > .item, .active.item', STYLED, None,
-            S(Y, Y, NA, NA, NA), 'none',
-            notes='harness after #16 F3 (fomantic-qt row `dropdown`). item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the '
-                  'current value is bold and .95 black (`.active.item`), set through the model '
-                  'because a stylesheet cannot pick one item (`Dropdown._mark_current`)',
-            fixed='active: the current value is bold (dropdown.css `.active.item`)',
-            was={'states': {'active': N}}),
+    element('Dropdown', ['fomantic_qt.dropdown.Dropdown'], 'modules/dropdown: ui selection dropdown',
+            HARNESS, 'dropdown', S(Y, Y, Y, Y, NA), 'painted',
+            notes='#16 F3 (fomantic-qt row `dropdown`, 0.12.0): `ui/widgets/inputs.py` `Dropdown` '
+                  'and `EditableDropdown` hold fomantic-qt\'s box and add the items with any '
+                  'value, the wheel that edits only while focused and the cut-off of a long label. '
+                  'Everything else is the box\'s: the scrolling menu of the languages, the menu '
+                  'opening upward inside the window, disabled and hidden items with their '
+                  'tooltip, the error state, type-ahead, `search` with `allow_additions` (the API '
+                  'model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); '
+                  '`active` is the open look'),
     # -- form pieces -----------------------------------------------------------------------------
-    element('Field (label above its control)', ['semantic_qt.Field[field]', 'QLabel[field-label]'],
-            'collections/form: ui form .field', STYLED, None, S(Y, NA, NA, Y, NA), 'qss',
-            notes='harness after #16 F4 (fomantic-qt row `form-field`). hover is the whole-row selectable-table highlight; a disabled field dims its label'),
+    element('Field (label above its control)', ['fomantic_qt.form.FormField'],
+            'collections/form: ui form .field', HARNESS, 'form-field', S(NA, NA, NA, Y, NA),
+            'painted',
+            notes='#16 F4 (fomantic-qt row `form-field`, 0.13.0): `ui/widgets/form.py` `Field` '
+                  'holds a `FormField` (the label, its error colour, the pointing prompt that '
+                  'scales in, the label row\'s widgets, the field with no label, the control '
+                  'that wraps) and adds what Fomantic has no counterpart for, below'),
+    element('Field wrapper (whole-row hover, bar, hint)',
+            ['widgets.Field[field]', 'widgets._Host', 'QLabel[field-label]'],
+            'collections/table: ui selectable table row (the hover); the app\'s own bar and hint',
+            STYLED, None, S(Y, NA, NA, Y, NA), 'qss',
+            notes='the app\'s composition around the `FormField` (#16 F4). hover is the '
+                  'whole-row selectable-table highlight; the 「需要重新啟動」 badge is a '
+                  '`Label`; `QLabel[field-label]` is the bold title of the rows that are not a '
+                  '`Field` (the model list, the choice modal)'),
     element('Field help line', ['QLabel[field-hint]', 'MiddleElidedLabel[field-hint]'],'globals/site: muted text colour', STYLED,
             None, S(NA, NA, NA, Y, NA), 'qss'),
     element('Field note line', ['QLabel[field-note]'],
@@ -182,16 +190,15 @@ ELEMENTS = [
             S(NA, NA, NA, Y, NA), 'qss',
             notes='a live line under a control (the token counters): hint grey, bold orange from '
                   'the warning level, bold red at the error level; the text always says why'),
-    element('Error prompt', ['semantic_qt.PromptLabel'],
+    element('Error prompt (editors)', ['widgets.PromptLabel'],
             'collections/form: .field .pointing.prompt.label', STYLED, None, S(), 'none',
-            notes='harness after #16 F4 (fomantic-qt row `form-field`)'),
-    element('Restart badge', ['QLabel[field-badge]'], 'elements/label: ui small basic orange label',
-            STYLED, None, S(NA, NA, NA, Y, NA), 'qss',
-            notes='harness after #16 (fomantic-qt row `label`; no family task yet in the plan)'),
+            notes='the prompt under a list editor, the chip editor and the path field; a `Field` '
+                  'shows its own (fomantic-qt\'s `FormField`, #16 F4). harness after those '
+                  'editors move'),
     element('Keycap', ['QLabel[key]'], 'elements/label: ui small basic label', STYLED, None,
             S(NA, NA, NA, Y, NA), 'qss',
             notes='harness after #16 (fomantic-qt row `label`; no family task yet in the plan)'),
-    element('Chip', ['semantic_qt.Chip[chip]', 'semantic_qt.Chip[keycap]', 'semantic_qt._ElidedLabel[chip-text]'],
+    element('Chip', ['widgets.Chip[chip]', 'widgets.Chip[keycap]', 'widgets._ElidedLabel[chip-text]'],
             'elements/label: ui label with a delete icon (a keycap chip: ui basic label)', STYLED, None, S(NA, NA, Y, NA, NA), 'qss',
             notes='the harness has no delete icon yet; a chip has no hover look in Fomantic (only a '
                   'link label has)'),
@@ -231,10 +238,13 @@ ELEMENTS = [
             masked={'disabled': 'no rule: Fusion\'s own disabled text (#BEBEBE) is within 4 levels '
                                 'of DISABLED_TEXT over white'}),
     # -- feedback --------------------------------------------------------------------------------
-    element('Message', ['semantic_qt.Message[message]', 'QLabel[message-header]',
-                        'QLabel[message-text]'],
-            'collections/message: ui info / warning / positive message', STYLED, None, S(), 'none',
-            notes='collections/message is pending in the harness'),
+    element('Message', ['fomantic_qt.message.Message'],
+            'collections/message: ui info / warning / positive message', STYLED, None, S(), 'painted',
+            notes='#16 F5 (#202): every message of the program (`ui/widgets/message.py`) is '
+                  'fomantic-qt\'s `Message` (0.10.0, public API only): the box, the header and the '
+                  'type colours painted by it, the text in a selectable label, the row of buttons '
+                  '(`add_action`) its content widget, inside the box; collections/message is '
+                  'pending in the harness'),
     element('Modal', ['fomantic_qt.modal.Modal', 'fomantic_qt.modal._Box'], 'modules/modal: ui tiny modal', HARNESS, 'modal',
             S(), 'painted',
             notes='#16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt\'s '
@@ -243,7 +253,7 @@ ELEMENTS = [
                   'in its content area (a `QLabel`, so it is selectable and may have links), the '
                   'actions fomantic-qt `Button`s (their own row)'),
     element('Modal adapter (window and plumbing)',
-            ['semantic_qt.StandaloneHost'],
+            ['widgets.StandaloneHost'],
             'modules/modal: ui tiny modal', STYLED, None, S(), 'none',
             notes='ui/widgets/modal.py: the program\'s `Modal` is a subclass of fomantic-qt\'s that adds '
                   '`exec()`, the roles, `confirm` / `message` and the choice of options (not '
@@ -265,17 +275,15 @@ ELEMENTS = [
     element('Text loader', ['fomantic_qt.loader.Loader'],
             'elements/loader: ui text loader (in a ui active inverted dimmer)', STYLED, None,
             S(), 'painted',
-            notes='`ui/widgets/loader.py` (#16 F5, #202): the ring is fomantic-qt\'s `Loader` (0.6 s '
-                  'linear, the `inverted-dimmer` colours), the words under it the program\'s own '
-                  'label (fomantic-qt\'s loader draws one line, fixed at construction), centred in the '
+            notes='`ui/widgets/loader.py` (#16 F5, #202): fomantic-qt\'s `Loader` (0.10.0: the 0.6 s '
+                  'linear ring, its own text of up to three lines, `set_text`), centred in an '
                   'inverted dimmer over the main window\'s content area while the engine reloads '
                   '(rc.5 item 23); it exists only while the reload runs, so the walk does not see it',
-            deferred='the words: fomantic-qt\'s `Loader` has no `set_text` and no second line',
             fixed='the element did not exist: a reload showed only a message on the 狀態 page',
             was={'status': PLAIN}),
     element('Download row', ['fomantic_qt.contrib.download.DownloadRow', 'fomantic_qt.contrib.download._Line',
                              'fomantic_qt.contrib.centered_progress.CenteredProgress',
-                             'fomantic_qt.progress.Progress', 'fomantic_qt.button.Button'],
+                             'fomantic_qt.progress.Progress'],
             'no Fomantic element: ui primary progress, ui text and a ui button', STYLED, None,
             S(hover=Y, active=Y, focus=Y), 'painted',
             notes='fomantic-qt\'s contrib layer (#143, #144): the Updates page\'s download, with '
@@ -307,12 +315,12 @@ ELEMENTS = [
     element('Vertical tabs pane', ['QFrame[vtabs-pane]'],
             'elements/segment: ui attached segment', STYLED, None, S(), 'none',
             notes='the harness has default, basic, raised, stacked and padded segments'),
-    element('Mode segment', ['semantic_qt.AttachedSegment[attached-segment]'],
-            'elements/segment: ui bottom attached segment (under top attached buttons)', STYLED,
-            None, S(), 'none',
-            notes='0.2.1 #59: the settings of the mode a semantic_qt.ButtonGroup(attached=\'top\') '
-                  'selects; segment.css values, no bottom shadow (QSS has none); the harness '
-                  'has no attached variation'),
+    element('Mode segment', ['fomantic_qt.segment.Segment'],
+            'elements/segment: ui bottom attached segment (under top attached buttons)', HARNESS,
+            'segment', S(), 'painted',
+            notes='#207 (fomantic-qt 0.14.0 `flush=True`): `ui/widgets/attached_segment.py` '
+                  '`AttachedSegment` is `Segment(attached=\'bottom\', follows_attached=True, '
+                  'flush=True)` under a `top attached` group; the settings of the mode it selects'),
     element('Scroll bar', ['QScrollBar'], 'globals/site: custom scrollbar', STYLED, None,
             S(Y, NA, NA, NA, NA), 'qss-sub', notes='the thumb fades 0.2 s on hover (ScrollbarFade)'),
     element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'TypingPreview'],
@@ -324,7 +332,7 @@ ELEMENTS = [
                      'local stylesheets with their own `color` rules (theme tokens, but set per '
                      'window instead of coming from the application sheet)'),
     # -- painted elements ------------------------------------------------------------------------
-    element('Waveform seek bar', ['semantic_qt.Waveform'], 'modules/slider: ui slider', STYLED,
+    element('Waveform seek bar', ['widgets.Waveform'], 'modules/slider: ui slider', STYLED,
             None, S(NA, NA, Y, Y, NA), 'painted',
             notes='ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); '
                   'the pointing cursor is the hover cue (Fomantic\'s hover is the thumb\'s '
@@ -350,12 +358,12 @@ ELEMENTS = [
     element('Activity heatmap grid', ['HeatmapGrid'], 'none (Fomantic has no calendar heatmap)',
             STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='ui/activity_heatmap.py (#16): 53 x 7 cells in 5 levels of PRIMARY, hover ring '
-                  'and a popup tooltip; the metric is chosen by three semantic_qt.LabeledButtonGroup totals under it'),
+                  'and a popup tooltip; the metric is chosen by three widgets.LabeledButtonGroup totals under it'),
     element('Token rate chart', ['TokenRateCanvas'], 'none (Fomantic has no chart)',
             STYLED, None, S(Y, NA, NA, NA, NA), 'painted',
             notes='ui/token_rate_chart.py (#27): a QPainter line chart with PRIMARY area fill, Y '
                   'from 0, X from dictation 1; the hovered point is ringed and named in a popup '
-                  'tooltip; the length is chosen by a semantic_qt.ButtonGroup above it'),
+                  'tooltip; the length is chosen by a widgets.ButtonGroup above it'),
     element('Tray menu', ['QMenu'], 'modules/dropdown: ui dropdown .menu', STYLED, None,
             S(Y, NA, NA, Y, NA), 'none',
             notes='item hover is `QMenu::item:selected`'),
@@ -371,10 +379,10 @@ ELEMENTS = [
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
-             'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
-             'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
-             'semantic_qt._ChipArea',
-             'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
+             'WinHotkeyPanel', 'widgets.AudioTimeline', 'widgets.ChipEditor',
+             'widgets.FieldRow', 'widgets.LabeledSlider', 'widgets.Dropdown', 'widgets.EditableDropdown', 'widgets.ListEditor', 'widgets.DividingHeader', 'widgets._Header', 'widgets.VerticalTabs',
+             'widgets._ChipArea',
+             'widgets._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],
             '', CONTAINER, None, S(), 'none'),
 ]
@@ -391,15 +399,15 @@ NON_TREE = [
      PLAIN, 'Qt\'s own insertion line; Fomantic defines nothing to copy'),
 ]
 
-# The element a raw Qt class (created outside src/whisperwriter/semantic_qt/) becomes, for the source scan
+# The element a raw Qt class (created outside src/whisperwriter/ui/widgets/) becomes, for the source scan
 # table. A class that is only a layout widget maps to None.
 RAW_CLASS_ELEMENT = {
     'QLabel': 'Plain text (a label takes its look from its role: field label, keycap, ...)',
-    'QLineEdit': 'Text input',
+    'QLineEdit': 'Plain line edit (list and chip editors)',
     'QListWidget': 'History list',
     'QMenu': 'Tray menu',
     'QPlainTextEdit': 'Plain text box',
-    'QPushButton': 'Button (grey, primary, basic)',
+    'QPushButton': None,        # the colour swatch, the vertical tab item and the chip delete icon paint themselves,
     'QScrollArea': None,
     'QToolButton': 'Icon button (the stylesheet\'s QToolButton rule; the only call is the frameless '
                    'Window\'s close button, which no window uses in rc.5)',

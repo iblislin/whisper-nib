@@ -42,7 +42,7 @@ _BREAK_AFTER = re.compile(r'([\\/_.\-:=,])')
 
 def breakable(text):
     """`text` with a zero-width space after the separators of any word longer than a line
-    would hold, so a path wraps (display only). It was semantic_qt.Table's (#205 moved the
+    would hold, so a path wraps (display only). It was the former in-repo table's (#205 moved the
     tables to fomantic-qt, which breaks a path itself); this view lays its text out with Qt."""
     def one(word):
         return _BREAK_AFTER.sub(r'\1' + ZERO_WIDTH_SPACE, word) if len(word) > _LONG_WORD else word

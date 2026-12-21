@@ -13,8 +13,9 @@ desktop's own words (GNOME's dialog may not name the program).
 import functools
 import os
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.stylesheet import ROLE
@@ -83,7 +84,7 @@ class WaylandBlock(QWidget):
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
         row = QHBoxLayout()
-        self.button = QPushButton()
+        self.button = Button()
         self.button.setObjectName('wayland_paste_set_up')
         self.button.setAutoDefault(False)
         self.button.clicked.connect(self.set_up)

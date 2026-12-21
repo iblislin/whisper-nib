@@ -30,7 +30,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import build_stylesheet, tokens  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402

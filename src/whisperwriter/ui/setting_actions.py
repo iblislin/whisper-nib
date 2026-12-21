@@ -87,17 +87,17 @@ the button is clicked.
 import os
 from typing import NamedTuple, Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QWidget
 
-from whisperwriter import connection_file, error_log, icons, skill_export, skill_install
+from whisperwriter import connection_file, error_log, skill_export, skill_install
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.modal import Modal
 from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFAULT_PCT, px
-from whisperwriter.ui.widgets.colour import qcolor
+from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
-from whisperwriter.ui import skill_buttons, theme
+from whisperwriter.ui import skill_buttons
 from whisperwriter.ui.preview_wave import speech_like_stream
 from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
 
@@ -316,12 +316,9 @@ def _skill_feedback(field, path, kit=None):
     field.set_hint(_skill_tr(SKILL_EXPORTED).format(name=os.path.basename(path)) + '\n'
                    + kit.download_tr(kit.where))
     if line is None:
-        button = QPushButton(_skill_tr(SKILL_OPEN_FOLDER))
+        button = Button(_skill_tr(SKILL_OPEN_FOLDER), icon='folder-open')
         button.setObjectName(f'download_{kit.object_prefix}_open_folder_button')
         button.setAutoDefault(False)
-        side = max(1, button.fontInfo().pixelSize())
-        button.setIcon(icons.icon('folder-open', side, qcolor(theme.BUTTON_TEXT)))
-        button.setIconSize(QSize(side, side))
         button.clicked.connect(lambda _checked=False: _skill_open_folder(field))
         line = QWidget()
         line.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -906,12 +903,9 @@ def _button(name, action, field):
     if 'build' in action:
         return action['build'](name, action, field)
     context = action.get('context', CONTEXT)
-    button = QPushButton(translate(context, action['text']))
+    button = Button(translate(context, action['text']), icon=action['icon'])
     button.setToolTip(translate(context, action['tooltip']))
     button.setObjectName(f'{name}_button')
-    side = max(1, button.fontInfo().pixelSize())
-    button.setIcon(icons.icon(action['icon'], side, qcolor(theme.BUTTON_TEXT)))
-    button.setIconSize(QSize(side, side))
     button.clicked.connect(lambda _checked=False: action['run'](field))
     return button
 

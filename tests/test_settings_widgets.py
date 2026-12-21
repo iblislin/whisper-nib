@@ -27,9 +27,11 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QToolButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter import sound_devices  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
@@ -37,9 +39,11 @@ from whisperwriter.key_capture import ChordRecorder, ListenerCaptureSource, chor
 from whisperwriter.key_listener import (  # noqa: E402
     InputEvent, KeyChord, KeyCode, KeyListener, parse_key_names,
 )
-from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, DecimalInput, Dropdown, ListEditor, NumberInput, TextArea,
-)
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
@@ -116,26 +120,24 @@ class WidgetByRule(unittest.TestCase):
         w = window(self)
         expected = {
             'toggle': Toggle, 'number': NumberInput, 'decimal': DecimalInput,
-            'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': Dropdown,
+            'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': EditableDropdown,
             'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
             'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
-            'sound_device': widgets.SoundDeviceInput, 'line_edit': QLineEdit,
+            'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
             'slider': LabeledSlider,      # #10
         }
         self.assertGreater(len(w.settings), 40, 'control: the schema settings were built')
-        from whisperwriter.semantic_qt import ChipEditor, LabeledInput
+        from whisperwriter.ui.widgets.chip_editor import ChipEditor
         for path, s in w.settings.items():
             want = expected[s.kind]
-            # rc.4 wave D: single-value lists are chip grids; a unit field is a labeled input
+            # rc.4 wave D: single-value lists are chip grids
             if s.kind == 'list' and s.meta['list'] != 'replacements':
                 want = ChipEditor
-            if s.kind in ('number', 'decimal') and s.meta.get('suffix'):
-                want = LabeledInput
             self.assertIsInstance(s.widget, want, path)
             if s.kind == 'dropdown':
-                self.assertFalse(s.widget.isEditable(), path)
+                self.assertNotIsInstance(s.widget, EditableDropdown, path)
             if s.kind == 'editable_dropdown':
-                self.assertTrue(s.widget.isEditable(), path)
+                self.assertIsInstance(s.widget, EditableDropdown, path)     # takes typed text
 
     def test_the_wishlist_fields(self):
         w = window(self)
@@ -193,15 +195,14 @@ class WidgetByRule(unittest.TestCase):
         s = w.settings['model_options.common.temperature']
         # the model's description and title, translated (zh_TW in this module; rc.4 wave F)
         self.assertIn('解碼器', s.widget.toolTip())
-        self.assertIn('解碼器', s.field.label.toolTip())
-        self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
+        self.assertIn('解碼器', s.field.form.toolTip())     # over the label (fomantic-qt's FormField)
         toggle = w.settings['model_options.local.vad_filter']
-        self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
+        self.assertIsNone(toggle.field.label_text())    # the toggle carries its own label text
         self.assertEqual(toggle.widget.text(), 'VAD 過濾')    # the field's title (rc.4 wave D)
         self.assertIn('語音活動偵測', toggle.widget.toolTip())
         # 0.2.1 #59: use_api is a mode switch's buttons now, under its own label
         switch = w.settings['model_options.use_api']
-        self.assertEqual(switch.field.label.text(), '辨識方式')   # the status page's word
+        self.assertEqual(switch.field.label_text(), '辨識方式')   # the status page's word
         self.assertIn('OpenAI API', switch.widget.toolTip())
 
     def test_labels_bold_and_larger_rows_never_thinner_than_an_input(self):
@@ -594,7 +595,7 @@ class ConditionalDisable(unittest.TestCase):
 class Validation(unittest.TestCase):
     def test_invalid_field_disables_ok_and_names_it(self):
         w = window(self)
-        save = w.findChild(QPushButton, 'settings_ok_button')
+        save = w.findChild(Button, 'settings_ok_button')
         self.assertTrue(save.isEnabled())
         editor = w.settings['post_processing.replacements'].widget
         editor.set_rows([('收按', '提案', True)])
@@ -603,7 +604,7 @@ class Validation(unittest.TestCase):
         self.assertIn('固定替換', save.toolTip())    # Replacements' title in zh_TW
         field = w.settings['post_processing.replacements'].field
         self.assertTrue(field.error())
-        self.assertFalse(field.prompt.isHidden())
+        self.assertEqual(field.form.prompt_text, field.error())     # the pointing prompt
         editor.set_cell(0, 2, False)          # loose off: valid again
         flush(w)
         self.assertTrue(save.isEnabled())
@@ -611,7 +612,7 @@ class Validation(unittest.TestCase):
 
     def test_url_and_number_errors(self):
         w = window(self, **{'model_options.use_api': True})
-        save = w.findChild(QPushButton, 'settings_ok_button')
+        save = w.findChild(Button, 'settings_ok_button')
         url = w.settings['model_options.api.base_url']
         url.widget.setText('api.openai.com/v1')
         self.assertFalse(save.isEnabled())
@@ -626,7 +627,7 @@ class Validation(unittest.TestCase):
     def test_hidden_section_errors_do_not_block(self):
         w = window(self)          # use_api off: the api section is hidden
         w.settings['model_options.api.base_url'].widget.setText('nonsense')
-        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+        self.assertTrue(w.findChild(Button, 'settings_ok_button').isEnabled())
 
     def test_apply_refuses_while_invalid(self):
         w = window(self, **{'model_options.use_api': True})
@@ -647,7 +648,7 @@ class BaseUrlPlaceholder(unittest.TestCase):
 
     def test_the_field_is_empty_and_shows_openais_address_as_its_placeholder(self):
         w, url = self.url()
-        self.assertIsInstance(url.widget, QLineEdit)
+        self.assertIsInstance(url.widget, TextInput)
         self.assertEqual(url.widget.text(), '')
         self.assertEqual(url.widget.placeholderText(), self.OPENAI)
         self.assertEqual(w.changed_paths(), [])
@@ -658,7 +659,7 @@ class BaseUrlPlaceholder(unittest.TestCase):
         url.widget.setText('http://10.0.0.5:8000/v1')
         url.widget.setText('')
         self.assertIsNone(url.validate())
-        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+        self.assertTrue(w.findChild(Button, 'settings_ok_button').isEnabled())
 
     def test_a_stored_openai_address_shows_as_empty_and_is_not_an_unapplied_change(self):
         w, url = self.url(**{self.PATH: self.OPENAI})

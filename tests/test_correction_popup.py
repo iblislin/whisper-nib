@@ -860,9 +860,9 @@ class PopupCase(unittest.TestCase):
     def test_buttons_use_phosphor_icons_not_glyphs(self):
         self.popup.open_popup()
         self.assertEqual(self.popup.play_button.text(), '')
-        self.assertFalse(self.popup.play_button.icon().isNull())
+        self.assertEqual(self.popup.play_button.icon_name(), 'play')
         self.assertEqual(self.popup.verify_button.text(), '標註')   # VERIFY_TEXT in zh_TW
-        self.assertFalse(self.popup.verify_button.icon().isNull())
+        self.assertIsNotNone(self.popup.verify_button.icon_rect())
         with open(cp.__file__, encoding='utf-8') as f:
             source = f.read()
         for glyph in ('▶', '✓', '↑', '↓'):
@@ -989,7 +989,7 @@ class PopupCase(unittest.TestCase):
         pattern = r"'#[0-9a-fA-F]{6}'"
         hex_lines = [line for line in source.split('\n') if re.search(pattern, line)]
         self.assertEqual(hex_lines, [])
-        from whisperwriter.semantic_qt import tokens
+        from whisperwriter.ui import tokens
         with open(tokens.__file__, encoding='utf-8') as f:
             self.assertRegex(f.read(), r"BODY_BACKGROUND = " + pattern)
 

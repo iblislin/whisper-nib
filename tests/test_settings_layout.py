@@ -28,7 +28,8 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup, FieldRow  # noqa: E402
+from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from fomantic_qt.header import Header as FomanticHeader  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402

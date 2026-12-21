@@ -28,10 +28,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter.config_upgrade import Option, Question  # noqa: E402
-from whisperwriter.semantic_qt import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -168,7 +168,7 @@ class Answering(Case):
         w = self.window()
         w.ask_upgrade_questions()
         self.assertFalse(w.schema_notice.isHidden())
-        self.assertIn('Settings', w.schema_notice.content.text())
+        self.assertIn('Settings', w.schema_notice.text())
 
     def test_the_notice_goes_once_the_questions_are_answered(self):
         self.upgrade_state(pending=[SPEED])
@@ -198,7 +198,7 @@ class ANewerFileIsReadOnly(Case):
     def test_the_notice_names_both_versions(self):
         w = self.newer()
         self.assertFalse(w.schema_notice.isHidden())
-        text = w.schema_notice.content.text()
+        text = w.schema_notice.text()
         self.assertIn(str(config_models.SCHEMA_VERSION + 4), text)
         self.assertIn(str(config_models.SCHEMA_VERSION), text)
 

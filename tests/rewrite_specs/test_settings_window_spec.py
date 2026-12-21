@@ -45,23 +45,31 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRect, Qt, Signal 
 from PySide6.QtGui import QGuiApplication, QIcon  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QLineEdit, QPushButton, QScrollArea, QSpacerItem, QVBoxLayout,
+    QApplication, QLineEdit, QScrollArea, QSpacerItem, QVBoxLayout,
 )
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import credentials as credentials_module  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import sound_devices  # noqa: E402
 from i18n_support import back_to_source, use_language  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    ButtonGroup, ChipEditor, DecimalInput, Dropdown, Field, FieldRow, FocusFade,
-    LabeledInput, ListEditor, Message, NumberInput, TextArea, has_error_state,
-)
+from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whisperwriter.ui.widgets.form_state import FocusFade, has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -89,6 +97,13 @@ POPUP = 'correction_popup.hotkey'
 LANGUAGE = 'model_options.common.language'
 OPENCC = 'post_processing.opencc_config'
 REPLACEMENTS = 'post_processing.replacements'
+
+
+def type_into(editable, text):
+    """Type `text` into an editable dropdown, as a user does (key by key, in its search box)."""
+    editor = editable.box.focusProxy()
+    editor.setFocus()
+    QTest.keyClicks(editor, text)
 
 
 def schema_entry(dotted):
@@ -201,7 +216,7 @@ class Case(unittest.TestCase):
         return self.make(schema=schema, extra_config=values, **kwargs)
 
     def button(self, w, name):
-        found = w.findChild(QPushButton, f'settings_{name}_button')
+        found = w.findChild(Button, f'settings_{name}_button')
         self.assertIsNotNone(found, name)
         return found
 
@@ -496,13 +511,13 @@ class SettingKinds(Case):
         w = self.synthetic(KINDS)
         expected = {
             'misc.flag': ('toggle', Toggle), 'misc.count': ('number', NumberInput),
-            'misc.count_ms': ('number', LabeledInput), 'misc.bare_count': ('number', NumberInput),
-            'misc.ratio': ('decimal', DecimalInput), 'misc.ratio_s': ('decimal', LabeledInput),
+            'misc.count_ms': ('number', NumberInput), 'misc.bare_count': ('number', NumberInput),
+            'misc.ratio': ('decimal', DecimalInput), 'misc.ratio_s': ('decimal', DecimalInput),
             'misc.bare_ratio': ('decimal', DecimalInput),
             'misc.mode': ('button_group', ButtonGroup), 'misc.size': ('dropdown', Dropdown),
-            'misc.free': ('editable_dropdown', Dropdown), 'misc.notes': ('textarea', TextArea),
-            'misc.tags': ('list', ChipEditor), 'misc.name': ('line_edit', QLineEdit),
-            'misc.secret': ('line_edit', QLineEdit),
+            'misc.free': ('editable_dropdown', EditableDropdown), 'misc.notes': ('textarea', TextArea),
+            'misc.tags': ('list', ChipEditor), 'misc.name': ('line_edit', TextInput),
+            'misc.secret': ('line_edit', TextInput),
             'misc.folder': ('path', widgets.SettingPathField),
             'misc.device': ('sound_device', widgets.SoundDeviceInput),
         }
@@ -512,8 +527,8 @@ class SettingKinds(Case):
             self.assertEqual(setting.kind, kind, path)
             self.assertIsInstance(setting.widget, cls, path)
             self.assertEqual(setting.path, path)
-        self.assertFalse(w.settings['misc.size'].widget.isEditable())
-        self.assertTrue(w.settings['misc.free'].widget.isEditable())
+        self.assertNotIsInstance(w.settings['misc.size'].widget, EditableDropdown)
+        self.assertIsInstance(w.settings['misc.free'].widget, EditableDropdown)
 
     def test_a_setting_records_where_it_came_from(self):
         w = self.synthetic({'flag': KINDS['flag']}, subs={'grp': {'inner': KINDS['count']}})
@@ -561,11 +576,11 @@ class SettingKinds(Case):
         w = self.synthetic(KINDS)
         flag = w.settings['misc.flag']
         self.assertEqual(flag.label, 'A flag')
-        self.assertIsNone(flag.field.label)                  # the toggle's text is its label
+        self.assertIsNone(flag.field.label_text())           # the toggle's text is its label
         self.assertEqual(flag.widget.text(), 'A flag')
         count_ms = w.settings['misc.count_ms']
         self.assertEqual(count_ms.label, 'Count ms')          # no title: made from the key
-        self.assertEqual(count_ms.field.label.text(), 'Count ms')
+        self.assertEqual(count_ms.field.label_text(), 'Count ms')
 
     def test_a_field_wraps_every_setting_and_names_its_parts(self):
         w = self.synthetic(KINDS, subs={'grp': {'inner': KINDS['count']}})
@@ -576,7 +591,7 @@ class SettingKinds(Case):
             self.assertEqual(setting.widget.objectName(), f'{prefix}_input')
             self.assertEqual(setting.field.objectName(), f'{prefix}_field')
             if setting.kind != 'toggle':
-                self.assertEqual(setting.field.label.objectName(), f'{prefix}_label')
+                self.assertEqual(setting.field.form.objectName(), f'{prefix}_label')
             self.assertIs(setting.field.control, setting.widget)
             self.assertEqual(setting.field.min_control_height, theme.row_min_height(), path)
         self.assertEqual(w.settings['misc.grp.inner'].widget.objectName(), 'misc_grp_inner_input')
@@ -590,23 +605,31 @@ class SettingKinds(Case):
                                       'description': 'About the text'}})
         text = w2.settings['misc.text']
         self.assertIn('About the text', text.widget.toolTip())
-        self.assertIn('About the text', text.field.label.toolTip())
+        self.assertIn('About the text', text.field.form.toolTip())     # over the label
 
     def test_a_toggle_and_a_button_group_keep_their_natural_width_the_rest_fill_the_row(self):
         w = self.synthetic(KINDS)
         w.resize(900, 900)
         w.show()
         APP.processEvents()
-        body = {p: s.field.body.width() for p, s in w.settings.items()}
+        # the row the control may fill: fomantic-qt's FormField (the control's own row, `body`,
+        # keeps the natural width of a toggle or a button group since #16 F4)
+        body = {p: s.field.form.width() for p, s in w.settings.items()}
         self.assertLess(w.settings['misc.flag'].widget.width(), body['misc.flag'] - 50)
         self.assertLess(w.settings['misc.mode'].widget.width(), body['misc.mode'] - 50)
         for path in ('misc.name', 'misc.count', 'misc.size'):
             self.assertAlmostEqual(w.settings[path].widget.width(), body[path], delta=2, msg=path)
 
     def test_a_plain_line_edit_fades_its_border_on_focus_like_the_other_inputs(self):
+        # #200: the text input is fomantic-qt's `Input`, whose border colour transition (100 ms,
+        # CSS `ease`) is its own (the stylesheet inputs get theirs from `FocusFade`)
+        from fomantic_qt.input import declared_transitions
         w = self.synthetic(KINDS)
-        self.assertIsNotNone(FocusFade.of(w.settings['misc.name'].widget))
-        self.assertIsNotNone(FocusFade.of(w.settings['misc.secret'].widget))
+        for path in ('misc.name', 'misc.secret', 'misc.count'):     # #207: the number input too
+            fades = {t['property']: t for t in declared_transitions(w.settings[path].widget)}
+            self.assertEqual(fades['border-color']['duration_ms'], 100.0, path)
+            self.assertEqual(fades['border-color']['easing_type'], 'BezierSpline', path)
+        self.assertIsNone(FocusFade.of(w.settings['misc.count'].widget))      # no second fade
 
     def test_the_activation_key_and_replacements_editors_show_errors_inside_themselves(self):
         w = self.make(WIN)
@@ -776,10 +799,10 @@ class SettingValues(Case):
         self.assertEqual(s.value(), 'x')
         s.set_value('y')
         self.assertEqual(s.value(), 'y')
-        s.widget.setEditText('anything typed')
+        type_into(s.widget, 'anything typed')
         self.assertEqual((s.raw(), s.value()), ('anything typed', 'anything typed'))
-        s.widget.setEditText('')
-        self.assertIsNone(s.value())
+        s.widget.set_value('')              # (a typed text cannot be emptied back to nothing: the
+        self.assertIsNone(s.value())        # box shows the chosen item again; the program can)
         s.set_value(None)                  # None: the schema default
         self.assertEqual(s.value(), 'x')
 
@@ -843,7 +866,7 @@ class SettingValues(Case):
             'misc.ratio': lambda s: s.widget.setValue(1.5),
             'misc.mode': lambda s: s.widget.set_value('b'),
             'misc.size': lambda s: s.widget.set_value('l'),
-            'misc.free': lambda s: s.widget.setEditText('zz'),
+            'misc.free': lambda s: type_into(s.widget, 'zz'),
             'misc.notes': lambda s: s.widget.setPlainText('new'),
             'misc.tags': lambda s: s.widget.add_row(('t',)),
             'misc.name': lambda s: s.widget.setText('changed'),
@@ -971,7 +994,7 @@ class SettingOptions(Case):
         if method.kind == 'button_group':
             states = [b.isEnabled() for b in method.widget.buttons]
         else:
-            states = [method.widget.model().item(i).isEnabled() for i in range(method.widget.count())]
+            states = [method.widget.is_item_enabled(i) for i in range(method.widget.count())]
         self.assertEqual(states, [True, False, False, True])
 
     def test_a_greyed_dropdown_item_carries_the_reason_as_its_tooltip(self):
@@ -984,10 +1007,9 @@ class SettingOptions(Case):
         s = w.settings['post_processing.input_method']
         self.assertEqual(s.kind, 'dropdown')
         reason = sw.reason_text(config_models.CAPABILITIES['ydotool'])
-        item = s.widget.model().item(1)
-        self.assertFalse(item.isEnabled())
-        self.assertEqual(item.toolTip(), reason)
-        self.assertTrue(s.widget.model().item(0).isEnabled())
+        self.assertFalse(s.widget.is_item_enabled(1))
+        self.assertEqual(s.widget.item_tip(1), reason)
+        self.assertTrue(s.widget.is_item_enabled(0))
 
     def test_four_options_are_measured_in_every_language_and_one_failure_decides(self):
         entries = {'four': {'type': 'str', 'value': 'a', 'options': list('abcd')}}
@@ -1290,7 +1312,7 @@ class Structure(Case):
 
     def test_the_bar_buttons_their_texts_names_and_looks(self):
         w = self.make()
-        names = [b.objectName() for b in w.findChildren(QPushButton)
+        names = [b.objectName() for b in w.findChildren(Button)
                  if b.objectName().startswith('settings_')]
         self.assertEqual(sorted(names), ['settings_apply_button', 'settings_ok_button',
                                          'settings_reset_button', 'settings_restart_now_button'])
@@ -1303,12 +1325,12 @@ class Structure(Case):
         self.assertEqual(w.apply_button.text(), 'Apply')
         self.assertEqual(w.ok_button.text(), 'OK')
         self.assertEqual(w.restart_now_button.text(), 'Restart now')
-        self.assertIsNone(w.reset_button.property(VARIANT))     # plain grey, like Apply (not basic)
-        self.assertIsNone(w.apply_button.property(VARIANT))
-        self.assertEqual(w.ok_button.property(VARIANT), PRIMARY_VARIANT)
-        self.assertEqual(w.restart_now_button.property(VARIANT), PRIMARY_VARIANT)
-        self.assertEqual(w.apply_button.property(GROUP_POSITION), 'first')
-        self.assertEqual(w.ok_button.property(GROUP_POSITION), 'last')
+        self.assertEqual(w.reset_button.kind, 'default')     # plain grey, like Apply (not basic)
+        self.assertEqual(w.apply_button.kind, 'default')
+        self.assertEqual(w.ok_button.kind, PRIMARY_VARIANT)
+        self.assertEqual(w.restart_now_button.kind, PRIMARY_VARIANT)
+        self.assertEqual(w.apply_button.corners, (True, False, False, True))
+        self.assertEqual(w.ok_button.corners, (False, True, True, False))
 
     def test_ok_is_the_default_button_and_every_bar_button_takes_enter_when_focused(self):
         w = self.make()

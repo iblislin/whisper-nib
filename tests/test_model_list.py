@@ -129,7 +129,7 @@ class ControllerCase(Temp):
         ctl = update_ui.ModelController(
             factory or (lambda: (self.client, 'enabled')), lambda t, m: self.notes.append(m),
             self.installed.append, models_dir=lambda: self.dir,
-            digests=models.DigestCache())
+            digests=models.DigestCache(), release_cache=models.ResponseCache())
         self.addCleanup(ctl.shutdown)
         return ctl
 
@@ -187,7 +187,9 @@ class Checks(ControllerCase):
         self.assertIsNone(self.ctl.check('f16'), 'no file, nothing to check')
 
     def settled(self, key):
-        return pump(lambda: self.ctl.check(key) not in (None, update_ui.VERIFYING))
+        # #233: QUEUED (waiting for the hashing thread) is not a verdict either
+        return pump(lambda: self.ctl.check(key) not in (None, update_ui.VERIFYING,
+                                                        update_ui.QUEUED))
 
     def test_a_file_that_differs_is_a_mismatch(self):
         self.put(Q8, b'not the release')
@@ -551,7 +553,7 @@ class States(ListCase):
     def test_only_the_recommended_row_gets_the_primary_download_button(self):
         from whisperwriter.ui import theme
         primary = {k for k in self.list.keys()
-                   if self.list.button(k).property(theme.VARIANT) == theme.PRIMARY_VARIANT}
+                   if self.list.button(k).kind == theme.PRIMARY_VARIANT}
         self.assertEqual(primary, {'r6-q8_0'})
 
     def test_a_downloaded_model_not_in_use_offers_use(self):

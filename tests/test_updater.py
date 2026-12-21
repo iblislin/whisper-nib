@@ -2074,7 +2074,7 @@ class Wiring(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])
         from whisperwriter import app_paths
-        from whisperwriter.semantic_qt import ButtonGroup
+        from whisperwriter.ui.widgets.buttons import ButtonGroup
         from whisperwriter.ui.settings_window import SettingsWindow
         from whisperwriter.utils import ConfigManager
         for patch in (mock.patch.object(ConfigManager, '_instance', None),

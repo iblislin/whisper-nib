@@ -29,9 +29,10 @@ from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import PathField, has_error_state  # noqa: E402
-from whisperwriter.semantic_qt import path_field as pf  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, ROLE  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
+from whisperwriter.ui.widgets import path_field as pf  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -87,8 +88,8 @@ class Display(Base):
         self.assertEqual(f.display.property(ROLE), 'action-input-control')
         self.assertEqual(f.browse_button.text(), '瀏覽…')
         self.assertEqual(f.clear_button.text(), '清除')
-        self.assertEqual(f.browse_button.property(GROUP_POSITION), 'middle')
-        self.assertEqual(f.clear_button.property(GROUP_POSITION), 'last')
+        self.assertEqual(f.browse_button.corners, (False, False, False, False))
+        self.assertEqual(f.clear_button.corners, (False, True, True, False))
         self.assertEqual(f.row.spacing(), 0)     # attached: no gap between input and buttons
 
 

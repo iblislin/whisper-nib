@@ -3,7 +3,7 @@
 """
 The application-wide look: Semantic UI 2.5.0 (tokens in `ui/tokens.py`, one stylesheet in
 `ui/stylesheet.py`), plus WhisperWriter's own choices on top of it (one base font size, the
-field label size, the tray menu font, the bundled tick and caret images).
+field label size, the tray menu font, the bundled tick image).
 
 Every colour, radius, padding and font weight comes from semantic-ui-css 2.5.0 (MIT) via
 `ui.tokens`; docs/ui-theme.md says which rule each value comes from. This module
@@ -16,7 +16,7 @@ import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPalette
-from PySide6.QtWidgets import QApplication, QStyledItemDelegate
+from PySide6.QtWidgets import QApplication
 
 from whisperwriter import app_paths
 from whisperwriter.ui import stylesheet as _sheet
@@ -181,8 +181,6 @@ CHART_LEGEND_SWATCH_EM = 1.6     # the line sample before a legend entry
 CHART_LEGEND_GAP_EM = 1.0        # between two legend entries
 
 CHECKMARK_IMAGE = 'theme-checkmark.png'     # drawn by tools/make_theme_icons.py
-CARET_IMAGE = 'theme-caret-down.png'
-CARET_UP_IMAGE = 'theme-caret-up.png'
 
 
 def _px(em, base_px):
@@ -196,20 +194,13 @@ def asset_url(name):
 
 def mark(button, variant):
     """Give a button one of Semantic's variants and make an already-polished one restyle."""
+    if hasattr(button, 'set_variant'):          # a fomantic-qt button (ui/widgets/buttons.py)
+        button.set_variant(variant or 'default')
+        return button
     button.setProperty(VARIANT, variant)
     button.style().unpolish(button)
     button.style().polish(button)
     return button
-
-
-def style_combo_items(combo):
-    """Let the stylesheet's dropdown item rules reach combo's list.
-
-    Fusion's combo box draws its list with a private delegate that ignores
-    `QAbstractItemView::item` padding and colours (seen in an offscreen grab, 2026-12-05);
-    a QStyledItemDelegate honours them. semantic_qt.Dropdown does this itself.
-    """
-    combo.setItemDelegate(QStyledItemDelegate(combo))
     return combo
 
 
@@ -228,9 +219,8 @@ def build_stylesheet(base_px):
     menu_font_px = max(base_px, round(base_px * MENU_FONT_PT / BASE_FONT_PT))
     label_font_px = max(base_px, round(base_px * LABEL_FONT_PT / BASE_FONT_PT))
     return _sheet.build_stylesheet(
-        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE), caret_url=asset_url(CARET_IMAGE),
-        menu_font_px=menu_font_px, label_font_px=label_font_px,
-        caret_up_url=asset_url(CARET_UP_IMAGE))
+        base_px, checkmark_url=asset_url(CHECKMARK_IMAGE),
+        menu_font_px=menu_font_px, label_font_px=label_font_px)
 
 
 def configure_fomantic(app, font=None):
@@ -247,14 +237,19 @@ def configure_fomantic(app, font=None):
     widget lay itself out again, and a fomantic-qt table that does so freezes the configuration
     (#205: a test that themed the app after another had left a settings window alive). The
     progress text is regular weight, not Fomantic's bold (`PROGRESS_FONT_WEIGHT`, maintainer
-    2026-12-20), through fomantic-qt's theme variables.
+    2026-12-20), through fomantic-qt's theme variables. A form field's label is a little larger
+    than the base font (`LABEL_FONT_PT`, #16 F4; Fomantic's own is a little smaller), through
+    `form.labelFontSize`.
     """
     import fomantic_qt
     font = app.font() if font is None else font
+    base_px = QFontInfo(font).pixelSize()
     fomantic_qt.configure(
-        em_px=QFontInfo(font).pixelSize(), families=font.families(),
+        em_px=base_px, families=font.families(),
         variables={'progress.labelFontWeight': PROGRESS_FONT_WEIGHT,
-                   'progress.progressFontWeight': PROGRESS_FONT_WEIGHT})
+                   'progress.progressFontWeight': PROGRESS_FONT_WEIGHT,
+                   # a length of the 14 px design (fomantic-qt scales it with the root em)
+                   'form.labelFontSize': f'{LABEL_FONT_PT / BASE_FONT_PT * 14:.4f}px'})
 
 
 def apply_theme(app):

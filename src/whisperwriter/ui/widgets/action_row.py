@@ -61,9 +61,9 @@ class ActionRowLayout(QLayout):
     def _plan(self, width):
         """(control size, buttons size, buttons' offset, total height) for `width`."""
         if len(self._items) < 2:
-            only = self._items[0].sizeHint() if self._items else QSize(0, 0)
-            return QSize(width, self._height(self._items[0], width) if self._items else 0), \
-                QSize(0, 0), (0, 0), only.height()
+            # the control alone (a field with no button yet): its height at this width
+            height = self._height(self._items[0], width) if self._items else 0
+            return QSize(width, height), QSize(0, 0), (0, 0), height
         control, buttons = self._items
         wanted = buttons.sizeHint()
         if self.one_row(width):

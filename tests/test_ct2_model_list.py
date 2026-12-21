@@ -321,7 +321,7 @@ class Downloading(Case):
         self.assertEqual(w.changed_paths(), [])
 
     def test_the_progress_shows_in_the_row_and_cancel_removes_the_partial_folder(self):
-        self.hf.slow = True
+        self.hf.gate = threading.Event()        # held after the first chunk until the cancel is asked
         _w, _setting, panel = self.start('base')
         panel.button('base').click()
         self.assertTrue(pump(lambda: self.ctl.progress('base') and self.ctl.progress('base')[0] > 0),
@@ -330,6 +330,7 @@ class Downloading(Case):
         self.assertFalse(panel.download_row('base').isHidden())
         self.assertEqual(panel.button('base').text(), '取消')
         panel.button('base').click()                 # 「取消」
+        self.hf.gate.set()                           # the cancel is asked: the next read sees it
         self.assertTrue(pump(lambda: not self.ctl.downloading))
         self.assertEqual(panel.row_state('base'), 'absent')
         root = os.path.join(self.dir, ct2_models.SUBDIR)
@@ -341,15 +342,16 @@ class Downloading(Case):
         button = panel.button('base')
         self.assertEqual((button.text(), button.toolTip(), button.accessibleName()),
                          ('', '下載', '下載'))
-        self.assertFalse(button.icon().isNull())
+        self.assertIsNotNone(button.icon_rect())
 
     def test_only_one_download_runs_at_a_time(self):
-        self.hf.slow = True
+        self.hf.gate = threading.Event()        # the download stays in flight until the test says so
         _w, _setting, panel = self.start('base')
         panel.button('base').click()
         self.assertFalse(panel.button('tiny').isEnabled())
         self.assertFalse(self.ctl.download('tiny'))
         self.ctl.cancel()
+        self.hf.gate.set()
         self.assertTrue(pump(lambda: not self.ctl.downloading))
 
     def test_a_failed_download_is_shown_on_its_row_with_the_reason_and_can_be_tried_again(self):
@@ -517,8 +519,8 @@ class OurOwnModelRow(Case):
                          ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
         self.assertTrue(self.own.recommended)
         self.assertFalse(self.older.recommended)
-        self.assertEqual(panel.button(self.own.key).property(theme.VARIANT), PRIMARY_VARIANT)
-        self.assertNotEqual(panel.button(self.older.key).property(theme.VARIANT), PRIMARY_VARIANT)
+        self.assertEqual(panel.button(self.own.key).kind, PRIMARY_VARIANT)
+        self.assertNotEqual(panel.button(self.older.key).kind, PRIMARY_VARIANT)
         # r4 sits between the older group's title and the originals' title
         self.assertTrue(panel.title_rows[1] < panel.row_of[self.older.key] < panel.title_rows[2])
         self.assertTrue(panel.row_of[self.own.key] < panel.title_rows[1])
@@ -662,9 +664,9 @@ class SourceInstall(Case):
         self.assertEqual(titles, ['WhisperNib', 'WhisperNib 舊版', 'OpenAI 原版'])
         self.assertTrue(panel.title_rows[1] < panel.row_of['whisper-turbo-zhtw-r4']
                         < panel.title_rows[2])
-        self.assertEqual(panel.button('whisper-turbo-zhtw-r6').property(theme.VARIANT),
+        self.assertEqual(panel.button('whisper-turbo-zhtw-r6').kind,
                          PRIMARY_VARIANT)
-        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').property(theme.VARIANT),
+        self.assertNotEqual(panel.button('whisper-turbo-zhtw-r4').kind,
                             PRIMARY_VARIANT)
         for key in ('whisper-turbo-zhtw-r6', 'whisper-turbo-zhtw-r4'):
             self.assertTrue(panel.button(key).isEnabled())

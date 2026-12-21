@@ -26,7 +26,7 @@ import os
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QFrame, QHBoxLayout, QLabel,
     QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout,
     QWidget,
@@ -38,11 +38,15 @@ from whisperwriter import credentials  # noqa: E402
 from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
-from whisperwriter.semantic_qt import (  # noqa: E402
-    AttachedSegment, ButtonGroup, Buttons, DecimalInput, Dropdown,
-    Field, FieldRow, FocusFade, LabeledInput, Message, NumberInput, TextArea,
-    number_with_unit,
-)
+from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
+from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.form import Field  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
+from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
+from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.vertical_tabs import VerticalTabs
@@ -51,7 +55,7 @@ from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
-from whisperwriter.ui.stylesheet import BASIC_VARIANT, PRIMARY_VARIANT, ROLE  # noqa: E402
+from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -162,7 +166,7 @@ READ_ONLY_TIP = QT_TRANSLATE_NOOP(
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
-                QComboBox, QPushButton)
+                QPushButton, Button, FomanticDropdown)
 
 NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
@@ -241,7 +245,7 @@ def _models_dir():
 
 
 # `ui(browse_start=...)` -> the folder a path setting's 「瀏覽…」 opens in when its value does not
-# say (0.2.1 #63; semantic_qt.PathField.start_dir has the rules about the value).
+# say (0.2.1 #63; path_field.PathField.start_dir has the rules about the value).
 BROWSE_STARTS = {
     'models_dir': _models_dir,                                    # created first when missing
     'install_models': lambda: _install_folder('models'),          # the bundled Silero VAD
@@ -503,8 +507,8 @@ class Setting:
                            stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
                                             or bool(meta.get('mode_switch'))))
         self.field.setObjectName(f'{self.prefix}_field')
-        if self.field.label is not None:
-            self.field.label.setObjectName(f'{self.prefix}_label')
+        if self.field.has_label():      # the widget that draws the label (fomantic-qt's FormField)
+            self.field.form.setObjectName(f'{self.prefix}_label')
         if meta.get('apply') == 'restart':
             self.field.set_badge(translate('settings_window', RESTART_BADGE))
         self.build_unlimited(stored)
@@ -578,10 +582,9 @@ class Setting:
         self.scope_toggle.setObjectName(f'{self.prefix}_scope_toggle')
         self.scope_toggle.toggled.connect(self.scope_toggled)
         controls.addWidget(self.scope_toggle)
-        self.scope_reset = QPushButton(translate('settings_window', SCOPE_RESET_SHORT))
+        self.scope_reset = Button(translate('settings_window', SCOPE_RESET_SHORT), 'basic')
         self.scope_reset.setToolTip(translate('settings_window', SCOPE_RESET))
         self.scope_reset.setObjectName(f'{self.prefix}_scope_reset')
-        theme.mark(self.scope_reset, BASIC_VARIANT)
         self.scope_reset.setAutoDefault(False)
         self.scope_reset.clicked.connect(lambda: self.window.change_scope(self, 'global'))
         controls.addWidget(self.scope_reset)
@@ -732,17 +735,16 @@ class Setting:
         # a dropdown: the row leaves the list, and is disabled so the arrow keys and the wheel
         # of a closed dropdown skip it too (an option greyed for its requirement stays greyed)
         index = self._widget_options().index(option)
-        self.widget.view().setRowHidden(index, not visible)
-        item = self.widget.model().item(index)
-        if item is not None:
-            item.setEnabled(visible and option not in self.greyed)
+        self.widget.set_item_hidden(index, not visible)
+        self.widget.set_item_enabled(index, visible and option not in self.greyed,
+                                     self.greyed.get(option, ''))
 
     def shown_options(self):
         """The options in view now, in order (a button group's or a dropdown's)."""
         if self.kind == 'button_group':
             return self.widget.visible_options()
         return [o for i, o in enumerate(self._widget_options())
-                if not self.widget.view().isRowHidden(i)]
+                if not self.widget.is_item_hidden(i)]
 
     def tip_options(self):
         """The options the tooltip's list names (#55): those in view, not the stored value that
@@ -840,12 +842,10 @@ class Setting:
             dropdown = Dropdown(items, selected)
             for index, (option, _label) in enumerate(items):
                 if option in greyed:
-                    item = dropdown.model().item(index)
-                    item.setEnabled(False)
-                    item.setToolTip(greyed[option])
+                    dropdown.set_item_enabled(index, False, greyed[option])
             return dropdown
         if kind == 'editable_dropdown':
-            return Dropdown(meta['suggestions'], stored, editable=True)
+            return EditableDropdown(meta['suggestions'], stored)
         if kind == 'textarea':
             return TextArea(stored or '', meta.get('rows') or 4)
         if kind == 'list':
@@ -871,7 +871,7 @@ class Setting:
                 start_folder=browse_start(meta))
             editor.set_value(stored)
             return editor
-        edit = QLineEdit('' if stored is None else str(stored))
+        edit = TextInput('' if stored is None else str(stored))
         if meta.get('placeholder'):
             edit.setPlaceholderText(meta['placeholder'])
         if meta.get('secret'):
@@ -879,7 +879,6 @@ class Setting:
             edit.setEchoMode(QLineEdit.Password)
             edit.setText('')
             edit.setPlaceholderText(key_placeholder())
-        FocusFade.install(edit)
         return edit
 
     def error_targets(self):
@@ -894,8 +893,8 @@ class Setting:
 
     @property
     def spin(self):
-        """The spin box of a number or decimal setting (inside its unit label, if any)."""
-        return self.widget.control if isinstance(self.widget, LabeledInput) else self.widget
+        """The number input of a number or decimal setting (its unit, if any, is its right label)."""
+        return self.widget
 
     # reading and writing -------------------------------------------------------------------
     def changed_signals(self):
@@ -1289,9 +1288,8 @@ class SettingsWindow(Window):
 
     def build_restart_message(self):
         self.restart_message = Message(None, '', variant='warning')
-        self.restart_now_button = QPushButton(translate('settings_window', 'Restart now'))
+        self.restart_now_button = Button(translate('settings_window', 'Restart now'), 'primary')
         self.restart_now_button.setObjectName('settings_restart_now_button')
-        theme.mark(self.restart_now_button, PRIMARY_VARIANT)
         self.restart_now_button.clicked.connect(self.restart_requested)
         self.restart_message.add_action(self.restart_now_button)
         self.restart_message.hide()
@@ -1300,16 +1298,15 @@ class SettingsWindow(Window):
     def build_action_bar(self):
         # A plain button like Apply: the default grey ui button, no variant. The label is the
         # short word; the full sentence is the tooltip.
-        self.reset_button = QPushButton(translate('settings_window', 'Revert'))
+        self.reset_button = Button(translate('settings_window', 'Revert'))
         self.reset_button.setObjectName('settings_reset_button')
         self.reset_button.setToolTip(translate('settings_window', 'Reset to saved settings'))
         self.reset_button.clicked.connect(self.reset_settings)
-        self.apply_button = QPushButton(translate('settings_window', 'Apply'))
+        self.apply_button = Button(translate('settings_window', 'Apply'))
         self.apply_button.setObjectName('settings_apply_button')
         self.apply_button.clicked.connect(self.apply_settings)
-        self.ok_button = QPushButton(translate('settings_window', 'OK'))
+        self.ok_button = Button(translate('settings_window', 'OK'), 'primary')
         self.ok_button.setObjectName('settings_ok_button')
-        theme.mark(self.ok_button, PRIMARY_VARIANT)
         self.ok_button.clicked.connect(self.ok_clicked)
         group = Buttons()
         group.add_button(self.apply_button)
@@ -1684,11 +1681,11 @@ class SettingsWindow(Window):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         buttons = QHBoxLayout()
-        self.export_button = QPushButton(translate('settings_window', EXPORT_BUTTON))
+        self.export_button = Button(translate('settings_window', EXPORT_BUTTON))
         self.export_button.setObjectName('transfer_export_button')
         self.export_button.setAutoDefault(False)
         self.export_button.clicked.connect(self.export_settings)
-        self.import_button = QPushButton(translate('settings_window', IMPORT_BUTTON))
+        self.import_button = Button(translate('settings_window', IMPORT_BUTTON))
         self.import_button.setObjectName('transfer_import_button')
         self.import_button.setAutoDefault(False)
         self.import_button.clicked.connect(lambda: self.import_settings())
@@ -1895,8 +1892,8 @@ class SettingsWindow(Window):
             group.deleteLater()
 
     def segment_overhead(self):
-        """The width one mode segment takes from a control inside it: its padding and 1 px
-        border on both sides, plus the field padding of the block that holds it (measured on
+        """The width one mode segment takes from a control inside it: its border and padding
+        on both sides, plus the field padding of the block that holds it (measured on
         the real widgets, so it follows the tokens)."""
         if getattr(self, '_segment_overhead', None) is None:
             segment = AttachedSegment()
@@ -1904,8 +1901,7 @@ class SettingsWindow(Window):
             try:
                 pad = segment.content_layout.contentsMargins()
                 margins = field.layout().contentsMargins()
-                border = 2      # segment.css: `border: 1px solid`, left and right
-                self._segment_overhead = (pad.left() + pad.right() + border
+                self._segment_overhead = (pad.left() + pad.right()
                                           + margins.left() + margins.right())
             finally:
                 segment.deleteLater()

@@ -70,7 +70,7 @@ The underlying facts:
    Scan: `tests/test_worker_scan.py` (also rule 6's `deleteLater`). A new helper that runs its
    caller's function on a thread is added to its `HANDOFFS`; an exception goes into `ALLOWED` with
    its reason. It cannot see a widget behind a plain value (a reader that closes over one).
-4. **Never detach a widget with a bare `setParent(None)`.** Use `semantic_qt/detach.py`
+4. **Never detach a widget with a bare `setParent(None)`.** Use `ui/widgets/detach.py`
    `detach(widget, delete=...)`: it hides first, so a widget that is still shown never becomes a
    top-level window for a moment (on Windows a flash with a title bar per widget, #14, #114).
    Scan: `tests/test_detached_widgets_show_no_window.py`.

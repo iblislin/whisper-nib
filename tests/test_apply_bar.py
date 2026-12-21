@@ -31,13 +31,15 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
+
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import Message  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import GROUP_POSITION, PRIMARY_VARIANT, VARIANT  # noqa: E402
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
+from whisperwriter.ui.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
@@ -74,7 +76,7 @@ class Base(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def button(self, name):
-        found = self.w.findChild(QPushButton, f'settings_{name}_button')
+        found = self.w.findChild(Button, f'settings_{name}_button')
         self.assertIsNotNone(found, name)
         return found
 
@@ -96,7 +98,7 @@ class Base(unittest.TestCase):
 
 class TheBar(Base):
     def test_buttons_and_no_cancel(self):
-        names = [b.objectName() for b in self.w.findChildren(QPushButton)
+        names = [b.objectName() for b in self.w.findChildren(Button)
                  if b.objectName().startswith('settings_')
                  and b.objectName() != 'settings_restart_now_button']
         self.assertEqual(names, ['settings_reset_button', 'settings_apply_button',
@@ -107,16 +109,16 @@ class TheBar(Base):
         self.assertEqual(self.button('ok').text(), '確定')
 
     def test_apply_and_reset_are_grey_ok_is_primary(self):
-        self.assertIsNone(self.button('apply').property(VARIANT))
-        self.assertEqual(self.button('ok').property(VARIANT), PRIMARY_VARIANT)
+        self.assertEqual(self.button('apply').kind, 'default')
+        self.assertEqual(self.button('ok').kind, PRIMARY_VARIANT)
         # Revert is a plain grey ui button like Apply: no variant, so no basic (bordered) look
-        self.assertIsNone(self.button('reset').property(VARIANT))
-        self.assertEqual(self.button('reset').property(VARIANT),
-                         self.button('apply').property(VARIANT))
+        self.assertEqual(self.button('reset').kind, 'default')
+        self.assertEqual(self.button('reset').kind,
+                         self.button('apply').kind)
 
     def test_apply_and_ok_are_one_ui_buttons_group(self):
-        self.assertEqual(self.button('apply').property(GROUP_POSITION), 'first')
-        self.assertEqual(self.button('ok').property(GROUP_POSITION), 'last')
+        self.assertEqual(self.button('apply').corners, (True, False, False, True))
+        self.assertEqual(self.button('ok').corners, (False, True, True, False))
         self.assertIs(self.button('apply').parentWidget(), self.button('ok').parentWidget())
 
     def test_reset_is_on_the_left_the_group_on_the_right(self):
@@ -260,14 +262,14 @@ class TheRestartMessage(Base):
         self.assertFalse(message.isHidden())
         self.assertEqual(message.header_text(), '需要重新啟動')
         self.assertIn(self.w.settings[RESTART_KEY].label, message.text())
-        now = self.w.findChild(QPushButton, 'settings_restart_now_button')
+        now = self.w.findChild(Button, 'settings_restart_now_button')
         self.assertEqual(now.text(), '立即重新啟動')
-        self.assertEqual(now.property(VARIANT), PRIMARY_VARIANT)
+        self.assertEqual(now.kind, PRIMARY_VARIANT)
 
     def test_restart_now_asks_the_app_to_restart(self):
         self.choose_language()
         self.button('apply').click()
-        self.w.findChild(QPushButton, 'settings_restart_now_button').click()
+        self.w.findChild(Button, 'settings_restart_now_button').click()
         self.assertEqual(self.restarts, [1])
 
     def test_it_stays_until_the_program_restarts(self):
@@ -418,7 +420,7 @@ class TheAppWindow(Base):
         from whisperwriter.ui.app_window import AppWindow
         window = AppWindow()
         self.addCleanup(self.dispose, window)
-        self.assertEqual(window.findChild(QPushButton, 'settings_ok_button').text(), '確定')
+        self.assertEqual(window.findChild(Button, 'settings_ok_button').text(), '確定')
 
 
 class UnappliedMarks(Base):

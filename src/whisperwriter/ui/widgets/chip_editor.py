@@ -24,11 +24,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter.semantic_qt.detach import detach
-from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
+from whisperwriter.ui.widgets.detach import detach
+from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
-from whisperwriter.ui.stylesheet import ERROR, ICON_VARIANT, ROLE, VARIANT
+from whisperwriter.ui.stylesheet import ERROR, ROLE
 from .flow_layout import FlowLayout
+from .buttons import Button
 from .icons import line_icon
 
 CHIP_MIME = 'application/x-semantic-qt-chip'
@@ -74,7 +75,7 @@ class _DeleteButton(QPushButton):
         self.setFixedSize(size, size)
         self.setFocusPolicy(Qt.NoFocus)        # the chip is the keyboard stop (Delete key)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(QCoreApplication.translate('semantic_qt', 'Delete'))
+        self.setToolTip(QCoreApplication.translate('widgets', 'Delete'))
         self.setAttribute(Qt.WA_Hover, True)
 
     def paintEvent(self, _event):
@@ -228,17 +229,17 @@ class ChipEditor(QWidget):
 
     def __init__(self, parse=None, serialise=None, validate_row=None, unique=False, adder=True,
                  add_widget=None, keycap=False, columns=3, count_text=None,
-                 placeholder=None, add_icon=None, delete_icon=None,
+                 placeholder=None, delete_icon=None,
                  add_tooltip=None, duplicate_message=None, parts=None, parent=None):
         """parts: for keycap chords, value -> the label of each key ('ctrl+shift+space' ->
         ['Ctrl', 'Shift', 'Space']); each key is then its own keycap inside the chip."""
         super().__init__(parent)
         if placeholder is None:
-            placeholder = QCoreApplication.translate('semantic_qt', 'Add a word, press Enter')
+            placeholder = QCoreApplication.translate('widgets', 'Add a word, press Enter')
         if add_tooltip is None:
-            add_tooltip = QCoreApplication.translate('semantic_qt', 'Add')
+            add_tooltip = QCoreApplication.translate('widgets', 'Add')
         if duplicate_message is None:
-            duplicate_message = QCoreApplication.translate('semantic_qt', 'Duplicate item')
+            duplicate_message = QCoreApplication.translate('widgets', 'Duplicate item')
         self._parts = parts
         self._parse = parse or (lambda text: [(part.strip(),) for part in (text or '').split(',') if part.strip()])
         self._serialise = serialise or (lambda rows: ', '.join(row[0] for row in rows))
@@ -248,7 +249,7 @@ class ChipEditor(QWidget):
         self.columns = max(1, int(columns))
         self.duplicate_message = duplicate_message
         self._count_text = count_text or (
-            lambda n: QCoreApplication.translate('semantic_qt', '%n item(s)', '', n))
+            lambda n: QCoreApplication.translate('widgets', '%n item(s)', '', n))
         self._delete_icon = delete_icon if delete_icon is not None else line_icon('x', tokens.LABEL_TEXT)
         self._values = []
         self._original_value = ''
@@ -293,10 +294,7 @@ class ChipEditor(QWidget):
             FocusFade.install(edit)
             self.tools.addWidget(edit, 1)
             self.add_inputs.append((0, edit))
-            self.add_button = QPushButton()
-            self.add_button.setProperty(VARIANT, ICON_VARIANT)
-            self.add_button.setIcon(add_icon if add_icon is not None else line_icon('plus', tokens.BUTTON_TEXT))
-            self.add_button.setIconSize(QSize(base, base))
+            self.add_button = Button(icon='plus')
             self.add_button.setToolTip(add_tooltip)
             self.add_button.clicked.connect(self.add_from_inputs)
             self.tools.addWidget(self.add_button, 0)
@@ -502,7 +500,7 @@ class ChipEditor(QWidget):
                 seen.add(value)
             chip.set_error(message)
             if message and not first:
-                first = QCoreApplication.translate('semantic_qt', 'Item {number}: {message}').format(
+                first = QCoreApplication.translate('widgets', 'Item {number}: {message}').format(
                     number=i + 1, message=message)
         return first
 

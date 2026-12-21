@@ -22,6 +22,17 @@ keeps the spinner's width free after the last character, shown or not, so the bo
 size when the spinner comes and goes: it wraps and sizes as if the spinner were there. An empty box
 with a segment in flight is closed and shows nothing until its text arrives (#108). One timer
 repaints the turn, and runs only while the spinner is on and the box is shown.
+
+A new text never retypes what is on screen (#234). It animates like an editor's replace mode, then
+insert mode, in user-perceived characters: what is drawn and the new text are compared (the longest
+common prefix and suffix, and every other common run, stay where they are); each changed span, left
+to right, is overtyped in place one character per typing step for the positions both have, then the
+extra characters are typed in after them, or the leftover old ones are removed from the span's end;
+a character that only settles (grey to the normal colour) is recoloured in its place, in the same
+left-to-right order and pace (`plan_steps`). With less motion asked for (the system's animation
+setting), or the typing effect off, every change is at once. Grey runs need not be at the end: `place(..., grey=[(start, end), ...])` names them, so a continuous session can
+show the preview of a segment it has cut (kept by RecIndicator until that segment's text arrives)
+between settled text.
 """
 import time
 
@@ -31,6 +42,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.theme import (
     ABSOLUTE_RADIUS_PX, BADGE_MARGIN_EM, BASE_FONT_PT, LABEL_BACKGROUND, LABEL_PADDING_EM,
@@ -77,6 +89,42 @@ def wrap_lines(text, font, width):
     return lines
 
 
+def plan_steps(screen, graphemes, settled):
+    """The steps that turn `screen` ([grapheme, settled] pairs, what is drawn) into `graphemes`
+    with the colours `settled` (#234), in the order they are taken, one per typing step:
+
+    - ('colour', i, settled): recolour the character at i (an unchanged character that settles);
+    - ('put', i, grapheme, settled): overtype the character at i (replace mode);
+    - ('insert', i, grapheme, settled): insert before i (insert mode; what follows shifts right);
+    - ('delete', i): remove the character at i (what follows closes up).
+
+    Indexes count graphemes of the screen as it is when the step is taken. The comparison is
+    difflib's on the graphemes alone (no junk heuristic), so every common run, the longest common
+    prefix and suffix included, stays; each changed span is overtyped for min(old, new) positions,
+    then the rest is inserted after them or the leftover is removed from the span's end backwards.
+    Spans and recolourings go left to right."""
+    import difflib
+    old = [g for g, _s in screen]
+    steps, at = [], 0       # at: where the current block starts on the screen as it will be then
+    opcodes = difflib.SequenceMatcher(None, old, graphemes, autojunk=False).get_opcodes()
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == 'equal':
+            for k in range(i2 - i1):
+                if screen[i1 + k][1] != settled[j1 + k]:
+                    steps.append(('colour', at + k, settled[j1 + k]))
+            at += i2 - i1
+            continue
+        m, n = i2 - i1, j2 - j1
+        for k in range(min(m, n)):
+            steps.append(('put', at + k, graphemes[j1 + k], settled[j1 + k]))
+        for k in range(m, n):
+            steps.append(('insert', at + k, graphemes[j1 + k], settled[j1 + k]))
+        for k in reversed(range(n, m)):
+            steps.append(('delete', at + k))
+        at += n
+    return steps
+
+
 def grapheme_ends(text):
     """The index just past each user-perceived character of `text`, ascending; the last one is
     len(text). A surrogate pair or a combining sequence is one character, never split."""
@@ -118,13 +166,15 @@ class TranscriptBox(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, not masked)
         self.setFocusPolicy(Qt.NoFocus)
         self._text = ''
-        self._final_len = 0         # _text[:_final_len] is settled, the rest provisional (#71)
+        self._target = []           # per character of _text: 1.0 settled, 0.0 provisional (#71)
+        self._screen = []           # what is drawn: [grapheme, settled] per character (#234)
+        self._plan = []             # the steps that turn _screen into _text (#234, see _take_new_text)
+        self._reduced_motion = lambda: motion.motion_reduced()     # looked up each time: patchable
         self._lines = []
         self._wrap_width = 0
         self._wrapped = None        # ((text, font key, width), all the wrapped lines): kept
         self._single_line = False   # the shown text is one line: centred in the box (#93 follow-up)
         self._ends = []             # grapheme_ends(self._text): where each character ends
-        self._shown = 0             # the shown part is _text[:_shown], always a character boundary
         self._placement = None      # (font, label rect, above, screen) of the last place() with text
         self._step_ms = 0           # the interval between two characters now (see _take_new_text)
         self._typing_ms = TYPING_CHAR_MS    # the step per character for the next text (see place)
@@ -154,8 +204,24 @@ class TranscriptBox(QWidget):
         return qcolor(TRANSCRIPT_BOX_TEXT)
 
     def provisional(self):
-        """The grey end of the text (#71): what the live preview may still change; '' when none."""
-        return self._text[self._final_len:]
+        """The grey characters of the text (#71), in order: what the live preview may still change;
+        '' when none."""
+        return ''.join(c for c, t in zip(self._text, self._target) if not t)
+
+    def settled_mask(self):
+        """Per shown character: whether it is drawn as settled text (#234: a grapheme's characters
+        share its colour)."""
+        return [settled for grapheme, settled in self._screen for _ in grapheme]
+
+    def settled_weights(self):
+        """Per shown character: 1.0 drawn as settled, 0.0 as provisional (no fades since #234's
+        second round: a colour changes character by character, at the typing pace)."""
+        return [1.0 if settled else 0.0 for settled in self.settled_mask()]
+
+    def pending_steps(self):
+        """The steps still to animate, in order (#234): ('colour' | 'put' | 'insert' | 'delete',
+        grapheme index, ...). Tests read it."""
+        return [tuple(step) for step in self._plan]
 
     def provisional_color(self):
         """The text colour at the opacity of the label's partial text (#66), so the preview's
@@ -164,14 +230,29 @@ class TranscriptBox(QWidget):
         color.setAlphaF(color.alphaF() * PARTIAL_TEXT_OPACITY)
         return color
 
+    def _line_start(self, index):
+        """Where line `index` of `lines()` starts in the shown text."""
+        return len(self.shown_text()) - sum(len(line) for line in self._lines[index:])
+
     def line_runs(self, index):
-        """Line `index` of `lines()` as [(text, provisional)] runs, in order (#71): the part of it
-        that belongs to the settled text, then the part that is provisional; an empty run is left
-        out."""
-        start = len(self.shown_text()) - sum(len(line) for line in self._lines[index:])
-        line = self._lines[index]
-        split = min(max(self._final_len - start, 0), len(line))
-        return [(part, grey) for part, grey in ((line[:split], False), (line[split:], True)) if part]
+        """Line `index` of `lines()` as [(text, provisional)] runs, in order (#71): the stretches of
+        it drawn as settled text and as provisional text."""
+        start = self._line_start(index)
+        mask = self.settled_mask()
+        return [(part, not settled) for part, settled in
+                self._runs(self._lines[index], start, lambda i: mask[i])]
+
+    @staticmethod
+    def _runs(line, start, key):
+        """`line` (starting at `start` of the text) cut where `key(index)` changes: [(part, key)]."""
+        runs = []
+        for offset, char in enumerate(line):
+            k = key(start + offset)
+            if runs and runs[-1][1] == k:
+                runs[-1][0].append(char)
+            else:
+                runs.append(([char], k))
+        return [(''.join(chars), k) for chars, k in runs]
 
     def square_corners(self):
         """The corners drawn square: the ones on the edge it shares with REC that lie under REC's
@@ -281,7 +362,7 @@ class TranscriptBox(QWidget):
     # -- placing ---------------------------------------------------------------------------------
 
     def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS,
-              recognising=False, provisional=''):
+              recognising=False, provisional='', grey=None):
         """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
         when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
         the label's screen). Nothing to show closes the box. The width is the text's until it fills
@@ -295,34 +376,42 @@ class TranscriptBox(QWidget):
         at all the box closes, recognising or not: a segment in flight shows nothing until its text
         arrives (#108). `provisional` (#71) follows the text and is drawn in grey
         (`provisional_color`): the live preview's text that may still change. The two are typed,
-        wrapped and laid out as one text."""
+        wrapped and laid out as one text. `grey` (#234), when given, names the provisional
+        stretches of text + provisional as [(start, end)] instead (a held segment's preview between
+        settled text)."""
         if recognising and not self._recognising:
             self._spin_started = self._clock()      # a turn starts when the spinner comes on
         self._recognising = recognising             # kept while the box is closed (no text yet)
-        self._final_len = len(text)
+        if grey is None:
+            grey = [(len(text), len(text) + len(provisional))]
         text = text + provisional
         if not text:
-            self._text, self._ends, self._shown, self._lines = '', [], 0, []
+            self._text, self._ends, self._lines = '', [], []
+            self._target, self._screen, self._plan = [], [], []
             self._square = frozenset()
             self._placement = None
             self._timer.stop()
             self._spin_timer.stop()
             self.hide()
             return
+        target = [1.0] * len(text)
+        for start, end in grey:
+            target[start:end] = [0.0] * len(target[start:end])
         self._placement = (font, label_rect, above, screen)
         self._typing_ms = typing_ms
-        if text != self._text:
-            self._take_new_text(text)
+        if text != self._text or target != self._target:
+            self._take_new_text(text, target)
         self._relayout()
         self._sync_spinner_timer()
 
     def shown_text(self):
-        """The part of the text drawn so far: all of it once typed out, a prefix of it while typing."""
-        return self._text[:self._shown]
+        """The text drawn now: all of it once the animation is over; on the way, the old text with
+        the steps taken so far (#234)."""
+        return ''.join(grapheme for grapheme, _settled in self._screen)
 
     def typing_pending(self):
-        """Whether characters are still waiting to be typed out (the timer is then running)."""
-        return self._shown < len(self._text)
+        """Whether steps are still waiting (the timer is then running)."""
+        return bool(self._plan)
 
     def typing_step_ms(self):
         """The interval between two characters now: the step the box was given (place's typing_ms), or
@@ -330,13 +419,13 @@ class TranscriptBox(QWidget):
         return self._step_ms
 
     def advance_typing(self):
-        """Type the next character: one user-perceived character more is shown, the box is laid out
-        again, and the timer is re-armed while characters still wait. The timer calls this; tests call
-        it directly. Returns whether a character was shown."""
+        """Take the next step (#234): recolour, overtype, insert or remove one user-perceived
+        character; the box is laid out again, and the timer is re-armed while steps still wait. The
+        timer calls this; tests call it directly. Returns whether a step was taken."""
         if not self.typing_pending():
             self._timer.stop()
             return False
-        self._shown = next(end for end in self._ends if end > self._shown)
+        self._apply(self._plan.pop(0))
         self._relayout()
         if self.typing_pending():
             self._timer.start(self._step_ms)
@@ -344,28 +433,51 @@ class TranscriptBox(QWidget):
             self._timer.stop()
         return True
 
-    def _take_new_text(self, text):
-        """Take a new full text. The part already shown stays shown while the new text starts with it,
-        so typing carries on past it; a text that does not start with it (replaced or corrected) shows
-        at once, with no retyping. The characters still waiting are typed one per step, every
-        the box's step (place's typing_ms), and the step is shortened when a backlog of N characters
-        would take longer than TYPING_CATCH_UP_MS at that speed: the step becomes TYPING_CATCH_UP_MS // N,
-        so the backlog is typed in TYPING_CATCH_UP_MS. With the effect off (a step of 0) the text shows
-        at once."""
+    def _take_new_text(self, text, target):
+        """Take a new full text and the colour each character should end up in (#234), and plan
+        how what is drawn becomes it: like an editor's replace mode, then insert mode, counted in
+        user-perceived characters (graphemes).
+
+        What is drawn and the new text are compared grapheme by grapheme (difflib's opcodes, which
+        put the longest common prefix and suffix, and every other common run, in `equal` blocks).
+        Equal characters never move except by the count inserted or removed before them. Each
+        changed span, left to right, is overtyped in place for the positions both have, then the
+        extra new characters are inserted after them (what follows shifts right), or the leftover
+        old ones are removed from the span's end backwards (what follows closes up). A character of
+        an equal block whose colour changes (grey to the normal colour when the preview settles) is
+        recoloured in its place, in the same left-to-right order. One step per typing step (place's
+        typing_ms); a backlog of N steps that would take longer than TYPING_CATCH_UP_MS at that
+        speed takes TYPING_CATCH_UP_MS // N each. With the effect off (a step of 0) or less motion
+        asked for, the new text shows at once."""
         ends = grapheme_ends(text)
-        if self._typing_ms == 0 or not text.startswith(self.shown_text()):
-            shown = len(text)
+        graphemes, settled, start = [], [], 0
+        for end in ends:
+            graphemes.append(text[start:end])
+            settled.append(bool(target[start]))
+            start = end
+        self._text, self._ends, self._target = text, ends, list(target)
+        if self._typing_ms == 0 or self._reduced_motion():
+            self._screen = [[g, s] for g, s in zip(graphemes, settled)]
+            self._plan = []
         else:
-            # The new text may have joined the last shown character to a combining mark: keep the
-            # shown part on a character boundary of the new text.
-            shown = max((end for end in ends if end <= self._shown), default=0)
-        self._text, self._ends, self._shown = text, ends, shown
-        waiting = sum(1 for end in ends if end > shown)
-        if waiting:
-            self._step_ms = max(1, min(self._typing_ms, TYPING_CATCH_UP_MS // waiting))
+            self._plan = plan_steps(self._screen, graphemes, settled)
+        if self._plan:
+            self._step_ms = max(1, min(self._typing_ms, TYPING_CATCH_UP_MS // len(self._plan)))
             self._timer.start(self._step_ms)
         else:
             self._timer.stop()
+
+    def _apply(self, step):
+        """One step of the plan on what is drawn."""
+        kind, index = step[0], step[1]
+        if kind == 'colour':
+            self._screen[index][1] = step[2]
+        elif kind == 'put':
+            self._screen[index] = [step[2], step[3]]
+        elif kind == 'insert':
+            self._screen.insert(index, [step[2], step[3]])
+        else:       # 'delete'
+            del self._screen[index]
 
     def _relayout(self):
         """Lay the box out from the shown part of the text and place it touching REC, as the last
@@ -455,13 +567,10 @@ class TranscriptBox(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(self.fill_color())
         painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(), self._square))
-        pad_v, _pad_h = self._padding()
-        colors = {False: self.text_color(), True: self.provisional_color()}
         metrics = QFontMetricsF(self.font())
-        dpr = self.devicePixelRatioF()
+        colors = {False: self.text_color(), True: self.provisional_color()}
         for index in range(len(self._lines)):
-            baseline = round((pad_v + index * QFontMetrics(self.font()).height() + metrics.ascent())
-                             * dpr) / dpr
+            baseline = self._baseline(index)
             x = self.line_x(index)
             for part, grey in self.line_runs(index):
                 painter.setPen(colors[grey])
@@ -471,6 +580,12 @@ class TranscriptBox(QWidget):
         if spinner is not None:
             self._spinner.paint(painter, spinner, self.spinner_phase())
         painter.end()
+
+    def _baseline(self, index):
+        pad_v, _pad_h = self._padding()
+        metrics = QFontMetricsF(self.font())
+        dpr = self.devicePixelRatioF()
+        return round((pad_v + index * QFontMetrics(self.font()).height() + metrics.ascent()) * dpr) / dpr
 
     def label_region(self):
         """The box's shape as a QRegion (the mask when there is no compositor)."""

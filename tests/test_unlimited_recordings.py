@@ -32,7 +32,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
 from whisperwriter import transcription as tr  # noqa: E402
-from whisperwriter.semantic_qt import NumberInput  # noqa: E402
+from whisperwriter.ui.widgets.number_input import NumberInput  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import window  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -149,9 +149,10 @@ class Toggle_(unittest.TestCase):
         self.assertEqual(toggle.text(), '不限')
         self.assertTrue(setting.field.isAncestorOf(toggle))
         self.assertFalse(toggle.isChecked())
-        title_row = setting.field._title_row
-        self.assertIs(toggle.parentWidget(), title_row)
-        self.assertIs(title_row.layout().itemAt(title_row.layout().count() - 1).widget(), toggle)
+        # a widget of the label row of fomantic-qt's FormField, at its right end (#16 F4)
+        form = setting.field.form
+        self.assertIs(toggle.parentWidget(), form)
+        self.assertEqual(form.label_widgets(), [toggle])
 
     def test_stored_minus_one_is_toggled_on_the_number_disabled_and_saying_keep_all(self):
         setting = self.setting(**{PATH: -1})

@@ -18,6 +18,7 @@ Several methods are borrowed by tests and tools that build a bare object with
 sibling methods through `self`.
 """
 import faulthandler
+import functools
 import os
 import re
 import signal
@@ -90,9 +91,11 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
+from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
+from whisperwriter.wayland import session as wayland_session  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -2150,6 +2153,9 @@ class WhisperWriterApp(QObject):
         # From the loop's first turn, not before: "ready" tells a second launch that this
         # process answers a wake request now (single_instance.mark_ready, #137).
         QTimer.singleShot(0, single_instance.mark_ready)
+        # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
+        # loop next happens to run Python
+        signal_wakeup.install(self.app)
         sys.exit(self.app.exec())
 
     # ----------------------------------------------------------------------------------
@@ -2196,9 +2202,11 @@ class WhisperWriterApp(QObject):
                 self.result_thread.stop_recording()
             return
 
+        self._take = None
         if self.input_simulator:
             # Before recording starts, so the paste target is the window that had the focus.
-            self.input_simulator.remember_target_window()
+            # The take's number goes to start_result_thread(), on this same thread (#180).
+            self._take = self.input_simulator.remember_target_window()
         self.start_result_thread()
 
     def on_deactivation(self):
@@ -2291,7 +2299,22 @@ class WhisperWriterApp(QObject):
         thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
         thread.finished.connect(self.reload_backend_if_pending)
+        # #180: also a take that pasted nothing (cancelled, too short, a session that heard
+        # nothing) ends the paste route's part in it; the number is what on_activation() was given
+        # by remember_target_window() (None without a simulator)
+        take, self._take = getattr(self, '_take', None), None
+        if take is not None:
+            thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
+
+    def end_take(self, take):
+        """The recorder of take number `take` has finished, whatever it delivered (#180). Queued on
+        the typing worker, behind any paste of that take: on GNOME this closes the RemoteDesktop
+        session its start opened, which only a paste closed before."""
+        simulator = getattr(self, 'input_simulator', None)
+        typist = getattr(self, 'typist', None)
+        if simulator is not None and typist is not None:
+            typist.submit(simulator.take_over, take)
 
     def stop_result_thread(self):
         if _thread_running(self.result_thread):
@@ -2419,6 +2442,9 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    # #180: in a Wayland session the windows go through XWayland, as the AppImage's AppRun has them,
+    # so that the REC label never takes the focus; before anything makes a QApplication
+    wayland_session.prefer_xwayland()
     # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
     # It writes nothing, so it may come before the single-instance claim.
     tls.use_os_trust_store()

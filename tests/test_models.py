@@ -377,6 +377,10 @@ class FakeModelsRelease:
         self.hold_after = updater.CHUNK
         self.tag_status = tag_status
         self.seen = []
+        # #233: every answer carries an ETag (a hash of the body), and a request whose
+        # If-None-Match names it gets a 304; `conditional` is (path, If-None-Match) per request
+        self.conditional = []
+        self.not_modified = 0
         self.served = 0
         outer = self
 
@@ -386,6 +390,7 @@ class FakeModelsRelease:
 
             def do_GET(self):
                 outer.seen.append((self.path, self.headers.get('Authorization')))
+                outer.conditional.append((self.path, self.headers.get('If-None-Match')))
                 outer.route(self)
 
         self.api = http.server.HTTPServer(('127.0.0.1', 0), H)
@@ -415,7 +420,7 @@ class FakeModelsRelease:
                 h.send_response(self.tag_status)
                 h.end_headers()
             elif h.path == prefix + f'tags/{self.release["tag_name"]}':
-                self._send(h, json.dumps(self.release).encode())
+                self._send_tagged(h, json.dumps(self.release).encode())
             else:
                 h.send_response(404)
                 h.end_headers()
@@ -431,10 +436,25 @@ class FakeModelsRelease:
             else:
                 self._send_held(h)
         elif h.path == '/blob/4':
-            self._send(h, self.sums)
+            self._send_tagged(h, self.sums)
         else:
             h.send_response(404)
             h.end_headers()
+
+    def _send_tagged(self, h, body):
+        """`body` with its ETag, or a 304 when the request already names it (#233)."""
+        etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+        if h.headers.get('If-None-Match') == etag:
+            self.not_modified += 1
+            h.send_response(304)
+            h.send_header('ETag', etag)
+            h.end_headers()
+            return
+        h.send_response(200)
+        h.send_header('Content-Length', str(len(body)))
+        h.send_header('ETag', etag)
+        h.end_headers()
+        h.wfile.write(body)
 
     def _send_held(self, h):
         """The model's bytes up to `hold_after`, then nothing until `hold` is set: a download

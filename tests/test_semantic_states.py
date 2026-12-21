@@ -11,8 +11,6 @@ the stylesheet text alone):
 - the pressed toggle's label is `.95` black (checkbox.css `input:active ~ label`);
 - a dropdown's current item is bold in its list (dropdown.css `.active.item`);
 - the waveform dims when disabled (slider.css `.ui.disabled.slider`);
-- a loading button (button.css `.ui.loading.button`): the text goes transparent, a ring with a
-  rotating arc takes its place;
 - the modal dimmer (dimmer.css): rgba(0,0,0,.85), faded in over 0.5 s behind a modal;
 - the palette's text colour is Semantic's rgba(0,0,0,.87), not pure black.
 
@@ -36,18 +34,19 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 # module by itself after the parallel shards.
 PARALLEL_SAFE = False
 
-from PySide6.QtCore import QSize, Qt  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QListWidget, QPlainTextEdit, QPushButton, QWidget, QLineEdit,
+    QApplication, QListWidget, QPlainTextEdit, QLineEdit,
 )
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter import semantic_qt as sq  # noqa: E402
-from whisperwriter.semantic_qt.waveform import Waveform  # noqa: E402
-from whisperwriter.semantic_qt import tokens  # noqa: E402
-from whisperwriter.semantic_qt.form import qcolor  # noqa: E402
+from whisperwriter.ui.widgets.form_state import set_error_state  # noqa: E402
+from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
+from whisperwriter.ui.widgets.waveform import Waveform  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
@@ -102,9 +101,7 @@ class InputHover(Themed):
     def inputs(self):
         return {
             'QLineEdit': QLineEdit('abc'),
-            'NumberInput': sq.NumberInput(0, 10, 1, 5),
-            'DecimalInput': sq.DecimalInput(0, 1, 0.1, 0.5, 1),
-            'TextArea': sq.TextArea('abc', rows=2),
+            'TextArea': TextArea('abc', rows=2),
             'QPlainTextEdit': QPlainTextEdit('abc'),
         }
 
@@ -132,12 +129,12 @@ class InputHover(Themed):
     def test_the_error_look_wins_over_hover(self):
         for name, widget in self.inputs().items():
             self.keep(widget)
-            sq.set_error_state(widget, True)
+            set_error_state(widget, True)
             self.assertTrue(near(edge(widget, hovered=True), blend(tokens.ERROR_BORDER, self.under(widget))), name)
 
     def test_focus_is_defined_after_hover_so_it_wins(self):
         sheet = theme.build_stylesheet(self.base_px)
-        for selector in ('QLineEdit', 'QSpinBox', 'QPlainTextEdit'):
+        for selector in ('QLineEdit', 'QPlainTextEdit'):
             self.assertIn(f'{selector}:hover', sheet)
             self.assertLess(sheet.index(f'{selector}:hover'), sheet.index(f'{selector}:focus'), selector)
 
@@ -187,59 +184,6 @@ class Palette(Themed):
         self.assertEqual(palette.color(QPalette.HighlightedText).getRgb(), qcolor(tokens.TEXT).getRgb())
 
 
-class DropdownCurrentItem(Themed):
-    def test_the_current_item_is_bold_in_the_list(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')], 'b'))
-
-        def bold(index):
-            font = box.model().index(index, 0).data(Qt.FontRole)
-            return bool(font is not None and font.bold())
-        self.assertEqual([bold(0), bold(1), bold(2)], [False, True, False])
-        box.set_value('c')
-        self.assertEqual([bold(0), bold(1), bold(2)], [False, False, True])
-
-    def test_new_items_keep_the_current_one_bold(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha'), ('b', 'Beta')], 'a'))
-        box.set_items([('a', 'Alpha'), ('b', 'Beta'), ('c', 'Gamma')])
-        self.assertTrue(box.model().index(0, 0).data(Qt.FontRole).bold())
-        self.assertFalse(box.model().index(2, 0).data(Qt.FontRole) is not None
-                         and box.model().index(2, 0).data(Qt.FontRole).bold())
-
-    def test_an_editable_dropdown_marks_no_item_it_does_not_match(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha')], None, editable=True))
-        box.setEditText('typed')
-        font = box.model().index(0, 0).data(Qt.FontRole)
-        self.assertFalse(font is not None and font.bold())
-
-
-class DropdownEditableKeepsTyping(Themed):
-    def test_marking_the_current_item_does_not_reset_the_typed_text(self):
-        box = self.keep(sq.Dropdown([('a', 'Alpha')], 'zzz', editable=True))
-        self.assertEqual(box.currentText(), 'zzz')
-        self.assertEqual(box.value(), 'zzz')
-        box.setEditText('typed')
-        self.assertEqual(box.value(), 'typed')
-
-
-class DropdownListRendering(Themed):
-    def test_the_current_row_is_drawn_bolder_in_the_open_list(self):
-        box = self.keep(sq.Dropdown([('a', 'MMMMMM'), ('b', 'MMMMMM')], 'b'), width=300)
-        view = box.view()
-        view.setFixedSize(300, 160)
-        view.ensurePolished()
-
-        def ink(row):
-            rect = view.visualRect(box.model().index(row, 0))
-            img = view.viewport().grab().toImage()
-            total = 0
-            for y in range(rect.top(), rect.bottom()):
-                for x in range(rect.left(), rect.right()):
-                    c = img.pixelColor(x, y)
-                    total += 255 * 3 - (c.red() + c.green() + c.blue())
-            return total
-        self.assertGreater(ink(1), ink(0) * 1.05, 'the current row is not bolder')
-
-
 class WaveformDisabled(Themed):
     def test_a_disabled_waveform_is_dimmed(self):
         wave = self.keep(Waveform(), width=240)
@@ -250,57 +194,6 @@ class WaveformDisabled(Themed):
         wave.setEnabled(False)
         off = darkest(image(wave))
         self.assertGreater(off, on, 'the disabled waveform is as dark as the enabled one')
-
-
-class LoadingButton(Themed):
-    def button(self, text='Save'):
-        b = QPushButton(text)
-        self.addCleanup(b.deleteLater)
-        b.setFixedSize(QSize(160, 44))
-        return b
-
-    def test_loading_hides_the_text_and_shows_a_spinner(self):
-        a = self.button('Save')
-        b = self.button('')
-        for each in (a, b):
-            sq.set_loading(each, True)
-            each.show()
-            each.findChild(sq.LoadingSpinner).set_phase(0.25)
-            each.findChild(sq.LoadingSpinner).stop()
-        APP.processEvents()
-        self.assertEqual(image(a), image(b), 'the text of a loading button is still visible')
-        self.assertTrue(sq.is_loading(a))
-
-    def test_the_spinner_animates_for_600_ms_and_stops_when_loading_ends(self):
-        b = self.button()
-        sq.set_loading(b, True)
-        b.show()
-        spinner = b.findChild(sq.LoadingSpinner)
-        self.assertEqual(spinner.animation.duration(), tokens.LOADER_MS)
-        self.assertEqual(tokens.LOADER_MS, 600)
-        self.assertEqual(spinner.animation.loopCount(), -1)
-        self.assertEqual(spinner.animation.state(), spinner.animation.State.Running)
-        sq.set_loading(b, False)
-        APP.processEvents()
-        self.assertFalse(sq.is_loading(b))
-        self.assertIsNone(b.findChild(sq.LoadingSpinner))
-
-    def test_the_button_keeps_its_size_and_is_not_disabled(self):
-        b = QPushButton('Save')
-        self.addCleanup(b.deleteLater)
-        before = b.sizeHint()
-        sq.set_loading(b, True)
-        self.assertEqual(b.sizeHint(), before)
-        self.assertTrue(b.isEnabled())
-
-    def test_the_ring_is_drawn_in_the_variant_colours(self):
-        grey, basic = self.button(), self.button()
-        basic.setProperty('semantic', 'basic')
-        for each in (grey, basic):
-            sq.set_loading(each, True)
-            each.show()
-        self.assertEqual(grey.findChild(sq.LoadingSpinner).arc_color(), tokens.LOADER_ARC)
-        self.assertEqual(basic.findChild(sq.LoadingSpinner).arc_color(), tokens.LOADER_ARC_BASIC)
 
 
 if __name__ == '__main__':

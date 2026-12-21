@@ -48,9 +48,8 @@ from whisperwriter.ui.rec_indicator import RecIndicator  # noqa: E402
 from whisperwriter.ui import transcript_box  # noqa: E402
 from whisperwriter.ui.transcript_box import TranscriptBox  # noqa: E402
 from whisperwriter.ui.theme import LABEL_BACKGROUND, LABEL_TEXT, RED, SESSION_TEXT_MAX_LINES  # noqa: E402
-from whisperwriter.ui.tokens import (  # noqa: E402
-    JOIN_GRADIENT_FRACTION, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
-)
+from whisperwriter.ui.tokens import TYPING_CATCH_UP_MS, TYPING_CHAR_MS  # noqa: E402
+from whisperwriter.ui.water_edge import Geometry  # noqa: E402
 from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 
 HAN = '今天天氣很好我們一起去公園散步順便買一些水果回家做沙拉。' * 12
@@ -105,6 +104,7 @@ class Case(unittest.TestCase):
                                   opacity_source=lambda: self.opacity)
         self.badge._screen_for_label = lambda: FakeScreen(self.screen)
         self.box = self.badge.transcript_box()
+        self.box._reduced_motion = lambda: False    # #234: less motion types at once; not here
         self.addCleanup(self.badge.deleteLater)
         self.addCleanup(self.badge.hide)
         self.addCleanup(self.box.hide)
@@ -460,7 +460,7 @@ class G_TheSetting(unittest.TestCase):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_font']
         self.assertEqual(setting.kind, 'button_group')
-        self.assertEqual(setting.field.label.text(), '逐字稿框字型')
+        self.assertEqual(setting.field.label_text(), '逐字稿框字型')
 
 
 class G_TypingSetting(unittest.TestCase):
@@ -502,13 +502,13 @@ class G_TypingSetting(unittest.TestCase):
 
     def test_the_window_shows_a_number_input_from_0_to_1000_in_steps_of_10(self):
         from test_settings_conformance import ENVIRONMENTS, env_window
-        from whisperwriter.semantic_qt import LabeledInput
+        from whisperwriter.ui.widgets.number_input import NumberInput
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_typing_ms']
-        self.assertIsInstance(setting.widget, LabeledInput)
-        control = setting.widget.control
+        self.assertIsInstance(setting.widget, NumberInput)
+        control = setting.widget
         self.assertEqual((control.minimum(), control.maximum(), control.singleStep()), (0, 1000, 10))
-        self.assertEqual(setting.field.label.text(), '逐字稿框打字速度')
+        self.assertEqual(setting.field.label_text(), '逐字稿框打字速度')
 
 
 class N_EnvOverrideRemoved(unittest.TestCase):
@@ -622,34 +622,32 @@ class F_Joined(Case):
         self.badge.end_session_text()
         self.assertEqual(self.badge.square_corners(), set())
 
-    def test_the_gradient_is_there_only_while_the_box_is_shown(self):
+    def test_the_join_edge_is_there_only_while_the_box_is_shown(self):
         self.position = 'bottom'
         self.recording()
-        self.assertIsNone(self.badge.join_gradient())
+        self.assertIsNone(self.badge.join_edge())
         self.badge.set_session_text(SHORT)
-        self.assertIsNotNone(self.badge.join_gradient())
+        self.assertIsNotNone(self.badge.join_edge())
         self.badge.end_session_text()
-        self.assertIsNone(self.badge.join_gradient())
+        self.assertIsNone(self.badge.join_edge())
 
-    def test_the_gradient_is_a_quarter_of_the_label_from_the_box_colour_to_red(self):
-        # The maintainer asked for 25 % after trying 12 % (2026-12-13).
-        self.assertEqual(JOIN_GRADIENT_FRACTION, 0.25)
+    def test_the_join_edge_runs_from_the_box_colour_to_red(self):
         self.position = 'bottom'
         self.open(HAN)
-        gradient = self.badge.join_gradient()
-        self.assertEqual(gradient.edge, 'top')
-        self.assertEqual(gradient.band, round(0.25 * self.badge.height()))
-        self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
-        self.assertTrue(near(gradient.label, qcolor(RED)))
+        join = self.badge.join_edge()
+        self.assertEqual(join.edge, 'top')
+        self.assertTrue(near(join.box, qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(join.label, qcolor(RED)))
 
-    def test_the_gradient_is_drawn_into_rec_from_the_box_edge(self):
+    def test_the_fade_is_drawn_into_rec_from_the_box_edge(self):
+        # still at t = 0 (the drifting edge itself is tests/test_water_edge.py)
         self.position = 'bottom'
         self.open(HAN)
         image = self.badge.grab().toImage()
-        band = self.badge.join_gradient().band
+        reach = Geometry(self.badge.height(), self.badge.devicePixelRatioF()).rows
         middle = image.width() // 2
         self.assertTrue(near(image.pixelColor(middle, 0), qcolor(LABEL_BACKGROUND)))
-        self.assertTrue(near(image.pixelColor(middle, band + 2), qcolor(RED)))
+        self.assertTrue(near(image.pixelColor(middle, reach + 2), qcolor(RED)))
 
     def test_without_the_box_rec_is_plain_red_at_its_edge(self):
         self.position = 'bottom'
@@ -657,17 +655,17 @@ class F_Joined(Case):
         image = self.badge.grab().toImage()
         self.assertTrue(near(image.pixelColor(image.width() // 2, 0), qcolor(RED)))
 
-    def test_in_transcribing_the_gradient_runs_from_the_labels_own_grey_to_the_box(self):
+    def test_in_transcribing_the_join_edge_runs_from_the_labels_own_grey_to_the_box(self):
         self.position = 'bottom'
         self.open('a')
         self.badge.updateStatus('transcribing')
         self.finish_morph()
-        gradient = self.badge.join_gradient()
-        self.assertIsNotNone(gradient)
-        self.assertTrue(near(gradient.label, qcolor(LABEL_BACKGROUND)))
-        self.assertTrue(near(gradient.box, qcolor(LABEL_BACKGROUND)))
+        join = self.badge.join_edge()
+        self.assertIsNotNone(join)
+        self.assertTrue(near(join.label, qcolor(LABEL_BACKGROUND)))
+        self.assertTrue(near(join.box, qcolor(LABEL_BACKGROUND)))
         self.badge.end_session_text()
-        self.assertIsNone(self.badge.join_gradient())
+        self.assertIsNone(self.badge.join_edge())
 
 
 class H_Masked(Case):
@@ -779,10 +777,12 @@ class J_Centred(unittest.TestCase):
 class K_Typing(unittest.TestCase):
     """New text types in one user-perceived character per step, driven by advance_typing() (the timer
     calls it; the tests call it directly, so no wall-clock time is involved). The box is laid out from
-    the shown part, so it grows as it types; a corrected text shows at once."""
+    the shown part, so it grows as it types; a corrected text is overtyped in place, then the rest
+    typed (#234, tests/test_preview_settling.py)."""
 
     def setUp(self):
         self.box = TranscriptBox(masked=False, opacity_source=lambda: 0.8)
+        self.box._reduced_motion = lambda: False    # the desktop's setting must not decide the test
         self.addCleanup(self.box.deleteLater)
         self.font = QApplication.font()
         self.screen = QRect(0, 0, 1600, 900)
@@ -846,19 +846,33 @@ class K_Typing(unittest.TestCase):
         self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '今天好')
 
-    def test_a_replaced_text_shows_at_once(self):
+    def test_a_replaced_text_is_overtyped_where_the_old_one_was_then_the_rest_typed(self):
+        # #234: replace mode for the characters shown, then insert mode for the rest
         self.place('今天好')
         self.box.advance_typing()             # shows '今'
         self.place('明天')                    # does not start with '今': no retyping
+        self.assertEqual(self.box.shown_text(), '今')
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '明')
+        self.box.advance_typing()
         self.assertEqual(self.box.shown_text(), '明天')
         self.assertFalse(self.box.typing_pending())
         self.assertFalse(self.box._timer.isActive())
 
-    def test_a_corrected_text_shows_at_once_when_it_no_longer_starts_with_the_shown_part(self):
+    def test_a_corrected_text_is_overtyped_where_it_differs(self):
         self.place('今天')
         self.type_all()
         self.place('明天')
-        self.assertEqual(self.box.shown_text(), '明天')
+        self.assertEqual(self.box.shown_text(), '今天')
+        self.box.advance_typing()
+        self.assertEqual(self.box.shown_text(), '明天')       # '天' stayed: only '今' changed
+        self.assertFalse(self.box.typing_pending())
+
+    def test_with_less_motion_a_text_shows_at_once(self):
+        self.box._reduced_motion = lambda: True
+        self.place('今天好')
+        self.assertEqual(self.box.shown_text(), '今天好')
+        self.assertFalse(self.box.typing_pending())
 
     def test_a_character_is_never_split_a_surrogate_pair_or_a_combining_sequence(self):
         text = 'a\U0001F44D\U0001F3FD\U00020000éb'   # a, thumbs up + skin tone, CJK ext. B, e + accent, b

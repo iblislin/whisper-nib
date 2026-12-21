@@ -100,7 +100,7 @@ class Preview(unittest.TestCase):
         self.assertEqual(self.setting.kind, 'button_group')
         self.assertEqual(len(self.setting.field.action_buttons), 1)
         self.assertEqual(self.button.text(), '預覽')                 # not 「試聽」
-        self.assertFalse(self.button.icon().isNull())                # Phosphor `eye`
+        self.assertIsNotNone(self.button.icon_rect())                # Phosphor `eye`
         self.assertTrue(self.setting.field.isAncestorOf(self.button))     # in the field's row
 
     def test_the_sound_preview_keeps_its_own_word(self):

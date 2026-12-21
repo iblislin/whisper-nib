@@ -38,7 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from easing_support import curve_error, reference_bezier  # noqa: E402
 from whisperwriter.ui import motion, tokens  # noqa: E402
-from whisperwriter.semantic_qt.form import FocusFade  # noqa: E402
+from whisperwriter.ui.widgets.form_state import FocusFade  # noqa: E402
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress  # noqa: E402
 from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
@@ -225,7 +225,9 @@ class IndicatorWaveform(unittest.TestCase):
         timers = len(self.badge.findChildren(QTimer))
         animations = len(self.badge.findChildren(QVariantAnimation))
         children = len(self.badge.children())
-        self.assertEqual(timers, 2, 'the hide timer and the one repaint timer')
+        # the hide timer, the one repaint timer and the held-preview check (#234; idle unless a
+        # preview is held with nothing in flight, never started by a level)
+        self.assertEqual(timers, 3, 'the hide timer, the one repaint timer and the held-preview check')
         self.assertEqual(animations, 2, 'the pulse and the morph')
         for i in range(500):
             self.badge.push_level((i % 7) / 7)

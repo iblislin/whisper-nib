@@ -31,9 +31,11 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter import main  # noqa: E402
 from whisperwriter import models  # noqa: E402
@@ -317,7 +319,7 @@ class StatusPage(unittest.TestCase):
         page = self.build()
         self.assertFalse(hasattr(page, 'download_button'))
         self.assertFalse(hasattr(page, 'downloadModelRequested'))
-        self.assertFalse(any(b.text() == '下載模型' for b in page.findChildren(QPushButton)))
+        self.assertFalse(any(b.text() == '下載模型' for b in page.findChildren(Button)))
 
     def test_the_window_opens_the_model_list(self):
         from whisperwriter.ui import app_window as aw

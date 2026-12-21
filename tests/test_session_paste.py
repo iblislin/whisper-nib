@@ -228,6 +228,7 @@ class Host:
     on_session_ended = main.WhisperWriterApp.on_session_ended
     _deliver_session = main.WhisperWriterApp._deliver_session
     record_daily_stats = main.WhisperWriterApp.record_daily_stats
+    end_take = main.WhisperWriterApp.end_take
 
     def __init__(self):
         self._last_activation = float('-inf')
@@ -516,6 +517,38 @@ class E_Main(unittest.TestCase):
         self.mode = 'press_to_toggle'
         recorder = self.start_session()
         recorder.sessionEndedSignal.connect.assert_not_called()
+
+    # -- #180: the end of every take reaches the paste route, behind its paste
+
+    def finish(self, recorder):
+        for call in recorder.finished.connect.call_args_list:
+            call.args[0]()
+
+    def test_a_take_that_ends_with_no_result_is_over_for_the_simulator(self):
+        # cancelled, too short, or a session that heard nothing: no paste is submitted
+        for mode in ('press_to_toggle', 'continuous'):
+            self.mode = mode
+            self.host.result_thread = None
+            self.host.input_simulator.reset_mock()
+            self.host.input_simulator.remember_target_window.return_value = 7
+            recorder = self.start_session()
+            self.host.stop_result_thread()
+            self.finish(recorder)
+            self.drain()
+            self.host.input_simulator.take_over.assert_called_once_with(7)
+            self.now += 10
+
+    def test_the_end_of_a_take_comes_after_its_paste(self):
+        order = []
+        self.mode = 'press_to_toggle'
+        self.host.input_simulator.remember_target_window.return_value = 3
+        self.host.input_simulator.typewrite.side_effect = lambda text: order.append(('typed', text))
+        self.host.input_simulator.take_over.side_effect = lambda take: order.append(('over', take))
+        recorder = self.start_session()
+        self.host.on_transcription_complete('一次')
+        self.finish(recorder)
+        self.drain()
+        self.assertEqual(order, [('typed', '一次'), ('over', 3)])
 
 
 if __name__ == '__main__':

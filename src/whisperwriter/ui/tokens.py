@@ -232,15 +232,6 @@ PROGRESS_FILL_MS = 100                   # transition: width .1s ease
 # -- modal.css, what a message's actions still take from it (the modal itself is fomantic-qt's)
 MODAL_ACTION_GAP_EM = 0.75               # .ui.modal .actions > .button { margin-left: .75em }
 
-# -- button.css .ui.loading.button + loader.css (Fomantic 2.9.4) ---------------------------------
-LOADER_SIZE_EM = 1.28571429              # ::before / ::after width and height
-LOADER_BORDER_EM = 0.2                   # border: .2em solid ...
-LOADER_MS = 600                          # animation: loader 0.6s infinite linear
-LOADER_TRACK = 'rgba(0, 0, 0, 0.15)'     # ::before ring
-LOADER_TRACK_BASIC = 'rgba(0, 0, 0, 0.1)'    # .ui.basic.loading.button::before
-LOADER_ARC = '#FFFFFF'                   # ::after, color: #fff
-LOADER_ARC_BASIC = '#767676'             # .ui.basic.loading.button::after
-
 # -- loader.css: the words of a .ui.text.loader inside a dimmer (rc.5 item 23, Fomantic 2.9.4);
 # the ring is fomantic-qt's (`ui/widgets/loader.py`)
 LOADER_TEXT_GAP_EM = 0.78571429          # .ui.text.loader padding-top 3.07142857rem minus the 2.28571429rem ring
@@ -375,12 +366,44 @@ PARTIAL_MAX_CHARS = 16
 # the REC label (#89), wrapped to the screen's width; only the newest SESSION_TEXT_MAX_LINES lines
 # show (WhisperNib's own choice). The box is the default `ui label` (LABEL_BACKGROUND at the
 # opacity setting, LABEL_PADDING_EM, the label's grey text) and touches the REC label with no gap
-# (#93). While it is shown, REC's shared edge fades from the box colour into REC's red over
-# JOIN_GRADIENT_FRACTION of REC's height (WhisperNib's own choice; the maintainer asked for 25 %
-# after trying 12 %, 2026-12-13).
+# (#93). While it is shown, REC's shared edge fades from the box colour into REC's red along a
+# drifting, water-like edge (#192, below; #93 made it a straight fade over 25 % of REC's height,
+# which the maintainer asked for after trying 12 %, 2026-12-13).
 SESSION_TEXT_MAX_LINES = 5
 TRANSCRIPT_BOX_TEXT = LABEL_TEXT
-JOIN_GRADIENT_FRACTION = 0.25
+# The water-like edge between the transcript box and REC (#192, maintainer 2026-12-20, variant E of
+# the prototypes; WhisperNib's own, Fomantic has no such thing). Per column x of REC's shared edge,
+# d is the distance from that edge; the box colour covers d = 0 completely (no seam against the
+# box), is half mixed with REC's red at the boundary b(x, t), and has gone into REC's red RUNON
+# past it:  alpha(d) = 1 - smoothstep((d / (b + s)) ** p),  p = ln 2 / ln((b + s) / b)
+# (alpha(0) = 1, alpha(b) = 1/2, alpha(b + s) = 0: one-sided, so the box colour never thins at the
+# shared edge). Every length is a fraction of REC's height, so the edge scales with the font like
+# the rest of the label.
+# - BAND: the strip the boundary lives in, its mean at the band's centre. 25 %, the height of the
+#   straight fade of #93 (22 px on the 87 px label measured offscreen).
+# - SWING: the boundary's peak-to-peak travel as a fraction of the BAND: 50 %, i.e. +-25 % of the
+#   band around its centre, so the boundary never leaves the band and b stays above 0.
+# - RUNON: how far the fade runs on past the boundary before it is REC's red. The maintainer wanted
+#   the late, wide ending of prototype C, whose transition was 26.4 px across; E takes 1.5 times
+#   its half, 19.8 px on the 87 px label, that is 19.8 / 87 of REC's height.
+WATER_BAND_FRACTION = 0.25
+WATER_SWING_FRACTION = 0.5
+WATER_RUNON_FRACTION = 19.8 / 87
+# The boundary is the mean of three sines of x and t, sin(2 pi (x / (w L) - t / T) + phi), L being
+# the label's width. The wavelengths w are fractions of that width and incommensurate (1 : 0.6 :
+# 0.37); the periods T are the maintainer's 6 / 8.5 / 11 s (the second is negative: that wave
+# travels the other way, so the pattern does not just slide); 6 to 11 s is the slow, water-like pace
+# he asked for. The phases are fixed (the first three draws of the prototype's seed 1921, rounded),
+# so the edge looks the same on every start.
+WATER_WAVELENGTHS = (1.0, 0.6, 0.37)
+WATER_PERIODS_S = (6.0, -8.5, 11.0)
+WATER_PHASES = (3.909, 0.065, 1.040)
+# How many frames of the edge a second are drawn: 10, every third tick of the label's 30 Hz repaint
+# timer. At the periods of 6 to 11 s the boundary travels at most about 4 px a second (a swing of a
+# few pixels on the 87 px label), so about 0.4 px between two frames, below what the eye separates
+# in a slow drift, and a frame costs a repaint of the band; WhisperNib's own choice (the lowest rate
+# that still looks smooth).
+WATER_FPS = 10
 # The typing effect of the transcript box (#89 follow-up): new text appears one user-perceived
 # character at a time. TYPING_CHAR_MS is WhisperNib's own choice: the maintainer asked for 50 or 100 ms
 # (2026-12-13, 50 was the first choice), tried 50 and then 30, and chose 20 ms on 2026-12-14 after using
@@ -441,24 +464,6 @@ DROP_ZONE_ICON_EM = 3.0
 DROP_ZONE_ICON_GAP_EM = 0.5
 DROP_ZONE_STRIP_ICON_EM = 1.5
 DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
-
-# -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
-MESSAGE_BACKGROUND = '#F8F8F9'
-MESSAGE_TEXT = TEXT
-MESSAGE_BORDER = 'rgba(34, 36, 38, 0.22)'   # box-shadow 0 0 0 1px … inset, drawn as a border
-MESSAGE_PADDING_EM = (1.0, 1.5)
-MESSAGE_RADIUS_PX = RADIUS_PX               # .28571429rem
-MESSAGE_HEADER_FONT_EM = 1.14285714         # .ui.message .header:not(.ui)
-MESSAGE_HEADER_GAP_EM = 0.25                # .ui.message .header + p { margin-top: .25em }
-MESSAGE_CONTENT_OPACITY = 0.85              # .ui.message p { opacity: .85 }
-# variant: (background, text, border) from .ui.<variant>.message; header colours below
-MESSAGE_VARIANTS = {
-    'info': ('#F8FFFF', '#276F86', '#A9D5DE'),
-    'warning': ('#FFFAF3', '#573A08', '#C9BA9B'),
-    'positive': ('#FCFFF5', '#2C662D', '#A3C293'),
-}
-MESSAGE_HEADER_TEXT = {'info': '#0E566C', 'warning': '#794B02', 'positive': '#1A531B'}
-
 
 def px(em, base_px):
     """An em/rem length in logical pixels for a base font of base_px (never below 1)."""

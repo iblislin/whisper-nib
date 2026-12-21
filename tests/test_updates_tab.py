@@ -242,7 +242,7 @@ class TheCheck(Case):
         self.assertIn('有新版本 0.3.4', self.said()[1])
         self.assertIn('0.3.3', self.said()[1])
         self.assertIn(f'<a href="{NOTES}">', self.said()[1])
-        self.assertTrue(self.block.message.content.openExternalLinks())
+        self.assertTrue(self.block.message.is_rich() and self.block.message.opens_links())
         self.assertEqual(self.on_screen(*self.BUTTONS, 'row'), ['install_button'])
         self.assertEqual(self.block.install_button.text(), '下載並更新')
 

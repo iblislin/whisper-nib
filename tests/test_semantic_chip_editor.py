@@ -32,9 +32,12 @@ from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.widget_lists import set_style_sheet  # noqa: E402  (GC-safe, #119)
-from whisperwriter.semantic_qt import ChipEditor, build_stylesheet, has_error_state, tokens  # noqa: E402
-from whisperwriter.semantic_qt.chip_editor import CHIP_MIME  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ERROR, ROLE  # noqa: E402
+from whisperwriter.ui import tokens  # noqa: E402
+from whisperwriter.ui.stylesheet import build_stylesheet  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
+from whisperwriter.ui.widgets.form_state import has_error_state  # noqa: E402
+from whisperwriter.ui.widgets.chip_editor import CHIP_MIME  # noqa: E402
+from whisperwriter.ui.stylesheet import ERROR, ROLE  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -158,18 +161,17 @@ class DeleteAndAdd(Base):
         e.set_text('')
         e.add_inputs[0][1].setText('Docker')
         self.assertEqual(e.add_button.text(), '')
-        self.assertFalse(e.add_button.icon().isNull())
-        self.assertEqual(e.add_button.property('semantic'), 'icon')
+        self.assertEqual(e.add_button.icon_name(), 'plus')
+        self.assertIsNotNone(e.add_button.icon_rect())
         e.add_button.click()
         self.assertEqual(e.items(), ['Docker'])
 
-    def test_icons_can_be_supplied(self):
+    def test_the_delete_icon_can_be_supplied(self):
         pixmap = QPixmap(16, 16)
         pixmap.fill(Qt.red)
         icon = QIcon(pixmap)
-        e = self.editor(add_icon=icon, delete_icon=icon)
+        e = self.editor(delete_icon=icon)
         e.set_text('a')
-        self.assertEqual(e.add_button.icon().cacheKey(), icon.cacheKey())
         self.assertEqual(e.chips[0].delete_button.icon().cacheKey(), icon.cacheKey())
 
     def test_rejected_item_is_not_added_and_shows_why(self):

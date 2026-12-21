@@ -2510,6 +2510,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 在最前面</translation>
     </message>
     <message>
+        <source>Pasting is not set up</source>
+        <translation>還沒設定貼上</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2594,6 +2598,10 @@ This cannot be undone.</source>
         <translation>桌面環境沒有讓 WhisperNib 按下貼上鍵，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>GNOME lets WhisperNib press the paste key only after you allow it once, so the text was not pasted</source>
+        <translation>GNOME 要你先允許一次，WhisperNib 才能按下貼上鍵，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2670,6 +2678,10 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
     </message>
     <message>
+        <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
+        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
+    </message>
+    <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
         <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
     </message>
@@ -2742,6 +2754,10 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿</translation>
     </message>
     <message>
+        <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
+        <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
+    </message>
+    <message>
         <source>The system font is used</source>
         <translation>改用系統字型</translation>
     </message>
@@ -2792,6 +2808,17 @@ This cannot be undone.</source>
     <message>
         <source>[Details]</source>
         <translation>［詳細］</translation>
+    </message>
+</context>
+<context>
+    <name>inputs</name>
+    <message>
+        <source>Add </source>
+        <translation>新增 </translation>
+    </message>
+    <message>
+        <source>No results found.</source>
+        <translation>找不到符合的項目。</translation>
     </message>
 </context>
 <context>
@@ -3148,8 +3175,24 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>檢查中…</translation>
     </message>
     <message>
+        <source>Waiting to be checked</source>
+        <translation>等待檢查</translation>
+    </message>
+    <message>
         <source>Download failed</source>
         <translation>下載失敗</translation>
+    </message>
+    <message>
+        <source>Checking… {percent}%</source>
+        <translation>檢查中… {percent}%</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>重新檢查</translation>
+    </message>
+    <message>
+        <source>Read every model file again and compare it with the release&apos;s checksums</source>
+        <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
     </message>
     <message>
         <source>Downloading…</source>
@@ -3598,71 +3641,6 @@ Every start then shows the Windows UAC prompt. A standard account needs an admin
     <message>
         <source>Task Scheduler ended with exit code {code}.</source>
         <translation>工作排程器結束，結束碼 {code}。</translation>
-    </message>
-</context>
-<context>
-    <name>semantic_qt</name>
-    <message>
-        <source>Delete</source>
-        <translation>刪除</translation>
-    </message>
-    <message>
-        <source>Add a word, press Enter</source>
-        <translation>新增一個詞，按 Enter 加入</translation>
-    </message>
-    <message>
-        <source>Add</source>
-        <translation>加入</translation>
-    </message>
-    <message>
-        <source>Duplicate item</source>
-        <translation>重複的項目</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n item(s)</source>
-        <translation>
-            <numerusform>共 %n 項</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Item {number}: {message}</source>
-        <translation>第 {number} 項：{message}</translation>
-    </message>
-    <message>
-        <source>OK</source>
-        <translation>確定</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Default (now: {path})</source>
-        <translation>預設（目前：{path}）</translation>
-    </message>
-    <message>
-        <source>Default</source>
-        <translation>預設</translation>
-    </message>
-    <message>
-        <source>All Files (*)</source>
-        <translation>所有檔案 (*)</translation>
-    </message>
-    <message>
-        <source>Browse…</source>
-        <translation>瀏覽…</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>清除</translation>
-    </message>
-    <message>
-        <source>Choose a folder</source>
-        <translation>選擇資料夾</translation>
-    </message>
-    <message>
-        <source>Choose a file</source>
-        <translation>選擇檔案</translation>
     </message>
 </context>
 <context>
@@ -5426,6 +5404,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>無法啟動安裝程式（{error}）</translation>
     </message>
     <message>
+        <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>
+        <translation>無法連上 GitHub：模型清單與檢查碼是上次取得的內容。</translation>
+    </message>
+    <message>
         <source>Update failed: {error}. The current version stays in use.</source>
         <translation>更新失敗：{error}。仍使用目前的版本。</translation>
     </message>
@@ -5643,6 +5625,71 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The model file {name} is in a folder whose path has non-ASCII characters, which this whisper-server cannot open here and which has no short ASCII name either. Move the file to a folder whose path has only ASCII characters, or turn on 8.3 short names for the drive.</source>
         <translation>模型檔 {name} 所在資料夾的路徑含有非 ASCII 字元，這個 whisper-server 在此無法開啟，而且該路徑也沒有 ASCII 短檔名。請把檔案移到路徑只含 ASCII 字元的資料夾，或為該磁碟機啟用 8.3 短檔名</translation>
+    </message>
+</context>
+<context>
+    <name>widgets</name>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Add a word, press Enter</source>
+        <translation>新增一個詞，按 Enter 加入</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>Duplicate item</source>
+        <translation>重複的項目</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n item(s)</source>
+        <translation>
+            <numerusform>共 %n 項</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Item {number}: {message}</source>
+        <translation>第 {number} 項：{message}</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>確定</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Default (now: {path})</source>
+        <translation>預設（目前：{path}）</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>預設</translation>
+    </message>
+    <message>
+        <source>All Files (*)</source>
+        <translation>所有檔案 (*)</translation>
+    </message>
+    <message>
+        <source>Browse…</source>
+        <translation>瀏覽…</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Choose a folder</source>
+        <translation>選擇資料夾</translation>
+    </message>
+    <message>
+        <source>Choose a file</source>
+        <translation>選擇檔案</translation>
     </message>
 </context>
 <context>

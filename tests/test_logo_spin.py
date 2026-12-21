@@ -42,7 +42,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication([])
 
 from whisperwriter import icons  # noqa: E402
-from whisperwriter.semantic_qt import motion, tokens  # noqa: E402
+from whisperwriter.ui import motion, tokens  # noqa: E402
 from whisperwriter.ui import app_window as aw  # noqa: E402
 from test_app_window import build  # noqa: E402
 

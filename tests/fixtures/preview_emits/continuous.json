@@ -1,0 +1,195 @@
+{
+ "label": "continuous",
+ "mode": "continuous",
+ "seconds": 32.464,
+ "device": "cpu",
+ "source": {
+  "corpus": "Common Voice 17.0 zh-TW (CC0 1.0), via the fsicoli/common_voice_17_0 mirror",
+  "clips": [
+   "common_voice_zh-TW_23956961",
+   "common_voice_zh-TW_17560083",
+   "common_voice_zh-TW_30636868",
+   "common_voice_zh-TW_26992783",
+   "common_voice_zh-TW_18551882",
+   "common_voice_zh-TW_17392285",
+   "common_voice_zh-TW_22771303"
+  ],
+  "sentences": [
+   "輕言未學",
+   "是值得考慮的問題",
+   "福摩薩海峽",
+   "這些財政上的改革",
+   "左側綠樹枝葉婆娑",
+   "麻糬口味很Q",
+   "一定iPad溫開水"
+  ],
+  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence"
+ },
+ "events": [
+  {
+   "t": 3.06,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 3.86,
+   "kind": "session",
+   "text": "青野未雪"
+  },
+  {
+   "t": 3.86,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 7.11,
+   "kind": "preview",
+   "final": "",
+   "provisional": "是值得考慮的問題是值得考慮的問題"
+  },
+  {
+   "t": 8.16,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 8.16,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 8.96,
+   "kind": "session",
+   "text": "青野未雪是值得考慮的問題"
+  },
+  {
+   "t": 8.96,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 11.79,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 12.59,
+   "kind": "session",
+   "text": "青野未雪是值得考慮的問題福摩薩海峽"
+  },
+  {
+   "t": 12.59,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 15.84,
+   "kind": "preview",
+   "final": "",
+   "provisional": "這些財政上的改革"
+  },
+  {
+   "t": 16.8,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 16.8,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 17.6,
+   "kind": "session",
+   "text": "青野未雪是值得考慮的問題福摩薩海峽這些財政上的改革"
+  },
+  {
+   "t": 17.6,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 20.85,
+   "kind": "preview",
+   "final": "",
+   "provisional": "左側綠樹枝葉婆娑"
+  },
+  {
+   "t": 22.05,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 22.05,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 22.85,
+   "kind": "session",
+   "text": "青野未雪是值得考慮的問題福摩薩海峽這些財政上的改革左側綠樹枝葉婆娑"
+  },
+  {
+   "t": 22.85,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 26.1,
+   "kind": "preview",
+   "final": "",
+   "provisional": "麻糬口味很Q，"
+  },
+  {
+   "t": 26.97,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 26.97,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 27.77,
+   "kind": "session",
+   "text": "青野未雪是值得考慮的問題福摩薩海峽這些財政上的改革左側綠樹枝葉婆娑麻糬口味很Q"
+  },
+  {
+   "t": 27.77,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 31.02,
+   "kind": "preview",
+   "final": "",
+   "provisional": "一定愛賠溫開水"
+  },
+  {
+   "t": 31.47,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 31.47,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 32.27,
+   "kind": "session",
+   "text": "青野未雪是值得考慮的問題福摩薩海峽這些財政上的改革左側綠樹枝葉婆娑麻糬口味很Q一定愛賠溫開水"
+  },
+  {
+   "t": 32.27,
+   "kind": "recognising",
+   "on": false
+  }
+ ]
+}

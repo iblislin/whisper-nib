@@ -13,7 +13,7 @@ Items marked **[QUIRK]** describe current behaviour that looks unintended or fra
 must reproduce them unless the user decides otherwise; each is pinned by a test so that changing it
 is a visible, deliberate decision.
 
-Everything this document says about *other* modules (the semantic_qt widgets, `settings_widgets`,
+Everything this document says about *other* modules (the ui/widgets widgets, `settings_widgets`,
 `config_models`, `utils.ConfigManager`, `ui.window_base`, `ui.theme`, `i18n`) is only the part of
 their interface the window relies on. Those modules stay as they are; read them for details.
 
@@ -44,7 +44,7 @@ Imported and used (their interfaces are fixed; do not copy their code):
 - `i18n`: `translate`, `QT_TRANSLATE_NOOP`, `translate_in(language, context, text)`, `LANGUAGES`
   (`('zh_TW', 'en')`).
 - `icons.icon(name, size_px, colour)` for tab icons; `ui.theme` (`row_min_height()`, `px`,
-  `mark`, `PRIMARY_VARIANT`, `FIELD_MARGIN_EM`); `semantic_qt` (`ButtonGroup`, `Buttons`,
+  `mark`, `PRIMARY_VARIANT`, `FIELD_MARGIN_EM`); `ui.widgets` (`ButtonGroup`, `Buttons`,
   `DecimalInput`, `DividingHeader`, `Dropdown`, `Field`, `FocusFade`, `Message`, `Modal`,
   `NumberInput`, `TextArea`, `Toggle`, `VerticalTabs`, `number_with_unit`, `modal.REJECT`,
   `stylesheet.BASIC_VARIANT`, `form.qcolor`, `tokens`); `ui.window_base.Window` (the base class:
@@ -230,7 +230,7 @@ The widget's object name is `<prefix>_input` where the prefix is the dotted path
 (`model_options_use_api_input`, `misc_log_dir_input`). Tests and `AppWindow` find widgets by these
 names, so they are fixed.
 
-The **`Field`** around it (`semantic_qt.Field(label, widget, description,
+The **`Field`** around it (`ui.widgets.form.Field(label, widget, description,
 min_control_height=theme.row_min_height(), stretch_control=...)`):
 
 - `label`: `setting_text(path, meta['title'] or setting_label(key))` — the schema title in the
@@ -242,7 +242,9 @@ min_control_height=theme.row_min_height(), stretch_control=...)`):
 - `stretch_control` is false for `toggle` and `button_group` (they keep their natural width, left
   aligned) and true for all other kinds (they fill the row). (A button group's own size policy
   already caps its width, so for it the flag is not visible; a toggle's and every other kind's is.)
-- object names: the field `<prefix>_field`, its label (when there is one) `<prefix>_label`.
+- object names: the field `<prefix>_field`, and (when it has a label) `<prefix>_label` for the
+  widget that draws the label, which since #16 F4 is fomantic-qt's `FormField` inside the field
+  (`field.form`; `field.label_text()` is the text, `None` for a toggle).
 - **Restart badge**: when `meta['apply'] == 'restart'` the field shows the badge `Restart required`
   (`field.set_badge(translate('settings_window', 'Restart required'))`). No other setting carries a
   badge. (This looks at the metadata only, so it also works for entries the models do not know.)
@@ -381,7 +383,7 @@ it visible"), `fit_to_screen()` (called again after the subclass adds tabs) and
 inserts widgets into its vertical layout at index 0, so that layout must be a `QVBoxLayout` whose
 items are the section headers and fields in display order, followed by one stretching spacer.
 (0.2.1 #35: consecutive fields whose `ui(row=...)` names the same row are not separate items but
-the `fields` of ONE `semantic_qt.FieldRow` item, in order; a field without a `row` is an item of
+the `fields` of ONE `ui.widgets.field_row.FieldRow` item, in order; a field without a `row` is an item of
 its own, as before.)
 `refresh_tabs()` must find a tab by the identity of its scroll area (via `tabs.indexOf`), not by a
 position: the subclass inserts other tabs in front.
@@ -432,7 +434,7 @@ A horizontal row below the restart message:
 - left: `Revert` (object name `settings_reset_button`, a plain grey button like Apply: no
   variant, no `theme.mark`; its tooltip is `Reset to saved settings`), which runs `reset_settings`;
 - a stretch;
-- right: one `semantic_qt.Buttons` group (a Semantic `ui buttons`: the buttons look like one
+- right: one `ui.widgets.buttons.Buttons` group (a Semantic `ui buttons`: the buttons look like one
   segmented control) with `Apply` (`settings_apply_button`, grey / no variant; runs
   `apply_settings`) then `OK` (`settings_ok_button`, **primary**; runs `ok_clicked`).
 
@@ -491,7 +493,7 @@ The value of a setting as the window shows it: for a path in `window.settings`, 
 A setting with `mode_switch` in its metadata is built as a `ButtonGroup(..., attached='top')`
 (stretched to the field's width; a bool's two options are `False` then `True`, labelled by
 `option_labels`), and laid out by `build_mode_block`: a block holding the field (its bottom margin
-0) and, right under the buttons, a `semantic_qt.AttachedSegment`, kept in `window.mode_blocks` and
+0) and, right under the buttons, a `ui.widgets.attached_segment.AttachedSegment`, kept in `window.mode_blocks` and
 `window.mode_segments` by the switch's dotted path. `fill_tab` puts every setting into a container:
 `mode_container(keys, switches)` names the switch whose segment holds it (its `hide` conditions on a
 mode switch of the tab; of two, the one with more such conditions of its own, i.e. the inner one),
@@ -607,7 +609,7 @@ enabled while the form is valid even with nothing to apply, and then just closes
 
 ### 8.4 The restart message
 
-`restart_message` is a `semantic_qt.Message` of variant `warning`, hidden at the start, in
+`restart_message` is a `ui.widgets.message.Message` of variant `warning`, hidden at the start, in
 `main_layout` above the action bar, with one action: the button `Restart now` (object name
 `settings_restart_now_button`, primary) whose `clicked` re-emits `restart_requested`. The program
 never restarts by itself; `main.py` acts on `restart_requested`.
@@ -770,7 +772,7 @@ Other contexts the window reads (their texts are defined elsewhere):
   processing` → 後處理, ...).
 - `config_models`: applicability reasons, section titles, option / hotkey / URL error messages,
   the capability reasons, the list separator.
-- `settings_widgets`, `semantic_qt`: texts of the widgets the window creates.
+- `settings_widgets`, `ui.widgets`: texts of the widgets the window creates.
 
 Texts are translated **when the widget is built** and are not re-translated afterwards; the
 language is installed before the window is created (`main.py`), and a language change is a restart

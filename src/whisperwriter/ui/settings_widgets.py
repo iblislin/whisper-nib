@@ -1,35 +1,33 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-WhisperWriter-specific settings widgets, composed from the generic `semantic_qt` components:
+WhisperWriter-specific settings widgets, composed from the generic `ui.widgets` components:
 
 - KeyCaptureButton: 「錄製」 records a hotkey with the app's own key listener (key_capture.py);
 - HotkeyListEditor: activation_key, a list of recorded chords;
 - WinHotkeyInput: correction_popup.hotkey, one recorded Windows hotkey;
 - SoundDeviceInput: the present input devices plus 系統預設（目前：<name>）, with a refresh;
-- SettingPathField: a path chosen with the native picker, never typed (semantic_qt.PathField),
+- SettingPathField: a path chosen with the native picker, never typed (ui.widgets.path_field.PathField),
   with a note while an environment variable overrides it;
-- the parse / serialise / validate functions that make semantic_qt.ListEditor edit hotwords,
+- the parse / serialise / validate functions that make ui.widgets.list_editor.ListEditor edit hotwords,
   opencc_keep and the replacements DSL: they load and save a list of items (rc.8: the stored
   form of these settings); a comma-separated string is still read, as the loader reads it.
 """
-from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from whisperwriter import config_models
-from whisperwriter import icons
 from whisperwriter import sound_devices
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.key_capture import (
     ChordRecorder, chord_labels, chord_name, chord_text, unknown_key_names, win_hotkey_name,
 )
-from whisperwriter.semantic_qt import Dropdown, FocusFade, IconPrefixedInput, Message
-from whisperwriter.ui.stylesheet import ICON_VARIANT, PRIMARY_VARIANT, VARIANT
+from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.inputs import Dropdown, TextInput
 from whisperwriter.ui.widgets.chip_editor import ChipEditor
-from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.list_editor import Column, ListEditor, TOGGLE
 from whisperwriter.ui.widgets.path_field import PathField
-from whisperwriter.ui import theme
 
 # -- plain comma lists (hotwords, opencc_keep) ---------------------------------------------------
 
@@ -166,7 +164,7 @@ class _Relay(QObject):
     event = Signal(object, bool)
 
 
-class KeyCaptureButton(QPushButton):
+class KeyCaptureButton(Button):
     """「錄製」: records the next key or chord.
 
     With a capture source (the live key listener) the recording uses exactly the backend that
@@ -183,7 +181,7 @@ class KeyCaptureButton(QPushButton):
     RECORDING_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Press the keys… (click again to cancel)')
 
     def __init__(self, source_provider=lambda: None, namer=chord_name, parent=None):
-        super().__init__(translate('settings_widgets', self.IDLE_TEXT), parent)
+        super().__init__(translate('settings_widgets', self.IDLE_TEXT), parent=parent)
         self.source_provider = source_provider
         self.namer = namer
         self.recorder = None
@@ -351,9 +349,8 @@ class WinHotkeyInput(QWidget):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.display = QLineEdit()
+        self.display = TextInput()
         self.display.setReadOnly(True)
-        FocusFade.install(self.display)
         self.capture = KeyCaptureButton(source_provider, namer=win_hotkey_name)
         layout.addWidget(self.display, 1)
         layout.addWidget(self.capture, 0)
@@ -430,10 +427,9 @@ class WinHotkeyPanel(QWidget):
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.message = Message(None, '', variant='info')
         layout.addWidget(self.message)
-        self.free_button = QPushButton('')
-        self.free_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        self.free_button = Button('', 'primary')
         self.free_button.clicked.connect(self.free)
-        self.restore_button = QPushButton(translate('settings_widgets', 'Restore'))
+        self.restore_button = Button(translate('settings_widgets', 'Restore'))
         self.restore_button.clicked.connect(self.restore)
         self.message.add_action(self.free_button)
         self.message.add_action(self.restore_button)
@@ -507,22 +503,22 @@ class SoundDeviceInput(QWidget):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.dropdown = Dropdown()
+        self.dropdown = Dropdown(scrolling=True)
         # rc.6 item 18 (c): an icon button; the word is its tooltip and its accessible name
         refresh = translate('settings_widgets', 'Refresh')
-        base = max(1, self.fontInfo().pixelSize())
-        self.refresh_button = QPushButton()
-        self.refresh_button.setProperty(VARIANT, ICON_VARIANT)
-        self.refresh_button.setIconSize(QSize(base, base))
-        self.refresh_button.setIcon(
-            icons.icon('arrows-clockwise', base, qcolor(theme.BUTTON_TEXT)))
+        self.refresh_button = Button(icon='arrows-clockwise')
+        # as tall as the dropdown beside it (Fomantic's button box is a little shorter than its
+        # input): the button fills the row, and the row is fixed at the dropdown's height, so
+        # a tall window does not stretch it
+        self.refresh_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.refresh_button.setToolTip(refresh)
         self.refresh_button.setAccessibleName(refresh)
         self.refresh_button.setAccessibleDescription(
             translate('settings_widgets', 'List the recording devices connected now again'))
         layout.addWidget(self.dropdown, 1)
         layout.addWidget(self.refresh_button, 0)
-        self.prefix = None                  # set_prefix_icon
+        self.prefix_icon = None             # set_prefix_icon
         self._stored = None
         self.refresh_button.clicked.connect(self.refresh)
         self.dropdown.currentIndexChanged.connect(lambda _i: self.changed.emit())
@@ -531,13 +527,11 @@ class SoundDeviceInput(QWidget):
     def set_prefix_icon(self, name):
         """`ui(prefix_icon=<Phosphor name>)`: a Fomantic `ui labeled input` label holding only
         that icon before the dropdown (1em, in the label's text colour)."""
-        base = max(1, self.fontInfo().pixelSize())
-        self.prefix = IconPrefixedInput(
-            self.dropdown, icons.icon(name, base, qcolor(theme.LABEL_TEXT)), base)
-        self.layout().insertWidget(0, self.prefix, 1)     # the dropdown moved into it
+        self.prefix_icon = name
+        self.dropdown.set_label_icon(name)
 
     def error_parts(self):
-        return self.prefix.error_parts() if self.prefix is not None else [self.dropdown]
+        return [self.dropdown]
 
     def refresh(self):
         """List the devices present now; keep the current choice (marking it if absent)."""
@@ -577,7 +571,7 @@ ENV_OVERRIDE_NOTE = QT_TRANSLATE_NOOP(
 
 
 class SettingPathField(PathField):
-    """A path setting (ui-design.md: never typed): semantic_qt.PathField, whose null value
+    """A path setting (ui-design.md: never typed): ui.widgets.path_field.PathField, whose null value
     says what it resolves to, plus a note under it while an environment variable overrides
     the setting (precedence env var > config > default).
 

@@ -92,14 +92,21 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    下載失敗 (reason in the tooltip,
    「下載」), 檢查碼不符 (the file is not the release's: 「下載」 replaces it in place), 使用中 (the
    model the field's path resolves to through `models.resolve_model`, so with no path set the newest
-   model of the models folder; no button), 檢查中… (「使用」 disabled), 已下載 (「使用」), 未下載
+   model of the models folder; no button), 檢查中… N% (the file being hashed; 「使用」 disabled),
+   等待檢查 (waits for its turn; 「使用」 disabled), 已下載 (「使用」), 未下載
    (「下載」, primary for the recommended model, Phosphor `download-simple`).
-   **What is already there is verified (rc.6 item 16):** every local candidate (its names in the
+   **What is already there is verified (rc.6 item 16, #233):** every local candidate (its names in the
    models directory, and the model an rc.5 full install keeps under its install dir) is hashed with
-   SHA-256 on a worker thread (`ModelController.start_checks`, `models.check_local`) and compared with
-   `SHA256SUMS.txt`; digests are cached by (path, size, modification time) in `models.DIGESTS`, so
-   showing the list again does not rehash an unchanged file. When the sums cannot be read a present
-   file counts as downloaded.
+   SHA-256 on one worker thread, one file after another (`ModelController.start_checks`), and
+   compared with `SHA256SUMS.txt` (`models.verdict`). The digests are kept by (normalised path, size,
+   mtime_ns) in `models.DIGESTS`, whose store is `model-digests.json` in the per-user data dir
+   (`app_paths.model_digests_path`), so an unchanged file is hashed once, ever, and a download records
+   the digest it was verified with. The releases and their `SHA256SUMS.txt` are kept with their ETags
+   in `release-cache.json` (`models.RELEASE_CACHE`): the listing is a conditional request (a 304
+   reuses the stored copy), a `SHA256SUMS.txt` whose release lists the same `digest` is not requested,
+   and with no network the stored copies are used and a line under the table says so. Showing the
+   list again only stats the files; hashing starts before the network answers, and 「重新檢查」 under
+   the list reads every file anew. When the sums were never had, a present file counts as downloaded.
 3. **The download runs in the row**, one at a time: to `<name>.part` in the models directory (or over
    the mismatching / failing file in place), free space checked first, SHA-256 verified against
    `SHA256SUMS.txt`, renamed over the final name in one step. A mismatch, a cancel, a network error

@@ -110,7 +110,7 @@ class RecordingMode(unittest.TestCase):
 
     def test_the_label_and_the_input_show_the_same_tooltip(self):
         setting = self.window()
-        self.assertEqual(setting.field.label.toolTip(), setting.field.control.toolTip())
+        self.assertEqual(setting.field.form.toolTip(), setting.field.control.toolTip())
 
     def test_the_description_no_longer_repeats_the_stored_values(self):
         text = self.window().field.control.toolTip()
@@ -151,7 +151,7 @@ class ComputeType(unittest.TestCase):
         setting, device = self.window(**{DEVICE: 'cuda'})
         device.set_value('cpu')
         self.assertEqual(self.labels(setting), ['Default', 'INT8', 'FP32'])
-        self.assertEqual(setting.field.label.toolTip(), setting.field.control.toolTip())
+        self.assertEqual(setting.field.form.toolTip(), setting.field.control.toolTip())
         device.set_value('auto')
         self.assertEqual(self.labels(setting), ['Default', 'FP16', 'INT8+FP16', 'FP32'])
 

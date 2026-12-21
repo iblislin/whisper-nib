@@ -24,9 +24,11 @@ zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now 
 sys.path.insert(0, os.path.join(REPO, 'tests'))   # the shared rc.3 reference helpers
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter.utils import ConfigManager  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -70,7 +72,7 @@ class G4SaveWithInvalidNotApplicableValue(unittest.TestCase):
     def test_a_hidden_invalid_value_is_saved_without_raising(self):
         w = window(self)      # use_api off: the api section is hidden
         w.settings['model_options.api.base_url'].widget.setText('not-a-url')   # no scheme
-        self.assertTrue(w.findChild(QPushButton, 'settings_ok_button').isEnabled())
+        self.assertTrue(w.findChild(Button, 'settings_ok_button').isEnabled())
         save_config = save(w)
         save_config.assert_called_once()
         self.assertEqual(ConfigManager.get_config_value('model_options', 'api', 'base_url'),
@@ -86,10 +88,10 @@ def rc3_entries():
 # rc.3 rules table (.claude/rules/ui-design.md): widget kind -> the Qt class it must be.
 KIND_CLASS = {
     'toggle': 'Toggle', 'number': 'NumberInput', 'decimal': 'DecimalInput',
-    'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'Dropdown',
+    'button_group': 'ButtonGroup', 'dropdown': 'Dropdown', 'editable_dropdown': 'EditableDropdown',
     'textarea': 'TextArea', 'list': 'ListEditor', 'hotkey_list': 'HotkeyListEditor',
     'hotkey': 'WinHotkeyInput', 'sound_device': 'SoundDeviceInput', 'path': 'SettingPathField',
-    'line_edit': 'QLineEdit',
+    'line_edit': 'TextInput',
 }
 
 
@@ -137,11 +139,9 @@ class H1WidgetsByRule(unittest.TestCase):
                 expected = setting.kind
             self.assertEqual(setting.kind, expected, path)
             cls = KIND_CLASS[expected]
-            # rc.4 wave D: single-value lists are chip grids, a unit field a labeled input
+            # rc.4 wave D: single-value lists are chip grids
             if expected == 'list' and entry['list'] != 'replacements':
                 cls = 'ChipEditor'
-            if expected in ('number', 'decimal') and entry.get('suffix'):
-                cls = 'LabeledInput'
             self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
@@ -173,8 +173,8 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
             self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
                                 w.settings[path].meta['description'], path)   # translated
             self.assertEqual(field.control.toolTip(), expected, path)
-            if field.label is not None:
-                self.assertEqual(field.label.toolTip(), expected, path)
+            if field.has_label():
+                self.assertEqual(field.form.toolTip(), expected, path)     # over the label
 
 
 class H3DisplayAfter(unittest.TestCase):
@@ -222,7 +222,7 @@ class H4ModelErrorsInTheWindow(unittest.TestCase):
         # popup hotkey is Windows-only (rc.4 wave D), so the window is a Windows one.
         w = window(self, windows_environment(), **{'recording_options.activation_key': 'meta+q',
                             'correction_popup.hotkey': 'win+q'})
-        save_button = w.findChild(QPushButton, 'settings_ok_button')
+        save_button = w.findChild(Button, 'settings_ok_button')
         activation = w.settings['recording_options.activation_key']
         popup = w.settings['correction_popup.hotkey']
         self.assertIn('修正視窗', activation.field.error())

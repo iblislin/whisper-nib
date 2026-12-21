@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 rc.4 additions to the application theme (src/whisperwriter/ui/theme.py): apply_theme installs the
-semantic_qt helpers once (tooltip font, scroll bar fade, plain tooltips wrapped).
+theme helpers once (tooltip font, scroll bar fade, plain tooltips wrapped).
 
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme_rc4
 """
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication, QScrollBar, QToolTip  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
-from whisperwriter.semantic_qt import ScrollbarFade  # noqa: E402
+from whisperwriter.ui.widgets.scrollbar import ScrollbarFade  # noqa: E402
 from test_theme import themed  # noqa: E402
 from whisperwriter.ui import theme  # noqa: E402
 
