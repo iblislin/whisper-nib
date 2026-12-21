@@ -46,6 +46,7 @@ flowchart TD
     R6 -. "計畫中（#72）" .-> R6BC2["r6-blockcausal2<br/>CTC＋decoder 一起訓練、中間層 self-conditioning<br/>字元＋BPE 兩個 CTC 頭、中英夾雜資料<br/>block 大小隨機（dynamic chunk）"]
     R6 -. "候選（#65 A5）" .-> A5["A5：r6 encoder（凍結）<br/>→ 視窗式 Q-Former → 小 LLM＋LoRA<br/>執行引擎候選 llama.cpp"]
     T -- "已訓練、已評估（#177）" --> R7["r7 ／ r7-noaug<br/>r6 語音資料（扣 NTUML 18 列）<br/>r7：＋背景雜訊增強＋空標籤非語音列"]
+    T -- "訓練中（#177）" --> R71["r7.1<br/>r7 的配方，噪音池只留 PD／CC0／CC-BY<br/>（扣掉 126 段 MUSAN 音樂）"]
     T -. "規劃中（#178）" .-> TG["台語＋華語＋英文夾雜"]
 
     classDef live fill:#d9f2d9,stroke:#2e7d32
@@ -54,13 +55,13 @@ flowchart TD
     classDef old fill:#eeeeee,stroke:#9e9e9e
     classDef eval fill:#eadcf8,stroke:#7b3fb0
     class R6 live
-    class R6BC wip
+    class R6BC,R71 wip
     class R4,BC1,CTC old
     class V3T,V3TU,ZS,R6RO,R6BC2,A5,TG plan
     class R7 eval
 ```
 
-綠色是目前日常聽寫使用的模型（r6）；藍色是正在整合進 app 的模型；紫色是已訓練、已評估、尚未決定是否發佈的模型；灰色是舊版或備案；虛線框是計畫中的模型。
+綠色是目前日常聽寫使用的模型（r6）；藍色是正在整合進 app 或正在訓練的模型；紫色是已訓練、已評估、尚未決定是否發佈的模型；灰色是舊版或備案；虛線框是計畫中的模型。
 
 ## 每個模型
 
@@ -82,6 +83,7 @@ flowchart TD
 | r6-blockcausal2（#72） | r6（合併後的權重） | 4（r6，與 encoder 一起訓練） | 中英夾雜資料（含本人錄音，所以不公開）；CTC 頭接在中間層與最後一層，中間層做 self-conditioning；字元與 Whisper BPE 兩個 CTC 頭；block 大小隨機 | 有 | 下一輪 block-causal 訓練的候選；驗收：最終文字 MER 不比 r6-blockcausal1 差，CTC 預覽的英文明顯變好，並統計靜音冒字 |
 | A5（#65） | r6 encoder（凍結） | 小 LLM（Granite 4.0 或 Gemma）＋LoRA | 現有的聲音與文字配對；視窗式 Q-Former 從頭訓練（Whisper 每秒 50 格，視窗與 query 數要重新換算成每秒 10 個 token） | 有 | 候選，等 #62 確認小 LLM 對繁體中文有幫助再決定；執行引擎候選 llama.cpp 的多模態功能（mmproj GGUF＋LLM GGUF） |
 | r7、r7-noaug（#177） | large-v3-turbo | 4 | r6 的語音資料**扣掉 NTUML 的 18 列**（76,047 列，與評估集文字重疊）；**r7**：另加 0～30 dB 背景雜訊增強（噪音池 3,845 段、13.32 小時：FSD50K、MUSAN、SONYC-Backgrounds、Speech Commands）與 2,300 列空標籤非語音列，共 78,347 列、3,673 步；**r7-noaug**：不加雜訊與非語音列的對照，3,565 步。**沒有同音字合成資料**（#62 不在這一輪） | 有 | 2026-12-21 評估完成，未公開、未發佈。語音 MER 與 r6 沒有可分辨的差別（五個集合的區間都含 0）；無 VAD 時非語音有字輸出 102 → 6／102，但 92 段改印單獨的「。」（原因：r7 想輸出「空」，解碼規則不准，見 r7-results §8）、app 臂沒有變化；結果與限制見 [`research/r7-results.md`](research/r7-results.md)；是否發佈待維護者決定。實驗（不發佈）：r6 與 r7 合併權重的線性內插 α = 0.25／0.5／0.75，見 r7-results §11 |
+| r7.1（#177） | large-v3-turbo | 4 | 與 r7 **只差噪音池**：r7 的噪音池扣掉授權不是 PD／CC0／CC-BY 的 126 段（121 段 CC BY-SA、4 段 CC BY-ND、1 段沒有授權紀錄，全部是 MUSAN；2026-12-21 維護者決定），剩 3,719 段、12.34 小時；空標籤非語音列用同一個種子在新池重建（2,300 列，459 列合成的逐位元相同；r7 有 51 列取自被移除的片段）；語音列、步數（3,673）、配方、種子都與 r7 相同 | 有 | 訓練中（2026-12-21） |
 | 台語模型（#178） | 待定 | 待定 | 台語＋華語＋英文夾雜 | 待定 | 規劃中 |
 
 ## 文字端的修正模型（#62）
