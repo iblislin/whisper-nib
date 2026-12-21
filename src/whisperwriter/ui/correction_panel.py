@@ -63,6 +63,7 @@ from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.diff_highlight import DiffPlainTextEdit
 from whisperwriter.ui.widgets.fonts import base_font
 from whisperwriter.ui.widgets.waveform import AudioTimeline
+from whisperwriter.ui.widgets.worker_relay import WorkerRelay
 from whisperwriter.ui import theme
 
 BODY_SPACING_EM = 0.3
@@ -118,6 +119,12 @@ DELETE_TEXT = QT_TRANSLATE_NOOP(
     '\n\nThis cannot be undone.')
 DELETE_YES = QT_TRANSLATE_NOOP('correction_popup', 'Delete')
 DELETE_NO = QT_TRANSLATE_NOOP('correction_popup', 'Cancel')
+# The candidates popup of #242 (prototype, dev mode only): how a candidate sounds like the span
+CANDIDATE_SOUNDS = {
+    'homophone': QT_TRANSLATE_NOOP('correction_popup', 'same sound'),
+    'tw-near': QT_TRANSLATE_NOOP('correction_popup', 'near sound'),
+    'fused': QT_TRANSLATE_NOOP('correction_popup', 'run together'),
+}
 # (action, Phosphor icon) of each menu entry; the text depends on the record's state
 MENU_ICONS = {
     'no_speech': 'microphone-slash', 'undo_no_speech': 'arrow-counter-clockwise',
@@ -452,13 +459,20 @@ def audio_path(wav):
     return None
 
 
-def record_edit(wav, draft, corrected):
-    """A changed text is a real label: protect the audio first, then record it."""
+def record_edit(wav, draft, corrected, choices=None):
+    """A changed text is a real label: protect the audio first, then record it. `choices` (#242):
+    the candidates picked in the popup on the way, each a dict with `kind` 'candidate', the span
+    (`start`, `end` in the text it was picked in, `old`, `new`), its `rank` among the `shown` ones,
+    how it sounds (`sound`), the length change (`change`) and what made it (`source`). Only written
+    when there are some, so every reader of the file sees the rows it always saw."""
     protect_labeled_wav(wav)
-    append_jsonl('corrections.jsonl', {
+    row = {
         'wav': wav, 'draft': draft, 'corrected': corrected,
         'action': 'edit', 'source': 'inline', 'ts': utc_ts(),
-    })
+    }
+    if choices:
+        row['choices'] = list(choices)
+    append_jsonl('corrections.jsonl', row)
 
 
 def record_verified(wav, draft):
@@ -743,6 +757,18 @@ class _TextEdit(DiffPlainTextEdit):
     submitted = Signal()
     verified = Signal()
     row_step = Signal(int)      # -1: the row above (newer), +1: the row below (older)
+    # #242: the keyboard's menu key or Shift+F10 asks for the candidates of the selection (a right
+    # click keeps the usual copy / paste menu)
+    candidates_requested = Signal()
+    candidates_on = False
+
+    def contextMenuEvent(self, event):
+        from PySide6.QtGui import QContextMenuEvent
+        if self.candidates_on and event.reason() == QContextMenuEvent.Keyboard:
+            self.candidates_requested.emit()
+            event.accept()
+            return
+        super().contextMenuEvent(event)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Up, Qt.Key_Down) and event.modifiers() == Qt.AltModifier:
@@ -865,12 +891,14 @@ class CorrectionSource(QObject):
         callback for a row it no longer shows."""
         raise NotImplementedError
 
-    def record(self, key, original, new, verified, strong):
+    def record(self, key, original, new, verified, strong, choices=None):
         """Persist a submission of `new` for the row whose text was `original`. `verified`: the
         user confirmed an unchanged text on purpose (Shift+Enter, the 標註 button). `strong`: a
         deliberate label request with no paste (the 標註 button), so unchanged text is never
-        recorded as merely weak. Returns the label action ('edit', 'accept', 'weak') for the
-        panel to show, or None when nothing was recorded. May raise OSError."""
+        recorded as merely weak. `choices`: the candidates picked on the way (#242, see
+        record_edit); the panel passes it only when there are some. Returns the label action
+        ('edit', 'accept', 'weak') for the panel to show, or None when nothing was recorded. May
+        raise OSError."""
         raise NotImplementedError
 
     def set_label(self, key, action=None, committed=None):
@@ -983,19 +1011,49 @@ class CorrectionState(CorrectionSource):
         else:
             done(key, path, '')
 
-    def record(self, key, original, new, verified, strong):
+    def record(self, key, original, new, verified, strong, choices=None):
         # #186: a record excluded from training is never given a label, strong or weak (the
         # paste still goes out). Asked of the file, so an exclusion made elsewhere counts too.
         if training_exclusion.is_excluded(recordings_dir(), key):
             return None
         if new != original.strip():
-            record_edit(key, original, new)     # an edit outranks "verified"
+            if choices:
+                record_edit(key, original, new, choices)    # an edit outranks "verified"
+            else:
+                record_edit(key, original, new)
             return 'edit'
         if verified or strong:
             record_verified(key, original)
             return 'accept'
         record_weak(key, original)
         return 'weak'
+
+
+def candidates_enabled():
+    """#242 is a prototype: the candidates popup is there only in dev mode (`--dev`,
+    WHISPERNIB_DEV=1; simulate.dev_mode)."""
+    from whisperwriter import simulate
+    return simulate.dev_mode()
+
+
+_CANDIDATE_ENGINE = []
+_CANDIDATE_POOL = []
+
+
+def default_candidate_engine():
+    """One engine for every panel (the dictionary is read once, on the first request)."""
+    if not _CANDIDATE_ENGINE:
+        from whisperwriter import homophone_candidates
+        _CANDIDATE_ENGINE.append(homophone_candidates.default_engine())
+    return _CANDIDATE_ENGINE[0]
+
+
+def _candidate_pool():
+    """One worker thread for the candidates: requests run in order, the newest answer wins."""
+    if not _CANDIDATE_POOL:
+        from concurrent.futures import ThreadPoolExecutor
+        _CANDIDATE_POOL.append(ThreadPoolExecutor(1, thread_name_prefix='candidates'))
+    return _CANDIDATE_POOL[0]
 
 
 class CorrectionPanel(QWidget):
@@ -1014,13 +1072,16 @@ class CorrectionPanel(QWidget):
     closeRequested = Signal()
 
     def __init__(self, state=None, player=None, font=None, pastes=None, shortcuts=True,
-                 parent=None, stretch_list=False):
+                 parent=None, stretch_list=False, candidates=None):
         """`state`: the CorrectionSource to show (the dictation history when none is given).
         `pastes`: whether Enter hands the text on; None takes the source's default.
         `player`: an AudioPlayer (tests pass one with a fake output stream).
         `stretch_list` (the 逐字稿 page, #122): the list takes all the height the panel is given
         (never fewer rows than `visible_rows()`) and the two text boxes keep one fixed height,
-        instead of the two boxes sharing it (#96) under a list of fixed height."""
+        instead of the two boxes sharing it (#96) under a list of fixed height.
+        `candidates` (#242, prototype): a homophone_candidates.CandidateEngine for the candidates
+        popup; None takes the default one in dev mode (`candidates_enabled`) and none otherwise.
+        Pass False to have none."""
         super().__init__(parent)
         self._stretch_list = stretch_list
         self.state = state if state is not None else CorrectionState(self)
@@ -1187,6 +1248,7 @@ class CorrectionPanel(QWidget):
         self.state.labelChanged.connect(self._label_changed)
         self.state.draftTyped.connect(self._draft_typed)
         self.state.recordDeleting.connect(self._record_deleting)
+        self._setup_candidates(candidates)
 
     # -- the shared state, as the popup and its tests know it ----------------------------------
 
@@ -1650,6 +1712,109 @@ class CorrectionPanel(QWidget):
         item.setIcon(status_icon(action, self._icon_px, ratio))
         item.setData(Qt.UserRole, action)
 
+    # -- #242: pick a homophone candidate instead of typing (prototype, dev mode only) ----------
+
+    def _setup_candidates(self, engine):
+        """The candidates popup: a left-button release in the correction box (a click or a
+        selection), or the menu key, asks a worker for candidates of the selection; they open as
+        a menu beside it, numbered 1-9 (the digit picks, arrows and Enter too, Esc closes).
+        Built once; nothing of it exists without an engine."""
+        from PySide6.QtWidgets import QMenu
+        if engine is None:
+            engine = default_candidate_engine() if candidates_enabled() else None
+        self.candidates = engine or None
+        self.candidate_menu = None
+        self._candidate_token = 0
+        self._suggestions = []
+        self._suggested_for = None      # the text the shown suggestions were made for
+        self._choices = {}              # key -> the candidates picked in its box, for its record
+        if self.candidates is None:
+            return
+        self._candidate_relay = WorkerRelay()
+        self._candidate_relay.ready.connect(self._candidates_ready)
+        self.candidate_menu = QMenu(self)
+        self.candidate_menu.setObjectName('candidate_menu')
+        self.candidate_menu.setFont(self._font)
+        self.candidate_menu.triggered.connect(self._candidate_triggered)
+        self._candidate_timer = QTimer(self)
+        self._candidate_timer.setSingleShot(True)
+        self._candidate_timer.setInterval(0)
+        self._candidate_timer.timeout.connect(self.ask_candidates)
+        self.edit.viewport().installEventFilter(self)
+        self.edit.candidates_on = True
+        self.edit.candidates_requested.connect(self.ask_candidates)
+
+    def ask_candidates(self):
+        """Ask the worker for the candidates of the correction box's selection (or of the
+        character at the caret). The answer opens the popup unless the text changed meanwhile."""
+        if self.candidates is None:
+            return
+        cursor = self.edit.textCursor()
+        text = self.edit.toPlainText()
+        self._candidate_token += 1
+        _candidate_pool().submit(CorrectionPanel._candidate_work, self.candidates, text,
+                                 cursor.selectionStart(), cursor.selectionEnd(),
+                                 self._candidate_token, self._candidate_relay)
+
+    @staticmethod
+    def _candidate_work(engine, text, start, end, token, relay):
+        """Worker thread: it holds no widget (pyside-pitfalls.md rule 3)."""
+        try:
+            found = engine.suggest(text, start, end)
+            message = ''
+        except Exception as error:      # no dictionary (offline first run), a broken model
+            found, message = [], str(error)
+        relay.deliver((token, text, found, message, engine.source))
+
+    def _candidates_ready(self, answer):
+        token, text, found, message, source = answer
+        if message:
+            print(f'correction popup: no candidates: {message}')
+        if token != self._candidate_token or text != self.edit.toPlainText() or not found:
+            return
+        self._suggestions = found
+        self._suggested_for = (text, source)
+        menu = self.candidate_menu
+        menu.clear()
+        for index, suggestion in enumerate(found):
+            label = tr(CANDIDATE_SOUNDS.get(suggestion.sound, ''))
+            action = menu.addAction(f'&{index + 1}  {suggestion.text}\t{label}')
+            action.setData(index)
+        cursor = QTextCursor(self.edit.document())
+        cursor.setPosition(min(s.start for s in found))
+        place = self.edit.cursorRect(cursor).bottomLeft()
+        menu.popup(self.edit.viewport().mapToGlobal(place))
+        menu.setActiveAction(menu.actions()[0])
+
+    def _candidate_triggered(self, action):
+        index = action.data()
+        text, source = self._suggested_for or ('', '')
+        if index is None or not (0 <= index < len(self._suggestions)):
+            return
+        if text != self.edit.toPlainText():
+            return
+        self.choose_candidate(index, source)
+
+    def choose_candidate(self, index, source=None):
+        """Replace the span of the shown suggestion `index` (one undo step) and keep the choice
+        for the record the next submission writes."""
+        suggestion = self._suggestions[index]
+        text = self.edit.toPlainText()
+        cursor = self.edit.textCursor()
+        cursor.setPosition(suggestion.start)
+        cursor.setPosition(suggestion.end, QTextCursor.KeepAnchor)
+        cursor.insertText(suggestion.text)
+        self.edit.setTextCursor(cursor)
+        if self._shown_wav is not None:
+            self._choices.setdefault(self._shown_wav, []).append({
+                'kind': 'candidate', 'start': suggestion.start, 'end': suggestion.end,
+                'old': text[suggestion.start:suggestion.end], 'new': suggestion.text,
+                'rank': suggestion.rank, 'shown': len(self._suggestions),
+                'sound': suggestion.sound, 'change': suggestion.kind,
+                'source': source or (self._suggested_for or ('', ''))[1], 'ts': utc_ts(),
+            })
+        self._suggestions = []
+
     def eventFilter(self, watched, event):
         """Enter on the list submits once (#187). QListWidget answers the key by emitting
         `itemActivated` and then IGNORING it, so it propagated to keyPressEvent: two submits for
@@ -1661,6 +1826,10 @@ class CorrectionPanel(QWidget):
                 and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
             self.submit()
             return True
+        if (self.candidate_menu is not None and watched is self.edit.viewport()
+                and event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton):
+            # after Qt has moved the caret / the selection for this release
+            self._candidate_timer.start()
         return super().eventFilter(watched, event)
 
     def submit(self, verified=False):
@@ -1685,7 +1854,9 @@ class CorrectionPanel(QWidget):
             self.closeRequested.emit()
             return
         try:
-            action = self.state.record(wav, original, new, verified, False)
+            choices = self._choices.pop(wav, None)
+            extra = {'choices': choices} if choices and new != original.strip() else {}
+            action = self.state.record(wav, original, new, verified, False, **extra)
             if action is not None:
                 # Stays open (user, 2026-10-23): show the new label at once. A weak Enter never
                 # downgrades a strong label already shown for this row.

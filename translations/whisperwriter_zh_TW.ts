@@ -1989,6 +1989,18 @@ This cannot be undone.</source>
         <translation>取消</translation>
     </message>
     <message>
+        <source>same sound</source>
+        <translation>同音</translation>
+    </message>
+    <message>
+        <source>near sound</source>
+        <translation>近音</translation>
+    </message>
+    <message>
+        <source>run together</source>
+        <translation>合音</translation>
+    </message>
+    <message>
         <source>Continuous {time} · 1 segment</source>
         <translation>連續錄音 {time} · 1 段</translation>
     </message>
