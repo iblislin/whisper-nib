@@ -23,6 +23,7 @@ at its left (a field's padding), as it hangs outside the label in a browser.
 a cell with no widget behind it (the list editor's toggle column).
 """
 from fomantic_qt.checkbox import Checkbox, paint_toggle, toggle_size
+from fomantic_qt.form import FormField
 from PySide6.QtCore import QRect, QSize, Qt
 
 __all__ = ['Toggle', 'paint_toggle', 'toggle_size']
@@ -41,9 +42,17 @@ class Toggle(Checkbox):
         if checked:
             self.setChecked(True)
 
+    def _in_label_row(self):
+        """A widget of a FormField's label row (`add_label_widget`, #16 F4): the field sizes it
+        by its own size hint and places its `box_rect()`, ink margin included, so none of the
+        label-box fitting of the module's text applies."""
+        return isinstance(self.parentWidget(), FormField)
+
     def sizeHint(self):  # noqa: N802
         """The label box's size: what a layout should reserve (see the module's text)."""
         hint = super().sizeHint()
+        if self._in_label_row():
+            return hint
         top, right, bottom, left = self.margins()
         return QSize(hint.width() - left - right, hint.height() - top - bottom)
 
@@ -53,8 +62,8 @@ class Toggle(Checkbox):
     def _fit(self):
         """A layout gave the label box's rectangle: take the ink margin around it. The widget's
         rectangle is then bigger than the slot, by the margin on the top, left and bottom."""
-        if self._fitting or self.isWindow():     # a window is sized by the platform, not a layout
-            return
+        if self._fitting or self.isWindow() or self._in_label_row():
+            return          # a window is sized by the platform, a label row by its FormField
         given = self.geometry()
         if given == self._fitted:
             return

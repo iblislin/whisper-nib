@@ -508,8 +508,8 @@ class Setting:
                            stretch_control=(self.kind not in NO_BUTTON_GROUP_KINDS
                                             or bool(meta.get('mode_switch'))))
         self.field.setObjectName(f'{self.prefix}_field')
-        if self.field.label is not None:
-            self.field.label.setObjectName(f'{self.prefix}_label')
+        if self.field.has_label():      # the widget that draws the label (fomantic-qt's FormField)
+            self.field.form.setObjectName(f'{self.prefix}_label')
         if meta.get('apply') == 'restart':
             self.field.set_badge(translate('settings_window', RESTART_BADGE))
         self.build_unlimited(stored)

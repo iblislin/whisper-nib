@@ -242,7 +242,9 @@ min_control_height=theme.row_min_height(), stretch_control=...)`):
 - `stretch_control` is false for `toggle` and `button_group` (they keep their natural width, left
   aligned) and true for all other kinds (they fill the row). (A button group's own size policy
   already caps its width, so for it the flag is not visible; a toggle's and every other kind's is.)
-- object names: the field `<prefix>_field`, its label (when there is one) `<prefix>_label`.
+- object names: the field `<prefix>_field`, and (when it has a label) `<prefix>_label` for the
+  widget that draws the label, which since #16 F4 is fomantic-qt's `FormField` inside the field
+  (`field.form`; `field.label_text()` is the text, `None` for a toggle).
 - **Restart badge**: when `meta['apply'] == 'restart'` the field shows the badge `Restart required`
   (`field.set_badge(translate('settings_window', 'Restart required'))`). No other setting carries a
   badge. (This looks at the metadata only, so it also works for entries the models do not know.)

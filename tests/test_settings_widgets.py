@@ -197,10 +197,9 @@ class WidgetByRule(unittest.TestCase):
         s = w.settings['model_options.common.temperature']
         # the model's description and title, translated (zh_TW in this module; rc.4 wave F)
         self.assertIn('解碼器', s.widget.toolTip())
-        self.assertIn('解碼器', s.field.label.toolTip())
-        self.assertEqual(s.field.label.cursor().shape(), Qt.WhatsThisCursor)
+        self.assertIn('解碼器', s.field.form.toolTip())     # over the label (fomantic-qt's FormField)
         toggle = w.settings['model_options.local.vad_filter']
-        self.assertIsNone(toggle.field.label)       # the toggle carries its own label text
+        self.assertIsNone(toggle.field.label_text())    # the toggle carries its own label text
         self.assertEqual(toggle.widget.text(), 'VAD 過濾')    # the field's title (rc.4 wave D)
         self.assertIn('語音活動偵測', toggle.widget.toolTip())
         # 0.2.1 #59: use_api is a mode switch's buttons now, under its own label
@@ -607,7 +606,7 @@ class Validation(unittest.TestCase):
         self.assertIn('固定替換', save.toolTip())    # Replacements' title in zh_TW
         field = w.settings['post_processing.replacements'].field
         self.assertTrue(field.error())
-        self.assertFalse(field.prompt.isHidden())
+        self.assertEqual(field.form.prompt_text, field.error())     # the pointing prompt
         editor.set_cell(0, 2, False)          # loose off: valid again
         flush(w)
         self.assertTrue(save.isEnabled())

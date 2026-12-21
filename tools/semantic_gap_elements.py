@@ -172,9 +172,21 @@ ELEMENTS = [
                   'model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); '
                   '`active` is the open look'),
     # -- form pieces -----------------------------------------------------------------------------
-    element('Field (label above its control)', ['semantic_qt.Field[field]', 'QLabel[field-label]'],
-            'collections/form: ui form .field', STYLED, None, S(Y, NA, NA, Y, NA), 'qss',
-            notes='harness after #16 F4 (fomantic-qt row `form-field`). hover is the whole-row selectable-table highlight; a disabled field dims its label'),
+    element('Field (label above its control)', ['fomantic_qt.form.FormField'],
+            'collections/form: ui form .field', HARNESS, 'form-field', S(NA, NA, NA, Y, NA),
+            'painted',
+            notes='#16 F4 (fomantic-qt row `form-field`, 0.13.0): `ui/widgets/form.py` `Field` '
+                  'holds a `FormField` (the label, its error colour, the pointing prompt that '
+                  'scales in, the label row\'s widgets, the field with no label, the control '
+                  'that wraps) and adds what Fomantic has no counterpart for, below'),
+    element('Field wrapper (whole-row hover, bar, hint)',
+            ['semantic_qt.Field[field]', 'semantic_qt._Host', 'QLabel[field-label]'],
+            'collections/table: ui selectable table row (the hover); the app\'s own bar and hint',
+            STYLED, None, S(Y, NA, NA, Y, NA), 'qss',
+            notes='the app\'s composition around the `FormField` (#16 F4). hover is the '
+                  'whole-row selectable-table highlight; the 「需要重新啟動」 badge is a '
+                  '`Label`; `QLabel[field-label]` is the bold title of the rows that are not a '
+                  '`Field` (the model list, the choice modal)'),
     element('Field help line', ['QLabel[field-hint]', 'MiddleElidedLabel[field-hint]'],'globals/site: muted text colour', STYLED,
             None, S(NA, NA, NA, Y, NA), 'qss'),
     element('Field note line', ['QLabel[field-note]'],
@@ -182,12 +194,11 @@ ELEMENTS = [
             S(NA, NA, NA, Y, NA), 'qss',
             notes='a live line under a control (the token counters): hint grey, bold orange from '
                   'the warning level, bold red at the error level; the text always says why'),
-    element('Error prompt', ['semantic_qt.PromptLabel'],
+    element('Error prompt (editors)', ['semantic_qt.PromptLabel'],
             'collections/form: .field .pointing.prompt.label', STYLED, None, S(), 'none',
-            notes='harness after #16 F4 (fomantic-qt row `form-field`)'),
-    element('Restart badge', ['QLabel[field-badge]'], 'elements/label: ui small basic orange label',
-            STYLED, None, S(NA, NA, NA, Y, NA), 'qss',
-            notes='harness after #16 (fomantic-qt row `label`; no family task yet in the plan)'),
+            notes='the prompt under a list editor, the chip editor and the path field; a `Field` '
+                  'shows its own (fomantic-qt\'s `FormField`, #16 F4). harness after those '
+                  'editors move'),
     element('Keycap', ['QLabel[key]'], 'elements/label: ui small basic label', STYLED, None,
             S(NA, NA, NA, Y, NA), 'qss',
             notes='harness after #16 (fomantic-qt row `label`; no family task yet in the plan)'),

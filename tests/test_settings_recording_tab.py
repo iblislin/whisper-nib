@@ -190,7 +190,8 @@ class TimingRow(unittest.TestCase):
         self.assertAlmostEqual(a.width(), b.width(), delta=1)       # equal columns
         # each keeps its label above its control, as everywhere else
         for field in (a, b):
-            self.assertLess(y_of(field.label, w), y_of(field.control, w))
+            self.assertTrue(field.has_label())
+            self.assertLess(y_of(field.form, w), y_of(field.control, w))
 
     def test_they_stack_as_before_when_they_do_not_fit(self):
         from whisperwriter.semantic_qt import FieldRow

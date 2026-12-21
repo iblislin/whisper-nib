@@ -465,7 +465,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 - Every setting declares what applying it needs (`apply: live | reload_backend | restart`, in the
   model; a test fails for a field without it). A `restart` setting carries a small orange
-  Fomantic basic label 「需要重新啟動」 (role `field-badge`) next to its title — after the switch
+  Fomantic basic label 「需要重新啟動」 (fomantic-qt's `Label`, in the label row of the field's
+  `FormField`, #16 F4) next to its title — after the switch
   for a toggle — and no other setting carries one. Applying a changed `restart` setting shows a
   Message with 「立即重新啟動」; the program never restarts by itself.
 - The window's bottom action bar is fixed: a plain `ui button` 「還原」 on the left (grey, no

@@ -64,7 +64,6 @@ listed below.
 | button hover, focus | `BUTTON_HOVER` / `BUTTON_TEXT_HOVER` | `#CACBCD` / `rgba(0,0,0,.8)` | `.ui.button:hover`, `:focus` |
 | button pressed | `BUTTON_ACTIVE` / `BUTTON_TEXT_ACTIVE` | `#BABBBC` / `rgba(0,0,0,.9)` | `.ui.button:active` |
 | basic button | `BASIC_BUTTON_BORDER` / `_BORDER_HOVER` / `_HOVER_BACKGROUND` / `_ACTIVE_BACKGROUND` / `_ACTIVE_BORDER` | `rgba(34,36,38,.15)` / `rgba(34,36,38,.35)` / `#FFFFFF` / `#F8F8F8` / `rgba(0,0,0,.15)` | `button.css .ui.basic.button` and its `:hover`, `:focus`, `:active`; the inset ring is a 1 px QSS border, the padding gives up that pixel on every side (same size as a grey button); variant `BASIC_VARIANT`; used for the per-model scope button 「改回共用值」 (the settings window's 「還原」 is a plain grey button) |
-| field badge | `ROLE=field-badge` | white, `1px` and text `ORANGE` `#F2711C`, `KEYCAP_FONT_EM`, `LABEL_PADDING_EM`, bold | `label.css .ui.small.basic.orange.label`; 「需要重新啟動」 beside a setting's title (`Field.set_badge`) |
 | primary | `PRIMARY` / hover / focus / active | `#2185D0` / `#1678c2` / `#0d71bb` / `#1a69a4`, text `#FFFFFF` | `.ui.primary.button` |
 | red (#103) | `RED` / `RED_HOVER` / `RED_FOCUS` / `RED_ACTIVE`, `RED_DISABLED` | `#DB2828` / `#d01919` / `#ca1010` / `#b21e1e`, text `#FFFFFF`; disabled `#EF9E9E` (RED at .45 over white, precomputed like `PRIMARY_DISABLED`) | `button.css .ui.red.button` and its `:hover`, `:focus`, `:active`; variant `RED_VARIANT`; the 「刪除選取」 button of the 逐字稿 page (`tests/test_button_edge.py::RedButton` reads the values from the vendored fomantic.css) |
 | colour swatch (#103) | `SWATCH_EM`, `SWATCH_GAP_EM`, `SWATCH_RING_EM` | 1.7em square, .4em apart, a `PRIMARY` ring of .18em on the selected one (`PRIMARY_FOCUS` while the group has focus), border `BORDER_SEGMENT`, `RADIUS_PX` | WhisperNib's own: Fomantic has no swatch (`ui/widgets/colour_swatches.py`, built like `ButtonGroup`); the export toolbox's text and background colours |
@@ -342,8 +341,13 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
 - **No transitions in QSS.** The focus fade (`FocusFade`) is a
   `QVariantAnimation`; the fade sets a one-property widget stylesheet while animating and
   clears it at rest, so the application stylesheet applies unchanged.
-- **The error prompt is painted; the toggle is fomantic-qt's.** QSS cannot draw a label with a
-  pointing arrow, so `PromptLabel` paints itself from the tokens. The toggle is fomantic-qt's
+- **The form field is fomantic-qt's** (#16 F4, `ui/widgets/form.py`): its label (bold, a little
+  larger than the base font through the theme variable `form.labelFontSize` that
+  `theme.configure_fomantic` sets from `LABEL_FONT_PT`), the red label and the pointing prompt of
+  the error state, the 「需要重新啟動」 badge (`Label`, small basic orange) and the 「不限」 toggle in
+  the label row are `FormField`'s own values. The prompt of a list editor, the chip editor and the
+  path field is still `PromptLabel`, which paints itself from the tokens because QSS cannot draw a
+  label with a pointing arrow. The toggle is fomantic-qt's
   `Checkbox(variant="toggle")` since #198 (`ui/widgets/toggle.py`): its track, knob, slide, hover and
   focus colours, pressed label text and `.5` disabled opacity are that module's own values, and the
   list editor's toggle cells use its `paint_toggle`. The toggle is no longer a token here.

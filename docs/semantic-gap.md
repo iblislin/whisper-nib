@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 8 | 40 | 7 | 55 |
-| after rc.5 | 8 | 43 | 4 | 55 |
+| start of rc.5 | 9 | 39 | 7 | 55 |
+| after rc.5 | 9 | 42 | 4 | 55 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -31,7 +31,7 @@ States still **missing** where Fomantic defines them and the application can rea
 |---|---|---|---|---|---|---|---|---|---|---|
 | Button (grey, primary, basic, red) | elements/button: ui button, ui primary button, ui basic button, ui icon button, ui loading button | harness | button | yes | yes | yes | yes | yes | seen in 23 scenes | loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: fomantic-qt's own padding |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 7 scenes |  |
-| Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
+| Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
@@ -45,11 +45,11 @@ States still **missing** where Fomantic defines them and the application can rea
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
 | Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
-| Field (label above its control) | collections/form: ui form .field | styled |  | yes | n/a | n/a | yes | n/a | seen in 10 scenes |  |
+| Field (label above its control) | collections/form: ui form .field | harness | form-field | n/a | n/a | n/a | yes | n/a | seen in 7 scenes |  |
+| Field wrapper (whole-row hover, bar, hint) | collections/table: ui selectable table row (the hover); the app's own bar and hint | styled |  | yes | n/a | n/a | yes | n/a | seen in 10 scenes |  |
 | Field help line | globals/site: muted text colour | styled |  | n/a | n/a | n/a | yes | n/a | seen in 9 scenes |  |
 | Field note line | elements/header: ui orange / ui red header text colours | styled |  | n/a | n/a | n/a | yes | n/a | seen in 1 scene |  |
-| Error prompt | collections/form: .field .pointing.prompt.label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
-| Restart badge | elements/label: ui small basic orange label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 4 scenes |  |
+| Error prompt (editors) | collections/form: .field .pointing.prompt.label | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 6 scenes |  |
 | Keycap | elements/label: ui small basic label | styled |  | n/a | n/a | n/a | yes | n/a | seen in 3 scenes |  |
 | Chip | elements/label: ui label with a delete icon (a keycap chip: ui basic label) | styled |  | n/a | n/a | yes | n/a | n/a | seen in 2 scenes |  |
 | Table | collections/table: ui compact celled striped selectable table, with collapsible group rows | harness | table | yes | yes | yes | n/a | n/a | seen in 10 scenes |  |
@@ -96,10 +96,10 @@ Notes per element:
 - **Labeled input with a label on both sides**: an icon label before the number and the unit label after it, both joined to it (the harness has each side alone); the statistics of the 修正 page
 - **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
 - **Dropdown**: #16 F3 (fomantic-qt row `dropdown`, 0.12.0): `ui/widgets/inputs.py` `Dropdown` and `EditableDropdown` hold fomantic-qt's box and add the items with any value, the wheel that edits only while focused and the cut-off of a long label. Everything else is the box's: the scrolling menu of the languages, the menu opening upward inside the window, disabled and hidden items with their tooltip, the error state, type-ahead, `search` with `allow_additions` (the API model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); `active` is the open look
-- **Field (label above its control)**: harness after #16 F4 (fomantic-qt row `form-field`). hover is the whole-row selectable-table highlight; a disabled field dims its label
+- **Field (label above its control)**: #16 F4 (fomantic-qt row `form-field`, 0.13.0): `ui/widgets/form.py` `Field` holds a `FormField` (the label, its error colour, the pointing prompt that scales in, the label row's widgets, the field with no label, the control that wraps) and adds what Fomantic has no counterpart for, below
+- **Field wrapper (whole-row hover, bar, hint)**: the app's composition around the `FormField` (#16 F4). hover is the whole-row selectable-table highlight; the 「需要重新啟動」 badge is a `Label`; `QLabel[field-label]` is the bold title of the rows that are not a `Field` (the model list, the choice modal)
 - **Field note line**: a live line under a control (the token counters): hint grey, bold orange from the warning level, bold red at the error level; the text always says why
-- **Error prompt**: harness after #16 F4 (fomantic-qt row `form-field`)
-- **Restart badge**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
+- **Error prompt (editors)**: the prompt under a list editor, the chip editor and the path field; a `Field` shows its own (fomantic-qt's `FormField`, #16 F4). harness after those editors move
 - **Keycap**: harness after #16 (fomantic-qt row `label`; no family task yet in the plan)
 - **Chip**: the harness has no delete icon yet; a chip has no hover look in Fomantic (only a link label has)
 - **Table**: #205 (#16 F8): ui/widgets/table.py over fomantic-qt's `Table`, every cell painted by it; every table of the app but the recent errors (an item view, below). The `active` row is the open transcript (`tr.active`). A group title row may be collapsible (the whisper.cpp list's 「舊版」, #188): the accordion's chevron, summary, slide and focusable row (Tab, Enter / Space), an extension (deviation `table-collapsible-rows`); `_GroupClip` holds the widgets of a group's rows. `harness` since #198: the walk reports the app's subclass as the fomantic_qt class it is
@@ -145,28 +145,28 @@ Notes per element:
 Each window, page, modal and popup is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
 - **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Labeled input with a label on both sides, Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 逐字稿**: Scroll bar
-- **main window / 診斷**: Button (grey, primary, basic, red), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
-- **main window / 關於**: Button (grey, primary, basic, red), Field (label above its control), Message, Plain text, Scroll bar, Table
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Message, Mode segment, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Table, Text input, Textarea, Toggle
-- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Keycap, Plain text, Restart badge, Right labeled number input, Scroll bar, Slider, Toggle
-- **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, List editor rows, Plain line edit (list and chip editors), Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
-- **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
-- **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Plain text, Scroll bar, Table, Toggle
+- **main window / 診斷**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
+- **main window / 關於**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Labeled button group (choose a state), Plain text, Right labeled number input, Scroll bar, Slider, Toggle
+- **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), List editor rows, Plain line edit (list and chip editors), Plain text, Right labeled number input, Scroll bar, Toggle
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Plain text, Right labeled number input, Scroll bar, Toggle
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Labeled input with a label on both sides, Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table, Toggle
 - **main window / frame**: Button (grey, primary, basic, red), Button group (actions), Dividing header, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
 - **correction popup**: Button (grey, primary, basic, red), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
 - **modal / confirm**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / unapplied changes**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / message**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **modal / settings upgrade (choices)**: Button (grey, primary, basic, red), Button group (choose a state), Field (label above its control), Field help line, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
+- **modal / settings upgrade (choices)**: Button (grey, primary, basic, red), Button group (choose a state), Field help line, Field wrapper (whole-row hover, bar, hint), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **modal / update prompt (new model)**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
 - **updates page / question**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **updates page / download**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **updates page / download failed**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
 - **modal over a window (dimmer)**: Button (grey, primary, basic, red), Modal, Plain text, Scroll bar
-- **form field and progress states**: Button (grey, primary, basic, red), Chip, Chip delete icon, Download row, Error prompt, Field (label above its control), Field help line, Number input, Plain line edit (list and chip editors), Plain text
+- **form field and progress states**: Button (grey, primary, basic, red), Chip, Chip delete icon, Download row, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Number input, Plain line edit (list and chip editors), Plain text
 - **eval tool / listen**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
 - **eval tool / read**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
 - **recording badge**: Recording badge

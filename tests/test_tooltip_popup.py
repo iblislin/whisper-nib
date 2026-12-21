@@ -625,7 +625,7 @@ class Form(Base):
         field = Field('Label', edit, 'what it does')
         self.addCleanup(field.deleteLater)
         self.assertEqual(edit.toolTip(), 'what it does')
-        self.assertFalse(Qt.mightBeRichText(field.label.toolTip()))
+        self.assertFalse(Qt.mightBeRichText(field.form.toolTip()))     # the label's
 
 
 if __name__ == '__main__':

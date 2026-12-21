@@ -573,11 +573,11 @@ class SettingKinds(Case):
         w = self.synthetic(KINDS)
         flag = w.settings['misc.flag']
         self.assertEqual(flag.label, 'A flag')
-        self.assertIsNone(flag.field.label)                  # the toggle's text is its label
+        self.assertIsNone(flag.field.label_text())           # the toggle's text is its label
         self.assertEqual(flag.widget.text(), 'A flag')
         count_ms = w.settings['misc.count_ms']
         self.assertEqual(count_ms.label, 'Count ms')          # no title: made from the key
-        self.assertEqual(count_ms.field.label.text(), 'Count ms')
+        self.assertEqual(count_ms.field.label_text(), 'Count ms')
 
     def test_a_field_wraps_every_setting_and_names_its_parts(self):
         w = self.synthetic(KINDS, subs={'grp': {'inner': KINDS['count']}})
@@ -588,7 +588,7 @@ class SettingKinds(Case):
             self.assertEqual(setting.widget.objectName(), f'{prefix}_input')
             self.assertEqual(setting.field.objectName(), f'{prefix}_field')
             if setting.kind != 'toggle':
-                self.assertEqual(setting.field.label.objectName(), f'{prefix}_label')
+                self.assertEqual(setting.field.form.objectName(), f'{prefix}_label')
             self.assertIs(setting.field.control, setting.widget)
             self.assertEqual(setting.field.min_control_height, theme.row_min_height(), path)
         self.assertEqual(w.settings['misc.grp.inner'].widget.objectName(), 'misc_grp_inner_input')
@@ -602,7 +602,7 @@ class SettingKinds(Case):
                                       'description': 'About the text'}})
         text = w2.settings['misc.text']
         self.assertIn('About the text', text.widget.toolTip())
-        self.assertIn('About the text', text.field.label.toolTip())
+        self.assertIn('About the text', text.field.form.toolTip())     # over the label
 
     def test_a_toggle_and_a_button_group_keep_their_natural_width_the_rest_fill_the_row(self):
         w = self.synthetic(KINDS)

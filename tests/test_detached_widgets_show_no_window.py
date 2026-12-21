@@ -177,7 +177,7 @@ class DetachedWidgetsShowNoWindow(unittest.TestCase):
             self.assertNoWindow(page, change)
         self.assertEqual(len(page._tables), 1)
 
-    # semantic_qt/form.py: Field.set_badge ----------------------------------------------------
+    # ui/widgets/form.py: Field.set_badge ----------------------------------------------------
     def test_a_field_that_loses_its_badge_shows_no_window(self):
         for title in ('Input method', None):
             with self.subTest(title=title):

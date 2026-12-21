@@ -32,11 +32,10 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import semantic_qt  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
-    Column, DecimalInput, Field, FocusFade, ListEditor, NumberInput,
+    Column, DecimalInput, FocusFade, ListEditor, NumberInput,
     TextArea, TOGGLE, has_error_state,
 )
 from whisperwriter.semantic_qt import tokens  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 
 PACKAGE = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt')
 
@@ -175,62 +174,7 @@ class SpinBoxShowAnnouncement(unittest.TestCase):
         self.assertEqual(self.shown(decimal, before='7'), ['0.50'])
 
 
-class FieldStates(unittest.TestCase):
-    def test_error_state_and_prompt(self):
-        edit = QLineEdit()
-        field = Field('Base url', edit, 'help')
-        self.addCleanup(field.deleteLater)
-        field.set_error('網址要以 http:// 或 https:// 開頭')
-        self.assertTrue(has_error_state(edit))
-        self.assertFalse(field.prompt.isHidden())
-        self.assertEqual(field.prompt.text(), '網址要以 http:// 或 https:// 開頭')
-        field.set_error(None)
-        self.assertFalse(has_error_state(edit))
-        self.assertTrue(field.prompt.isHidden())
-
-    def test_tooltip_on_label_and_input_and_whatsthis_cursor(self):
-        edit = QLineEdit()
-        field = Field('Label', edit, 'what it does')
-        self.addCleanup(field.deleteLater)
-        self.assertIn('what it does', edit.toolTip())
-        self.assertIn('what it does', field.label.toolTip())
-        self.assertEqual(field.label.cursor().shape(), Qt.WhatsThisCursor)
-
-    def test_bar_is_a_colour_strip_on_the_left_edge_until_removed(self):
-        field = Field('Label', QLineEdit(), '')
-        self.addCleanup(field.deleteLater)
-        field.resize(300, 80)
-        field.show()
-        QApplication.processEvents()
-        self.assertIsNone(field.bar_colour())
-        field.set_bar(tokens.ORANGE)
-        self.assertEqual(field.bar_colour(), tokens.ORANGE)
-        image = field.grab().toImage()
-        self.assertEqual(image.pixelColor(0, field.height() // 2).name().upper(),
-                         tokens.ORANGE.upper(), 'the bar starts at the left edge')
-        field.set_bar(None)
-        self.assertIsNone(field.bar_colour())
-
-    def test_disable_with_reason_keeps_the_value(self):
-        edit = QLineEdit('kept')
-        field = Field('Label', edit, 'help')
-        self.addCleanup(field.deleteLater)
-        field.set_enabled_with_reason(False, '只對中文有作用')
-        self.assertFalse(edit.isEnabled())
-        self.assertIn('只對中文有作用', edit.toolTip())
-        self.assertEqual(edit.text(), 'kept')
-        field.set_enabled_with_reason(True)
-        self.assertTrue(edit.isEnabled())
-        self.assertNotIn('只對中文有作用', edit.toolTip())
-
-    def test_min_control_height_strut(self):
-        t = Toggle('x')
-        field = Field(None, t, '', min_control_height=60, stretch_control=False)
-        self.addCleanup(field.deleteLater)
-        field.show()
-        APP.processEvents()
-        self.assertGreaterEqual(field.body.height(), 60)
-        field.hide()
+# The field's tests moved to tests/test_widgets_form.py with the adapter (#16, Task F4).
 
 
 class FocusFadeHelper(unittest.TestCase):

@@ -240,14 +240,19 @@ def configure_fomantic(app, font=None):
     widget lay itself out again, and a fomantic-qt table that does so freezes the configuration
     (#205: a test that themed the app after another had left a settings window alive). The
     progress text is regular weight, not Fomantic's bold (`PROGRESS_FONT_WEIGHT`, maintainer
-    2026-12-20), through fomantic-qt's theme variables.
+    2026-12-20), through fomantic-qt's theme variables. A form field's label is a little larger
+    than the base font (`LABEL_FONT_PT`, #16 F4; Fomantic's own is a little smaller), through
+    `form.labelFontSize`.
     """
     import fomantic_qt
     font = app.font() if font is None else font
+    base_px = QFontInfo(font).pixelSize()
     fomantic_qt.configure(
-        em_px=QFontInfo(font).pixelSize(), families=font.families(),
+        em_px=base_px, families=font.families(),
         variables={'progress.labelFontWeight': PROGRESS_FONT_WEIGHT,
-                   'progress.progressFontWeight': PROGRESS_FONT_WEIGHT})
+                   'progress.progressFontWeight': PROGRESS_FONT_WEIGHT,
+                   # a length of the 14 px design (fomantic-qt scales it with the root em)
+                   'form.labelFontSize': f'{LABEL_FONT_PT / BASE_FONT_PT * 14:.4f}px'})
 
 
 def apply_theme(app):

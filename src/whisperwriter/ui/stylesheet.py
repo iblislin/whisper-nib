@@ -366,17 +366,6 @@ QLabel[{ROLE}="key"] {{
     padding: {px(KEYCAP_PADDING_EM[0], px(KEYCAP_FONT_EM, base_px))}px {px(KEYCAP_PADDING_EM[1], px(KEYCAP_FONT_EM, base_px))}px;
 }}
 QLabel[{ROLE}="key-plus"] {{ background: transparent; color: {LIGHT_TEXT}; }}
-/* .ui.small.basic.orange.label: the 'restart required' mark next to a field's title (Field.set_badge) */
-QLabel[{ROLE}="field-badge"] {{
-    background: {BASIC_LABEL_BACKGROUND};
-    color: {ORANGE};
-    border: 1px solid {ORANGE};
-    border-radius: {RADIUS_PX}px;
-    font-weight: bold;
-    font-size: {px(KEYCAP_FONT_EM, base_px)}px;
-    padding: {px(KEYCAP_PADDING_EM[0], px(KEYCAP_FONT_EM, base_px))}px {px(KEYCAP_PADDING_EM[1], px(KEYCAP_FONT_EM, base_px))}px;
-}}
-QLabel[{ROLE}="field-badge"]:disabled {{ color: {DISABLED_TEXT}; border-color: {BASIC_LABEL_BORDER}; }}
 QFrame[{ERROR}="true"] QLabel[{ROLE}="key"] {{ color: {LABEL_ERROR_TEXT}; border-color: {LABEL_ERROR_BORDER}; }}
 QLabel[{ROLE}="key"]:disabled {{ color: {DISABLED_TEXT}; }}
 QFrame[{ERROR}="true"] QLabel[{ROLE}="chip-text"] {{ color: {LABEL_ERROR_TEXT}; }}
