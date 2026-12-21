@@ -21,13 +21,15 @@ Tab closes, type-ahead), disabled and hidden items with their tooltip, the searc
   scrolls the page);
 * a label too long for the room is cut with an ellipsis (the box does not clip its text), and
   the minimum width is the dropdown's own 14 em, so a long device name never pushes a window wider;
-* `set_label_icon`: an icon label joined to the left of the box (`ui labeled input`);
+* `set_label_icon`: an icon label joined to the left of the box (`ui labeled input`), the app's
+  Phosphor icons registered for fomantic-qt by `app_icon`;
 * the 6 px that the box keeps around its border box for the shadow hang outside this widget, so a
   dropdown lines up with the inputs above and below it in a form.
 
 `EditableDropdown` is `ui search selection dropdown` with `allow_additions`: the items are
 suggestions, typed text is a value (it becomes the value when the box loses the focus or Enter is
-pressed, and is the value while it is being typed).
+pressed, and is the value while it is being typed); the box is `clearable`, so its clear icon empties
+it.
 
 `TextInput` is `Input` with `fluid=True` (it takes the width its layout gives, as a line edit
 does) and the names of a `QLineEdit` the forms use: `text`, `setText`, `textChanged`,
@@ -36,7 +38,7 @@ does) and the names of a `QLineEdit` the forms use: `text`, `setText`, `textChan
 """
 from fomantic_qt.config import root_px
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown
-from fomantic_qt.dropdown import DropdownItem, item_height, root_width
+from fomantic_qt.dropdown import DropdownItem, root_width
 from fomantic_qt.input import Input
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QFont, QFontMetricsF
@@ -161,24 +163,18 @@ class Dropdown(_BoxHost):
     def _make_box(self):
         icon = app_icon(self._label_icon) if self._label_icon else None
         box = FomanticDropdown([DropdownItem('', '-1')], placeholder='', parent=self,
-                               scrolling=self._scrolling, label_icon=icon,
-                               max_menu_height=self._max_menu_height() if self._scrolling else None)
+                               scrolling=self._scrolling, label_icon=icon)
         self._install(box)
         self._push()
 
     def _connect(self, box):
         box.changed.connect(self._on_box_changed)
 
-    @staticmethod
-    def _max_menu_height():
-        """The menu of a scrolling dropdown shows MAX_MENU_ITEMS rows (Fomantic's own maximum
-        is four to six at the width of a window, too little for a list of languages)."""
-        return MAX_MENU_ITEMS * item_height(True)
-
     def set_label_icon(self, name):
-        """An icon label joined to the left of the box (`ui labeled input`)."""
+        """An icon label joined to the left of the box (`ui labeled input`); `None` removes it."""
         self._label_icon = name
-        self._make_box()
+        self.box.set_label_icon(app_icon(name) if name else None)
+        self.updateGeometry()
 
     def _push(self):
         """Give the box the entries: labels cut to the room, hidden and unselectable rows."""
@@ -350,13 +346,11 @@ class EditableDropdown(_BoxHost):
     def __init__(self, items=(), value=None, parent=None):
         super().__init__(parent)
         suggestions = [str(i[0] if isinstance(i, tuple) else i) for i in items]
-        # the first item is hidden: it is "nothing chosen", so a box can be empty
-        pairs = [DropdownItem('', '', hidden=True)] + [DropdownItem(s, s) for s in suggestions]
+        # a box needs one item: a hidden empty one stands in when there are no suggestions
+        pairs = [DropdownItem(s, s) for s in suggestions] or [DropdownItem('', '', hidden=True)]
         box = FomanticDropdown(pairs, placeholder='', parent=self, search=True,
-                               allow_additions=True, add_on_blur=True,
+                               allow_additions=True, add_on_blur=True, clearable=True,
                                scrolling=len(suggestions) > MAX_MENU_ITEMS,
-                               max_menu_height=(MAX_MENU_ITEMS * item_height(True)
-                                                if len(suggestions) > MAX_MENU_ITEMS else None),
                                no_results_text=translate('inputs', NO_RESULTS_TEXT),
                                add_text=translate('inputs', ADD_TEXT))
         self._install(box)
@@ -390,17 +384,21 @@ class EditableDropdown(_BoxHost):
             index = self.box.add_item(text)
             self.box.set_value(self.box.items()[index][1])
         else:
-            self.box.set_value('')
+            self.box.clear()
+
+    def _listed(self):
+        """(text, value) of the suggestions and the values added since (not the hidden empty
+        item that stands in for a list with none)."""
+        return [item for item in self.box.items() if item[1]]
 
     def count(self):
-        """The suggestions (and the values added since), not the hidden empty item."""
-        return len(self.box.items()) - 1
+        return len(self._listed())
 
     def itemData(self, index):  # noqa: N802
-        return self.box.items()[index + 1][1] if 0 <= index < self.count() else None
+        return self._listed()[index][1] if 0 <= index < self.count() else None
 
     def itemText(self, index):  # noqa: N802
-        return self.box.items()[index + 1][0] if 0 <= index < self.count() else ''
+        return self._listed()[index][0] if 0 <= index < self.count() else ''
 
     def _widest_px(self):
         metrics = QFontMetricsF(self._label_font())

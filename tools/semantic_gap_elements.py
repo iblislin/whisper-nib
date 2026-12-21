@@ -169,7 +169,7 @@ ELEMENTS = [
                   'Everything else is the box\'s: the scrolling menu of the languages, the menu '
                   'opening upward inside the window, disabled and hidden items with their '
                   'tooltip, the error state, type-ahead, `search` with `allow_additions` (the API '
-                  'model name) and the icon label of the sound-device dropdown (`label_icon`); '
+                  'model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); '
                   '`active` is the open look'),
     # -- form pieces -----------------------------------------------------------------------------
     element('Field (label above its control)', ['semantic_qt.Field[field]', 'QLabel[field-label]'],

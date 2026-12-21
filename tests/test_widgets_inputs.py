@@ -489,6 +489,18 @@ class LabeledDropdown(unittest.TestCase):
         self.assertTrue(d.box.error)
         self.assertTrue(d.box.item('2').disabled)
 
+    def test_set_label_icon_changes_the_label_in_place_and_none_removes_it(self):
+        d = shown(self, Dropdown(ITEMS, 1))
+        box = d.box
+        before = d.sizeHint().width()
+        d.set_label_icon('microphone')
+        self.assertIs(d.box, box, 'the same box: no rebuild')
+        self.assertTrue(box.has_label())
+        self.assertGreater(d.sizeHint().width(), before)
+        d.set_label_icon(None)
+        self.assertFalse(box.has_label())
+        self.assertEqual(d.sizeHint().width(), before)
+
     def test_the_size_hint_counts_the_label(self):
         plain = Dropdown(ITEMS, 1)
         labeled = Dropdown(ITEMS, 1, label_icon='microphone')
@@ -552,6 +564,22 @@ class Editable(unittest.TestCase):
         self.assertEqual(d.box.text(), 'my-local-model')
         d.set_value('gpt-4o-transcribe')
         self.assertEqual(d.value(), 'gpt-4o-transcribe')
+
+    def test_the_box_is_clearable_and_the_icon_empties_it_and_says_so(self):
+        d = self.make('whisper-1')
+        self.assertTrue(d.box.clearable)
+        self.assertTrue(d.box.has_clear())
+        seen = []
+        d.valueChanged.connect(seen.append)
+        d.box.clear()                       # what a click on the icon does
+        self.assertEqual((d.value(), d.box.text(), seen), ('', '', ['']))
+        self.assertFalse(d.box.has_clear())
+
+    def test_a_box_with_no_suggestions_works_and_lists_none(self):
+        d = shown(self, EditableDropdown([], None))
+        self.assertEqual((d.count(), d.value()), (0, ''))
+        d.set_value('mine')
+        self.assertEqual((d.count(), d.value(), d.itemData(0)), (1, 'mine', 'mine'))
 
     def test_nothing_chosen_is_the_empty_text(self):
         d = self.make(None)
