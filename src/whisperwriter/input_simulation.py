@@ -90,6 +90,8 @@ _TYPING_CHECK_S = 0.25
 SCREEN_LOCKED = 'screen-locked'
 OWN_WINDOW = 'own-window'
 NO_PASTE_KEY = 'no-paste-key'       # Wayland: no way to press the paste key worked
+# GNOME on Wayland before "Set up" (#180): no key is tried, see WaylandRoute.prepare
+PASTE_NOT_SET_UP = 'paste-not-set-up'
 
 
 class PasteResult(NamedTuple):
@@ -120,8 +122,9 @@ class TargetWindowGone(Exception):
 class PasteNotSent(Exception):
     """A key would have gone to the lock screen or into a window of our own (`paste_blocked`:
     SCREEN_LOCKED or OWN_WINDOW), so none was sent (#141, #142); or a Wayland desktop gave us no way
-    to send one (NO_PASTE_KEY, #49). The text is on the clipboard; error_log reports this as a paste
-    failure with its own code."""
+    to send one (NO_PASTE_KEY, #49); or GNOME's paste permission is not set up (PASTE_NOT_SET_UP,
+    #180). The text is on the clipboard; error_log reports this as a paste failure with its own
+    code."""
 
     def __init__(self, reason):
         self.paste_blocked = reason
@@ -675,6 +678,7 @@ class WaylandRoute(X11Route):
         self.remote = remote_keys.shared()      # asks the portal on a thread of its own
         self._by_compositor = False     # who holds the text set last
         self._press = None              # prepare()'s choice: presses a chord, returns whether it did
+        self._not_sent = NO_PASTE_KEY   # prepare()'s reason when it chose no way at all
 
     def recording_started(self):
         self.remote.recording_started()         # GNOME: the session opens while the user speaks
@@ -684,8 +688,16 @@ class WaylandRoute(X11Route):
 
     def prepare(self):
         state = self.remote.state
+        self._not_sent = NO_PASTE_KEY
         if state in remote_keys.PASTES:
             self._press = self._press_by_portal
+            return
+        if state == remote_keys.NOT_ASKED and wayland_session.is_gnome():
+            # #180, docs/wayland-design.md section 8: XWayland runs with -enable-ei-portal there, so
+            # an xdotool key becomes GNOME's own Remote Desktop dialog in the middle of the
+            # dictation and is lost. GNOME asks again after ~10 idle minutes and at each login, and
+            # nothing tells whether XWayland may send keys now: before "Set up", no key at all.
+            self._press, self._not_sent = None, PASTE_NOT_SET_UP
             return
         if state in (remote_keys.ASKING, remote_keys.REFUSED):
             # the desktop's dialog is open, or the user said no: going around either with another
@@ -788,7 +800,7 @@ class WaylandRoute(X11Route):
             if self._press is None or not self._press(paste_key):
                 # again: the selections end with a connection that was lost
                 self.set_selections(text)
-                raise PasteNotSent(NO_PASTE_KEY)
+                raise PasteNotSent(self._not_sent if self._press is None else NO_PASTE_KEY)
             typist.last_paste.arm(text, target)
         return True, 0, note
 

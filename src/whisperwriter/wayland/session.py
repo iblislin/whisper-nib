@@ -11,6 +11,12 @@ def is_wayland(environ=None):
     return session == 'wayland' or (session != 'x11' and bool(environ.get('WAYLAND_DISPLAY')))
 
 
+def is_gnome(environ=None):
+    """Whether the desktop is GNOME (XDG_CURRENT_DESKTOP lists it, e.g. 'ubuntu:GNOME')."""
+    environ = os.environ if environ is None else environ
+    return 'GNOME' in (environ.get('XDG_CURRENT_DESKTOP') or '').upper().split(':')
+
+
 def prefer_xwayland(environ=None):
     """In a Wayland session with XWayland, run Qt's windows on XWayland (#180): sets
     QT_QPA_PLATFORM to 'xcb' and returns it, or returns None and changes nothing. A platform the
