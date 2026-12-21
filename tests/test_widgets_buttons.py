@@ -143,9 +143,6 @@ class Variants(unittest.TestCase):
         button.setDown(True)
         self.assertEqual(button.style_now().background.name(), tokens.RED_ACTIVE.lower())
         button.setDown(False)
-        button.set_group_focus(True)           # the focus colour, reached without a real focus
-        self.assertEqual(button.style_now().background.name(), tokens.RED_FOCUS.lower())
-        button.set_group_focus(False)
 
     def test_a_disabled_red_button_is_the_red_faded_to_the_old_disabled_colour(self):
         button = self.fresh('刪除', 'red')
@@ -399,17 +396,17 @@ class Choosing(unittest.TestCase):
         self.assertEqual(group.value(), 'b')
         self.assertTrue(group.hasFocus())
 
-    def test_the_chosen_member_takes_the_focus_colour_while_the_group_has_the_focus(self):
+    def test_the_chosen_member_looks_the_same_with_and_without_the_focus(self):
+        # fomantic-qt's `.ui.primary.active.button` does not change with the focus, as Fomantic's
+        # does not: the app draws no focus look of its own on the chosen member
         group = self.make('b')
-        chosen, other = group.buttons[1], group.buttons[0]
+        chosen = group.buttons[1]
         group.setFocus()
         self.assertTrue(group.hasFocus(), 'control: the group took the focus')
-        self.assertTrue(chosen.group_focus and not other.group_focus)
-        self.assertEqual(chosen.style_now().background.name(), tokens.PRIMARY_FOCUS.lower())
+        self.assertEqual(chosen.style_now().background.name(), ACTIVE_PRIMARY.lower())
         group.clearFocus()
-        self.assertFalse(chosen.group_focus)
-        self.assertEqual(chosen.style_now().background.name(), ACTIVE_PRIMARY.lower(),
-                         'unfocused, the chosen member is fomantic-qt\'s active primary')
+        self.assertEqual(chosen.style_now().background.name(), ACTIVE_PRIMARY.lower())
+        self.assertEqual(chosen.style_now().color.name(), tokens.BUTTON_TEXT_INVERTED.lower())
 
     def test_a_greyed_option_is_skipped_and_keeps_its_reason(self):
         group = self.make('a')
@@ -505,9 +502,9 @@ class Labeled(unittest.TestCase):
         self.assertEqual((self.group.button('b').text(), self.group.unit('b')), ('99', 'x'))
 
     def test_the_chosen_button_is_primary_and_the_others_grey(self):
-        self.assertEqual([self.group.button(k).kind for k in 'abc'], ['primary', 'default', 'default'])
+        self.assertEqual([self.group.button(k).variant for k in 'abc'], ['primary', 'default', 'default'])
         self.group.set_value('c')
-        self.assertEqual([self.group.button(k).kind for k in 'abc'], ['default', 'default', 'primary'])
+        self.assertEqual([self.group.button(k).variant for k in 'abc'], ['default', 'default', 'primary'])
 
     def test_labeled_pair_click_on_label_chooses(self):
         QTest.mouseClick(self.group.button('b'), Qt.LeftButton)
@@ -554,10 +551,11 @@ class Labeled(unittest.TestCase):
             self.assertEqual(label.x() + label.width(), pair.width())
             self.assertEqual(label.x(), button.x() + button.width() - 1)   # overlaps one column
 
-    def test_the_focus_colour_reaches_the_chosen_button(self):
+    def test_the_chosen_button_is_the_active_primary_with_or_without_the_focus(self):
         self.group.setFocus()
-        self.assertEqual(self.group.button('a').style_now().background.name(),
-                         tokens.PRIMARY_FOCUS.lower())
+        self.assertEqual(self.group.button('a').style_now().background.name(), ACTIVE_PRIMARY.lower())
+        self.group.clearFocus()
+        self.assertEqual(self.group.button('a').style_now().background.name(), ACTIVE_PRIMARY.lower())
 
     def test_tooltip_reaches_every_part(self):
         self.group.setToolTip('3 days')

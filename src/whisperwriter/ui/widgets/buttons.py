@@ -19,8 +19,8 @@ the faded disabled state), the icon forms, the loading ring (`Button.set_loading
 * `Buttons`: `ui buttons` for ACTIONS, every button its own tab stop, only the outer corners round;
 * `ButtonGroup`: `ui buttons` that CHOOSE one state. The chosen member is the primary button, `active`; the
   group is ONE tab stop: Left / Right / Up / Down move the selection (no wrap), Home / End jump to
-  the first and last choosable option, and the chosen member takes the focus colour while the
-  group has the focus. An option can be greyed out (`set_option_enabled`) or hidden
+  the first and last choosable option. The chosen member looks the same with or without the
+  focus, as in Fomantic. An option can be greyed out (`set_option_enabled`) or hidden
   (`set_option_visible`); `attached='top'` is `ui top attached buttons`;
 * `LabeledButtonGroup`: the same choice over fomantic-qt's `LabeledButton` (a button joined to a
   basic label that carries its unit).
@@ -52,6 +52,13 @@ def app_icon(name):
     return registered
 
 
+def _settle(button):
+    """A button that cannot be seen has its new colours at once, with no fade running."""
+    if not button.isVisible():
+        for track in button.tracks():
+            track.jump(track.end)
+
+
 def _icon_for_fomantic(name):
     """`name` as a fomantic-qt component takes it: its own icon names as they are, the app's
     Phosphor icons registered first (`app_icon`)."""
@@ -71,12 +78,10 @@ class Button(FomanticButton):
         if variant not in VARIANTS:
             raise ValueError(f'variant must be one of {VARIANTS}, not {variant!r}')
         self._asked_icon = icon     # what was asked for, by the app's name
-        self.group_focus = False    # the chosen member of a group that has the focus
         self._auto_default = False
         self._default = False
         super().__init__(text, variant, parent, icon=_icon_for_fomantic(icon), labeled=labeled,
                          icon_side=icon_side, circular=circular)
-        self.kind = variant
         self._name_from_tooltip = bool(icon and not text)
 
     # -- the icon, by the app's names -------------------------------------------------------
@@ -91,34 +96,19 @@ class Button(FomanticButton):
         self._name_from_tooltip = bool(name and not self.text())
 
     # -- the app's variants ---------------------------------------------------------------
+    @property
+    def kind(self):
+        """The variant, by the name the app's tests and windows use for it."""
+        return self.variant
+
     def set_variant(self, variant):
         """Change the variant of a button that exists (a model list row turns primary when it
         is the one to click). The new look is there at once, with no fade."""
         if variant not in VARIANTS:
             raise ValueError(f'variant must be one of {VARIANTS}, not {variant!r}')
         self.variant = variant
-        self.kind = variant
-        self._restyle_now()
-
-    def set_group_focus(self, focused):
-        """The chosen member of a group draws the focus colour while the group has the focus
-        (fomantic-qt's `active` look does not change with the focus, so a keyboard user would
-        not see it)."""
-        if bool(focused) != self.group_focus:
-            self.group_focus = bool(focused)
-            self._restyle_now()
-
-    def _restyle_now(self):
         self.set_active(self.active)        # fomantic-qt: styles the button again
-        if not self.isVisible():
-            for track in self.tracks():
-                track.jump(track.end)
-
-    def state(self):
-        state = super().state()
-        if self.group_focus and state in ('default', 'hover'):
-            return 'focus'
-        return state
+        _settle(self)
 
     # -- what a QPushButton had and the windows read ----------------------------------------
     def setAutoDefault(self, flag):  # noqa: N802
@@ -312,7 +302,7 @@ class ButtonGroup(QWidget):
         changed = index != self._index
         self._index = index
         for i, button in enumerate(self.buttons):
-            self._show_member(button, i == index and self.hasFocus(), i == index)
+            self._show_member(button, i == index)
         if user:
             self.setFocus(Qt.MouseFocusReason)
         if changed:
@@ -333,42 +323,14 @@ class ButtonGroup(QWidget):
         else:
             super().keyPressEvent(event)
 
-    def _show_member(self, button, focused, chosen):
+    @staticmethod
+    def _show_member(button, chosen):
         """The chosen member is the primary button, `active` (fomantic-qt's look of the chosen
-        member of a group), and draws the focus colour instead while the group has the focus."""
-        button.set_variant('primary' if chosen else 'default')
-        button.set_active(chosen and not focused)
-        button.set_group_focus(focused)
-
-    def _refresh_focus_look(self):
-        for i, button in enumerate(self.buttons):
-            self._show_member(button, i == self._index and self.hasFocus(), i == self._index)
-
-    def focusInEvent(self, event):  # noqa: N802
-        super().focusInEvent(event)
-        self._refresh_focus_look()
-
-    def focusOutEvent(self, event):  # noqa: N802
-        super().focusOutEvent(event)
-        self._refresh_focus_look()
-
-
-class _Pair(FomanticLabeledButton):
-    """fomantic-qt's `LabeledButton` whose button is the app's `Button` (the chosen option's
-    primary look and the group's focus colour), still joined to its label and placed by it."""
-
-    def __init__(self, text, unit, parent=None):
-        super().__init__(text, unit, 'default', parent)
-        joined = self.button
-        member = Button(joined.text(), 'default', self)
-        member.set_corners(joined.corners)
-        member.clicked.connect(self.clicked)
-        joined.clicked.disconnect(self.clicked)
-        self.button = member
-        joined.hide()
-        joined.deleteLater()
-        self.set_text(member.text())        # places the new button like the old one
-        self.label_widget.raise_()
+        member of a group). The look does not change with the keyboard focus, as Fomantic's does
+        not: the group is not drawn differently while it has the focus."""
+        button.variant = 'primary' if chosen else 'default'
+        button.set_active(chosen)
+        _settle(button)
 
 
 class LabeledButtonGroup(ButtonGroup):
@@ -384,7 +346,7 @@ class LabeledButtonGroup(ButtonGroup):
         row = self.layout()
         row.setSpacing(gap)
         for index, (option_value, text, unit) in enumerate(options):
-            pair = _Pair(text, unit, self)
+            pair = FomanticLabeledButton(text, unit, 'default', self)
             pair.button.setFocusPolicy(Qt.NoFocus)
             pair.setFocusPolicy(Qt.NoFocus)
             pair.setCursor(Qt.PointingHandCursor)

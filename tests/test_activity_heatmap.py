@@ -329,7 +329,7 @@ class Widget(unittest.TestCase):
 
     def test_words_is_chosen_at_first_and_its_button_is_primary(self):
         self.assertEqual(self.heatmap.shown_metric(), 'words')
-        self.assertEqual([self.group().button(k).kind for k in self.group().options()],
+        self.assertEqual([self.group().button(k).variant for k in self.group().options()],
                          ['primary', 'default', 'default'])
 
     def test_clicking_a_button_colours_the_grid_by_its_metric_and_makes_it_primary(self):
@@ -341,7 +341,7 @@ class Widget(unittest.TestCase):
             self.assertEqual(grid.shown, key)
             self.assertEqual(grid.value_on(DAY), expected)
             self.assertEqual([k for k in self.group().options()
-                              if self.group().button(k).kind == 'primary'], [key])
+                              if self.group().button(k).variant == 'primary'], [key])
 
     def test_clicking_the_unit_label_chooses_too(self):
         self.heatmap.show()
@@ -482,7 +482,7 @@ class Remembered(unittest.TestCase):
         again = self.build()
         self.assertEqual((again.shown_metric(), again.metric_group.value()), ('tokens', 'tokens'))
         self.assertEqual(again.grid.shown, 'tokens')
-        self.assertEqual([again.metric_group.button(k).kind for k in again.metric_group.options()],
+        self.assertEqual([again.metric_group.button(k).variant for k in again.metric_group.options()],
                          ['default', 'default', 'primary'])
 
     def test_every_change_is_saved_not_only_the_first(self):
