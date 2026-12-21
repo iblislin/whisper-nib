@@ -26,7 +26,7 @@ import os
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QFrame, QHBoxLayout, QLabel,
     QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QTextEdit, QVBoxLayout,
     QWidget,
@@ -44,7 +44,7 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     number_with_unit,
 )
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
-from whisperwriter.ui.widgets.inputs import EditableDropdown, TextInput, choose_dropdown  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
@@ -166,7 +166,7 @@ READ_ONLY_TIP = QT_TRANSLATE_NOOP(
 
 # Widgets that use the Enter key themselves: the window does not press OK for it there.
 ENTER_OWNERS = (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit, QAbstractItemView,
-                QComboBox, QPushButton, Button, FomanticDropdown)
+                QPushButton, Button, FomanticDropdown)
 
 NO_BUTTON_GROUP_KINDS = ('toggle', 'button_group', 'slider')   # they keep their natural width
 
@@ -839,7 +839,7 @@ class Setting:
                 for option, reason in greyed.items():
                     group.set_option_enabled(option, False, reason)
                 return group
-            dropdown = choose_dropdown(items, selected)
+            dropdown = Dropdown(items, selected)
             for index, (option, _label) in enumerate(items):
                 if option in greyed:
                     dropdown.set_item_enabled(index, False, greyed[option])

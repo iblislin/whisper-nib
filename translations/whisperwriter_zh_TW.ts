@@ -2795,6 +2795,17 @@ This cannot be undone.</source>
     </message>
 </context>
 <context>
+    <name>inputs</name>
+    <message>
+        <source>Add </source>
+        <translation>新增 </translation>
+    </message>
+    <message>
+        <source>No results found.</source>
+        <translation>找不到符合的項目。</translation>
+    </message>
+</context>
+<context>
     <name>key_capture</name>
     <message>
         <source>Left {key}</source>

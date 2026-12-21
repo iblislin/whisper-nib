@@ -62,7 +62,7 @@ class Walk(unittest.TestCase):
                       'correction popup', 'modal / confirm', 'updates page / question',
                       'updates page / download', 'updates page / download failed',
                       'modal over a window (dimmer)', 'eval tool / listen', 'eval tool / read',
-                      'recording badge', 'tray menu', 'drop-down list (open)'):
+                      'recording badge', 'tray menu'):
             self.assertIn(scene, self.scenes)
             self.assertTrue([r for r in self.rows if r.scene == scene], scene)
 
@@ -74,7 +74,6 @@ class Walk(unittest.TestCase):
         buttons = [r for r in self.rows if r.key() == 'semantic_qt._TabButton[vtab]']      # a raw button
         self.assertTrue(buttons)
         self.assertTrue(all({'hover', 'focus', 'pressed', 'disabled'} <= r.states for r in buttons))
-        self.assertTrue(any('item:hover' in r.sub_states for r in self.rows if r.key() == 'QListView'))
 
     def test_the_source_scan_finds_raw_widgets(self):
         classes = {cls for _path, _line, cls in self.raw}

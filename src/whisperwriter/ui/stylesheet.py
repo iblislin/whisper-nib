@@ -259,7 +259,7 @@ QLabel:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- form.css: .ui.form .field.error ------------------------------------------------- */
 QLineEdit[{ERROR}="true"], QSpinBox[{ERROR}="true"], QDoubleSpinBox[{ERROR}="true"],
-QComboBox[{ERROR}="true"], QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
+QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
     background: {ERROR_BACKGROUND};
     border-color: {ERROR_BORDER};
     color: {ERROR_TEXT};
@@ -301,17 +301,6 @@ QLabel[{ROLE}="input-label"][{ERROR}="true"] {{
 QLabel[{ROLE}="input-label"]:disabled {{ color: {DISABLED_TEXT}; }}
 
 /* --- input.css: .ui.labeled.input > .label:first-child (the label BEFORE the input) -- */
-QComboBox[{ROLE}="left-labeled-input-control"], QLineEdit[{ROLE}="left-labeled-input-control"] {{
-    border-top-left-radius: 0px;
-    border-bottom-left-radius: 0px;
-    border-left-color: transparent;
-}}
-QComboBox[{ROLE}="left-labeled-input-control"]:focus, QComboBox[{ROLE}="left-labeled-input-control"]:on {{
-    border-left-color: {FOCUS_DROPDOWN};
-}}
-QLineEdit[{ROLE}="left-labeled-input-control"]:focus {{
-    border-left-color: {FOCUS_INPUT};
-}}
 QLabel[{ROLE}="left-input-label"] {{
     background: {LABEL_BACKGROUND};
     color: {LABEL_TEXT};
@@ -434,56 +423,6 @@ QToolTip {{
     padding: {tooltip_pad};
     font-size: {base_px}px;
     qproperty-margin: 0;
-}}
-
-/* --- dropdown.css: .ui.selection.dropdown ------------------------------------------- */
-QComboBox {{
-    background: {PAGE_BACKGROUND};
-    color: {TEXT};
-    border: 1px solid {BORDER};
-    border-radius: {RADIUS_PX}px;
-    padding: {pad(DROPDOWN_PADDING_EM)};
-    min-width: {px(DROPDOWN_MIN_WIDTH_EM, base_px) - px(DROPDOWN_PADDING_EM[1] + DROPDOWN_PADDING_EM[3], base_px)}px;
-    /* a list below the box that scrolls past maxVisibleItems, as Semantic's menu does
-       past its max-height, instead of Fusion's list laid over the box at full length */
-    combobox-popup: 0;
-}}
-QComboBox:hover {{ border-color: {BORDER_HOVER}; }}
-QComboBox:focus, QComboBox:on {{ border-color: {FOCUS_DROPDOWN}; }}
-QComboBox:disabled {{ color: {DISABLED_TEXT}; }}
-QComboBox QLineEdit {{
-    border: none;
-    padding: 0px;
-    background: transparent;
-}}
-QComboBox::drop-down {{
-    subcontrol-origin: border;
-    subcontrol-position: center right;
-    width: {dropdown_arrow_box}px;
-    border: none;
-}}
-QComboBox::down-arrow {{
-    {caret}
-    width: {arrow}px;
-    height: {arrow}px;
-}}
-QComboBox QAbstractItemView {{
-    font-size: {base_px}px;     /* a platform may give list views a font of their own */
-    background: {PAGE_BACKGROUND};
-    color: {TEXT};
-    border: 1px solid {FOCUS_DROPDOWN};
-    outline: 0;
-    selection-background-color: {ITEM_HOVER};
-    selection-color: {TEXT_STRONG};
-}}
-QComboBox QAbstractItemView::item {{
-    padding: {pad(DROPDOWN_ITEM_PADDING_REM)};
-    border-top: 1px solid {DROPDOWN_ITEM_DIVIDER};
-    color: {TEXT};
-}}
-QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
-    background: {ITEM_HOVER};
-    color: {TEXT_STRONG};
 }}
 
 /* --- dropdown.css: .ui.dropdown .menu, for QMenu ------------------------------------- */
@@ -637,8 +576,9 @@ QFrame[{ROLE}="table"] {{
     border-radius: {RADIUS_PX}px;
 }}
 /* The recent-errors table is an item view (ui/error_list.py): its delegate paints the rows
-   with the same tokens (stripe, hover, dividers, padding), so only the list's own box is here. */
-QListView[{ROLE}="error-list"] {{
+   with the same tokens (stripe, hover, dividers, padding), so only the list's own box is here.
+   Every QListView of the program is that list (the combo boxes' popup lists went with #200). */
+QListView {{
     background: {PAGE_BACKGROUND};
     border: none;
     outline: 0;

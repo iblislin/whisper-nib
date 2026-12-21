@@ -166,7 +166,7 @@ extend this section rather than styling a page by hand.
 | `bool` | **toggle switch** (Semantic `ui toggle checkbox`: track turns `PRIMARY` when on, knob slides right), label text to its right. Do not use plain checkboxes or toggle buttons for settings. Keyboard: Space toggles, focus ring visible. |
 | `str` with **fewer than 4** fixed options | **button group** (Semantic `ui buttons`, segmented; the selected option is `PRIMARY`; no `or` divider — that is for choosing between actions, not states). Must be keyboard-operable: Tab focuses the group, Left/Right move the selection. Do not use radio buttons. |
 | `str` with **exactly 4** fixed options | **button group only if the labels fit ONE row** at the settings window's minimum width, in EVERY interface language (zh-TW and English; measured with the real buttons against the width a control gets at that minimum, never guessed); otherwise a dropdown. The kind must not depend on the current language, so both languages are measured. Where the stored values are too long, the setting gives short `option_labels` (the stored value is unchanged) and, if the choice needs explaining, an `option_help` line. **The decision measures the group alone** (maintainer, 2026-12-10): an `action` button beside it (「Preview」) does not count. When the control and its action buttons do not fit one row, the buttons wrap to a line of their own, left-aligned under the control (`ui/widgets/action_row.py`, `Field.add_action_button`; the decision is made from the width the row is given, by no field name and no language), so a group never turns into a dropdown because of a button and a page is never wider than its viewport (#56: Top / Bottom / Left / Right fit alone; in English 「Preview」 wraps under them). `tests/test_settings_layout.py` measures every page of the form in both languages at the minimum width: a page may never ask for more than its viewport (the pages have no horizontal scroll bar). |
-| `str` with **5 or more** fixed options | dropdown (`ui/widgets/inputs.py` `Dropdown`, fomantic-qt's `Dropdown` since #16 F3; not editable) |
+| `str` with **5 or more** fixed options | dropdown (`ui/widgets/inputs.py` `Dropdown`, fomantic-qt's `Dropdown` since #16 F3; not editable; a list of more than 8 items scrolls) |
 
 **The option count is the EFFECTIVE count**: the options this platform offers. An option of another
 platform (`option_platforms`) is not offered and does not count; an option whose requirement is
@@ -174,7 +174,7 @@ missing (`option_requires`) is greyed with the reason and still counts (prefer d
 hiding). So `input_method` is a two-button group on Windows (pynput, clipboard) although the schema
 lists four. `tests/test_settings_conformance.py` walks every setting under fake win32 and linux
 environments and asserts the widget class from this table.
-| `str` with suggested values but free input allowed | **editable** dropdown (`EditableDropdown`, a stylesheet `QComboBox`: fomantic-qt has no `search selection` dropdown that takes typed text) |
+| `str` with suggested values but free input allowed | **editable** dropdown (`ui/widgets/inputs.py` `EditableDropdown`: fomantic-qt's `Dropdown` with `search` and `allow_additions`) |
 | `str` that may hold long or multi-line text (prompts, notes) | **textarea** (`QPlainTextEdit`, Semantic form textarea) |
 | an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`QSpinBox` / `QDoubleSpinBox`) with an explicit range and step that fit the real use — never a plain line edit |
@@ -286,8 +286,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 
 - **An icon, a unit or a short caption that belongs to an input is a Fomantic labeled input,
   never a loose widget beside it** (maintainer, 2026-12-14). Icon or caption before the value:
-  a left label joined to the input (`semantic_qt.IconPrefixedInput`, `.ui.labeled.input >
-  .label:first-child`); a unit after it: a right label (`semantic_qt.LabeledInput`, `.ui.right
+  a left label joined to the input (a dropdown: `Dropdown(label_icon=...)` of
+  `ui/widgets/inputs.py`; `.ui.labeled.input > .label:first-child`); a unit after it: a right label (`semantic_qt.LabeledInput`, `.ui.right
   labeled.input`); both sides when both apply. A free-standing `QLabel` icon next to an input is
   a design smell and is rejected in review — whoever proposes the design (the maintainer, an
   agent, a subagent). Found 2026-12-14 on the 修正 page's statistics, where a first version put

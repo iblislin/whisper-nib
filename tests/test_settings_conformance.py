@@ -47,9 +47,7 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     AttachedSegment, ChipEditor, DecimalInput, LabeledInput, ListEditor,
     NumberInput, PathField, TextArea,
 )
-from whisperwriter.ui.widgets.inputs import (  # noqa: E402
-    Dropdown, EditableDropdown, QssDropdown, TextInput,
-)
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
@@ -178,7 +176,7 @@ class WidgetKindRules(unittest.TestCase):
         if meta.get('options_from') == 'sound_devices':
             return (settings_widgets.SoundDeviceInput,)
         if meta.get('options_from'):
-            return (Dropdown, QssDropdown)      # a list over MAX_MENU_ITEMS (the languages) scrolls
+            return (Dropdown,)
         if 'options' in meta:
             # #51: options that follow another setting (`option_when`) are counted per value
             # of it; one kind must hold for every value (one list without option_when)
@@ -261,7 +259,7 @@ class WidgetKindRules(unittest.TestCase):
         for path, setting in w.settings.items():
             expected = self.expected(setting, environment)
             self.assertIsInstance(setting.widget, expected, f'{name}: {path}')
-            if isinstance(setting.widget, (Dropdown, QssDropdown)):
+            if isinstance(setting.widget, (Dropdown, EditableDropdown)):
                 self.assertEqual(isinstance(setting.widget, EditableDropdown),
                                  'suggestions' in setting.meta and 'options' not in setting.meta,
                                  f'{name}: {path}')

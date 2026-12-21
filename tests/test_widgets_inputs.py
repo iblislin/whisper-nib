@@ -30,7 +30,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QInputMethodEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QScrollArea, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -39,7 +39,7 @@ from fomantic_qt import input as fomantic_input  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
 from whisperwriter.semantic_qt.form import has_error_state, set_error_state  # noqa: E402
 from whisperwriter.ui.widgets.inputs import (  # noqa: E402
-    MAX_MENU_ITEMS, Dropdown, QssDropdown, TextInput, choose_dropdown,
+    MAX_MENU_ITEMS, Dropdown, EditableDropdown, TextInput,
 )
 
 ITEMS = [(None, '自動偵測'), (1, 'one'), ('b', 'Bravo'), (2.5, 'Charlie')]
@@ -191,7 +191,7 @@ class HiddenAndUnselectableRows(unittest.TestCase):
         d = dropdown(self, value=None)
         d.set_item_hidden(1, True)
         self.assertTrue(d.is_item_hidden(1))
-        self.assertEqual([t for t, _v in d.box.items()], ['自動偵測', 'Bravo', 'Charlie'])
+        self.assertEqual((d.box.visible_count(), d.box.item('1').hidden), (3, True))
         self.assertEqual(d.count(), 4, 'a combo box counts its hidden rows')
         self.assertEqual(d.visible_values(), [None, 'b', 2.5])
         d.open()
@@ -224,9 +224,20 @@ class HiddenAndUnselectableRows(unittest.TestCase):
         d.set_item_enabled(3, False, 'no')
         seen = []
         d.valueChanged.connect(seen.append)
-        d.box.set_value('2')
+        d.open()
+        APP.processEvents()
+        row = d.box.item_rect(2).center().toPoint()
+        spot = d.box.mapToGlobal(row)
+        menu = QApplication.widgetAt(spot)
+        self.assertIsNotNone(menu, 'control: the menu is under the point')
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         menu.mapFromGlobal(spot))
         self.assertEqual((d.value(), seen), (1, []))
-        self.assertEqual(d.box.chosen_index(), 1, 'the box is put back too')
+        self.assertTrue(d.is_open(), 'a click on a disabled row leaves the menu open')
+        d.set_item_enabled(2, True)
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         menu.mapFromGlobal(spot))
+        self.assertEqual((d.value(), seen), ('b', ['b']), 'control: the click chooses an enabled row')
 
     def test_the_arrow_keys_skip_an_unselectable_row(self):
         d = dropdown(self, value=1)
@@ -252,18 +263,11 @@ class Keyboard(unittest.TestCase):
         QTest.keyClick(d.box, Qt.Key.Key_B)
         self.assertEqual(d.value(), 'b')
         QTest.keyClick(d.box, Qt.Key.Key_C)
-        self.assertEqual(d.value(), 'b', 'typed together: "bc" matches nothing')
-
-    def test_typed_letters_forget_after_a_pause(self):
-        d = dropdown(self, value=None)
-        focused(self, d)
-        d._typed, d._typed_at = 'b', 0.0          # typed long ago
-        QTest.keyClick(d.box, Qt.Key.Key_C)
-        self.assertEqual(d.value(), 2.5)
+        self.assertEqual(d.value(), 2.5, 'fomantic-qt: one letter, the first item that starts with it')
 
     def test_typing_in_chinese_labels(self):
         d = dropdown(self, items=[(1, '中文'), (2, '日本語')], value=1)
-        d._typed = ''
+        focused(self, d)
         QTest.keyClick(d.box, Qt.Key.Key_A)       # nothing starts with "a"
         self.assertEqual(d.value(), 1)
 
@@ -341,23 +345,21 @@ class Wheel(unittest.TestCase):
 
 
 class ErrorState(unittest.TestCase):
-    def test_set_error_state_reaches_the_dropdown_and_paints_the_border(self):
+    def test_set_error_state_reaches_the_dropdown(self):
         d = dropdown(self)
-        self.assertFalse(d._frame.isVisible())
+        self.assertFalse(d.box.error)
         set_error_state(d, True)
         self.assertTrue(has_error_state(d))
-        self.assertTrue(d._frame.isVisible())
-        self.assertEqual(d._frame.geometry(), d.rect())
-        image = d.grab().toImage()
-        edge = image.pixelColor(image.width() // 2, 0)
-        self.assertEqual(edge.name(), '#e0b4b4', 'the error border, over the box')
+        self.assertTrue(d.box.error)
+        self.assertEqual(d.box.style_now().border_color.name(), '#e0b4b4')
         set_error_state(d, False)
-        self.assertFalse(d._frame.isVisible())
+        self.assertFalse(d.box.error)
 
-    def test_the_error_frame_never_takes_a_click(self):
+    def test_a_box_made_later_keeps_the_error(self):
         d = dropdown(self)
         set_error_state(d, True)
-        self.assertTrue(d._frame.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+        d.set_label_icon('microphone')
+        self.assertTrue(d.box.error)
 
     def test_text_input_error_state(self):
         t = shown(self, TextInput('x'))
@@ -405,106 +407,212 @@ class LongLabels(unittest.TestCase):
 
 
 class LongListsAndLowDropdowns(unittest.TestCase):
-    """fomantic-qt's menu lists every item, never scrolls and opens only downward, inside the
-    window: what the app does about that."""
+    """fomantic-qt's menu scrolls past a maximum height and opens upward or inside the window
+    when there is no room below (0.12.0): the app only asks for it."""
 
-    def test_a_long_list_is_the_stylesheet_combo_whose_list_scrolls(self):
-        short = choose_dropdown([(i, str(i)) for i in range(MAX_MENU_ITEMS)])
-        long_ = choose_dropdown([(i, str(i)) for i in range(MAX_MENU_ITEMS + 1)])
+    def test_a_long_list_scrolls_and_a_short_one_does_not(self):
+        short = Dropdown([(i, str(i)) for i in range(MAX_MENU_ITEMS)])
+        long_ = Dropdown([(i, str(i)) for i in range(MAX_MENU_ITEMS + 1)])
         self.addCleanup(_delete_now, short)
         self.addCleanup(_delete_now, long_)
-        self.assertIs(type(short), Dropdown)
-        self.assertIs(type(long_), QssDropdown)
+        self.assertFalse(short.box.scrolling)
+        self.assertTrue(long_.box.scrolling)
+        self.assertTrue(Dropdown([], scrolling=True).box.scrolling)
 
-    def test_the_longest_menu_of_a_fomantic_dropdown_fits_the_smallest_settings_window(self):
-        d = dropdown(self, items=[(i, str(i)) for i in range(MAX_MENU_ITEMS)], value=0)
-        self.assertLess(d.box.menu_box().height(), 480)
+    def test_the_101_languages_open_in_a_menu_with_a_scroll_bar_that_fits_the_window(self):
+        d = dropdown(self, items=[(i, f'language {i}') for i in range(101)], value=0, width=520)
+        d.open()
+        APP.processEvents()
+        self.assertTrue(d.box.has_scrollbar())
+        menu = d.box.menu_box()
+        window = d.window()
+        top = d.box.mapTo(window, menu.topLeft().toPoint()).y()
+        self.assertGreaterEqual(top, 0)
+        self.assertLessEqual(top + menu.height(), window.height())
+        d.box.close_menu()
+
+    def test_a_dropdown_low_in_a_window_opens_upward_inside_it(self):
+        host = QWidget()
+        self.addCleanup(_delete_now, host)
+        column = QVBoxLayout(host)
+        column.addStretch(1)
+        d = Dropdown(ITEMS, 1)
+        column.addWidget(d)
+        host.resize(420, 400)
+        host.show()
+        APP.processEvents()
+        d.open()
+        APP.processEvents()
+        self.assertTrue(d.box.is_upward())
+        menu = d.box.menu_box()
+        top = d.box.mapTo(host, menu.topLeft().toPoint()).y()
+        self.assertGreaterEqual(top, 0)
+        self.assertLessEqual(top + menu.height(), host.height())
+        d.box.close_menu()
+
+    def test_a_dropdown_at_the_top_opens_downward(self):
+        d = dropdown(self)
+        d.open()
+        APP.processEvents()
+        self.assertFalse(d.box.is_upward())
+        d.box.close_menu()
 
     def test_both_kinds_answer_the_same_names_for_hidden_and_unselectable_rows(self):
-        for cls in (Dropdown, QssDropdown):
-            d = cls(ITEMS, 1)
-            self.addCleanup(_delete_now, d)
-            with self.subTest(cls=cls.__name__):
-                d.set_item_enabled(2, False, 'why')
-                d.set_item_hidden(3, True)
-                self.assertEqual([d.is_item_enabled(i) for i in range(4)], [True, True, False, True])
-                self.assertEqual([d.is_item_hidden(i) for i in range(4)], [False, False, False, True])
-                self.assertEqual(d.item_tip(2), 'why')
-                self.assertEqual(d.count(), 4)
-
-    def test_opening_a_dropdown_low_in_a_scrolled_page_scrolls_the_page_up_for_the_menu(self):
-        area = QScrollArea()
-        self.addCleanup(_delete_now, area)
-        body = QWidget()
-        column = QVBoxLayout(body)
-        column.addSpacing(600)
         d = Dropdown(ITEMS, 1)
-        column.addWidget(d)
-        column.addSpacing(40)
-        area.setWidget(body)
-        area.setWidgetResizable(True)
-        area.resize(420, 400)
-        area.show()
-        APP.processEvents()
-        bar = area.verticalScrollBar()
-        bar.setValue(bar.maximum())
-        APP.processEvents()
-        below = area.height() - d.mapTo(area, QPoint(0, 0)).y() - d.height()
-        need = d.box.menu_box().height()
-        if below >= need:
-            self.skipTest('the page already leaves room')
-        before = bar.value()
+        self.addCleanup(_delete_now, d)
+        d.set_item_enabled(2, False, 'why')
+        d.set_item_hidden(3, True)
+        self.assertEqual([d.is_item_enabled(i) for i in range(4)], [True, True, False, True])
+        self.assertEqual([d.is_item_hidden(i) for i in range(4)], [False, False, False, True])
+        self.assertEqual(d.item_tip(2), 'why')
+        self.assertEqual(d.count(), 4)
+
+
+class LabeledDropdown(unittest.TestCase):
+    """`ui labeled input` around a dropdown: an icon label joined to the left of the box."""
+
+    def test_a_label_icon_is_joined_to_the_box_and_as_tall_as_it(self):
+        d = shown(self, Dropdown(ITEMS, 1, label_icon='microphone'), width=420)
+        box = d.box
+        self.assertTrue(box.has_label())
+        label, body = box.label_rect(), box.box_rect()
+        self.assertEqual(label.height(), body.height())
+        self.assertAlmostEqual(label.right(), body.left(), delta=1)
+
+    def test_set_label_icon_keeps_the_items_the_value_and_the_error(self):
+        d = shown(self, Dropdown(ITEMS, 'b'))
+        set_error_state(d, True)
+        d.set_item_enabled(2, False, 'no')
+        d.set_label_icon('microphone')
+        self.assertTrue(d.box.has_label())
+        self.assertEqual((d.value(), d.count(), d.box.text()), ('b', 4, 'Bravo'))
+        self.assertTrue(d.box.error)
+        self.assertTrue(d.box.item('2').disabled)
+
+    def test_the_size_hint_counts_the_label(self):
+        plain = Dropdown(ITEMS, 1)
+        labeled = Dropdown(ITEMS, 1, label_icon='microphone')
+        self.addCleanup(_delete_now, plain)
+        self.addCleanup(_delete_now, labeled)
+        self.assertGreater(labeled.sizeHint().width(), plain.sizeHint().width())
+        self.assertGreater(labeled.minimumSizeHint().width(), plain.minimumSizeHint().width())
+
+
+class InPlace(unittest.TestCase):
+    def test_the_box_is_not_replaced_by_a_change_of_the_list_so_focus_and_menu_stay(self):
+        d = dropdown(self)
+        box = d.box
+        focused(self, d)
         d.open()
-        self.assertTrue(d.is_open())
-        self.assertLessEqual(bar.value(), bar.maximum())
-        self.assertEqual(bar.value(), before, 'at the end of the page there is nothing to scroll to')
+        d.set_items([('x', 'X'), ('y', 'Y')])
+        d.set_item_hidden(1, True)
+        d.set_item_enabled(0, False, 'why')
+        d.window().resize(700, 300)
+        APP.processEvents()
+        self.assertIs(d.box, box)
+        self.assertTrue(d.is_open() and box.hasFocus())
+        self.assertEqual(d.count(), 2)
 
-    def test_a_page_that_can_scroll_does_scroll_to_make_room(self):
-        area = QScrollArea()
-        self.addCleanup(_delete_now, area)
-        body = QWidget()
-        column = QVBoxLayout(body)
-        column.addSpacing(600)
-        d = Dropdown(ITEMS, 1)
-        column.addWidget(d)
-        column.addSpacing(900)
-        area.setWidget(body)
-        area.setWidgetResizable(True)
-        area.resize(420, 400)
-        area.show()
+    def test_hidden_and_unselectable_rows_survive_a_relabelling_by_the_width(self):
+        long = 'A very long device name that goes on and on and on and on and on forever'
+        d = dropdown(self, items=[('a', long), ('b', long + ' 2'), ('c', 'short')], value='c',
+                     width=260)
+        d.set_item_hidden(0, True)
+        d.set_item_enabled(1, False, 'why')
+        shown_before = d.box.item('1').text
+        d.window().resize(1400, 240)             # the labels are cut differently: pushed again
         APP.processEvents()
-        bar = area.verticalScrollBar()
-        bar.setValue(330)                       # the dropdown is near the bottom of the view
-        APP.processEvents()
-        below = area.height() - d.mapTo(area, QPoint(0, 0)).y() - d.height()
-        need = round(d.box.menu_box().height())
-        self.assertLess(below, need, 'control: the menu would run past the window')
-        d.open()
-        APP.processEvents()
-        below = area.height() - d.mapTo(area, QPoint(0, 0)).y() - d.height()
-        self.assertGreaterEqual(below, need)
-        self.assertGreater(bar.value(), 330)
+        self.assertNotEqual(d.box.item('1').text, shown_before)
+        self.assertTrue(d.box.item('0').hidden)
+        self.assertTrue(d.box.item('1').disabled)
+        self.assertEqual(d.box.item('1').tooltip, 'why')
 
-    def test_a_click_makes_room_too(self):
-        area = QScrollArea()
-        self.addCleanup(_delete_now, area)
-        body = QWidget()
-        column = QVBoxLayout(body)
-        column.addSpacing(600)
-        d = Dropdown(ITEMS, 1)
-        column.addWidget(d)
-        column.addSpacing(900)
-        area.setWidget(body)
-        area.setWidgetResizable(True)
-        area.resize(420, 400)
-        area.show()
+    def test_a_disabled_row_keeps_its_reason_as_the_boxs_tooltip(self):
+        d = dropdown(self)
+        d.set_item_enabled(2, False, 'needs a tool')
+        self.assertEqual(d.box.item('2').tooltip, 'needs a tool')
+        self.assertTrue(d.box.item('2').disabled)
+        d.set_item_enabled(2, True)
+        self.assertEqual(d.box.item('2').tooltip, '')
+
+
+class Editable(unittest.TestCase):
+    """The API model: suggestions, typed text is the value."""
+
+    def make(self, value='whisper-1'):
+        return shown(self, EditableDropdown(['whisper-1', 'gpt-4o-transcribe'], value))
+
+    def test_it_is_a_search_box_that_adds_what_is_typed(self):
+        d = self.make()
+        self.assertTrue(d.box.search and d.box.allow_additions and d.box.add_on_blur)
+
+    def test_values_and_a_stored_value_that_is_no_suggestion(self):
+        d = self.make('my-local-model')
+        self.assertEqual(d.value(), 'my-local-model')
+        self.assertEqual(d.box.text(), 'my-local-model')
+        d.set_value('gpt-4o-transcribe')
+        self.assertEqual(d.value(), 'gpt-4o-transcribe')
+
+    def test_nothing_chosen_is_the_empty_text(self):
+        d = self.make(None)
+        self.assertEqual(d.value(), '')
+        d.set_value('whisper-1')
+        d.set_value(None)
+        self.assertEqual(d.value(), '')
+        self.assertEqual(d.box.text(), '')
+
+    def test_typed_text_is_the_value_at_once_and_says_so(self):
+        d = self.make()
+        seen = []
+        d.editTextChanged.connect(seen.append)
+        focused(self, d)
+        QTest.keyClicks(d.box.focusProxy(), 'my-m')
+        self.assertEqual(d.value(), 'my-m')
+        self.assertEqual(seen, ['m', 'my', 'my-', 'my-m'])
+
+    def test_leaving_the_box_makes_the_typed_text_the_value(self):
+        d = self.make()
+        seen = []
+        d.valueChanged.connect(seen.append)
+        focused(self, d)
+        QTest.keyClicks(d.box.focusProxy(), 'my-model')
+        other = QLineEdit()
+        d.window().layout().addWidget(other)
+        other.show()
+        other.setFocus()
         APP.processEvents()
-        area.verticalScrollBar().setValue(330)
-        APP.processEvents()
-        QTest.mouseClick(d.box, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                         d.box.box_rect().center().toPoint())
-        self.assertTrue(d.is_open())
-        self.assertGreater(area.verticalScrollBar().value(), 330)
+        self.assertEqual(d.value(), 'my-model')
+        self.assertEqual(seen, ['my-model'])
+        self.assertEqual(d.box.text(), 'my-model')
+
+    def test_a_suggestion_is_chosen_by_name_and_set_value_clears_the_typing(self):
+        d = self.make()
+        focused(self, d)
+        QTest.keyClicks(d.box.focusProxy(), 'gpt')
+        d.set_value('whisper-1')
+        self.assertEqual(d.value(), 'whisper-1')
+        self.assertEqual(d.box.search_text(), '')
+
+    def test_the_wheel_is_never_taken(self):
+        d = self.make()
+        focused(self, d)
+        event = wheel(d)
+        self.assertFalse(event.isAccepted())
+        self.assertEqual(d.value(), 'whisper-1')
+
+    def test_the_items_are_listed_for_the_settings_window(self):
+        d = self.make()
+        self.assertEqual([d.itemData(i) for i in range(d.count())], ['whisper-1', 'gpt-4o-transcribe'])
+
+    def test_the_error_state_reaches_the_box(self):
+        d = self.make()
+        set_error_state(d, True)
+        self.assertTrue(d.box.error)
+
+    def test_the_words_fomantic_qt_shows_are_translated(self):
+        from whisperwriter import i18n
+        self.assertEqual(i18n.translate_in('zh_TW', 'inputs', 'Add '), '新增 ')
+        self.assertEqual(i18n.translate_in('zh_TW', 'inputs', 'No results found.'), '找不到符合的項目。')
 
 
 class TextInputShape(unittest.TestCase):

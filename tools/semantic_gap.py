@@ -7,7 +7,7 @@ close each element is to the Fomantic UI component it stands for.
 
 Two independent passes find the elements:
 
-  (a) a LIVE walk: every window, page, modal, popup and open drop-down list is built offscreen
+  (a) a LIVE walk: every window, page, modal and popup is built offscreen
       at its minimum size in zh-TW, and every widget in it is listed with its class, object
       name, the semantic_qt component it is (if any), its dynamic properties and the states the
       stylesheet gives it (hover / pressed / focus / disabled / checked);
@@ -478,11 +478,6 @@ class Scenes:
         self.keep.append(menu)
         yield 'tray menu', menu, (), ()
 
-    def dropdown_lists(self, window):
-        """Open drop-down lists (the QComboBox popups) of `window`, to be walked as extras."""
-        from PySide6.QtWidgets import QComboBox
-        return [d.view().window() for d in window.findChildren(QComboBox)[:1]]
-
 
 def walk_everything():
     """[Row] of every scene, plus {scene: window class name}."""
@@ -515,14 +510,6 @@ def walk_everything():
             order = [f'{name} / {title}' for title, _page in pages] + ([f'{name} / frame'] if pages else [name])
             present = {row.scene for row, _ in found}
             scene_names += [n for n in order if n in present]
-        # the list a drop-down opens (a popup window of its own): open one and walk it
-        window = scenes.keep[0]
-        from PySide6.QtWidgets import QComboBox
-        combos = window.findChildren(QComboBox)
-        if combos:
-            view = combos[0].view()
-            rows += [row for row, _ in walk(view.window(), 'drop-down list (open)', app_rules)]
-            scene_names.append('drop-down list (open)')
     finally:
         for p in patches:
             p.stop()

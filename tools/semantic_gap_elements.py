@@ -146,18 +146,10 @@ ELEMENTS = [
             notes='the harness has the left labeled input; the right one is pending',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
     element('Labeled input with a label on both sides',
-            ['QLineEdit[both-labeled-input-control]'],    # the read-only statistics of the 修正 page (#105)
+            ['QLineEdit[both-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]'],    # the read-only statistics of the 修正 page (#105)
             'elements/input: ui labeled right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             notes='an icon label before the number and the unit label after it, both joined to it '
                   '(the harness has each side alone); the statistics of the 修正 page'),
-    element('Left labeled dropdown (icon label)',
-            ['semantic_qt.QssDropdown[left-labeled-input-control]', 'semantic_qt.IconLabel[left-input-label]',
-             'semantic_qt.IconPrefixedInput'],
-            'elements/input: ui labeled input', STYLED, None, S(Y, Y, Y, Y, NA), 'qss',
-            notes='the sound-device dropdown with a label holding only a Phosphor icon before it. '
-                  'Stays a stylesheet `QComboBox` after #16 F3: fomantic-qt\'s `Dropdown` has no '
-                  'label slot and no square left edge to join one to (its `Input` has both, as '
-                  '`label_icon`)'),
     element('Textarea', ['semantic_qt.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
@@ -171,30 +163,14 @@ ELEMENTS = [
                                 'measures it)'}),
     element('Dropdown', ['fomantic_qt.dropdown.Dropdown'], 'modules/dropdown: ui selection dropdown',
             HARNESS, 'dropdown', S(Y, Y, Y, Y, NA), 'painted',
-            notes='#16 F3 (fomantic-qt row `dropdown`): `ui/widgets/inputs.py` `Dropdown` holds '
-                  'fomantic-qt\'s box (replaced whenever the item list changes) and adds the '
-                  'items with any value, hidden and unselectable rows, the keyboard search, the '
-                  'wheel that edits only while focused and the cut-off of a long label; `active` '
-                  'is the open look. fomantic-qt has no error state for it: the form error border '
-                  'is a transparent frame the adapter paints over the box'),
-    element('Stylesheet dropdown (editable, long list)',
-            ['semantic_qt.EditableDropdown', 'semantic_qt.QssDropdown'],
-            'modules/dropdown: ui search selection dropdown, ui scrolling dropdown', STYLED, None,
-            S(Y, Y, Y, Y, NA), 'qss',
-            notes='two dropdowns stay a stylesheet `QComboBox` after #16 F3. The editable one '
-                  '(the API model name): the module has no `search selection` dropdown that '
-                  'takes a typed value (`search.Search` is a results list). A list of more than '
-                  '8 items (the 101 languages): fomantic-qt\'s menu lists every item, never '
-                  'scrolls and opens only downward inside its window, so a long list would run '
-                  'off the window (`scrolling` dropdown is not ported); `active` is the open look'),
-    element('Dropdown list item', ['QListView', 'QFrame'],
-            'modules/dropdown: .menu > .item, .active.item', STYLED, None,
-            S(Y, Y, NA, NA, NA), 'none',
-            notes='the list of the stylesheet dropdowns (the editable one and the one behind an icon label). item hover from the stylesheet (`QComboBox QAbstractItemView::item:hover`); the '
-                  'current value is bold and .95 black (`.active.item`), set through the model '
-                  'because a stylesheet cannot pick one item (`Dropdown._mark_current`)',
-            fixed='active: the current value is bold (dropdown.css `.active.item`)',
-            was={'states': {'active': N}}),
+            notes='#16 F3 (fomantic-qt row `dropdown`, 0.12.0): `ui/widgets/inputs.py` `Dropdown` '
+                  'and `EditableDropdown` hold fomantic-qt\'s box and add the items with any '
+                  'value, the wheel that edits only while focused and the cut-off of a long label. '
+                  'Everything else is the box\'s: the scrolling menu of the languages, the menu '
+                  'opening upward inside the window, disabled and hidden items with their '
+                  'tooltip, the error state, type-ahead, `search` with `allow_additions` (the API '
+                  'model name) and the icon label of the sound-device dropdown (`label_icon`); '
+                  '`active` is the open look'),
     # -- form pieces -----------------------------------------------------------------------------
     element('Field (label above its control)', ['semantic_qt.Field[field]', 'QLabel[field-label]'],
             'collections/form: ui form .field', STYLED, None, S(Y, NA, NA, Y, NA), 'qss',
@@ -397,7 +373,7 @@ ELEMENTS = [
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
              'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
-             'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.Dropdown', 'semantic_qt._ErrorFrame', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
+             'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.Dropdown', 'semantic_qt.EditableDropdown', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
              'QStackedWidget', 'QWidget'],

@@ -43,9 +43,7 @@ from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     DecimalInput, ListEditor, NumberInput, TextArea,
 )
-from whisperwriter.ui.widgets.inputs import (  # noqa: E402
-    Dropdown, EditableDropdown, QssDropdown, TextInput,
-)
+from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.ui import settings_widgets as widgets  # noqa: E402
@@ -122,7 +120,7 @@ class WidgetByRule(unittest.TestCase):
         w = window(self)
         expected = {
             'toggle': Toggle, 'number': NumberInput, 'decimal': DecimalInput,
-            'button_group': ButtonGroup, 'dropdown': (Dropdown, QssDropdown), 'editable_dropdown': EditableDropdown,
+            'button_group': ButtonGroup, 'dropdown': Dropdown, 'editable_dropdown': EditableDropdown,
             'textarea': TextArea, 'list': ListEditor, 'hotkey_list': widgets.HotkeyListEditor,
             'hotkey': widgets.WinHotkeyInput, 'path': widgets.SettingPathField,
             'sound_device': widgets.SoundDeviceInput, 'line_edit': TextInput,
@@ -141,7 +139,7 @@ class WidgetByRule(unittest.TestCase):
             if s.kind == 'dropdown':
                 self.assertNotIsInstance(s.widget, EditableDropdown, path)
             if s.kind == 'editable_dropdown':
-                self.assertTrue(s.widget.isEditable(), path)     # a QComboBox you can type in
+                self.assertIsInstance(s.widget, EditableDropdown, path)     # takes typed text
 
     def test_the_wishlist_fields(self):
         w = window(self)

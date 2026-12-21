@@ -36,7 +36,6 @@ from whisperwriter.semantic_qt import (  # noqa: E402
     TextArea, TOGGLE, has_error_state,
 )
 from whisperwriter.semantic_qt import tokens  # noqa: E402
-from whisperwriter.ui.widgets.inputs import EditableDropdown  # noqa: E402
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 
 PACKAGE = os.path.join(REPO, 'src', 'whisperwriter', 'semantic_qt')
@@ -114,9 +113,8 @@ class WheelOnlyWhenFocused(unittest.TestCase):
         layout = QVBoxLayout(self.host)
         self.number = NumberInput(0, 100, 1, 50)
         self.decimal = DecimalInput(0.0, 1.0, 0.1, 1, 0.5)
-        self.dropdown = EditableDropdown(['a', 'b', 'c'], 'b')
         self.other = QLineEdit()
-        for w in (self.number, self.decimal, self.dropdown, self.other):
+        for w in (self.number, self.decimal, self.other):
             layout.addWidget(w)
         self.host.show()
         self.other.setFocus()
@@ -124,8 +122,7 @@ class WheelOnlyWhenFocused(unittest.TestCase):
 
     def test_unfocused_wheel_changes_nothing_and_is_passed_on(self):
         for widget, value in ((self.number, lambda: self.number.value()),
-                              (self.decimal, lambda: self.decimal.value()),
-                              (self.dropdown, lambda: self.dropdown.value())):
+                              (self.decimal, lambda: self.decimal.value())):
             before = value()
             event = wheel(widget)
             self.assertEqual(value(), before, type(widget).__name__)
@@ -142,14 +139,6 @@ class WheelOnlyWhenFocused(unittest.TestCase):
 
 
 class Inputs(unittest.TestCase):
-    def test_editable_dropdown_accepts_free_text(self):
-        d = EditableDropdown(['whisper-1', 'gpt-4o-transcribe'], 'my-local-model')
-        self.addCleanup(d.deleteLater)
-        self.assertTrue(d.isEditable())
-        self.assertEqual(d.value(), 'my-local-model')
-        d.set_value('gpt-4o-transcribe')
-        self.assertEqual(d.value(), 'gpt-4o-transcribe')
-
     def test_textarea_is_rows_tall_and_tab_moves_focus(self):
         short, tall = TextArea(rows=2), TextArea(rows=6)
         self.addCleanup(short.deleteLater)

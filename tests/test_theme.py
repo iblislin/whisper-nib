@@ -24,7 +24,7 @@ from theme_support import apply_theme_fresh  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QComboBox, QLabel, QPushButton, QStyledItemDelegate, QSystemTrayIcon)
+    QApplication, QLabel, QPushButton, QSystemTrayIcon)
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -73,7 +73,7 @@ class Stylesheet(unittest.TestCase):
                       'rgba(34, 36, 38, 0.15)'):
             self.assertIn(token, sheet)
         for selector in ('QPushButton', 'QTabBar::tab:selected', 'QTabWidget::pane',
-                         'QLineEdit:focus', 'QComboBox::down-arrow', 'QCheckBox::indicator:checked'):
+                         'QLineEdit:focus', 'QCheckBox::indicator:checked'):
             self.assertIn(selector, sheet)
 
     def test_paddings_scale_with_the_base_font(self):
@@ -211,15 +211,11 @@ class Applied(unittest.TestCase):
         self.assertAlmostEqual(icon_left, left + 2, delta=2, msg=(icon_left, icon_right, text_left))
         self.assertAlmostEqual(text_left - icon_right, gap, delta=2, msg=(icon_left, icon_right, text_left))
 
-    def test_ok_is_primary_and_combos_use_a_styled_delegate(self):
+    def test_ok_is_primary(self):
         w = sw.SettingsWindow()
         self.addCleanup(dispose, w)
         save = w.findChild(Button, 'settings_ok_button')
         self.assertEqual(save.kind, theme.PRIMARY_VARIANT)
-        combos = w.findChildren(QComboBox)
-        self.assertTrue(combos)
-        for combo in combos:
-            self.assertIsInstance(combo.itemDelegate(), QStyledItemDelegate, combo.objectName())
 
     def screen(self, width, height):
         screen = mock.MagicMock()

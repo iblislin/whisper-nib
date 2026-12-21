@@ -16,7 +16,7 @@ import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QPalette
-from PySide6.QtWidgets import QApplication, QStyledItemDelegate
+from PySide6.QtWidgets import QApplication
 
 from whisperwriter import app_paths
 from whisperwriter.ui import stylesheet as _sheet
@@ -203,16 +203,6 @@ def mark(button, variant):
     button.style().unpolish(button)
     button.style().polish(button)
     return button
-
-
-def style_combo_items(combo):
-    """Let the stylesheet's dropdown item rules reach combo's list.
-
-    Fusion's combo box draws its list with a private delegate that ignores
-    `QAbstractItemView::item` padding and colours (seen in an offscreen grab, 2026-12-05);
-    a QStyledItemDelegate honours them. `ui/widgets/inputs.py` `QssDropdown` does this itself.
-    """
-    combo.setItemDelegate(QStyledItemDelegate(combo))
     return combo
 
 

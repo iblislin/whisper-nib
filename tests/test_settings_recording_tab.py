@@ -28,9 +28,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import IconPrefixedInput  # noqa: E402
-from whisperwriter.ui.widgets.inputs import QssDropdown  # noqa: E402
-from whisperwriter.semantic_qt.stylesheet import ROLE  # noqa: E402
+from whisperwriter.ui.widgets.inputs import Dropdown  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from test_settings_layout import tab_order  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
@@ -53,34 +51,34 @@ class DevicePrefixLabel(unittest.TestCase):
         self.assertEqual(source.count('microphone'), 1, 'only the tab column icon names it')
         self.assertIn("meta.get('prefix_icon')", source)
 
-    def test_the_dropdown_sits_in_a_labeled_input_with_an_icon_only_label(self):
+    def test_the_dropdown_has_a_joined_label_that_holds_only_the_icon(self):
         themed(self)
         for environment in (WIN, LINUX):
             w = env_window(self, environment)
-            setting = w.settings[DEVICE]
-            widget = setting.widget
+            widget = w.settings[DEVICE].widget
             self.assertIsInstance(widget, settings_widgets.SoundDeviceInput)
-            prefix = widget.prefix
-            self.assertIsInstance(prefix, IconPrefixedInput)
-            self.assertIs(prefix.control, widget.dropdown)
-            self.assertIsInstance(widget.dropdown, QssDropdown)
-            self.assertEqual(prefix.label.text(), '')          # the icon and nothing else
-            self.assertFalse(prefix.label.icon.isNull())
-            self.assertEqual(prefix.label.property(ROLE), 'left-input-label')
+            self.assertIsInstance(widget.dropdown, Dropdown)
+            self.assertEqual(widget.prefix_icon, 'microphone')
+            box = widget.dropdown.box
+            self.assertTrue(box.has_label())
+            self.assertEqual(box.label_text, None)         # the icon and nothing else
+            self.assertIsNotNone(box.label_icon)
 
-    def test_the_label_is_left_of_the_dropdown_and_as_tall_as_it(self):
+    def test_the_label_is_left_of_the_box_and_as_tall_as_it(self):
         themed(self)
         w = env_window(self, LINUX)
         w.show()
         w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
         APP.processEvents()
-        prefix = w.settings[DEVICE].widget.prefix
-        self.assertLess(prefix.label.geometry().right(), prefix.control.geometry().left() + 1)
-        self.assertEqual(prefix.label.height(), prefix.control.height())
+        box = w.settings[DEVICE].widget.dropdown.box
+        label, body = box.label_rect(), box.box_rect()
+        self.assertLessEqual(label.right(), body.left() + 1)
+        self.assertEqual(label.height(), body.height())
         # the refresh button stays after the dropdown, outside the labeled input
         refresh = w.settings[DEVICE].widget.refresh_button
+        dropdown = w.settings[DEVICE].widget.dropdown
         self.assertGreater(refresh.mapTo(w, refresh.rect().topLeft()).x(),
-                           prefix.control.mapTo(w, prefix.control.rect().topRight()).x())
+                           dropdown.mapTo(w, dropdown.rect().topRight()).x())
 
     def test_only_the_setting_that_declares_a_prefix_has_one(self):
         w = env_window(self, LINUX)
