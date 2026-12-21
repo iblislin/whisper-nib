@@ -34,6 +34,7 @@ permissions:
 
 env:
   POETRY_VERSION: '2.3.2'
+  POETRY_EXPORT_VERSION: '1.10.2'
   # How many matrix jobs split the parallel modules. The matrix below lists 1..SHARDS; verify fails
   # when the two disagree (a module list that is not covered).
   SHARDS: '6'
@@ -52,6 +53,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true     # tests/test_readme_screenshots.py reads the pictures, not their pointers
 
       - name: Set up the job
         uses: ./.github/actions/test-env
@@ -80,6 +82,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          lfs: true     # tests/test_readme_screenshots.py reads the pictures, not their pointers
 
       - name: Set up the job
         uses: ./.github/actions/test-env
