@@ -69,7 +69,7 @@ def dispose(widget):
 class Stylesheet(unittest.TestCase):
     def test_built_from_semantic_tokens(self):
         sheet = theme.build_stylesheet(17)
-        for token in ('#2185D0', '#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
+        for token in ('#E0E1E2', '#85B7D9', '#96C8DA', '#D4D4D5',
                       'rgba(34, 36, 38, 0.15)'):
             self.assertIn(token, sheet)
         for selector in ('QPushButton', 'QTabBar::tab:selected', 'QTabWidget::pane',

@@ -99,7 +99,7 @@ def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, 
                 tooltip_pad, thumb_min, menu_icon_left, menu_text_left, **_unused):
     return f"""
 /* --- button.css: .ui.button for the raw QPushButtons that are left (the colour swatches; the app's
-   buttons are fomantic-qt's, #199); no border, no bottom edge: Fomantic's inset shadow has a 0 offset --- */
+   buttons are fomantic-qt's, issue 199); no border, no bottom edge: Fomantic's inset shadow has a 0 offset --- */
 QPushButton {{
     background-color: {BUTTON_BACKGROUND};
     color: {BUTTON_TEXT};
