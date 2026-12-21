@@ -454,7 +454,7 @@ class Look(unittest.TestCase):
         fill = QColor(found.most_common(1)[0][0])
         self.assertLessEqual(max(abs(fill.red() - 0xE8), abs(fill.green() - 0xE8), abs(fill.blue() - 0xE8)), 1)
         # text: 60 % black over #E8E8E8 = 0.4 x 232 (edges blend with the 80 % fill)
-        self.assertGreater(found['#5d5d5d'], 15)
+        self.assertGreater(found['#5d5d5d'], 15, found.most_common(14))
         # user 2026-12-06: the glyph engraved into the label, no blue square
         self.assertEqual(sum(n for c, n in found.items() if c[5:7] > c[1:3]), 0, 'no blue')
         self.assertGreater(found['#8b8b8b'], 10)                  # the engraved glyph
