@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 10 | 37 | 7 | 54 |
-| after rc.5 | 10 | 40 | 4 | 54 |
+| start of rc.5 | 11 | 35 | 7 | 53 |
+| after rc.5 | 11 | 38 | 4 | 53 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by an app-owned widget) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -40,7 +40,6 @@ States still **missing** where Fomantic defines them and the application can rea
 | Plain line edit (list and chip editors) | elements/input: ui input | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover: border rgba(34,36,38,.35) (input.css `input:hover:not(:focus)`) |
 | Action input (path display) | elements/input: ui action input | styled |  | yes | n/a | yes | yes | n/a | seen in 3 scenes | hover (as the text input) |
 | Number input | elements/input: ui input (type=number) | harness | number-input | n/a | n/a | yes | yes | n/a | seen in 6 scenes |  |
-| Labeled input with a label on both sides | elements/input: ui labeled right labeled input | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene |  |
 | Textarea | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 1 scene | hover (as the text input) |
 | Plain text box | collections/form: ui form textarea | styled |  | yes | n/a | yes | yes | n/a | seen in 4 scenes | hover (as the text input) |
 | Dropdown | modules/dropdown: ui selection dropdown | harness | dropdown | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
@@ -66,7 +65,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
 | Dividing header | elements/header: ui dividing header | harness | header | n/a | n/a | n/a | n/a | n/a | seen in 7 scenes |  |
 | Vertical tabs pane | elements/segment: ui attached segment | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
-| Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
+| Mode segment | elements/segment: ui bottom attached segment (under top attached buttons) | harness | segment | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Scroll bar | globals/site: custom scrollbar | styled |  | yes | n/a | n/a | n/a | n/a | seen in 20 scenes |  |
 | Plain text | globals/site: body text | styled |  | n/a | n/a | n/a | yes | n/a | seen in 23 scenes | was plain; the palette text colour is Semantic's rgba(0,0,0,.87), not pure black |
 | Waveform seek bar | modules/slider: ui slider | styled |  | n/a | n/a | yes | yes | n/a | seen in 2 scenes | disabled: painted at 0.5 opacity (slider.css `.ui.disabled.slider`) |
@@ -89,10 +88,9 @@ Notes per element:
 - **Vertical tab item**: stays app-side after #16 F7: fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden items, dot marks, keyboard focus or moving highlight; the active item's box is one widget that glides from item to item (#147), drawn by the same qss
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
 - **Toggle**: #198 (fomantic-qt row `checkbox`, 0.8.1): `ui/widgets/toggle.py` is a `Toggle(Checkbox)` adapter that keeps `Toggle(text, checked)`; the list editor's toggle cells are `checkbox.paint_toggle`. The label text .95 black while pressed or on (checkbox.css `input:active ~ label`) is the module's own. One deviation in the adapter: Enter is not taken (the window's default button gets it; the module toggles on it)
-- **Text input**: #16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is `Input(fluid=True)` with the names of a `QLineEdit`. Fomantic's input has no hover rule (the stylesheet input darkened its border under the pointer); `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible
+- **Text input**: #16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is `Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` `StatInput` is the same input with a label on each side (#207, the statistics of the 修正 page, fomantic-qt 0.14.0). Fomantic's input has no hover rule (the stylesheet input darkened its border under the pointer); `:active` is overridden by `:focus` (later in input.css) and a pressed input is always focused, so it is never visible
 - **Plain line edit (list and chip editors)**: the add row of a list editor and the chip editor's edit box stay on the stylesheet (fomantic-qt's `Input` has no icon-and-button row to put in a table cell)
 - **Number input**: #207 (fomantic-qt row `number-input`): `ui/widgets/number_input.py` `NumberInput` and `DecimalInput` keep the names of a `QSpinBox`; the unit is the module's right label (`ui right labeled input`). Fomantic's input has no hover rule, so the border no longer darkens under the pointer
-- **Labeled input with a label on both sides**: an icon label before the number and the unit label after it, both joined to it (the harness has each side alone); the statistics of the 修正 page
 - **Plain text box**: border, radius and focus colour only (no padding rule, so a window may size the box from the font)
 - **Dropdown**: #16 F3 (fomantic-qt row `dropdown`, 0.12.0): `ui/widgets/inputs.py` `Dropdown` and `EditableDropdown` hold fomantic-qt's box and add the items with any value, the wheel that edits only while focused and the cut-off of a long label. Everything else is the box's: the scrolling menu of the languages, the menu opening upward inside the window, disabled and hidden items with their tooltip, the error state, type-ahead, `search` with `allow_additions` (the API model name, `clearable`) and the icon label of the sound-device dropdown (`label_icon`); `active` is the open look
 - **Field (label above its control)**: #16 F4 (fomantic-qt row `form-field`, 0.13.0): `ui/widgets/form.py` `Field` holds a `FormField` (the label, its error colour, the pointing prompt that scales in, the label row's widgets, the field with no label, the control that wraps) and adds what Fomantic has no counterpart for, below
@@ -115,7 +113,7 @@ Notes per element:
 - **Tooltip**: a fomantic-qt `Popup` since #25 (F10), created on demand by ui/widgets/tooltip_popup.py (no widget in the tree); rich text keeps QToolTip
 - **Dividing header**: fomantic-qt's `Header(dividing=True, width=None)` inside the margins header.css gives a header (ui/widgets/header.py, #16 F7); the settings sections, the status page, the vertical tabs' group titles
 - **Vertical tabs pane**: the harness has default, basic, raised, stacked and padded segments
-- **Mode segment**: 0.2.1 #59: the settings of the mode a widgets.ButtonGroup(attached='top') selects; segment.css values, no bottom shadow (QSS has none); the harness has no attached variation
+- **Mode segment**: #207 (fomantic-qt 0.14.0 `flush=True`): `ui/widgets/attached_segment.py` `AttachedSegment` is `Segment(attached='bottom', follows_attached=True, flush=True)` under a `top attached` group; the settings of the mode it selects
 - **Scroll bar**: the thumb fades 0.2 s on hover (ScrollbarFade)
 - **Plain text**: text colour is the palette's WindowText
 - **Waveform seek bar**: ui/widgets/waveform.py: focus ring; 0.5 opacity when disabled (slider.css); the pointing cursor is the hover cue (Fomantic's hover is the thumb's background, and there is no thumb)
@@ -144,7 +142,7 @@ Notes per element:
 Each window, page, modal and popup is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
 - **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Labeled input with a label on both sides, Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 逐字稿**: Scroll bar
 - **main window / 診斷**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table
@@ -152,7 +150,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Labeled button group (choose a state), Number input, Plain text, Scroll bar, Slider, Toggle
 - **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), List editor rows, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Toggle
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Labeled input with a label on both sides, Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table, Toggle
 - **main window / frame**: Button (grey, primary, basic, red), Button group (actions), Dividing header, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
 - **correction popup**: Button (grey, primary, basic, red), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
@@ -179,7 +177,6 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:640 |
 | `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:275, ui/api_account.py:154, ui/api_account.py:189, ui/app_window.py:189 and 29 more |
-| `QLineEdit` | 1 | Plain line edit (list and chip editors) | ui/label_stats.py:187 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1059 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1509, ui/recent_errors.py:325 |
 | `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:200, ui/settings_window.py:420 |

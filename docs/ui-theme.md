@@ -7,11 +7,10 @@ stylesheet, and sets one base font size for the whole application.
 
 Since 0.2.0-rc.3 the generic components (toggle, button group, textarea, number inputs,
 dropdowns, form field, error prompt, focus fade) lived in an in-repo package, which #16 replaced
-with fomantic-qt one family at a time and #207 emptied. What stays of it is the labeled
-input of the 修正 page's statistics and the attached segment (**`semantic_qt.labeled_input`**,
-**`semantic_qt.segment`**, until fomantic-qt's `Input` takes a label on both sides and
-`segment.Segment(attached='bottom')` sits flush in a layout, see the modules' docstrings); the number
-inputs are fomantic-qt's (`ui/widgets/number_input.py`, #207); the other components are fomantic-qt's, behind
+with fomantic-qt one family at a time and #207 deleted. The number inputs
+(`ui/widgets/number_input.py`), the statistics of the 修正 page (`ui/widgets/stat_input.py`, an input
+with a label on each side) and the mode segment (`ui/widgets/attached_segment.py`) are fomantic-qt's
+too, from 0.14.0; the other components are fomantic-qt's, behind
 the adapters of `ui/widgets/` (see its `README.md`). The tokens (`ui/tokens.py`), the stylesheet
 (`ui/stylesheet.py`), the motion helpers (`ui/motion.py`) and the widgets that no Fomantic
 component replaces (list and chip editors, path field, waveform, scroll bar fade, theme helpers,
@@ -128,8 +127,8 @@ Values read from the pinned Fomantic-UI 2.9.4 (MIT) sources,
 | tooltip | `TOOLTIP_PADDING_EM` | `.833em 1em`, base font, `qproperty-margin: 0` | `popup.css [data-tooltip]::after` (`@tooltipPadding`, `font-size: 1rem`) |
 | filled label | `LABEL_BACKGROUND`, `LABEL_TEXT`, `LABEL_PADDING_EM` | `#E8E8E8`, `rgba(0,0,0,.6)` bold, `.5833em .833em` | `label.css .ui.label` |
 | right labeled input | fomantic-qt's `Input(label=..., label_side='right')`: a number input's unit (`ui/widgets/number_input.py`, #207) | `.78571429em .833em`; input right corners square, right edge transparent (focus colour when focused) | `input.css .ui.labeled.input > .label`, `.ui[class*="right labeled"].input > input` |
-| labeled input (label first, icon only) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.labeled_input.IconLabel` in a `LabeledInput`; a dropdown's is fomantic-qt's `Dropdown(label_icon=...)`, #16 F3; 0.2.1 #33) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
-| labeled input (label on both sides, #105) | `LABELED_INPUT_LABEL_PADDING_EM`, `LABEL_TEXT` for the icon (`semantic_qt.labeled_input.LabeledInput(control, unit, icon=, icon_side=)`; the left label is an `IconLabel`, the right one the unit label) | both labels `.78571429em .833em`; the input's four corners square and BOTH side borders transparent (the focus colour on both while focused), the outer corners of the two labels round | `input.css .ui.labeled.input` with a leading `.label` and `.ui[class*="right labeled"].input > .label`, both sides at once; the correction page's four statistics |
+| labeled input (label first, icon only) | fomantic-qt's `Input(label_icon=...)`: a dropdown's is `Dropdown(label_icon=...)` (#16 F3; 0.2.1 #33), an icon of the application's own is a `QIcon` (0.14.0) | the same padding; input LEFT corners square, left edge transparent (focus colour when focused); icon 1em | `input.css .ui.labeled.input > .label:first-child`, `label.css .ui.label > .icon` |
+| labeled input (label on both sides, #105) | fomantic-qt's `Input(label_icon=..., right_label=...)` (0.14.0): `ui/widgets/stat_input.py` `StatInput(unit, icon)` | both labels `.78571429em .833em`; the input's four corners square and BOTH side borders transparent (the focus colour on both while focused), the outer corners of the two labels round | `input.css .ui.labeled.input` with a leading `.label` and `.ui[class*="right labeled"].input > .label`, both sides at once; the correction page's four statistics |
 | labeled input error | `LABEL_ERROR_BACKGROUND`, `LABEL_ERROR_TEXT`, `LABEL_ERROR_BORDER` | `#ECD1D1`, `#9F3A38`, `#E0B4B4` | `form.css .field.error .ui.label`; `input.css .right.labeled.input.error > input + .ui.label` |
 | chips | `LABELS_GAP_EM`, `LABEL_DELETE_FONT_EM`, `LABEL_DELETE_OPACITY`, `LABEL_DELETE_GAP_EM` | `.5em`, `.92857143em`, `.5` (1 on hover), `.5em` | `.ui.labels > .label`, `.ui.label > .delete.icon` |
 | keycap chip | `BASIC_LABEL_BACKGROUND` / `_BORDER` / `_TEXT` | white, `1px rgba(34,36,38,.15)`, `rgba(0,0,0,.87)`; bottom edge `KEYCAP_EDGE_PX` | `.ui.basic.label`; the thicker bottom edge (a key) is WhisperNib's own |

@@ -39,7 +39,7 @@ from whisperwriter import i18n  # noqa: E402
 from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput, number_with_unit  # noqa: E402
-from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
 from whisperwriter.ui.widgets.form import Field  # noqa: E402
 from whisperwriter.ui.widgets.text_area import TextArea  # noqa: E402
 from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
@@ -1892,8 +1892,8 @@ class SettingsWindow(Window):
             group.deleteLater()
 
     def segment_overhead(self):
-        """The width one mode segment takes from a control inside it: its padding and 1 px
-        border on both sides, plus the field padding of the block that holds it (measured on
+        """The width one mode segment takes from a control inside it: its border and padding
+        on both sides, plus the field padding of the block that holds it (measured on
         the real widgets, so it follows the tokens)."""
         if getattr(self, '_segment_overhead', None) is None:
             segment = AttachedSegment()
@@ -1901,8 +1901,7 @@ class SettingsWindow(Window):
             try:
                 pad = segment.content_layout.contentsMargins()
                 margins = field.layout().contentsMargins()
-                border = 2      # segment.css: `border: 1px solid`, left and right
-                self._segment_overhead = (pad.left() + pad.right() + border
+                self._segment_overhead = (pad.left() + pad.right()
                                           + margins.left() + margins.right())
             finally:
                 segment.deleteLater()
