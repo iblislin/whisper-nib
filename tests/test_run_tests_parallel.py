@@ -13,6 +13,7 @@ import sandboxed  # noqa: E402,F401
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -665,6 +666,205 @@ def _pair_test(first, second):
 for _index, (_first, _second) in enumerate(OrderDependenceTest.PAIRS):
     setattr(OrderDependenceTest, f'test_pair_{_index:02d}_{_first}_then_{_second}',
             _pair_test(_first, _second))
+
+
+class ShardSplitTest(unittest.TestCase):
+    """`--shard i/n` (#239): a deterministic split that covers every module exactly once."""
+
+    MODULES = [f'test_m{i:02d}' for i in range(23)] + ['rewrite_specs.test_big']
+    TIMING = ['test_m03', 'test_m17']
+
+    def weight(self):
+        return {m: float((7 * i) % 13 + 1) for i, m in enumerate(self.MODULES)}
+
+    def selections(self, count, weight=None):
+        weight = weight or self.weight()
+        return ([rtp.select_shard(self.MODULES, self.TIMING, weight, i, count)
+                 for i in range(1, count + 1)]
+                + [rtp.select_shard(self.MODULES, self.TIMING, weight, rtp.TIMING_SHARD, None)])
+
+    def test_every_module_is_in_exactly_one_selection(self):
+        for count in (1, 2, 5, 6, 8):
+            with self.subTest(count=count):
+                flat = sum(self.selections(count), [])
+                self.assertEqual(sorted(flat), sorted(self.MODULES))
+                self.assertEqual(len(flat), len(set(flat)))
+
+    def test_the_timing_modules_are_in_their_own_selection_only(self):
+        *parallel, timing = self.selections(4)
+        self.assertEqual(timing, sorted(self.TIMING))
+        self.assertFalse(set(self.TIMING) & set(sum(parallel, [])))
+
+    def test_the_split_is_the_same_every_time_whatever_the_input_order(self):
+        weight = self.weight()
+        first = self.selections(6, weight)
+        self.MODULES = list(reversed(self.MODULES))
+        self.assertEqual(self.selections(6, weight), first)
+
+    def test_the_load_is_balanced_by_the_recorded_weights(self):
+        weight = self.weight()
+        loads = [sum(weight[m] for m in sel) for sel in self.selections(4)[:-1]]
+        # longest first onto the lightest: the spread is below the heaviest single module
+        self.assertLessEqual(max(loads) - min(loads), max(weight.values()))
+
+    def test_more_jobs_than_modules_gives_empty_selections_not_a_shifted_split(self):
+        weight = {'a': 3.0, 'b': 2.0}
+        got = [rtp.select_shard(['a', 'b'], [], weight, i, 3) for i in (1, 2, 3)]
+        self.assertEqual(got, [['a'], ['b'], []])
+
+    def test_a_missing_duration_is_estimated_from_the_file_size(self):
+        weight = rtp.weights(['a', 'b'], {'a': 10.0}, {'a': 100, 'b': 300})
+        self.assertEqual(rtp.select_shard(['a', 'b'], [], weight, 1, 2), ['b'])
+
+    def test_the_spec_is_parsed_strictly(self):
+        self.assertEqual(rtp.parse_shard('3/6'), (3, 6))
+        self.assertEqual(rtp.parse_shard('timing'), ('timing', None))
+        for bad in ('0/6', '7/6', '3', '3/0', 'a/b', '3/6/9', '', ' 3/6', 'Timing'):
+            with self.subTest(spec=bad):
+                with self.assertRaises(ValueError):
+                    rtp.parse_shard(bad)
+
+    def test_the_committed_durations_name_modules_that_exist(self):
+        durations = rtp.load_durations(rtp.SHARD_DURATIONS_FILE)
+        self.assertTrue(durations, 'tools/test-durations.json is missing or empty')
+        modules = set(rtp.discover_modules())
+        # A few modules may be new since the snapshot (they are weighed by file size), but a
+        # snapshot that names nothing real splits by file size alone.
+        self.assertGreater(len(set(durations) & modules), len(modules) * 0.8)
+
+
+class ShardEndToEndTest(unittest.TestCase):
+    """The split run for real over a synthetic tree, then checked by `--verify`."""
+
+    RUNNER = os.path.join(REPO, 'tools', 'run_tests_parallel.py')
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.tests = os.path.join(self.dir.name, 'tests')
+        ok = 'import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n'
+        for name in ('test_a', 'test_b', 'test_c', 'test_d'):
+            write(os.path.join(self.tests, name + '.py'), ok)
+        write(os.path.join(self.tests, 'test_t.py'), 'PARALLEL_SAFE = False\n' + ok)
+        write(os.path.join(self.tests, 'test_s.py'),
+              'import unittest\nclass T(unittest.TestCase):\n    @unittest.skip("no tool")\n'
+              '    def test_a(self): pass\n')
+        self.durations = os.path.join(self.dir.name, 'committed.json')
+        with open(self.durations, 'w', encoding='utf-8') as handle:
+            json.dump({'test_a': 1.0, 'test_b': 1.0, 'test_c': 1.0, 'test_d': 1.0}, handle)
+        self.reports = os.path.join(self.dir.name, 'reports')
+
+    def run_runner(self, *args):
+        return subprocess.run([sys.executable, self.RUNNER, '--tests-dir', self.tests, *args],
+                              capture_output=True, text=True, timeout=120)
+
+    def run_job(self, spec):
+        logs = os.path.join(self.reports, 'logs-' + spec.replace('/', '-of-'))
+        proc = self.run_runner('--shard', spec, '--jobs', '2', '--log-dir', logs,
+                               '--shard-durations', self.durations)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        return proc
+
+    def verify(self, *extra):
+        return self.run_runner('--verify', self.reports, *extra)
+
+    def test_the_jobs_together_run_every_module_once_and_verify_passes(self):
+        for spec in ('1/2', '2/2', 'timing'):
+            self.run_job(spec)
+        proc = self.verify('--expect-artifacts', '3',
+                           '--write-durations', os.path.join(self.dir.name, 'new.json'),
+                           '--write-skips', os.path.join(self.dir.name, 'skips.json'))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('module list: 6, run: 6', proc.stdout)
+        self.assertRegex(proc.stdout, r'skips by reason:\n\s+1  no tool')
+        self.assertTrue(proc.stdout.rstrip().endswith('OK'))
+        self.assertEqual(sorted(rtp.load_durations(os.path.join(self.dir.name, 'new.json'))),
+                         ['test_a', 'test_b', 'test_c', 'test_d', 'test_s', 'test_t'])
+        with open(os.path.join(self.dir.name, 'skips.json'), encoding='utf-8') as handle:
+            skips = json.load(handle)
+        self.assertEqual([(s['id'], s['reason']) for v in skips.values() for s in v],
+                         [('test_s.T.test_a', 'no tool')])
+
+    def test_a_sharded_run_never_writes_the_durations_it_split_by(self):
+        before = open(self.durations, encoding='utf-8').read()
+        self.run_job('1/2')
+        self.assertEqual(open(self.durations, encoding='utf-8').read(), before)
+
+    def test_a_job_that_never_ran_is_named_as_missing(self):
+        self.run_job('1/2')
+        self.run_job('timing')
+        proc = self.verify()
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertRegex(proc.stdout, r'NOT RUN BY ANY JOB: test_[a-d]')
+        self.assertTrue(proc.stdout.rstrip().endswith('FAILED'))
+
+    def test_the_same_job_twice_is_a_duplicate(self):
+        for spec in ('1/2', '2/2', 'timing'):
+            self.run_job(spec)
+        shutil.copytree(os.path.join(self.reports, 'logs-timing'),
+                        os.path.join(self.reports, 'logs-timing-again'))
+        proc = self.verify()
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn('RUN MORE THAN ONCE: test_t', proc.stdout)
+
+    def test_a_wrong_number_of_jobs_fails(self):
+        for spec in ('1/2', '2/2', 'timing'):
+            self.run_job(spec)
+        proc = self.verify('--expect-artifacts', '4')
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn('EXPECTED 4 JOBS, FOUND 3', proc.stdout)
+
+    def test_a_failing_test_in_a_job_fails_verify_too(self):
+        write(os.path.join(self.tests, 'test_b.py'),
+              'import unittest\nclass T(unittest.TestCase):\n    def test_a(self): self.fail("x")\n')
+        for spec in ('1/2', '2/2', 'timing'):
+            logs = os.path.join(self.reports, 'logs-' + spec.replace('/', '-of-'))
+            self.run_runner('--shard', spec, '--jobs', '2', '--log-dir', logs,
+                            '--shard-durations', self.durations)
+        proc = self.verify()
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn('FAILURES: test_b.T.test_a (module test_b)', proc.stdout)
+
+    def test_an_empty_directory_is_a_failure_not_a_pass(self):
+        os.makedirs(self.reports)
+        proc = self.verify()
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn('NO TEST RAN', proc.stdout)
+
+    def test_an_unfinished_result_file_fails(self):
+        self.run_job('1/2')
+        path = os.path.join(self.reports, 'logs-1-of-2', 'shard-01.json')
+        with open(path, encoding='utf-8') as handle:
+            report = json.load(handle)
+        del report['complete']
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump(report, handle)
+        proc = self.verify()
+        self.assertIn('INCOMPLETE RESULT: logs-1-of-2', proc.stdout)
+        self.assertEqual(proc.returncode, 1)
+
+    def test_shard_and_modules_are_two_ways_to_select_and_are_refused_together(self):
+        proc = self.run_runner('--shard', '1/2', '--modules', 'test_a',
+                               '--shard-durations', self.durations)
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        proc = self.run_runner('--shard', '3/2', '--shard-durations', self.durations)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('i must be from 1 to n', proc.stderr)
+
+    def test_the_union_over_the_real_suite_is_its_module_list(self):
+        """No job is run: the selections of the repository's own tests, with the committed
+        durations, cover the real module list once (the control is a non-empty list)."""
+        modules = rtp.discover_modules()
+        self.assertGreater(len(modules), 200)
+        timing = rtp.timing_modules(modules)
+        sizes = {m: os.path.getsize(rtp.module_path(m)) for m in modules}
+        weight = rtp.weights(modules, rtp.load_durations(rtp.SHARD_DURATIONS_FILE), sizes)
+        for count in (4, 6, 8):
+            with self.subTest(count=count):
+                flat = [m for i in range(1, count + 1)
+                        for m in rtp.select_shard(modules, timing, weight, i, count)]
+                flat += rtp.select_shard(modules, timing, weight, rtp.TIMING_SHARD, None)
+                self.assertEqual(sorted(flat), modules)
 
 
 if __name__ == '__main__':

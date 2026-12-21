@@ -49,8 +49,12 @@ from whisperwriter.ui.theme import (
     PARTIAL_TEXT_OPACITY, SEMANTIC_REM_PX, SESSION_TEXT_MAX_LINES, TRANSCRIPT_BOX_TEXT,
 )
 from whisperwriter.ui.tokens import (
-    SPINNER_FRAME_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
+    DURATION_BASE_MS, SPINNER_FRAME_MS, TRANSCRIPT_SPINNER_GAP_EM, TYPING_CATCH_UP_MS, TYPING_CHAR_MS,
 )
+
+# #234 round 3: how long a take's final text stays whole after its last step before the box
+# closes. WhisperNib's own choice (the scale's base step), so the last settled character is seen.
+CLOSE_DWELL_MS = DURATION_BASE_MS
 from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.spinner import NibSpinnerPainter
 
@@ -169,6 +173,7 @@ class TranscriptBox(QWidget):
         self._target = []           # per character of _text: 1.0 settled, 0.0 provisional (#71)
         self._screen = []           # what is drawn: [grapheme, settled] per character (#234)
         self._plan = []             # the steps that turn _screen into _text (#234, see _take_new_text)
+        self._then_close = None     # close_when_done's callback while it waits for the animation
         self._reduced_motion = lambda: motion.motion_reduced()     # looked up each time: patchable
         self._lines = []
         self._wrap_width = 0
@@ -386,13 +391,7 @@ class TranscriptBox(QWidget):
             grey = [(len(text), len(text) + len(provisional))]
         text = text + provisional
         if not text:
-            self._text, self._ends, self._lines = '', [], []
-            self._target, self._screen, self._plan = [], [], []
-            self._square = frozenset()
-            self._placement = None
-            self._timer.stop()
-            self._spin_timer.stop()
-            self.hide()
+            self._close()
             return
         target = [1.0] * len(text)
         for start, end in grey:
@@ -400,9 +399,37 @@ class TranscriptBox(QWidget):
         self._placement = (font, label_rect, above, screen)
         self._typing_ms = typing_ms
         if text != self._text or target != self._target:
+            self._then_close = None         # a new text: whoever asked for the close asks again
             self._take_new_text(text, target)
         self._relayout()
         self._sync_spinner_timer()
+
+    def _close(self):
+        self._text, self._ends, self._lines = '', [], []
+        self._target, self._screen, self._plan = [], [], []
+        self._then_close = None
+        self._square = frozenset()
+        self._placement = None
+        self._timer.stop()
+        self._spin_timer.stop()
+        self.hide()
+
+    def close_when_done(self, then=None):
+        """Close once the animation has reached the text placed last and that text has stood whole
+        for CLOSE_DWELL_MS (#234 round 3: the end of a take is one more update, so its last
+        characters settle, and are seen, before the box goes). With nothing left to animate (less
+        motion, no typing, or already there) it closes at once, as it always did. `then()` is
+        called when it closes; a new text cancels the request."""
+        if self._plan:
+            self._then_close = then or (lambda: None)
+            return
+        self._close()
+        if then is not None:
+            then()
+
+    def closing(self):
+        """Whether the box closes when its animation is done (close_when_done)."""
+        return self._then_close is not None
 
     def shown_text(self):
         """The text drawn now: all of it once the animation is over; on the way, the old text with
@@ -421,14 +448,22 @@ class TranscriptBox(QWidget):
     def advance_typing(self):
         """Take the next step (#234): recolour, overtype, insert or remove one user-perceived
         character; the box is laid out again, and the timer is re-armed while steps still wait. The
-        timer calls this; tests call it directly. Returns whether a step was taken."""
+        timer calls this; tests call it directly. Returns whether a step was taken. After the last
+        step of a text the box was asked to close (close_when_done), the timer comes back once more,
+        CLOSE_DWELL_MS later, and that call closes it: the final text is seen whole."""
         if not self.typing_pending():
             self._timer.stop()
+            if self._then_close is not None:
+                then = self._then_close
+                self._close()
+                then()
             return False
         self._apply(self._plan.pop(0))
         self._relayout()
         if self.typing_pending():
             self._timer.start(self._step_ms)
+        elif self._then_close is not None:
+            self._timer.start(CLOSE_DWELL_MS)
         else:
             self._timer.stop()
         return True

@@ -23,7 +23,7 @@
    "麻糬口味很Q",
    "一定iPad溫開水"
   ],
-  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence"
+  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence; ends with the take end (#234 round 3)"
  },
  "events": [
   {
@@ -190,6 +190,15 @@
    "t": 32.27,
    "kind": "recognising",
    "on": false
+  },
+  {
+   "t": 32.464,
+   "kind": "session_end"
+  },
+  {
+   "t": 32.464,
+   "kind": "status",
+   "status": "idle"
   }
  ]
 }

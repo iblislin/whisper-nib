@@ -11,7 +11,7 @@
   "sentences": [
    "出席人員可否增加為一百二十人"
   ],
-  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence"
+  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence; ends with the take end (#234 round 3)"
  },
  "events": [
   {
@@ -19,6 +19,21 @@
    "kind": "preview",
    "final": "",
    "provisional": "出席人員可否增加為一百二十人出席人員可否增加為一百二十人出席人員可否增加為一百二十人出席人員可否"
+  },
+  {
+   "t": 5.508,
+   "kind": "status",
+   "status": "transcribing"
+  },
+  {
+   "t": 6.308,
+   "kind": "status",
+   "status": "idle"
+  },
+  {
+   "t": 6.308,
+   "kind": "result",
+   "text": "出席人員可否增加為一百二十人"
   }
  ]
 }
