@@ -42,9 +42,9 @@ stay in the same table, so they line up with the columns above, and a closed row
 the column widths:
 
      最新
-     r6 q8_0 ...
-     > 舊版  4 個模型，1 個已下載
-     r4 q8_0 ...          (while open)
+     r7.1 q8_0 ...
+     > 舊版  6 個模型，1 個已下載
+     r6 q8_0 ...          (while open)
 
 It opens by itself, with no slide while the list is built and with one after that, when a row the
 user works with comes into it (the model in use, which is also what a row picked with 「使用」 or a

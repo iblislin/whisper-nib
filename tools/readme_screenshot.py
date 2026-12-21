@@ -42,7 +42,7 @@ VIRTUAL_SCREEN = (1600, 1100)       # logical px; the window is its own default 
 
 # What the page shows. Plain, generic values: a healthy local whisper.cpp setup.
 # The newest round, as the app's model list names it (models.ROUNDS[0].name; a test keeps them equal).
-MODEL_NAME = 'whisper-turbo-zhtw r6'
+MODEL_NAME = 'whisper-turbo-zhtw r7.1'
 DEVICE_NAME = 'GPU (Vulkan)'
 ACTIVATION_KEY = 'ctrl_right'     # the config format; 'right ctrl' showed as an invalid key
 LAST_TRANSCRIPTION_S = 0.8
