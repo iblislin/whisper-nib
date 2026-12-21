@@ -162,7 +162,7 @@ class Render(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             self.assertEqual(sorted(os.listdir(out)), ['en-continuous.png', 'en-correction.png'])
             width, height = png_size(os.path.join(out, 'en-correction.png'))
-            self.assertEqual(height, 820)               # the window's default height at ratio 1
+            self.assertEqual(height, shots.CORRECTION_HEIGHT)   # the page's own height at ratio 1
             self.assertGreater(width, 800)
             width, height = png_size(os.path.join(out, 'en-continuous.png'))
             self.assertTrue(500 < width < 1400 and 100 < height < 400, (width, height))

@@ -67,9 +67,11 @@ PAGE_SCALE = 1.0
 DAY = datetime.date(2026, 12, 14)             # a fixed day: the pictures do not depend on today
 SERVER = 'https://asr.example.com/v1'   # the example server of the API picture
 SETTLE_S = 5.0
+TRANSITION_S = 0.8            # longer than the fomantic-qt default transition (0.1 s) with a wide margin
 BACKDROP = '#f4f4f4'            # what the REC label and its box are drawn on (they float over any window)
 TRANSCRIPTS_HEIGHT = 1340     # the page is long (one column): drop zone, queue, list, the open
                                # transcript and, last, its export toolbox
+CORRECTION_HEIGHT = 1000     # the page grew in 0.3.6 (training skill buttons and a note above the statistics)
 STATUS_HEIGHT = 1075         # logical px: tall enough for the heatmap, the table and the chart
 
 # What the pictures say. One synthetic text set per language: neutral office sentences.
@@ -293,8 +295,15 @@ class Shooter:
                 return
         raise RuntimeError('no such tab')
 
-    def grab(self, widget):
+    def grab(self, widget, settle_s=TRANSITION_S):
+        """The widget as an image, after its transitions ran out: fomantic-qt fades a menu item's
+        background and colour when the current page changes (0.14.0), so a grab right after the
+        switch caught the old sidebar row still lit and the new one half drawn."""
         self.pump(8)
+        end = time.monotonic() + settle_s
+        while time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.01)
         return widget.grab().toImage()
 
     # the shots -----------------------------------------------------------------------------------
@@ -316,7 +325,7 @@ class Shooter:
         from whisperwriter.ui import correction_panel as cpn
         folder = os.environ[cpn.RECORDINGS_DIR_ENV]
         write_recordings(folder, self.language)
-        with self.main_window() as window:
+        with self.main_window(height=CORRECTION_HEIGHT) as window:
             page = window.correction_page
             self.open_tab(window, window.tabs.widget(window.correction_index))
             panel = page.panel
