@@ -71,7 +71,7 @@ class Walk(unittest.TestCase):
         self.assertTrue({'模型', '錄音', '後處理', '其他', '更新', '關於', '診斷', '修正'} <= titles, titles)
 
     def test_the_walk_reports_states_for_widgets_it_knows_have_them(self):
-        buttons = [r for r in self.rows if r.key() == 'QPushButton[primary]']      # the play button
+        buttons = [r for r in self.rows if r.key() == 'semantic_qt._TabButton[vtab]']      # a raw button
         self.assertTrue(buttons)
         self.assertTrue(all({'hover', 'focus', 'pressed', 'disabled'} <= r.states for r in buttons))
         self.assertTrue(any('item:hover' in r.sub_states for r in self.rows if r.key() == 'QListView'))

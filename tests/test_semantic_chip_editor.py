@@ -158,7 +158,7 @@ class DeleteAndAdd(Base):
         e.set_text('')
         e.add_inputs[0][1].setText('Docker')
         self.assertEqual(e.add_button.text(), '')
-        self.assertEqual(e.add_button.icon_name, 'plus')
+        self.assertEqual(e.add_button.icon_name(), 'plus')
         self.assertIsNotNone(e.add_button.icon_rect())
         e.add_button.click()
         self.assertEqual(e.items(), ['Docker'])

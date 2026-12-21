@@ -14,16 +14,16 @@ positions and peak levels in, and listens to `playPauseRequested` / `seekRequest
 - `AudioTimeline`: [play/pause button] [waveform] [0:03 / 0:12]. `setMessage(text)` puts a
   message (e.g. a missing file) where the waveform was and disables the button.
 
-Self-contained like the rest of the package: PySide6 and the standard library only.
+The play / pause button is fomantic-qt's circular button (`ui/widgets/buttons.py`).
 """
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedWidget, QWidget,
+    QHBoxLayout, QLabel, QSizePolicy, QStackedWidget, QWidget,
 )
 
 from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.stylesheet import PRIMARY_VARIANT, VARIANT
+from .buttons import Button
 from .colour import qcolor
 
 # The unplayed bars' colour and the bar / gap / playhead widths (px at the 14 px rem, scaled)
@@ -31,6 +31,7 @@ from .colour import qcolor
 from whisperwriter.ui.tokens import WAVE_BAR_PX, WAVE_GAP_PX, WAVE_PLAYHEAD_PX, WAVE_UNPLAYED  # noqa: E402
 
 SEEK_STEP_MS = 1000
+PLAY_ICON, PAUSE_ICON = 'play', 'pause'      # the app's Phosphor icons (assets/phosphor/)
 
 
 def format_time(ms):
@@ -216,15 +217,14 @@ class AudioTimeline(QWidget):
     playPauseRequested = Signal()
     seekRequested = Signal(int)
 
-    def __init__(self, play_icon, pause_icon, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self._play_icon, self._pause_icon = play_icon, pause_icon
         self._playing = False
         self._duration = 0
         self._position = 0
 
-        self.play_button = QPushButton()
-        self.play_button.setProperty(VARIANT, PRIMARY_VARIANT)
+        # `.ui.circular.icon.button`: fomantic-qt's circular button, its icon changed by set_icon
+        self.play_button = Button('', 'primary', icon=PLAY_ICON, circular=True)
         # NoFocus: Enter/Space aimed at the text box must never press it; the owner gives it
         # a keyboard shortcut instead.
         self.play_button.setFocusPolicy(Qt.NoFocus)
@@ -258,22 +258,12 @@ class AudioTimeline(QWidget):
         return max(1, self.fontInfo().pixelSize())
 
     def diameter(self):
-        """`.ui.circular.icon.button`: a 1em icon plus the icon button's padding all round."""
-        return tokens.px(1 + 2 * tokens.ICON_BUTTON_PADDING_EM[0], self._base_px())
-
-    def icon_px(self):
-        """The icon's logical size (Semantic `i.icon` is 1em); the owner picks its weight."""
-        return tokens.px(1, self._base_px())
+        """The circle's side: a 1em icon plus the icon button's padding all round."""
+        return self.play_button.sizeHint().height()
 
     def _apply_metrics(self):
         base = self._base_px()
-        d = self.diameter()
-        self.play_button.setFixedSize(d, d)
-        self.play_button.setIconSize(QSize(self.icon_px(), self.icon_px()))
-        # Circular: the radius is half the side; the icon is centred, so no padding.
-        self.play_button.setStyleSheet(
-            f'QPushButton {{ border-radius: {d // 2}px; padding: 0px; }}')
-        self.waveform.setFixedHeight(d)
+        self.waveform.setFixedHeight(self.diameter())
         self.layout().setSpacing(tokens.px(0.5, base))
         # Room for the widest time this duration can show, so the label never jitters.
         widest = format_time(self._duration).translate(str.maketrans('0123456789', '8' * 10))
@@ -287,10 +277,6 @@ class AudioTimeline(QWidget):
 
     # -- state -----------------------------------------------------------------------
 
-    def setIcons(self, play_icon, pause_icon):
-        self._play_icon, self._pause_icon = play_icon, pause_icon
-        self._show_icon()
-
     def setPlaying(self, playing):
         self._playing = bool(playing)
         self._show_icon()
@@ -299,7 +285,7 @@ class AudioTimeline(QWidget):
         return self._playing
 
     def _show_icon(self):
-        self.play_button.setIcon(self._pause_icon if self._playing else self._play_icon)
+        self.play_button.set_icon(PAUSE_ICON if self._playing else PLAY_ICON)
 
     def setDuration(self, ms):
         self._duration = max(0, int(ms))

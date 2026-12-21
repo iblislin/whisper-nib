@@ -66,7 +66,6 @@ from whisperwriter import ct2_models
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.message import Message
-from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.table import Block, Table, group
@@ -202,29 +201,6 @@ class StateCell(QWidget):
             row.set_bytes(done, total)
 
 
-class _ActionCell(QWidget):
-    """The cell of a row's action button. A fomantic-qt button has its icon from construction on,
-    so the row's button is made again when its state needs another icon (the download arrow, or
-    none); the cell holds whichever is current."""
-
-    def __init__(self, make_button):
-        super().__init__()
-        self._make = make_button
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.button = None
-        self.set_icon(None)
-
-    def set_icon(self, icon):
-        if self.button is not None and self.button.icon_name == icon:
-            return self.button
-        old, self.button = self.button, self._make(icon)
-        self.layout().addWidget(self.button)
-        if old is not None:
-            detach(old, delete=True)
-        return self.button
-
-
 class ModelList(QWidget):
     """The block itself. `path_value()` is the model path field's current value (None when
     unset); `useRequested(path)` asks the owner to put `path` into that field."""
@@ -251,8 +227,7 @@ class ModelList(QWidget):
         self.table = Table(headers, collapsing=self.collapsing_columns())
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
-        self._cells_of_buttons = {}  # key -> the row's _ActionCell
-        self._buttons = {}          # key -> its current Button
+        self._buttons = {}          # key -> its Button
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
@@ -275,13 +250,12 @@ class ModelList(QWidget):
                 rows.append(group(title, collapsible=folded))
             for spec in members:
                 cell = StateCell(wrap=self.compact)
-                action = _ActionCell(lambda icon, key=spec.key: self._make_button(key, icon))
+                button = self._make_button(spec.key)
                 self._cells[spec.key] = cell
-                self._cells_of_buttons[spec.key] = action
-                self._buttons[spec.key] = action.button
+                self._buttons[spec.key] = button
                 self.row_of[spec.key] = len(rows)
                 # the state fills its cell and wraps at a space in a narrow window (a block)
-                rows.append([self.row_name(spec), DASH, Block(cell), action])
+                rows.append([self.row_name(spec), DASH, Block(cell), button])
         self.table.set_rows(rows)
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
@@ -475,8 +449,8 @@ class ModelList(QWidget):
         """The row's fomantic-qt DownloadRow: hidden unless it downloads."""
         return self._cells[key].download
 
-    def _make_button(self, key, icon):
-        button = Button(icon=icon)
+    def _make_button(self, key):
+        button = Button()
         button.setObjectName(f'model_list_{key}_button')
         button.setAutoDefault(False)
         button.clicked.connect(lambda _checked=False: self.act(key))
@@ -584,13 +558,9 @@ class ModelList(QWidget):
         cell.show_text(tr(STATE_TEXT[state]), tip)
 
     def _show_button(self, spec, state, can_download):
+        button = self._buttons[spec.key]
         # the download arrow belongs to the states that offer a download
-        wants_icon = 'download-simple' if state in ('absent', 'mismatch', 'failed') else None
-        hidden = self._buttons[spec.key].isHidden()
-        button = self._cells_of_buttons[spec.key].set_icon(wants_icon)
-        self._buttons[spec.key] = button
-        if hidden:
-            button.hide()
+        button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
         if state == 'in_use':
             button.hide()
             return

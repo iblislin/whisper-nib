@@ -328,13 +328,8 @@ class RecentErrorsBlock(QWidget):
             action.setData(kind)
             action.triggered.connect(lambda _checked=False, k=kind: self._arm(k))
             self._trigger_menu.addAction(action)
-        # fomantic-qt's button has no menu: a click opens the menu under it (QPushButton.setMenu)
-        self.trigger_button.clicked.connect(self._open_trigger_menu)
+        self.trigger_button.set_menu(self._trigger_menu)         # a press opens it under the button
         buttons.addWidget(self.trigger_button)
-
-    def _open_trigger_menu(self):
-        button = self.trigger_button
-        self._trigger_menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
 
     def trigger_actions(self):
         """The menu's actions, one per simulate.KINDS, each carrying its kind as data."""

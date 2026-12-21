@@ -9,15 +9,15 @@ variant and state (colours, the one box size, the 100 ms transitions, the focus 
 the faded disabled state), the icon forms, the loading ring (`Button.set_loading`) and the
 `ui labeled button`. What this module adds:
 
-* `Button`: a subclass of fomantic-qt's `Button` with the app's variants (`default`, `primary`,
-  `basic`, and `red`, the destructive action: fomantic-qt has no red button, so it is the primary
-  button's style with the app's red tokens, through `style_now` and `resolve_style`), an
-  accessible name for a button that shows only an icon, and the `autoDefault` / `default`
-  flags the windows' specs read;
+* `Button`: a subclass of fomantic-qt's `Button` that takes the app's icon names (`icon='trash'`,
+  `set_icon`, `icon_name()`), changes its variant after it exists (`set_variant`), names an
+  icon-only button by its tooltip, and keeps the `autoDefault` / `default` flags the windows'
+  specs read. The variants (default, primary, basic, red), `active`, `circular`, `set_menu` and
+  `set_loading` are fomantic-qt's;
 * `app_icon(name)`: the app's Phosphor files (`assets/phosphor/`) as icon names fomantic-qt's
   buttons accept (`fomantic_qt.icon.register`);
 * `Buttons`: `ui buttons` for ACTIONS, every button its own tab stop, only the outer corners round;
-* `ButtonGroup`: `ui buttons` that CHOOSE one state. The chosen member is the primary button; the
+* `ButtonGroup`: `ui buttons` that CHOOSE one state. The chosen member is the primary button, `active`; the
   group is ONE tab stop: Left / Right / Up / Down move the selection (no wrap), Home / End jump to
   the first and last choosable option, and the chosen member takes the focus colour while the
   group has the focus. An option can be greyed out (`set_option_enabled`) or hidden
@@ -26,29 +26,19 @@ the faded disabled state), the icon forms, the loading ring (`Button.set_loading
   basic label that carries its unit).
 """
 import os
-from dataclasses import replace
 
 from fomantic_qt import icon as fomantic_icon
 from fomantic_qt.button import Button as FomanticButton
 from fomantic_qt.button import LabeledButton as FomanticLabeledButton
-from fomantic_qt.button import colour
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from whisperwriter import app_paths
-from whisperwriter.semantic_qt.detach import detach
-from whisperwriter.ui import tokens
 
 __all__ = ['Button', 'ButtonGroup', 'Buttons', 'LabeledButtonGroup', 'app_icon', 'is_loading',
            'set_loading']
 
 VARIANTS = ('default', 'primary', 'basic', 'red')
-
-# `ui red button` (button.css `.ui.red.button`): the primary button's cascade with the red of
-# the app's tokens. The disabled state keeps the colour and fades the whole button, as a disabled
-# primary one does (0.45 of RED over white is #EF9E9E, the old stylesheet's disabled red).
-_RED = {'default': tokens.RED, 'hover': tokens.RED_HOVER, 'focus': tokens.RED_FOCUS,
-        'active': tokens.RED_ACTIVE, 'disabled': tokens.RED}
 
 
 def app_icon(name):
@@ -62,26 +52,43 @@ def app_icon(name):
     return registered
 
 
+def _icon_for_fomantic(name):
+    """`name` as a fomantic-qt component takes it: its own icon names as they are, the app's
+    Phosphor icons registered first (`app_icon`)."""
+    if name is None or fomantic_icon.is_known(name):
+        return name
+    return app_icon(name)
+
+
 class Button(FomanticButton):
     """`Button(text, variant, parent, icon=...)`. `icon` is the name of one of the app's
-    Phosphor icons (`app_icon`) or of a fomantic-qt icon. A button with an icon and no text is a
-    `ui icon button`; its tooltip is its accessible name."""
+    Phosphor icons (`app_icon`) or of a fomantic-qt icon; `set_icon` changes it later. The
+    variants are fomantic-qt's: default, primary, basic and red (the destructive action).
+    A button with an icon and no text is a `ui icon button`; its tooltip is its accessible name."""
 
     def __init__(self, text='', variant='default', parent=None, *, icon=None, labeled=False,
-                 icon_side='left'):
+                 icon_side='left', circular=False):
         if variant not in VARIANTS:
             raise ValueError(f'variant must be one of {VARIANTS}, not {variant!r}')
-        self._red = variant == 'red'
-        self.icon_name = icon       # what was asked for; fomantic-qt fixes the icon at construction
+        self._asked_icon = icon     # what was asked for, by the app's name
         self.group_focus = False    # the chosen member of a group that has the focus
         self._auto_default = False
         self._default = False
-        if icon is not None and icon not in fomantic_icon.PHOSPHOR:
-            icon = app_icon(icon) if not fomantic_icon.is_known(icon) else icon
-        super().__init__(text, 'primary' if self._red else variant, parent, icon=icon,
-                         labeled=labeled, icon_side=icon_side)
+        super().__init__(text, variant, parent, icon=_icon_for_fomantic(icon), labeled=labeled,
+                         icon_side=icon_side, circular=circular)
         self.kind = variant
         self._name_from_tooltip = bool(icon and not text)
+
+    # -- the icon, by the app's names -------------------------------------------------------
+    def icon_name(self):
+        """The icon as the app named it (`'trash'`), or None."""
+        return self._asked_icon
+
+    def set_icon(self, name):
+        """Change the icon of a button that exists (None removes it)."""
+        super().set_icon(_icon_for_fomantic(name))
+        self._asked_icon = name
+        self._name_from_tooltip = bool(name and not self.text())
 
     # -- the app's variants ---------------------------------------------------------------
     def set_variant(self, variant):
@@ -89,13 +96,14 @@ class Button(FomanticButton):
         is the one to click). The new look is there at once, with no fade."""
         if variant not in VARIANTS:
             raise ValueError(f'variant must be one of {VARIANTS}, not {variant!r}')
-        self._red = variant == 'red'
-        self.variant = 'primary' if self._red else variant
+        self.variant = variant
         self.kind = variant
         self._restyle_now()
 
     def set_group_focus(self, focused):
-        """The chosen member of a group draws the focus colour while the group has the focus."""
+        """The chosen member of a group draws the focus colour while the group has the focus
+        (fomantic-qt's `active` look does not change with the focus, so a keyboard user would
+        not see it)."""
         if bool(focused) != self.group_focus:
             self.group_focus = bool(focused)
             self._restyle_now()
@@ -111,12 +119,6 @@ class Button(FomanticButton):
         if self.group_focus and state in ('default', 'hover'):
             return 'focus'
         return state
-
-    def style_now(self):
-        style = super().style_now()
-        if not self._red:
-            return style
-        return replace(style, background=colour(_RED[self.state()]))
 
     # -- what a QPushButton had and the windows read ----------------------------------------
     def setAutoDefault(self, flag):  # noqa: N802
@@ -184,21 +186,6 @@ class Buttons(QWidget):
         self.buttons.append(button)
         self._refresh_corners()
         return button
-
-    def replace_button(self, old, new):
-        """Put `new` where `old` is (same place, same visibility); `old` is deleted. A
-        fomantic-qt button has its icon from construction on, so a button whose icon changes
-        is made again."""
-        index = self.buttons.index(old)
-        self.layout().replaceWidget(old, new)
-        self.buttons[index] = new
-        if id(old) in self._hidden:
-            self._hidden.discard(id(old))
-            self._hidden.add(id(new))
-        new.setVisible(id(new) not in self._hidden)
-        detach(old, delete=True)
-        self._refresh_corners()
-        self.updateGeometry()
 
     def set_visible(self, button, visible):
         """Show or hide one button of the group (#122: the folder button joins 「匯出…」 only once
@@ -318,9 +305,6 @@ class ButtonGroup(QWidget):
         """The selected label (compatibility with QComboBox-style callers)."""
         return self.buttons[self._index].text() if self._index >= 0 else ''
 
-    def _member_variant(self, selected):
-        return 'primary' if selected else 'default'
-
     def _select(self, value, user):
         if value not in self._values:
             return
@@ -328,8 +312,7 @@ class ButtonGroup(QWidget):
         changed = index != self._index
         self._index = index
         for i, button in enumerate(self.buttons):
-            button.set_variant(self._member_variant(i == index))
-            button.set_group_focus(i == index and self.hasFocus())
+            self._show_member(button, i == index and self.hasFocus(), i == index)
         if user:
             self.setFocus(Qt.MouseFocusReason)
         if changed:
@@ -350,9 +333,16 @@ class ButtonGroup(QWidget):
         else:
             super().keyPressEvent(event)
 
+    def _show_member(self, button, focused, chosen):
+        """The chosen member is the primary button, `active` (fomantic-qt's look of the chosen
+        member of a group), and draws the focus colour instead while the group has the focus."""
+        button.set_variant('primary' if chosen else 'default')
+        button.set_active(chosen and not focused)
+        button.set_group_focus(focused)
+
     def _refresh_focus_look(self):
         for i, button in enumerate(self.buttons):
-            button.set_group_focus(i == self._index and self.hasFocus())
+            self._show_member(button, i == self._index and self.hasFocus(), i == self._index)
 
     def focusInEvent(self, event):  # noqa: N802
         super().focusInEvent(event)

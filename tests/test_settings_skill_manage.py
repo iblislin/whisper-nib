@@ -245,7 +245,7 @@ class StateTexts:
         self.open_page()
         trash = self.trash()
         self.assertEqual(trash.text(), '')
-        self.assertEqual(trash.icon_name, 'trash')
+        self.assertEqual(trash.icon_name(), 'trash')
         self.assertIsNotNone(trash.icon_rect())
         self.assertEqual(trash.kind, 'red')
         word = self.expect('Remove from Claude Code', '從 Claude Code 移除')
@@ -461,12 +461,7 @@ class BuiltOnce(Case):
             APP.processEvents()
             self.settle()
             self.assertEqual(self.widgets(), before_count)
-            # a fomantic-qt button has its icon from construction on: the main button is made
-            # again, in its place, when the state needs another icon, and not otherwise
-            if self.main().icon_name == main.icon_name:
-                self.assertIs(self.main(), main)
-            main = self.main()
-            self.assertIs(self.main(), self.group.main_button)
+            self.assertIs(self.main(), main)
             self.assertIs(self.trash(), trash)
         self.assertEqual(len(self.group.findChildren(QWidget)), group_children)
         self.assertEqual(self.group.state(), skill_install.NOT_INSTALLED)    # control: the states did change

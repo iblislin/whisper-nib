@@ -560,7 +560,7 @@ class OpenFolderButton(Case):
         box = self.toolbox(show=True)
         button = box.open_folder_button
         self.assertEqual(button.text(), '')
-        self.assertEqual(button.icon_name, 'folder-open')
+        self.assertEqual(button.icon_name(), 'folder-open')
         self.assertEqual(button.kind, 'primary', 'the colour of 「匯出字幕…」')
         self.assertIsNotNone(button.icon_rect())
         use_language('zh_TW')

@@ -37,12 +37,14 @@ APP = QApplication.instance() or QApplication(sys.argv)
 
 from fomantic_qt.button import Button as FomanticButton  # noqa: E402
 from test_fomantic_theme import run_probe  # noqa: E402
+from fomantic_qt.button import EXTRA_TOKENS  # noqa: E402
 from whisperwriter.ui import tokens  # noqa: E402
 from whisperwriter.ui.widgets.buttons import (  # noqa: E402
     Button, ButtonGroup, Buttons, LabeledButtonGroup, is_loading, set_loading,
 )
 
 VARIANTS = ('default', 'primary', 'basic', 'red')
+ACTIVE_PRIMARY = EXTRA_TOKENS['primaryColorActive']      # `.ui.primary.active.button`
 OPTIONS = [('a', '1,234', 'words'), ('b', '56', 'dictations'), ('c', '7,890,123', 'tokens')]
 
 
@@ -316,16 +318,6 @@ class ActionGroup(unittest.TestCase):
         self.assertTrue(first.focusPolicy() & Qt.TabFocus and second.focusPolicy() & Qt.TabFocus)
         self.assertFalse(first.isCheckable() or second.isCheckable())
 
-    def test_a_button_can_be_replaced_in_place(self):
-        group = Buttons()
-        a, b = group.add_button(Button('a')), group.add_button(Button('b', 'red'))
-        group.set_visible(b, False)
-        new = Button('b2', 'red')
-        group.replace_button(b, new)
-        self.assertEqual(group.buttons, [a, new])
-        self.assertTrue(new.isHidden(), 'the place stays hidden')
-        self.assertEqual(a.corners, (True, True, True, True), 'the one shown button is the only')
-
 
 class Choosing(unittest.TestCase):
     def make(self, value='b', **kw):
@@ -337,6 +329,8 @@ class Choosing(unittest.TestCase):
     def test_the_chosen_member_is_primary_and_the_others_grey(self):
         group = self.make()
         self.assertEqual([b.kind for b in group.buttons], ['default', 'primary', 'default'])
+        self.assertEqual([b.active for b in group.buttons], [False, True, False],
+                         'the chosen member is `.active`')
         group.set_value('c')
         self.assertEqual([b.kind for b in group.buttons], ['default', 'default', 'primary'])
 
@@ -414,8 +408,8 @@ class Choosing(unittest.TestCase):
         self.assertEqual(chosen.style_now().background.name(), tokens.PRIMARY_FOCUS.lower())
         group.clearFocus()
         self.assertFalse(chosen.group_focus)
-        self.assertIn(chosen.style_now().background.name(),
-                      (tokens.PRIMARY.lower(), tokens.PRIMARY_HOVER.lower()))
+        self.assertEqual(chosen.style_now().background.name(), ACTIVE_PRIMARY.lower(),
+                         'unfocused, the chosen member is fomantic-qt\'s active primary')
 
     def test_a_greyed_option_is_skipped_and_keeps_its_reason(self):
         group = self.make('a')
@@ -712,6 +706,30 @@ class PublicApiOnly(unittest.TestCase):
         self.assertEqual(sorted(name for _line, name in found), ['_restyle', 'fomantic_qt._box'])
 
 
+class FomanticFeatures(unittest.TestCase):
+    """What fomantic-qt 0.11 gives the buttons, as the app uses it."""
+
+    def test_a_circular_icon_button_is_a_circle(self):
+        button = shown(self, Button('', 'primary', icon='play', circular=True))
+        self.assertTrue(button.is_circular())
+        self.assertEqual(button.width(), button.height())
+        self.assertEqual(button.corner_radius(0), button.height() / 2)
+
+    def test_a_button_with_a_menu_opens_it_under_the_button_and_shows_a_caret(self):
+        from PySide6.QtWidgets import QMenu
+        button = shown(self, Button('Trigger'))
+        plain = button.sizeHint().width()
+        menu = QMenu(button)
+        menu.addAction('one')
+        button.set_menu(menu)
+        self.assertIs(button.menu(), menu)
+        self.assertGreater(button.sizeHint().width(), plain, 'the caret takes room')
+        QTest.mousePress(button, Qt.LeftButton)
+        self.assertTrue(menu.isVisible())
+        menu.hide()
+        QTest.mouseRelease(button, Qt.LeftButton)
+
+
 class AppIcons(unittest.TestCase):
     def test_an_app_icon_name_is_accepted_by_a_fomantic_button(self):
         from whisperwriter.ui.widgets.buttons import app_icon
@@ -719,7 +737,25 @@ class AppIcons(unittest.TestCase):
         self.assertEqual(app_icon('download-simple'), name, 'registering twice is harmless')
         button = Button('下載', icon='download-simple')
         self.assertIsNotNone(button.icon_rect())
-        self.assertEqual(button.icon_name, 'download-simple')
+        self.assertEqual(button.icon_name(), 'download-simple')
+
+    def test_set_icon_changes_the_icon_of_a_button_that_exists(self):
+        button = shown(self, Button('下載', 'primary', icon='download-simple'))
+        plain = shown(self, Button('下載', 'primary'))
+        with_icon = button.sizeHint()
+        button.set_icon(None)
+        self.assertEqual((button.icon_name(), button.icon_rect()), (None, None))
+        self.assertEqual(button.sizeHint(), plain.sizeHint(), 'the same button as one made without')
+        button.set_icon('trash')
+        self.assertEqual(button.icon_name(), 'trash')
+        self.assertEqual(button.sizeHint(), with_icon, 'a different icon is as wide as the first')
+        self.assertEqual(button.kind, 'primary')
+
+    def test_an_icon_only_button_keeps_its_accessible_name_when_its_icon_changes(self):
+        button = Button('', icon='play')
+        button.set_icon('pause')
+        button.setToolTip('Play / pause')
+        self.assertEqual(button.accessibleName(), 'Play / pause')
 
     def test_a_fomantic_icon_name_is_used_as_it_is(self):
         self.assertIsNotNone(Button('', icon='check').icon_rect())

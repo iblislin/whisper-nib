@@ -8,8 +8,8 @@ Counted per element KIND (containers are not counted); the platform elements del
 
 | | harness | styled | plain | total |
 |---|---|---|---|---|
-| start of rc.5 | 5 | 46 | 7 | 58 |
-| after rc.5 | 5 | 49 | 4 | 58 |
+| start of rc.5 | 6 | 43 | 7 | 56 |
+| after rc.5 | 6 | 46 | 4 | 56 |
 
 Both rows are computed from the registry as it is now. Since #16 (Task A3) `harness` means the widget IS a `fomantic_qt` class, so the 13 elements that were `harness` (verified against a fomantic-qt harness, still drawn by `semantic_qt`) at the end of rc.5 count as `styled` in both rows until their family task of the adoption plan lands; the rc.5 figures were 13 harness / 35 styled / 4 plain.
 
@@ -29,12 +29,10 @@ States still **missing** where Fomantic defines them and the application can rea
 
 | Element | Fomantic component: variation | Status | Harness row | hover | active | focus | disabled | loading | In the walk | Fixed in rc.5 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Button (grey, primary, basic) | elements/button: ui button, ui primary button, ui basic button | styled |  | yes | yes | yes | yes | yes | seen in 17 scenes | loading: `set_loading` (button.css `.ui.loading.button`) |
-| Icon button | elements/button: ui icon button | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
+| Button (grey, primary, basic, red) | elements/button: ui button, ui primary button, ui basic button, ui icon button, ui loading button | harness | button | yes | yes | yes | yes | yes | seen in 23 scenes | loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: fomantic-qt's own padding |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 7 scenes |  |
 | Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
-| Button (red, destructive) | elements/button: ui red button | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 7 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
@@ -64,7 +62,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Modal adapter (window and plumbing) | modules/modal: ui tiny modal | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 5 scenes |  |
 | Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a modal was a bare window over the app |
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
-| Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 12 scenes |  |
+| Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 6 scenes |  |
 | Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
@@ -86,12 +84,10 @@ States still **missing** where Fomantic defines them and the application can rea
 
 Notes per element:
 
-- **Button (grey, primary, basic)**: harness after #16 F2 (fomantic-qt row `button`). KeyCaptureButton is a grey button that shows the pressed look while it records. Loading is `semantic_qt.set_loading(button, True)`: the text goes transparent (stylesheet) and a ring with a rotating arc is painted over it.
-- **Icon button**: the harness has no icon button yet
-- **Button group (choose a state)**: the harness group has a default `.active` member; a primary one is pending
-- **Labeled button group (choose a state)**: 0.2.2 #73: semantic_qt.LabeledButtonGroup, a ButtonGroup whose options are buttons with a basic label (the unit) joined to their right; the chosen one is primary; the buttons are the Button group states, the label has none
-- **Button group (actions)**: coloured members are pending in the harness. SkillButtons (ui/skill_buttons.py, #128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only red trash button
-- **Button (red, destructive)**: harness after #16 F2 (fomantic-qt row `button`). #103 the 逐字稿 page's 「刪除選取」, #128 the trash button that removes the skill from Claude Code; both icon-only (`semanticIconOnly`: the icon button's padding)
+- **Button (grey, primary, basic, red)**: #199 (#16 F2, fomantic-qt row `button`): `ui/widgets/buttons.py` `Button` is a subclass of fomantic-qt's `Button` (grey, primary, basic, red; the icon button, the icon before the text and `set_icon`, `circular`, `set_menu`, `set_loading`), every action button of the app. The red destructive button (#103, #128), the circular play button of the recording timeline, the dev menu button of the recent errors, KeyCaptureButton (it shows the pressed look while it records) and the members of a button group are these buttons too. The few raw QPushButtons left (the colour swatches, the vertical tab items, the chip delete icon) keep the stylesheet
+- **Button group (choose a state)**: #199: `ui/widgets/buttons.py` `ButtonGroup`, a row of the app's fomantic-qt buttons; fomantic-qt's own `ButtonGroup` marks the chosen member `.active` (grey) and wraps at the ends, the app's chosen one is primary, the arrows stop at the ends, Home / End jump, an option can be greyed or hidden
+- **Labeled button group (choose a state)**: 0.2.2 #73, #199: `LabeledButtonGroup`, a ButtonGroup whose options are fomantic-qt's `LabeledButton`s (a button with a basic label, the unit, joined to its right); the chosen one is primary; the buttons are the Button states, the label has none
+- **Button group (actions)**: #199: `Buttons` sets the corners (`Button.set_corners`) so only the group's outer ones are round. SkillButtons (ui/skill_buttons.py, #128) is this group for 「安裝到 Claude Code」: a grey button and an icon-only red trash button
 - **Vertical tab item**: stays app-side after #16 F7: fomantic-qt 0.8.0's `Menu` has no icon items in a vertical menu (ValueError), a fixed 15rem width, no group headers, hidden items, dot marks, keyboard focus or moving highlight; the active item's box is one widget that glides from item to item (#147), drawn by the same qss
 - **Chip delete icon**: opacity .5, 1 under the pointer (ChipEditor._DeleteButton.paintEvent); the chip is the keyboard stop
 - **Toggle**: #198 (fomantic-qt row `checkbox`, 0.8.1): `ui/widgets/toggle.py` is a `Toggle(Checkbox)` adapter that keeps `Toggle(text, checked)`; the list editor's toggle cells are `checkbox.paint_toggle`. The label text .95 black while pressed or on (checkbox.css `input:active ~ label`) is the module's own. One deviation in the adapter: Enter is not taken (the window's default button gets it; the module toggles on it)
@@ -150,31 +146,31 @@ Notes per element:
 
 Each window, page, modal, popup and open drop-down list is built offscreen at its minimum size in zh-TW with synthetic data (`tools/semantic_gap.py`). The main window's pages are all in its widget tree at once, so each widget is attributed to the page that holds it. Each line lists the element kinds found in that scene.
 
-- **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 狀態**: Activity heatmap grid, Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Field help line, Labeled button group (choose a state), Message, Page logo, Plain text, Scroll bar, Status dot, Table, Token rate chart
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 逐字稿**: Scroll bar
-- **main window / 診斷**: Button (grey, primary, basic), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
-- **main window / 關於**: Button (grey, primary, basic), Field (label above its control), Message, Plain text, Scroll bar, Table
-- **main window / 模型**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Icon button, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
-- **main window / 錄音**: Button (grey, primary, basic), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Icon button, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider, Toggle
-- **main window / 後處理**: Button (grey, primary, basic), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, Icon button, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
-- **main window / 其他**: Action input (path display), Button (grey, primary, basic), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
-- **main window / 修正**: Action input (path display), Button (grey, primary, basic), Button (red, destructive), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
-- **main window / 更新**: Button (grey, primary, basic), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Plain text, Scroll bar, Table, Toggle
-- **main window / frame**: Button (grey, primary, basic), Button group (actions), Dividing header, Dropdown list item, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
-- **correction popup**: Button (grey, primary, basic), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
-- **modal / confirm**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **modal / unapplied changes**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **modal / message**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **modal / settings upgrade (choices)**: Button (grey, primary, basic), Button group (choose a state), Download row, Field (label above its control), Field help line, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **modal / update prompt (new model)**: Download row, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
-- **updates page / question**: Button (grey, primary, basic), Download row, Message, Plain text, Table
-- **updates page / download**: Button (grey, primary, basic), Download row, Message, Plain text, Table
-- **updates page / download failed**: Button (grey, primary, basic), Download row, Message, Plain text, Table
-- **modal over a window (dimmer)**: Download row, Modal, Plain text, Scroll bar
-- **form field and progress states**: Chip, Chip delete icon, Download row, Error prompt, Field (label above its control), Field help line, Icon button, Number input, Plain text, Text input
-- **eval tool / listen**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
-- **eval tool / read**: Button (grey, primary, basic), Plain text, Plain text box, Scroll bar, Table
+- **main window / 診斷**: Button (grey, primary, basic, red), Field (label above its control), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
+- **main window / 關於**: Button (grey, primary, basic, red), Field (label above its control), Message, Plain text, Scroll bar, Table
+- **main window / 模型**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt, Field (label above its control), Field help line, Field note line, Message, Mode segment, Number input, Plain text, Scroll bar, Table, Text input, Textarea, Toggle
+- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Error prompt, Field (label above its control), Field help line, Keycap, Left labeled dropdown (icon label), Plain text, Restart badge, Right labeled number input, Scroll bar, Slider, Toggle
+- **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt, Field (label above its control), Field help line, List editor rows, Plain text, Restart badge, Right labeled number input, Scroll bar, Text input, Toggle
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Error prompt, Field (label above its control), Field help line, Message, Plain text, Restart badge, Right labeled number input, Scroll bar, Toggle
+- **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt, Field (label above its control), Field help line, History list, Keycap, Labeled input with a label on both sides, Left labeled dropdown (icon label), Message, Number input, Plain text, Plain text box, Ratio bar (two segments), Restart badge, Right labeled number input, Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
+- **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Error prompt, Field (label above its control), Field help line, Message, Plain text, Scroll bar, Table, Toggle
+- **main window / frame**: Button (grey, primary, basic, red), Button group (actions), Dividing header, Dropdown list item, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
+- **correction popup**: Button (grey, primary, basic, red), History list, Keycap, Plain text, Plain text box, Popup title strip, Scroll bar, Shortcut key table, Tray menu, Waveform seek bar
+- **modal / confirm**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
+- **modal / unapplied changes**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
+- **modal / message**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
+- **modal / settings upgrade (choices)**: Button (grey, primary, basic, red), Button group (choose a state), Field (label above its control), Field help line, Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
+- **modal / update prompt (new model)**: Button (grey, primary, basic, red), Modal, Modal adapter (window and plumbing), Plain text, Scroll bar
+- **updates page / question**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
+- **updates page / download**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
+- **updates page / download failed**: Button (grey, primary, basic, red), Download row, Message, Plain text, Table
+- **modal over a window (dimmer)**: Button (grey, primary, basic, red), Modal, Plain text, Scroll bar
+- **form field and progress states**: Button (grey, primary, basic, red), Chip, Chip delete icon, Download row, Error prompt, Field (label above its control), Field help line, Number input, Plain text, Text input
+- **eval tool / listen**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
+- **eval tool / read**: Button (grey, primary, basic, red), Plain text, Plain text box, Scroll bar, Table
 - **recording badge**: Recording badge
 - **tray menu**: Tray menu
 - **drop-down list (open)**: Dropdown list item, Scroll bar
@@ -185,21 +181,20 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:119, ui/transcripts_view.py:658 |
-| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:274, ui/api_account.py:155, ui/api_account.py:190, ui/app_window.py:189 and 29 more |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:642 |
+| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:275, ui/api_account.py:154, ui/api_account.py:189, ui/app_window.py:189 and 29 more |
 | `QLineEdit` | 3 | Text input | ui/label_stats.py:187, ui/settings_widgets.py:355, ui/settings_window.py:875 |
-| `QListWidget` | 1 | History list | ui/correction_panel.py:1058 |
-| `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1519, ui/recent_errors.py:324 |
-| `QPushButton` | 49 | Button (grey, primary, basic) | evalset/ui.py:471, ui/api_account.py:200, ui/app_window.py:233, ui/app_window.py:237 and 45 more |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:302, ui/app_window.py:200, ui/settings_window.py:417 |
+| `QListWidget` | 1 | History list | ui/correction_panel.py:1059 |
+| `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1509, ui/recent_errors.py:325 |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:200, ui/settings_window.py:418 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:166, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:630 and 21 more |
+| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:165, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:631 and 21 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
 | Element | What it needs |
 |---|---|
-| Button (grey, primary, basic) | nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) could show it while a check runs |
+| Button (grey, primary, basic, red) | nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) could show it while a check runs |
 | Table as an item view | the two buttons are painted, not `QPushButton`s: they answer the mouse and, through the row, the keyboard (Enter, Space, Ctrl+C), but are not separate stops in the tab order |
 | History list | ui/correction_panel.py still gives the list and its text boxes a widget-level stylesheet (the same values); it can be deleted |
 | Modal adapter (window and plumbing) | fomantic-qt has no mode for a modal in a window of its own, so the host is the program's |

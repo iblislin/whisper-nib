@@ -144,10 +144,11 @@ class SkillButtons(Buttons):
         self._again = False
         self._relay = WorkerRelay()         # no parent; the worker holds it too (rule 3)
         self._relay.ready.connect(self._answered)
-        self._names = names
-        self._on_main = on_main
-        self._icon = 'plus'
-        self.main_button = self._make_main(tr(INSTALL_TEXT), self._icon)
+        self.main_button = Button(tr(INSTALL_TEXT), icon='plus')
+        self.main_button.setObjectName(names[0])
+        self.main_button.setAutoDefault(False)
+        self.main_button.clicked.connect(lambda _checked=False: on_main())
+        self.main_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.remove_button = Button('', 'red', icon='trash')
         self.remove_button.setObjectName(names[1])
         self.remove_button.setAutoDefault(False)
@@ -160,14 +161,6 @@ class SkillButtons(Buttons):
         self.add_button(self.remove_button)
         self.apply(None)
 
-    def _make_main(self, text, icon):
-        button = Button(text, icon=icon)
-        button.setObjectName(self._names[0])
-        button.setAutoDefault(False)
-        button.clicked.connect(lambda _checked=False: self._on_main())
-        button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
-        return button
-
     # the state -----------------------------------------------------------------------------
     def state(self):
         """The state shown: STATE_UNKNOWN until the first answer, else the inspection's."""
@@ -179,13 +172,7 @@ class SkillButtons(Buttons):
         self.inspection = inspection
         install_tip, update_tip = self._tips() if self._tips is not None else (None, None)
         text, enabled, icon, tip = main_look(inspection, install_tip, update_tip)
-        if icon != self._icon:
-            # a fomantic-qt button has its icon from construction on: the left button is made
-            # again (same place, same object name) when the state needs another icon
-            self._icon = icon
-            old = self.main_button
-            self.main_button = self._make_main(text, icon)
-            self.replace_button(old, self.main_button)
+        self.main_button.set_icon(icon)
         self.main_button.setText(text)
         self.main_button.setEnabled(enabled)
         self.main_button.setToolTip(tip)

@@ -44,7 +44,7 @@ class RefreshButton(unittest.TestCase):
     def test_it_has_an_icon_and_no_text(self):
         self.assertEqual(self.button.text(), '')
         self.assertIsNotNone(self.button.icon_rect(), 'the icon is laid out')
-        self.assertEqual(self.button.icon_name, 'arrows-clockwise')
+        self.assertEqual(self.button.icon_name(), 'arrows-clockwise')
 
     def test_it_is_a_fomantic_icon_button(self):
         self.assertIsInstance(self.button, Button)

@@ -60,24 +60,20 @@ ELEMENTS = [
     element('Button (grey, primary, basic, red)', ['fomantic_qt.button.Button'],
             'elements/button: ui button, ui primary button, ui basic button, ui icon button, '
             'ui loading button', HARNESS, 'button', S(Y, Y, Y, Y, Y), 'painted',
-            notes='#199 (#16 F2, fomantic-qt 0.9.0 row `button`): `ui/widgets/buttons.py` `Button` '
-                  'is a subclass of fomantic-qt\'s `Button` (grey, primary, basic; the icon button, '
-                  'the icon before the text, `set_loading`), every action button of the app. The '
-                  'red destructive button (#103, #128) is the primary cascade with the app\'s red '
-                  'tokens through `style_now` (fomantic-qt has no red button), KeyCaptureButton '
-                  'shows the pressed look while it records, the members of a button group are '
-                  'these buttons too. The few raw QPushButtons left (the circular play button, '
-                  'the colour swatches, the vertical tab items, the chip delete icon) keep the '
-                  'stylesheet',
+            notes='#199 (#16 F2, fomantic-qt row `button`): `ui/widgets/buttons.py` `Button` '
+                  'is a subclass of fomantic-qt\'s `Button` (grey, primary, basic, red; the icon '
+                  'button, the icon before the text and `set_icon`, `circular`, `set_menu`, '
+                  '`set_loading`), every action button of the app. The red destructive button '
+                  '(#103, #128), the circular play button of the recording timeline, the dev '
+                  'menu button of the recent errors, KeyCaptureButton (it shows the pressed look '
+                  'while it records) and the members of a button group are these buttons too. '
+                  'The few raw QPushButtons left (the colour swatches, the vertical tab items, '
+                  'the chip delete icon) keep the stylesheet',
             fixed='loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: '
                   'fomantic-qt\'s own padding',
             was={'states': {'loading': N}},
             deferred='nothing calls `set_loading` yet: 「檢查更新」 (ui/app_window.py UpdatesBlock) '
                      'could show it while a check runs'),
-    element('Circular play button (raw)', ['QPushButton[primary]'], 'elements/button: ui icon button', STYLED,
-            None, S(Y, Y, Y, Y, NA), 'qss',
-            notes='the circular play / pause button of the recording timeline (`AudioTimeline`): '
-                  'fomantic-qt has no circular button and a button\'s icon is fixed when it is built'),
     element('Button group (choose a state)', ['semantic_qt.ButtonGroup'],
             'elements/button: ui buttons (the selected member primary)', STYLED, None,
             S(Y, Y, Y, Y, NA), 'composite',
@@ -377,7 +373,7 @@ ELEMENTS = [
             ['AboutPage', 'ActivityHeatmap', 'ApiAccountPanel', 'AppWindow', 'CorrectionPage', 'CorrectionPanel', 'CorrectionPopup',
              'Ct2ModelList', 'CursorTraceBlock', 'DiagnosticsPage', 'HotkeyListEditor', 'KeyCaps', 'LabelStats', 'ListenWindow', 'ModelList',
              'ReadWindow', 'RecentErrorsBlock', 'SettingPathField', 'SoundDeviceInput', 'StateCell', 'StatusPage', 'TokenRateChart', 'TrainingSkillRow', 'TranscriptsPage', 'UpdatesBlock', 'WinHotkeyInput',
-             'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor', '_ActionCell',
+             'WinHotkeyPanel', 'semantic_qt.AudioTimeline', 'semantic_qt.ChipEditor',
              'semantic_qt.FieldRow', 'semantic_qt.LabeledSlider', 'semantic_qt.ListEditor', 'semantic_qt.DividingHeader', 'semantic_qt._Header', 'semantic_qt.VerticalTabs',
              'semantic_qt._ChipArea',
              'semantic_qt._Column[vtabs-column]', 'QScrollArea', 'QScrollArea[vtabs-scroll]',
@@ -405,7 +401,7 @@ RAW_CLASS_ELEMENT = {
     'QListWidget': 'History list',
     'QMenu': 'Tray menu',
     'QPlainTextEdit': 'Plain text box',
-    'QPushButton': 'Circular play button (raw)',
+    'QPushButton': None,        # the colour swatch, the vertical tab item and the chip delete icon paint themselves,
     'QScrollArea': None,
     'QToolButton': 'Icon button (the stylesheet\'s QToolButton rule; the only call is the frameless '
                    'Window\'s close button, which no window uses in rc.5)',

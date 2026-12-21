@@ -1127,7 +1127,7 @@ class CorrectionPanel(QWidget):
         self.player = player if player is not None else AudioPlayer(self)
         if self.player.parent() is None:
             self.player.setParent(self)
-        self.timeline = AudioTimeline(QIcon(), QIcon())
+        self.timeline = AudioTimeline()
         self.timeline.setFont(font)
         self.play_button = self.timeline.play_button
         self.play_button.setToolTip(translate('correction_popup',
@@ -1223,11 +1223,6 @@ class CorrectionPanel(QWidget):
     def _render_icons(self):
         """(Re)render the Phosphor icons for the screen the view is on (weight by physical
         size; ui-design.md)."""
-        ratio = self.devicePixelRatioF()
-        size = self.timeline.icon_px()
-        self.timeline.setIcons(
-            phosphor_icon('play', theme.BUTTON_TEXT_INVERTED, size, ratio),
-            phosphor_icon('pause', theme.BUTTON_TEXT_INVERTED, size, ratio))
         self.shortcuts.refresh_icons()
         self._menu_icons = {}       # rendered again on the next menu (the screen may differ)
 

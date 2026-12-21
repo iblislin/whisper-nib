@@ -10,13 +10,13 @@ helpers in this package set for you.
 from .tokens import (
     BASIC_LABEL_BACKGROUND, BASIC_LABEL_BORDER, BASIC_LABEL_TEXT, LABEL_PADDING_EM, BORDER, BORDER_HOVER, BORDER_SEGMENT, BUTTON_ACTIVE, BUTTON_BACKGROUND,
     KEYCAP_EDGE_PX, BUTTON_HOVER, BUTTON_PADDING_EM, BUTTON_TEXT, BUTTON_TEXT_ACTIVE,
-    BUTTON_TEXT_HOVER, BUTTON_TEXT_INVERTED, CHECKBOX_BOX_PX, CHECKBOX_LABEL_GAP_EM,
+    BUTTON_TEXT_HOVER, CHECKBOX_BOX_PX, CHECKBOX_LABEL_GAP_EM,
     CHECKBOX_RADIUS_PX, DISABLED_TEXT, DROPDOWN_ITEM_DIVIDER, DROPDOWN_ITEM_PADDING_REM,
     DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
     LABEL_BACKGROUND, LABEL_ERROR_BACKGROUND, LABEL_ERROR_BORDER, LABEL_ERROR_TEXT, LABEL_TEXT,
     LABELED_INPUT_LABEL_PADDING_EM,
-    MENU_DIVIDER, MENU_ICON_GAP_REM, QT_MENU_ICON_RESERVE_PX, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, PRIMARY, PRIMARY_ACTIVE, PRIMARY_FOCUS, PRIMARY_HOVER, RADIUS_PX, ROW_HOVER,
+    MENU_DIVIDER, MENU_ICON_GAP_REM, QT_MENU_ICON_RESERVE_PX, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, RADIUS_PX, ROW_HOVER,
     ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
     SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
     SELECTION_BACKGROUND, SEMANTIC_REM_PX, TAB_PADDING_EM, TEXT, TEXT_STRONG, VTAB_PADDING_EM,
@@ -29,8 +29,6 @@ from .tokens import (
 )
 from .tokens import (
     KEYCAP_FONT_EM, KEYCAP_PADDING_EM, LIGHT_TEXT,
-    PRIMARY_DISABLED,
-    PRIMARY_DISABLED_TEXT,
 )
 
 # Buttons opt into a colour variant with this property, e.g.
@@ -100,7 +98,8 @@ def _base_sheet(base_px, checkmark_url, caret_url, menu_font_px, label_font_px, 
                 pad, box, gap, arrow, dropdown_arrow_box, edge, check, caret, caret_up,
                 tooltip_pad, thumb_min, menu_icon_left, menu_text_left, **_unused):
     return f"""
-/* --- button.css: .ui.button (no border, no bottom edge: Fomantic's inset shadow has a 0 offset) --- */
+/* --- button.css: .ui.button for the raw QPushButtons that are left (the colour swatches; the app's
+   buttons are fomantic-qt's, #199); no border, no bottom edge: Fomantic's inset shadow has a 0 offset --- */
 QPushButton {{
     background-color: {BUTTON_BACKGROUND};
     color: {BUTTON_TEXT};
@@ -120,17 +119,6 @@ QPushButton:pressed {{
 QPushButton:disabled {{
     background-color: {BUTTON_BACKGROUND};
     color: {DISABLED_TEXT};
-}}
-QPushButton[{VARIANT}="{PRIMARY_VARIANT}"] {{
-    background-color: {PRIMARY};
-    color: {BUTTON_TEXT_INVERTED};
-}}
-QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:hover {{ background-color: {PRIMARY_HOVER}; }}
-QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:focus {{ background-color: {PRIMARY_FOCUS}; }}
-QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:pressed {{ background-color: {PRIMARY_ACTIVE}; }}
-QPushButton[{VARIANT}="{PRIMARY_VARIANT}"]:disabled {{
-    background-color: {PRIMARY_DISABLED};
-    color: {PRIMARY_DISABLED_TEXT};
 }}
 /* .ui.icon.button for QToolButton (e.g. a tab bar's scroll arrows) */
 QToolButton {{

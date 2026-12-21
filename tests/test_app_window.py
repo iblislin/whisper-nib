@@ -190,7 +190,7 @@ class CorrectionPage(unittest.TestCase):
         """rc.6 item 18(d): Phosphor arrow-square-out before the text, drawn by fomantic-qt's
         button (1 em, in the text colour; the weight follows the physical size, its own rule)."""
         button = self.w.findChild(Button, 'correction_open_popup_button')
-        self.assertEqual(button.icon_name, 'arrow-square-out')
+        self.assertEqual(button.icon_name(), 'arrow-square-out')
         icon, text_x = button.icon_rect(), button.text_x()
         self.assertIsNotNone(icon)
         self.assertLess(icon.right(), text_x, 'the icon is before the text')

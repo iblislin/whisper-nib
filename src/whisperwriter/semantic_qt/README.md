@@ -43,7 +43,7 @@ dropdown / number-input carets are passed in as PNG paths.
 
 | Component | Semantic UI counterpart | Notes |
 |---|---|---|
-| `build_stylesheet` | `button` (the plain and `primary` rules of the few raw `QPushButton`s left: the play button, the swatches, the path field's neighbours), `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
+| `build_stylesheet` | `button` (the plain rule of the few raw `QPushButton`s left: the colour swatches), `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
 | ~~`Table`~~ | moved to `whisperwriter.ui.widgets.table` (#205) | the app's table over fomantic-qt's `fomantic_qt.table.Table`, every cell painted by it; group rows, collapsible ones (#188), cell tooltips, row activation |
 | ~~`Buttons` / `ButtonGroup` / `LabeledButtonGroup` / `set_loading`~~ | moved to `whisperwriter.ui.widgets.buttons` (#199) | fomantic-qt's `Button` (every variant, the icon forms, the loading ring) and `LabeledButton` behind the app's call shapes; the chosen member of a group is primary, the group is one tab stop |
 | `AttachedSegment` | `ui bottom attached segment` | A container (`content_layout`) that joins the top attached element above it: `#D4D4D5` border with none on top, bottom corners round, `1em` padding (segment.css); no bottom shadow (QSS draws none) |
