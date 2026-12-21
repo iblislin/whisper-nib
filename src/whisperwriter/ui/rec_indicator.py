@@ -415,6 +415,9 @@ class RecIndicator(QWidget):
         self._session_text = ''                      # what the continuous session has said so far (#75)
         self._preview = ('', '')                     # the live Whisper preview: (final, provisional) (#71)
         self._held = []                              # previews of cut segments awaiting their text (#234)
+        self._handover = False                       # a take ended: its preview awaits the result (#234)
+        self._finishing = False                      # the box shows the final text, then closes (#234)
+        self._result = ''                            # a one-take's final text while it settles (#234)
         self._recognising = False                    # a segment is being recognised: a spinner (#108)
         self._transcript_font_source = transcript_font_source or self._configured_transcript_font
         self._transcript_typing_source = transcript_typing_source or self._configured_transcript_typing
@@ -476,8 +479,16 @@ class RecIndicator(QWidget):
         self._error_reason = None           # one error's, whatever status comes next
         # only the visible label turning from REC into Transcribing is animated
         morph = status == 'transcribing' and self._status == 'recording' and self.isVisible()
+        # #234 round 3: the end of a take is one more update. The preview on screen stays (held)
+        # while the full pass runs, with the spinner after it, and becomes the final text.
+        handover = []
+        if status == 'transcribing' and self._status == 'recording':
+            handover = self._held + ([self._preview] if self._preview != ('', '') else [])
         self._status = status
-        self._present(text, *style, wave=recording, morph=morph)
+        if handover:
+            self._held, self._preview = handover, ('', '')
+            self._handover, self._recognising = True, True
+        self._present(text, *style, wave=recording, morph=morph, keep_held=bool(handover))
         if recording:
             self.pulse.start()
         if status == 'error':
@@ -656,12 +667,57 @@ class RecIndicator(QWidget):
         self._sync_box()
 
     def end_session_text(self):
-        """The session is over (its text has been pasted): drop the text and close the box."""
+        """The session is over (its text has been pasted): drop the text and close the box, once
+        the box has finished turning what it shows into the final text (#234 round 3: the end of a
+        take is one more update; `transcript_box.close_when_done`)."""
         gui_thread.assert_gui_thread('RecIndicator.end_session_text')
         self._recognising = False
-        self._session_text = ''
         self._held = []
+        self._handover = False
+        if self._session_text and self._screen_rect is not None:
+            # the session is over at once (session_text() is ''); what it said stays in the box
+            # as its final text until the last step is taken
+            self._result, self._session_text = self._session_text, ''
+            self._finish()
+            return
+        self._session_text = ''
+        self._result = ''
+        self._finishing = False
         self._sync_box()
+
+    def take_result(self, text):
+        """One take's final text (main.py's result of a ResultThread; '' after a failure), #234
+        round 3. When the take ended with its preview on screen, the preview turns into this text
+        with the box's replace and insert steps and settles to the normal colour, then the box
+        closes. A take that showed no preview leaves the box closed, as before."""
+        gui_thread.assert_gui_thread('RecIndicator.take_result')
+        if not self._handover:
+            return
+        self._handover = False
+        self._held, self._preview, self._recognising = [], ('', ''), False
+        self._result = ' '.join((text or '').split())
+        if not self._result:
+            self._finishing = False
+            self._sync_box()
+            return
+        self._finish()
+
+    def _finish(self):
+        """Show the final text (the spinner gone), then close the box when it is done."""
+        self._finishing = True
+        self._sync_box()
+        self._box.close_when_done(self._finished)
+
+    def _finished(self):
+        """The box closed after its last step: the text it showed is over."""
+        self._finishing = False
+        self._session_text, self._result = '', ''
+        self._held, self._preview = [], ('', '')
+        self._refresh_shape()       # the label's corners follow the box (#93): round again
+
+    def finishing(self):
+        """Whether the box is showing a take's final text until its animation is done (#234)."""
+        return self._finishing
 
     def recognising(self):
         """Whether a segment is being recognised (the box shows its spinner, #108)."""
@@ -689,7 +745,7 @@ class RecIndicator(QWidget):
         if self._screen_rect is None:
             return
         font = transcript_font(self._transcript_font_source())
-        text, grey = self._session_text, []
+        text, grey = self._session_text + self._result, []
         for final, provisional in self._held + [self._preview]:    # held previews first (#234)
             text += final
             if provisional:
@@ -1141,7 +1197,9 @@ class RecIndicator(QWidget):
         self._stop_motion()     # nothing keeps repainting a badge nobody can see
         self._wave = False      # and levels arriving for it are dropped
         self._partial = ''      # and so is its partial text (#66)
-        if self._preview != ('', '') or self._held:     # and the live preview, out of the box too (#71)
+        # and the live preview, out of the box too (#71), unless the take that ended hands it over to
+        # its final text, which arrives right after the label goes (#234 round 3)
+        if (self._preview != ('', '') or self._held) and not (self._handover or self._finishing):
             self._preview = ('', '')
             self._held = []
             self._sync_box()
@@ -1243,7 +1301,8 @@ class RecIndicator(QWidget):
             self._screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         return self._screen
 
-    def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False):
+    def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False,
+                 keep_held=False):
         if morph:
             self._morph_from = (self.width(), self.background_color(), self.text_color())
         self._stop_motion()
@@ -1251,7 +1310,11 @@ class RecIndicator(QWidget):
         self._wave = wave
         self._partial = ''          # partial text belongs to one recording (#66)
         self._preview = ('', '')    # and so does the live preview (#71); placing the label syncs the box
-        self._held = []             # with the previews it held (#234)
+        if not keep_held:           # with the previews it held (#234), unless a take is handing over
+            if self._finishing:     # a final text still settling belongs to the take before
+                self._session_text, self._result = '', ''
+            self._held = []
+            self._handover = self._finishing = False
         self._progress = None       # a bar belongs to one transcription; the next value shows it again
         self._progress_started = None
         self._levels.extend([0.0] * WAVE_PEAKS)     # every label starts from silence

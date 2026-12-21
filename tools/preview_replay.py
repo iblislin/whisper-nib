@@ -102,7 +102,7 @@ class Replay:
     """One timeline into one indicator. `run()` returns the frames; `typed` lists every character
     the box typed, as (index, character)."""
 
-    def __init__(self, timeline, typing_ms=None, frame_ms=50, tail_ms=1500, on_frame=None,
+    def __init__(self, timeline, typing_ms=None, frame_ms=50, tail_ms=3000, on_frame=None,
                  less_motion=False):
         from whisperwriter import streaming_partials
         from whisperwriter.ui.tokens import TYPING_CHAR_MS
@@ -149,7 +149,12 @@ class Replay:
         return [(c, mask[i]) for i, c in enumerate(self.box.shown_text())]
 
     def _type_one(self):
-        step = self.box.pending_steps()[0] if hasattr(self.box, 'pending_steps') else None
+        pending = self.box.pending_steps() if hasattr(self.box, 'pending_steps') else [None]
+        if not pending:             # the call after the final text's dwell: it closes the box
+            self.box.advance_typing()
+            self._record()
+            return
+        step = pending[0]
         before = self._screen()
         if self.box.advance_typing():
             after = self._screen()
@@ -166,6 +171,13 @@ class Replay:
             self.badge.set_session_text(event['text'])
         elif kind == 'recognising':
             self.badge.set_recognising(event['on'])
+        elif kind == 'status':          # the end of a take (#234 round 3)
+            self.badge.updateStatus(event['status'])
+        elif kind == 'result':          # a one-take's final text, as main.py hands it over
+            if hasattr(self.badge, 'take_result'):      # (before #234 round 3 the box never saw it)
+                self.badge.take_result(event['text'])
+        elif kind == 'session_end':     # a continuous session's paste, as main.py ends it
+            self.badge.end_session_text()
 
     def frame(self):
         box = self.box
@@ -232,9 +244,28 @@ class Replay:
                 removed.update((i, before.text[i]) for i in range(i1, i2))
                 new += j2 - j1
                 retyped += sum((j, after.text[j]) in removed for j in range(j1, j2))
+        if len(self.states) > 1 and self.states[-2].text and not self.states[-1].visible:
+            # the box closing at the end of the take is its last state, not characters lost
+            lost -= len(self.states[-2].text)
+            lost_settled -= sum(self.states[-2].settled)
         overtyped = sum(1 for _plan, step, _b, _a in self.steps if step and step[0] == 'put')
         return {'lost': lost, 'lost_settled': lost_settled, 'emptied': emptied,
                 'typed': len(self.typed), 'overtyped': overtyped, 'retyped': retyped, 'new': new}
+
+    def ending(self):
+        """How the take ended on screen (#234 round 3): the final text the timeline gave (the
+        one-take result, or the session's text at its end), the screens that closed the box after
+        it had text (each a state index), and the last screen before the box closed."""
+        final = None
+        for event in self.timeline['events']:
+            if event['kind'] == 'result':
+                final = ' '.join(event['text'].split())
+            elif event['kind'] == 'session':
+                final = event['text']
+        closings = [i for i in range(1, len(self.states))
+                    if self.states[i - 1].text and not self.states[i].visible]
+        last = self.states[closings[-1] - 1] if closings else None
+        return {'final': final, 'closings': closings, 'states': len(self.states), 'last': last}
 
     def step_violations(self):
         """What #234's second round forbids, step by step (empty when none):
