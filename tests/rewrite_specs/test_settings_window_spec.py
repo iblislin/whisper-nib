@@ -96,6 +96,13 @@ OPENCC = 'post_processing.opencc_config'
 REPLACEMENTS = 'post_processing.replacements'
 
 
+def type_into(editable, text):
+    """Type `text` into an editable dropdown, as a user does (key by key, in its search box)."""
+    editor = editable.box.focusProxy()
+    editor.setFocus()
+    QTest.keyClicks(editor, text)
+
+
 def schema_entry(dotted):
     """The schema entry (value, type, title, description, options, ...) of a setting."""
     node = config_models.ui_schema()
@@ -518,7 +525,7 @@ class SettingKinds(Case):
             self.assertIsInstance(setting.widget, cls, path)
             self.assertEqual(setting.path, path)
         self.assertNotIsInstance(w.settings['misc.size'].widget, EditableDropdown)
-        self.assertTrue(w.settings['misc.free'].widget.isEditable())
+        self.assertIsInstance(w.settings['misc.free'].widget, EditableDropdown)
 
     def test_a_setting_records_where_it_came_from(self):
         w = self.synthetic({'flag': KINDS['flag']}, subs={'grp': {'inner': KINDS['count']}})
@@ -787,10 +794,10 @@ class SettingValues(Case):
         self.assertEqual(s.value(), 'x')
         s.set_value('y')
         self.assertEqual(s.value(), 'y')
-        s.widget.setEditText('anything typed')
+        type_into(s.widget, 'anything typed')
         self.assertEqual((s.raw(), s.value()), ('anything typed', 'anything typed'))
-        s.widget.setEditText('')
-        self.assertIsNone(s.value())
+        s.widget.set_value('')              # (a typed text cannot be emptied back to nothing: the
+        self.assertIsNone(s.value())        # box shows the chosen item again; the program can)
         s.set_value(None)                  # None: the schema default
         self.assertEqual(s.value(), 'x')
 
@@ -854,7 +861,7 @@ class SettingValues(Case):
             'misc.ratio': lambda s: s.widget.setValue(1.5),
             'misc.mode': lambda s: s.widget.set_value('b'),
             'misc.size': lambda s: s.widget.set_value('l'),
-            'misc.free': lambda s: s.widget.setEditText('zz'),
+            'misc.free': lambda s: type_into(s.widget, 'zz'),
             'misc.notes': lambda s: s.widget.setPlainText('new'),
             'misc.tags': lambda s: s.widget.add_row(('t',)),
             'misc.name': lambda s: s.widget.setText('changed'),

@@ -577,7 +577,7 @@ QFrame[{ROLE}="table"] {{
 }}
 /* The recent-errors table is an item view (ui/error_list.py): its delegate paints the rows
    with the same tokens (stripe, hover, dividers, padding), so only the list's own box is here.
-   Every QListView of the program is that list (the combo boxes' popup lists went with #200). */
+   Every QListView of the program is that list (the combo boxes' popup lists went with issue 200). */
 QListView {{
     background: {PAGE_BACKGROUND};
     border: none;
