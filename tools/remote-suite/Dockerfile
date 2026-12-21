@@ -17,6 +17,8 @@
 #   - libportaudio2 / libsndfile1: sounddevice and soundfile load them at import;
 #   - git and jq: tests read `git ls-files`, build throwaway repositories, and run the release
 #     workflow's shell steps;
+#   - rsync, flock and shellcheck: tests/test_remote_suite.py runs tools/remote_suite.sh against stand-ins
+#     for ssh and docker and shellchecks it;
 #   - a C compiler (tests/test_linux_packaging.py builds packaging/linux/send-line.c; evdev has no
 #     wheel and compiles against the kernel headers) and the docker CLI with its compose plugin:
 #     tests/test_compose_static.py runs `docker compose config` on the shipped files. It needs no
@@ -44,7 +46,7 @@ RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         xvfb xauth ffmpeg libportaudio2 libsndfile1 git jq procps \
-        gcc libc6-dev linux-libc-dev docker-cli docker-compose \
+        gcc libc6-dev linux-libc-dev docker-cli docker-compose rsync util-linux shellcheck \
         fontconfig fonts-noto-core fonts-noto-mono fonts-noto-cjk fonts-wqy-zenhei \
         libegl1 libgl1 libopengl0 libglib2.0-0 libfontconfig1 libfreetype6 libdbus-1-3 \
         libxkbcommon0 libxkbcommon-x11-0 \

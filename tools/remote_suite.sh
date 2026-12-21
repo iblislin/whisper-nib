@@ -75,6 +75,10 @@ umask 077
 
 die() { echo "remote_suite.sh: $*" >&2; exit 2; }
 
+# The whole script is one function that is parsed before anything runs. Bash reads a script file as
+# it executes it, by offset, so a file replaced meanwhile (a `git merge` or checkout in the worktree
+# during a run of 8 minutes) made the run die with "line 340: syntax error near unexpected token".
+main() {
 HOST="${WN_SUITE_HOST:-}"
 JOBS="${WN_SUITE_JOBS:-32}"
 CPUS="${WN_SUITE_CPUS:-32}"
@@ -177,6 +181,7 @@ RSH="ssh -o BatchMode=yes -o LogLevel=ERROR"
 # The host resolves its own $HOME; nothing about it is written here.
 REMOTE_BASE="${WN_SUITE_REMOTE_BASE:-}"
 if [[ -z "$REMOTE_BASE" ]]; then
+  # shellcheck disable=SC2016  # $HOME is the host's, expanded there
   REMOTE_BASE="$("${SSH[@]}" 'printf %s "$HOME/.cache/whisper-nib-suite"' 2>/dev/null || true)"
 fi
 [[ -n "$REMOTE_BASE" ]] || die "cannot reach $HOST over ssh (BatchMode)"
@@ -185,6 +190,7 @@ RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 RDIR="$REMOTE_BASE/run-$RUN_ID"
 CNAME="wn-suite-$RUN_ID"
 
+# shellcheck disable=SC2329  # called by the trap
 cleanup() {
   # Best effort; the container normally exited already (--rm). The run directory goes in every case.
   # run.sh may outlive a killed ssh and write into the directory while it is being removed: stop it
@@ -294,6 +300,7 @@ fi
   echo '#!/bin/bash'
   echo 'set -u; umask 077'
   printf 'BASE=%q RDIR=%q IMAGE=%q CNAME=%q RUN_ID=%q HAVE_FQT=%q\n' "$REMOTE_BASE" "$RDIR" "$IMAGE" "$CNAME" "$RUN_ID" "$HAVE_FQT"
+  # shellcheck disable=SC2016  # written into run.sh as it is
   echo 'echo $$ > "$RDIR/run.pid"'
   printf 'JOBS=%q CPUS=%q CPU_LIST=%q SLOTS=%q SLOT_WAIT=%q MEMORY=%q NICE=%q\n' \
          "$JOBS" "$CPUS" "$CPU_LIST" "$SLOTS" "$SLOT_WAIT" "$MEMORY" "$NICE"
@@ -364,3 +371,7 @@ LAST="$(grep -v '^[[:space:]]*$' "$LOG" | tail -n 1)"
 "${SSH[@]}" "cat '$RDIR/disk-report.txt'" 2>/dev/null | tee -a "$LOG" || true
 echo "== last line of the runner: $LAST   (log: $LOG)"
 [[ "$LAST" == "OK" ]]
+}
+
+main "$@"
+exit $?

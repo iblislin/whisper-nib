@@ -169,6 +169,7 @@ tools/remote_suite.sh --host somehost --allow-dirty --include tests/test_new.py 
 - **映像檔從哪裡來**：預設用公開的 `python:3.14-slim` 與 PyPI。能連內部鏡像的機器可以用 `--base-image` 與 `--pip-index`（或 `WN_SUITE_BASE_IMAGE`、`WN_SUITE_PIP_INDEX`）改成鏡像；建置參數會留在 `docker history`，所以 `--pip-index` 不接受帶帳號密碼的網址。
 - **跟本機結果的差別**：測試總數相同（10776）。映像檔裡有 `tests/` 用到的工具（ffmpeg、jq、git、gcc、docker CLI 與 compose 外掛、oasdiff）以及 `server/requirements-dev.txt` 的套件，所以伺服器的測試（工作站的 venv 沒裝，會略過約 500 個）在這裡**會跑**。`tests/test_semantic_gap.py` 的 2 個要讀 fomantic-qt 原始碼目錄的 `coverage.yaml` 與 `harness/components`：腳本從本機的 fomantic-qt 目錄（`--fqt-dir`，預設 `$FOMANTIC_QT_DIR` 或 `~/git/fomantic-qt`）取 `pyproject.toml` 釘的版本對應的 tag（`fomantic-qt==0.14.0` → `v0.14.0`），用 `git archive` 打包只讀掛進容器，所以這兩個也會跑；找不到目錄或 tag 時印警告並略過這兩個。仍然略過的：`test_whisper_stream_engine`、`test_streaming_*` 的 10 個要 torch（映像檔不裝：repo 裡沒有釘版本的清單，CPU 版又要幾百 MB；工作站也略過）；沒有 `src/config.yaml`，讀真正設定檔的那個測試和本機 worktree 一樣會略過。Qt 跑在 Xvfb 上。
 - **字型要跟工作站一樣**：有幾個測試量實際畫出來的字（徽章高度、反鋸齒像素數），結果跟 Qt 找到的字型有關，所以映像檔裡的 Noto Sans、Noto Sans Mono 是與工作站逐位元相同的檔案（固定 commit、SHA-256 驗證），另外裝 Noto Sans CJK 與文泉驛正黑。換了工作站的字型或主題的 CJK 後備字型，這份 `tools/remote-suite/Dockerfile` 要跟著改。
+- **幾份**：`--jobs N` 是平行的份數；斷言真實時間的模組（`PARALLEL_SAFE = False`，目前 5 個）在平行的份跑完之後各自單獨一份，所以預設 32 會顯示 37 份。
 - **看各份的紀錄**：`--pull-logs DIR` 把執行器的每份 log 與 JSON 結果複製回 DIR。
 - **耗時（2026-12-22，那台機器 80 邏輯核心）**：單獨一份用 40 顆核心，`--jobs 32` 約 7.5 分鐘；兩份同時各用 32 顆（兩個 worktree 同時開始）各約 8.3 分鐘，都是 `OK`。再多核心沒有幫助，最長的單一模組 `test_run_tests_parallel`（它自己再跑好幾輪執行器）要 400 秒，全程不會比它短。
 
