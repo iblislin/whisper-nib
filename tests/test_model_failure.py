@@ -84,6 +84,10 @@ class Scene(unittest.TestCase):
         patch = mock.patch.object(models, 'DIGESTS', self.cache)
         patch.start()
         self.addCleanup(patch.stop)
+        # #233: nothing stored by an earlier test is reused
+        patch = mock.patch.object(models, 'RELEASE_CACHE', models.ResponseCache())
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def write(self, name, data, folder=None):
         path = os.path.join(folder or self.dir, name)

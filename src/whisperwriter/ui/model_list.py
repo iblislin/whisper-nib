@@ -22,9 +22,14 @@ first:
     mismatch     「檢查碼不符」 (the file is not the release's) 「下載」 (replaces it in place)
     in_use       「使用中」: the model the field's path resolves to (models.resolve_model, so
                  with no path set the newest model of the models folder)   no button
-    verifying    「檢查中…」 while the file is hashed            「使用」, disabled
+    verifying    「檢查中… 42%」 while the file is hashed (「檢查中…」 while it waits for the
+                 release's checksums)                         「使用」, disabled
+    queued       「等待檢查」 while another file is hashed first (#233)   「使用」, disabled
     downloaded   「已下載」                                    「使用」
     absent       「未下載」                                    「下載」
+
+A file that did not change since it was last checked shows its verdict at once (#233: the digests
+and the checksums are kept between runs); 「重新檢查」 under the list checks every file anew.
 
 「使用」 puts the file's path into the model path field, as 「瀏覽…」 would: it is an edit like
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
@@ -83,8 +88,14 @@ STATE_TEXT = {
     'in_use': QT_TRANSLATE_NOOP('model_list', 'In use'),
     'mismatch': QT_TRANSLATE_NOOP('model_list', 'Checksum mismatch'),
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
+    'queued': QT_TRANSLATE_NOOP('model_list', 'Waiting to be checked'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
 }
+# the row whose file is being hashed (#233)
+CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
+RECHECK = QT_TRANSLATE_NOOP('model_list', 'Check again')
+RECHECK_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'Read every model file again and compare it with the release\'s checksums')
 # the download row's: before the first byte, and the word in front of 「49.5 / 109.8 MB」
 WAITING = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
 DOWNLOADED = QT_TRANSLATE_NOOP('model_list', 'Downloaded')
@@ -103,7 +114,7 @@ DASH = '—'
 GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
 # states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
-HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'mismatch')
+HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch')
 
 
 def tr(text):
@@ -284,7 +295,14 @@ class ModelList(QWidget):
         self.open_button.setObjectName('model_list_open_folder')
         self.open_button.setAutoDefault(False)
         self.open_button.clicked.connect(self.open_folder)
+        # #233: check every file anew (shown only for a controller that can)
+        self.recheck_button = Button(tr(RECHECK))
+        self.recheck_button.setObjectName('model_list_recheck')
+        self.recheck_button.setAutoDefault(False)
+        self.recheck_button.setToolTip(tr(RECHECK_TIP))
+        self.recheck_button.clicked.connect(self.recheck)
         folder_row.addWidget(self.folder_label, 1, Qt.AlignVCenter)
+        folder_row.addWidget(self.recheck_button, 0, Qt.AlignVCenter)
         folder_row.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(folder_row)
         self.refresh()
@@ -378,9 +396,11 @@ class ModelList(QWidget):
         controller = self.controller
         if controller is not None:
             if controller.listing is None:
-                controller.ensure_listing()
+                controller.ensure_listing()     # which starts the checks too
             else:
-                controller.start_checks()       # a file may have changed; cached when not
+                # a file may have changed: a stat per file; with the whisper.cpp controller no
+                # network and no hashing when none did (#233)
+                controller.start_checks()
         self.refresh()
 
     # -- reading -----------------------------------------------------------------------------
@@ -474,8 +494,8 @@ class ModelList(QWidget):
             return 'mismatch'
         if key == in_use:
             return 'in_use'
-        if check == 'verifying':
-            return 'verifying'
+        if check in ('verifying', 'queued'):
+            return check
         if self.local_files(spec):
             return 'downloaded'
         return 'absent'
@@ -498,8 +518,12 @@ class ModelList(QWidget):
             reason = tr(NO_CONTROLLER)
         elif controller.list_error:
             reason = controller.list_error
-        self.message.setText(reason or '')
-        self.message.setVisible(bool(reason))
+        # #233: no network, so the listing and the checksums are the stored copies
+        notice = reason or getattr(controller, 'list_notice', None)
+        self.message.setText(notice or '')
+        self.message.setVisible(bool(notice))
+        self.recheck_button.setVisible(hasattr(controller, 'recheck'))
+        self.recheck_button.setEnabled(controller is not None and not controller.downloading)
         for spec in self.specs:
             state = self._states[spec.key] = self.state_of(spec, in_use)
             self.set_cell_text(spec.key, 1, self.size_text(spec))
@@ -555,6 +579,11 @@ class ModelList(QWidget):
             tip = self.controller.error(spec.key)
         elif state == 'mismatch':
             tip = tr(MISMATCH_TIP)
+        elif state == 'verifying':
+            percent = getattr(self.controller, 'check_percent', lambda _key: None)(spec.key)
+            if percent is not None:
+                cell.show_text(tr(CHECKING_PERCENT).format(percent=percent))
+                return
         cell.show_text(tr(STATE_TEXT[state]), tip)
 
     def _show_button(self, spec, state, can_download):
@@ -571,7 +600,7 @@ class ModelList(QWidget):
             button.setEnabled(True)
             button.setToolTip('')
             self._style(button, primary=False)
-        elif state in ('downloaded', 'verifying'):
+        elif state in ('downloaded', 'verifying', 'queued'):
             button.setText(tr(USE))
             button.setAccessibleName(tr(USE))
             button.setEnabled(state == 'downloaded')
@@ -603,6 +632,12 @@ class ModelList(QWidget):
             path = self.local_path(spec)
             if path:
                 self.useRequested.emit(path)
+        self.refresh()
+
+    def recheck(self):
+        """「重新檢查」 (#233): every local file is read again and compared anew."""
+        if self.controller is not None and hasattr(self.controller, 'recheck'):
+            self.controller.recheck()
         self.refresh()
 
     def folder(self):
