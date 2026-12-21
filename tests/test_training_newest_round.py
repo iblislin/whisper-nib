@@ -88,6 +88,12 @@ class Resolution(unittest.TestCase):
         with self.assertRaises(newest_round.RoundError):
             newest_round.newest(os.path.join(tmp.name, 'nowhere'))
 
+    def test_the_hf_prefix_is_the_ct2_prefix_with_hf(self):
+        self.assertEqual(newest_round.hf_prefix('ct2-whisper-turbo-zhtw-r7.1-'), 'hf-whisper-turbo-zhtw-r7.1-')
+        self.assertEqual(newest_round.newest(REPO)['hf_prefix'], 'hf-' + newest_round.newest(REPO)['prefix'][4:])
+        with self.assertRaises(newest_round.RoundError):
+            newest_round.hf_prefix('ggml-whisper-turbo-zhtw-r7.1-')
+
     def test_show_prints_the_round_and_json(self):
         tmp = source_with([entry('r9')])
         self.addCleanup(tmp.cleanup)
@@ -95,6 +101,7 @@ class Resolution(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(newest_round.main(['show', '--source', tmp.name]), 0)
         self.assertIn('round: r9', out.getvalue())
+        self.assertIn('hf_prefix: hf-whisper-turbo-zhtw-r9-', out.getvalue())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(newest_round.main(['show', '--source', tmp.name, '--json']), 0)
@@ -125,11 +132,15 @@ class FakeNet:
 
 
 PREFIX = 'ct2-whisper-turbo-zhtw-r9-'
+HF = 'hf-whisper-turbo-zhtw-r9-'
 
 
-def release_files():
-    return {PREFIX + 'model.bin': b'weights', PREFIX + 'config.json': b'{}',
-            'ggml-whisper-turbo-zhtw-r9-q8_0.bin': b'ggml', 'ATTRIBUTION.txt': b'a'}
+def release_files(hf=True):
+    files = {PREFIX + 'model.bin': b'weights', PREFIX + 'config.json': b'{}',
+             'ggml-whisper-turbo-zhtw-r9-q8_0.bin': b'ggml', 'ATTRIBUTION.txt': b'a'}
+    if hf:
+        files.update({HF + 'model.safetensors': b'safe', HF + 'config.json': b'{"hf": 1}'})
+    return files
 
 
 class Fetch(unittest.TestCase):
@@ -137,11 +148,27 @@ class Fetch(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = os.path.join(tmp.name, 'newest-ct2')
-        self.info = entry('r9') | {'round': 'r9'}
+        self.info = entry('r9') | {'round': 'r9', 'hf_prefix': HF}
+
+    def test_it_writes_the_hf_files_by_default_under_bare_names_with_mode_600(self):
+        net = FakeNet(release_files())
+        names = newest_round.fetch(self.info, self.out, opener=net)
+        self.assertEqual(names, ['config.json', 'model.safetensors'])
+        with open(os.path.join(self.out, 'config.json'), 'rb') as f:
+            self.assertEqual(f.read(), b'{"hf": 1}')            # the hf- file, not the ct2- one
+        self.assertEqual(os.stat(os.path.join(self.out, 'model.safetensors')).st_mode & 0o777, 0o600)
+
+    def test_a_round_without_hf_assets_stops_and_falls_back_to_nothing(self):
+        net = FakeNet(release_files(hf=False))
+        with self.assertRaises(newest_round.RoundError) as caught:
+            newest_round.fetch(self.info, self.out, opener=net)
+        self.assertIn('publishes no hf weights', str(caught.exception))
+        self.assertFalse(os.path.exists(self.out))
+        self.assertEqual([u for u in net.urls if not u.endswith(('SHA256SUMS.txt', 'r9'))], [])  # nothing downloaded
 
     def test_it_writes_the_ct2_files_under_bare_names_with_mode_600(self):
         net = FakeNet(release_files())
-        names = newest_round.fetch(self.info, self.out, opener=net)
+        names = newest_round.fetch(self.info, self.out, kind='ct2', opener=net)
         self.assertEqual(names, ['config.json', 'model.bin'])
         self.assertEqual(sorted(os.listdir(self.out)), ['config.json', 'model.bin'])   # no ggml, no .part
         with open(os.path.join(self.out, 'model.bin'), 'rb') as f:
@@ -149,10 +176,10 @@ class Fetch(unittest.TestCase):
         self.assertEqual(os.stat(os.path.join(self.out, 'model.bin')).st_mode & 0o777, 0o600)
 
     def test_a_wrong_digest_stops_and_leaves_no_file_of_that_name(self):
-        net = FakeNet(release_files(), {PREFIX + 'model.bin': '0' * 64})
+        net = FakeNet(release_files(), {HF + 'model.safetensors': '0' * 64})
         with self.assertRaises(newest_round.RoundError):
             newest_round.fetch(self.info, self.out, opener=net)
-        self.assertNotIn('model.bin', os.listdir(self.out))
+        self.assertNotIn('model.safetensors', os.listdir(self.out))
         self.assertEqual([n for n in os.listdir(self.out) if n.endswith('.part')], [])
 
     def test_a_file_without_a_digest_stops_before_any_download(self):
@@ -161,13 +188,14 @@ class Fetch(unittest.TestCase):
         with self.assertRaises(newest_round.RoundError):
             newest_round.fetch(self.info, self.out, opener=net)
         self.assertFalse(os.path.exists(self.out))
-        self.assertNotIn('https://dl/' + PREFIX + 'model.bin', net.urls)
+        self.assertNotIn('https://dl/' + HF + 'model.safetensors', net.urls)
 
     def test_a_release_without_weights_stops(self):
-        files = release_files()
-        del files[PREFIX + 'model.bin']
-        with self.assertRaises(newest_round.RoundError):
-            newest_round.fetch(self.info, self.out, opener=FakeNet(files))
+        for kind, weights in (('hf', HF + 'model.safetensors'), ('ct2', PREFIX + 'model.bin')):
+            files = release_files()
+            del files[weights]
+            with self.subTest(kind=kind), self.assertRaises(newest_round.RoundError):
+                newest_round.fetch(self.info, self.out, kind=kind, opener=FakeNet(files))
 
     def test_the_sums_parser_reads_two_space_and_star_forms(self):
         digest = 'a' * 64
@@ -208,6 +236,84 @@ class NothingIsPinned(unittest.TestCase):
         train = run[run.index('train_lora_r32.py'):run.index('>> "$W/logs/$RUN-stdout.log"')]
         self.assertIn('--lora-r 32', train)
         self.assertNotIn('--noise', train)
+        self.assertIn('--base-model "$W/base"', train)                  # the fetched round, never the stock model
+        self.assertNotIn('openai/whisper', train)
+        self.assertIn('fetch --kind hf', run)
+
+
+def load_mix():
+    path = os.path.join(SKILL, 'scripts', 'build_personal_mix.py')
+    spec = importlib.util.spec_from_file_location('training_build_personal_mix', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mix = load_mix()
+
+
+class PersonalMix(unittest.TestCase):
+    def clips(self, tmp, n, text=lambda i: f'句子{i}'):
+        root = os.path.join(tmp, 'labeled')
+        os.makedirs(root)
+        rows = []
+        for i in range(n):
+            open(os.path.join(root, f'c{i:03d}.wav'), 'wb').close()
+            rows.append({'audio': f'c{i:03d}.wav', 'text': text(i), 'duration': 3.0})
+        manifest = os.path.join(tmp, 'user_set.jsonl')
+        with open(manifest, 'w', encoding='utf-8') as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)
+        return manifest, root
+
+    def run_mix(self, tmp, n, copies=4, text=lambda i: f'句子{i}'):
+        manifest, root = self.clips(tmp, n, text)
+        out, dev = os.path.join(tmp, 'mix.jsonl'), os.path.join(tmp, 'dev.jsonl')
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = mix.main(['--release', REPO, '--user-manifest', manifest, '--audio-root', root,
+                             '--out-mix', out, '--out-dev', dev, '--copies', str(copies)])
+        numbers = dict(w.split('=') for w in buf.getvalue().split()) if code == 0 else {}
+        return code, out, dev, numbers
+
+    def rows(self, path):
+        with open(path, encoding='utf-8') as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def test_a_tenth_is_held_out_the_rest_is_copied_and_the_two_never_meet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, dev, numbers = self.run_mix(tmp, 40)
+            self.assertEqual(code, 0)
+            train, held = self.rows(out), self.rows(dev)
+            self.assertEqual(len(held), 4)
+            self.assertEqual(len(train), 36 * 4)
+            self.assertEqual({r['audio'] for r in train} & {r['audio'] for r in held}, set())
+            self.assertEqual(len({r['audio'] for r in train}), 36)
+            self.assertEqual(numbers['rows'], '144')
+            for path in (out, dev):
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_the_same_clips_are_held_out_every_time(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            held_a = sorted(os.path.basename(r['audio']) for r in self.rows(self.run_mix(a, 40)[2]))
+            held_b = sorted(os.path.basename(r['audio']) for r in self.rows(self.run_mix(b, 40)[2]))
+            self.assertEqual(held_a, held_b)
+
+    def test_labels_get_the_release_treatment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _code, out, _dev, _n = self.run_mix(tmp, 12, text=lambda i: '你 好 world')
+            self.assertEqual({r['text'] for r in self.rows(out)}, {'你好 world'})   # no space between CJK
+
+    def test_too_few_clips_stop(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.run_mix(tmp, 9)[0], 2)
+
+    def test_the_schedule_cuts_the_warm_ups_for_a_short_run_and_keeps_the_recipe_for_a_long_one(self):
+        steps, warmup, ctc, every = mix.schedule(1100)          # 1.5 passes at batch 32
+        self.assertEqual((steps, warmup, ctc, every), (52, 5, 5, 6))
+        steps, warmup, ctc, every = mix.schedule(80000)
+        self.assertEqual((steps, warmup, ctc), (3750, 200, 300))
+        self.assertLess(mix.schedule(1)[0], 2)                  # never zero steps
+        self.assertGreaterEqual(mix.schedule(1)[1], 1)
 
 
 if __name__ == '__main__':

@@ -39,62 +39,41 @@ evaluation clips (by name and by sha256 of the audio), clips over 30 s and empty
 counts and writes `$W/user/user_set.jsonl` (mode 600). Its numbers should agree with step 2 of
 SKILL.md; if they do not, stop and say which count differs.
 
-## 3. The public data
+## 3. The newest round's weights
 
-The project's published real-speech dataset (`iblislin/whisper-zhtw-train-real`, Common Voice 17.0
-zh-TW, CC0, about 2 GB) and the NTUML2021 sample from its original location (about 4 GB
-downloaded one file at a time, 210 MB kept), exactly as the notebook does:
+The merged Hugging Face weights of the newest round (a release asset: `model.safetensors`, fp16,
+about 1.6 GB, and the tokenizer files), downloaded from that round's GitHub release and checked
+against its SHA256SUMS.txt:
+
+```bash
+W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"
+N="<this skill's folder>/scripts/newest_round.py"
+python3 "$N" fetch --kind hf --source "$SRC" --out "$W/base"    # prints the round it fetched: report it
+```
+
+If it stops with "publishes no hf weights", the newest round has nothing to build on: tell the user
+and stop; do not use an older round, the stock model or a retrain from scratch.
+
+## 4. The mix: the user's clips only
+
+No public data is downloaded: the base already holds it. Every tenth clip is held out as the dev
+set the trainer keeps the best adapter by; the rest go into the mix four times.
 
 ```bash
 W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"
-"$PY" - "$SRC/tools/gpu-train" "$W/data" <<'EOF'
-import os, sys
-sys.path.insert(0, sys.argv[1]); data = sys.argv[2]
-import colab_helpers as ch
-from huggingface_hub import snapshot_download
-snapshot_download(repo_id=ch.DEFAULT_DATASET_REPO, repo_type="dataset", local_dir=data)
-ok, problems = ch.verify_sha256sums(data)
-if problems:
-    raise SystemExit("checksum mismatch: " + "; ".join(problems[:5]))
-for sub in ("train", "dev") + tuple(ch.CV_SUBSETS[1:]):
-    folder = os.path.join(data, "cv-zhtw", sub)
-    if os.path.isdir(folder):
-        print(sub, ch.extract_shards(folder), "files")
-print("checksums ok:", ok)
-EOF
-"$PY" "$SRC/tools/gpu-train/fetch_ntuml_subset.py" --out "$W/data/ntuml2021/train" \
-    --shard-cache "$W/_ntuml_shard"
-```
-
-The datasets are untrusted downloads: they stay in `$W/data`, and nothing in them is executed.
-
-## 4. The mix
-
-```bash
-W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"; D="$W/data"
+B="<this skill's folder>/scripts/build_personal_mix.py"
 mkdir -p "$W/mix" && chmod 700 "$W/mix"
-"$PY" "$SRC/tools/gpu-train/build_train_mix_real.py" --clean-cjk-labels --normalise-labels \
-  --ntuml-train-manifest "$D/ntuml2021/train/manifest.jsonl" --ntuml-audio-root "$D/ntuml2021/train" \
-  --ntuml-sample-n 3000 \
-  --cv-train-manifest "$D/cv-zhtw/train/manifest.jsonl" "$D/cv-zhtw/dev-extra/manifest.jsonl" \
-                      "$D/cv-zhtw/other/manifest.jsonl" \
-  --dev-manifest "$D/cv-zhtw/dev/manifest.jsonl" --dev-sample-n 300 --seed 0 \
-  --user-manifest "$W/user/user_set.jsonl" --user-audio-root "$W/rec/labeled" --user-copies 4 \
-  --out-mix "$W/mix/train_mix.jsonl" --out-dev "$W/mix/dev.jsonl" --out-summary "$W/mix/mix_summary.json"
+"$PY" "$B" --release "$SRC" --user-manifest "$W/user/user_set.jsonl" --audio-root "$W/rec/labeled" \
+  --copies 4 --out-mix "$W/mix/train_mix.jsonl" --out-dev "$W/mix/dev.jsonl" | tee "$W/mix/numbers.txt"
 "$PY" "$SRC/tools/gpu-train/clean_labels.py" --check-jsonl "$W/mix/train_mix.jsonl" --label train_mix
 "$PY" "$SRC/tools/gpu-train/label_norm_r31.py" --check-jsonl "$W/mix/train_mix.jsonl" --label train_mix
 ```
 
-The two gates must report `"n_spaced": 0` and `"gate_ok": true` (as every round's pipeline script requires);
-otherwise stop.
-
-Steps: the recipe's 1.5 passes at an effective batch of 32:
-
-```bash
-W="$HOME/whispernib-train"
-ROWS=$(wc -l < "$W/mix/train_mix.jsonl")
-python3 -c "print('steps:', round(1.5 * $ROWS / 32))"
-```
+The two gates must report `"n_spaced": 0` and `"gate_ok": true` (as every round's pipeline script
+requires); otherwise stop. The numbers file holds `steps`, `warmup`, `ctc_warmup` and `every`: the
+recipe's 1.5 passes at an effective batch of 32, with the warm-ups and the dev interval cut down
+when the run is short (below 1,200 steps). **These are starting values; nobody measured them on a
+personal run.** Report them to the user as such.
 
 ## 5. Vocabulary files
 
@@ -106,31 +85,35 @@ stay in the work folder (mode 600).
 
 ## 6. Train
 
-Time: the recipe ran about 9 s per step on a V100 (the r6 round: 3,566 steps in 9.05 h); on other cards it
-was not measured. Batch: `16 x 2` as measured (peak 6.64 GB); on an 8 GB card start with `8 x 4`
+Time: the recipe ran about 9 s per step on a V100 (the r6 round: 3,566 steps); the personal run has
+a few dozen to a few hundred steps, so minutes to an hour on such a card; on other cards it was not
+measured. Batch: `16 x 2` as measured (peak 6.64 GB); on an 8 GB card start with `8 x 4`
 (same effective batch, less memory, unmeasured). The batch cannot change once a run has started.
 Ask before starting: the GPU is busy for hours, and WhisperNib's own model must be unloaded.
 
 **The recipe**: the training flags of the newest round's pipeline script, arm without noise
 (`pipeline_r6.sh` arm A and `pipeline_r7.sh` arm `noaug` have the same flags; the r7 and r7.1 rounds
-add only noise to them), with local paths. Compare them with the newest
-`pipeline_r<N>.sh` of the release before you start (SKILL.md step 4); if they differ, stop. **No
-`--noise-pool`**: the personal run does not re-add noise (SKILL.md step 4).
+add only noise to them), with local paths. Compare them with the newest `pipeline_r<N>.sh` of the
+release before you start (SKILL.md step 4); if they differ, stop. Two things differ on purpose:
+`--base-model` is the fetched round's folder, and **no `--noise-pool`** (the base already learnt
+noise, SKILL.md step 4). The step count, warm-ups and interval come from the numbers file of step 4.
 
 ```bash
 W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"
-STEPS=<steps from step 4>; RUN=personal; BS=16; GA=2      # 8 GB: BS=8; GA=4
+N=$W/mix/numbers.txt; num() { sed -n "s/^$1=//p" "$N"; }
+STEPS=$(num steps); WARM=$(num warmup); CTCW=$(num ctc_warmup); EVERY=$(num every)
+RUN=personal; BS=16; GA=2      # 8 GB: BS=8; GA=4
 mkdir -p "$W/models" "$W/logs"
 "$PY" "$SRC/tools/gpu-train/train_lora_r32.py" \
   --manifests "$W/mix/train_mix.jsonl" --dev-manifest "$W/mix/dev.jsonl" \
-  --base-model openai/whisper-large-v3-turbo --run-name "$RUN" \
+  --base-model "$W/base" --run-name "$RUN" \
   --models-dir "$W/models" --log-dir "$W/logs" \
-  --batch-size "$BS" --grad-accum "$GA" --lr 1e-4 --warmup-steps 200 --lr-decay cosine \
-  --dev-loss-every 250 --checkpoint-every 250 \
+  --batch-size "$BS" --grad-accum "$GA" --lr 1e-4 --warmup-steps "$WARM" --lr-decay cosine \
+  --dev-loss-every "$EVERY" --checkpoint-every "$EVERY" \
   --checkpoint-dir "$W/models/$RUN/checkpoints" --resume auto --keep-checkpoints 2 --keep-best-dev \
   --max-steps "$STEPS" \
   --lora-r 32 --lora-alpha 64 --lora-dropout 0.1 --weight-decay 0.05 \
-  --ctc-weight 0.1 --ctc-targets chars --ctc-norm frames --ctc-warmup-steps 300 \
+  --ctc-weight 0.1 --ctc-targets chars --ctc-norm frames --ctc-warmup-steps "$CTCW" \
   --max-grad-norm 1.0 \
   --spec-augment --freq-mask-param 15 --num-freq-masks 2 --time-mask-param 50 --num-time-masks 2 \
   --gradient-checkpointing --seed 0 --timestamp-fraction 0.5 --prompt-fraction 0.5 \
@@ -151,7 +134,7 @@ W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; RUN=personal
 export PATH="$W/venv/bin:$PATH"                 # merge_and_convert.sh calls python3 and ct2-transformers-converter
 # the recipe keeps the best-dev adapter
 bash "$SRC/tools/gpu-train/merge_and_convert.sh" --best-dev "$W/models/$RUN/checkpoints" \
-  "$W/models/$RUN-merged-hf" "$W/models/$RUN-ct2" openai/whisper-large-v3-turbo
+  "$W/models/$RUN-merged-hf" "$W/models/$RUN-ct2" "$W/base"
 ```
 
 It must end with `CT2 model loaded OK`. For the Windows app and the AppImage (whisper.cpp), make
@@ -178,11 +161,12 @@ here names it). WhisperNib's own model must be unloaded while this decodes on th
 ```bash
 W="$HOME/whispernib-train"; VER=X.Y.Z; SRC="$W/src-$VER"; PY="$W/venv/bin/python"; RUN=personal
 C="<this skill's folder>/scripts/compare_models.py"; N="<this skill's folder>/scripts/newest_round.py"
-python3 "$N" fetch --source "$SRC" --out "$W/newest-ct2"      # prints the round it fetched: report it
+python3 "$N" fetch --kind ct2 --source "$SRC" --out "$W/newest-ct2"      # prints the round it fetched: report it
 mkdir -p "$W/compare" && chmod 700 "$W/compare"
 # the user's held-out set (from the private copy)
 "$PY" "$C" evalset-manifest --recordings "$W/rec" --out "$W/compare/own.jsonl"   # [--evalset-dir ...]
-# the public set: 300 clips of the Common Voice 17.0 zh-TW test split (CC0; one 141 MB tar)
+# the public set, to see whether the model forgot: 300 clips of the Common Voice 17.0 zh-TW test
+# split (CC0; one 141 MB tar; used for scoring only, never for training)
 "$W/venv/bin/hf" download fsicoli/common_voice_17_0 --repo-type dataset \
   --include 'audio/zh-TW/test/*' 'transcript/zh-TW/test.tsv' --local-dir "$W/cv17-test"
 "$PY" "$C" cv-test-manifest --tsv "$W/cv17-test/transcript/zh-TW/test.tsv" \

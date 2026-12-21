@@ -4,7 +4,7 @@
 """Find the newest released model round, and fetch its CTranslate2 files (whisper-personal-training, #68).
 
     newest_round.py show  --source SRC [--json]
-    newest_round.py fetch --source SRC --out DIR [--repo OWNER/NAME]
+    newest_round.py fetch --source SRC --out DIR [--kind hf|ct2] [--repo OWNER/NAME]
 
 The skill never names a round. The app's model list is `src/whisperwriter/ct2_catalogue.json` of the
 release (its `own` list, newest first: the first entry is the recommended model), and this script
@@ -12,11 +12,16 @@ reads exactly that file from the release's source (`--source`, the folder step 4
 so the skill and the app agree on what "newest" is.
 
 * `show` prints the first `own` entry: the round (the part of the key after `whisper-turbo-zhtw-`,
-  for example `r7.1`), its key, name, GitHub release tag and the prefix its CTranslate2 assets carry.
-* `fetch` downloads that release's CTranslate2 assets (`<prefix><file name>`) into `--out`, under the
-  bare file names a CTranslate2 folder has, after checking every file's SHA-256 against the
-  release's own SHA256SUMS.txt (the way the app's downloader does). A file with no digest or a
-  wrong one stops the run and leaves no partial file. Files are written with mode 600.
+  for example `r7.1`), its key, name, GitHub release tag, the prefix its CTranslate2 assets carry
+  and the prefix of its Hugging Face assets (the same name with `hf-` for `ct2-`).
+* `fetch` downloads one kind of that release's assets (`<prefix><file name>`) into `--out`, under
+  the bare file names a model folder has, after checking every file's SHA-256 against the release's
+  own SHA256SUMS.txt (the way the app's downloader does). `--kind hf` (the default) is the merged
+  Hugging Face weights the personal LoRA trains on; `--kind ct2` is the CTranslate2 model it is
+  compared with. A round that published no assets of that kind stops the run with a message
+  (there is no other source of its weights: never fall back to another round or to the stock
+  model). A file with no digest or a wrong one stops the run and leaves no partial file. Files are
+  written with mode 600.
 
 Standard library only: it runs before anything is installed.
 """
@@ -30,7 +35,9 @@ import urllib.request
 CATALOGUE = os.path.join('src', 'whisperwriter', 'ct2_catalogue.json')
 KEY_PREFIX = 'whisper-turbo-zhtw-'
 SUMS_FILE = 'SHA256SUMS.txt'
-WEIGHTS = 'model.bin'
+CT2_PREFIX = 'ct2-'
+HF_PREFIX = 'hf-'
+WEIGHTS = {'ct2': 'model.bin', 'hf': 'model.safetensors'}
 DEFAULT_REPO = 'iblislin/whisper-nib'
 API = 'https://api.github.com/repos/{repo}/releases/tags/{tag}'
 
@@ -56,7 +63,15 @@ def newest(source):
     key = first['key']
     label = key[len(KEY_PREFIX):] if key.startswith(KEY_PREFIX) else key
     return {'round': label, 'key': key, 'name': first['name'], 'tag': first['tag'],
-            'prefix': first['prefix']}
+            'prefix': first['prefix'], 'hf_prefix': hf_prefix(first['prefix'])}
+
+
+def hf_prefix(ct2_prefix):
+    """The prefix of a round's Hugging Face assets: its CTranslate2 prefix with `hf-` for `ct2-`
+    (`ct2-whisper-turbo-zhtw-r7.1-` -> `hf-whisper-turbo-zhtw-r7.1-`), the way the release names them."""
+    if not ct2_prefix.startswith(CT2_PREFIX):
+        raise RoundError(f'asset prefix {ct2_prefix!r} does not start with {CT2_PREFIX!r}')
+    return HF_PREFIX + ct2_prefix[len(CT2_PREFIX):]
 
 
 def parse_sums(text):
@@ -92,8 +107,10 @@ def _download(opener, url, dest, expect):
             os.unlink(part)
 
 
-def fetch(info, out_dir, repo=DEFAULT_REPO, opener=_get):
-    """Download and verify the round's CTranslate2 files; returns the list of file names written."""
+def fetch(info, out_dir, kind='hf', repo=DEFAULT_REPO, opener=_get):
+    """Download and verify the round's files of one kind ('hf' or 'ct2'); returns the names written."""
+    if kind not in WEIGHTS:
+        raise RoundError(f'unknown kind {kind!r}')
     with opener(API.format(repo=repo, tag=info['tag'])) as resp:
         release = json.load(resp)
     assets = {a['name']: a['browser_download_url'] for a in release.get('assets', [])
@@ -102,10 +119,12 @@ def fetch(info, out_dir, repo=DEFAULT_REPO, opener=_get):
         raise RoundError(f'release {info["tag"]} has no {SUMS_FILE}')
     with opener(assets[SUMS_FILE]) as resp:
         sums = parse_sums(resp.read().decode('utf-8'))
-    prefix = info['prefix']
+    prefix = info['hf_prefix'] if kind == 'hf' else info['prefix']
     wanted = sorted(n for n in assets if n.startswith(prefix) and n != prefix)
-    if prefix + WEIGHTS not in wanted:
-        raise RoundError(f'release {info["tag"]} has no {prefix}{WEIGHTS}')
+    if prefix + WEIGHTS[kind] not in wanted:
+        raise RoundError(f'round {info["round"]} publishes no {kind} weights ({prefix}{WEIGHTS[kind]} is '
+                         f'not an asset of release {info["tag"]}); stop: there is no other source for '
+                         'this round, and the skill does not fall back to another model')
     missing = [n for n in wanted if n not in sums]
     if missing:
         raise RoundError(f'no digest in {SUMS_FILE} for: {", ".join(missing)}')
@@ -127,6 +146,7 @@ def main(argv=None):
     p = sub.add_parser('fetch')
     p.add_argument('--source', required=True)
     p.add_argument('--out', required=True, help='the folder that receives the CTranslate2 files')
+    p.add_argument('--kind', choices=sorted(WEIGHTS), default='hf')
     p.add_argument('--repo', default=DEFAULT_REPO)
     args = ap.parse_args(argv)
     try:
@@ -135,14 +155,14 @@ def main(argv=None):
             if args.json:
                 print(json.dumps(info))
             else:
-                for field in ('round', 'key', 'name', 'tag', 'prefix'):
+                for field in ('round', 'key', 'name', 'tag', 'prefix', 'hf_prefix'):
                     print(f'{field}: {info[field]}')
             return 0
-        names = fetch(info, args.out, args.repo)
+        names = fetch(info, args.out, args.kind, args.repo)
     except RoundError as exc:
         print(f'newest_round: {exc}', file=sys.stderr)
         return 2
-    print(f'fetch: {len(names)} files of {info["round"]} verified: {", ".join(names)}')
+    print(f'fetch: {len(names)} {args.kind} files of {info["round"]} verified: {", ".join(names)}')
     return 0
 
 
