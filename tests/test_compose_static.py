@@ -1264,6 +1264,10 @@ class ComposeConfigTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != 'WHISPERNIB_VERSION'}
         env['BACKEND_KEY_FILE'] = '/dev/null'
         env['MODEL_ID'] = 'example/model'
+        # Compose names the missing variables in no fixed order (in 25 local runs, 25 of the 100
+        # error lines named the model revision and 75 the version; a CI run failed on that, #239):
+        # with the revision set, the version is the only one missing and every message names it.
+        env['MODEL_REVISION'] = '0123456789abcdef0123456789abcdef01234567'
         done = subprocess.run(['docker', 'compose', '-f', path('compose.yaml'), 'config', '-q'],
                               capture_output=True, text=True, timeout=60, env=env)
         self.assertNotEqual(done.returncode, 0)
