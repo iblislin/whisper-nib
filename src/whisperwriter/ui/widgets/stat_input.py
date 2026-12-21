@@ -40,9 +40,7 @@ class StatInput(Input):
 
     def set_icon(self, icon):
         """Show another icon (a new pixel ratio or font size)."""
-        self.label_icon = icon if icon is not None else QIcon()
-        self.updateGeometry()
-        self.update()
+        self.set_label_icon(icon if icon is not None else QIcon())
 
     def number_floor(self, advance):
         """The least width that shows a text `advance` px wide whole: the two labels, the box's
