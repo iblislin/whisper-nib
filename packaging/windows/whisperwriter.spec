@@ -176,6 +176,8 @@ hiddenimports = [
     'whisperwriter.ui.widgets.path_field', 'whisperwriter.ui.widgets.header',
     'whisperwriter.ui.widgets.vertical_tabs', 'whisperwriter.ui.widgets.toggle',
     'whisperwriter.ui.widgets.slider',
+    # #16 F4: the form states of the stylesheet inputs and the row of side-by-side fields
+    'whisperwriter.ui.widgets.form_state', 'whisperwriter.ui.widgets.field_row',
     # #16 F3: the dropdown and the text input (fomantic-qt's Dropdown and Input)
     'whisperwriter.ui.widgets.inputs',
     # #16 F2: the buttons, the button groups and the loading button over fomantic-qt's Button

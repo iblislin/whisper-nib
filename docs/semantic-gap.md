@@ -178,12 +178,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:642 |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:640 |
 | `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:275, ui/api_account.py:154, ui/api_account.py:189, ui/app_window.py:189 and 29 more |
 | `QLineEdit` | 1 | Plain line edit (list and chip editors) | ui/label_stats.py:187 |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1059 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1509, ui/recent_errors.py:325 |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:200, ui/settings_window.py:420 |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:200, ui/settings_window.py:421 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
 | `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:165, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:631 and 21 more |
 

@@ -34,6 +34,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 MOVED_MODULES = {
     'app', 'fonts', 'scrollbar', 'list_editor', 'chip_editor', 'flow_layout', 'path_field',
     'waveform', 'icons', 'motion', 'tokens', 'stylesheet', 'vertical_tabs', 'header',
+    'field_row',
 }
 # Names that moved out of semantic_qt/form.py (the colour and popup helpers) and out of the
 # package's top level with their modules.
@@ -43,6 +44,7 @@ MOVED_NAMES = {
     'base_font', 'pin_base_font', 'ScrollbarFade', 'ListEditor', 'Column', 'TEXT', 'TOGGLE',
     'Chip', 'ChipEditor', 'FlowLayout', 'PathField', 'Waveform', 'AudioTimeline',
     'LevelEnvelope', 'line_icon', 'build_stylesheet', 'VerticalTabs', 'DividingHeader',
+    'FieldRow', 'RowLayout', 'FocusFade', 'PromptLabel', 'set_error_state', 'has_error_state',
 }
 
 

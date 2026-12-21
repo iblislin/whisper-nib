@@ -61,8 +61,8 @@ class SelfContained(unittest.TestCase):
         # may name whisperwriter.ui, until Task Z deletes the package; any other file doing so
         # is a new dependency on the app and fails here.
         temporary_ui_imports = {
-            'app.py', 'chip_editor.py', 'flow_layout.py', 'fonts.py', 'form.py', 'icons.py',
-            'list_editor.py', 'motion.py', 'path_field.py', 'scrollbar.py', 'stylesheet.py',
+            'app.py', 'chip_editor.py', 'field_row.py', 'flow_layout.py', 'fonts.py', 'form.py',
+            'icons.py', 'inputs.py', 'list_editor.py', 'motion.py', 'path_field.py', 'scrollbar.py', 'stylesheet.py',
             'tokens.py', 'waveform.py',
         }
         files = [f for f in os.listdir(PACKAGE) if f.endswith('.py')]

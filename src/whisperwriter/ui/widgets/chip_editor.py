@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from whisperwriter.semantic_qt.detach import detach
-from whisperwriter.semantic_qt.form import FocusFade, PromptLabel, set_error_state
+from whisperwriter.ui.widgets.form_state import FocusFade, PromptLabel, set_error_state
 from whisperwriter.ui import tokens
 from whisperwriter.ui.stylesheet import ERROR, ROLE
 from .flow_layout import FlowLayout

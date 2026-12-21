@@ -40,9 +40,10 @@ from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     AttachedSegment, DecimalInput,
-    Field, FieldRow, LabeledInput, NumberInput, TextArea,
+    Field, LabeledInput, NumberInput, TextArea,
     number_with_unit,
 )
+from whisperwriter.ui.widgets.field_row import FieldRow  # noqa: E402
 from fomantic_qt.dropdown import Dropdown as FomanticDropdown  # noqa: E402
 from whisperwriter.ui.widgets.inputs import Dropdown, EditableDropdown, TextInput  # noqa: E402
 from whisperwriter.ui.widgets.message import Message  # noqa: E402

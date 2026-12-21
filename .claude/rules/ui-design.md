@@ -512,7 +512,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   (#80, maintainer 2026-12-12). Its content (`ui/transcripts_view.py`) is built by main.py on the
   first visit, so start-up loads none of it. A queue item is two rows (the file name alone, its
   full path the tooltip; then progress, time left and the one button 「取消」); a click shows the
-  detail under the queue. The queue and the detail are the two fields of a `semantic_qt.FieldRow`,
+  detail under the queue. The queue and the detail are the two fields of a `ui/widgets/field_row.FieldRow`,
   the settings rows' rule: side by side when each column can have `COLUMN_EM`, else one column.
   **The order in each state** (#122, maintainer 2026-12-15). One column, top to bottom: the drop
   zone, the queue and the list, the sentences, the export toolbox LAST. Two columns (a wide window,

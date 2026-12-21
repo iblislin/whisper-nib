@@ -13,7 +13,7 @@ from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QDoubleSpinBox, QPlainTextEdit, QSpinBox
 
 from . import tokens
-from .form import FocusFade
+from whisperwriter.ui.widgets.form_state import FocusFade
 from .stylesheet import ROLE
 
 
