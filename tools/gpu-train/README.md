@@ -21,7 +21,7 @@ repository.
 | `test_distill.py`, `test_build_train_mix_r6.py` | CPU tests of the two above (the trainer wiring is in `test_train_main_cpu.py`) |
 | `noise_mix.py` | `--noise-pool`: background noise mixed into training rows at a seeded SNR, and the empty-label non-speech rows (#177 r7) |
 | `build_train_mix_r7.py`, `verify_nonspeech_r7.py` | the r7 mixes from r6's (minus the NTUML rows that share a text with NTUML300; r7 adds non-speech rows) and the gate on their empty rows |
-| `pipeline_r7.sh`, `launch_r7.sh` | r7 (#177): the two mixes and their gates, arm r7-noaug (r6's recipe) and arm r7 (+ noise), smoke runs; GPU 1 only |
+| `pipeline_r7.sh`, `launch_r7.sh` | r7 (#177): the mixes and their gates, arm r7-noaug (r6's recipe), arm r7 (+ noise) and r7.1 (r7 with the licence-clean pool), smoke runs; GPU 1 only |
 | `test_noise_mix.py`, `test_build_train_mix_r7.py` | CPU tests of the above (the trainer wiring is in `test_train_main_cpu.py`) |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
@@ -286,7 +286,12 @@ bash train/r7/launch_r7.sh mix-noaug     # r6's mix minus the NTUML rows listed 
 bash train/r7/launch_r7.sh mix-r7        # the same + 2,300 empty-text non-speech rows from data/noise-pool-r7
 bash train/r7/launch_r7.sh noaug         # arm r7-noaug, detached; the same command again resumes it
 bash train/r7/launch_r7.sh r7            # arm r7 (+ noise), after r7-noaug (GPU 1 holds one run)
+bash train/r71/launch_r7.sh mix-r71      # r7.1: r7's mix with data/noise-pool-r7.1 (only PD/CC0/CC-BY clips)
+bash train/r71/launch_r7.sh r71          # run r7.1: r7 exactly, with that pool for the mixing too
 ```
+
+r7.1 runs from a copy of this directory (`train/r71`), so r7's own copy is never touched; the pipeline
+takes its helper scripts from the directory it was started from.
 
 ## Checks
 

@@ -12,13 +12,15 @@
 #              15/2/50/2, clipping 1.0, seed 0, best-dev checkpoint)
 #   r7         the same recipe on the r7 mix + background noise mixed into the speech rows (noise_mix.py):
 #              probability 0.5 per (row, pass), SNR U(0, 30) dB
+#   mix-r71, r71   r7.1 (maintainer decision 2026-12-21): r7 exactly, with noise-pool-r7.1 (r7's pool minus
+#              the 126 clips that are not PD/CC0/CC-BY) for both the non-speech rows and the mixing; run r7.1
 #
 # Runs INSIDE breeze-train:cu124, started by launch_r7.sh. The same command again resumes the run.
 # --smoke N [--tag T] runs the first N steps of the real LR curve under models/r7/smoke-<arm>-<T>, with a
 # dev loss and a checkpoint at the end and no merge.
 # Privacy: nothing here prints a training label (counts, hashes and losses only).
 set -uo pipefail
-STEP="${1:?mix-noaug, mix-r7, noaug or r7}"; shift
+STEP="${1:?mix-noaug, mix-r7, mix-r71, noaug, r7 or r71}"; shift
 
 BASE_MODEL="openai/whisper-large-v3-turbo"
 BATCH_SIZE=16
@@ -26,6 +28,7 @@ GRAD_ACCUM=2
 PASSES=1.5
 NONSPEECH_ROWS=2300
 NOISE_POOL=/work/data/noise-pool-r7/manifest.jsonl
+[[ "$STEP" != *r71 ]] || NOISE_POOL=/work/data/noise-pool-r7.1/manifest.jsonl
 NOISE_PROB=0.5
 SNR_MIN=0
 SNR_MAX=30
@@ -44,7 +47,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$(id -u)" != "0" ]] || { echo "pipeline_r7.sh: running as root; use launch_r7.sh" >&2; exit 2; }
 umask 077                                  # the mix and the checkpoints hold the user's labels or voice
-C=/work/train/r7
+C="$(dirname "$(readlink -f "$0")")"           # /work/train/r7, or the copy the run was launched from
 R6=/work/train/r6data/main
 HOT=/work/train/r32_live_hotwords.txt
 TERMS=/work/train/r32_terms.txt
@@ -58,7 +61,7 @@ if [[ "$STEP" == mix-* ]]; then
   mkdir -p "$DATA"
   rm -f "$DATA/GATES_OK"
   EXTRA=()
-  if [[ "$ARM" == "r7" ]]; then
+  if [[ "$ARM" == "r7" || "$ARM" == "r71" ]]; then
     rm -rf "$DATA/nonspeech"
     EXTRA=(--nonspeech-rows "$NONSPEECH_ROWS" --nonspeech-pool "$NOISE_POOL" --nonspeech-dir "$DATA/nonspeech")
   elif [[ "$ARM" != "noaug" ]]; then
@@ -97,16 +100,16 @@ with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="
 fi
 
 # ------------------------------------------------------------------------------------------ train
-case "$STEP" in noaug|r7) ;; *) echo "pipeline_r7.sh: unknown step $STEP" >&2; exit 2 ;; esac
+case "$STEP" in noaug|r7|r71) ;; *) echo "pipeline_r7.sh: unknown step $STEP" >&2; exit 2 ;; esac
 DATA="/work/train/r7data/$STEP"
-RUN="r7$STEP"; [[ "$STEP" == "r7" ]] && RUN="r7"
+RUN="r7$STEP"; [[ "$STEP" == "r7" ]] && RUN="r7"; [[ "$STEP" == "r71" ]] && RUN="r7.1"
 DEV_EVERY=250; CKPT_EVERY=250
 EXTRA=()
 if [[ "$SMOKE" != "0" ]]; then
   RUN="smoke-$STEP-$TAG"; DEV_EVERY="$SMOKE"; CKPT_EVERY="$SMOKE"
   EXTRA=(--stop-at-step "$SMOKE")
 fi
-if [[ "$STEP" == "r7" ]]; then
+if [[ "$STEP" == "r7" || "$STEP" == "r71" ]]; then
   EXTRA+=(--noise-pool "$NOISE_POOL" --noise-prob "$NOISE_PROB" --noise-snr-min "$SNR_MIN" --noise-snr-max "$SNR_MAX")
 fi
 MODELS_DIR="/work/models/r7/$RUN"
