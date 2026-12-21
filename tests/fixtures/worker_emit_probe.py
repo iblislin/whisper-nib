@@ -189,7 +189,7 @@ def build_model_list():
     from types import SimpleNamespace
     from whisperwriter import models, update_ui
 
-    def listing(_client):
+    def listing(_client, _cache=None):
         read.set()
         return SimpleNamespace(models=[])
 

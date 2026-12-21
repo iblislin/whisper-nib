@@ -3148,8 +3148,24 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>檢查中…</translation>
     </message>
     <message>
+        <source>Waiting to be checked</source>
+        <translation>等待檢查</translation>
+    </message>
+    <message>
         <source>Download failed</source>
         <translation>下載失敗</translation>
+    </message>
+    <message>
+        <source>Checking… {percent}%</source>
+        <translation>檢查中… {percent}%</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>重新檢查</translation>
+    </message>
+    <message>
+        <source>Read every model file again and compare it with the release&apos;s checksums</source>
+        <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
     </message>
     <message>
         <source>Downloading…</source>
@@ -5424,6 +5440,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>Could not start the installer ({error})</source>
         <translation>無法啟動安裝程式（{error}）</translation>
+    </message>
+    <message>
+        <source>GitHub cannot be reached: the models and checksums are as last fetched.</source>
+        <translation>無法連上 GitHub：模型清單與檢查碼是上次取得的內容。</translation>
     </message>
     <message>
         <source>Update failed: {error}. The current version stays in use.</source>

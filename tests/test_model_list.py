@@ -129,7 +129,7 @@ class ControllerCase(Temp):
         ctl = update_ui.ModelController(
             factory or (lambda: (self.client, 'enabled')), lambda t, m: self.notes.append(m),
             self.installed.append, models_dir=lambda: self.dir,
-            digests=models.DigestCache())
+            digests=models.DigestCache(), release_cache=models.ResponseCache())
         self.addCleanup(ctl.shutdown)
         return ctl
 

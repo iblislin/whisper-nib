@@ -22,7 +22,13 @@ install is replaced. Everything about where a model lives and how it gets there 
   MODEL_ASSETS, with their size, a short description and the SHA256SUMS.txt of their own release;
 - `check_local()` / `DigestCache` (rc.6 item 16): hash the local candidates (the models directory
   and an rc.5 install's bundled model) and compare them with the release's SHA256SUMS.txt;
-  digests are cached by (path, size, mtime), and the caller runs it on a worker thread;
+  digests are cached by (path, size, mtime), and the caller runs it on a worker thread; since
+  #233 the app's cache (DIGESTS) is kept in a file, so an unchanged model is hashed once, ever,
+  and a download records the digest it was verified with; `verdict()` is the comparison alone;
+- `ResponseCache` (#233): the releases and their SHA256SUMS.txt as last fetched, with their
+  ETags: the listing asks GitHub only whether they changed (a 304 reuses the stored copy), a
+  SHA256SUMS.txt whose release lists the same digest is not requested at all, and with no
+  network the stored copies are used (`Listing.offline` says so);
 - `download_model()`: to a temp file, SHA-256 against the release's SHA256SUMS.txt, then an
   atomic rename; a failed or cancelled download leaves no partial file;
 - `preserve_bundled_model()`: the copy made before the updater runs the app-only MSI.
@@ -39,8 +45,10 @@ updater, i18n and app_paths are imported where they are used.
 """
 import collections
 import hashlib
+import json
 import os
 import shutil
+import tempfile
 import threading
 
 # --- the constant shared by CI and the app --------------------------------------------------
@@ -375,7 +383,8 @@ class RemoteModel(collections.namedtuple('RemoteModel', 'spec asset size sums',
 
 # models: every RemoteModel of every round listed, newest round first; sums: the SHA256SUMS.txt
 # asset of the first release that answered (a RemoteModel carries its own)
-Listing = collections.namedtuple('Listing', 'models sums')
+# offline (#233): at least one release came from the stored copy because GitHub could not be reached
+Listing = collections.namedtuple('Listing', 'models sums offline', defaults=(False,))
 
 
 def _release_assets(release):
@@ -418,7 +427,7 @@ def list_models(release, specs=None):
     return Listing(found, sums)
 
 
-def fetch_listing(client):
+def fetch_listing(client, cache=None):
     """
     The Listing of every round's release (ROUNDS, newest first), through the updater's client
     (token, redirects): the models of all of them, so the list shows the newest round recommended
@@ -427,17 +436,24 @@ def fetch_listing(client):
     A round whose release cannot be read (not published, no network for that one) is left out and
     printed; the listing is an error only when NO round could be listed (the first round's error,
     which is the one that names the newest release).
+
+    With a `cache` (a ResponseCache, #233) each release is a conditional request, and a release
+    that could not be fetched for want of a network comes from the stored copy: the Listing is
+    then `offline`.
     """
-    listings, first_error = [], None
+    listings, first_error, how = [], None, []
     for rnd in ROUNDS:
         try:
-            listings.append(list_models(client.release_by_tag(rnd.tag), assets_of(rnd.key)))
+            release = (client.release_by_tag(rnd.tag) if cache is None
+                       else client.release_by_tag(rnd.tag, cache=cache, how=how))
+            listings.append(list_models(release, assets_of(rnd.key)))
         except Exception as e:        # noqa: BLE001 -- one release failing must not hide the others
             print(f'models: release {rnd.tag} could not be listed: {type(e).__name__}: {e}')
             first_error = first_error or e
     if not listings:
         raise first_error
-    return Listing([m for lst in listings for m in lst.models], listings[0].sums)
+    return Listing([m for lst in listings for m in lst.models], listings[0].sums,
+                   'offline' in how)
 
 
 def is_installed(remote, environ=None):
@@ -449,54 +465,284 @@ def is_installed(remote, environ=None):
 
 # --- what is already on this computer, and whether it is the release's file (rc.6 item 16) ----
 
-def sha256_file(path, cancel=None, block=1 << 22):
+def sha256_file(path, cancel=None, block=1 << 22, progress=None):
     """The SHA-256 hex digest of a file, or None when `cancel` (a threading.Event) was set
-    between two blocks. Reads in blocks: a model is 0.8-1.5 GB."""
+    between two blocks. Reads in blocks: a model is 0.8-1.5 GB. `progress(done, total)` (bytes)
+    is called after each block (#233: the row being hashed shows a percentage)."""
     h = hashlib.sha256()
+    total = os.path.getsize(path) if progress is not None else 0
+    done = 0
     with open(path, 'rb') as f:
         for chunk in iter(lambda: f.read(block), b''):
             if cancel is not None and cancel.is_set():
                 return None
             h.update(chunk)
+            if progress is not None:
+                done += len(chunk)
+                progress(done, total)
     return h.hexdigest()
+
+
+# --- small state files (#233): read whole, written whole and atomically ----------------------
+
+def read_json_dict(path):
+    """The dict in the JSON file `path`; {} when it is missing, unreadable, corrupt or not a
+    dict (a state file is never a reason for an error)."""
+    if not path:
+        return {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_json_atomic(path, data):
+    """Write `data` to `path` through a temporary file in the same folder and one rename, so a
+    reader sees the old file or the new one, never half of one. False (and the old file left
+    as it was) when it cannot be written."""
+    tmp = None
+    try:
+        folder = os.path.dirname(path) or '.'
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + '.', suffix='.tmp', dir=folder)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, path)
+        return True
+    except OSError as e:
+        print(f'models: could not write {os.path.basename(path)}: {type(e).__name__}')
+        if tmp is not None:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        return False
+
+
+def _store_path(store):
+    return store() if callable(store) else store
 
 
 class DigestCache:
     """SHA-256 digests of files, kept by (path, size, modification time): a file that did not
     change is not hashed again (hashing a model takes seconds). Thread-safe; `hasher(path,
-    cancel)` is the hashing function (tests count its calls). A cancelled or failed hash is not
-    stored. Two threads asking for the same new file may both hash it; the answer is the same."""
+    cancel)` is the hashing function (tests count its calls; one with a true `progress`
+    attribute also gets `progress=`). A cancelled or failed hash is not stored. Two threads
+    asking for the same new file may both hash it; the answer is the same.
 
-    def __init__(self, hasher=None):
+    #233: with a `store` (a path, or a function returning one), the digests outlive the
+    process: one entry per normalised path with its size and mtime_ns, read on first use and
+    written atomically after each new digest. A file whose size or mtime changed is hashed
+    again; a corrupt or unreadable store is an empty one. `record()` takes a digest computed
+    elsewhere (the download's own check), so a fresh download is never hashed a second time."""
+
+    def __init__(self, hasher=None, store=None):
         self._hasher = hasher or sha256_file
+        self._progressive = hasher is None or bool(getattr(hasher, 'progress', False))
+        self._store = store
         self._lock = threading.Lock()
-        self._digests = {}
+        self._save_lock = threading.Lock()
+        self._digests = {}              # (normalised path, size, mtime_ns) -> digest
+        self._loaded = store is None
 
     @staticmethod
     def _key(path):
         st = os.stat(path)
         return os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns
 
-    def digest(self, path, cancel=None):
+    def load(self):
+        """Read the store now (a worker does, so that the GUI thread never reads the file)."""
+        self._load()
+
+    def _load(self):
+        """Read the store once (outside the lock: it is a file read); entries of the wrong
+        shape are skipped."""
+        if self._loaded:
+            return
+        data = read_json_dict(_store_path(self._store))
+        entries = data.get('files') if isinstance(data.get('files'), dict) else {}
+        found = {}
+        for path, entry in entries.items():
+            if not isinstance(entry, dict):
+                continue
+            size, mtime, digest = entry.get('size'), entry.get('mtime_ns'), entry.get('sha256')
+            if (isinstance(size, int) and isinstance(mtime, int) and isinstance(digest, str)
+                    and len(digest) == 64):
+                found[(path, size, mtime)] = digest.lower()
+        with self._lock:
+            if not self._loaded:
+                for key, digest in found.items():
+                    self._digests.setdefault(key, digest)
+                self._loaded = True
+
+    def _save(self):
+        if self._store is None:
+            return
+        with self._save_lock:
+            with self._lock:
+                files = {path: {'size': size, 'mtime_ns': mtime, 'sha256': digest}
+                         for (path, size, mtime), digest in self._digests.items()}
+            write_json_atomic(_store_path(self._store), {'version': 1, 'files': files})
+
+    def _put(self, key, value):
+        with self._lock:
+            # one entry per file: an older size/mtime of the same path is gone for good
+            for old in [k for k in self._digests if k[0] == key[0] and k != key]:
+                del self._digests[old]
+            changed = self._digests.get(key) != value
+            self._digests[key] = value
+        if changed:
+            self._save()
+
+    def known(self, path):
+        """The digest of `path` as it is now, if it was hashed (or recorded) before; else None.
+        Never hashes: one stat."""
+        self._load()
         try:
             key = self._key(path)
         except OSError:
             return None
         with self._lock:
-            known = self._digests.get(key)
+            return self._digests.get(key)
+
+    def digest(self, path, cancel=None, progress=None):
+        known = self.known(path)
         if known is not None:
             return known
         try:
-            value = self._hasher(path, cancel)
+            key = self._key(path)
+            if progress is not None and self._progressive:
+                value = self._hasher(path, cancel, progress=progress)
+            else:
+                value = self._hasher(path, cancel)
         except OSError:
             return None
         if value is not None:
-            with self._lock:
-                self._digests[key] = value
+            try:
+                after = self._key(path)
+            except OSError:
+                return None
+            if after == key:            # changed while it was read: the digest is of neither
+                self._put(key, value)
         return value
 
+    def record(self, path, digest):
+        """Remember `digest` for `path` as it is now (a download that was just verified)."""
+        if not digest:
+            return
+        self._load()
+        try:
+            key = self._key(path)
+        except OSError:
+            return
+        self._put(key, digest.lower())
 
-DIGESTS = DigestCache()          # the one the app uses, so reopening the dialog does not rehash
+    def forget(self, path):
+        """Hash `path` again next time (the user asked for a new check)."""
+        self._load()
+        norm = os.path.normcase(os.path.abspath(path))
+        with self._lock:
+            gone = [k for k in self._digests if k[0] == norm]
+            for k in gone:
+                del self._digests[k]
+        if gone:
+            self._save()
+
+
+def _default_digest_store():
+    from whisperwriter import app_paths
+    return app_paths.model_digests_path()
+
+
+# the one the app uses: reopening the list does not rehash, and neither does a restart (#233)
+DIGESTS = DigestCache(store=_default_digest_store)
+
+
+class ResponseCache:
+    """The bodies of the models releases and of their SHA256SUMS.txt as last fetched, with the
+    ETag / Last-Modified they came with (#233). `updater.Updater` sends them back as
+    If-None-Match / If-Modified-Since, and a 304 reuses the stored body; with no network the
+    stored body is used and the answer says so. Thread-safe; with a `store` (a path, or a
+    function returning one) the entries outlive the process (read on first use, written
+    atomically after each change; a corrupt store is an empty one). `counts` says how each
+    request ended: 'fetched', 'not_modified', 'reused' (no request at all), 'offline'."""
+
+    def __init__(self, store=None):
+        self._store = store
+        self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
+        self._entries = {}
+        self._loaded = store is None
+        self.counts = collections.Counter()
+
+    def load(self):
+        """Read the store now (on a worker)."""
+        self._load()
+
+    def _load(self):
+        if self._loaded:
+            return
+        data = read_json_dict(_store_path(self._store))
+        entries = data.get('entries') if isinstance(data.get('entries'), dict) else {}
+        found = {k: v for k, v in entries.items()
+                 if isinstance(v, dict) and isinstance(v.get('body'), str)}
+        with self._lock:
+            if not self._loaded:
+                for k, v in found.items():
+                    self._entries.setdefault(k, v)
+                self._loaded = True
+
+    def get(self, key):
+        """A copy of the entry stored under `key` (a URL, or 'asset:<id>'), or None."""
+        self._load()
+        with self._lock:
+            entry = self._entries.get(key)
+            return dict(entry) if entry is not None else None
+
+    def put(self, key, body, etag=None, last_modified=None, **extra):
+        self._load()
+        entry = {'body': body, 'etag': etag, 'last_modified': last_modified, **extra}
+        with self._lock:
+            if self._entries.get(key) == entry:
+                return
+            self._entries[key] = entry
+        if self._store is None:
+            return
+        with self._save_lock:
+            with self._lock:
+                entries = dict(self._entries)
+            write_json_atomic(_store_path(self._store), {'version': 1, 'entries': entries})
+
+    def entries(self):
+        self._load()
+        with self._lock:
+            return {k: dict(v) for k, v in self._entries.items()}
+
+    def count(self, how):
+        with self._lock:
+            self.counts[how] += 1
+
+
+def conditional_headers(entry):
+    """If-None-Match / If-Modified-Since for a stored entry (none for None)."""
+    headers = {}
+    if entry:
+        if entry.get('etag'):
+            headers['If-None-Match'] = entry['etag']
+        if entry.get('last_modified'):
+            headers['If-Modified-Since'] = entry['last_modified']
+    return headers
+
+
+def _default_release_store():
+    from whisperwriter import app_paths
+    return app_paths.release_cache_path()
+
+
+# the one the app uses (#233)
+RELEASE_CACHE = ResponseCache(store=_default_release_store)
 
 LocalCheck = collections.namedtuple('LocalCheck', 'state path')
 # state: 'absent' (no local file), 'verified' (a file hashes to the release's digest),
@@ -523,22 +769,116 @@ def local_candidates(remote, environ=None, frozen=None, executable=None):
     return found
 
 
-def fetch_expected(client, listing):
-    """{file name: sha256} from the SHA256SUMS.txt of every release of the listing (each round
-    has its own, and its own file names, so the union loses nothing), through the updater's
-    client."""
-    from whisperwriter import updater
+SUMS_KIND = 'sums'          # a ResponseCache entry that is a SHA256SUMS.txt (stored_expected)
+
+
+def _sums_assets(listing):
     assets, seen = [], set()
     for asset in [m.sums for m in listing.models if m.sums] + [listing.sums]:
         ident = asset.get('id') if asset is not None and asset.get('id') is not None else id(asset)
         if asset is not None and ident not in seen:
             seen.add(ident)
             assets.append(asset)
-    expected = {}
-    for asset in assets:
+    return assets
+
+
+def _stored_copy_is_current(entry, asset):
+    """Whether a stored SHA256SUMS.txt is the asset the release lists now, without asking:
+    GitHub lists each asset's own SHA-256 (`digest`), else the same upload time and size."""
+    if not entry:
+        return False
+    listed = asset.get('digest')
+    if isinstance(listed, str) and listed.startswith('sha256:'):
+        body = entry['body'].encode('utf-8')
+        return listed[len('sha256:'):].lower() == hashlib.sha256(body).hexdigest()
+    return (asset.get('updated_at') is not None and entry.get('updated_at') == asset.get('updated_at')
+            and entry.get('size') == asset.get('size'))
+
+
+def _sums_text(client, asset, cache, how):
+    """One SHA256SUMS.txt: the stored copy when the release still lists the same one (no
+    request), else a conditional request (a 304 reuses it); with no network the stored copy."""
+    from whisperwriter import updater
+    if cache is None:
         with client.open_asset(asset) as r:
-            expected.update(updater.parse_sums(r.read(1 << 20).decode('utf-8', 'replace')))
+            return r.read(1 << 20).decode('utf-8', 'replace')
+    key = f'asset:{asset.get("id")}'
+    entry = cache.get(key)
+    if _stored_copy_is_current(entry, asset):
+        cache.count('reused')
+        how.append('reused')
+        return entry['body']
+    try:
+        with client.open_asset(asset, extra=conditional_headers(entry)) as r:
+            text = r.read(1 << 20).decode('utf-8', 'replace')
+            headers = getattr(r, 'headers', None) or {}
+            etag, modified = headers.get('ETag'), headers.get('Last-Modified')
+    except updater.HttpStatusError as e:
+        if e.code != 304 or entry is None:
+            raise
+        cache.count('not_modified')
+        how.append('not_modified')
+        return entry['body']
+    except updater.UpdateError:
+        if entry is None:
+            raise
+        print(f'models: {asset.get("name")} could not be fetched; using the stored copy')
+        cache.count('offline')
+        how.append('offline')
+        return entry['body']
+    cache.put(key, text, etag, modified, kind=SUMS_KIND, name=asset.get('name'),
+              updated_at=asset.get('updated_at'), size=asset.get('size'))
+    cache.count('fetched')
+    how.append('fetched')
+    return text
+
+
+def fetch_expected(client, listing, cache=None, how=None):
+    """{file name: sha256} from the SHA256SUMS.txt of every release of the listing (each round
+    has its own, and its own file names, so the union loses nothing), through the updater's
+    client. With a `cache` (#233) a SHA256SUMS.txt is requested only when the release lists a
+    different one than the stored copy (`how`, a list, gets 'reused', 'not_modified',
+    'fetched' or 'offline' per file)."""
+    from whisperwriter import updater
+    how = [] if how is None else how
+    expected = {}
+    for asset in _sums_assets(listing):
+        expected.update(updater.parse_sums(_sums_text(client, asset, cache, how)))
     return expected
+
+
+def stored_expected(cache):
+    """{file name: sha256} from every SHA256SUMS.txt the cache holds: what the list compares
+    with before (or without) the network answering (#233). {} when it holds none."""
+    from whisperwriter import updater
+    expected = {}
+    for entry in cache.entries().values():
+        if entry.get('kind') == SUMS_KIND:
+            expected.update(updater.parse_sums(entry['body']))
+    return expected
+
+
+def verdict(remote, expected, digests):
+    """The LocalCheck of `remote` from digests already known: `digests` is [(path, sha256 or
+    None)] of its local candidates, in `local_candidates` order (None: not hashed, or not
+    readable). `expected` is {name: sha256}, or None when the sums could not be had. One file
+    that matches is enough for 'verified' (its path is reported)."""
+    paths = [p for p, _d in digests]
+    if not paths:
+        return LocalCheck('absent', None)
+    expected = expected or {}
+    # the release's digest under the current name, else under a legacy one (the same bytes)
+    want = next((expected[n] for n in asset_names(remote.spec) if expected.get(n)), None)
+    if not want:
+        return LocalCheck('unverified', paths[0])
+    hashed = False
+    for path, digest in digests:
+        if digest is None:
+            continue
+        hashed = True
+        if digest == want.lower():
+            return LocalCheck('verified', path)
+    return LocalCheck('mismatch', paths[0]) if hashed else LocalCheck('absent', None)
 
 
 def check_local(remote, expected, cache=None, environ=None, frozen=None, executable=None,
@@ -551,19 +891,15 @@ def check_local(remote, expected, cache=None, environ=None, frozen=None, executa
     if not paths:
         return LocalCheck('absent', None)
     expected = expected or {}
-    # the release's digest under the current name, else under a legacy one (the same bytes)
-    want = next((expected[n] for n in asset_names(remote.spec) if expected.get(n)), None)
-    if not want:
+    if not next((expected[n] for n in asset_names(remote.spec) if expected.get(n)), None):
         return LocalCheck('unverified', paths[0])
-    hashed = False
+    digests = []
     for path in paths:
         digest = cache.digest(path, cancel)
-        if digest is None:
-            continue
-        hashed = True
-        if digest == want.lower():
-            return LocalCheck('verified', path)
-    return LocalCheck('mismatch', paths[0]) if hashed else LocalCheck('absent', None)
+        digests.append((path, digest))
+        if digest is not None and verdict(remote, expected, digests).state == 'verified':
+            break
+    return verdict(remote, expected, digests)
 
 
 def remove_partial_files(folder):
@@ -581,9 +917,12 @@ def remove_partial_files(folder):
 
 
 def download_model(client, listing, remote, dest_dir=None, progress=None, cancel=None,
-                   disk_usage=shutil.disk_usage, name=None):
+                   disk_usage=shutil.disk_usage, name=None, digests=None):
     """
     Download `remote` into the models directory and return its path.
+
+    `digests` (a DigestCache, #233) records the SHA-256 the download was verified with, under
+    the final file as it lies on disk, so the model list never hashes a fresh download again.
 
     `name` (#62) is the file name to give it instead of `remote.file`: a corrupt model is
     replaced in place, under the name (and in the folder) it has, so the configured path stays
@@ -601,8 +940,10 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
         remove_partial_files(dest_dir)
     final = os.path.join(dest_dir, name or remote.file)
     sums = remote.sums or listing.sums         # the release the model itself is in
+    extra = {} if digests is None else {'verified': digests.record}
     return client.fetch_verified(remote.asset, sums, final, need=remote.size + DISK_SLACK,
-                                 progress=progress, cancel=cancel, disk_usage=disk_usage)
+                                 progress=progress, cancel=cancel, disk_usage=disk_usage,
+                                 **extra)
 
 
 # --- the copy made before the app-only MSI replaces a full install ---------------------------
