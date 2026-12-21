@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 # The environment of a test job of .github/workflows/tests.yml (#239): Python 3.14, the system
-# libraries Qt needs to start offscreen, the tools some tests run (FFmpeg, OpenCC), an X server for
+# libraries Qt needs to start offscreen, the tools some tests run (FFmpeg), an X server for
 # pynput, and the dependencies of poetry.lock in ./.venv. The repository must be checked out first.
 name: test-env
 description: Python, system libraries and the locked dependencies for the app's test suite
@@ -24,11 +24,28 @@ runs:
     # Fonts: several tests measure text (a badge is 80 px high in Noto Sans and 82 in DejaVu Sans,
     # the default of this image), so Noto Sans, which the maintainer's machine resolves `sans` to,
     # is made the first choice for the sans-serif family, and CJK has a fallback.
+    #
+    # The downloaded .deb files (the fonts are most of them) are cached by the runner image
+    # version and the content of this file, which holds the package list; the install itself
+    # still runs, from the cached archives.
+    - name: Name the runner image
+      id: image
+      shell: bash
+      run: echo "version=${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the downloaded system packages
+      id: apt
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        key: tests-apt-v1-${{ runner.os }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/test-env/action.yml') }}
+
     - name: Install the system packages
       shell: bash
       run: |
+        mkdir -p ~/apt-archives/partial
         sudo apt-get update -qq
-        sudo apt-get install -y --no-install-recommends \
+        sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-archives" \
           ffmpeg xvfb xauth fonts-noto-core fonts-noto-cjk \
           libportaudio2 libsndfile1 libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 libxkbcommon0 \
           libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
@@ -48,7 +65,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .venv
-        key: tests-venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-poetry${{ env.POETRY_VERSION }}-${{ env.POETRY_EXPORT_VERSION }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
+        key: tests-venv-v1-${{ runner.os }}-${{ steps.py.outputs.python-version }}-poetry${{ env.POETRY_VERSION }}-${{ env.POETRY_EXPORT_VERSION }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
 
     # pyproject.toml / poetry.lock are the one lock (#17): the `main`, `linux` and `test` groups, as
     # `poetry install --only main,linux,test` would install them (docs/dev-setup.md), exported with
@@ -75,3 +92,15 @@ runs:
         python -m venv .venv
         .venv/bin/python -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/requirements.txt"
         .venv/bin/python -c 'import sys, importlib.metadata as m; print(sys.version); print("PySide6", m.version("PySide6-Essentials"), "fomantic-qt", m.version("fomantic-qt"), "faster-whisper", m.version("faster-whisper"))'
+
+    # What was cached, in the log and in the job summary (the durations the shards are split by
+    # are a committed file, and the Python is the runner image's tool cache: neither is downloaded).
+    - name: Report the caches
+      shell: bash
+      env:
+        VENV_HIT: ${{ steps.venv.outputs.cache-hit }}
+        APT_HIT: ${{ steps.apt.outputs.cache-hit }}
+      run: |
+        line="caches: venv hit=${VENV_HIT:-false}, apt archives hit=${APT_HIT:-false}, python ${{ steps.py.outputs.python-version }} from the runner tool cache"
+        echo "$line"
+        echo "$line" >> "$GITHUB_STEP_SUMMARY"
