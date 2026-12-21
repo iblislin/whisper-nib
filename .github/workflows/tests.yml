@@ -37,7 +37,7 @@ env:
   POETRY_EXPORT_VERSION: '1.10.2'
   # How many matrix jobs split the parallel modules. The matrix below lists 1..SHARDS; verify fails
   # when the two disagree (a module list that is not covered).
-  SHARDS: '6'
+  SHARDS: '8'
 
 jobs:
   shard:
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
