@@ -44,13 +44,9 @@ FIELD_CODE = {
 
 # (file, widget) -> why: hand-built blocks that write a field-hint label.
 ALLOWED = {
-    ('ui/wayland_block.py', 'self.hint'):
-        'to move to a tooltip, see #237 audit: a paragraph (what the desktop will ask) next to '
-        'the Set up button',
     ('ui/api_account.py', 'label'):
-        'status lines, always useful (where the key is stored, the last failure); its manual-entry '
-        'pointer "Or enter an API key by hand above." could become the sign-in button\'s tooltip, '
-        'see #237 audit',
+        'status line, always useful: where the key is stored (its pointer to the key field is the '
+        'sign-in button\'s tooltip since #237)',
     ('ui/training_skill_row.py', 'self.hint_label'):
         'status line, always useful: what a download wrote and where',
     ('ui/model_list.py', 'self.folder_label'):

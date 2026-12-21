@@ -11,8 +11,8 @@ What it says, by state (`.state`):
 
     plain        a server that offers no sign-in (the OpenAI API, an unprobed or a plain server) and
                  no key saved: nothing to show (the key field above is all there is)
-    signed_out   the server advertises the account service: 「尚未登入。」 [登入], and a hint that a
-                 key can still be typed by hand
+    signed_out   the server advertises the account service: 「尚未登入。」 [登入], whose tooltip says
+                 that a key can still be typed by hand (#237)
     waiting      the browser was opened: 「已在瀏覽器開啟 <host> 的登入頁面…」 [取消] [複製登入連結]
     signed_in    「已登入：金鑰 wn_AbCdEfGh…（<裝置>），<日期> 到期」, where it is stored,
                  [登出] [在網頁管理我的金鑰]
@@ -58,7 +58,8 @@ MAX_RETRIES = 20
 
 TITLE = QT_TRANSLATE_NOOP('api_account', 'Account')
 SIGNED_OUT = QT_TRANSLATE_NOOP('api_account', 'Not signed in.')
-HINT_MANUAL = QT_TRANSLATE_NOOP('api_account', 'Or enter an API key by hand above.')
+HINT_MANUAL = QT_TRANSLATE_NOOP(
+    'api_account', 'You can also enter an API key by hand in the field above.')
 WAITING = QT_TRANSLATE_NOOP(
     'api_account',
     'The sign-in page of {host} is open in your browser; when you finish there you are brought '
@@ -157,7 +158,6 @@ class ApiAccountPanel(QWidget):
         layout.addWidget(self.title)
         self.status = self._line('api_account_status', layout)
         self.storage = self._line('api_account_storage', layout)
-        self.hint = self._line('api_account_hint', layout)
         self.notice = Message(None, '', variant='warning')
         self.notice.setObjectName('api_account_notice')
         self.notice.hide()
@@ -260,8 +260,8 @@ class ApiAccountPanel(QWidget):
         where = (credentials.backend_label(backend.name) if backend is not None else '')
         self.storage.setText(tr(STORED_IN).format(where=where))
         self.storage.setVisible(state in ('signed_in', 'key_saved') and bool(where))
-        self.hint.setText(tr(HINT_MANUAL))
-        self.hint.setVisible(state == 'signed_out')
+        # #237: the pointer to the key field is the sign-in button's tooltip, not a line of text
+        self.sign_in_button.setToolTip(tr(HINT_MANUAL) if state == 'signed_out' else '')
         # a key that no longer works is replaced by signing in again, so the button is there too
         offered = (state in ('signed_out', 'key_saved')
                    or (state == 'signed_in' and self._problem is not None
@@ -280,7 +280,7 @@ class ApiAccountPanel(QWidget):
             self.web_button, self.remove_button)))
         self._show_notice(reason, base_url)
         self.title.setVisible(any(not w.isHidden() for w in (
-            self.status, self.storage, self.hint, self.notice, self.buttons_holder)))
+            self.status, self.storage, self.notice, self.buttons_holder)))
 
     def _status_text(self, base_url, account):
         state = self.state

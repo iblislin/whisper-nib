@@ -135,10 +135,6 @@ no dictation</source>
         <translation>尚未登入。</translation>
     </message>
     <message>
-        <source>Or enter an API key by hand above.</source>
-        <translation>或在上方手動輸入 API key。</translation>
-    </message>
-    <message>
         <source>The sign-in page of {host} is open in your browser; when you finish there you are brought back here.</source>
         <translation>已在瀏覽器開啟 {host} 的登入頁面，完成後會自動回到這裡。</translation>
     </message>
@@ -209,6 +205,10 @@ no dictation</source>
     <message>
         <source>Sign out</source>
         <translation>登出</translation>
+    </message>
+    <message>
+        <source>You can also enter an API key by hand in the field above.</source>
+        <translation>也可以在上方的欄位手動輸入 API key。</translation>
     </message>
     <message>
         <source>Sign in</source>
