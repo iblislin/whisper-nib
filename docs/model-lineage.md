@@ -46,7 +46,7 @@ flowchart TD
     R6 -. "計畫中（#72）" .-> R6BC2["r6-blockcausal2<br/>CTC＋decoder 一起訓練、中間層 self-conditioning<br/>字元＋BPE 兩個 CTC 頭、中英夾雜資料<br/>block 大小隨機（dynamic chunk）"]
     R6 -. "候選（#65 A5）" .-> A5["A5：r6 encoder（凍結）<br/>→ 視窗式 Q-Former → 小 LLM＋LoRA<br/>執行引擎候選 llama.cpp"]
     T -- "已訓練、已評估（#177）" --> R7["r7 ／ r7-noaug<br/>r6 語音資料（扣 NTUML 18 列）<br/>r7：＋背景雜訊增強＋空標籤非語音列"]
-    T -- "已訓練、已評估（#177）" --> R71["r7.1<br/>r7 的配方，噪音池只留 PD／CC0／CC-BY<br/>（扣掉 126 段 MUSAN 音樂）"]
+    T -- "已發佈（#177）" --> R71["r7.1（app 建議、完整版內附）<br/>r7 的配方，噪音池只留 PD／CC0／CC-BY<br/>（扣掉 126 段 MUSAN 音樂）"]
     T -. "規劃中（#178）" .-> TG["台語＋華語＋英文夾雜"]
 
     classDef live fill:#d9f2d9,stroke:#2e7d32
@@ -54,14 +54,14 @@ flowchart TD
     classDef wip fill:#dbe7ff,stroke:#2f5bd3
     classDef old fill:#eeeeee,stroke:#9e9e9e
     classDef eval fill:#eadcf8,stroke:#7b3fb0
-    class R6 live
+    class R6,R71 live
     class R6BC wip
     class R4,BC1,CTC old
     class V3T,V3TU,ZS,R6RO,R6BC2,A5,TG plan
-    class R7,R71 eval
+    class R7 eval
 ```
 
-綠色是目前日常聽寫使用的模型（r6）；藍色是正在整合進 app 的模型；紫色是已訓練、已評估、尚未決定是否發佈的模型；灰色是舊版或備案；虛線框是計畫中的模型。
+綠色是 app 建議與 Windows 完整版內附的模型（r7.1，#177）與維護者日常聽寫、串流預覽用的模型（r6）；藍色是正在整合進 app 的模型；紫色是已訓練、已評估、不發佈的模型；灰色是舊版或備案；虛線框是計畫中的模型。
 
 ## 每個模型
 
@@ -71,7 +71,7 @@ flowchart TD
 | r3、r3.1 | large-v3-turbo | 4 | 合成（synth4）＋Common Voice zh-TW train＋NTUML2021；r3.1 修標註 | 無 | 已淘汰 |
 | **r3.2** | large-v3-turbo | 4 | r3.1 的資料＋prompt conditioning（約 50% 樣本帶 hotwords／前文） | 無 | 公開：GitHub `models-whisper-turbo-zhtw-r3.2`、HF tag `r3.2` |
 | **r4** | large-v3-turbo | 4 | r3.2 配方＋本人標註錄音 312 段（39.5 分鐘）×4 | **有** | 舊版（r6 之前的日常聽寫模型）；公開：GitHub `models-whisper-turbo-zhtw-r4`、HF tag `r4` |
-| **r6**（#111，r6-A） | large-v3-turbo | 4 | **只用真人語音**，76,065 列、不重複音訊 69.9 小時：Common Voice 17 zh-TW 41,080 段、Common Voice 25 zh-TW 28,601 段（標籤是 v3t2b 與 Cohere Transcribe 2 輸出一致的文字，不是人工標註）、NTUML2021 3,000 段、本人標註錄音 846 段 ×4；無合成語音。配方是 v3t2b 的（CTC、SpecAugment、cosine、取 dev 最佳），3,566 步 | **有** | 2026-12-17 評估完成，公開：HF tag `r6`（CT2 與 ggml 兩個 repo）；app 的模型清單與 Windows 完整版內附的是 r6、r4 留在「舊版」（#152）。加 hotwords 時比 r4 在維護者聽寫 −1.15 [−1.98, −0.36]、Common Voice −1.83 [−2.78, −0.95]，formosaspeech 30 秒以內看不出差異（+0.58 [−0.59, +1.86]）。資料授權有兩項待維護者決定（Common Voice 25、NTUML2021）；model card：[`models/whisper-turbo-zhtw-r6.md`](models/whisper-turbo-zhtw-r6.md)。同時訓練的 r6-B（加 logit 蒸餾）沒有比較好，不發佈 |
+| **r6**（#111，r6-A） | large-v3-turbo | 4 | **只用真人語音**，76,065 列、不重複音訊 69.9 小時：Common Voice 17 zh-TW 41,080 段、Common Voice 25 zh-TW 28,601 段（標籤是 v3t2b 與 Cohere Transcribe 2 輸出一致的文字，不是人工標註）、NTUML2021 3,000 段、本人標註錄音 846 段 ×4；無合成語音。配方是 v3t2b 的（CTC、SpecAugment、cosine、取 dev 最佳），3,566 步 | **有** | 2026-12-17 評估完成，公開：HF tag `r6`（CT2 與 ggml 兩個 repo）；app 的模型清單與 Windows 完整版內附的是 r6、r4 留在「舊版」（#152）；#177 起由 r7.1 取代，r6 留在「舊版」，串流預覽的 adapter 仍接在 r6 上。加 hotwords 時比 r4 在維護者聽寫 −1.15 [−1.98, −0.36]、Common Voice −1.83 [−2.78, −0.95]，formosaspeech 30 秒以內看不出差異（+0.58 [−0.59, +1.86]）。資料授權有兩項待維護者決定（Common Voice 25、NTUML2021）；model card：[`models/whisper-turbo-zhtw-r6.md`](models/whisper-turbo-zhtw-r6.md)。同時訓練的 r6-B（加 logit 蒸餾）沒有比較好，不發佈 |
 | **r5t**（teacher） | Breeze-ASR-25 | 32 | 與 r4 相同的資料 | **有** | 本機 profile `breeze-asr25-r5t`（未啟用）；未公開；#70 目前的 teacher |
 | large-v3 teacher | large-v3 | 32 | **只用真人語音**：Common Voice zh-TW train 7,113 段＋NTUML2021 抽 3,000 段（r3.2 的真人部分，無合成語音） | 無 | 計畫中（#74），由維護者在 Colab 實測；可公開 |
 | large-v3 teacher（含本人） | large-v3 | 32 | 上列＋本人錄音（無合成語音） | 有 | 視 #74 結果 |
@@ -82,8 +82,8 @@ flowchart TD
 | r6-rope1（#195） | r6（合併後的權重） | 4（r6，盡量凍結；時間戳對齊的 head 可能要重新校準） | r6 的資料＋數分鐘的長串錄音；encoder 輸入的 sinusoid 位置編碼換成每層 self-attention 的 RoPE；每批隨機用完整雙向或 block causal＋最多 30 秒左側視野（block 大小也隨機）訓練。**一個模型、兩種模式**：串流預覽（長度不受限）與放開後的完整雙向重算（原先規劃的 `r6-rope1-slidingwindow1` 取消） | 有 | 計畫中，0.4.0 之後；驗收：完整模式在每個評估集都不比 r6 差，串流模式每步時間與記憶體不隨錄音長度增加。與 r6-blockcausal1 的差別：架構最乾淨，但最終文字不再保證等於 r6 |
 | r6-blockcausal2（#72） | r6（合併後的權重） | 4（r6，與 encoder 一起訓練） | 中英夾雜資料（含本人錄音，所以不公開）；CTC 頭接在中間層與最後一層，中間層做 self-conditioning；字元與 Whisper BPE 兩個 CTC 頭；block 大小隨機 | 有 | 下一輪 block-causal 訓練的候選；驗收：最終文字 MER 不比 r6-blockcausal1 差，CTC 預覽的英文明顯變好，並統計靜音冒字 |
 | A5（#65） | r6 encoder（凍結） | 小 LLM（Granite 4.0 或 Gemma）＋LoRA | 現有的聲音與文字配對；視窗式 Q-Former 從頭訓練（Whisper 每秒 50 格，視窗與 query 數要重新換算成每秒 10 個 token） | 有 | 候選，等 #62 確認小 LLM 對繁體中文有幫助再決定；執行引擎候選 llama.cpp 的多模態功能（mmproj GGUF＋LLM GGUF） |
-| r7、r7-noaug（#177） | large-v3-turbo | 4 | r6 的語音資料**扣掉 NTUML 的 18 列**（76,047 列，與評估集文字重疊）；**r7**：另加 0～30 dB 背景雜訊增強（噪音池 3,845 段、13.32 小時：FSD50K、MUSAN、SONYC-Backgrounds、Speech Commands）與 2,300 列空標籤非語音列，共 78,347 列、3,673 步；**r7-noaug**：不加雜訊與非語音列的對照，3,565 步。**沒有同音字合成資料**（#62 不在這一輪） | 有 | 2026-12-21 評估完成，未公開、未發佈。語音 MER 與 r6 沒有可分辨的差別（五個集合的區間都含 0）；無 VAD 時非語音有字輸出 102 → 6／102，但 92 段改印單獨的「。」（原因：r7 想輸出「空」，解碼規則不准，見 r7-results §8）、app 臂沒有變化；結果與限制見 [`research/r7-results.md`](research/r7-results.md)；是否發佈待維護者決定。實驗（不發佈）：r6 與 r7 合併權重的線性內插 α = 0.25／0.5／0.75，見 r7-results §11 |
-| r7.1（#177） | large-v3-turbo | 4 | 與 r7 **只差噪音池**：r7 的噪音池扣掉授權不是 PD／CC0／CC-BY 的 126 段（121 段 CC BY-SA、4 段 CC BY-ND、1 段沒有授權紀錄，全部是 MUSAN；2026-12-21 維護者決定），剩 3,719 段、12.34 小時；空標籤非語音列用同一個種子在新池重建（2,300 列，459 列合成的逐位元相同；r7 有 51 列取自被移除的片段）；語音列、步數（3,673）、配方、種子都與 r7 相同 | 有 | 2026-12-21 評估完成，未公開、未發佈（私人 Hugging Face repo）。乾淨語音對 r6、對 r7 的區間都含 0；吵雜 cv300 對 r6 在 0 dB −1.46、5 dB −1.04 pp（區間不含 0），對 r7 都含 0；無 VAD 非語音有字輸出 8／102（whisper.cpp，r7 6）、9／102（CTranslate2，r7 4），差異不顯著；單獨「。」的行為與 r7 相同。**拿掉 126 段沒有量到損失**；見 [`research/r7-results.md`](research/r7-results.md) §13 |
+| r7、r7-noaug（#177） | large-v3-turbo | 4 | r6 的語音資料**扣掉 NTUML 的 18 列**（76,047 列，與評估集文字重疊）；**r7**：另加 0～30 dB 背景雜訊增強（噪音池 3,845 段、13.32 小時：FSD50K、MUSAN、SONYC-Backgrounds、Speech Commands）與 2,300 列空標籤非語音列，共 78,347 列、3,673 步；**r7-noaug**：不加雜訊與非語音列的對照，3,565 步。**沒有同音字合成資料**（#62 不在這一輪） | 有 | 2026-12-21 評估完成，未公開、未發佈。語音 MER 與 r6 沒有可分辨的差別（五個集合的區間都含 0）；無 VAD 時非語音有字輸出 102 → 6／102，但 92 段改印單獨的「。」（原因：r7 想輸出「空」，解碼規則不准，見 r7-results §8）、app 臂沒有變化；結果與限制見 [`research/r7-results.md`](research/r7-results.md)；**不發佈**：由 r7.1 取代（噪音池授權，2026-12-21）。實驗（不發佈）：r6 與 r7 合併權重的線性內插 α = 0.25／0.5／0.75，見 r7-results §11 |
+| **r7.1**（#177） | large-v3-turbo | 4 | 與 r7 **只差噪音池**：r7 的噪音池扣掉授權不是 PD／CC0／CC-BY 的 126 段（121 段 CC BY-SA、4 段 CC BY-ND、1 段沒有授權紀錄，全部是 MUSAN；2026-12-21 維護者決定），剩 3,719 段、12.34 小時；空標籤非語音列用同一個種子在新池重建（2,300 列，459 列合成的逐位元相同；r7 有 51 列取自被移除的片段）；語音列、步數（3,673）、配方、種子都與 r7 相同 | 有 | 2026-12-21 評估完成並**發佈**：GitHub `models-whisper-turbo-zhtw-r7.1`（ggml f16／q8_0、CT2、`ATTRIBUTION.txt`；公開的 Hugging Face repo 沒有上傳，合併前的權重只在私人 repo）；app 的模型清單與 Windows 完整版內附的是 r7.1、r6 留在「舊版」；model card：[`models/whisper-turbo-zhtw-r7.1.md`](models/whisper-turbo-zhtw-r7.1.md)。乾淨語音對 r6、對 r7 的區間都含 0；吵雜 cv300 對 r6 在 0 dB −1.46、5 dB −1.04 pp（區間不含 0），對 r7 都含 0；無 VAD 非語音有字輸出 8／102（whisper.cpp，r7 6）、9／102（CTranslate2，r7 4），差異不顯著；單獨「。」的行為與 r7 相同。**拿掉 126 段沒有量到損失**；見 [`research/r7-results.md`](research/r7-results.md) §13 |
 | 台語模型（#178） | 待定 | 待定 | 台語＋華語＋英文夾雜 | 待定 | 規劃中 |
 
 ## 文字端的修正模型（#62）

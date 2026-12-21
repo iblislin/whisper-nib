@@ -11,7 +11,7 @@ Explorer owns Win+Q (Search) and RegisterHotKey fails while it does. Then:
   (choose_hotkey);
 - Settings → Correction popup (HotkeyController + settings_widgets.WinHotkeyPanel; rc.4,
   before that a tray action) says which hotkey is in use and why, and its button
-  「讓 Win+<letter> 可以使用…」 frees a Win+letter for good, without admin rights: it MERGES
+  「讓 Win+<letter> 可以使用」 frees a Win+letter for good, without admin rights: it MERGES
   the letter into the per-user Explorer value
 
       HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced

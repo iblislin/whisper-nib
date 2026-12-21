@@ -6,10 +6,10 @@ spec 5.4): a `ui segment` under the sentences of the transcript shown (#122: it 
 of the detail, so a narrow page shows the sentences first).
 
 Row one picks the format (SRT, WebVTT, ASS, TXT) and the range (all cues, or the rows selected in
-the list), and has 「匯出字幕…」 and 「匯出音訊…」 (#123), level with the bottom of the two groups,
+the list), and has 「匯出字幕」 and 「匯出音訊」 (#123), level with the bottom of the two groups,
 and the 「進階」 toggle after them. Once something was exported for the transcript shown, a
 `folder-open` icon button is attached to them (one `ui buttons` group) and opens the folder; there
-is no separate notice of the export. 「匯出音訊…」 writes the audio of each line as a file of its own
+is no separate notice of the export. 「匯出音訊」 writes the audio of each line as a file of its own
 (`transcripts.audio_export`): the page runs it, this widget holds its choices (the audio format,
 WAV or FLAC, remembered under `export_audio_format`), its dialogs and its progress row, which is
 built once and only shown while the export runs. Behind 「進階」 (off by default, remembered in
@@ -20,7 +20,7 @@ background opacity and font size, remembered in ui-state.json like the other cho
 windows (not in config.yaml: it is not a setting). Under them a preview draws one line of
 subtitle in the style the chosen format will carry. What a format cannot express is greyed with
 the reason (`subtitles.support`): ASS and WebVTT take all four, SRT the text colour only, TXT
-none. 「匯出字幕…」 asks the platform's save dialog for the name, writes the file and never opens it
+none. 「匯出字幕」 asks the platform's save dialog for the name, writes the file and never opens it
 (#102: one log line per outcome, the main window raised first and the dialog's parent).
 
 The cues keep the absolute times of the source file, so a subtitle file lines up with the
@@ -93,9 +93,9 @@ RANGE_TITLE = QT_TRANSLATE_NOOP('transcripts', 'Range')
 ALL_TEXT = QT_TRANSLATE_NOOP('transcripts', 'All')
 SELECTION_TEXT = QT_TRANSLATE_NOOP('transcripts', 'Selected ({count})')
 NO_SELECTION = QT_TRANSLATE_NOOP('transcripts', 'Select rows in the list first')
-EXPORT_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export subtitles…')
+EXPORT_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export subtitles')
 # #123: the audio of each segment as a file of its own
-EXPORT_AUDIO_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export audio…')
+EXPORT_AUDIO_ACTION = QT_TRANSLATE_NOOP('transcripts', 'Export audio')
 EXPORT_AUDIO_TIP = QT_TRANSLATE_NOOP(
     'transcripts', 'Write the audio of each line as its own file, cut from the recording by '
                    'the times of the subtitles.')
@@ -390,7 +390,7 @@ class ExportToolbox(QFrame):
     `cues()` and `selected()` return the `subtitles.Cue`s of the transcript and of the rows picked
     in its list, `numbers()` the 1-based place in the transcript of each selected row (the number
     in an audio file's name); `refresh()` after either changed. `exportRequested` is the button;
-    `export()` does it. `exportAudioRequested` is 「匯出音訊…」: the page asks `audio_clips()` and
+    `export()` does it. `exportAudioRequested` is 「匯出音訊」: the page asks `audio_clips()` and
     `ask_audio_target()` and runs the export, showing it with `set_audio_busy()` and
     `set_audio_progress()`; `audioCancelRequested` is the cancel button of its progress row.
 
@@ -444,7 +444,7 @@ class ExportToolbox(QFrame):
         self.export_button = Button(tr(EXPORT_ACTION), 'primary')
         self.export_button.setObjectName('transcripts_export_button')
         self.export_button.clicked.connect(lambda _=False: self.exportRequested.emit())
-        # 「匯出字幕…」, 「匯出音訊…」 (#123) and, once something was exported, the icon-only folder
+        # 「匯出字幕」, 「匯出音訊」 (#123) and, once something was exported, the icon-only folder
         # button: one `ui buttons` group (#122). The icon button has no text; its word is the
         # accessible name. One group rather than a dropdown: both actions stay in view, the row
         # keeps one bottom line, and the folder button stays attached to what it opens.
@@ -458,7 +458,7 @@ class ExportToolbox(QFrame):
         self.open_folder_button.setObjectName('transcripts_open_export_folder_button')
         self.open_folder_button.setAccessibleName(tr(OPEN_FOLDER))
         self.open_folder_button.clicked.connect(lambda _=False: self.open_export_folder())
-        # one box size in the group (ui-design.md): a Chinese label makes 「匯出字幕…」 taller than an
+        # one box size in the group (ui-design.md): a Chinese label makes 「匯出字幕」 taller than an
         # icon, so all take the group's height, which is the taller one
         for button in (self.export_button, self.export_audio_button, self.open_folder_button):
             button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)

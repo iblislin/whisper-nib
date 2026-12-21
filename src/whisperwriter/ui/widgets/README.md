@@ -63,7 +63,7 @@ as a PNG path.
 | ~~`LabeledInput`~~ | moved to `whisperwriter.ui.widgets.stat_input` (#207) | `StatInput(unit, icon)`: fomantic-qt's `Input` with an icon label and a unit label, the read-only number between them |
 | `FieldRow` / `RowLayout` | `ui equal width fields` + `stackable` | Fields side by side in one row, an equal column each, the label above its control as in a stacked form; where a column would be narrower than the widest field's size hint they stack (Fomantic's media query, here the row's own width). No look of its own |
 | ~~`IconLabel`~~ | the left label of `StatInput` (#207) | fomantic-qt's `Input(label_icon=QIcon)` |
-| `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽…」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |
+| `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |
 | `ScrollbarFade` | `site.variables` custom scrollbars | The thumb's 0.2 s fade and window-inactive colour (the stylesheet draws the rest) |
 | `install_theme_helpers` | | Once per app: tooltip font = app font, a `ScrollbarFade` on every scroll bar, plain tooltips wrapped like rich ones |
 | `icons.line_icon` / `icons.phosphor_weight` | Phosphor icons | `x` / `plus` painted at the requested size and device pixel ratio (no QtSvg); Thin at >= 24 physical px, Regular below |

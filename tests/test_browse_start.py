@@ -1,7 +1,7 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-0.2.1 #63 (the browse part): where 「瀏覽…」 of a path setting opens.
+0.2.1 #63 (the browse part): where 「瀏覽」 of a path setting opens.
 
 The setting declares its start folder in its metadata, `ui(browse_start=...)`, never by name in
 the window: the model paths start in the models folder (models.models_dir(), created first when

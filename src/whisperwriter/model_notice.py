@@ -3,8 +3,8 @@
 """
 The one-time notice that a newer round of the model is out (#78).
 
-A user whose whisper.cpp model is a catalogue model of an OLDER round (r3.2 or r4 once r6 is
-the newest, `models.ROUNDS`) is told once: 「有新的模型 whisper-turbo-zhtw r6［下載］［稍後］」 with a link
+A user whose whisper.cpp model is a catalogue model of an OLDER round (r3.2, r4 or r6 once r7.1
+is the newest, `models.ROUNDS`) is told once: 「有新的模型 whisper-turbo-zhtw r7.1［下載］［稍後］」 with a link
 to the model card. This module decides WHO gets it and remembers that they did; the dialog is
 update_ui.ask_new_model and the wiring main._offer_new_model.
 

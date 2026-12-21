@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -81,9 +81,23 @@ class TheBlock(unittest.TestCase):
         self.assertEqual(self.remote.asked, 1)
 
     def test_what_gnomes_dialog_will_look_like_is_said_first(self):
-        self.assertIn('Allow Remote Interaction', self.block(remote_keys.NOT_ASKED).hint.text())
-        self.assertNotIn('Allow Remote Interaction',
-                         self.block(remote_keys.NOT_ASKED, gnome=False).hint.text())
+        """#237: it is the tooltip of the title and of the button, in the states with a button."""
+        block = self.block(remote_keys.NOT_ASKED)
+        for widget in (block.header, block.button):
+            self.assertIn('Allow Remote Interaction', widget.toolTip())
+        other = self.block(remote_keys.NOT_ASKED, gnome=False)
+        for widget in (other.header, other.button):
+            self.assertNotIn('Allow Remote Interaction', widget.toolTip())
+            self.assertIn('asks once whether', widget.toolTip())
+        self.assertFalse([w for w in block.findChildren(QLabel) if 'Remote Desktop' in w.text()],
+                         'no paragraph beside the button')
+
+    def test_no_tooltip_while_there_is_nothing_to_ask_for(self):
+        block = self.block(remote_keys.ALLOWED)
+        self.assertEqual((block.header.toolTip(), block.button.toolTip()), ('', ''))
+        self.remote.change(remote_keys.REFUSED)
+        assert_within(self, lambda: block.button.toolTip() != '', 'the tip comes back')
+        self.assertEqual(block.header.toolTip(), block.button.toolTip())
 
     def test_why_the_desktop_asks_again(self):
         block = self.block(remote_keys.ASKING, reason=remote_keys.TOKEN_LOST)

@@ -17,8 +17,8 @@ install is replaced. Everything about where a model lives and how it gets there 
 - `resolve_model()`: the model in use -- the configured path, else the newest model of the
   models directory, else the model bundled by the full MSI; None is a NORMAL state ("no model
   yet"), never an error (`model_missing()` is the question the app asks);
-- `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r6 is
-  the newest and recommended, r4 and r3.2 stay listed as older) through the GitHub API, in the order of
+- `fetch_listing()` / `list_models()`: the models of every round's release (ROUNDS, #78: r7.1 is
+  the newest and recommended, r6, r4 and r3.2 stay listed as older) through the GitHub API, in the order of
   MODEL_ASSETS, with their size, a short description and the SHA256SUMS.txt of their own release;
 - `check_local()` / `DigestCache` (rc.6 item 16): hash the local candidates (the models directory
   and an rc.5 install's bundled model) and compare them with the release's SHA256SUMS.txt;
@@ -69,6 +69,8 @@ APP_VARIANT = 'app'                             # the app-only MSI's name in fil
 ModelRound = collections.namedtuple('ModelRound', 'key name tag card')
 CARD_BASE = 'https://github.com/iblislin/whisper-nib/blob/main/docs/models/'
 ROUNDS = (
+    ModelRound('r7.1', 'whisper-turbo-zhtw r7.1', 'models-whisper-turbo-zhtw-r7.1',
+               CARD_BASE + 'whisper-turbo-zhtw-r7.1.md'),
     ModelRound('r6', 'whisper-turbo-zhtw r6', 'models-whisper-turbo-zhtw-r6',
                CARD_BASE + 'whisper-turbo-zhtw-r6.md'),
     ModelRound('r4', 'whisper-turbo-zhtw r4', 'models-whisper-turbo-zhtw-r4',
@@ -84,7 +86,9 @@ MODELS_TAG = NEWEST.tag         # the newest round's release: what the MSI bundl
 # every later round's is '<round>-<variant>'), variant: the file's quantisation, round: ROUNDS key
 ModelAsset = collections.namedtuple('ModelAsset', 'key file recommended round variant')
 MODEL_ASSETS = (
-    ModelAsset('r6-q8_0', 'ggml-whisper-turbo-zhtw-r6-q8_0.bin', True, 'r6', 'q8_0'),
+    ModelAsset('r7.1-q8_0', 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', True, 'r7.1', 'q8_0'),
+    ModelAsset('r7.1-f16', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin', False, 'r7.1', 'f16'),
+    ModelAsset('r6-q8_0', 'ggml-whisper-turbo-zhtw-r6-q8_0.bin', False, 'r6', 'q8_0'),
     ModelAsset('r6-f16', 'ggml-whisper-turbo-zhtw-r6-f16.bin', False, 'r6', 'f16'),
     ModelAsset('r4-q8_0', 'ggml-whisper-turbo-zhtw-r4-q8_0.bin', False, 'r4', 'q8_0'),
     ModelAsset('r4-f16', 'ggml-whisper-turbo-zhtw-r4-f16.bin', False, 'r4', 'f16'),
@@ -195,7 +199,7 @@ def models_dir(environ=None):
 
 def ensure_models_dir(environ=None):
     """models_dir(), created when it is missing (0.2.1 #63: at start-up, and before the model
-    path's 「瀏覽…」 opens there). A failure is printed (the log) and never raised: the folder
+    path's 「瀏覽」 opens there). A failure is printed (the log) and never raised: the folder
     is only a convenience then. Returns the path either way."""
     folder = models_dir(environ)
     try:

@@ -3,7 +3,7 @@
 """
 The server connection file (#112): `whispernib-connection.json`, which the server setup skill
 (server/skill/whisper-server-setup/scripts/write-connection.sh) writes at the end of a setup and
-which Settings > API reads with 「匯入連線設定…」. The format is documented in
+which Settings > API reads with 「匯入連線設定」. The format is documented in
 docs/server-connection-file.md; this module is its one validator, and the skill's tests run the
 script's output through it.
 

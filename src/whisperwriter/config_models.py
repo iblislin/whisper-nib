@@ -58,7 +58,7 @@ def ui(**meta):
       env            the environment variable that overrides this setting when set
       default_from   app_paths default the null value resolves to (recordings_dir | log_dir)
       unset_text     what a null path means when there is no default folder / file
-      browse_start   where a path setting's 「瀏覽…」 opens when its value does not say (0.2.1
+      browse_start   where a path setting's 「瀏覽」 opens when its value does not say (0.2.1
                      #63; ui.settings_window.BROWSE_STARTS): 'models_dir' (models.models_dir(),
                      created first), 'install_models' (<install dir>/models, the bundled VAD) or
                      'install_whispercpp' (<install dir>/whisper.cpp, whisper-server)
