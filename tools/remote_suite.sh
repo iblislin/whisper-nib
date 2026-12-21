@@ -52,6 +52,12 @@
 #                                          untracked is shipped otherwise.
 #   --rebuild                              build the image again even when the tag exists
 #   --pull-logs DIR                        copy the runner's per-shard logs and JSON results to DIR
+#   --fqt-dir DIR   WN_SUITE_FQT_DIR       a fomantic-qt checkout (default: $FOMANTIC_QT_DIR, else
+#                                          ~/git/fomantic-qt). Its coverage.yaml and harness/components
+#                                          at the tag of the pinned version (pyproject.toml,
+#                                          fomantic-qt==X -> vX) are shipped, read-only, and
+#                                          tests/test_semantic_gap.py runs its two harness tests with
+#                                          them. Without a checkout or the tag those two are skipped.
 #   --min-free GB   WN_SUITE_MIN_FREE_GB   free disk required for a run (default 10; 20 to build)
 #   --base-image I  WN_SUITE_BASE_IMAGE    the Dockerfile's BASE_IMAGE (default python:3.14-slim)
 #   --pip-index U   WN_SUITE_PIP_INDEX     the Dockerfile's PIP_INDEX_URL (default: PyPI). A build
@@ -84,6 +90,7 @@ WORKTREE=""
 ALLOW_DIRTY=0
 REBUILD=0
 PULL_LOGS=""
+FQT_DIR="${WN_SUITE_FQT_DIR:-${FOMANTIC_QT_DIR:-$HOME/git/fomantic-qt}}"
 INCLUDES=()
 RUNNER_ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -104,7 +111,8 @@ while [[ $# -gt 0 ]]; do
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --rebuild) REBUILD=1 ;;
     --pull-logs) PULL_LOGS="${2:?--pull-logs needs a directory}"; shift ;;
-    -h|--help) sed -n '5,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --fqt-dir) FQT_DIR="${2:?--fqt-dir needs a directory}"; shift ;;
+    -h|--help) sed -n '5,70p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     --) shift; RUNNER_ARGS=("$@"); break ;;
     *) die "unknown option $1 (flags for the runner go after --)" ;;
   esac
@@ -249,6 +257,20 @@ if [[ "$ALLOW_DIRTY" -eq 1 ]]; then
 fi
 rsync -a --chmod=Dgo-rwx,Fgo-rwx --from0 --files-from="$WORK/files" -e "$RSH" "$ROOT/" "$HOST:$RDIR/src/"
 
+# ---- fomantic-qt's coverage file and harness (tests/test_semantic_gap.py) ---------------------------
+HAVE_FQT=0
+FQT_VERSION="$(sed -n 's/^ *"fomantic-qt==\([0-9][0-9.]*\)".*/\1/p' "$ROOT/pyproject.toml" | head -n 1)"
+if [[ -n "$FQT_VERSION" ]] && git -C "$FQT_DIR" rev-parse -q --verify "refs/tags/v$FQT_VERSION" >/dev/null 2>&1; then
+  mkdir -p "$WORK/fqt"
+  git -C "$FQT_DIR" archive "v$FQT_VERSION" coverage.yaml harness/components | tar -x -C "$WORK/fqt"
+  "${SSH[@]}" "umask 077; mkdir -p '$RDIR/fqt' && chmod 700 '$RDIR/fqt'"
+  rsync -a --chmod=Dgo-rwx,Fgo-rwx -e "$RSH" "$WORK/fqt/" "$HOST:$RDIR/fqt/"
+  HAVE_FQT=1
+  echo "== fomantic-qt v$FQT_VERSION: coverage.yaml and harness/components shipped"
+else
+  echo "== no fomantic-qt checkout with the tag v${FQT_VERSION:-?} in $FQT_DIR: the 2 harness tests of test_semantic_gap will be skipped" >&2
+fi
+
 # ---- the run -----------------------------------------------------------------------------------
 # The part that runs on the host is a script of its own (bash), written to the run directory:
 # quoting a long command through ssh and the host's login shell (zsh here) cost several runs.
@@ -271,7 +293,7 @@ rsync -a --chmod=Dgo-rwx,Fgo-rwx --from0 --files-from="$WORK/files" -e "$RSH" "$
 {
   echo '#!/bin/bash'
   echo 'set -u; umask 077'
-  printf 'BASE=%q RDIR=%q IMAGE=%q CNAME=%q RUN_ID=%q\n' "$REMOTE_BASE" "$RDIR" "$IMAGE" "$CNAME" "$RUN_ID"
+  printf 'BASE=%q RDIR=%q IMAGE=%q CNAME=%q RUN_ID=%q HAVE_FQT=%q\n' "$REMOTE_BASE" "$RDIR" "$IMAGE" "$CNAME" "$RUN_ID" "$HAVE_FQT"
   echo 'echo $$ > "$RDIR/run.pid"'
   printf 'JOBS=%q CPUS=%q CPU_LIST=%q SLOTS=%q SLOT_WAIT=%q MEMORY=%q NICE=%q\n' \
          "$JOBS" "$CPUS" "$CPU_LIST" "$SLOTS" "$SLOT_WAIT" "$MEMORY" "$NICE"
@@ -301,12 +323,14 @@ uid=$(id -u); gid=$(id -g)
 printf 'root:x:0:0:root:/root:/bin/sh\nsuite:x:%s:%s:suite:/home/suite:/bin/sh\n' "$uid" "$gid" > "$RDIR/passwd"
 printf 'root:x:0:\nsuite:x:%s:\n' "$gid" > "$RDIR/group"
 du -sm "$RDIR" | awk '{print "disk: run directory before the run: " $1 " MB"}' > "$RDIR/disk-report.txt"
+FQT=()
+[[ "$HAVE_FQT" == 1 ]] && FQT=(-v "$RDIR/fqt":/fqt:ro -e FOMANTIC_QT_DIR=/fqt)
 rc=0
 docker run --rm --init --name "$CNAME" --user "$uid:$gid" \
   --memory "$MEMORY" --tmpfs /tmp:rw,exec,mode=1777,size=24g \
   --tmpfs "/run/user/${uid}:rw,mode=0700,uid=${uid},gid=${gid}" \
   -e HOME=/tmp -v "$RDIR/passwd":/etc/passwd:ro -v "$RDIR/group":/etc/group:ro \
-  -v "$RDIR/src":/work -w /work "$IMAGE" \
+  "${FQT[@]+"${FQT[@]}"}" -v "$RDIR/src":/work -w /work "$IMAGE" \
   sh tools/remote-suite/entry.sh "$CPU_LIST" "$NICE" --jobs "$JOBS" --log-dir /work/.suite-logs "${RUNNER_ARGS[@]+"${RUNNER_ARGS[@]}"}" || rc=$?
 if [ -s "$RDIR/src/.test-durations.json" ]; then
   cp "$RDIR/src/.test-durations.json" "$BASE/test-durations.json.tmp.$RUN_ID" \
