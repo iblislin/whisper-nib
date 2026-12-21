@@ -258,7 +258,8 @@ class TheGuiOnlyStoresIt(Base):
             badge.set_progress(value)
         self.assertEqual(len(badge.findChildren(QTimer)), timers)
         self.assertEqual(len(badge.findChildren(QVariantAnimation)), animations)
-        self.assertEqual(timers, 2, 'the hide timer and the one repaint timer, as before')
+        self.assertEqual(timers, 3, 'the hide timer and the one repaint timer, as before, and the '
+                                    'held-preview check (#234)')
 
     def test_the_fill_follows_the_value_on_the_repaint_timers_clock(self):
         clock = Clock()

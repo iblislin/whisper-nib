@@ -254,10 +254,11 @@ class Fade(unittest.TestCase):
         self.assertFalse(self.badge.hasMouseTracking())
 
     def test_no_timer_was_added(self):
-        # the hide timer and the repaint timer, as before the fade
-        self.assertEqual(len(self.badge.findChildren(QTimer)), 2)
+        # the hide timer and the repaint timer, as before the fade, and the held-preview check
+        # (#234), which the fade never starts
+        self.assertEqual(len(self.badge.findChildren(QTimer)), 3)
         self.fade_in()
-        self.assertEqual(len(self.badge.findChildren(QTimer)), 2)
+        self.assertEqual(len(self.badge.findChildren(QTimer)), 3)
 
     def test_the_fade_is_not_a_qt_animation_either(self):
         self.fade_in()
