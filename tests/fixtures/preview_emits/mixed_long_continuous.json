@@ -1,0 +1,286 @@
+{
+ "label": "mixed_long_continuous",
+ "mode": "continuous",
+ "seconds": 63.496,
+ "device": "cpu",
+ "source": {
+  "corpus": "Common Voice 17.0 zh-TW (CC0 1.0), via the fsicoli/common_voice_17_0 mirror",
+  "clips": [
+   "common_voice_zh-TW_17392285",
+   "common_voice_zh-TW_31146214",
+   "common_voice_zh-TW_22771303",
+   "common_voice_zh-TW_20289712",
+   "common_voice_zh-TW_31451673",
+   "common_voice_zh-TW_25172796",
+   "common_voice_zh-TW_31456907",
+   "common_voice_zh-TW_31036142",
+   "common_voice_zh-TW_31481490",
+   "common_voice_zh-TW_22053402",
+   "common_voice_zh-TW_31492844",
+   "common_voice_zh-TW_26193586",
+   "common_voice_zh-TW_31911154",
+   "common_voice_zh-TW_26193544",
+   "common_voice_zh-TW_38644311",
+   "common_voice_zh-TW_22411786"
+  ],
+  "sentences": [
+   "麻糬口味很Q",
+   "植物表皮細胞的構造",
+   "一定iPad溫開水",
+   "拉不下臉",
+   "信義新天地A四館",
+   "讓辨識系統的判斷能力",
+   "臺大水源舍區A棟",
+   "高雄市凱旋路",
+   "興隆公共住宅D二區",
+   "社會企業的作法",
+   "典寶溪A區滯洪池",
+   "亞洲乃至亞太區域國家",
+   "臺大水源舍區B棟",
+   "居然有新版",
+   "Hey",
+   "優質、平價、普及的長期照顧"
+  ],
+  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence"
+ },
+ "events": [
+  {
+   "t": 4.05,
+   "kind": "preview",
+   "final": "",
+   "provisional": "麻糬口味很Q，植物品"
+  },
+  {
+   "t": 6.03,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物",
+   "provisional": "表皮細胞的構造"
+  },
+  {
+   "t": 8.04,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造",
+   "provisional": "，一定愛陪"
+  },
+  {
+   "t": 10.05,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛",
+   "provisional": "賠溫開水"
+  },
+  {
+   "t": 12.03,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水",
+   "provisional": "，拉不下臉"
+  },
+  {
+   "t": 14.04,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉",
+   "provisional": "，信義"
+  },
+  {
+   "t": 16.05,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義",
+   "provisional": "新天地A 四館"
+  },
+  {
+   "t": 18.03,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館",
+   "provisional": "，讓"
+  },
+  {
+   "t": 20.04,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓",
+   "provisional": "辨識系統的判斷能力"
+  },
+  {
+   "t": 22.05,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力",
+   "provisional": ""
+  },
+  {
+   "t": 24.03,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力",
+   "provisional": "，臺大水源社區"
+  },
+  {
+   "t": 26.04,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟",
+   "provisional": ""
+  },
+  {
+   "t": 29.01,
+   "kind": "preview",
+   "final": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟",
+   "provisional": "高雄市凱旋路"
+  },
+  {
+   "t": 30.03,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 30.03,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 30.83,
+   "kind": "session",
+   "text": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟"
+  },
+  {
+   "t": 30.83,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 34.08,
+   "kind": "preview",
+   "final": "",
+   "provisional": "新隆公共住宅第二區"
+  },
+  {
+   "t": 34.17,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 34.17,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 34.97,
+   "kind": "session",
+   "text": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟新隆公共住宅第二區"
+  },
+  {
+   "t": 34.97,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 38.22,
+   "kind": "preview",
+   "final": "",
+   "provisional": "社會企業的做法"
+  },
+  {
+   "t": 40.2,
+   "kind": "preview",
+   "final": "社會企業的做法",
+   "provisional": "，聯保CA區之"
+  },
+  {
+   "t": 42.21,
+   "kind": "preview",
+   "final": "社會企業的做法，",
+   "provisional": "點保CA區聚紅曲"
+  },
+  {
+   "t": 44.22,
+   "kind": "preview",
+   "final": "社會企業的做法，點保CA區聚紅曲",
+   "provisional": "，亞洲乃至"
+  },
+  {
+   "t": 46.2,
+   "kind": "preview",
+   "final": "社會企業的做法，點保CA區聚紅曲，亞洲乃至",
+   "provisional": "亞太區域國家"
+  },
+  {
+   "t": 47.49,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 47.49,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 48.29,
+   "kind": "session",
+   "text": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟新隆公共住宅第二區社會企業的做法，點保CA區聚紅曲，亞洲乃至亞太區域國家"
+  },
+  {
+   "t": 48.29,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 51.54,
+   "kind": "preview",
+   "final": "",
+   "provisional": "臺大水源社區B洞，臺大水源社區B洞，臺大水源社區B洞，臺大水源社區B洞，臺大"
+  },
+  {
+   "t": 52.53,
+   "kind": "preview",
+   "final": "",
+   "provisional": ""
+  },
+  {
+   "t": 52.53,
+   "kind": "recognising",
+   "on": true
+  },
+  {
+   "t": 53.33,
+   "kind": "session",
+   "text": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟新隆公共住宅第二區社會企業的做法，點保CA區聚紅曲，亞洲乃至亞太區域國家臺大水源社區B洞"
+  },
+  {
+   "t": 53.33,
+   "kind": "recognising",
+   "on": false
+  },
+  {
+   "t": 56.58,
+   "kind": "preview",
+   "final": "",
+   "provisional": "居然有新版"
+  },
+  {
+   "t": 58.56,
+   "kind": "preview",
+   "final": "居然有新版",
+   "provisional": "嘿"
+  },
+  {
+   "t": 60.57,
+   "kind": "preview",
+   "final": "居然有新版",
+   "provisional": "，嘿，優質、評價"
+  },
+  {
+   "t": 62.58,
+   "kind": "preview",
+   "final": "居然有新版，嘿，優質、評價",
+   "provisional": "、普及的長期照顧"
+  },
+  {
+   "t": 64.296,
+   "kind": "session",
+   "text": "麻糬口味很Q，植物表皮細胞的構造，一定愛賠溫開水，拉不下臉，信義新天地A 四館，讓辨識系統的判斷能力，臺大水源社區 A 棟新隆公共住宅第二區社會企業的做法，點保CA區聚紅曲，亞洲乃至亞太區域國家臺大水源社區B洞居然有新版，嘿，優質、評價、普及的長期照顧"
+  },
+  {
+   "t": 64.296,
+   "kind": "recognising",
+   "on": false
+  }
+ ]
+}
