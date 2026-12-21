@@ -8,7 +8,7 @@ entry and the transcribe call's own duration are fixed numbers (exact binary fra
 expected lines are exact). FFmpeg is tests/fake_ffmpeg.py through transcript_job_support; no
 model is needed.
 
-Run:  QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_chunk_timing -v
+Run:  QT_QPA_PLATFORM=offscreen python -m unittest tests.test_transcript_chunk_timing -v
 """
 import os
 import sys

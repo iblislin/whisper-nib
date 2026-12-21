@@ -121,7 +121,9 @@ ELEMENTS = [
     element('Text input', ['fomantic_qt.input.Input'], 'elements/input: ui input', HARNESS,
             'input', S(NA, NA, Y, Y, NA), 'painted',
             notes='#16 F3 (fomantic-qt row `input`): `ui/widgets/inputs.py` `TextInput` is '
-                  '`Input(fluid=True)` with the names of a `QLineEdit`. Fomantic\'s input has no '
+                  '`Input(fluid=True)` with the names of a `QLineEdit`; `ui/widgets/stat_input.py` '
+                  '`StatInput` is the same input with a label on each side (#207, the statistics '
+                  'of the 修正 page, fomantic-qt 0.14.0). Fomantic\'s input has no '
                   'hover rule (the stylesheet input darkened its border under the pointer); '
                   '`:active` is overridden by `:focus` (later in input.css) and a pressed input '
                   'is always focused, so it is never visible'),
@@ -144,12 +146,6 @@ ELEMENTS = [
                   'and `DecimalInput` keep the names of a `QSpinBox`; the unit is the module\'s right '
                   'label (`ui right labeled input`). Fomantic\'s input has no hover rule, so the '
                   'border no longer darkens under the pointer'),
-    element('Labeled input with a label on both sides',
-            ['QLineEdit[both-labeled-input-control]', 'widgets.IconLabel[left-input-label]',
-             'widgets.LabeledInput', 'QLabel[input-label]'],    # the read-only statistics of the 修正 page (#105)
-            'elements/input: ui labeled right labeled input', STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
-            notes='an icon label before the number and the unit label after it, both joined to it '
-                  '(the harness has each side alone); the statistics of the 修正 page'),
     element('Textarea', ['widgets.TextArea[textarea]'], 'collections/form: ui form textarea',
             STYLED, None, S(Y, NA, Y, Y, NA), 'qss',
             fixed='hover (as the text input)', was={'states': {'hover': N}}),
@@ -319,12 +315,12 @@ ELEMENTS = [
     element('Vertical tabs pane', ['QFrame[vtabs-pane]'],
             'elements/segment: ui attached segment', STYLED, None, S(), 'none',
             notes='the harness has default, basic, raised, stacked and padded segments'),
-    element('Mode segment', ['widgets.AttachedSegment[attached-segment]'],
-            'elements/segment: ui bottom attached segment (under top attached buttons)', STYLED,
-            None, S(), 'none',
-            notes='0.2.1 #59: the settings of the mode a widgets.ButtonGroup(attached=\'top\') '
-                  'selects; segment.css values, no bottom shadow (QSS has none); the harness '
-                  'has no attached variation'),
+    element('Mode segment', ['fomantic_qt.segment.Segment'],
+            'elements/segment: ui bottom attached segment (under top attached buttons)', HARNESS,
+            'segment', S(), 'painted',
+            notes='#207 (fomantic-qt 0.14.0 `flush=True`): `ui/widgets/attached_segment.py` '
+                  '`AttachedSegment` is `Segment(attached=\'bottom\', follows_attached=True, '
+                  'flush=True)` under a `top attached` group; the settings of the mode it selects'),
     element('Scroll bar', ['QScrollBar'], 'globals/site: custom scrollbar', STYLED, None,
             S(Y, NA, NA, NA, NA), 'qss-sub', notes='the thumb fades 0.2 s on hover (ScrollbarFade)'),
     element('Plain text', ['QLabel', 'QLabel[count]', 'QLabel[key-plus]', 'TypingPreview'],

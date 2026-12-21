@@ -150,9 +150,6 @@ class FomanticIsConfiguredFromTheTheme(unittest.TestCase):
 class SemanticQtIsGone(unittest.TestCase):
     """#16 Task Z (#207): the in-repo `semantic_qt` package is deleted."""
 
-    # The modules still in the package: the labeled input of the 修正 page's statistics and the
-    # attached segment wait for fomantic-qt (see their module docstrings).
-    PENDING = {'labeled_input', 'segment'}
     SCANNED = ('src', 'tests', 'tools', 'packaging')
 
     @staticmethod
@@ -181,38 +178,17 @@ class SemanticQtIsGone(unittest.TestCase):
         """Control: the scan reads the tree, so an empty result for `semantic_qt` is not an empty scan."""
         self.assertGreater(len(self.mentions('fomantic_qt')), 20)
 
-    def test_only_the_pending_modules_are_left_in_the_package(self):
-        folder = os.path.join(PACKAGE, 'semantic_qt')
-        left = {n[:-3] for n in os.listdir(folder) if n.endswith('.py') and n != '__init__.py'}
-        self.assertEqual(left, self.PENDING)
-
-    @unittest.expectedFailure
     def test_no_semantic_qt_left(self):
-        """Fails until the number-input and attached-segment families are adopted; the
-        expectedFailure goes with them (an unexpected success is what says so)."""
         import importlib.util
         self.assertIsNone(importlib.util.find_spec('whisperwriter.semantic_qt'))
+        self.assertFalse(os.path.exists(os.path.join(PACKAGE, 'semantic_qt')))
         self.assertEqual(self.mentions('semantic_qt'), [])
-
-    def test_nothing_but_the_pending_modules_mentions_semantic_qt(self):
-        """Every mention outside the pending modules is gone (the translation context, the
-        registry names, the imports); what is left names a pending module (`semantic_qt.<module>`)."""
-        stray = []
-        for path, number in self.mentions('semantic_qt'):
-            if path.startswith(os.path.join('src', 'whisperwriter', 'semantic_qt')):
-                continue
-            with open(os.path.join(REPO, path), encoding='utf-8') as f:
-                line = f.read().split('\n')[number - 1]
-            if not any(f'semantic_qt{sep}{name}' in line
-                       for name in self.PENDING for sep in './'):
-                stray.append((path, number, line.strip()[:80]))
-        self.assertEqual(stray, [])
 
     def test_the_moved_code_lives_under_ui(self):
         import importlib
         for module in ('theme_helpers', 'fonts', 'colour', 'scrollbar', 'list_editor',
                        'chip_editor', 'flow_layout', 'path_field', 'waveform', 'icons',
-                       'detach', 'text_area'):
+                       'detach', 'text_area', 'number_input', 'stat_input', 'attached_segment'):
             importlib.import_module(f'whisperwriter.ui.widgets.{module}')
         for module in ('motion', 'tokens', 'stylesheet'):
             importlib.import_module(f'whisperwriter.ui.{module}')

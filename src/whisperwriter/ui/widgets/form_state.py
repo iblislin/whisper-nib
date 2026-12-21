@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QLineEdit, QSizePolicy, QWidget
 
 from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.stylesheet import ERROR, ROLE
+from whisperwriter.ui.stylesheet import ERROR
 from whisperwriter.ui.widgets.colour import css_color, qcolor
 
 __all__ = ['FocusFade', 'PromptLabel', 'has_error_state', 'set_error_state']
@@ -134,17 +134,7 @@ class FocusFade(QObject):
     def _apply(self, color):
         self._current = QColor(color)
         name = self.widget.metaObject().className()
-        extra = ''
-        if self.widget.property(ROLE) == 'labeled-input-control':
-            # `ui right labeled input`: the edge against the label is transparent, and the
-            # focus colour while focused (`border-right-color: #85b7d9 !important`).
-            edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'
-            extra = f' border-right-color: {edge};'
-        elif self.widget.property(ROLE) == 'both-labeled-input-control':
-            # a label on both sides: the same seam on each edge
-            edge = tokens.FOCUS_INPUT if self._focused() else 'transparent'
-            extra = f' border-left-color: {edge}; border-right-color: {edge};'
-        self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)};{extra} }}')
+        self.widget.setStyleSheet(f'{name} {{ border-color: {css_color(self._current)}; }}')
 
     def _finished(self):
         # At rest with no error, give the widget back to the application stylesheet.

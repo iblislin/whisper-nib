@@ -15,7 +15,6 @@ from .tokens import (
     DROPDOWN_MIN_WIDTH_EM, DROPDOWN_PADDING_EM, ERROR_BACKGROUND, ERROR_BORDER, ERROR_TEXT,
     FOCUS_DROPDOWN, FOCUS_INPUT, ICON_BUTTON_PADDING_EM, INPUT_PADDING_EM, ITEM_HOVER,
     LABEL_BACKGROUND, LABEL_ERROR_BACKGROUND, LABEL_ERROR_BORDER, LABEL_ERROR_TEXT, LABEL_TEXT,
-    LABELED_INPUT_LABEL_PADDING_EM,
     MENU_DIVIDER, MENU_ICON_GAP_REM, QT_MENU_ICON_RESERVE_PX, PAGE_BACKGROUND, POPUP_BACKGROUND, POPUP_BORDER, POPUP_TEXT, RADIUS_PX, ROW_HOVER,
     ROW_HOVER_TEXT, SCROLLBAR_THUMB, SCROLLBAR_THUMB_HOVER, SCROLLBAR_THUMB_MIN_EM,
     SCROLLBAR_THUMB_RADIUS_PX, SCROLLBAR_TRACK, SCROLLBAR_TRACK_RADIUS_PX, SCROLLBAR_WIDTH_PX,
@@ -49,9 +48,6 @@ ICON_ONLY = 'semanticIconOnly'
 GROUP_POSITION = 'semanticGroup'
 # Set on the selected button of a group while the group has keyboard focus.
 GROUP_FOCUS = 'semanticGroupFocus'
-# Fomantic's `attached` variation: 'top' on the buttons of a `top attached buttons` group,
-# 'bottom' on a `bottom attached segment` (semantic_qt.segment.AttachedSegment), 0.2.1 #59.
-ATTACHED = 'semanticAttached'
 # Widgets in Semantic's form error state.
 ERROR = 'semanticError'
 # Structural roles: 'field' (a hoverable form field), 'field-label', 'field-hint' (the help line
@@ -128,20 +124,6 @@ QToolButton:hover, QToolButton:focus {{ background-color: {BUTTON_HOVER}; color:
 QToolButton:pressed {{ background-color: {BUTTON_ACTIVE}; color: {BUTTON_TEXT_ACTIVE}; }}
 QToolButton:disabled {{ color: {DISABLED_TEXT}; }}
 QTabBar QToolButton {{ padding: 0px; }}
-
-/* segment.css `.ui.attached.segment:not(.basic) {{ border: 1px solid }}` BORDER_SEGMENT, with
-   `.ui.attached + .ui.attached.segment:not(.top) {{ border-top: none }}` (the buttons above it)
-   and `.ui.segment[class*="bottom attached"] {{ border-radius: 0 0 .28571429rem .28571429rem }}`;
-   the bottom shadow `0 2px 1px -1px` has no QSS equivalent (not drawn) */
-QFrame[{ROLE}="attached-segment"][{ATTACHED}="bottom"] {{
-    background: {PAGE_BACKGROUND};
-    border: 1px solid {BORDER_SEGMENT};
-    border-top: none;
-    border-top-left-radius: 0px;
-    border-top-right-radius: 0px;
-    border-bottom-left-radius: {RADIUS_PX}px;
-    border-bottom-right-radius: {RADIUS_PX}px;
-}}
 
 /* --- input.css / form.css: .ui.input > input --------------------------------------- */
 QLineEdit {{
@@ -237,67 +219,10 @@ QPlainTextEdit[{ERROR}="true"], QTreeWidget[{ERROR}="true"] {{
     color: {ERROR_TEXT};
 }}
 
-/* --- input.css: .ui.right.labeled.input; label.css .ui.label (Fomantic) ------------- */
-QLineEdit[{ROLE}="labeled-input-control"] {{
-    border-top-right-radius: 0px;
-    border-bottom-right-radius: 0px;
-    border-right-color: transparent;
-}}
-QLineEdit[{ROLE}="labeled-input-control"]:focus {{
-    border-right-color: {FOCUS_INPUT};
-}}
 /* .ui.action.input > input: square right corners against the attached buttons */
 QLineEdit[{ROLE}="action-input-control"] {{
     border-top-right-radius: 0px;
     border-bottom-right-radius: 0px;
-}}
-QLabel[{ROLE}="input-label"] {{
-    background: {LABEL_BACKGROUND};
-    color: {LABEL_TEXT};
-    font-weight: bold;
-    border: 1px solid transparent;
-    border-left: none;
-    border-top-left-radius: 0px;
-    border-bottom-left-radius: 0px;
-    border-top-right-radius: {RADIUS_PX}px;
-    border-bottom-right-radius: {RADIUS_PX}px;
-    padding: {pad(LABELED_INPUT_LABEL_PADDING_EM)};
-}}
-QLabel[{ROLE}="input-label"][{ERROR}="true"] {{
-    background: {LABEL_ERROR_BACKGROUND};
-    color: {LABEL_ERROR_TEXT};
-    border-color: {LABEL_ERROR_BORDER};
-}}
-QLabel[{ROLE}="input-label"]:disabled {{ color: {DISABLED_TEXT}; }}
-
-/* --- input.css: .ui.labeled.input > .label:first-child (the label BEFORE the input) -- */
-QLabel[{ROLE}="left-input-label"] {{
-    background: {LABEL_BACKGROUND};
-    color: {LABEL_TEXT};
-    border: 1px solid transparent;
-    border-right: none;
-    border-top-right-radius: 0px;
-    border-bottom-right-radius: 0px;
-    border-top-left-radius: {RADIUS_PX}px;
-    border-bottom-left-radius: {RADIUS_PX}px;
-    padding: {pad(LABELED_INPUT_LABEL_PADDING_EM)};
-}}
-QLabel[{ROLE}="left-input-label"][{ERROR}="true"] {{
-    background: {LABEL_ERROR_BACKGROUND};
-    border-color: {LABEL_ERROR_BORDER};
-}}
-
-/* --- input.css: a label on BOTH sides (`ui labeled right labeled input`, the correction page's
-   statistics): the input's corners are square and both seams borderless; the focus colour comes
-   back on the seams while focused. The labels are the two rules above. */
-QLineEdit[{ROLE}="both-labeled-input-control"] {{
-    border-radius: 0px;
-    border-left-color: transparent;
-    border-right-color: transparent;
-}}
-QLineEdit[{ROLE}="both-labeled-input-control"]:focus {{
-    border-left-color: {FOCUS_INPUT};
-    border-right-color: {FOCUS_INPUT};
 }}
 
 /* --- label.css: .ui.label chips and .ui.basic.label keycaps (ChipEditor) ------------- */

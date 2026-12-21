@@ -5,9 +5,9 @@
 The adapter layer of #16 (`docs/superpowers/plans/2026-12-09-adopt-fomantic-qt.md`): a module here
 keeps the app's call shapes over a fomantic-qt component, or is an app-specific widget with no
 fomantic-qt counterpart (list and chip editors, path field, waveform, flow layout, field row,
-text area, `detach`). The in-repo Semantic UI package that these came from was emptied by #207;
-what is left in it (`semantic_qt.labeled_input`, `semantic_qt.segment`) waits for fomantic-qt's
-`Input` to take a label on both sides and for `segment.Segment(attached='bottom')` to sit flush in a layout.
+text area, `detach`). The in-repo Semantic UI package that these came from was deleted by #207: its
+number inputs, labeled input and attached segment are `number_input.py`, `stat_input.py` and
+`attached_segment.py` here, over fomantic-qt 0.14.0.
 
 The component table below is the older description of the package these widgets came from; where
 a row says a component moved, that module is the one to read.
@@ -44,7 +44,7 @@ as a PNG path.
 | `build_stylesheet` | `button` (the plain rule of the few raw `QPushButton`s left: the colour swatches), `input`, `form`, `dropdown`, `menu`, `checkbox`, `tabular menu` + `segment`, `popup`, selectable `table` row | One QSS for the app; variants and states via dynamic properties (`stylesheet.VARIANT`, `ERROR`, `ROLE`, `GROUP_POSITION`) |
 | ~~`Table`~~ | moved to `whisperwriter.ui.widgets.table` (#205) | the app's table over fomantic-qt's `fomantic_qt.table.Table`, every cell painted by it; group rows, collapsible ones (#188), cell tooltips, row activation |
 | ~~`Buttons` / `ButtonGroup` / `LabeledButtonGroup` / `set_loading`~~ | moved to `whisperwriter.ui.widgets.buttons` (#199) | fomantic-qt's `Button` (every variant, the icon forms, the loading ring) and `LabeledButton` behind the app's call shapes; the chosen member of a group is primary, the group is one tab stop |
-| `AttachedSegment` | `ui bottom attached segment` | A container (`content_layout`) that joins the top attached element above it: `#D4D4D5` border with none on top, bottom corners round, `1em` padding (segment.css); no bottom shadow (QSS draws none) |
+| ~~`AttachedSegment`~~ | moved to `whisperwriter.ui.widgets.attached_segment` (#207) | fomantic-qt's `Segment(attached='bottom', follows_attached=True, flush=True)`; contents go into `content_layout` |
 | ~~`Dropdown`~~ | moved to `whisperwriter.ui.widgets.inputs` (#200): `Dropdown` over fomantic-qt's `Dropdown`; the editable one is `EditableDropdown` there, and the icon label of a dropdown is `Dropdown(label_icon=...)` | (value, label) items; `value()` returns the value; wheel only when focused |
 | ~~`NumberInput` / `DecimalInput`~~ | moved to `whisperwriter.ui.widgets.number_input` (#207) | fomantic-qt's `number_input.NumberInput` behind the names of a `QSpinBox`; the unit is its right label (`number_with_unit`); the wheel edits only while focused |
 | `TextArea` | `ui form textarea` | Semantic padding and line height, `rows` lines tall; Tab moves focus on |
@@ -60,9 +60,9 @@ as a PNG path.
 | `popup_text` | `ui popup` | Tooltip text wrapped at the popup's max width (250 px at 14 px rem, scaled) |
 | `ChipEditor` / `Chip` | `ui labels` (removable `.ui.label`), keycap variant `.ui.basic.label` | Single-value lists as chips in 3 equal columns: delete x, drag (or Alt+arrows) to reorder, Delete key, `plus` icon button / Enter to add, item count; `keycap=True` with a caller-supplied add action (a key-capture button), and with `parts=` (value -> key labels) one `small basic label` keycap per key of a chord; a key never clips: the keys wrap (`FlowLayout`) and the chip grid uses fewer columns when a chord does not fit one line. Same API as `ListEditor` |
 | `FlowLayout` | CSS `flex-wrap: wrap` | Items at their size hints, left to right, wrapping to a new line; minimum width = the widest item, height depends on width (`heightForWidth`). No look of its own |
-| `LabeledInput` | `ui labeled right labeled input` | Stays in `semantic_qt.labeled_input` for the 修正 page's statistics (an icon label first, the unit label last); a number input's unit is `NumberInput(unit=...)` since #207 |
+| ~~`LabeledInput`~~ | moved to `whisperwriter.ui.widgets.stat_input` (#207) | `StatInput(unit, icon)`: fomantic-qt's `Input` with an icon label and a unit label, the read-only number between them |
 | `FieldRow` / `RowLayout` | `ui equal width fields` + `stackable` | Fields side by side in one row, an equal column each, the label above its control as in a stacked form; where a column would be narrower than the widest field's size hint they stack (Fomantic's media query, here the row's own width). No look of its own |
-| `IconLabel` | `ui labeled input` (label first) | A filled label that holds only an icon, the first part of a `LabeledInput` with an `icon` (the correction page's statistics). The dropdown behind an icon label is fomantic-qt's `Dropdown(label_icon=...)` since #200 |
+| ~~`IconLabel`~~ | the left label of `StatInput` (#207) | fomantic-qt's `Input(label_icon=QIcon)` |
 | `PathField` | `ui action file input` | Read-only path display (「預設（目前：…）」 when null), 「瀏覽…」 native picker, 「清除」; never takes a typed path; `validate` shows a problem without dropping the value |
 | `ScrollbarFade` | `site.variables` custom scrollbars | The thumb's 0.2 s fade and window-inactive colour (the stylesheet draws the rest) |
 | `install_theme_helpers` | | Once per app: tooltip font = app font, a `ScrollbarFade` on every scroll bar, plain tooltips wrapped like rich ones |

@@ -7,7 +7,7 @@
 worker thread, follow label changes through the shared CorrectionState, and cache each clip's
 length by file name.
 
-Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_correction_label_stats.py
+Run: QT_QPA_PLATFORM=offscreen python tests/test_correction_label_stats.py
 """
 import os
 import sys
@@ -372,7 +372,8 @@ class PageLayout(Recordings):
                     start, end = self.span(widget, page)
                     self.assertGreaterEqual(start, left, widget.objectName())
                     self.assertLessEqual(end, right, widget.objectName())
-                    self.assertGreaterEqual(widget.width(), widget.minimumSizeHint().width())
+                    # (a fluid input shrinks below its size hint; the floor is what its text needs)
+                    self.assertGreaterEqual(widget.width(), widget.minimumWidth())
                 bar = page.label_stats.bar
                 self.assertLessEqual(self.span(bar, page)[1], right)
                 # a row has fewer than four of them
@@ -388,21 +389,23 @@ class PageLayout(Recordings):
         self.assertLessEqual(self.page.minimumSizeHint().width(), theme.px(40, 16))
 
     def test_each_stat_has_an_icon_label_and_a_unit_label_joined_to_the_number(self):
+        from fomantic_qt.input import Input
         self.show_at(theme.px(110, 16))
         for key in KEYS:
             labeled = self.page.label_stats.labeled(key)
-            icon, number, unit = labeled.icon_label, labeled.control, labeled.label
-            self.assertEqual(self.span(icon)[1], self.span(number)[0], f'{key}: icon label touches the number')
-            self.assertEqual(self.span(number)[1], self.span(unit)[0], f'{key}: unit label touches the number')
+            self.assertIsInstance(labeled, Input, key)       # fomantic-qt's, a label on each side
+            icon, number, unit = labeled.label_rect(), labeled.field_rect(), labeled.right_label_rect()
+            self.assertEqual(icon.right(), number.left(), f'{key}: icon label touches the number')
+            self.assertEqual(number.right(), unit.left(), f'{key}: unit label touches the number')
             self.assertEqual(icon.height(), number.height(), key)
             self.assertEqual(unit.height(), number.height(), key)
-            self.assertEqual(self.origin(icon).y(), self.origin(number).y(), key)
-            self.assertTrue(unit.text(), key)
-            self.assertEqual(icon.text(), '', 'the icon label holds only the icon')
-        # the number itself carries both seams: square corners and a borderless edge on each side
-        number = self.page.label_stats.control('labelled')
-        self.assertEqual(number.property('semanticRole'), 'both-labeled-input-control')
-        self.assertIn('QLineEdit[semanticRole="both-labeled-input-control"]', APP.styleSheet())
+            self.assertEqual(icon.top(), number.top(), key)
+            self.assertTrue(labeled.unit(), key)
+            self.assertIsNotNone(labeled.label_icon, 'the icon label holds only the icon')
+            self.assertEqual(labeled.label_text, None, key)
+            self.assertAlmostEqual(unit.right(), labeled.width(), delta=1, msg=key)
+        # one input with both labels: the number's box is the input's field
+        self.assertIs(self.page.label_stats.control('labelled'), self.page.label_stats.labeled('labelled').field)
 
     def test_the_ratio_bar_is_the_third_row_across_the_full_width(self):
         self.show_at(theme.px(110, 16))
@@ -522,7 +525,7 @@ class NumberBoxes(StatsCase):
         for key in KEYS:
             labeled = stats.labeled(key)
             self.assertGreaterEqual(labeled.width(), labeled.sizeHint().width(), key)
-            self.assertGreaterEqual(labeled.label.width(), labeled.label.sizeHint().width(), key)
+            self.assertGreaterEqual(labeled.right_label_rect().width(), labeled.right_label_width() - 1, key)
 
 
 class StatIcons(StatsCase):

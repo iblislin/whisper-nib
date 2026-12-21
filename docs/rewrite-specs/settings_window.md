@@ -493,7 +493,7 @@ The value of a setting as the window shows it: for a path in `window.settings`, 
 A setting with `mode_switch` in its metadata is built as a `ButtonGroup(..., attached='top')`
 (stretched to the field's width; a bool's two options are `False` then `True`, labelled by
 `option_labels`), and laid out by `build_mode_block`: a block holding the field (its bottom margin
-0) and, right under the buttons, a `semantic_qt.segment.AttachedSegment`, kept in `window.mode_blocks` and
+0) and, right under the buttons, a `ui.widgets.attached_segment.AttachedSegment`, kept in `window.mode_blocks` and
 `window.mode_segments` by the switch's dotted path. `fill_tab` puts every setting into a container:
 `mode_container(keys, switches)` names the switch whose segment holds it (its `hide` conditions on a
 mode switch of the tab; of two, the one with more such conditions of its own, i.e. the inner one),

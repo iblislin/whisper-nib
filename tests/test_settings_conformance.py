@@ -44,7 +44,7 @@ from i18n_support import back_to_source, use_language  # noqa: E402
 from theme_support import apply_theme_fresh  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button, ButtonGroup  # noqa: E402
 from whisperwriter.ui.widgets.number_input import DecimalInput, NumberInput  # noqa: E402
-from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
 from whisperwriter.ui.widgets.chip_editor import ChipEditor  # noqa: E402
 from whisperwriter.ui.widgets.list_editor import ListEditor  # noqa: E402
 from whisperwriter.ui.widgets.path_field import PathField  # noqa: E402
@@ -129,8 +129,8 @@ def width_of(labels):
 
 
 def nearest_segment(widget):
-    """The innermost mode segment (semantic_qt.segment.AttachedSegment) holding `widget`, or None."""
-    from whisperwriter.semantic_qt.segment import AttachedSegment
+    """The innermost mode segment (ui.widgets.attached_segment.AttachedSegment) holding `widget`, or None."""
+    from whisperwriter.ui.widgets.attached_segment import AttachedSegment
     parent = widget.parentWidget()
     while parent is not None and not isinstance(parent, AttachedSegment):
         parent = parent.parentWidget()
@@ -396,7 +396,7 @@ class NoHardCodedLiterals(unittest.TestCase):
     }
     COLOUR = re.compile(r'#[0-9A-Fa-f]{3,8}\b|\brgba?\(\s*\d')
     FILES = ['whisperwriter/ui/settings_window.py', 'whisperwriter/ui/settings_widgets.py'] + [
-        'whisperwriter/semantic_qt/labeled_input.py', 'whisperwriter/semantic_qt/segment.py',
+        'whisperwriter/ui/widgets/stat_input.py',
     ] + [
         'whisperwriter/ui/stylesheet.py', 'whisperwriter/ui/motion.py',
     ] + [

@@ -36,15 +36,14 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QSizePolicy  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt.segment import AttachedSegment  # noqa: E402
+from whisperwriter.ui.widgets.attached_segment import AttachedSegment  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.ui import tokens  # noqa: E402
-from whisperwriter.ui.stylesheet import ATTACHED, ROLE, build_stylesheet  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -69,27 +68,36 @@ API = [f'{MO}.api.{k}' for k in ('model', 'base_url', 'api_key')]
 # -- the attached pieces --------------------------------------------------------------
 
 class Segment(unittest.TestCase):
-    def test_a_bottom_attached_segment_is_a_styled_frame_with_segment_padding(self):
+    def test_a_bottom_attached_segment_is_fomantic_qts_flush_segment(self):
+        from fomantic_qt.segment import Segment as FomanticSegment
         segment = AttachedSegment()
         self.addCleanup(segment.deleteLater)
-        self.assertEqual(segment.property(ROLE), 'attached-segment')
-        self.assertEqual(segment.property(ATTACHED), 'bottom')
+        self.assertIsInstance(segment, FomanticSegment)
+        self.assertEqual((segment.attached, segment.follows_attached), ('bottom', True))
         base = max(1, segment.fontInfo().pixelSize())
-        pad = tokens.px(tokens.SEGMENT_PADDING_EM, base)
         m = segment.content_layout.contentsMargins()
-        self.assertEqual((m.left(), m.top(), m.right(), m.bottom()), (pad, pad, pad, pad))
+        # its border and the segment padding (1em) are in the margins, and no paint outset
+        self.assertGreaterEqual(m.left(), tokens.px(tokens.SEGMENT_PADDING_EM, base))
+        self.assertLess(m.left(), 2 * tokens.px(tokens.SEGMENT_PADDING_EM, base))
 
-    def test_its_look_is_fomantic_bottom_attached(self):
-        # segment.css: `.ui.attached.segment:not(.basic) { border: 1px solid #d4d4d5 }`,
-        # `.ui.attached + .ui.attached.segment:not(.top) { border-top: none }`,
-        # `[class*="bottom attached"] { border-radius: 0 0 .28571429rem .28571429rem }`
-        sheet = build_stylesheet(14)
-        start = sheet.index(f'QFrame[{ROLE}="attached-segment"]')
-        rule = sheet[start:sheet.index('}', start)]
-        self.assertIn(f'border: 1px solid {tokens.BORDER_SEGMENT}', rule)
-        self.assertIn('border-top: none', rule)
-        self.assertIn(f'border-bottom-left-radius: {tokens.RADIUS_PX}px', rule)
-        self.assertIn('border-top-left-radius: 0px', rule)
+    def test_it_sits_flush_under_the_button_group_as_wide_as_it(self):
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        box = QVBoxLayout(host)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        group = ButtonGroup([(False, 'Local'), (True, 'API')], False, attached='top')
+        segment = AttachedSegment()
+        segment.content_layout.addWidget(QLabel('inside'))
+        box.addWidget(group)
+        box.addWidget(segment)
+        host.resize(400, 300)
+        host.show()
+        QApplication.processEvents()
+        self.assertEqual((segment.x(), segment.width()), (group.x(), group.width()))
+        self.assertEqual(segment.y(), group.y() + group.height())
+        rect = segment.box_rect()
+        self.assertEqual((rect.left(), rect.top(), rect.width()), (0.0, 0.0, float(segment.width())))
 
     def test_a_top_attached_button_group_spans_the_width_with_only_its_top_corners_round(self):
         group = ButtonGroup([(False, 'Local'), (True, 'API')], False, attached='top')
@@ -103,7 +111,6 @@ class Segment(unittest.TestCase):
         group = ButtonGroup(['a', 'b'])
         self.addCleanup(group.deleteLater)
         self.assertEqual(group.sizePolicy().horizontalPolicy(), QSizePolicy.Maximum)
-        self.assertEqual([b.property(ATTACHED) for b in group.buttons], [None, None])
 
 
 # -- the models' declarations ------------------------------------------------------------------
