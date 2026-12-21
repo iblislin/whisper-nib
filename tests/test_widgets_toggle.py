@@ -287,7 +287,112 @@ class TheAppFont(unittest.TestCase):
         host.resize(900, 100)
         APP.processEvents()
         self.assertEqual(toggle.width(), narrow)
-        self.assertEqual(toggle.width(), toggle.sizeHint().width())
+        top, right, bottom, left = toggle.margins()
+        self.assertEqual(toggle.width(), toggle.sizeHint().width() + left + right)
+
+
+class InkMargin(unittest.TestCase):
+    """fomantic-qt 0.12.0 gives a toggle an ink margin (the knob hangs 0.05rem left of the lane
+    and has a shadow); the adapter keeps it out of the layouts: the label box lines up with the
+    column and the row is as tall as before."""
+
+    def column(self, *fields, width=300):
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for field in fields:
+            layout.addWidget(field)
+        host.resize(width, 10)
+        host.show()
+        APP.processEvents()
+        return host
+
+    def box_left(self, widget, host):
+        left = widget.box_rect().left() if hasattr(widget, 'margins') and widget.margins()[3] else 0
+        return widget.mapTo(host, QPoint(0, 0)).x() + left
+
+    def test_the_toggle_has_an_ink_margin(self):
+        toggle = Toggle('Use api')
+        self.addCleanup(toggle.deleteLater)
+        self.assertEqual(len(toggle.margins()), 4)
+        self.assertGreater(toggle.margins()[3], 0, 'control: fomantic-qt 0.12.0 holds room for the knob')
+
+    def test_the_size_hint_is_the_label_box_not_the_margin(self):
+        toggle = Toggle('Use api')
+        self.addCleanup(toggle.deleteLater)
+        top, right, bottom, left = toggle.margins()
+        base = Toggle.__mro__[1].sizeHint(toggle)
+        self.assertEqual((toggle.sizeHint().width(), toggle.sizeHint().height()),
+                         (base.width() - left - right, base.height() - top - bottom))
+        self.assertEqual(toggle.minimumSizeHint(), toggle.sizeHint())
+
+    def test_the_label_box_lines_up_with_the_inputs_above_and_below(self):
+        from whisperwriter.ui.widgets.inputs import TextInput
+        from whisperwriter.semantic_qt import Field
+        toggle = Toggle('Use api', True)
+        upper, lower = Field('Name', TextInput('abc')), Field('Address', TextInput('x'))
+        row = Field(None, toggle)
+        host = self.column(upper, row, lower)
+        self.assertEqual(self.box_left(toggle, host), upper.control.mapTo(host, QPoint(0, 0)).x())
+        self.assertEqual(self.box_left(toggle, host), lower.control.mapTo(host, QPoint(0, 0)).x())
+
+    def test_the_widget_holds_the_ink_margin_around_the_label_box_inside_its_rectangle(self):
+        toggle = Toggle('Use api', True)
+        host = self.column(toggle)
+        top, right, bottom, left = toggle.margins()
+        slot = toggle.sizeHint()
+        box = toggle.box_rect()
+        self.assertEqual((box.width(), box.height()), (toggle.width() - left - right,
+                                                       toggle.height() - top - bottom))
+        self.assertEqual(toggle.height(), slot.height() + top + bottom)
+        at = toggle.mapTo(host, QPoint(0, 0))
+        self.assertEqual((at.x(), at.y()), (-left, -top),
+                         'the margin hangs left of and above the slot by exactly its size')
+
+    def test_the_slot_height_is_the_label_boxs_not_the_widgets(self):
+        a, b = Toggle('one', False), Toggle('two', True)
+        host = self.column(a, b)
+        top, right, bottom, left = a.margins()
+        step = b.mapTo(host, QPoint(0, 0)).y() - a.mapTo(host, QPoint(0, 0)).y()
+        self.assertEqual(step, a.sizeHint().height(), 'rows are one label box apart, not box + margin')
+
+    def test_resizing_the_window_does_not_move_the_toggle_again_and_again(self):
+        toggle = Toggle('Use api')
+        host = self.column(toggle, width=300)
+        seen = []
+        for width in (300, 500, 300, 700, 300):
+            host.resize(width, 80)
+            APP.processEvents()
+            seen.append((toggle.x(), toggle.y(), toggle.height()))
+        self.assertEqual(len(set(seen)), 1, seen)
+
+    def test_a_toggle_in_a_row_leaves_the_next_widget_where_it_was(self):
+        from PySide6.QtWidgets import QHBoxLayout, QPushButton
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        toggle, other = Toggle('Use api'), QPushButton('x')
+        row.addWidget(toggle, 0, Qt.AlignLeft)
+        row.addWidget(other, 0)
+        row.addStretch(1)
+        host.resize(300, 60)
+        host.show()
+        APP.processEvents()
+        top, right, bottom, left = toggle.margins()
+        self.assertEqual(other.x(), toggle.sizeHint().width(), 'the neighbour starts after the label box')
+
+    def test_a_click_in_the_margin_does_not_toggle_and_one_in_the_box_does(self):
+        toggle = Toggle('Use api')
+        host = self.column(toggle)
+        top, right, bottom, left = toggle.margins()
+        QTest.mouseClick(toggle, Qt.LeftButton, Qt.NoModifier, QPoint(1, toggle.height() // 2))
+        self.assertFalse(toggle.isChecked(), 'the margin is not part of the toggle')
+        QTest.mouseClick(toggle, Qt.LeftButton, Qt.NoModifier, QPoint(left + 5, toggle.height() // 2))
+        self.assertTrue(toggle.isChecked())
 
 
 if __name__ == '__main__':
