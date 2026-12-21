@@ -375,6 +375,11 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   no room. Tooltip text is plain text (rich text falls back to the old `QToolTip`); a widget that
   answers `QEvent.ToolTip` itself (a chart point) calls `show_tip(widget, text, anchor_rect)`
   rather than `QToolTip.showText`.
+- **A hand-built block never writes a description as a loose `field-hint` label** (#237,
+  maintainer 2026-12-21): it uses the field widget and a tooltip, and a line of text stays only for
+  a status or for what the current choice means. `tests/test_no_loose_field_hints.py` fails on a
+  `field-hint` role outside the schema-driven field code; an allowed use is named in its `ALLOWED`
+  list with the reason, and a reason that starts "to move to a tooltip" is still to do.
 - Help must be true for every mode the field is visible in (e.g. a CPU-thread setting explains
   what it still affects when the GPU is on).
 - **Formatting of tooltip text** (#55, maintainer 2026-12-10). The text is still plain; the popup
