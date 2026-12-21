@@ -18,6 +18,7 @@ Several methods are borrowed by tests and tools that build a bare object with
 sibling methods through `self`.
 """
 import faulthandler
+import functools
 import os
 import re
 import signal
@@ -2196,9 +2197,11 @@ class WhisperWriterApp(QObject):
                 self.result_thread.stop_recording()
             return
 
+        self._take = None
         if self.input_simulator:
             # Before recording starts, so the paste target is the window that had the focus.
-            self.input_simulator.remember_target_window()
+            # The take's number goes to start_result_thread(), on this same thread (#180).
+            self._take = self.input_simulator.remember_target_window()
         self.start_result_thread()
 
     def on_deactivation(self):
@@ -2291,7 +2294,22 @@ class WhisperWriterApp(QObject):
         thread.timingSignal.connect(self.note_transcription_timing)
         # A rebuild asked for during the recording happens once it is over.
         thread.finished.connect(self.reload_backend_if_pending)
+        # #180: also a take that pasted nothing (cancelled, too short, a session that heard
+        # nothing) ends the paste route's part in it; the number is what on_activation() was given
+        # by remember_target_window() (None without a simulator)
+        take, self._take = getattr(self, '_take', None), None
+        if take is not None:
+            thread.finished.connect(functools.partial(self.end_take, take))
         thread.start()
+
+    def end_take(self, take):
+        """The recorder of take number `take` has finished, whatever it delivered (#180). Queued on
+        the typing worker, behind any paste of that take: on GNOME this closes the RemoteDesktop
+        session its start opened, which only a paste closed before."""
+        simulator = getattr(self, 'input_simulator', None)
+        typist = getattr(self, 'typist', None)
+        if simulator is not None and typist is not None:
+            typist.submit(simulator.take_over, take)
 
     def stop_result_thread(self):
         if _thread_running(self.result_thread):

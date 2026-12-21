@@ -837,13 +837,30 @@ class InputSimulator:
             # One long-lived dotool reading commands from our pipe.
             self.dotool_process = subprocess.Popen('dotool', stdin=subprocess.PIPE, text=True)
 
+    # How many recordings have started; take_over() compares it (class level: tests build with
+    # __new__)
+    takes = 0
+
     def remember_target_window(self):
         """Record the focused window, before our own status window can take the focus.
 
-        Called when recording starts; the value is kept until the next call.
+        Called when recording starts; the value is kept until the next call. Returns the number
+        of this take, for take_over().
         """
+        self.takes += 1
+        take = self.takes
         self.target_window_id = self.route.target()
         self.route.recording_started()
+        return take
+
+    def take_over(self, take):
+        """Take number `take` has ended, pasted or not (#180): a cancelled or too short take never
+        reaches typewrite(), so this is where the route hears that it is over. Nothing when a newer
+        take has begun meanwhile: what the route holds is that take's. On the typing worker,
+        behind the take's own paste."""
+        with _TYPING_LOCK:
+            if take == self.takes:
+                self.route.paste_over()
 
     def typewrite(self, text, replace=None):
         """Insert `text`; with a ReplaceRequest, first erase the previous paste if allowed.

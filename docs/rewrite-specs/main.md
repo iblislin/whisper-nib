@@ -839,8 +839,8 @@ In this order; the first rule that applies ends the call:
    being said and transcribe what is queued — not a cancel); in every other mode do nothing.
    Return in all cases: a second recording is never started.
 7. Otherwise: if `input_simulator` is truthy, `input_simulator.remember_target_window()` (before
-   the recording starts, so the paste target is the window that had focus), then
-   `self.start_result_thread()`.
+   the recording starts, so the paste target is the window that had focus), its answer (the take's
+   number, #180) kept as `_take` (None without a simulator), then `self.start_result_thread()`.
 
 ### 17.2 `on_deactivation()` — the chord was released
 
@@ -867,8 +867,13 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   remembered) and the label's session text is cleared (`rec_indicator.set_session_text('')`); every
   other mode sets `_session = None`; `timingSignal` → `note_transcription_timing` (#26, both
   recorders, with or without the label); `finished` → `reload_backend_if_pending` (a rebuild asked for
-  during the recording happens when it is over). The tray connection is unconditional: with the
-  label off the tray icon is the only status feedback.
+  during the recording happens when it is over); then (#180) when `_take` is not None, `finished` →
+  `functools.partial(end_take, take)` and `_take` is set back to None. The tray connection is
+  unconditional: with the label off the tray icon is the only status feedback.
+- `end_take(take)` (#180): `typist.submit(input_simulator.take_over, take)` when both exist, so the
+  paste route hears that a take is over also when it delivered nothing (cancelled, too short, a
+  session that heard nothing); queued behind the take's own paste. On GNOME this closes the
+  RemoteDesktop session the take's start opened.
 - Then `result_thread.start()` — after all connections.
 
 ### 17.4 `stop_result_thread()`

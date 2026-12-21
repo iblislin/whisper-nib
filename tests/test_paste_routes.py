@@ -117,6 +117,26 @@ class TheStepsOfAPaste(RouteCase):
         typist.paste_into(None, '你好')                          # a continuous session's text
         self.assertEqual(route.over, 4)
 
+    def test_a_take_that_ends_without_a_paste_is_over_for_the_route_too(self):
+        # #180: a cancelled or too short take never reaches typewrite, and the session its start
+        # opened (GNOME) stayed open until the next dictation
+        route = FakeRoute(self.events)
+        typist = self.simulator(route)
+        take = typist.remember_target_window()
+        typist.take_over(take)
+        self.assertEqual(route.over, 1)
+
+    def test_a_take_that_ends_after_the_next_one_began_leaves_the_new_session(self):
+        route = FakeRoute(self.events)
+        typist = self.simulator(route)
+        old = typist.remember_target_window()
+        new = typist.remember_target_window()
+        self.assertNotEqual(old, new)
+        typist.take_over(old)
+        self.assertEqual(route.over, 0)
+        typist.take_over(new)
+        self.assertEqual(route.over, 1)
+
     def test_the_window_a_recording_starts_in_is_the_routes_answer(self):
         typist = self.simulator(FakeRoute(self.events, window='42'))
         typist.remember_target_window()
