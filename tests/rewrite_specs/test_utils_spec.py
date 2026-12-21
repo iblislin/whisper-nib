@@ -1036,7 +1036,7 @@ class SaveSpec(Case):
             self.cm.save_config(self.cfg)
         self.assertEqual(str(caught.exception), wanted)
         self.assertEqual(self.read(), original)
-        self.assertEqual(os.listdir(self.tmp), ['config.yaml', 'profiles'])    # no backup either
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['config.yaml', 'profiles'])    # no backup either
 
     def test_a_clash_between_valid_hotkeys_blocks_saving_too(self):
         windows = config_models.Environment('win32', frozenset({'updater'}))
