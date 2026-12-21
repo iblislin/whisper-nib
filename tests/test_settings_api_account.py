@@ -1,8 +1,8 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Settings > API, the account block under the API key field (#48, ui/api_account.py): 「登入…」 opens
-the browser and waits on a worker thread, a signed-in key is described (never shown), 「登出…」
+Settings > API, the account block under the API key field (#48, ui/api_account.py): 「登入」 opens
+the browser and waits on a worker thread, a signed-in key is described (never shown), 「登出」
 asks whether to revoke it on the server, and the block says where the key is stored, that an
 environment variable overrides it, that no system keyring exists, why a sign-in is not offered
 and why an earlier key could not be moved.

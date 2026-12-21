@@ -11,11 +11,11 @@ What it says, by state (`.state`):
 
     plain        a server that offers no sign-in (the OpenAI API, an unprobed or a plain server) and
                  no key saved: nothing to show (the key field above is all there is)
-    signed_out   the server advertises the account service: 「尚未登入。」 [登入…], and a hint that a
+    signed_out   the server advertises the account service: 「尚未登入。」 [登入], and a hint that a
                  key can still be typed by hand
     waiting      the browser was opened: 「已在瀏覽器開啟 <host> 的登入頁面…」 [取消] [複製登入連結]
     signed_in    「已登入：金鑰 wn_AbCdEfGh…（<裝置>），<日期> 到期」, where it is stored,
-                 [登出…] [在網頁管理我的金鑰]
+                 [登出] [在網頁管理我的金鑰]
     key_saved    a hand-typed key: 「已儲存 API key」, where it is stored, [清除]
     unavailable  the server advertises sign-in but not safely (another host, not https, switched off):
                  the reason, and that a key can be typed by hand
@@ -91,10 +91,10 @@ NOT_REVOKED = QT_TRANSLATE_NOOP(
     'revoked there. Revoke it on the web page.')
 REMOVE_FAILED = QT_TRANSLATE_NOOP(
     'api_account', 'The key could not be removed from the credential store.')
-SIGN_IN = QT_TRANSLATE_NOOP('api_account', 'Sign in…')
+SIGN_IN = QT_TRANSLATE_NOOP('api_account', 'Sign in')
 CANCEL = QT_TRANSLATE_NOOP('api_account', 'Cancel')
 COPY_LINK = QT_TRANSLATE_NOOP('api_account', 'Copy sign-in link')
-SIGN_OUT = QT_TRANSLATE_NOOP('api_account', 'Sign out…')
+SIGN_OUT = QT_TRANSLATE_NOOP('api_account', 'Sign out')
 MANAGE = QT_TRANSLATE_NOOP('api_account', 'Manage my keys on the web')
 CLEAR = QT_TRANSLATE_NOOP('api_account', 'Clear')
 MODAL_TITLE = QT_TRANSLATE_NOOP('api_account', 'Sign out')

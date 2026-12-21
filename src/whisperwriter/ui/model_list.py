@@ -4,7 +4,7 @@
 「可用的模型」 (0.2.1 #65): the catalogue models under the whisper.cpp model path, in the Model
 tab, where the download used to be the 狀態 page's button and dialog.
 
-    模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽…]
+    模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽]
     可用的模型
      r3.2 q8_0   874.2 MB  使用中
      r3.2 f16   1.6 GB  已下載        [使用]
@@ -31,7 +31,7 @@ first:
 A file that did not change since it was last checked shows its verdict at once (#233: the digests
 and the checksums are kept between runs); 「重新檢查」 under the list checks every file anew.
 
-「使用」 puts the file's path into the model path field, as 「瀏覽…」 would: it is an edit like
+「使用」 puts the file's path into the model path field, as 「瀏覽」 would: it is an edit like
 any other, stored by 套用 (which rebuilds the engine, the setting's reload_backend level) and
 undone by 還原. The list follows the field, not the stored value.
 

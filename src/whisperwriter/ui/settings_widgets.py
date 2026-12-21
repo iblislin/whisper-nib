@@ -178,7 +178,7 @@ class KeyCaptureButton(Button):
     cancelled = Signal()
 
     IDLE_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Record')
-    RECORDING_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Press the keys… (click again to cancel)')
+    RECORDING_TEXT = QT_TRANSLATE_NOOP('settings_widgets', 'Press the keys (click again to cancel)')
 
     def __init__(self, source_provider=lambda: None, namer=chord_name, parent=None):
         super().__init__(translate('settings_widgets', self.IDLE_TEXT), parent=parent)
@@ -392,7 +392,7 @@ _REG_PATH = '\\​'.join(
 WIN_LETTER_EXPLANATION = QT_TRANSLATE_NOOP(
     'settings_widgets',
     "Windows Explorer holds Win+{letter} by default{purpose}. "
-    '"Make Win+{letter} available…" adds {letter} to DisabledHotkeys in the registry key '
+    '"Make Win+{letter} available" adds {letter} to DisabledHotkeys in the registry key '
     '{registry} (the letters already there are kept; no administrator rights needed), then '
     'reloads Explorer (the Windows desktop and taskbar). This is not a restart: the taskbar '
     'and desktop icons disappear for a second or two and come back, other programs are not '
@@ -415,7 +415,7 @@ def win_letter_explanation(letter):
 
 class WinHotkeyPanel(QWidget):
     """Settings → Correction popup (Windows): a Fomantic message naming the hotkey actually
-    registered and why it is not the configured one, 「讓 Win+<letter> 可以使用…」 while the
+    registered and why it is not the configured one, 「讓 Win+<letter> 可以使用」 while the
     configured Win+letter is not registered, and 「還原」 while the letter is in
     DisabledHotkeys. The work is win_hotkey.HotkeyController's; this only shows it."""
 
@@ -457,7 +457,7 @@ class WinHotkeyPanel(QWidget):
         self.message.set_variant(variant)
         self.message.setText(win_letter_explanation(letter) if offer else '')
         self.free_button.setText(
-            translate('settings_widgets', 'Make Win+{letter} available…').format(letter=letter)
+            translate('settings_widgets', 'Make Win+{letter} available').format(letter=letter)
             if letter else '')
         self.free_button.setVisible(offer)
         self.restore_button.setVisible(bool(letter) and c.letter_freed())

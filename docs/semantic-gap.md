@@ -32,7 +32,7 @@ States still **missing** where Fomantic defines them and the application can rea
 | Button (grey, primary, basic, red) | elements/button: ui button, ui primary button, ui basic button, ui icon button, ui loading button | harness | button | yes | yes | yes | yes | yes | seen in 23 scenes | loading: `Button.set_loading` (button.css `.ui.loading.button`); icon button: fomantic-qt's own padding |
 | Button group (choose a state) | elements/button: ui buttons (the selected member primary) | styled |  | yes | yes | yes | yes | n/a | seen in 7 scenes |  |
 | Labeled button group (choose a state) | elements/button: ui labeled button (a basic label joined to a button), as a choice | styled |  | yes | yes | yes | yes | n/a | seen in 5 scenes |  |
-| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 3 scenes |  |
+| Button group (actions) | elements/button: ui buttons (grey + primary) | styled |  | yes | yes | yes | yes | n/a | seen in 4 scenes |  |
 | Vertical tab item | collections/menu: ui vertical tabular menu .item | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | Chip delete icon | elements/label: .delete.icon | styled |  | yes | n/a | n/a | n/a | n/a | seen in 2 scenes |  |
 | Toggle | modules/checkbox: ui toggle checkbox | harness | checkbox | yes | yes | yes | yes | n/a | seen in 7 scenes | active: the pressed label text (checkbox.css `input:active ~ label`) |
@@ -149,7 +149,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Table, Text input, Textarea, Toggle
 - **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Labeled button group (choose a state), Number input, Plain text, Scroll bar, Slider, Toggle
 - **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), List editor rows, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Toggle
-- **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Toggle
+- **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Toggle
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
 - **main window / 更新**: Button (grey, primary, basic, red), Button group (choose a state), Download row, Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table, Toggle
 - **main window / frame**: Button (grey, primary, basic, red), Button group (actions), Dividing header, Message, Plain text, Scroll bar, Tray menu, Vertical tab item, Vertical tabs pane
@@ -176,12 +176,12 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
 | `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:640 |
-| `QLabel` | 33 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:275, ui/api_account.py:154, ui/api_account.py:189, ui/app_window.py:189 and 29 more |
+| `QLabel` | 32 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:275, ui/api_account.py:154, ui/api_account.py:189, ui/app_window.py:189 and 28 more |
 | `QListWidget` | 1 | History list | ui/correction_panel.py:1059 |
 | `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1509, ui/recent_errors.py:325 |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:200, ui/settings_window.py:420 |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:303, ui/app_window.py:200, ui/settings_window.py:422 |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 25 | (a layout widget, no look of its own) | ui/api_account.py:165, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:631 and 21 more |
+| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py:165, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:631 and 20 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 

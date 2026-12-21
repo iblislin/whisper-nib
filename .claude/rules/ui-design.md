@@ -102,6 +102,18 @@ extend this section rather than styling a page by hand.
   (`icon='trash'`), and a button that shows only an icon gets its tooltip as its accessible
   name. Raw `QPushButton`s are left only where fomantic-qt has no counterpart: the colour
   swatches, the vertical tab items and the chip delete icon.
+  **No ellipsis in a button's text** (maintainer, 2026-12-21, #237) unless a stated reason: the
+  button is 「匯出」 / "Export", never 「匯出…」 / "Export…", in both languages, even when it opens a
+  dialog. It says what it does; trailing dots are for a status or progress line (「正在載入模型…」)
+  and a menu item, which this rule does not touch. An exception is a reason written in `ALLOWED`
+  of `tests/test_no_ellipsis_in_buttons.py`, which walks every button text of `src/` and its
+  zh-TW and English translations, and fails on an entry no button needs any more. The same rule
+  applies to a text a button shows in another state (「按下按鍵（再按一下取消）」).
+  **A field whose control is a row of actions is the field's title over a `Buttons` group**
+  (#237: Settings > 其他 > 「設定檔」, 「匯出」 and 「匯入」 with Phosphor `tray-arrow-up` /
+  `tray-arrow-down`), the same `Field` as every other setting, never a dividing header over loose
+  buttons: a header would make the settings under it look like part of that field. The hint is
+  the tooltip of the title and of every button, not a line of text.
 - **Sizes are relative, like CSS rem** (decided 2026-12-05): every length is an em/rem token
   converted by `ui.tokens.px(em, base_px)` / `scaled()` from the one base font — never a
   literal like `setFixedSize(120, 60)` or `setFixedHeight(96)`. Qt 6 already treats these as
@@ -179,7 +191,7 @@ environments and asserts the widget class from this table.
 | an **ordered list** of strings (e.g. hotwords; a YAML list since schema version 4, rc.8) | **list editor**: one item per row, add (Enter), delete (×), **drag to reorder**; show the item count; the stored list is returned unchanged until a row changes |
 | `int` / `float` | **number input** (`ui/widgets/number_input.py` `NumberInput` / `DecimalInput`, fomantic-qt's `number_input.NumberInput` since #207; a unit is its right label) with an explicit range and step that fit the real use — never a plain line edit |
 | an `int` **percentage judged by eye, with hard bounds** (the one exception to the row above; today only the status window's opacity, 1–100 %, #10, user 2026-12-09) | **Fomantic slider** (fomantic-qt's `slider.Slider` in `ui/widgets/slider.py` `LabeledSlider`, declared with `ui(slider=True)` and a `suffix`) with a live value read-out beside it (「80%」); the range is the field's `ge` / `le`, so the bound that cannot be meant (0 % = invisible) is not reachable. A number whose exact value matters stays a number input |
-| file / directory path | **read-only** path display + 「瀏覽…」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
+| file / directory path | **read-only** path display + 「瀏覽」 (native picker) + 「清除」 (back to default) — Fomantic `ui action file input`; the user can NOT type a path (decided 2026-12-05) |
 | a **hotkey** (activation key, correction-popup hotkey) | **key capture**: a 「錄製」 button that records the next key/chord — never ask the user to type key names |
 
 **Key capture** uses the app's own key-listener backend (so names match the config format exactly:
@@ -553,7 +565,7 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   latter greyed until a transcript is ticked. An icon-only coloured button takes the icon padding
   (`stylesheet.ICON_ONLY`), so both have one box size. Export is **not a dialog**: the toolbox
   (`ui/export_toolbox.py`) is the last thing of the detail, under the sentences (#122), row one the
-  format, the range, the export buttons 「匯出字幕…」 and 「匯出音訊…」 (#123, below) and the 「進階」
+  format, the range, the export buttons 「匯出字幕」 and 「匯出音訊」 (#123, below) and the 「進階」
   toggle (the house `ui.widgets.toggle.Toggle`, fomantic-qt's `Checkbox`, after the button group, wrapping to the next line by the
   flow layout's width rule); behind 「進階」 are row two, the style (text colour, background colour,
   background opacity, font size), the format's hint, a live preview and the audio format (#123).
@@ -580,8 +592,8 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   hung from the top, the group sat a few pixels high at wide widths because the cells differ in
   height (a Chinese label or button is taller than a Latin one). Guarded by
   `tests/test_export_toolbox.py::BottomAlignment` in both languages.
-  **Exporting the audio of each line** (#123, maintainer 2026-12-15): 「匯出音訊…」 sits in the same
-  `ui buttons` group as 「匯出字幕…」 (the former 「匯出…」) and the folder button: one group and not a
+  **Exporting the audio of each line** (#123, maintainer 2026-12-15): 「匯出音訊」 sits in the same
+  `ui buttons` group as 「匯出字幕」 (the former 「匯出」) and the folder button: one group and not a
   dropdown, so both actions stay in view, the row keeps its one bottom line and the folder button stays
   attached to what it opens. The audio is WAV (16-bit PCM, the default: it plays everywhere) or FLAC
   (lossless), both at the recording's own sample rate and channel count; the choice is a two-button

@@ -306,7 +306,7 @@ class Downloading(Case):
         self.assertEqual(self.installed, [folder])
         self.assertTrue(pump(lambda: panel.row_state('tiny') == 'downloaded'))
         self.assertEqual(os.listdir(folder).__len__(), len(TINY))
-        # nothing is stored yet: 「使用」 is an edit of the field like 「瀏覽…」
+        # nothing is stored yet: 「使用」 is an edit of the field like 「瀏覽」
         self.assertEqual(setting.peek(), None)
         panel.button('tiny').click()
         self.assertEqual(setting.peek(), folder)

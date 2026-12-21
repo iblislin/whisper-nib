@@ -73,7 +73,7 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
 `update_ui.ModelController`; the 「狀態」 page's 「下載模型」 button and its dialogs are gone.
 
 ```
-模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽…]
+模型路徑  [E:/models/…r3.2-q8_0.bin   ][瀏覽]
 可用的模型
  r3.2 q8_0  874.2 MB  使用中
  r3.2 f16  1.6 GB  已下載    [使用]
@@ -111,7 +111,7 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    the mismatching / failing file in place), free space checked first, SHA-256 verified against
    `SHA256SUMS.txt`, renamed over the final name in one step. A mismatch, a cancel, a network error
    or a full disk removes the `.part` and leaves an existing model untouched.
-4. **「使用」 puts the file's path into 「模型路徑」**, an edit like 「瀏覽…」: nothing is stored before
+4. **「使用」 puts the file's path into 「模型路徑」**, an edit like 「瀏覽」: nothing is stored before
    「套用」, which rebuilds the engine once (the setting's `reload_backend` level); 「還原」 undoes it.
    The list follows the field, not the stored value.
 5. After a download `main.on_model_installed` rebuilds the engine (`reload_backend()`, no restart)

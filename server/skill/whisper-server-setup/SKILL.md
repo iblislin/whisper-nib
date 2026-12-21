@@ -393,7 +393,7 @@ scripts/wn-compose.sh "$DIR" ps --format '{{.Name}}|{{.Status}}'   # healthy aft
    (`keyctl revoke <id>`, the id from `keyctl list`, which shows ids and prefixes, never keys) and
    `shred -u` its file.
 6. Only the app can finish the check: the user enters the Base URL (and, without sign-in,
-   the key), presses 「套用」 and dictates one sentence; with sign-in, 「登入…」 first. Say what they
+   the key), presses 「套用」 and dictates one sentence; with sign-in, 「登入」 first. Say what they
    should see (their text; the browser opening the identity provider; "Signed in" in the settings
    page). The app has no connection-test button.
 
@@ -431,7 +431,7 @@ case, at any depth) or a URL with `user:password@` in it. Never add one: the use
 for the key in the app. The URL is `https`, or `http` only for this machine or a private network
 (the app warns about plain http). Unknown keys are ignored, so do not rely on the app reading any
 other field. Tell the user the file's full path and say: in the app, **Settings, API,
-「匯入連線設定…」 (Import connection…)**, choose the file, then press Apply or OK. Importing only
+「匯入連線設定」 (Import connection)**, choose the file, then press Apply or OK. Importing only
 fills the Base URL in the form; it saves nothing by itself.
 
 ## Hand back
@@ -467,7 +467,7 @@ an upgrade, not a fresh install.
 | `docker run --gpus device=0 ...`: `failed to discover GPU vendor from CDI: no known GPU vendor found` | The NVIDIA Container Toolkit is not installed (no `nvidia-ctk`, no `nvidia` runtime, no `/etc/cdi`). A host fix and a system package: ask; otherwise use the CPU variant. Backend log `no CUDA device is visible in the container; refusing to decode on the CPU` is the same cause seen from inside; the bundle's README, "The GPU is not used", has the device-cgroup variant |
 | The backend exits at once on a host without a GPU | By design, the CUDA image does not fall back silently. Use `assets/compose.cpu.yaml` instead of `compose.cuda.yaml` (it sets `WHISPERNIB_ALLOW_CPU=1`, device cpu, int8) |
 | `compose.cpu-ci.yaml` fails with a build error | It builds from a repository checkout (`context: ../..`). In a deployment directory use `assets/compose.cpu.yaml` |
-| In the app: sign-in unavailable, or no 「登入…」 button | The Base URL's origin differs from `accounts.url` in `/health`: another port, or `127.0.0.1` against `localhost` (a path such as `/v1` does not count). Use the one-origin front and `http://localhost:18182/v1` |
+| In the app: sign-in unavailable, or no 「登入」 button | The Base URL's origin differs from `accounts.url` in `/health`: another port, or `127.0.0.1` against `localhost` (a path such as `/v1` does not count). Use the one-origin front and `http://localhost:18182/v1` |
 | Account service starts, then cannot read the client secret | The file is 0600 owned by you: UID 10001 cannot read it. `chmod 0644` inside the 0700 `secrets/` directory |
 | `FILES` or `cd` "forgotten" between commands | Agent shells keep neither. Use `scripts/wn-compose.sh <dir>` and `overlays.txt` |
 | `SHA256SUMS.txt` has no line for the Compose bundle | True for 0.3.0-rc.10. Compare with the GitHub asset digest (step 2) |

@@ -195,7 +195,7 @@ def models_dir(environ=None):
 
 def ensure_models_dir(environ=None):
     """models_dir(), created when it is missing (0.2.1 #63: at start-up, and before the model
-    path's 「瀏覽…」 opens there). A failure is printed (the log) and never raised: the folder
+    path's 「瀏覽」 opens there). A failure is printed (the log) and never raised: the folder
     is only a convenience then. Returns the path either way."""
     folder = models_dir(environ)
     try:
