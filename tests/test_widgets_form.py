@@ -116,6 +116,22 @@ class Help(unittest.TestCase):
         self.assertTrue(edit.isEnabled())
         self.assertNotIn('只對中文有作用', edit.toolTip())
 
+    def test_a_disabled_field_greys_its_label(self):
+        # fomantic-qt 0.13.0 fades a disabled FormField (field .45, label .2025), so the field
+        # adds nothing for the label
+        field = shown(self, Field('Label', QLineEdit()))
+        rect = field.form.label_rect().toRect()
+
+        def darkest():
+            image = field.form.grab(rect).toImage()
+            return min(image.pixelColor(x, y).lightness()
+                       for x in range(image.width()) for y in range(image.height()))
+
+        enabled = darkest()
+        self.assertLess(enabled, 80, 'control: the label has dark ink')
+        field.set_enabled_with_reason(False, 'because')
+        self.assertGreater(darkest(), enabled + 100)
+
     def test_the_gate_keeps_the_control_off_while_it_says_so(self):
         edit = QLineEdit()
         field = shown(self, Field('Label', edit))
