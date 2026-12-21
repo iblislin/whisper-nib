@@ -80,6 +80,21 @@ class DevicePrefixLabel(unittest.TestCase):
         self.assertGreater(refresh.mapTo(w, refresh.rect().topLeft()).x(),
                            dropdown.mapTo(w, dropdown.rect().topRight()).x())
 
+    def test_the_row_keeps_the_input_height_in_a_tall_window(self):
+        """The refresh button fills the row's height; it must not make the row grow with the
+        window (it was 187 px high in a window 2000 px tall)."""
+        themed(self)
+        w = env_window(self, LINUX)
+        w.show()
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        for height in (700, 2000):
+            w.resize(w.width(), height)
+            APP.processEvents()
+            device = w.settings[DEVICE].widget
+            self.assertEqual(device.height(), device.dropdown.sizeHint().height(), height)
+            self.assertEqual(device.refresh_button.height(), device.dropdown.height(), height)
+        self.assertLess(device.height(), 60)
+
     def test_only_the_setting_that_declares_a_prefix_has_one(self):
         w = env_window(self, LINUX)
         with_prefix = [p for p, s in w.settings.items() if s.meta.get('prefix_icon')]

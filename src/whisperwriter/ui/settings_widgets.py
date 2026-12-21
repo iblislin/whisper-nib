@@ -507,8 +507,11 @@ class SoundDeviceInput(QWidget):
         # rc.6 item 18 (c): an icon button; the word is its tooltip and its accessible name
         refresh = translate('settings_widgets', 'Refresh')
         self.refresh_button = Button(icon='arrows-clockwise')
-        # as tall as the dropdown beside it (Fomantic's button box is a little shorter than its input)
+        # as tall as the dropdown beside it (Fomantic's button box is a little shorter than its
+        # input): the button fills the row, and the row is fixed at the dropdown's height, so
+        # a tall window does not stretch it
         self.refresh_button.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.refresh_button.setToolTip(refresh)
         self.refresh_button.setAccessibleName(refresh)
         self.refresh_button.setAccessibleDescription(
