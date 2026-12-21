@@ -127,21 +127,36 @@ class Replay:
         self.typed = []
         self.frames = []
         self.states = []
-        self.retyped = 0
-        self._ever = set()          # (index, character) of every tick so far
+        self.steps = []             # (plan number, step, screen before, screen after), every step
+        self.plan = 0               # how many times the box planned a new text
+        if hasattr(self.box, 'pending_steps'):
+            take_new_text = self.box._take_new_text
+
+            def counted(*args):
+                self.plan += 1
+                take_new_text(*args)
+            self.box._take_new_text = counted
 
     def close(self):
         self.box.hide()
         self.badge.hide()
         self.badge.deleteLater()
 
+    def _screen(self):
+        if hasattr(self.box, '_screen'):
+            return [tuple(cell) for cell in self.box._screen]
+        mask = self.frame().settled
+        return [(c, mask[i]) for i, c in enumerate(self.box.shown_text())]
+
     def _type_one(self):
-        before = self.box.shown_text()
+        step = self.box.pending_steps()[0] if hasattr(self.box, 'pending_steps') else None
+        before = self._screen()
         if self.box.advance_typing():
-            after = self.box.shown_text()
-            for i in range(len(before), len(after)):
-                self.typed.append((i, after[i]))
-                self.retyped += (i, after[i]) in self._ever
+            after = self._screen()
+            self.steps.append((self.plan, step, before, after))
+            if step is None or step[0] == 'insert':
+                self.typed.append(step)
+            self._record()
 
     def _apply(self, event):
         kind = event['kind']
@@ -174,12 +189,9 @@ class Replay:
                 self._apply(events[i])
                 i += 1
             for timer in self.timers:
-                timer.fire_if_due()
-            state = self.frame()
-            if not self.states or (state.text, state.settled, state.visible) != (
-                    self.states[-1].text, self.states[-1].settled, self.states[-1].visible):
-                self.states.append(state)
-            self._ever.update(enumerate(state.text))
+                while timer.fire_if_due():      # a step shorter than a tick fires more than once
+                    pass
+            state = self._record()
             if self.clock.ms % self.frame_ms == 0:
                 frame = state
                 self.frames.append(frame)
@@ -188,34 +200,73 @@ class Replay:
             self.clock.ms += TICK_MS
         return self.frames
 
+    def _record(self):
+        """Note what the box shows now when it differs from the last state noted."""
+        state = self.frame()
+        if not self.states or (state.text, state.settled, state.visible) != (
+                self.states[-1].text, self.states[-1].settled, self.states[-1].visible):
+            self.states.append(state)
+        return state
+
     def metrics(self):
-        """What #234 counts, over every tick of the virtual clock (not only the frames):
-        - lost: characters on screen at one tick that are not there (same place, same character)
-          at the next; lost_settled: of them, those drawn as settled;
-        - emptied: ticks at which the box closed after having had text;
-        - typed: characters the box typed; retyped: of them, those whose place and character an
-          earlier tick had already shown;
-        - new: counted from the screen alone, the characters that appeared past the end of what the
-          tick before showed, at a place that never showed that character before."""
-        lost = lost_settled = emptied = new = 0
-        ever = set(enumerate(self.states[0].text)) if self.states else set()
+        """What #234 counts, over every change of the screen (each step and each tick), comparing
+        consecutive screens character by character with difflib (so a character that only shifted
+        because something was inserted or removed before it is not counted):
+        - lost: characters that left the screen; lost_settled: of them, those drawn as settled;
+        - emptied: changes that closed the box after it had text;
+        - new: characters that came onto the screen; retyped: of them, a character put back at a
+          place where the same character had been taken away earlier;
+        - typed: the characters the box inserted step by step (insert mode); overtyped: the ones it
+          replaced in place (replace mode). Animated, typed + overtyped == new."""
+        import difflib
+        lost = lost_settled = emptied = new = retyped = 0
+        removed = set()
         for before, after in zip(self.states, self.states[1:]):
-            common = _common_prefix(before.text, after.text)
-            lost += len(before.text) - common
-            lost_settled += sum(before.settled[common:])
             emptied += bool(before.text) and not after.visible
-            new += sum((i, after.text[i]) not in ever
-                       for i in range(max(common, len(before.text)), len(after.text)))
-            ever.update(enumerate(after.text))
+            matcher = difflib.SequenceMatcher(None, before.text, after.text, autojunk=False)
+            for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+                if tag == 'equal':
+                    continue
+                lost += i2 - i1
+                lost_settled += sum(before.settled[i1:i2])
+                removed.update((i, before.text[i]) for i in range(i1, i2))
+                new += j2 - j1
+                retyped += sum((j, after.text[j]) in removed for j in range(j1, j2))
+        overtyped = sum(1 for _plan, step, _b, _a in self.steps if step and step[0] == 'put')
         return {'lost': lost, 'lost_settled': lost_settled, 'emptied': emptied,
-                'typed': len(self.typed), 'retyped': self.retyped, 'new': new}
+                'typed': len(self.typed), 'overtyped': overtyped, 'retyped': retyped, 'new': new}
 
-
-def _common_prefix(a, b):
-    n, limit = 0, min(len(a), len(b))
-    while n < limit and a[n] == b[n]:
-        n += 1
-    return n
+    def step_violations(self):
+        """What #234's second round forbids, step by step (empty when none):
+        - a step that changes more than its one character: everything before its index stays,
+          everything after it stays or shifts by exactly the one inserted or removed;
+        - replace mode before insert mode: within one plan, after an insert or a delete, an
+          overtype or a recolouring comes only further right (a later span), and the steps of a
+          plan go left to right (a delete steps back one at a time inside its span)."""
+        bad = []
+        previous = None
+        for plan, step, before, after in self.steps:
+            kind, i = step[0], step[1]
+            if before[:i] != after[:i]:
+                bad.append(('prefix moved', step))
+            if kind in ('colour', 'put'):
+                ok = after[i + 1:] == before[i + 1:] and len(after) == len(before)
+            elif kind == 'insert':
+                ok = after[i + 1:] == before[i:] and len(after) == len(before) + 1
+            else:
+                ok = after[i:] == before[i + 1:] and len(after) == len(before) - 1
+            if not ok:
+                bad.append(('more than one character changed', step))
+            if previous is not None and previous[0] == plan:
+                pkind, pi = previous[1][0], previous[1][1]
+                if kind in ('colour', 'put') and not (i > pi or (pkind == 'delete' and i >= pi)):
+                    bad.append(('overtype after insert or out of order', previous[1], step))
+                if kind == 'insert' and not i > pi:
+                    bad.append(('insert out of order', previous[1], step))
+                if kind == 'delete' and not (i >= pi or (pkind == 'delete' and i == pi - 1)):
+                    bad.append(('delete out of order', previous[1], step))
+            previous = (plan, step)
+        return bad
 
 
 def main(argv):
