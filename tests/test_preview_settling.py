@@ -89,6 +89,24 @@ class A_RecordedSequences(unittest.TestCase):
                 self.assertIn('status', kinds)
                 self.assertTrue({'result', 'session_end'} & set(kinds), kinds)
 
+    def test_the_maintainers_case_one_piece_no_cut_hotkey_right_away(self):
+        # #234 round 3 repro: one quick sentence, no pause for the VAD to cut, the hotkey at once.
+        # Before: the take end's 'transcribing' dropped the only preview piece (the box closed at
+        # 4.30 s) and the final text was typed again from the first character.
+        for name in ('quick_take.json', 'quick_continuous.json'):
+            with self.subTest(name):
+                path = os.path.join(REPO, 'tests', 'fixtures', 'preview_emits', name)
+                events = preview_replay.load(path)['events']
+                self.assertEqual(sum(e['kind'] == 'preview' and bool(e['provisional'] or e['final'])
+                                     for e in events), 1, 'one preview piece')
+                self.assertFalse([e for e in events if e['kind'] == 'preview'
+                                  and not (e['provisional'] or e['final'])], 'no VAD cut')
+                metrics, replay = self.check(path)
+                self.assertEqual(metrics['retyped'], 0, metrics)
+                end_ms = min(e['t'] for e in events if e['kind'] == 'status') * 1000
+                shown = [s.text for s in replay.states if s.ms >= end_ms and s.visible]
+                self.assertTrue(shown and shown[0].startswith('出席人員可否增加為一百二十人'), shown[:1])
+
     def test_the_take_end_is_one_more_update(self):
         # the last preview on screen turns into the final text by steps, never via an empty box
         for path in FIXTURES:

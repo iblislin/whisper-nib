@@ -1,0 +1,39 @@
+{
+ "label": "quick_take",
+ "mode": "take",
+ "seconds": 4.3,
+ "device": "cpu",
+ "source": {
+  "corpus": "Common Voice 17.0 zh-TW (CC0 1.0), via the fsicoli/common_voice_17_0 mirror",
+  "clips": [
+   "common_voice_zh-TW_21690095"
+  ],
+  "sentences": [
+   "出席人員可否增加為一百二十人"
+  ],
+  "made_by": "tools/preview_emit_capture.py (round 1 encoder, stock large-v3-turbo, CPU fp32), clips joined with silence; the clip cut at 4.3 s: one preview step, no VAD cut, the hotkey right away (#234 round 3 repro)"
+ },
+ "events": [
+  {
+   "t": 4.05,
+   "kind": "preview",
+   "final": "",
+   "provisional": "出席人員可否增加為一百二十人出席人員可否增加為一百二十人出席人員可否增加為一百二十人出席人員可否"
+  },
+  {
+   "t": 4.3,
+   "kind": "status",
+   "status": "transcribing"
+  },
+  {
+   "t": 5.1,
+   "kind": "status",
+   "status": "idle"
+  },
+  {
+   "t": 5.1,
+   "kind": "result",
+   "text": "出席人員可否增加為一百二十人"
+  }
+ ]
+}
