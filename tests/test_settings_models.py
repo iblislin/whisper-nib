@@ -142,7 +142,10 @@ class H1WidgetsByRule(unittest.TestCase):
                 cls = 'ChipEditor'
             if expected in ('number', 'decimal') and entry.get('suffix'):
                 cls = 'LabeledInput'
-            self.assertEqual(type(setting.widget).__name__, cls, path)
+            if expected == 'dropdown':      # a list over MAX_MENU_ITEMS (languages) is a QssDropdown
+                self.assertIn(type(setting.widget).__name__, (cls, 'QssDropdown'), path)
+            else:
+                self.assertEqual(type(setting.widget).__name__, cls, path)
         # spelled out for a few, by hand from the rules table
         self.assertEqual(w.settings['model_options.local.device'].kind, 'button_group')
         # #51: compute_type's options follow Device (4 on CUDA, 3 on the CPU); whether the four
