@@ -189,7 +189,28 @@ MAINLAND_TERMS = {
     '出租車': '計程車', '酸奶': '優酪乳', '菠蘿': '鳳梨', '博客': '部落格', '短信': '簡訊',
     '圓珠筆': '原子筆', '公交車': '公車', '變量': '變數', '線程': '執行緒', '字節': '位元組',
     '數碼': '數位', '優盤': '隨身碟', '光盤': '光碟', '寬帶': '寬頻', '激光': '雷射', '納米': '奈米',
+    # Found in the pilot: 入職 and 網遊 by the maintainer, the rest in a manual pass of 200
+    # accepted sentences and an OpenCC TWPhrases scan of all of them (2026-12-21).
+    '入職': '到職', '網遊': '線上遊戲', '轉化率': '轉換率', '營銷': '行銷', '對接': '串接',
+    '卡頓': '卡卡', '發貨': '出貨', '郊游': '郊遊', '緩存': '快取', '遠程': '遠端', '圖標': '圖示',
+    '光標': '游標', '界面': '介面',
 }
+# A Mainland term that is also a substring of ordinary Taiwan text in these contexts is not a hit
+# there: 經營銷售, 世界面臨. (Left out entirely for the same reason: 的士 in 他的士兵, 高清 in
+# 提高清晰, 交互 as in 交互作用, 調用 as in 調用人力, 在線 in 在線上.)
+MAINLAND_OK_CONTEXTS = {'營銷': ('經營銷',), '界面': ('世界面',)}
+
+
+def mainland_terms(text):
+    """The Mainland terms in `text`, ignoring occurrences inside MAINLAND_OK_CONTEXTS."""
+    found = []
+    for term in MAINLAND_TERMS:
+        masked = text
+        for ctx in MAINLAND_OK_CONTEXTS.get(term, ()):
+            masked = masked.replace(ctx, '\0' * len(ctx))
+        if term in masked:
+            found.append(term)
+    return found
 
 
 def load_simplified_only(dict_dir):
@@ -236,7 +257,7 @@ def script_check(text, simplified_only):
     hits = sorted({c for c in text if c in simplified_only})
     if hits:
         return 'script:simplified', ''.join(hits)
-    terms = [t for t in MAINLAND_TERMS if t in text]
+    terms = mainland_terms(text)
     if terms:
         return 'script:mainland', ' '.join(terms)
     return None

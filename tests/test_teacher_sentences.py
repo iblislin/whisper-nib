@@ -54,6 +54,20 @@ class ScriptCheck(unittest.TestCase):
         self.assertEqual(t.script_check('這個視頻的分辨率太低', self.simp),
                          ('script:mainland', '視頻 分辨率'))
 
+    def test_mainland_terms_found_in_the_pilot(self):
+        # 入職 and 網遊 slipped through the pilot's first list (maintainer's review)
+        for text, term in (('他下週一正式入職', '入職'), ('週末都在玩網遊', '網遊'),
+                           ('這波廣告的轉化率很低', '轉化率'), ('我們先跟廠商對接 API', '對接'),
+                           ('營銷活動下週開始', '營銷')):
+            with self.subTest(text=text):
+                self.assertEqual(t.script_check(text, self.simp), ('script:mainland', term))
+
+    def test_taiwan_text_containing_a_mainland_term_in_a_known_context_passes(self):
+        self.assertIsNone(t.script_check('他負責經營銷售通路', self.simp))
+        self.assertIsNone(t.script_check('全世界面臨同樣的問題', self.simp))
+        self.assertEqual(t.script_check('世界面臨的問題寫在界面上', self.simp),
+                         ('script:mainland', '界面'))
+
     def test_taiwan_word_containing_an_excluded_mainland_word_passes(self):
         self.assertIsNone(t.script_check('這個演算法跑得很慢', self.simp))
 
