@@ -802,7 +802,9 @@ offered to the status page as the fact `last_api_timing`.
   On Linux a frozen program that runs from an AppImage (#33, `appimage.current_file()`, which follows a file renamed meanwhile) starts the
   `.AppImage` file instead, in the home folder: `sys.executable` is on a mount that ends with the
   process.
-- `run()`: `sys.exit(app.exec())`.
+- `run()`: `signal_wakeup.install(app)` (#180: a signal's Python handler, the evdev backend's
+  SIGTERM, runs at once instead of when the loop next runs Python, 24 s later in tools/gnome-test),
+  then `sys.exit(app.exec())`.
 
 ## 17. Activation key handling
 

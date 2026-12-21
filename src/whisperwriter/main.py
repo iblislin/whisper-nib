@@ -91,6 +91,7 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
+from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
@@ -2152,6 +2153,9 @@ class WhisperWriterApp(QObject):
         # From the loop's first turn, not before: "ready" tells a second launch that this
         # process answers a wake request now (single_instance.mark_ready, #137).
         QTimer.singleShot(0, single_instance.mark_ready)
+        # #180: a signal's Python handler (the evdev backend's SIGTERM) runs at once, not when the
+        # loop next happens to run Python
+        signal_wakeup.install(self.app)
         sys.exit(self.app.exec())
 
     # ----------------------------------------------------------------------------------

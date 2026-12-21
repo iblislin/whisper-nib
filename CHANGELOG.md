@@ -11,6 +11,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 - **伺服器映像檔的版本檢查：accounts、cuda、vulkan 也只接受 `X.Y.Z` 和 `X.Y.Z-rc.N`**：這三個映像檔建置時檢查 `WHISPERNIB_VERSION` 用的是 shell 的萬用字元，連 `0.3.0-beta` 也放行；現在和 gateway 映像檔一樣，改用 `grep -Eqx` 整串比對，與 `server/gateway/version.py` 和 release tag 允許的格式一致。測試改成對 `deploy/images/` 底下每一個映像檔的 Dockerfile 執行同一組好壞版本（#162）
 - **GNOME：沒有任何結果的口述，頂列的分享指示也會消失**：#49 讓「沒有貼上任何東西」的口述也會關掉遠端桌面工作階段，但完全沒有結果的口述（錄音太短、被取消、連續模式整段沒聽到話）不會走到貼上那一步，工作階段仍然開到下一次口述。現在每一次錄音結束，不論有沒有結果，都會在貼上（如果有）之後通知貼上的流程；如果下一次錄音已經開始，就不動它的工作階段。在容器裡的 GNOME 51（`tools/gnome-test/`）用連續模式、整段沒有聲音的口述確認：修正前停止後 8 秒仍有 1 個工作階段，修正後 1 秒內就關掉（#180）
 - **從原始碼執行（`bin/whispernib`）的 Wayland 桌面：REC 標籤不再搶走焦點**：用 Qt 自己的 Wayland 外掛時，REC 標籤一出現就拿到鍵盤焦點，第一次口述因此被判為「前面是 WhisperNib 自己的視窗」而不貼上。Wayland 沒有「永遠不取得焦點」的視窗：在 GNOME 51 上試過，Tool 與 SplashScreen 視窗都會取得焦點，ToolTip 與 Popup 沒有父視窗根本顯示不出來。AppImage 早就讓視窗走 XWayland，現在程式自己在 Wayland 工作階段（有 XWayland 時）把 `QT_QPA_PLATFORM` 設成 `xcb`，所以每一種啟動方式都一樣；你自己設定的 `QT_QPA_PLATFORM` 仍然優先，設成 `wayland` 的話 REC 標籤還是會取得焦點。在容器裡的 GNOME 51 確認：修正前口述 2 次都被判為自己的視窗，修正後 0 次，錄音期間焦點留在原本的視窗（#180）
+- **Linux：`input_backend` 是 `auto` 或 `evdev` 時，程式收到 SIGTERM（關機、登出、`systemctl stop`）會馬上結束**：evdev 的讀取執行緒會裝上 SIGTERM／SIGINT 的處理程式，以前它停掉讀取之後就結束了，程式本身繼續執行；而且 Python 的處理程式要等 Qt 的事件迴圈下一次執行 Python 程式碼才會跑。在容器裡量到：修正前送出 SIGTERM 後 30 秒仍在執行，只修處理程式時要 24 秒，兩者都修好後約 0.1 秒結束（3 次）。現在處理程式停掉讀取之後，把原本的處理方式放回去並再送一次同一個訊號，事件迴圈也會在收到訊號時立刻醒來（#180）
 
 ## 0.3.5
 
