@@ -22,14 +22,13 @@ from .form import (
 )
 from .inputs import DecimalInput, Dropdown, NumberInput, TextArea
 from .labeled_input import IconLabel, IconPrefixedInput, LabeledInput, number_with_unit
-from .message import Message
 from .scrollbar import ScrollbarFade
 from .segment import AttachedSegment
 from .stylesheet import build_stylesheet
 
 __all__ = [
     'AttachedSegment', 'Chip', 'ChipEditor', 'Column', 'DecimalInput', 'Dropdown', 'Field', 'FieldRow', 'FocusFade',
-    'IconLabel', 'IconPrefixedInput', 'LabeledInput', 'ListEditor', 'Message', 'base_font', 'number_with_unit', 'pin_base_font',
+    'IconLabel', 'IconPrefixedInput', 'LabeledInput', 'ListEditor', 'base_font', 'number_with_unit', 'pin_base_font',
     'NumberInput', 'PathField', 'PromptLabel', 'ScrollbarFade', 'TEXT', 'TOGGLE', 'TextArea', 'ThemeHelpers', 'RowLayout',
     'build_stylesheet', 'has_error_state', 'install_theme_helpers',
     'popup_text', 'remove_theme_helpers', 'set_error_state', 'set_note',

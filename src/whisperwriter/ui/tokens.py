@@ -433,24 +433,6 @@ DROP_ZONE_ICON_GAP_EM = 0.5
 DROP_ZONE_STRIP_ICON_EM = 1.5
 DROP_ZONE_BORDER_EM = 0.12               # the dashed / solid border's width
 
-# -- message.css: .ui.message (Fomantic 2.9.4) ---------------------------------------------------
-MESSAGE_BACKGROUND = '#F8F8F9'
-MESSAGE_TEXT = TEXT
-MESSAGE_BORDER = 'rgba(34, 36, 38, 0.22)'   # box-shadow 0 0 0 1px … inset, drawn as a border
-MESSAGE_PADDING_EM = (1.0, 1.5)
-MESSAGE_RADIUS_PX = RADIUS_PX               # .28571429rem
-MESSAGE_HEADER_FONT_EM = 1.14285714         # .ui.message .header:not(.ui)
-MESSAGE_HEADER_GAP_EM = 0.25                # .ui.message .header + p { margin-top: .25em }
-MESSAGE_CONTENT_OPACITY = 0.85              # .ui.message p { opacity: .85 }
-# variant: (background, text, border) from .ui.<variant>.message; header colours below
-MESSAGE_VARIANTS = {
-    'info': ('#F8FFFF', '#276F86', '#A9D5DE'),
-    'warning': ('#FFFAF3', '#573A08', '#C9BA9B'),
-    'positive': ('#FCFFF5', '#2C662D', '#A3C293'),
-}
-MESSAGE_HEADER_TEXT = {'info': '#0E566C', 'warning': '#794B02', 'positive': '#1A531B'}
-
-
 def px(em, base_px):
     """An em/rem length in logical pixels for a base font of base_px (never below 1)."""
     return max(1, round(em * base_px))

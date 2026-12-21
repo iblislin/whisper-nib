@@ -65,7 +65,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 from whisperwriter import ct2_models
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.semantic_qt.detach import detach
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
@@ -298,7 +298,6 @@ class ModelList(QWidget):
         # why nothing can be listed or downloaded (no token, no network): one warning line
         self.message = Message(None, '', variant='warning')
         self.message.setObjectName('model_list_message')
-        self.message.content.setTextFormat(Qt.PlainText)
         self.message.hide()
         layout.addWidget(self.message)
         folder_row = QHBoxLayout()

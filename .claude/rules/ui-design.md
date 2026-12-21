@@ -423,11 +423,15 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   fomantic-qt's theme variables `progress.labelFontWeight` and `progress.progressFontWeight`
   (`fomantic_qt.configure(variables=...)`). Do not set a progress text bold in a widget; change the
   token.
-- **The engine-reload overlay is fomantic-qt's dimmer and loader ring** (#16 F5, #202):
+- **The engine-reload overlay is fomantic-qt's dimmer and loader** (#16 F5, #202):
   `ui/widgets/dimmer.Dimmer` (fomantic-qt's `Dimmer`, inverted, that also takes the clicks and
-  follows the window / the region) with `ui/widgets/loader.Loader` in it (fomantic-qt's `Loader` for
-  the ring, the program's own label for the words: its loader draws one line fixed at
-  construction). Both read fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
+  follows the window / the region) with `ui/widgets/loader.Loader` in it (fomantic-qt's `Loader`
+  with its own text of several lines and `set_text`). Both read fomantic-qt's public API only
+  (`tests/test_widgets_feedback.py`).
+- **Every message is `ui/widgets/message.Message`** (#16 F5, #202): fomantic-qt's `Message`
+  (`ui message`: info, warning, positive or the grey default) with a row of buttons inside the box
+  (`add_action`), selectable text, and links when `rich=True`. A new message uses it; never a framed
+  `QLabel`. It reads fomantic-qt's public API only (`tests/test_widgets_feedback.py`).
 - **A Cancel button beside a bar is the default grey button** (the app's plain `QPushButton`, and
   fomantic-qt's `DownloadRow` default; maintainer 2026-12-20), not `basic` and not primary. Retry is
   primary.

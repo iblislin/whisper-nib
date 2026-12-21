@@ -54,8 +54,9 @@ from whisperwriter.ui.widgets.buttons import Button, Buttons
 from whisperwriter import error_log
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.semantic_qt import (
-    FieldRow, Message,
+    FieldRow,
 )
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.labelled_progress import LabelledProgress
 from whisperwriter.ui.widgets.table import Table

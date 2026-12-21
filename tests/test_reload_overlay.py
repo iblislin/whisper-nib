@@ -451,14 +451,15 @@ class TabSwitchWhileReloading(WiringBase):
         self.assertTrue(dimmer.isVisible(), where)
         self.assertTrue(loader.isVisible(), where)
         self.assertTrue(loader.is_running(), where)
-        # on top: what the user would hit at the loader's text is the loader, not a page
-        point = w.mapFromGlobal(loader.label.mapToGlobal(loader.label.rect().center()))
-        self.assertIs(w.childAt(point), loader.label, where)
+        # on top: what the user would hit at the loader's text is the backdrop (the loader lets the
+        # mouse through to it), not a page
+        point = w.mapFromGlobal(loader.mapToGlobal(loader.rect().center()))
+        self.assertIs(w.childAt(point), dimmer, where)
         # and it really turns: the arc moves between two frames
         # (waited for, not looked at after 120 ms: a process held for longer than that on a loaded
         # machine comes out of the wait without one animation tick, 19 times of 20 when provoked)
-        before = loader.ring.turn()
-        self.assertTrue(self.pump(lambda: loader.ring.turn() != before), where)
+        before = loader.turn()
+        self.assertTrue(self.pump(lambda: loader.turn() != before), where)
         # the backdrop covers the whole content area, whichever page is shown
         self.assertEqual(dimmer.geometry(), w.tabs.currentWidget().parentWidget().geometry(), where)
 

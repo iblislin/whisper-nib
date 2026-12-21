@@ -236,10 +236,13 @@ ELEMENTS = [
             masked={'disabled': 'no rule: Fusion\'s own disabled text (#BEBEBE) is within 4 levels '
                                 'of DISABLED_TEXT over white'}),
     # -- feedback --------------------------------------------------------------------------------
-    element('Message', ['semantic_qt.Message[message]', 'QLabel[message-header]',
-                        'QLabel[message-text]'],
-            'collections/message: ui info / warning / positive message', STYLED, None, S(), 'none',
-            notes='collections/message is pending in the harness'),
+    element('Message', ['fomantic_qt.message.Message'],
+            'collections/message: ui info / warning / positive message', STYLED, None, S(), 'painted',
+            notes='#16 F5 (#202): every message of the program (`ui/widgets/message.py`) is '
+                  'fomantic-qt\'s `Message` (0.10.0, public API only): the box, the header and the '
+                  'type colours painted by it, the text in a selectable label, the row of buttons '
+                  '(`add_action`) its content widget, inside the box; collections/message is '
+                  'pending in the harness'),
     element('Modal', ['fomantic_qt.modal.Modal', 'fomantic_qt.modal._Box'], 'modules/modal: ui tiny modal', HARNESS, 'modal',
             S(), 'painted',
             notes='#16 F6 (#203): every modal of the program (ui/widgets/modal.py) is fomantic-qt\'s '
@@ -270,12 +273,10 @@ ELEMENTS = [
     element('Text loader', ['fomantic_qt.loader.Loader'],
             'elements/loader: ui text loader (in a ui active inverted dimmer)', STYLED, None,
             S(), 'painted',
-            notes='`ui/widgets/loader.py` (#16 F5, #202): the ring is fomantic-qt\'s `Loader` (0.6 s '
-                  'linear, the `inverted-dimmer` colours), the words under it the program\'s own '
-                  'label (fomantic-qt\'s loader draws one line, fixed at construction), centred in the '
+            notes='`ui/widgets/loader.py` (#16 F5, #202): fomantic-qt\'s `Loader` (0.10.0: the 0.6 s '
+                  'linear ring, its own text of up to three lines, `set_text`), centred in an '
                   'inverted dimmer over the main window\'s content area while the engine reloads '
                   '(rc.5 item 23); it exists only while the reload runs, so the walk does not see it',
-            deferred='the words: fomantic-qt\'s `Loader` has no `set_text` and no second line',
             fixed='the element did not exist: a reload showed only a message on the 狀態 page',
             was={'status': PLAIN}),
     element('Download row', ['fomantic_qt.contrib.download.DownloadRow', 'fomantic_qt.contrib.download._Line',

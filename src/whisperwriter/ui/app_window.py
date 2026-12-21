@@ -29,7 +29,7 @@ from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.dimmer import Dimmer
 from whisperwriter.ui.widgets.loader import Loader
 from whisperwriter.ui.widgets.table import Table
@@ -244,7 +244,6 @@ class AboutPage(QWidget):
         layout.addLayout(buttons)
 
         licence = Message(translate('app_window', 'Licence'), app_info.licence_notice())
-        licence.content.setTextFormat(Qt.PlainText)
         for kind, text in (('apache', translate('app_window', 'Apache-2.0 full text')),
                            ('notices', translate('app_window', 'Third-party licences'))):
             button = Button(text)
@@ -508,12 +507,11 @@ class ReloadOverlay(QObject):
             return
         self.started = self.clock()
         area = self.window.content_area()
-        self.loader = Loader(self.text(), inverted=True)
         # BESIDE the pages, not inside the stack that shows them: the stack raises the page it
         # switches to above all its other children, which put the dimmer and its loader under
         # the page after a tab change while the reload ran
         self.dimmer = Dimmer(area.parentWidget(), inverted=True, region=area)
-        self.dimmer.set_content(self.loader)
+        self.loader = Loader(self.dimmer, self.text(), inverted=True)     # centres itself in it
         self.dimmer.fade_in()
         self.window.set_content_enabled(False)
         self.window.lock_action_bar()

@@ -38,7 +38,7 @@ APP = QApplication.instance() or QApplication(sys.argv)
 from whisperwriter.ui.widgets.buttons import Button  # noqa: E402
 
 from whisperwriter import config_models  # noqa: E402
-from whisperwriter.semantic_qt import Message  # noqa: E402
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT  # noqa: E402
 from test_settings_widgets import patched_config  # noqa: E402
 from whisperwriter.ui import settings_window as sw  # noqa: E402

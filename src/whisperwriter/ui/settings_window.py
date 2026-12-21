@@ -40,9 +40,10 @@ from whisperwriter import icons  # noqa: E402
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     AttachedSegment, DecimalInput, Dropdown,
-    Field, FieldRow, FocusFade, LabeledInput, Message, NumberInput, TextArea,
+    Field, FieldRow, FocusFade, LabeledInput, NumberInput, TextArea,
     number_with_unit,
 )
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.buttons import Button, ButtonGroup, Buttons  # noqa: E402
 from whisperwriter.ui.widgets.choice_modal import ChoiceModal  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader

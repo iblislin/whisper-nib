@@ -42,7 +42,7 @@ from whisperwriter import credentials
 from whisperwriter import key_health
 from whisperwriter import server_version
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.semantic_qt import Message
+from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui import theme
 from whisperwriter.ui.stylesheet import ROLE
@@ -160,7 +160,6 @@ class ApiAccountPanel(QWidget):
         self.hint = self._line('api_account_hint', layout)
         self.notice = Message(None, '', variant='warning')
         self.notice.setObjectName('api_account_notice')
-        self.notice.content.setTextFormat(Qt.PlainText)
         self.notice.hide()
         layout.addWidget(self.notice)
         self.buttons_holder = QWidget()

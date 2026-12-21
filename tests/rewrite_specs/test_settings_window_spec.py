@@ -60,8 +60,9 @@ from i18n_support import back_to_source, use_language  # noqa: E402
 from whisperwriter.ui.widgets.buttons import ButtonGroup  # noqa: E402
 from whisperwriter.semantic_qt import (  # noqa: E402
     ChipEditor, DecimalInput, Dropdown, Field, FieldRow, FocusFade,
-    LabeledInput, ListEditor, Message, NumberInput, TextArea, has_error_state,
+    LabeledInput, ListEditor, NumberInput, TextArea, has_error_state,
 )
+from whisperwriter.ui.widgets.message import Message  # noqa: E402
 from whisperwriter.ui.widgets.header import DividingHeader
 from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
 from whisperwriter.semantic_qt.stylesheet import PRIMARY_VARIANT  # noqa: E402
