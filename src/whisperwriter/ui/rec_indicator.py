@@ -75,6 +75,7 @@ it ends (a continuous session's error and return to REC keep it); blinking, colo
 everything else are unchanged.
 """
 import logging
+import math
 import os
 import random
 import time
@@ -435,6 +436,7 @@ class RecIndicator(QWidget):
         self._level_timer.timeout.connect(self._repaint_levels)
         self._water = WaterEdge()                    # the drifting join edge (#192): caches only
         self._water_origin = None                    # clock seconds the box was shown; None: no box
+        self._water_brush = None                     # (key, brush) of the last frame, see _join_brush
         # The font is registered and applied now, before any label or box can be shown, so the very
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
@@ -737,7 +739,9 @@ class RecIndicator(QWidget):
         their own."""
         self._tick_hover()
         self._tick_progress()
-        if self.water_animating():      # the drifting join edge (#192): a frame a tick, no timer of its own
+        if self.water_animating() and self.pulse.state() != QAbstractAnimation.Running:
+            # the drifting join edge (#192): a frame a tick, no timer of its own; while the icon
+            # pulses the label is repainted about twice as often anyway and those paints carry it
             self._levels_dirty = True
         if self._levels_dirty:
             self._levels_dirty = False
@@ -1037,9 +1041,17 @@ class RecIndicator(QWidget):
     def _join_brush(self, join):
         """The label's brush while the box is shown: the box's colour on the shared edge, fading
         into the label's own colour along the drifting edge of ui/water_edge.py (#93, #192), as it
-        is at `water_time()`."""
-        return self._water.brush(self.water_time(), self.width(), self.height(),
-                                 self.devicePixelRatioF(), join.edge, join.box, join.label)
+        is at `water_time()`, taken down to a whole tick of the repaint timer. The icon's pulse
+        repaints the label about twice as often as that timer, and the edge moves under a pixel
+        between two ticks, so a paint inside the same tick reuses the last brush."""
+        tick = math.floor(self.water_time() * WAVE_FPS)
+        key = (tick, self.width(), self.height(), self.devicePixelRatioF(), join.edge,
+               join.box.rgba(), join.label.rgba())
+        if self._water_brush is None or self._water_brush[0] != key:
+            brush = self._water.brush(tick / WAVE_FPS, self.width(), self.height(),
+                                      self.devicePixelRatioF(), join.edge, join.box, join.label)
+            self._water_brush = (key, brush)
+        return self._water_brush[1]
 
     def water_animating(self):
         """Whether the join edge is drifting now (#192): the box is shown, the label is visible and

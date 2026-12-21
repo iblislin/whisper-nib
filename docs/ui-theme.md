@@ -289,7 +289,7 @@ Fomantic-qt has no `empty circular` label variant, so both marks are painted wit
 | tab dot | `EMPTY_CIRCLE_EM` (+ `ORANGE`) | `.5em`, `#F2711C`, centred in the item's right padding (`VTAB_PADDING_EM`), so the column never changes width | `label.css .ui.empty.circular.label` (@emptyCircleSize); `site.variables` @orange |
 | field bar | `FIELD_BAR_EM` (+ `ORANGE`) | `.25em` strip at the field's left edge, inside its margin | WhisperWriter's own choice; no Fomantic rule |
 
-### 0.4.0 additions: the water-like join edge (#192, `src/whisperwriter/ui/water_edge.py`)
+### 0.3.6 additions: the water-like join edge (#192, `src/whisperwriter/ui/water_edge.py`)
 
 WhisperNib's own; Fomantic has no such thing. While the transcript box is shown, REC's shared edge
 fades from the box's colour into REC's own colour along a boundary that drifts like a water surface
@@ -320,8 +320,11 @@ Behaviour: the edge is repainted only while the box is shown and the label visib
 repaint timer (the tick of the waveform, hover and progress: no timer of its own, `RecIndicator.
 water_animating`); t counts from the moment the box opened. With less motion asked for
 (`motion.motion_reduced()`, the system setting `glide_to` reads) it is a still edge at t = 0. One frame
-is built from cached per-boundary column profiles and handed to Qt as one image (0.4 ms at 1x and
-0.8 ms at 2x for the 489 x 87 px label on the development machine). Text contrast measured in the
+is built from cached per-boundary column profiles and handed to Qt as one image (0.2 ms at 1x and
+0.3 ms at 1.5x for the 489 x 82 px label on the development machine, offscreen). The brush is rebuilt at most
+once per tick of the repaint timer (30 a second, `WAVE_FPS`): the icon's pulse repaints the label twice as
+often, and those paints reuse it. While the icon pulses the tick adds no repaint of its own; in the Transcribing
+state, where nothing else repaints, the tick is a repaint of the label (30 a second). Text contrast measured in the
 prototypes, white on the lightest fill the wave can put at the top row of the glyphs: 4.05 to 4.11:1
 at the worst crest (plain REC red 4.23:1).
 

@@ -29,7 +29,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 
-from PySide6.QtCore import QRect  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QRect  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -258,8 +258,20 @@ class C_TheLabel(Case):
         self.badge.hide()
         self.assertFalse(self.badge.water_animating())          # label hidden
 
+    def test_while_the_icon_pulses_the_tick_adds_no_repaint_of_its_own(self):
+        self.open()
+        self.assertEqual(self.badge.pulse.state(), QAbstractAnimation.Running)    # control: it pulses
+        with mock.patch.object(self.badge, 'update') as update:
+            self.badge._repaint_levels()
+            update.assert_not_called()                          # the pulse's paints carry the edge
+        self.badge.updateStatus('transcribing')
+        self.assertNotEqual(self.badge.pulse.state(), QAbstractAnimation.Running)
+        with mock.patch.object(self.badge, 'update') as update:
+            self.badge._repaint_levels()
+            update.assert_called()                              # nothing else repaints: the tick does
+
     def test_the_repaint_tick_asks_for_a_frame_only_while_it_animates(self):
-        self.badge.updateStatus('recording')
+        self.badge.updateStatus('transcribing')                 # no pulse: the tick is the only repaint
         with mock.patch.object(self.badge, 'update') as update:
             self.badge._repaint_levels()
             update.assert_not_called()                          # no box: nothing to repaint
@@ -283,9 +295,13 @@ class C_TheLabel(Case):
 
     def test_it_adds_no_timer_of_its_own(self):
         from PySide6.QtCore import QTimer
+        before = {id(t) for t in self.badge.findChildren(QTimer)}
+        self.assertIn(id(self.badge._level_timer), before)      # control: the search finds timers
         self.open()
-        timers = [t for t in self.badge.findChildren(QTimer)]
-        self.assertEqual({id(t) for t in timers}, {id(self.badge._level_timer), id(self.badge._hide_timer)})
+        self.badge.updateStatus('transcribing')
+        after = {id(t) for t in self.badge.findChildren(QTimer)}
+        self.assertEqual(after, before)                         # showing the box creates none
+        self.assertFalse(any('water' in name for name in vars(self.badge) if 'timer' in name))
 
     def test_the_edge_moves_with_the_clock(self):
         self.open()
@@ -293,6 +309,18 @@ class C_TheLabel(Case):
         self.assertEqual(first, self.grab())                    # same time: the same picture
         self.now += 3.0
         self.assertNotEqual(first, self.grab())
+
+    def test_paints_inside_one_tick_reuse_the_brush_and_the_next_tick_builds_a_new_one(self):
+        self.open()
+        with mock.patch.object(self.badge._water, 'brush', wraps=self.badge._water.brush) as brush:
+            self.grab()
+            self.grab()
+            self.now += 0.01                                    # inside the same 1/30 s tick
+            self.grab()
+            self.assertEqual(brush.call_count, 1)
+            self.now += 0.2                                     # several ticks later
+            self.grab()
+            self.assertEqual(brush.call_count, 2)
 
     def test_the_edge_starts_from_t_0_whenever_the_box_opens(self):
         self.open()

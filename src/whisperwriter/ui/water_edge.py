@@ -18,7 +18,7 @@ boundary, and REC's colour from `s` past it. All lengths are fractions of REC's 
 label's colour with the band drawn into it, built column by column from cached profiles (the
 boundary is quantised to 1/8 device px, so a few hundred profiles cover every frame) and handed to
 Qt as one block, turned a quarter by Qt: per frame the Python work is one multiply-add per column
-and wave and one join, no per-pixel work (0.4 ms at 1x, 0.8 ms at 2x on the 489 x 87 label).
+and wave and one join, no per-pixel work (0.2 ms at 1x, 0.3 ms at 1.5x on the 489 x 82 label).
 It owns no timer; RecIndicator decides when to ask for a frame (rec_indicator.water_animating).
 """
 import math
