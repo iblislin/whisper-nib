@@ -31,17 +31,17 @@ class T3TitlesInTheWindow(unittest.TestCase):
     def test_labels_are_the_titles(self):
         w = window(self)
         # rc.4 wave F: the models' titles in the interface language (zh_TW in this module)
-        self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'API 網址')
+        self.assertEqual(w.settings['model_options.api.base_url'].field.label_text(), 'API 網址')
         self.assertEqual(w.settings['model_options.local.vad_filter'].widget.text(), 'VAD 過濾')
-        self.assertEqual(w.settings['model_options.whispercpp.device'].field.label.text(), '運算裝置')
+        self.assertEqual(w.settings['model_options.whispercpp.device'].field.label_text(), '運算裝置')
         from whisperwriter.i18n import uninstall
         from i18n_support import use_language
         uninstall()
         self.addCleanup(use_language, 'zh_TW')
         w = window(self)
-        self.assertEqual(w.settings['model_options.api.base_url'].field.label.text(), 'Base URL')
+        self.assertEqual(w.settings['model_options.api.base_url'].field.label_text(), 'Base URL')
         self.assertEqual(w.settings['model_options.local.vad_filter'].widget.text(), 'VAD filter')
-        self.assertEqual(w.settings['model_options.whispercpp.device'].field.label.text(), 'Device')
+        self.assertEqual(w.settings['model_options.whispercpp.device'].field.label_text(), 'Device')
 
 
 class S1NoSampleRate(unittest.TestCase):

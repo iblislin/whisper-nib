@@ -460,7 +460,7 @@ class G_TheSetting(unittest.TestCase):
         w = env_window(self, ENVIRONMENTS['linux (all tools)'])
         setting = w.settings['misc.transcript_font']
         self.assertEqual(setting.kind, 'button_group')
-        self.assertEqual(setting.field.label.text(), '逐字稿框字型')
+        self.assertEqual(setting.field.label_text(), '逐字稿框字型')
 
 
 class G_TypingSetting(unittest.TestCase):
@@ -508,7 +508,7 @@ class G_TypingSetting(unittest.TestCase):
         self.assertIsInstance(setting.widget, LabeledInput)
         control = setting.widget.control
         self.assertEqual((control.minimum(), control.maximum(), control.singleStep()), (0, 1000, 10))
-        self.assertEqual(setting.field.label.text(), '逐字稿框打字速度')
+        self.assertEqual(setting.field.label_text(), '逐字稿框打字速度')
 
 
 class N_EnvOverrideRemoved(unittest.TestCase):

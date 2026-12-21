@@ -175,8 +175,8 @@ class H2TooltipsFromDescriptions(unittest.TestCase):
             self.assertNotEqual(sw.setting_text(path, w.settings[path].meta['description']),
                                 w.settings[path].meta['description'], path)   # translated
             self.assertEqual(field.control.toolTip(), expected, path)
-            if field.label is not None:
-                self.assertEqual(field.label.toolTip(), expected, path)
+            if field.has_label():
+                self.assertEqual(field.form.toolTip(), expected, path)     # over the label
 
 
 class H3DisplayAfter(unittest.TestCase):

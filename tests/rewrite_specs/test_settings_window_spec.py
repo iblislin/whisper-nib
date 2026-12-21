@@ -609,7 +609,9 @@ class SettingKinds(Case):
         w.resize(900, 900)
         w.show()
         APP.processEvents()
-        body = {p: s.field.body.width() for p, s in w.settings.items()}
+        # the row the control may fill: fomantic-qt's FormField (the control's own row, `body`,
+        # keeps the natural width of a toggle or a button group since #16 F4)
+        body = {p: s.field.form.width() for p, s in w.settings.items()}
         self.assertLess(w.settings['misc.flag'].widget.width(), body['misc.flag'] - 50)
         self.assertLess(w.settings['misc.mode'].widget.width(), body['misc.mode'] - 50)
         for path in ('misc.name', 'misc.count', 'misc.size'):

@@ -113,7 +113,7 @@ class TheRow(unittest.TestCase):
         self.assertIsInstance(self.setting.widget, LabeledSlider)
         self.assertEqual((self.setting.widget.minimum(), self.setting.widget.maximum()), (1, 100))
         self.assertEqual(self.setting.widget.text(), '80%')
-        self.assertEqual(self.setting.field.label.text(), '不透明度')
+        self.assertEqual(self.setting.field.label_text(), '不透明度')
         self.assertIn('不透明', self.setting.field.control.toolTip())
 
     def test_the_row_follows_the_position_and_the_preview_button_follows_the_slider(self):

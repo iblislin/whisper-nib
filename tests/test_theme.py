@@ -24,7 +24,7 @@ from theme_support import apply_theme_fresh  # noqa: E402
 from PySide6.QtCore import QEvent, QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QPixmap  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QLabel, QPushButton, QSystemTrayIcon)
+    QApplication, QLabel, QPushButton, QSystemTrayIcon, QWidget)
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
@@ -119,7 +119,9 @@ class Applied(unittest.TestCase):
         self.assertEqual(cp.FONT_POINT_SIZE, theme.BASE_FONT_PT)
         w = sw.SettingsWindow()
         self.addCleanup(dispose, w)
-        label = w.findChild(QLabel, 'model_options_common_language_label') or w.findChildren(QLabel)[0]
+        # the widget that draws the field's label (fomantic-qt's FormField, #16 F4)
+        label = w.findChild(QWidget, 'model_options_common_language_label')
+        self.assertIsNotNone(label, 'control: the label widget is found')
         self.assertEqual(label.font().pointSize(), theme.BASE_FONT_PT)
         popup = cp.CorrectionPopup()
         self.addCleanup(dispose, popup)
