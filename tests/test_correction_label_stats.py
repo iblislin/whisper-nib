@@ -7,7 +7,7 @@
 worker thread, follow label changes through the shared CorrectionState, and cache each clip's
 length by file name.
 
-Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_correction_label_stats.py
+Run: QT_QPA_PLATFORM=offscreen python tests/test_correction_label_stats.py
 """
 import os
 import sys

@@ -14,7 +14,7 @@ QThreadPool. This function will block until all runnables have been completed"
 (doc.qt.io/qt-6/qthreadpool.html); the sibling order is not in the docs (objecttrees.html says
 only that a destructor "deletes each child"), so the swapped-order crash above is the evidence.
 
-Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_transcript_source_clip.py
+Run: QT_QPA_PLATFORM=offscreen python tests/test_transcript_source_clip.py
 """
 import os
 import sys

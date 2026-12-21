@@ -6,7 +6,7 @@ track with two coloured segments as wide as their shares, no text, a tooltip on 
 an empty track when nothing is counted. Also what the page's LabelStats puts into it: the blue
 (corrected) and green (exactly right) segments and their tooltips.
 
-Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_ratio_bar.py
+Run: QT_QPA_PLATFORM=offscreen python tests/test_ratio_bar.py
 """
 import os
 import sys

@@ -13,7 +13,7 @@ read on a worker; tests/fixtures/worker_last_ref_probe.py).
 #134: the same for every other worker of the program. tests/test_worker_scan.py reads src/ for
 workers that do neither; here are their probes and what their owners' signals must keep doing.
 
-Run: QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python tests/test_worker_relay.py
+Run: QT_QPA_PLATFORM=offscreen python tests/test_worker_relay.py
 """
 import os
 import sys

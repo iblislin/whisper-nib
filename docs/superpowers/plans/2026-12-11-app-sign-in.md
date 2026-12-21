@@ -247,7 +247,7 @@ Why this task exists: keyring finds its backends through entry-point metadata. W
 
 **Files:** `server/DESIGN-accounts.md` (open question 4 → decided, link to the design; the gate table gains a row: app keys up to `APP_KEY_DAYS`, 180 by default), `docs/superpowers/plans/2026-12-09-server-0.3.0.md:429` (remove the sign-in item from 0.4.0; list #48 under 0.3.0), `deploy/compose/README.md` (`ACCOUNTS_APP_KEY_DAYS`, unset `ACCOUNTS_MAX_KEY_DAYS`, the gateway now receives `PUBLIC_URL`, the 「在 App 登入」 path for users), `server/README.md` (the new endpoints), `CHANGELOG.md`.
 
-- [ ] Search for stale text: `rg -n -i "\.env|OPENAI_API_KEY|sign in to get a key|0\.4\.0" /home/iblis/git/whisper-nib/docs /home/iblis/git/whisper-nib/server /home/iblis/git/whisper-nib/deploy /home/iblis/git/whisper-nib/README.md`. Run a control search for a string known to be present first. Paste both, and fix or justify each remaining hit.
+- [ ] Search for stale text: `rg -n -i "\.env|OPENAI_API_KEY|sign in to get a key|0\.4\.0" docs server deploy README.md`. Run a control search for a string known to be present first. Paste both, and fix or justify each remaining hit.
 - [ ] Commit `#48 docs: app sign-in and the credential store`.
 
 ## Maintainer steps (not for agents)

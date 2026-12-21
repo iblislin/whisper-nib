@@ -7,7 +7,7 @@ in main.py that logs its line once the log is open.
 Fakes only: the Windows process-class calls and the Linux nice value are injected, so no
 test changes a real priority. The relaunch path (the msiexec flags) is in test_updater.
 
-Run:  QT_QPA_PLATFORM=offscreen /home/iblis/venv/whisper-nib-314/bin/python -m unittest tests.test_startup_priority -v
+Run:  QT_QPA_PLATFORM=offscreen python -m unittest tests.test_startup_priority -v
 """
 import os
 import sys
