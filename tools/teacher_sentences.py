@@ -22,7 +22,8 @@ interrupted run resumes. The API key is read from --key-file, never taken as an 
                 TWVariants tables, the same derivation as the maintainer's zh-TW reply checker;
                 a per-character s2t round trip flags 干, 只, 了 ... falsely), or a Mainland term
                 from MAINLAND_TERMS. The sentence is dropped, never converted.
-  2. format     one sentence, sane length, mostly Han, no numbering, markup or chatter
+  2. format     one sentence, sane length, mostly Han, no numbering, markup, chatter or
+                letters of a third script
   3. moe        shares N consecutive Han characters with the private dictionary text
                 (skipped, and reported as not measured, without --moe-text)
   4. dedup      exact (after removing punctuation and spaces) and near (character-bigram
@@ -209,10 +210,15 @@ def load_simplified_only(dict_dir):
                 continue
             k, v = line.rstrip('\n').split('\t')
             cands = v.split()
-            if k in cands or k in tw_forms:
+            if k in cands or k in tw_forms or k in TAIWAN_STANDARD:
                 continue
             table[k] = tw.get(cands[0], cands[0])
     return table
+
+
+# Characters the derivation above calls Simplified-only that are Taiwan's standard form all the
+# same. Each was found as a hit in the pilot and checked by hand: 霉 (發霉; OpenCC maps it to 黴).
+TAIWAN_STANDARD = {'霉'}
 
 
 def find_opencc_dict():
@@ -237,8 +243,14 @@ def script_check(text, simplified_only):
 
 
 NUMBERING_RE = re.compile(r'^\s*(?:[(（]?\d+[.、)）:：]|[-*•·]|第[一二三四五六七八九十\d]+[句個])')
-CHATTER = ('以下', '好的', '當然', '這些句子', '句子如下', '希望', '如下：', '範例')
+# The model talking about its answer. Only framing phrases: 好的, 當然 and 希望 are ordinary
+# spoken words (the pilot's first filter run dropped 152 good sentences on 希望 and 好的).
+CHATTER_RE = re.compile(r'^以下|以下是|這些句子|句子如下|如下[：:]|[：:]$')
 MARKUP_RE = re.compile(r'[*#`_\[\]<>|]')
+# Letters that are neither ASCII nor Han, kana excluded too: Vietnamese, Cyrillic, Korean ...
+# (one generated line carried a Vietnamese word).
+FOREIGN_RE = re.compile(r'[^\x00-\x7f\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\uffef'
+                        r'\u2018-\u201d\u2026\u2014\u00b7]')
 TERMINAL = '。！？!?'
 LATIN_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'-]*")
 
@@ -252,8 +264,10 @@ def format_check(text, min_han=6, max_chars=80):
         return 'format:markup'
     if NUMBERING_RE.match(s):
         return 'format:numbered'
-    if any(c in s for c in CHATTER) or s.endswith(('：', ':')):
+    if CHATTER_RE.search(s):
         return 'format:chatter'
+    if FOREIGN_RE.search(s):
+        return 'format:foreign-script'
     han = len(HAN_RE.findall(s))
     if han < min_han or len(s) > max_chars:
         return 'format:length'

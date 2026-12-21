@@ -21,8 +21,9 @@ sys.dont_write_bytecode = True
 import teacher_sentences as t  # noqa: E402
 
 # A slice of OpenCC's own tables, in their format: 这 is Simplified-only; 干 lists itself among its
-# Traditional candidates; 群 is not in its own candidates (羣) but is Taiwan's standard form.
-ST = '这\t這\n干\t幹 乾 干\n群\t羣\n表\t表 錶\n'
+# Traditional candidates; 群 is not in its own candidates (羣) but is Taiwan's standard form;
+# 霉 is listed as 黴 only, but Taiwan writes 發霉 (TAIWAN_STANDARD).
+ST = '这\t這\n干\t幹 乾 干\n群\t羣\n表\t表 錶\n霉\t黴\n'
 TWV = '羣\t群\n'
 
 
@@ -69,7 +70,9 @@ class FormatCheck(unittest.TestCase):
             '1. 我明天會早到。': 'format:numbered',
             '- 我明天會早到。': 'format:numbered',
             '以下是八個句子：': 'format:chatter',
-            '好的，我明天會早到。': 'format:chatter',
+            '這些句子都用到了早到這個詞': 'format:chatter',
+            '下面是我的回答，請參考：': 'format:chatter',
+            '如果你 cứ 這樣一直早到就好了': 'format:foreign-script',
             '**我明天會早到**': 'format:markup',
             '早到了。': 'format:length',
             '我' * 81: 'format:length',
@@ -80,6 +83,11 @@ class FormatCheck(unittest.TestCase):
         for text, reason in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(t.format_check(text), reason)
+
+    def test_ordinary_words_that_open_a_model_answer_are_not_chatter(self):
+        # 好的 and 希望 dropped 152 good sentences in the pilot's first run
+        self.assertIsNone(t.format_check('好的，我明天會早到。'))
+        self.assertIsNone(t.format_check('我希望大家明天都能早到。'))
 
     def test_one_final_question_or_exclamation_is_one_sentence(self):
         self.assertIsNone(t.format_check('你明天會不會早到啊？'))
