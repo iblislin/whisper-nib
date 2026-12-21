@@ -2354,6 +2354,10 @@ class WhisperWriterApp(QObject):
                 indicator.set_session_text(session.text())
         else:
             self.typist.submit(self.input_simulator.typewrite, result)
+            indicator = getattr(self, 'rec_indicator', None)
+            if indicator:
+                # #234 round 3: the take's preview, held in the box, becomes this text
+                indicator.take_result(result)
         if getattr(self, 'daily_stats', None) is not None:      # none for a guest (--replay)
             self.record_daily_stats(result)
         popup = getattr(self, 'correction_popup', None)

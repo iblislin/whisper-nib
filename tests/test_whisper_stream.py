@@ -561,11 +561,26 @@ class PreviewInTheBox(unittest.TestCase):
         self.badge.set_preview(newer, '好', '')
         self.assertEqual(self.badge.preview(), ('好', ''))
 
-    def test_a_new_status_drops_the_preview_and_closes_the_box(self):
+    def test_the_end_of_a_take_keeps_the_preview_until_its_result(self):
+        # #234 round 3: Transcribing holds the preview (with the spinner) for the result
         self.badge.updateStatus('recording')
         self.badge.set_preview(self.take, '好', '的')
         self.badge.updateStatus('transcribing')
         self.assertEqual(self.badge.preview(), ('', ''))
+        self.assertEqual(self.badge.held_previews(), [('好', '的')])
+        self.assertTrue(self.box.isVisible())
+        self.assertTrue(self.box.recognising())
+        self.badge.updateStatus('idle')
+        self.assertTrue(self.box.isVisible())
+        self.badge.take_result('好的。')
+        self.assertFalse(self.box.isVisible())      # no typing here: nothing to animate, closed
+
+    def test_an_error_after_the_take_drops_the_preview_and_closes_the_box(self):
+        self.badge.updateStatus('recording')
+        self.badge.set_preview(self.take, '好', '的')
+        self.badge.updateStatus('transcribing')
+        self.badge.updateStatus('error')
+        self.assertEqual(self.badge.held_previews(), [])
         self.assertFalse(self.box.isVisible())
 
     def test_hiding_the_label_drops_the_preview_and_closes_the_box(self):
@@ -582,7 +597,10 @@ class PreviewInTheBox(unittest.TestCase):
         self.assertEqual(self.box.text(), '第一句。第二句')
         self.assertEqual(self.box.provisional(), '句')
         self.badge.updateStatus('transcribing')
-        self.assertEqual(self.box.text(), '第一句。')
+        self.assertEqual(self.box.text(), '第一句。第二句')     # held for its text (#234 round 3)
+        self.assertEqual(self.box.provisional(), '句')
+        self.badge.set_session_text('第一句。第二句。')
+        self.assertEqual(self.box.text(), '第一句。第二句。')
         self.assertEqual(self.box.provisional(), '')
 
     def test_whitespace_is_collapsed_and_the_space_between_kept(self):
