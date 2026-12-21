@@ -452,7 +452,8 @@ class Sections(unittest.TestCase):
         self.assertEqual(len(block.findChildren(Table)), 1)
 
     def test_the_check_button_jumps_to_the_updates_tab(self):
-        # rc.5 item 11: the check itself happens on the Updates tab (tests/test_updates_tab.py)
+        # rc.5 item 11, #244: it jumps to the Updates tab and starts the check there, with a
+        # controller (tests/test_updates_tab.py TheTab); without one, only the jump is left
         button = self.w.about_page.findChild(Button, 'about_check_updates_button')
         self.assertTrue(button.isEnabled())
         self.assertTrue(button.toolTip())
