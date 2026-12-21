@@ -65,7 +65,7 @@ WhisperNib 是**繁體中文（台灣）的語音輸入與口述聽寫工具**�
 - **需要** x86_64、glibc 2.35 以上的桌面：Ubuntu 22.04、Debian 12、Fedora 或更新的版本。有 Vulkan 驅動就用顯示卡，沒有就用處理器。系統沒有 FUSE 時，用 `./WhisperNib-….AppImage --appimage-extract-and-run` 開啟。
 - **X11 工作階段沒有限制，不必設定**。桌面有提供的話，請在登入畫面選它（Ubuntu 22.04 與 24.04：「Ubuntu on Xorg」）。**Wayland 工作階段要看桌面**：
   - **KDE Plasma**：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。貼上之後，你原本複製的文字會放回剪貼簿。
-  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。被詢問的那一次，貼上的可能是你先前複製的內容：打開修正視窗按 Enter，就會把口述的文字再貼一次。
+  - **GNOME**：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。要讓 WhisperNib 貼上，先到「設定 › 錄音 › Wayland」按「設定」，在 GNOME 開啟的「遠端桌面」視窗打開「允許遠端互動」，再按「分享」；之後就不會再問，重新開機也記得。設定好之前，口述的文字不會自動貼上，而是留在剪貼簿和修正視窗裡，由你自己貼上。
   - **Sway 與 Hyprland**：每個程式都貼得進去，也不會詢問。快捷鍵要在桌面的設定檔寫一行，把 `WhisperNib.AppImage --record toggle` 綁到一個鍵上（[要寫哪一行](docs/linux-appimage.md#把錄音綁在桌面自己的快捷鍵上)）。GNOME 與其他桌面也可以這樣設定，在使用 Wayland 的程式前面就能開始錄音。
   - KDE、GNOME（Fedora 45）、Sway 與 Hyprland（Arch Linux）都在真的桌面上測過（虛擬機），其他的沒有測。細節見 [`docs/linux-appimage.md`](docs/linux-appimage.md#wayland-什麼能用什麼不能用)。
 - **資料**全部在 `~/.config/WhisperNib-AppImage`，和從原始碼安裝的版本分開，試用不會動到它的設定與錄音。兩種版本同一時間只能執行一個，因為會搶同一個快捷鍵。

@@ -2510,6 +2510,10 @@ This cannot be undone.</source>
         <translation>WhisperNib 在最前面</translation>
     </message>
     <message>
+        <source>Pasting is not set up</source>
+        <translation>還沒設定貼上</translation>
+    </message>
+    <message>
         <source>The font did not load</source>
         <translation>字型沒有載入</translation>
     </message>
@@ -2594,6 +2598,10 @@ This cannot be undone.</source>
         <translation>桌面環境沒有讓 WhisperNib 按下貼上鍵，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>GNOME lets WhisperNib press the paste key only after you allow it once, so the text was not pasted</source>
+        <translation>GNOME 要你先允許一次，WhisperNib 才能按下貼上鍵，所以沒有貼上文字</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2670,6 +2678,10 @@ This cannot be undone.</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方</translation>
     </message>
     <message>
+        <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
+        <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
+    </message>
+    <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>
         <translation>不需要處理，聽寫照常運作；可重新啟動程式，若字型再次失敗，請重新安裝</translation>
     </message>
@@ -2740,6 +2752,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard</source>
         <translation>文字已放進剪貼簿</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard; press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland</source>
+        <translation>文字已放進剪貼簿；請到「設定 › 錄音 › Wayland」按「設定」</translation>
     </message>
     <message>
         <source>The system font is used</source>
