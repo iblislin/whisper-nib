@@ -1,0 +1,154 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The app's whole test suite (tests/ and tests/rewrite_specs/) on every push (#239).
+#
+# tools/run_tests_parallel.py splits the suite: `--shard i/n` takes the i-th of n lists of modules,
+# balanced by the durations in tools/test-durations.json (committed, so every job computes the same
+# split), and runs it on the runner's four CPUs; `--shard timing` runs the few modules that assert
+# wall-clock timing, one at a time, in a job of their own. The last job fails unless every job
+# succeeded AND the modules they ran are exactly the module list, each once. A module that no job
+# runs is a failure here, never a silent gap.
+#
+# Offscreen Qt (the runner sets QT_QPA_PLATFORM), an X server only because pynput connects to
+# $DISPLAY when it is imported. The dependencies are those of poetry.lock, as in server.yml. The
+# server's own tests (gateway, contract) stay in server.yml; the full suite here runs them too,
+# from the app's lock, which is the one the maintainer's runs use.
+#
+# Branch protection does not wait for this workflow (#239).
+#
+# To refresh tools/test-durations.json after a change that moves time between modules: download the
+# `test-summary` artifact of a green run and copy its test-durations.json over the committed one.
+name: tests
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  POETRY_VERSION: '2.3.2'
+  # How many matrix jobs split the parallel modules. The matrix below lists 1..SHARDS; verify fails
+  # when the two disagree (a module list that is not covered).
+  SHARDS: '6'
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the job
+        uses: ./.github/actions/test-env
+
+      - name: Run the shard
+        run: |
+          set -o pipefail
+          xvfb-run -a .venv/bin/python tools/run_tests_parallel.py \
+            --shard "${{ matrix.shard }}/$SHARDS" --jobs 4 --log-dir test-logs 2>&1 | tee test-run.txt
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-shard-${{ matrix.shard }}
+          path: |
+            test-logs
+            test-run.txt
+          retention-days: 14
+
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the job
+        uses: ./.github/actions/test-env
+
+      - name: Run the modules that measure time, one at a time
+        run: |
+          set -o pipefail
+          xvfb-run -a .venv/bin/python tools/run_tests_parallel.py \
+            --shard timing --log-dir test-logs 2>&1 | tee test-run.txt
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-timing
+          path: |
+            test-logs
+            test-run.txt
+          retention-days: 14
+
+  # Passes only when every job above passed and together they ran the whole module list once.
+  verify:
+    needs: [shard, timing]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Every job succeeded
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
+          TIMING_RESULT: ${{ needs.timing.result }}
+        run: |
+          echo "shard jobs: $SHARD_RESULT, timing job: $TIMING_RESULT"
+          [ "$SHARD_RESULT" = success ] && [ "$TIMING_RESULT" = success ]
+
+      - name: Download the logs of every job
+        if: always()
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-logs-*
+          path: reports
+
+      # The runner reads only the standard library. A control: the module list it compares with is
+      # printed first, and an empty `reports` directory fails (no test ran).
+      - name: The jobs ran the whole module list, each module once
+        if: always()
+        run: |
+          set -o pipefail
+          python3 tools/run_tests_parallel.py --list | wc -l
+          mkdir -p summary
+          python3 tools/run_tests_parallel.py --verify reports --expect-artifacts "$((SHARDS + 1))" \
+            --write-durations summary/test-durations.json --write-skips summary/skips.json \
+            | tee summary/verify.txt
+          { echo '### Test suite'; echo '```'; cat summary/verify.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-summary
+          path: summary
+          retention-days: 14

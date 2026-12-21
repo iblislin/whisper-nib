@@ -45,6 +45,21 @@ How it works:
   the whole `--timeout`, an hour, with nothing in the log to name the wait.
 - The exit status is 0 only when every shard finished and no test failed or errored.
 
+On GitHub Actions the suite runs as a matrix of jobs (#239, .github/workflows/tests.yml):
+
+    python tools/run_tests_parallel.py --shard 3/6 --jobs 4 --log-dir logs     # one matrix job
+    python tools/run_tests_parallel.py --shard timing --log-dir logs           # the job that runs alone
+    python tools/run_tests_parallel.py --verify reports --expect-artifacts 7   # the last job
+
+`--shard i/n` splits the modules WITHOUT the timing ones into n lists by the durations recorded in
+`tools/test-durations.json` (committed, so every job computes the same split; `--shard-durations`
+names another file; a sharded run never writes it) and runs list i with the usual `--jobs`
+processes on this machine. `--shard timing` runs the timing modules, one at a time. Every
+module is in exactly one of the n + 1 selections. `--verify DIR` reads the `shard-*.json` of every
+job (one sub-directory per job) and fails unless the modules they ran are exactly the module
+list, each once, with nothing failed and every shard complete; `--write-durations FILE` writes
+the durations it read, the way to refresh the committed file.
+
 Wrap it the way every test run on the workstation is wrapped (docs/dev-setup.md).
 Standard library only: it runs before any package is installed.
 """
@@ -66,6 +81,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS_DIR = os.path.join(REPO, 'tests')
 DURATIONS_FILE = os.path.join(REPO, '.test-durations.json')
+# What `--shard` splits by (#239): committed, so every matrix job computes the same split.
+SHARD_DURATIONS_FILE = os.path.join(REPO, 'tools', 'test-durations.json')
 DEFAULT_JOBS = 12
 DEFAULT_TIMEOUT = 3600
 TEST_LIMIT_S = 300      # one test; the longest module of the suite takes 102 s (#194)
@@ -161,18 +178,49 @@ def weights(modules, durations, sizes):
     return {m: durations[m] if m in durations else sizes.get(m, 0) * rate for m in modules}
 
 
-def shard(modules, weight, jobs):
-    """Longest-processing-time-first: each module, heaviest first, goes to the shard with the
-    least weight so far (ties: the lowest index). Returns a list of at most `jobs` non-empty
-    module lists, each keeping the heaviest-first order."""
-    jobs = max(1, min(jobs, len(modules)))
-    shards = [[] for _ in range(jobs)]
-    loads = [0.0] * jobs
+def partition(modules, weight, count):
+    """Longest-processing-time-first: each module, heaviest first, goes to the list with the
+    least weight so far (ties: the lowest index). Returns exactly `count` lists (an empty one
+    when there are fewer modules than lists), each keeping the heaviest-first order."""
+    lists = [[] for _ in range(count)]
+    loads = [0.0] * count
     for module in sorted(modules, key=lambda m: (-weight[m], m)):
-        i = min(range(jobs), key=lambda k: (loads[k], k))
-        shards[i].append(module)
+        i = min(range(count), key=lambda k: (loads[k], k))
+        lists[i].append(module)
         loads[i] += weight[module]
-    return [s for s in shards if s]
+    return lists
+
+
+def shard(modules, weight, jobs):
+    """`partition` into at most `jobs` lists, without the empty ones."""
+    jobs = max(1, min(jobs, len(modules)))
+    return [s for s in partition(modules, weight, jobs) if s]
+
+
+TIMING_SHARD = 'timing'
+
+
+def parse_shard(spec):
+    """`i/n` -> (i, n) with 1 <= i <= n; `timing` -> (TIMING_SHARD, None). ValueError otherwise."""
+    if spec == TIMING_SHARD:
+        return TIMING_SHARD, None
+    match = re.fullmatch(r'(\d+)/(\d+)', spec)
+    if match is None:
+        raise ValueError(f"--shard wants i/n (for example 2/6) or '{TIMING_SHARD}', not {spec!r}")
+    index, count = int(match.group(1)), int(match.group(2))
+    if not 1 <= index <= count:
+        raise ValueError(f'--shard {spec}: i must be from 1 to n')
+    return index, count
+
+
+def select_shard(modules, timing, weight, index, count):
+    """The modules of matrix job `index` of `count` (`index` is TIMING_SHARD for the job that runs
+    the timing modules). `timing` are the modules that must run alone; every module of `modules`
+    is selected by exactly one of the count + 1 jobs."""
+    if index == TIMING_SHARD:
+        return sorted(set(timing) & set(modules))
+    rest = [m for m in modules if m not in set(timing)]
+    return partition(rest, weight, count)[index - 1]
 
 
 # ---------------------------------------------------------------- the worker (one shard)
@@ -181,11 +229,12 @@ def _test_ids(pairs):
     return [{'id': test.id(), 'traceback': text} for test, text in pairs]
 
 
-def _module_skip(seconds, reason):
+def _module_skip(name, seconds, reason):
     """The report entry of a module that raised SkipTest at import: one skip, no test run."""
     return {'seconds': round(seconds, 3), 'run': 0, 'failures': [], 'errors': [], 'skipped': 1,
             'expected_failures': 0, 'unexpected_successes': [],
-            'skip_reason': reason or 'no reason given'}
+            'skip_reason': reason or 'no reason given',
+            'skip_details': [{'id': name, 'reason': reason or 'no reason given'}]}
 
 
 def reset_fomantic_config():
@@ -331,7 +380,7 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
             # Raised while the module is imported. It used to escape from here and kill the
             # whole shard (issue #24); now the module is one skip and the shard goes on.
             seconds = time.monotonic() - started
-            entry = _module_skip(seconds, str(skip))
+            entry = _module_skip(name, seconds, str(skip))
             status, run = 'SKIP', 0
         else:
             result = runner.run(suite)
@@ -339,6 +388,8 @@ def run_worker(modules, result_path, tests_dir=TESTS_DIR):
             entry = {'seconds': round(seconds, 3), 'run': result.testsRun,
                      'failures': _test_ids(result.failures), 'errors': _test_ids(result.errors),
                      'skipped': len(result.skipped),
+                     'skip_details': [{'id': t.id(), 'reason': reason}
+                                      for t, reason in result.skipped],
                      'expected_failures': len(result.expectedFailures),
                      'unexpected_successes': [t.id() for t in result.unexpectedSuccesses]}
             left = left_without_widgets(name)
@@ -493,7 +544,7 @@ def plan_runs(modules, weight, jobs, serial):
     return shards, [[m] for m in sorted(serial & set(modules))]
 
 
-def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_path):
+def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_path, save=True):
     sizes = {m: os.path.getsize(module_path(m, tests_dir)) for m in modules}
     shards, serial_runs = plan_runs(
         modules, weights(modules, load_durations(durations_path), sizes), jobs,
@@ -574,10 +625,106 @@ def run_parallel(modules, jobs, python, tests_dir, log_dir, timeout, durations_p
     for r in results:
         for module, entry in ((r['report'] or {}).get('modules') or {}).items():
             new[module] = entry['seconds']
-    if new and durations_path:
+    if new and durations_path and save:
         save_durations(new, durations_path)
     print(format_summary(summary, wall), flush=True)
     return 0 if summary['ok'] else 1
+
+
+# ---------------------------------------------------------------- the last matrix job (#239)
+
+def verify_reports(root, expected, expect_artifacts=None):
+    """Check the result files of every matrix job against the module list.
+
+    `root` holds one sub-directory per job (the downloaded artifacts), each with the
+    `shard-NN.json` files that job's runner wrote. Returns a dict with `ok` and what is wrong:
+    `missing` (in the module list, run by no job), `extra` (run, not in the list), `duplicated`
+    (run by more than one shard), `incomplete` (a result file that never reached the end of its
+    shard), `unreadable`, `failing` (module and test id), plus the per-job totals, the merged
+    `durations` and every skip with its reason. The check fails on an empty corpus: no result
+    file, or no test run, is a failure, never a pass."""
+    seen, durations, skips = {}, {}, {}
+    incomplete, unreadable, failing, jobs = [], [], [], {}
+    for directory, _, files in sorted(os.walk(root)):
+        for name in sorted(files):
+            if not (name.startswith('shard-') and name.endswith('.json')):
+                continue
+            path = os.path.join(directory, name)
+            relative = os.path.relpath(path, root)
+            job = relative.split(os.sep)[0] if os.sep in relative else '.'
+            try:
+                with open(path, encoding='utf-8') as handle:
+                    report = json.load(handle)
+                modules = report['modules']
+            except (OSError, ValueError, KeyError, TypeError):
+                unreadable.append(relative)
+                continue
+            if not report.get('complete'):
+                incomplete.append(relative)
+            total = jobs.setdefault(job, {'modules': 0, 'tests': 0, 'skipped': 0, 'seconds': 0.0})
+            for module, entry in modules.items():
+                seen.setdefault(module, []).append(relative)
+                durations[module] = entry['seconds']
+                total['modules'] += 1
+                total['tests'] += entry['run']
+                total['skipped'] += entry['skipped']
+                total['seconds'] += entry['seconds']
+                skips.setdefault(job, []).extend(entry.get('skip_details', []))
+                for kind in ('failures', 'errors'):
+                    failing.extend({'module': module, 'id': item['id'], 'kind': kind}
+                                   for item in entry[kind])
+                failing.extend({'module': module, 'id': test_id, 'kind': 'unexpected success'}
+                               for test_id in entry['unexpected_successes'])
+    expected = set(expected)
+    missing = sorted(expected - set(seen))
+    extra = sorted(set(seen) - expected)
+    duplicated = {m: where for m, where in sorted(seen.items()) if len(where) > 1}
+    tests = sum(j['tests'] for j in jobs.values())
+    wrong_count = expect_artifacts is not None and len(jobs) != expect_artifacts
+    ok = not (missing or extra or duplicated or incomplete or unreadable or failing
+              or wrong_count) and bool(seen) and tests > 0
+    return {'ok': ok, 'missing': missing, 'extra': extra, 'duplicated': duplicated,
+            'incomplete': incomplete, 'unreadable': unreadable, 'failing': failing,
+            'jobs': dict(sorted(jobs.items())), 'expected_modules': len(expected),
+            'seen_modules': len(seen), 'tests': tests, 'wrong_artifact_count': wrong_count,
+            'artifacts_found': len(jobs), 'expected_artifacts': expect_artifacts,
+            'durations': durations, 'skips': skips}
+
+
+def format_verdict(verdict):
+    lines = [f"{'job':<28} {'modules':>7} {'tests':>6} {'skipped':>7} {'seconds':>8}"]
+    for job, j in verdict['jobs'].items():
+        lines.append(f"{job:<28} {j['modules']:>7} {j['tests']:>6} {j['skipped']:>7} "
+                     f"{j['seconds']:>8.0f}")
+    total_skipped = sum(j['skipped'] for j in verdict['jobs'].values())
+    lines.append(f"{'all':<28} {verdict['seen_modules']:>7} {verdict['tests']:>6} "
+                 f"{total_skipped:>7}")
+    reasons = {}
+    for details in verdict['skips'].values():
+        for skip in details:
+            reasons[skip['reason']] = reasons.get(skip['reason'], 0) + 1
+    if reasons:
+        lines.append('')
+        lines.append('skips by reason:')
+        for reason, count in sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))[:30]:
+            lines.append(f"  {count:5d}  {reason[:110]}")
+    lines.append('')
+    lines.append(f"module list: {verdict['expected_modules']}, run: {verdict['seen_modules']}")
+    for key, label in (('missing', 'NOT RUN BY ANY JOB'), ('extra', 'RUN, NOT IN THE LIST'),
+                       ('incomplete', 'INCOMPLETE RESULT'), ('unreadable', 'UNREADABLE RESULT')):
+        for item in verdict[key]:
+            lines.append(f'{label}: {item}')
+    for module, where in verdict['duplicated'].items():
+        lines.append(f"RUN MORE THAN ONCE: {module} ({', '.join(where)})")
+    for item in verdict['failing']:
+        lines.append(f"{item['kind'].upper()}: {item['id']} (module {item['module']})")
+    if verdict['wrong_artifact_count']:
+        lines.append(f"EXPECTED {verdict['expected_artifacts']} JOBS, FOUND "
+                     f"{verdict['artifacts_found']}")
+    if not verdict['tests']:
+        lines.append('NO TEST RAN: an empty corpus is not a pass')
+    lines.append('OK' if verdict['ok'] else 'FAILED')
+    return '\n'.join(lines)
 
 
 def main(argv=None):
@@ -596,6 +743,21 @@ def main(argv=None):
                         help=f'kill a shard after this many seconds (default {DEFAULT_TIMEOUT})')
     parser.add_argument('--durations-file', default=DURATIONS_FILE,
                         help='per-module durations used for balancing (default: %(default)s)')
+    parser.add_argument('--shard', metavar='i/n|timing',
+                        help='run only matrix job i of n (the modules without the timing ones, '
+                        f'split by --shard-durations), or the timing modules alone ({TIMING_SHARD})')
+    parser.add_argument('--shard-durations', default=SHARD_DURATIONS_FILE,
+                        help='the committed durations --shard splits by; never written by a '
+                        'sharded run (default: %(default)s)')
+    parser.add_argument('--verify', metavar='DIR',
+                        help='check the shard-*.json files under DIR (one sub-directory per matrix '
+                        'job) against the module list and exit 1 on any gap')
+    parser.add_argument('--expect-artifacts', type=int, metavar='N',
+                        help='with --verify: also fail unless DIR has exactly N sub-directories')
+    parser.add_argument('--write-durations', metavar='FILE',
+                        help='with --verify: write the durations that were read to FILE')
+    parser.add_argument('--write-skips', metavar='FILE',
+                        help='with --verify: write every skipped test and its reason to FILE')
     parser.add_argument('--tests-dir', default=TESTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--result', help=argparse.SUPPRESS)
@@ -608,17 +770,43 @@ def main(argv=None):
     if args.list:
         print('\n'.join(modules))
         return 0
+    if args.verify:
+        verdict = verify_reports(args.verify, modules, args.expect_artifacts)
+        print(format_verdict(verdict), flush=True)
+        if args.write_durations:
+            save_durations(verdict['durations'], args.write_durations)
+        if args.write_skips:
+            with open(args.write_skips, 'w', encoding='utf-8') as handle:
+                json.dump(verdict['skips'], handle, indent=1, sort_keys=True)
+                handle.write('\n')
+        return 0 if verdict['ok'] else 1
     if args.modules:
         unknown = sorted(set(args.modules) - set(modules))
         if unknown:
             parser.error('unknown module(s): ' + ' '.join(unknown))
         modules = sorted(set(args.modules))
+    durations_path, save = args.durations_file, True
+    if args.shard:
+        if args.modules:
+            parser.error('--shard and --modules select modules in two ways; use one')
+        try:
+            index, count = parse_shard(args.shard)
+        except ValueError as problem:
+            parser.error(str(problem))
+        durations_path, save = args.shard_durations, False
+        sizes = {m: os.path.getsize(module_path(m, tests_dir)) for m in modules}
+        modules = select_shard(modules, timing_modules(modules, tests_dir),
+                               weights(modules, load_durations(durations_path), sizes),
+                               index, count)
+        print(f'--shard {args.shard}: {len(modules)} modules', flush=True)
+        if not modules:
+            parser.error(f'--shard {args.shard} selects no module')
     log_dir = args.log_dir or tempfile.mkdtemp(prefix='ww-test-logs-')
     # SIGTERM (a stopped systemd scope, kill) unwinds like Ctrl-C, so the shards are killed
     # and the sandbox is removed by run_parallel's `finally`.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     return run_parallel(modules, args.jobs, args.python, tests_dir, log_dir, args.timeout,
-                        args.durations_file)
+                        durations_path, save)
 
 
 if __name__ == '__main__':
