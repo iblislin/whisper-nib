@@ -38,7 +38,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/apt-archives
-        key: tests-apt-v1-${{ runner.os }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/test-env/action.yml') }}
+        key: tests-apt-v2-${{ runner.os }}-${{ steps.image.outputs.version }}-${{ hashFiles('.github/actions/test-env/action.yml') }}
 
     - name: Install the system packages
       shell: bash
@@ -50,6 +50,9 @@ runs:
           libportaudio2 libsndfile1 libegl1 libgl1 libglib2.0-0t64 libdbus-1-3 libfontconfig1 libxkbcommon0 \
           libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
           libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+        # apt's own lock file and download directory are root-only and are not what is cached
+        sudo rm -rf ~/apt-archives/lock ~/apt-archives/partial
+        ls ~/apt-archives | wc -l
         sudo tee /etc/fonts/conf.d/99-test-fonts.conf >/dev/null <<'XML'
         <?xml version="1.0"?>
         <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
@@ -65,7 +68,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .venv
-        key: tests-venv-v1-${{ runner.os }}-${{ steps.py.outputs.python-version }}-poetry${{ env.POETRY_VERSION }}-${{ env.POETRY_EXPORT_VERSION }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
+        key: tests-venv-v2-${{ runner.os }}-${{ steps.py.outputs.python-version }}-poetry${{ env.POETRY_VERSION }}-${{ env.POETRY_EXPORT_VERSION }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
 
     # pyproject.toml / poetry.lock are the one lock (#17): the `main`, `linux` and `test` groups, as
     # `poetry install --only main,linux,test` would install them (docs/dev-setup.md), exported with
