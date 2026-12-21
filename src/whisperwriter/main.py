@@ -94,6 +94,7 @@ from whisperwriter import session_lock  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
 from whisperwriter import win_tray_select  # noqa: E402
+from whisperwriter.wayland import session as wayland_session  # noqa: E402
 from whisperwriter.audio_player import Chime  # noqa: E402
 from whisperwriter.correction_ipc import ipc_name  # noqa: E402
 from whisperwriter.correction_paste import paste_correction  # noqa: E402
@@ -2437,6 +2438,9 @@ class WhisperWriterApp(QObject):
 
 
 if __name__ == '__main__':
+    # #180: in a Wayland session the windows go through XWayland, as the AppImage's AppRun has them,
+    # so that the REC label never takes the focus; before anything makes a QApplication
+    wayland_session.prefer_xwayland()
     # Before any HTTPS (update check, model download, API mode): verify with the OS (tls.py).
     # It writes nothing, so it may come before the single-instance claim.
     tls.use_os_trust_store()

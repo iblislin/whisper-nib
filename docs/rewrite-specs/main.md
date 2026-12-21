@@ -939,8 +939,12 @@ in the correction history like every other transcription, and `stop_result_threa
 
 ## 18. The `if __name__ == '__main__'` block
 
-In this order. First `tls.use_os_trust_store()`: it comes before any HTTPS, and it writes
-nothing (pinned by `tests/test_tls.py`).
+In this order. First `wayland_session.prefer_xwayland()` (#180): in a Wayland session with
+XWayland and no `QT_QPA_PLATFORM` of the user's, Qt's windows go through XWayland (`xcb`), as
+`packaging/linux/AppRun` has them, so the REC label never takes the focus; it comes before anything
+makes a QApplication (pinned by `tests/test_qt_platform_choice.py`). Then
+`tls.use_os_trust_store()`: it comes before any HTTPS, and it writes nothing (pinned by
+`tests/test_tls.py`).
 
 **(0) The single-instance guard** (0.2.1, replacing the rc.8 [QUIRK] of §1 and §10;
 `docs/single-instance-design.md`).
