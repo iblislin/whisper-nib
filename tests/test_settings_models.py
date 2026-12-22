@@ -123,6 +123,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
                             'misc.transcripts_low_priority',    # #79
+                            'misc.recording_quality',    # #247
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():
@@ -248,6 +249,7 @@ CONTROLLERS = {
     'misc.status_indicator': (True, False),      # rc.8 item 4: greys the status window position
     'model_options.local.model_path': (None, '/models/r3.2'),   # greys the Model size
     'misc.whisper_stream_preview': (False, True),       # #208: hides the preview's model precision
+    'misc.save_recordings': (0, 5),                     # #247: greys the recording quality
 }
 
 
@@ -263,10 +265,14 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
         preview = list(CONTROLLERS).index('misc.whisper_stream_preview')
         shares = {'misc.whisper_stream_preview', 'misc.status_indicator', 'model_options.use_api',
                   'model_options.local.backend', 'model_options.whispercpp.device'}
+        def first_except(combo, paths):
+            return all(value == values[0] for (path, values), value in zip(CONTROLLERS.items(), combo)
+                       if path not in paths)
+        # #247: the number of recordings kept shares its one dependent with no other controller
+        kept = list(CONTROLLERS).index('misc.save_recordings')
         combos = [combo for combo in itertools.product(*CONTROLLERS.values())
-                  if not combo[preview] or all(
-                      value == values[0] for (path, values), value in zip(CONTROLLERS.items(), combo)
-                      if path not in shares)]
+                  if (not combo[kept] or first_except(combo, {'misc.save_recordings'}))
+                  and (not combo[preview] or first_except(combo, shares))]
         for combo in combos:
             for path, value in zip(CONTROLLERS, combo):
                 w.settings[path].set_value(value)      # live, as the user would
@@ -277,7 +283,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 512 + 16)
+        self.assertEqual(len(combos), 512 + 16 + 1)
 
 
 def ui_error(w, path):

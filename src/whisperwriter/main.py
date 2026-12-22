@@ -92,6 +92,7 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
+from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
@@ -106,7 +107,8 @@ from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetW
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
+from whisperwriter.transcription import (create_local_model, finish_recordings,  # noqa: E402
+                                         opencc_uses_package, warm_opencc)
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -138,6 +140,8 @@ RECORD_REPEAT_S = 0.7
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# #247: how long it waits for recordings that are still being written (normally a few ms)
+RECORDINGS_EXIT_WAIT_S = 5.0
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
@@ -568,6 +572,38 @@ def _show_wayland_notice(host):
     host.wayland_notice.show_modal()
 
 
+def _show_missing_files_notice(host):
+    """GUI thread, once the first engine is in place or failed (#252): a whisper.cpp file that
+    is missing with no shipped one to stand in is said once (shipped_files.notice_due)."""
+    if getattr(host, '_shutting_down', False):
+        return
+    due = shipped_files.notice_due(_model_options())
+    if due:
+        _notify_missing_files(host, due)
+
+
+def _notify_missing_files(host, keys):
+    """One notification naming the missing files; a click opens 「診斷」."""
+    from whisperwriter import diagnostics
+    texts = {'server_path': diagnostics.SERVER_MISSING, 'vad_model_path': diagnostics.VAD_MISSING}
+    host.notify(TRAY_HINT_TITLE, ' '.join(diagnostics.tr(texts[key]) for key in keys),
+                lambda: host._ensure_settings_window().show_diagnostics())
+
+
+def _notify_engine_failure(host, error):
+    """The one notification of a failed engine build. With whisper-server missing (#252) it
+    says that, which helps more than the error of trying to start it."""
+    try:
+        keys = shipped_files.missing(_model_options())
+    except Exception as problem:  # noqa: BLE001 -- the failure must still be said
+        print(f'Looking for the whisper.cpp files failed: {problem!r}')
+        keys = []
+    if 'server_path' in keys:
+        _notify_missing_files(host, keys)
+    else:
+        host.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+
+
 def _run_logged(what, function):
     """Call function(); an exception is logged with `what`, never raised, so the caller's
     next steps still run."""
@@ -697,16 +733,19 @@ def _preview_problem(options, engine):
     """The Status page's sentence about the live preview (#208): why there is none, or that it runs
     as q8_0 because f16 did not fit; '' when there is nothing to say.
 
-    The preview is on for everybody (#235, maintainer 2026-12-23), so a reason is named here only when
-    a click can help (whispercpp_preview.need gives a fix). What no click changes, such as a computer
-    without a GPU, is said under the switch alone. No model at all has its own notice on the page."""
+    The preview is on for everybody (#235), so what no click changes and what lasts, such as a
+    computer without a GPU or an API, is said under the switch alone. Named here are a reason a click
+    can help with (whispercpp_preview.need gives a fix) and a preview that was tried and failed, which
+    is an error nobody would look for under the switch. No model at all has its own notice here."""
     from whisperwriter import whispercpp_preview
     needed = whispercpp_preview.need(
         options, ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
         ConfigManager.get_config_value('misc', 'status_indicator') is not False, engine)
     if needed.state.ready:
         return whispercpp_preview.text(needed.state)
-    if needed.fix is None or needed.state.reason == whispercpp_preview.NO_MODEL:
+    reason = needed.state.reason
+    if reason == whispercpp_preview.NO_MODEL or (
+            needed.fix is None and reason not in whispercpp_preview.TRIED_AND_FAILED):
         return ''
     return whispercpp_preview.need_text(needed)
 
@@ -906,6 +945,8 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
+        if not guest:       # #252: a whisper.cpp path that points nowhere, before the engine
+            _run_logged('the shipped files', shipped_files.repair)
         _prepare_api_key()      # #48: before anything reads the key
         # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a
         # failure is logged and nothing else.
@@ -948,6 +989,9 @@ class WhisperWriterApp(QObject):
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
         window.transcriptsRequested.connect(self._ensure_transcripts_view)
         window.simulateErrorRequested.connect(self.on_simulate_error)
+        shipped_file = getattr(window, 'shippedFileChosen', None)
+        if shipped_file is not None:
+            shipped_file.connect(self.reload_backend)
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
@@ -1161,6 +1205,9 @@ class WhisperWriterApp(QObject):
             self._engine_ready_callbacks.append(
                 lambda: QTimer.singleShot(0, lambda: _run_logged(
                     'the Wayland notice', lambda: _show_wayland_notice(self))))
+            self._engine_ready_callbacks.append(
+                lambda: QTimer.singleShot(0, lambda: _run_logged(
+                    'the missing files notice', lambda: _show_missing_files_notice(self))))
         # The error of the last failed engine build (first load or rebuild), None once one
         # succeeds: while set, an activation shows it instead of recording with no engine.
         self._engine_error = None
@@ -1295,7 +1342,7 @@ class WhisperWriterApp(QObject):
             error_log.report(error, stage='model_load')         # #69: the toast, the page
             log_startup_phase('engine failed')
             _tray_status_if_any(self, 'error')
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _notify_engine_failure(self, error)
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
@@ -1479,7 +1526,7 @@ class WhisperWriterApp(QObject):
             self._engine_error = error
             error_log.report(error, stage='model_load')         # #69: the toast, the page
             _tray_status_if_any(self, 'error')
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _notify_engine_failure(self, error)
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
@@ -2218,6 +2265,8 @@ class WhisperWriterApp(QObject):
         transcripts = getattr(self, 'transcripts_store', None)
         if transcripts is not None:
             _run_logged('the transcript store', transcripts.flush)
+        # #247: a recording still being written; an update ends the process without joining threads
+        _run_logged('the recordings', lambda: finish_recordings(RECORDINGS_EXIT_WAIT_S))
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()

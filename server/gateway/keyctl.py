@@ -7,6 +7,7 @@ Manage the gateway's API keys from the shell (server plan Task 11; #20).
                              [--expires-days N] [--models ID,ID]
     python -m gateway.keyctl [--db PATH] revoke ID
     python -m gateway.keyctl [--db PATH] revoke --owner PROVIDER:SUBJECT
+    python -m gateway.keyctl [--db PATH] resume --owner PROVIDER:SUBJECT [--days N]
     python -m gateway.keyctl [--db PATH] list [--owner PROVIDER:SUBJECT]
 
 PATH defaults to $WHISPERNIB_KEY_DB (the gateway's own setting), so on the server host it is
@@ -17,15 +18,20 @@ actor `keyctl`, target `key:<id>`, detail the visible prefix; never the key), th
 account service writes. It lives in the key database, or in --accounting-db / $WHISPERNIB_ACCOUNTING_DB
 (the gateway's accounting_db setting) when the gateway keeps its records in a file of its own.
 A revocation of a key that is already revoked, or of an unknown id, writes nothing.
-`revoke --owner` revokes every active key of that owner (one audit row per key): the way to cut
-off somebody who has left the group a sign-in gate checks, since the gate is evaluated only when
-they sign in.
+`revoke --owner` revokes every active or suspended key of that owner (one audit row per key): the
+way to cut off at once somebody who has left the group a sign-in gate checks. Without the account
+service's re-check (`recheck: true`, #29) the gate is evaluated only when they sign in.
+
+`resume` gives an owner whose keys the re-check SUSPENDED (`list` shows it) access again for N days
+(14 by default), for somebody you know belongs here and who cannot sign in: the provider is down
+for long, or was removed from the provider list. Normally the person signs in and nobody needs
+this. The next re-check that says otherwise suspends or revokes again. Audit: `access_resumed`.
 
 `issue` prints the key on stdout, alone on one line, and a notice on stderr that it will not be
 shown again: `key=$(python -m gateway.keyctl issue ...)` captures only the key. The key is
 printed once and exists nowhere else afterwards (the database holds a hash). `list` shows ids,
-visible prefixes, owners, names and status, never a key. Exit status: 0 ok, 1 unknown key id,
-2 bad arguments.
+visible prefixes, owners, names and status, never a key. Exit status: 0 ok, 1 unknown key id (or
+nothing to revoke or resume), 2 bad arguments.
 
 A revocation is seen by a running gateway within the lookup cache's TTL (keys.CACHE_TTL_S).
 """
@@ -39,6 +45,7 @@ import types
 from gateway import accounting, keys
 
 DAY = 86400
+RESUME_DAYS = 14
 
 
 class UsageError(Exception):
@@ -70,6 +77,10 @@ def _parser():
     revoke.add_argument('--owner', help='revoke all active keys of PROVIDER:SUBJECT instead '
                                         '(for example when they leave the group a sign-in gate '
                                         'checks)')
+    resume = sub.add_parser('resume', help='let the suspended keys of an owner work again')
+    resume.add_argument('--owner', required=True, help='PROVIDER:SUBJECT')
+    resume.add_argument('--days', type=float, default=RESUME_DAYS,
+                        help='for how long, unless they sign in (default: %(default)s)')
     lst = sub.add_parser('list', help='list keys (prefixes only)')
     lst.add_argument('--owner', help='only this owner, PROVIDER:SUBJECT')
     return p
@@ -85,17 +96,21 @@ def _when(epoch):
 
 
 def _audit(args, action, record):
-    """Write `action` for `record` to the audit log: id and visible prefix, never the key. A
-    failure is reported on stderr and does not undo the key operation (an issued key must still
-    be shown: it exists nowhere else)."""
+    """Write `action` for `record` to the audit log: id and visible prefix, never the key."""
+    _audit_target(args, action, 'key:%d' % record.id, prefix=record.display_prefix)
+
+
+def _audit_target(args, action, target, **detail):
+    """Write to the audit log. A failure is reported on stderr and does not undo the operation
+    (an issued key must still be shown: it exists nowhere else)."""
     try:
         path = args.accounting_db or os.environ.get('WHISPERNIB_ACCOUNTING_DB')
         ledger = accounting.Accounting.from_settings(
             types.SimpleNamespace(accounting_db=path, key_db=args.db))
-        ledger.audit('keyctl', action, 'key:%d' % record.id, prefix=record.display_prefix)
+        ledger.audit('keyctl', action, target, **detail)
     except (ValueError, sqlite3.Error, OSError, keys.KeyConfigError) as err:
-        sys.stderr.write('keyctl: WARNING: the audit record for key %d was not written (%s)\n'
-                         % (record.id, type(err).__name__))
+        sys.stderr.write('keyctl: WARNING: the audit record for %s was not written (%s)\n'
+                         % (target.replace('key:', 'key '), type(err).__name__))
 
 
 def main(argv=None):
@@ -137,7 +152,7 @@ def main(argv=None):
             store = keys.KeyStore(args.db, create=False)
             if owner is not None:
                 now = time.time()
-                active = [r for r in store.list(owner=owner) if r.status(now) == 'active']
+                active = [r for r in store.list(owner=owner) if r.status(now) in ('active', 'suspended')]
                 if not active:
                     sys.stderr.write('no active key for %s:%s\n' % owner)
                     return 1
@@ -153,6 +168,17 @@ def main(argv=None):
             if record.revoked is None:      # revoking twice keeps the first time, one audit row
                 _audit(args, 'key_revoked', record)
             sys.stdout.write('revoked %d\n' % args.id)
+            return 0
+        if args.command == 'resume':
+            owner = _owner(args.owner)
+            if not 0 < args.days <= 3650:
+                raise UsageError('--days must be from 0 to 3650')
+            until = time.time() + args.days * DAY
+            if not keys.KeyStore(args.db, create=False).resume(owner, until):
+                sys.stderr.write('%s:%s is not suspended\n' % owner)
+                return 1
+            _audit_target(args, 'access_resumed', '%s:%s' % owner, expires=int(until))
+            sys.stdout.write('resumed %s:%s until %s\n' % (owner + (_when(until),)))
             return 0
         owner = _owner(args.owner) if args.owner else None
         store = keys.KeyStore(args.db, create=False)

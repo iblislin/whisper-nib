@@ -389,6 +389,14 @@ class GatewayAuthTest(KeysCase):
         self.assertEqual(client.get('/v1/models', headers={'Authorization': key}).status_code, 401)
         self.assertEqual(client.get('/health').status_code, 200)
 
+    def test_the_capabilities_name_only_the_models_of_the_key(self):
+        store = self.store()
+        client = self.client(backends.FakeBackend(model_ids=('a', 'b')))
+        for allowed, listed in ((None, ['a', 'b']), (['b'], ['b']), (['c'], [])):
+            key = store.issue(OWNER, 'k', allowed_models=allowed)
+            reply = client.get('/v1/capabilities', headers=bearer(key))
+            self.assertEqual((reply.status_code, reply.json()['transcription_models']), (200, listed))
+
     def test_a_key_issued_after_start_works_without_a_restart(self):
         self.store()
         client = self.client()

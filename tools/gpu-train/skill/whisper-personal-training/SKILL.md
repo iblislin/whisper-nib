@@ -72,7 +72,7 @@ Ask, in one message, what you cannot see yourself:
 What the app keeps there (read by the scripts, never shown): `corrections.jsonl` (one row per
 correction: `wav`, `action` `accept` / `edit` / `exclude` / `weak`, `draft`, `corrected`, and
 `corrected_normalized` once `tools/normalize_labels.py` ran), `labeled/` (the audio of every
-labelled clip, 16 kHz mono 16-bit WAV), and `evalset/` (the held-out evaluation set the app's
+labelled clip, mono 16-bit: 16 kHz WAV, or FLAC at the microphone's own rate), and `evalset/` (the held-out evaluation set the app's
 evaluation tool records: `evalset.jsonl` plus its WAV files).
 
 ## 2. Data check

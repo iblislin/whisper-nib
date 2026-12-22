@@ -95,6 +95,44 @@ class Case(unittest.TestCase):
         return [r.url.path for r in self.requests]
 
 
+class SignInByTest(Case):
+    """#29: the date a transcription's X-WhisperNib-Sign-In-By header carries."""
+
+    def told(self, value, base_url=BASE, now=NOW):
+        return key_health.report_sign_in_by(base_url, value, now=now)
+
+    def test_the_tray_is_told_once_a_day_for_a_hand_typed_key_too(self):
+        credentials.store(BASE, KEY)
+        ends = iso(NOW + datetime.timedelta(days=13, hours=2))
+        self.assertTrue(self.told(ends))
+        self.assertFalse(self.told(ends))
+        self.assertEqual(len(self.notices), 1)
+        self.assertIn('14', self.notices[0][1])
+        self.assertIn(app_sign_in.local_date(ends), self.notices[0][1])
+        self.assertTrue(self.told(ends, now=NOW + datetime.timedelta(days=1)))
+
+    def test_anything_else_in_the_header_is_ignored(self):
+        for value in (None, '', 'soon', 7, iso(NOW - datetime.timedelta(minutes=1))):
+            with self.subTest(value=value):
+                self.assertFalse(self.told(value))
+        self.assertFalse(self.told(iso(NOW + datetime.timedelta(days=1)),
+                                   base_url='https://api.openai.com/v1'))
+        self.assertEqual(self.notices, [])
+
+    def test_a_reminder_that_fails_does_not_fail_the_dictation(self):
+        with mock.patch.object(app_sign_in, 'set_reminded', side_effect=OSError):
+            self.assertFalse(self.told(iso(NOW + datetime.timedelta(days=1))))
+
+    def test_a_transcription_passes_the_header_on(self):
+        from whisperwriter import transcription
+        raw = mock.Mock(headers={'x-whispernib-sign-in-by': '2027-01-18T12:00:00Z'})
+        client = mock.Mock()
+        client.audio.transcriptions.with_raw_response.create.return_value = raw
+        with mock.patch.object(key_health, 'report_sign_in_by') as report:
+            transcription._timed_api_request(client, {}, BASE)
+        report.assert_called_once_with(BASE, '2027-01-18T12:00:00Z')
+
+
 class ExpiryTest(Case):
     def state(self, days, **kw):
         self.signed_in(iso(NOW + datetime.timedelta(days=days)), **kw)

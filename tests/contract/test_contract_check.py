@@ -58,6 +58,8 @@ class Fake:
         'sentinel': False,           # the transcript carries SENTINEL
         'bad_shape': False,          # `text` is a list holding the transcript
         'models': ['whisper-1'],
+        'capabilities_route': {},    # members put over the right answer; None: no such route
+        'capabilities_open': False,  # True: GET /v1/capabilities answers without a key
         'drop_unknown_field': False,  # an unknown form field is answered 422
     }
 
@@ -103,6 +105,11 @@ class Fake:
                     if self._authorised():
                         self._send(200, {'object': 'list', 'data': [
                             {'id': m, 'object': 'model'} for m in fake.flags['models']]})
+                elif self.path == '/v1/capabilities' and fake.flags['capabilities_route'] is not None:
+                    if fake.flags['capabilities_open'] or self._authorised():
+                        self._send(200, {'version': fake.flags['version'],
+                                         'transcription_models': fake.flags['models'],
+                                         **fake.flags['capabilities_route']})
                 else:
                     self._error(404, 'invalid_request_error', 'not found')
 
@@ -227,6 +234,15 @@ class RightServer(ContractCheckCase):
                      'test_partial_post_processing', 'test_full_post_processing'):
             self.assertIn('PASS ' + case, out)
 
+    def test_a_server_from_before_the_capabilities_route_is_skipped_visibly(self):
+        with Fake() as fake:
+            _, out, _ = self.run_check(fake)
+        self.assertIn('PASS test_capabilities_require_auth_and_name_the_models', out)
+        with Fake(capabilities_route=None) as fake:
+            code, out, _ = self.run_check(fake)
+        self.assertEqual(code, 0, out)
+        self.assertIn('SKIP test_capabilities_require_auth_and_name_the_models', out)
+
     def test_a_release_and_a_release_candidate_version_both_pass(self):
         for version in ('0.3.0', '10.20.30', '0.3.0-rc.1', '0.3.0-rc.12'):
             with self.subTest(version=version):
@@ -287,6 +303,18 @@ class WrongServers(ContractCheckCase):
         self.assertEqual(code, 1, out)
         self.assertFails(out, 'test_models_requires_auth', '401')
         self.assertFails(out, 'test_transcription_requires_auth', '401')
+
+    def test_capabilities_that_break_the_contract(self):
+        for flags, word in (({'capabilities_open': True}, '401'),
+                            ({'capabilities_route': {'transcription_models': ['another']}},
+                             'transcription_models'),
+                            ({'capabilities_route': {'version': '9.9.9'}}, 'version'),
+                            ({'capabilities_route': {'streaming_preview': {}}}, 'protocol')):
+            with self.subTest(flags=flags):
+                with Fake(**flags) as fake:
+                    code, out, _ = self.run_check(fake)
+                self.assertEqual(code, 1, out)
+                self.assertFails(out, 'test_capabilities_require_auth_and_name_the_models', word)
 
     def test_server_that_answers_422_to_vad_filter(self):
         with Fake(reject_field='vad_filter') as fake:

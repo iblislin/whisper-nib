@@ -148,7 +148,9 @@ start of each recording:
 | `min_duration` (ms) | shorter recordings are discarded | `100` |
 | `sound_device` | passed through `resolve_input_device()` | (resolver handles `None`) |
 
-- `sample_rate` in the config is **not** read: recording is always at `SAMPLE_RATE` (16000 Hz).
+- `sample_rate` in the config is **not** read: everything here works at `SAMPLE_RATE` (16000 Hz).
+- (0.4.0, #247) `misc.save_recordings` and `misc.recording_quality` decide the rate the microphone is
+  opened at (§5.1a), read at the start of each recording.
 - **[QUIRK]** the fallbacks use "or", so a configured `min_duration` of `0` (which the schema
   allows, range 0–10000) still behaves as 100 ms: anything under 100 ms is discarded. Likewise
   `silence_duration: 0` would mean 900 ms (the schema forbids values under 100, so this is
@@ -166,6 +168,20 @@ The stream is closed when the loop ends (context exit), before the duration chec
 the stream is `simulate.DeadInputStream` instead: the same keyword arguments, opens, and never
 calls the callback. The same in `ContinuousRecorder`. It is how the watchdog below is shown
 without the device that caused it.
+
+### 5.1a The original quality (0.4.0, #247; both recorders)
+
+When recordings are kept (`misc.save_recordings` not 0) and `misc.recording_quality` is `original`,
+the stream is opened at `sound_devices.original_rate(device)` with `blocksize` 30 ms at that rate.
+Windows takes the rate of the WASAPI entry of the same microphone, Linux 48000; never more than
+48000, nor more than the device's own when that is known. When that opening fails, or the rate is
+16000, the stream is opened exactly as in §5.1 (`capture.Microphone`).
+
+`capture.TakeSound` gives the loop the same 480-sample frames of 16 kHz sound, one per block, and
+keeps the blocks as they came. The resampler needs 4.6 ms of sound after a sample, so the frames run
+74 samples behind; a one-take recording takes that out again at its end, and its audio is exactly
+`audio_clip.read_model` of the kept file. `transcribe()` then also gets `original=`, a
+`capture.Original(samples, rate)`; at 16000 Hz it is not passed. Tests: `tests/test_capture.py`.
 
 Derived constants:
 

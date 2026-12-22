@@ -1,12 +1,13 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 """
-Play a recorded wav in the background, with a QMediaPlayer-like interface.
+Play a recording (WAV or FLAC) in the background, with a QMediaPlayer-like interface.
 
 Why not QMediaPlayer: Qt Multimedia drags in FFmpeg backends the Windows bundle does not
 ship, and pw-play / aplay (the old popup's players) exist only on Linux. The app already
-records through sounddevice (result_thread.py: int16, 16 kHz, mono), so playback uses the
-same library and the stdlib `wave` reader: nothing new to install or bundle.
+records through sounddevice, so playback uses the same library, and the file is read by
+`audio_clip.read_original`: at its own rate and with all its channels, never resampled here
+(#247), and nothing new to install or bundle.
 
 Threads: sounddevice calls `_callback` on PortAudio's own thread. The callback only reads
 the immutable PCM bytes and moves one integer frame counter forward; everything Qt (signals,
@@ -19,10 +20,11 @@ return an object with start(), stop() and close() and later call
 bytes. The default opens a sounddevice.RawOutputStream; tests pass a fake.
 """
 import os
-import wave
 
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
+
+from whisperwriter import audio_clip
 
 SAMPLE_WIDTH = 2        # int16, as result_thread.py records
 # How often the GUI learns the play position: ~30 updates a second keeps the playhead smooth.
@@ -77,21 +79,17 @@ class AudioPlayer(QObject):
     # -- source ----------------------------------------------------------------------
 
     def setSource(self, path):
-        """Load a wav (16-bit PCM). Returns False, with errorString() set and errorOccurred
-        emitted, when the file is missing or not a readable 16-bit wav."""
+        """Load a clip (16-bit WAV or FLAC). Returns False, with errorString() set and
+        errorOccurred emitted, when the file is missing or not a readable 16-bit clip."""
         self.stop()
         try:
-            with wave.open(path, 'rb') as w:
-                if w.getsampwidth() != SAMPLE_WIDTH:
-                    raise ValueError(f'{w.getsampwidth() * 8}-bit audio is not supported')
-                rate, channels = w.getframerate(), w.getnchannels()
-                pcm = w.readframes(w.getnframes())
-        except (OSError, EOFError, ValueError, wave.Error) as e:
+            samples, rate = audio_clip.read_original(path)
+        except audio_clip.ClipError as e:
             self._load(None, b'', 0, 1)
-            self._fail(f'cannot read {path}: {e}')
+            self._fail(str(e))
             return False
         self._error = ''
-        self._load(path, pcm, rate, channels)
+        self._load(path, samples.astype('<i2', copy=False).tobytes(), rate, samples.shape[1])
         return True
 
     def setPcm(self, pcm, rate, channels=1, label=None):
@@ -233,16 +231,16 @@ def chime_path():
 
 
 def chime_info(path=None):
-    """{'file', 'found', 'seconds'} of the chime, read with the stdlib `wave` (the frozen
-    selftest reports it; `found` means present AND a readable 16-bit wav)."""
+    """{'file', 'found', 'seconds'} of the chime, read from its header (the frozen selftest
+    reports it; `found` means present AND a readable 16-bit wav)."""
     path = path or chime_path()
     info = {'file': path, 'found': False, 'seconds': None}
     try:
-        with wave.open(path, 'rb') as w:
-            if w.getsampwidth() == SAMPLE_WIDTH and w.getnframes() > 0:
-                info['found'] = True
-                info['seconds'] = round(w.getnframes() / w.getframerate(), 3)
-    except (OSError, EOFError, wave.Error):
+        clip = audio_clip.info(path)
+        if clip.subtype == 'PCM_16' and clip.frames > 0:
+            info['found'] = True
+            info['seconds'] = round(clip.duration, 3)
+    except audio_clip.ClipError:
         pass
     return info
 

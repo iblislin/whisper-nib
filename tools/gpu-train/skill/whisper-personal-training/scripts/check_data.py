@@ -26,8 +26,8 @@ DIR is WhisperNib's recordings folder (the app's Diagnostics page lists it; the 
 
 What it reports: labelled clips and minutes, what was left out and why, the share of clips with
 English (Latin) letters, the evaluation set's size, the overlap between training and evaluation
-by file name AND by audio content (sha256 of every .wav, like build_r4_user_set.py
---evalset-dir), and the audio format (sample rate, channels, sample width); then a verdict per
+by file name AND by audio content (sha256 of every WAV and FLAC file; build_r4_user_set.py
+--evalset-dir compares the sound itself), and the audio format (sample rate, channels, sample width); then a verdict per
 measure with the project's reference points. Privacy: it prints counts, minutes and formats,
 never a label, a file name or a path from inside the recordings folder.
 
@@ -47,7 +47,10 @@ EXCLUDE_ACTION = 'exclude'
 SILENCE_ACTION = 'silence'  # #186: an empty-target example, kept apart from training text
 EXCLUSIONS_FILE = 'training-exclusions.jsonl'     # written by the app (#186)
 MAX_SECONDS = 30.0          # Whisper hears 30 s; build_r4_user_set.py leaves longer clips out
-EXPECTED_FORMAT = (16000, 1, 2)     # the app records 16 kHz, mono, 16-bit PCM
+# The app records mono, 16-bit: WAV at 16 kHz, or FLAC at the microphone's rate up to 48 kHz (#247).
+# The training script brings every rate to 16 kHz.
+RATES = (16000, 48000)
+CLIP_SUFFIXES = ('.wav', '.flac')
 
 # Reference points, all from ONE speaker (the maintainer); guidance, not a guarantee.
 # r4 (docs/r4-results.md): 312 labelled clips, 39.5 minutes, x4 in the mix: his own evaluation
@@ -158,12 +161,31 @@ def label_text(row):
 
 def wav_format(path):
     """(seconds, sample rate, channels, sample width in bytes) from the header, or None."""
+    if path.lower().endswith('.flac'):
+        return flac_format(path)
     try:
         with wave.open(path, 'rb') as w:
             rate, frames = w.getframerate(), w.getnframes()
             return (frames / rate if rate else 0.0), rate, w.getnchannels(), w.getsampwidth()
     except (OSError, EOFError, wave.Error):
         return None
+
+
+def flac_format(path):
+    """wav_format() of a FLAC, from its STREAMINFO block (RFC 9639, section 8.2): 20 bits sample rate,
+    3 bits channels - 1, 5 bits sample size - 1, 36 bits length. None when it is not a FLAC or has no
+    length (its writing was never finished)."""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(26)
+    except OSError:
+        return None
+    if len(head) < 26 or head[:4] != b'fLaC' or head[4] & 0x7F:
+        return None
+    bits = int.from_bytes(head[18:26], 'big')
+    rate, channels = bits >> 44, (bits >> 41 & 7) + 1
+    width, frames = ((bits >> 36 & 31) + 8) // 8, bits & (1 << 36) - 1
+    return (frames / rate, rate, channels, width) if rate and frames else None
 
 
 def sha256_file(path):
@@ -182,7 +204,7 @@ def eval_folder(path):
 
 
 def read_eval_set(folder, excluded=frozenset()):
-    """(active clips [(wav, text)], every wav name ever in the set, sha256 of every .wav there).
+    """(active clips [(wav, text)], every wav name ever in the set, sha256 of every clip there).
     An active clip cut from a record in `excluded` is left out, as store.saved_clips does; its
     names and audio still count, so it stays out of training (store.eval_wavs)."""
     rows, _bad = read_jsonl(os.path.join(folder, 'evalset.jsonl'))
@@ -212,7 +234,7 @@ def read_eval_set(folder, excluded=frozenset()):
         entries = []
     for name in entries:
         full = os.path.join(folder, name)
-        if name.lower().endswith('.wav') and os.path.isfile(full):
+        if name.lower().endswith(CLIP_SUFFIXES) and os.path.isfile(full):
             hashes.add(sha256_file(full))
     return active, names, hashes
 
@@ -361,8 +383,9 @@ def verdicts(r):
     out.append(('English words', level, f'{t:.0%} of the training clips and {e:.0%} of the evaluation '
                 'clips contain English letters' + ('; the two differ a lot, so the evaluation may not '
                 'reflect what the training changes.' if level == 'warn' else '.')))
-    expected = f'{EXPECTED_FORMAT[0]} Hz, {EXPECTED_FORMAT[1]} ch, {8 * EXPECTED_FORMAT[2]}-bit'
-    others = {k: v for k, v in r['audio_formats'].items() if k != expected}
+    expected = f'mono 16-bit at {RATES[0]} to {RATES[1]} Hz'
+    others = {k: v for k, v in r['audio_formats'].items()
+              if not (k.endswith(' Hz, 1 ch, 16-bit') and RATES[0] <= int(k.split()[0]) <= RATES[1])}
     out.append(('audio format', 'warn' if others else 'ok',
                 (f'{sum(others.values())} files are not {expected} (the app\'s format): '
                  + ', '.join(f'{k}: {v}' for k, v in others.items())) if others
