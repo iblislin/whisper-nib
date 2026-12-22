@@ -68,6 +68,7 @@ CLIPBOARD_RESTORE_DELAY = 0.4
 WINDOWS_SETTLE_DELAY = 0.05
 WINDOWS_FREE_TIMEOUT_S = 2.0
 WINDOWS_READ_TIMEOUT_S = 3.0
+WINDOWS_FREE_AT_KEY_S = 0.3         # the wait for a free clipboard again, with Ctrl already down
 
 # Paste shortcut in xdotool key syntax, and per-window-class exceptions (lower-case class).
 # urxvt pastes the CLIPBOARD selection on Ctrl+Meta+V; Meta_L is spelled out because on the
@@ -580,15 +581,23 @@ class WindowsRoute(X11Route):
     def settle(self):
         time.sleep(WINDOWS_SETTLE_DELAY)
 
-    def _before_the_key(self, text, target, hold):
-        """The moment for V, `hold` seconds after this: our text is on the clipboard, nobody has it
-        open, and Windows' clipboard service is not about to. Otherwise nothing would be pasted, or
-        what somebody has copied since."""
+    def _before_the_chord(self, hold):
+        """The long waits, with no key down yet: V goes down `hold` seconds after this, when nobody
+        should have the clipboard open, nor Windows' clipboard service be about to."""
+        if self._loan is not None:
+            self._loan.pause_before_key(hold)
+            self._wait_until_free(WINDOWS_FREE_TIMEOUT_S)
+
+    def _wait_until_free(self, seconds):
+        if not self._loan.free(seconds):
+            raise ClipboardBusy('another program keeps the clipboard open')
+
+    def _right_before_v(self, text, target):
+        """Ctrl is down, V is next. Somebody may have opened the clipboard or copied something while
+        Ctrl was held: nothing would be pasted, or what was copied."""
         if self._loan is None:
             return
-        self._loan.pause_before_key(hold)
-        if not self._loan.free(WINDOWS_FREE_TIMEOUT_S):
-            raise ClipboardBusy('another program keeps the clipboard open')
+        self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
         if not self._loan.ours():       # copied just now; that one goes back afterwards
             self._loan = self._clipboard(_windows_clipboard.lend, text)
         self._loan.key_is_next(_windows_clipboard.process_of(target) if target else None)
@@ -666,9 +675,9 @@ class WindowsRoute(X11Route):
             # the user's keys sees ours at every step, and the echo margin starts only when the
             # last key (Ctrl up) has gone.
             hold = paste_key_hold_s()
-            self._before_the_key(text, target, max(hold, 0))
+            self._before_the_chord(max(hold, 0))
             with typist.last_paste.synthetic():
-                self._press_ctrl_v(typist.keyboard, hold)
+                self._press_ctrl_v(typist.keyboard, hold, lambda: self._right_before_v(text, target))
                 typist.last_paste.arm(text, target)
         except BaseException:
             # A key that would not send leaves the caret anywhere: nothing may stay armed.
@@ -677,19 +686,21 @@ class WindowsRoute(X11Route):
         return True, replaced, note
 
     @staticmethod
-    def _press_ctrl_v(keyboard, hold):
+    def _press_ctrl_v(keyboard, hold, right_before_v):
         """Ctrl down, wait `hold`, V down, wait, V up, wait, Ctrl up (#184): a program that reads
         the keyboard once per frame sees a chord that spans a frame. The keys themselves are
         pynput's, as before (the virtual key plus the layout's scan code). `hold` 0 is the old
-        chord, sent without any pause."""
+        chord, sent without any pause. When `right_before_v()` raises, no V goes out."""
         if hold <= 0:
             with keyboard.pressed(Key.ctrl):
+                right_before_v()
                 keyboard.press('v')
                 keyboard.release('v')
             return
         keyboard.press(Key.ctrl)
         try:
             time.sleep(hold)
+            right_before_v()
             keyboard.press('v')
             try:
                 time.sleep(hold)

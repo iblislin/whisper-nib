@@ -149,6 +149,56 @@ class ThePaste(Case):
         self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'newer'))
 
 
+class WhileCtrlIsHeld(Case):
+    """The chord holds Ctrl before V (#184), long enough for another program to get in between."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(input_simulation, 'paste_key_hold_s', lambda: 0.05)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.keys = []
+        self.sim.keyboard.press.side_effect = self.press
+        self.sim.keyboard.release.side_effect = lambda key: self.keys.append(('up', key))
+
+    def press(self, key):
+        self.keys.append(('down', key))
+        if key == 'v':
+            self.on_v()
+        else:
+            self.on_ctrl()
+
+    def test_v_waits_for_a_program_that_opens_the_clipboard(self):
+        def on_ctrl():
+            self.windows.opened = MANAGER
+
+            def close():
+                time.sleep(0.3)
+                self.windows.opened = None
+            self.threads.append(threading.Thread(target=close))
+            self.threads[-1].start()
+        self.on_ctrl = on_ctrl
+        with mock.patch.object(input_simulation, 'WINDOWS_FREE_AT_KEY_S', RETURNS_WITHIN_S):
+            self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
+
+    def test_what_the_user_copies_then_is_neither_pasted_nor_lost(self):
+        self.on_ctrl = lambda: self.windows.copy('newer')
+        self.assertIsNone(self.type()[1])
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'newer'))
+
+    def test_no_v_when_it_stays_open_and_ctrl_comes_up(self):
+        def on_ctrl():
+            self.windows.opened = MANAGER
+        self.on_ctrl = on_ctrl
+        self.addCleanup(setattr, self.windows, 'opened', None)
+        with mock.patch.object(win_clipboard, 'OPEN_S', 0.05):
+            _result, error = self.type()
+        self.assertIsInstance(error, ClipboardBusy)
+        ctrl = input_simulation.Key.ctrl
+        self.assertEqual(self.keys, [('down', ctrl), ('up', ctrl)])
+
+
 class ATextNobodyReads(Case):
     read_timeout_s = 0.05
 

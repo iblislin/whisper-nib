@@ -46,6 +46,7 @@ small window/clipboard helpers that other modules use directly.
 | `CLIPBOARD_RESTORE_DELAY` | `0.4` | Sleep after the paste keystroke, before restoring the old clipboard. |
 | `WINDOWS_SETTLE_DELAY` | `0.05` | Windows (#256): sleep after putting text on the clipboard, in place of `CLIPBOARD_SETTLE_DELAY`. |
 | `WINDOWS_FREE_TIMEOUT_S` | `2.0` | Windows (#256): how long another program may keep the clipboard open before the paste fails. |
+| `WINDOWS_FREE_AT_KEY_S` | `0.3` | Windows (#256): the same with Ctrl already down, right before V. |
 | `WINDOWS_READ_TIMEOUT_S` | `3.0` | Windows (#256): how long after `CLIPBOARD_RESTORE_DELAY` a program may take to read the text. |
 | `DEFAULT_PASTE_KEY` | `'ctrl+v'` | xdotool key name of the usual paste shortcut. |
 | `PASTE_KEY_BY_WINDOW_CLASS` | `{'urxvt': 'ctrl+Meta_L+v'}` | Per-window-class override of the paste shortcut, keyed by lower-case class name. The `Meta_L` (not `alt`) is deliberate: on the user's keyd setup `alt` maps to a keycode outside the Mod1 modifier, so urxvt never sees the chord. |
@@ -394,8 +395,10 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   - Before Ctrl goes down: V must not fall into 160 to 260 ms after the last change of the clipboard,
     because Windows' clipboard service opens it 200 ms after each (wait until that is over); nobody
     may have the clipboard open (wait up to `WINDOWS_FREE_TIMEOUT_S`, then `ClipboardBusy` and no
-    key); and it must still be ours: what the user copied in that moment is kept, and the text lent
-    again.
+    key).
+  - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
+    to `WINDOWS_FREE_AT_KEY_S`, then Ctrl up, no V, `ClipboardBusy`); and it must still be ours: what
+    the user copied in that moment is kept, and the text lent again.
   - Whoever asks before the key gets nothing. After the key everybody gets the text who is not
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
     every change and paste nothing), and that is the proof that it was read.

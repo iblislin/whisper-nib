@@ -219,6 +219,7 @@ class ConstantsSpec(unittest.TestCase):
         self.assertEqual(sim_mod.CLIPBOARD_RESTORE_DELAY, 0.4)
         self.assertEqual(sim_mod.WINDOWS_SETTLE_DELAY, 0.05)
         self.assertEqual(sim_mod.WINDOWS_FREE_TIMEOUT_S, 2.0)
+        self.assertEqual(sim_mod.WINDOWS_FREE_AT_KEY_S, 0.3)
         self.assertEqual(sim_mod.WINDOWS_READ_TIMEOUT_S, 3.0)
         self.assertEqual(sim_mod.DEFAULT_PASTE_KEY, 'ctrl+v')
         self.assertEqual(sim_mod.PASTE_KEY_BY_WINDOW_CLASS, {'urxvt': 'ctrl+Meta_L+v'})
