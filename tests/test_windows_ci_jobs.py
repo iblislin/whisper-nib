@@ -84,8 +84,17 @@ class Suites(unittest.TestCase):
 
     def test_the_chain_keeps_its_order(self):
         names = [s.get('id') for s in self.tests['steps'] if "== 'chain'" in str(s.get('if'))]
-        self.assertEqual(names, ['models', 'install_q8', 'app_over_full', 'no_model', 'models_dir',
+        self.assertEqual(names, ['deps', 'models','install_q8', 'app_over_full', 'no_model', 'models_dir',
                                  'full_over_app', 'install_f16', 'uninstall', 'update'])
+
+    def test_the_suites_without_the_dependencies_need_the_standard_library_only(self):
+        # only `chain` installs the requirements; what the other three run must import without
+        # them (-I -S: no site-packages at all)
+        code = ('import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); '
+                'import ci, msi_ui, first_install_ci')
+        result = subprocess.run([sys.executable, '-I', '-S', '-c', code,
+                                 os.path.join(REPO, 'packaging', 'windows')], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_the_tests_run_the_handed_over_files_and_build_nothing(self):
         runs = '\n'.join(s.get('run', '') for s in self.tests['steps'])
@@ -99,7 +108,8 @@ class Suites(unittest.TestCase):
         downloads = [i for i, s in enumerate(self.tests['steps'])
                      if str(s.get('uses', '')).startswith('actions/download-artifact@')]
         self.assertEqual(len(downloads), 2)
-        first_test = next(i for i, s in enumerate(self.tests['steps']) if 'matrix.suite' in str(s.get('if')))
+        first_test = next(i for i, s in enumerate(self.tests['steps'])
+                          if 'matrix.suite' in str(s.get('if')) and s['id'] != 'deps')
         self.assertLess(max(downloads), names.index(check['name']))
         self.assertLess(names.index(check['name']), first_test)
 

@@ -803,7 +803,11 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install Python dependencies (hash-locked)
+      # only the chain's update test imports the app (updater -> PySide6); the other suites'
+      # scripts need the standard library only (tests/test_windows_ci_jobs.py imports them so)
+      - name: The app's dependencies, for the chain's update test (hash-locked)
+        id: deps
+        if: matrix.suite == 'chain'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install --require-hashes --no-deps -r packaging/windows/requirements.txt
@@ -961,7 +965,7 @@ jobs:
           F16: ${{ needs.msi.outputs.f16 }}
         run: |
           $want = @{
-            'chain' = 'models', 'install_q8', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update'
+            'chain' = 'deps', 'models','install_q8', 'app_over_full', 'no_model', 'models_dir', 'full_over_app', 'uninstall', 'update'
             'desktop-shortcut' = @('desktop')
             'first-install' = @('pages')
             'previous-upgrade' = @('upgrade')
