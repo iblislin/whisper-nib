@@ -40,6 +40,16 @@ def quiet(fn, *args, **kwargs):
         return fn(*args, **kwargs)
 
 
+ADAPTER = b'fake preview adapter'       # #208: its digest is the pinned one in these tests
+
+
+def setUpModule():
+    pins = {models.NEWEST.key: ('a-tag', hashlib.sha256(ADAPTER).hexdigest())}
+    patcher = mock.patch.dict(ci.ADAPTER_PINS, pins)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 def release(version, prerelease=False, draft=False, assets=True, tag=None):
     names = [ci.msi_name(version, ci.APP_VARIANT), ci.msi_name(version, ci.FULL_VARIANT),
              models.SUMS_FILE] if assets else []
@@ -306,6 +316,9 @@ class FakeWindows:
         model = ci.model_in_folder('q8_0', self.env)
         if variant == 'q8_0':
             self.write(model, b'm' * 64)
+            # #208: this build's full MSI brings the preview adapter; the previous release's did not
+            if not is_previous and not self.knobs.get('full_msi_lacks_adapter'):
+                self.write(ci.adapter_in_folder(self.env), ADAPTER)
         elif self.knobs.get('app_msi_removes_model') and not is_previous:
             self.remove_file(model)
         if is_previous and self.knobs.get('previous_installs_shim'):
@@ -512,6 +525,7 @@ class TheWholeArm(unittest.TestCase):
             'a second install, listed first by Windows': dict(side_by_side_new_first=True),
             'the product keeps a wrong version': dict(wrong_version=True),
             'the app-only MSI removes the model': dict(app_msi_removes_model=True),
+            'the full MSI brings no preview adapter': dict(full_msi_lacks_adapter=True),
             'the upgrade deletes the user data': dict(upgrade_wipes_data=True),
             'the upgrade switches to another data folder': dict(upgrade_moves_data=True),
             'the uninstall leaves the program': dict(uninstall_leaves_exe=True),
