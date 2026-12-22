@@ -275,7 +275,10 @@ Steps, in this order (the test records the order):
    **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.
-5. `ConfigManager.initialize()`, then `_prepare_api_key()` (#48: moves a plaintext key of an
+5. `ConfigManager.initialize()`, then, except for a guest, `shipped_files.repair()` (#252: a whisper.cpp
+   path that does not exist gives way to the shipped file, before any engine is built; a failed build
+   with whisper-server missing and none shipped is notified with the missing-file text instead of
+   `ENGINE_FAILED`), then `_prepare_api_key()` (#48: moves a plaintext key of an
    earlier version into the credential store and warms the key cache; it reads the configuration
    and never raises), then `models.ensure_models_dir()` (0.2.1 #63: the models folder
    exists from the start; a failure is printed, never raised).
@@ -632,7 +635,8 @@ fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — t
 error text until the failing model has been checked, then `model_check.failure_text()` of the
 checked model; `redownload` is true only for a catalogue model that is not known to be intact),
 `path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
-Status page's hint, [] when nothing is missing), `preview_problem` (#208: why there is
+Status page's hint, [] when nothing is missing; #252: a path that does not exist but has a shipped file
+(`shipped_files`) is not missing), `preview_problem` (#208: why there is
 no live preview, only for a reason a click can help with or a preview that was tried and failed (#235), or that it runs as q8_0 instead of f16, in
 words; '' when there is nothing to say; since #235 found by a worker through `_run_off_gui`, asked again when the options, the preview's
 switch, the status window's or the engine changed and otherwise every `PREVIEW_PROBLEM_KEEP_S`, the last answer meanwhile:

@@ -416,6 +416,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只有 Windows 安裝版附有這個檔案；從原始碼執行時請看 LICENSING.md。</translation>
     </message>
     <message>
+        <source>Use the shipped whisper-server</source>
+        <translation>改用內附的 whisper-server</translation>
+    </message>
+    <message>
+        <source>Use the shipped VAD model</source>
+        <translation>改用內附的 VAD 模型</translation>
+    </message>
+    <message>
         <source>Download and update</source>
         <translation>下載並更新</translation>
     </message>
@@ -2207,6 +2215,22 @@ This cannot be undone.</source>
         <translation>找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。</translation>
     </message>
     <message>
+        <source>{row}. The configured file was not found, so the shipped file is used.</source>
+        <translation>{row}。設定的檔案找不到，已改用內附的檔案。</translation>
+    </message>
+    <message>
+        <source>{row}. VAD is off: this file does not exist and there is no shipped one.</source>
+        <translation>{row}。VAD 已停用：這個檔案不存在，也沒有內附的檔案。</translation>
+    </message>
+    <message>
+        <source>no answer</source>
+        <translation>沒有回應</translation>
+    </message>
+    <message>
+        <source>{path} (the file set in the configuration did not answer; the shipped one is used: {shipped})</source>
+        <translation>{path}（設定的檔案沒有回應，改用內附的檔案：{shipped}）</translation>
+    </message>
+    <message>
         <source>Config file</source>
         <translation>設定檔</translation>
     </message>
@@ -2266,6 +2290,10 @@ This cannot be undone.</source>
     <message>
         <source>{counts} ({blocks} blocks received); log: {path}</source>
         <translation>{counts}（已收到 {blocks} 個音訊區塊）；記錄檔：{path}</translation>
+    </message>
+    <message>
+        <source>{path} (the file set in the configuration was not found; the shipped one is used: {shipped})</source>
+        <translation>{path}（找不到設定的檔案，改用內附的檔案：{shipped}）</translation>
     </message>
     <message>
         <source>{device} (system default)</source>
@@ -2557,6 +2585,10 @@ This cannot be undone.</source>
         <translation>skill 沒有被移除</translation>
     </message>
     <message>
+        <source>The model was not deleted</source>
+        <translation>模型沒有刪除</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
@@ -2649,6 +2681,10 @@ This cannot be undone.</source>
         <translation>Claude Code 裡的伺服器架設 skill 資料夾沒能移除</translation>
     </message>
     <message>
+        <source>A model file could not be deleted</source>
+        <translation>有模型檔案無法刪除</translation>
+    </message>
+    <message>
         <source>The OpenAI API needs an API key, and none is set</source>
         <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
     </message>
@@ -2729,6 +2765,10 @@ This cannot be undone.</source>
         <translation>資料夾仍然原樣留在原處。請關閉開著它的檔案的 Claude Code、終端機與編輯器，再試一次；詳細資料會說是哪個檔案</translation>
     </message>
     <message>
+        <source>Another program may have the file open: close it and try again; the details say which file</source>
+        <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
+    </message>
+    <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
         <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
@@ -2803,6 +2843,10 @@ This cannot be undone.</source>
     <message>
         <source>Close the programs that use the folder</source>
         <translation>請關閉使用這個資料夾的程式</translation>
+    </message>
+    <message>
+        <source>Close the programs that use the file</source>
+        <translation>請關閉使用這個檔案的程式</translation>
     </message>
     <message>
         <source>Enter an API key in the settings</source>
@@ -3273,6 +3317,54 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round} (q8_0 or f16).</source>
         <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round}（q8_0 或 f16）一起使用。</translation>
     </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Delete {name}</source>
+        <translation>刪除 {name}</translation>
+    </message>
+    <message>
+        <source>Delete {name}?</source>
+        <translation>刪除 {name}？</translation>
+    </message>
+    <message>
+        <source>It will be deleted from this computer, which frees {size}.</source>
+        <translation>它會從這台電腦刪除，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>You can download it again.</source>
+        <translation>之後可以再下載。</translation>
+    </message>
+    <message>
+        <source>This build cannot download it again.</source>
+        <translation>這個版本無法重新下載它。</translation>
+    </message>
+    <message>
+        <source>Also delete the {round} live preview file ({size})</source>
+        <translation>一併刪除 {round} 即時預覽檔（{size}）</translation>
+    </message>
+    <message>
+        <source>Deleted {name}. {size} freed.</source>
+        <translation>已刪除 {name}，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>The program is using this model. Switch to another one first.</source>
+        <translation>程式正在使用這個模型，請先改用別的模型。</translation>
+    </message>
+    <message>
+        <source>The live preview is using this file. Turn the live preview off and apply first.</source>
+        <translation>即時預覽正在使用這個檔案，請先關閉即時預覽並套用。</translation>
+    </message>
+    <message>
+        <source>The profile {name} uses this model.</source>
+        <translation>profile {name} 使用這個模型。</translation>
+    </message>
+    <message>
+        <source>The file is being checked.</source>
+        <translation>正在檢查這個檔案。</translation>
+    </message>
     <message numerus="yes">
         <source>%n model(s), {downloaded} downloaded</source>
         <translation>
@@ -3507,6 +3599,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>own-window：前面是 WhisperNib 自己的視窗</translation>
     </message>
     <message>
+        <source>model-delete: a downloaded model cannot be deleted</source>
+        <translation>model-delete：無法刪除下載的模型</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -3557,6 +3653,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next paste finds a window of WhisperNib in front and leaves the text on the clipboard.</source>
         <translation>下一次貼上時會當作前面是 WhisperNib 自己的視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next deletion of a model fails as a file that is in use does, and removes nothing.</source>
+        <translation>下一次刪除模型時，會像檔案正被使用中那樣失敗，什麼都不會刪掉。</translation>
     </message>
 </context>
 <context>

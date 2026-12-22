@@ -97,6 +97,7 @@ class DiagnosticsRows(Install):
 
     def test_a_missing_file_of_ones_own_and_an_unset_one(self):
         mine = os.path.join(self.tmp, 'gone', 'whisper-server')
+        os.remove(self.server)      # #252: with the shipped one there, the row names that instead
         rows = self.rows(self.config(server=mine, vad=None))
         self.assertEqual(rows['whisper-server'], f'{mine}（存在：否；來源：設定檔）')
         self.assertEqual(rows['VAD 模型'], '未設定')
