@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from whisperwriter import sound_devices
+from whisperwriter import audio_clip, sound_devices
 from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.evalset import metrics, store
@@ -779,8 +779,8 @@ class ListenWindow(_EvalWindow):
     def _start_playback(self, offset):
         """Play the current clip from ``offset`` seconds.
 
-        The player plays a file from its beginning, so a non-zero offset is cut out with
-        soundfile into a temp wav. The original recording is only ever read.
+        The player plays a file from its beginning, so a non-zero offset is cut out into a
+        temp wav, at the recording's own rate. The original recording is only ever read.
         """
         if self.current_wav is None:
             return
@@ -789,8 +789,7 @@ class ListenWindow(_EvalWindow):
         path = self._clip_path()
         try:
             if offset > 0:
-                info = sf.info(path)
-                data, rate = sf.read(path, start=int(offset * info.samplerate), dtype='int16')
+                data, rate = audio_clip.read_original(path, start_s=offset)
                 if len(data) == 0:
                     return
                 path = self._write_tmp(data, rate)

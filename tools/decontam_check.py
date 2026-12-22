@@ -205,7 +205,7 @@ def collect(fmt, manifest, root, maps, where_src=None):
             rows.append((wav, os.path.join(manifest, LABELED, wav), text, None))
     elif fmt == 'dir':
         for name in sorted(os.listdir(manifest)):
-            if name.lower().endswith('.wav'):
+            if name.lower().endswith(('.wav', '.flac')):
                 rows.append((name, os.path.join(manifest, name), '', None))
     else:
         raise SystemExit('unknown --format %r' % fmt)
