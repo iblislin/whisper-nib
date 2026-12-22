@@ -43,6 +43,7 @@ from whisperwriter import whisper_stream
 from whisperwriter import whisper_stream_wcpp
 from whisperwriter import whispercpp_preview
 from whisperwriter.config_models import SAMPLE_RATE
+from whisperwriter.preview_text import PreviewText
 from whisperwriter.sound_devices import resolve_input_device
 from whisperwriter.transcribe_progress import Progress
 from whisperwriter.transcription import SessionSegment, transcribe
@@ -136,21 +137,26 @@ def start_preview(recorder):
     whisper-server makes (#208, whisper_stream_wcpp) when the engine has it ready, else #71's
     PyTorch one (whisper_stream) when its model is in place. Else #66's partials
     (streaming_partials). All take the kept frames through feed(), reset() and close(), and
-    close() never waits. The lambdas hold the recorder while a worker that close() does not wait
-    for emits (#134)."""
+    close() never waits. The functions they emit through hold the recorder while a worker that
+    close() does not wait for emits (#134), and post-process the text on the worker's thread, so that
+    it looks like the text that will be pasted (#238, preview_text)."""
+    shown = PreviewText(lambda: ConfigManager.get_config_section('post_processing'))
+
+    def emit_preview(take, committed, provisional):
+        texts = shown.update(committed, provisional)
+        if texts is not None:
+            recorder.previewSignal.emit(take, *texts)
+
     preview = None
     state = whisper_stream_wcpp.state(recorder.local_model)
     if state.ready:
-        preview = whisper_stream_wcpp.start_for_take(
-            recorder.local_model,
-            lambda take, final, provisional: recorder.previewSignal.emit(take, final, provisional))
+        preview = whisper_stream_wcpp.start_for_take(recorder.local_model, emit_preview)
     elif whispercpp_preview.leaves_it_to_pytorch(state):
-        preview = whisper_stream.start_for_take(
-            lambda take, final, provisional: recorder.previewSignal.emit(take, final, provisional))
+        preview = whisper_stream.start_for_take(emit_preview)
     if preview is not None:
         return preview
     return streaming_partials.start_for_take(
-        lambda take, text: recorder.partialSignal.emit(take, text))
+        lambda take, text: recorder.partialSignal.emit(take, shown.partial(text)))
 
 
 def peak_level(block):

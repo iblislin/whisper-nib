@@ -255,7 +255,11 @@ def post_process_transcription(transcription):
         text = str(transcription)
     else:
         text = postprocess.content_steps(transcription, options)
+    return typing_steps(text, options)
 
+
+def typing_steps(text, options):
+    """The steps that depend on how the text is inserted: trailing period, trailing space, lower case."""
     if options['remove_trailing_period'] and text.endswith('.'):
         text = text[:-1]
     if options['add_trailing_space']:
