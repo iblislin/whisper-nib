@@ -403,6 +403,7 @@ class ProviderTroubleTest(RecheckCase):
         bob = self.other_browser('corp', 'bob')
         his = self.new_key(bob)
         self.corp.refuses['alice'] = 'server_is_confused_about_alice'
+        self.run_for(2 * HOUR, step=recheck.TICK_S)     # alice is due, and failing, all along
         self.leave_group('bob')
         self.run_for(2 * HOUR, step=recheck.TICK_S)
         self.assertFalse(self.works_fresh(his))
@@ -570,8 +571,10 @@ class CrashTest(RecheckCase):
         self.tick_after(INTERVAL)
         self.assertEqual(self.row()['in_flight'], 1)
         self.corp.trouble = None
+        self.assertTrue(self.signed_in())
         self.tick_after(recheck.BACKOFF_FIRST_S)
         self.assertEqual(self.store.list()[0].status(self.clock()), 'suspended')
+        self.assertFalse(self.signed_in())              # the session has hours left, and ends
         self.assertEqual(self.trail('key_revoked'), [])
 
     def test_after_the_new_token_is_stored(self):
