@@ -694,18 +694,21 @@ def _preview_changes_engine(host):
 
 
 def _preview_problem(options, engine):
-    """The Status page's sentence about the live preview on whisper-server (#208): why there is
-    none, or that it runs as q8_0; '' when there is nothing to say, also while the PyTorch preview
-    (#71) does the work instead, or with the status window off (nothing would show it)."""
-    from whisperwriter import whisper_stream
+    """The Status page's sentence about the live preview (#208): why there is none, or that it runs
+    as q8_0 because f16 did not fit; '' when there is nothing to say.
+
+    The preview is on for everybody (#235, maintainer 2026-12-23), so a reason is named here only when
+    a click can help (whispercpp_preview.need gives a fix). What no click changes, such as a computer
+    without a GPU, is said under the switch alone. No model at all has its own notice on the page."""
     from whisperwriter import whispercpp_preview
-    on = (ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True
-          and ConfigManager.get_config_value('misc', 'status_indicator') is not False)
-    state = whispercpp_preview.state(options, on, engine)
-    text = whispercpp_preview.text(state)
-    if text and whispercpp_preview.leaves_it_to_pytorch(state) and whisper_stream.available():
+    needed = whispercpp_preview.need(
+        options, ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
+        ConfigManager.get_config_value('misc', 'status_indicator') is not False, engine)
+    if needed.state.ready:
+        return whispercpp_preview.text(needed.state)
+    if needed.fix is None or needed.state.reason == whispercpp_preview.NO_MODEL:
         return ''
-    return text
+    return whispercpp_preview.need_text(needed)
 
 
 # How long the Status page's sentence about the preview holds while nothing it knows of changed: a

@@ -399,7 +399,7 @@ class TheState(Files):
         self.cm = self.configure(Q8)
         options = self.cm.config['model_options']
         with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertIn(ADAPTER, main._preview_problem(options, None))
+            self.assertIn('one more file for the model r7.1', main._preview_problem(options, None))
         with mock.patch.object(whisper_stream, 'available', return_value=True):
             self.assertEqual(main._preview_problem(options, None), '')
 

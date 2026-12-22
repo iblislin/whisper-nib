@@ -621,22 +621,55 @@ class TheStatusPage(twp.Files):
         work, done = jobs.pop()
         done(work(), None)
         host.settings_window.refresh_status.assert_called_once_with()
-        self.assertIn(ADAPTER, ask())
+        self.assertIn('模型 r7.1 的一個額外檔案', ask())
         self.assertEqual(jobs, [])
         clock[0] += main.PREVIEW_PROBLEM_KEEP_S + 1
-        self.assertIn(ADAPTER, ask(), 'the last answer meanwhile')
+        self.assertIn('模型 r7.1 的一個額外檔案', ask(), 'the last answer meanwhile')
         self.assertEqual(len(jobs), 1)
         options['use_api'] = True       # a change is asked about at once
         ask()
         self.assertEqual(len(jobs), 2)
 
-    def test_with_the_status_window_off_it_says_nothing(self):
+    def test_it_names_only_what_a_click_can_help(self):
+        # maintainer, 2026-12-23: the preview is on for everybody, so a computer without a GPU is not
+        # told about it on this page for ever
         without_pytorch(self)
-        self.put(Q8)
         self.cm = self.configure(Q8)
-        self.assertTrue(main._preview_problem(self.cm.config['model_options'], None))
-        self.cm.config['misc']['status_indicator'] = False
-        self.assertEqual(main._preview_problem(self.cm.config['model_options'], None), '')
+        options, misc = self.cm.config['model_options'], self.cm.config['misc']
+
+        def says(engine=None):
+            return main._preview_problem(options, engine)
+        self.assertEqual(says(), '', 'no model: the page has a notice of its own')
+        self.put(Q8, R4_Q8)
+        self.assertIn('r7.1', says())                               # the adapter
+        misc['status_indicator'] = False
+        self.assertIn('顯示狀態視窗', says())
+        misc['whisper_stream_preview'] = False
+        self.assertEqual(says(), '')
+        misc.update(status_indicator=True, whisper_stream_preview=True)
+        options['whispercpp']['model_path'] = self.path(R4_Q8)
+        self.assertIn('支援的是 r7.1', says())                       # another model
+        options['whispercpp']['model_path'] = self.path(Q8)
+
+        def engine(**kw):
+            return SimpleNamespace(**{'opts': {'model_path': self.path(Q8), 'use_gpu': True},
+                                      'preview': None, 'vendor': 'amd', 'serves_preview': True, **kw})
+        self.assertIn('r7.1', says(engine()))                       # control for the next two
+        self.assertEqual(says(engine(vendor='cpu')), '')
+        self.assertEqual(says(engine(serves_preview=False)), '')
+        for path, value in (('common', {'language': 'en'}), ('whispercpp', {'device': 'cpu'}),
+                            ('local', {'backend': 'ctranslate2'})):
+            with self.subTest(path), mock.patch.dict(options[path], value):
+                self.assertEqual(says(), '')
+        with mock.patch.dict(options, {'use_api': True}):
+            self.assertEqual(says(), '')
+
+    def test_it_still_says_that_q8_0_runs_instead_of_f16(self):
+        without_pytorch(self)
+        self.put(Q8, F16, ADAPTER)
+        engine = self.start(precision='f16', stream={F16: {'fail': [-4, 'buffers']}},
+                            using='Vulkan0', device_lines=VULKAN)
+        self.assertIn('q8_0', main._preview_problem(self.cm.config['model_options'], engine))
 
 
 if __name__ == '__main__':
