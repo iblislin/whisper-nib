@@ -905,7 +905,7 @@ class UsageViewTest(AccountsCase):
 
     def test_the_summary_is_header_labelled_in_fomantic_classes(self):
         page = self.admin_page()
-        self.assertIn('<table class="ui compact celled striped unstackable table" '
+        self.assertIn('<table class="ui compact celled striped unstackable table app-stack" '
                       'id="usage-summary">', page)
         for label in ('Requests', 'Succeeded', 'Refused (401/403)', 'Over limit (429)',
                       'Busy (503)', 'Upstream error', 'Invalid', 'Audio (s)',
@@ -1042,7 +1042,8 @@ class AdminTest(AccountsCase):
         self.accounting.record_usage(bobs.id, 12.5, 1.0, 200)
         self.accounting.record_usage(bobs.id, 7.5, 1.0, 500)
         page = self.alice.get('/admin').text
-        self.assertRegex(page, r'<td class="right aligned">2</td>\s*<td class="right aligned">20\.0</td>')
+        self.assertRegex(page, r'<td class="right aligned" data-label="Requests">2</td>\s*'
+                               r'<td class="right aligned" data-label="Audio \(s\)">20\.0</td>')
         self.assertIn('sign_in', page)
         self.assertIn('key_issued', page)
 
@@ -1508,8 +1509,10 @@ class FomanticPagesTest(AccountsCase):
     def test_landing_menu_offers_only_the_sign_in_providers(self):
         page = Page(self.signed_out.text)
         links = page.with_classes('item', tag='a')
+        # ... and the language switch (tests/test_accounts_i18n.py)
         self.assertEqual(sorted(a['href'] for _, a in links),
-                         ['/login/corp', '/login/entra', '/login/gitlab'])
+                         ['/language/zh_TW?page=home', '/login/corp', '/login/entra',
+                          '/login/gitlab'])
         self.assertEqual(page.with_classes('item', tag='button'), [])
         self.assertEqual(page.with_classes('item', tag='form'), [])
 

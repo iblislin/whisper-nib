@@ -1,0 +1,468 @@
+# Traditional Chinese (Taiwan) for the WhisperNib account service pages.
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Updated by tools/update_accounts_translations.py; the wording follows the desktop app's
+# (translations/whisperwriter_zh_TW.ts).
+msgid ""
+msgstr ""
+"Project-Id-Version: WhisperNib account service 1\n"
+"Report-Msgid-Bugs-To: iblis@apache.org\n"
+"POT-Creation-Date: 2026-12-22 19:59+0800\n"
+"PO-Revision-Date: 2026-12-22 20:00+0800\n"
+"Last-Translator: Iblis Lin\n"
+"Language: zh_TW\n"
+"Language-Team: zh_TW\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: accounts/app.py
+msgid "(none)"
+msgstr "（無）"
+
+#: accounts/templates/admin.html accounts/templates/audit_row.html
+msgid "Action"
+msgstr "動作"
+
+#: accounts/templates/admin.html accounts/templates/audit_row.html
+msgid "Actor"
+msgstr "操作者"
+
+#: accounts/app.py
+msgid "Admin"
+msgstr "管理"
+
+#: accounts/app.py accounts/templates/admin.html
+msgid "Administration"
+msgstr "系統管理"
+
+#: accounts/templates/admin.html
+msgid "All keys"
+msgstr "所有金鑰"
+
+#: accounts/templates/usage_mine.html
+msgid "All your keys together, by UTC day: counts and durations only."
+msgstr "你所有金鑰合計，以 UTC 日期計：只有次數與時間長度。"
+
+#: accounts/templates/app_consent.html
+msgid "Allow"
+msgstr "允許"
+
+#: accounts/app.py accounts/templates/admin.html accounts/templates/admin_row.html
+msgid "Audio (s)"
+msgstr "音訊（秒）"
+
+#: accounts/templates/message.html
+msgid "Back to the start"
+msgstr "回到首頁"
+
+#: accounts/app.py
+msgid "Busy (503)"
+msgstr "忙碌（503）"
+
+#: accounts/templates/app_consent.html
+msgid "Cancel"
+msgstr "取消"
+
+#: accounts/templates/landing.html
+msgid "Choose your sign-in provider in the menu."
+msgstr "請在選單中選擇登入方式。"
+
+#: accounts/app.py accounts/templates/app_consent.html
+msgid "Connect the WhisperNib app"
+msgstr "連接 WhisperNib 程式"
+
+#: accounts/templates/new_key.html
+msgid "Copy it now: it is shown only once and cannot be recovered."
+msgstr "請現在複製：金鑰只顯示這一次，之後無法找回。"
+
+#: accounts/templates/usage_admin.html
+msgid ""
+"Counts and durations only, by UTC day: never what anyone said. Processing time is the time from "
+"sending the audio to the backend until the text came back; with one decode at a time it "
+"approximates the GPU (or CPU) time the request occupied. Tokens are an estimate from the text."
+msgstr ""
+"以 UTC 日期計，只有次數與時間長度，不記錄任何人說的內容。處理時間是把音訊送到後端、到文字回傳為止的時間；一次只解碼一個請求時，約等於該請求占用的 GPU（或 CPU）時間。Token "
+"數是依文字估算的。"
+
+#: accounts/templates/keys.html
+msgid "Create a key"
+msgstr "建立金鑰"
+
+#: accounts/templates/keys.html
+msgid "Create key"
+msgstr "建立金鑰"
+
+#: accounts/templates/key_row.html accounts/templates/keys.html
+msgid "Created"
+msgstr "建立時間"
+
+#: accounts/templates/admin.html accounts/templates/audit_row.html
+msgid "Detail"
+msgstr "詳細資料"
+
+#: accounts/app.py
+msgid "Device"
+msgstr "裝置"
+
+#: accounts/app.py
+msgid "Error"
+msgstr "錯誤"
+
+#: accounts/templates/key_row.html accounts/templates/keys.html
+msgid "Expires"
+msgstr "到期時間"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Expires after (days, 1–{max})"
+msgstr "有效期限（天，1–{max}）"
+
+#: accounts/app.py
+msgid "Expires after (days, empty for never)"
+msgstr "有效期限（天，留空表示永不到期）"
+
+#: accounts/app.py
+msgid "Expiry must be a number of days."
+msgstr "有效期限必須是天數。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Expiry must be between 0 and {max} days."
+msgstr "有效期限必須大於 0 天，且不超過 {max} 天。"
+
+#: accounts/app.py
+msgid "Failed"
+msgstr "失敗"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Give the key a name of 1 to {max} characters."
+msgstr "請給金鑰一個 1 到 {max} 個字元的名稱。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Give the key a name of 1 to {max} printable characters."
+msgstr "請給金鑰一個 1 到 {max} 個可顯示字元的名稱。"
+
+#: accounts/app.py
+msgid "Identity provider problem"
+msgstr "身分提供者發生問題"
+
+#: accounts/templates/app_consent.html
+msgid "If you did not just press Sign in in the WhisperNib app, press Cancel."
+msgstr "如果你剛才沒有在 WhisperNib 程式按「登入」，請按「取消」。"
+
+#: accounts/app.py
+msgid "Invalid"
+msgstr "無效"
+
+#: accounts/templates/app_consent.html
+msgid "It works for $lifetime. You can revoke it at any time on the Keys page."
+msgstr "這把金鑰的有效期限是 $lifetime，可隨時在「金鑰」頁撤銷。"
+
+#: accounts/templates/admin.html accounts/templates/admin_row.html accounts/templates/key_row.html
+#: accounts/templates/keys.html
+msgid "Key"
+msgstr "金鑰"
+
+#: accounts/templates/new_key.html
+msgid "Key $name created"
+msgstr "已建立金鑰 $name"
+
+#: accounts/app.py
+msgid "Keys"
+msgstr "金鑰"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Keys last at most {days} days."
+msgstr "金鑰最長有效 {days} 天。"
+
+#: accounts/app.py
+msgid "Keys used"
+msgstr "使用的金鑰數"
+
+#: accounts/app.py
+msgid "Last 30 days"
+msgstr "最近 30 天"
+
+#: accounts/app.py
+msgid "Last 7 days"
+msgstr "最近 7 天"
+
+#: accounts/templates/base.html
+msgid "Main"
+msgstr "主選單"
+
+#: accounts/app.py
+msgid "Model"
+msgstr "模型"
+
+#: accounts/templates/usage_admin.html
+msgid "Models and devices, last $chart_days days"
+msgstr "最近 $chart_days 天的模型與裝置"
+
+#: accounts/templates/admin.html accounts/templates/admin_row.html accounts/templates/key_row.html
+#: accounts/templates/keys.html
+msgid "Name"
+msgstr "名稱"
+
+#: accounts/templates/app_consent.html
+msgid "Name for this key"
+msgstr "這把金鑰的名稱"
+
+#: accounts/app.py
+msgid "Not allowed"
+msgstr "不允許"
+
+#: accounts/app.py
+msgid "Not found"
+msgstr "找不到"
+
+#: accounts/app.py
+msgid "Over limit (429)"
+msgstr "超過上限（429）"
+
+#: accounts/app.py accounts/templates/admin.html accounts/templates/admin_row.html
+msgid "Owner"
+msgstr "擁有者"
+
+#: accounts/app.py
+msgid "Period"
+msgstr "期間"
+
+#: accounts/app.py
+msgid "Please wait a minute and try again."
+msgstr "請等一分鐘再試。"
+
+#: accounts/app.py
+msgid "Processing (s)"
+msgstr "處理（秒）"
+
+#: accounts/app.py
+msgid "Queue wait (s)"
+msgstr "排隊（秒）"
+
+#: accounts/templates/admin.html
+msgid "Recent audit events"
+msgstr "最近的稽核記錄"
+
+#: accounts/app.py
+msgid "Refused (401/403)"
+msgstr "拒絕（401/403）"
+
+#: accounts/app.py accounts/templates/admin.html accounts/templates/admin_row.html
+msgid "Requests"
+msgstr "請求數"
+
+#: accounts/templates/usage_admin.html
+msgid "Requests per day, last $chart_days days"
+msgstr "最近 $chart_days 天的每日請求數"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Requests per day, last {days} days (UTC)"
+msgstr "最近 {days} 天的每日請求數（UTC）"
+
+#: accounts/app.py
+msgid "Revoke"
+msgstr "撤銷"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Showing the newest {shown} of {total} keys."
+msgstr "顯示最新的 {shown} 把金鑰，共 {total} 把。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Showing the top {shown} of {total} users."
+msgstr "顯示前 {shown} 名使用者，共 {total} 名。"
+
+#: accounts/app.py
+msgid "Sign in"
+msgstr "登入"
+
+#: accounts/templates/app_sign_in.html
+msgid "Sign in to connect the WhisperNib app"
+msgstr "登入以連接 WhisperNib 程式"
+
+#: accounts/templates/landing.html
+msgid ""
+"Sign in with your account to create and manage the API keys that the WhisperNib app uses to reach"
+" this transcription server."
+msgstr "用你的帳號登入，建立與管理 WhisperNib 程式連接這台轉寫伺服器所用的 API 金鑰。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "Sign in with {provider}"
+msgstr "使用 {provider} 登入"
+
+#: accounts/templates/sign_out.html
+msgid "Sign out"
+msgstr "登出"
+
+#: accounts/app.py
+msgid "Sign-in did not complete"
+msgstr "登入沒有完成"
+
+#: accounts/templates/keys.html
+msgid "Signed in as $identity."
+msgstr "目前登入身分：$identity。"
+
+#: accounts/app.py
+msgid "Something was wrong with the request. Please start again."
+msgstr "這次請求有問題，請重新開始。"
+
+#: accounts/app.py
+msgid "Something went wrong."
+msgstr "發生問題。"
+
+#: accounts/templates/admin.html accounts/templates/admin_row.html accounts/templates/key_row.html
+#: accounts/templates/keys.html
+msgid "Status"
+msgstr "狀態"
+
+#: accounts/app.py
+msgid "Succeeded"
+msgstr "成功"
+
+#: accounts/templates/admin.html accounts/templates/audit_row.html
+msgid "Target"
+msgstr "對象"
+
+#: accounts/app.py
+msgid "That is not how this page is used."
+msgstr "這個頁面不能這樣使用。"
+
+#: accounts/templates/app_consent.html
+msgid "The WhisperNib app on $device is asking for an API key for $identity."
+msgstr "$device 上的 WhisperNib 程式要求取得 $identity 的 API 金鑰。"
+
+#: accounts/templates/app_sign_in.html
+msgid ""
+"The WhisperNib app on $device wants an API key. Sign in with your account first; you will be "
+"asked to confirm before anything is handed over."
+msgstr "$device 上的 WhisperNib 程式需要一把 API 金鑰。請先用你的帳號登入；交出任何東西之前會先請你確認。"
+
+#: accounts/templates/keys.html
+msgid ""
+"The full key is shown once, right after you create it. Only a hash is kept, so it cannot be shown"
+" again."
+msgstr "完整的金鑰只在建立後顯示一次。伺服器只保存雜湊值，無法再次顯示。"
+
+#: accounts/app.py
+msgid "The identity provider did not answer properly. Please try again later."
+msgstr "身分提供者沒有正確回應，請稍後再試。"
+
+#: accounts/templates/app_consent.html
+msgid ""
+"The key goes only to the program on that computer that is waiting at $origin. It is never shown "
+"here and never put in a link."
+msgstr "金鑰只會交給那台電腦上正在 $origin 等待的程式，不會顯示在這裡，也不會放進任何連結。"
+
+#: accounts/app.py
+msgid "There is nothing here."
+msgstr "這裡沒有任何內容。"
+
+#: accounts/app.py
+msgid ""
+"This request replaced an earlier request from the WhisperNib app that was still waiting. Check "
+"the device name and address below."
+msgstr "這個請求取代了 WhisperNib 程式先前仍在等待中的請求。請核對下面的裝置名稱與位址。"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "This server limits keys to {days} days."
+msgstr "這台伺服器限制金鑰最長 {days} 天。"
+
+#: accounts/templates/admin.html accounts/templates/audit_row.html
+msgid "Time (UTC)"
+msgstr "時間（UTC）"
+
+#: accounts/app.py
+msgid "Today"
+msgstr "今天"
+
+#: accounts/app.py
+msgid "Tokens (est.)"
+msgstr "Token 數（估計）"
+
+#: accounts/app.py
+msgid "Too many requests"
+msgstr "請求太頻繁"
+
+#: accounts/app.py
+msgid "Upstream error"
+msgstr "後端錯誤"
+
+#: accounts/templates/usage_admin.html
+msgid "Usage"
+msgstr "用量"
+
+#: accounts/templates/usage_admin.html
+msgid "Users by processing time, last $chart_days days"
+msgstr "最近 $chart_days 天的使用者（依處理時間排序）"
+
+#: accounts/templates/landing.html
+msgid "WhisperNib API keys"
+msgstr "WhisperNib API 金鑰"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "You already hold the most active keys allowed ({max}); revoke one first."
+msgstr "你持有的有效金鑰已達上限（{max} 把），請先撤銷一把。"
+
+#: accounts/app.py
+msgid "You are not allowed to do that."
+msgstr "你沒有權限執行這個動作。"
+
+#: accounts/templates/keys.html
+msgid "Your API keys"
+msgstr "你的 API 金鑰"
+
+#: accounts/app.py
+msgid "Your keys"
+msgstr "你的金鑰"
+
+#: accounts/templates/usage_mine.html
+msgid "Your usage"
+msgstr "你的用量"
+
+#: accounts/app.py
+msgid "active"
+msgstr "有效"
+
+#: accounts/app.py
+msgid "expired"
+msgstr "已到期"
+
+#: accounts/templates/usage_admin.html
+msgid "failed"
+msgstr "失敗"
+
+#: accounts/app.py
+msgid "revoked"
+msgstr "已撤銷"
+
+#: accounts/templates/usage_admin.html
+msgid "succeeded"
+msgstr "成功"
+
+#: accounts/app.py
+msgid "unknown device"
+msgstr "未知裝置"
+
+#: accounts/app.py
+#, python-brace-format
+msgid "{days} day"
+msgid_plural "{days} days"
+msgstr[0] "{days} 天"
+
+#: accounts/chart.py
+#, python-brace-format
+msgid "{day}: {requests} requests, {failed} failed"
+msgstr "{day}：{requests} 次請求，{failed} 次失敗"
+

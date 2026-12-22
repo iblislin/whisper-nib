@@ -39,8 +39,11 @@ RUN python -m venv /opt/venv \
          -r requirements.txt -r requirements-accounts.txt
 
 # Collect the licence files of the installed Python packages for /licenses (written once the
-# build knows what was installed, so it cannot drift from the two lock files).
+# build knows what was installed, so it cannot drift from the two lock files). Babel also carries
+# the Unicode CLDR data, whose licence sits beside the data, not in its dist-info.
 RUN mkdir -p /licenses/python-packages \
+    && cp /opt/venv/lib/python3.14/site-packages/babel/locale-data/LICENSE.unicode \
+          /licenses/LICENSE-Unicode-CLDR.txt \
     && /opt/venv/bin/python -m pip list --format=freeze > /licenses/python-packages.txt \
     && for d in /opt/venv/lib/python3.14/site-packages/*.dist-info; do \
          name="$(basename "$d" .dist-info)"; \
