@@ -43,7 +43,8 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   step claims, {"cut_at": S} where a piece is cut (default 25.0), {"fail_feed": N} /
                   {"die_feed": N} the Nth feed answers 500 / kills the process, {"hang_while": path}
                   holds every /stream request while that file exists, {"garble_feed": N} answers the
-                  Nth feed with text that is not JSON, {"cancel_s": N} answers a cancel that late
+                  Nth feed with text that is not JSON, {"cancel_s": N} answers a cancel that late,
+                  {"first_step_ms": N} is the time the take's first step claims
     infer_while   path: a non-probe /inference runs while that file exists, and its end is recorded
     exit_plain_gpu bool: exit with status 6 when started on a GPU without --stream-adapter
     progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
@@ -224,9 +225,12 @@ class FakeStream:
                 while self.cancelled < current and time.monotonic() < until:
                     time.sleep(0.005)
                 cut = need(self.step) >= 26.0
+                block_ms = self.run.get('step_ms', 1.0)
+                if self.blocks == 0:
+                    block_ms = self.run.get('first_step_ms', block_ms)
                 steps.append({'event': 'cut' if cut else 'block', 'piece': self.piece,
-                              'step': self.step, 'block_ms': self.run.get('step_ms', 1.0),
-                              'decoder_ms': 0.5, 'passes': 1})
+                              'step': self.step, 'block_ms': block_ms, 'decoder_ms': 0.5,
+                              'passes': 1})
                 self.blocks += 1
                 self.step += 1
                 if cut:

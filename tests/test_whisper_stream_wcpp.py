@@ -258,6 +258,32 @@ class Failure(Case):
         self.end(engine, worker, emitted, seconds=12.1)
         self.assertEqual([e['take'] for e in self.posts('cancel')], [1])
 
+    def test_one_slow_step_and_the_backlog_after_it_do_not_end_the_preview(self):
+        # Measured on Vulkan: one step of the first take after a start took 4.8 s. The sound that
+        # waited comes back as several steps of one feed; each counts by its own time, not the feed's.
+        engine = self.engine(stream_run={'first_step_ms': 5000.0, 'step_ms': 700.0,
+                                         'hang_while': self.hang})
+        worker, emitted = self.worker(engine)
+        self.set_hang(True)
+        self.say(worker, 4.05)
+        self.wait(lambda: self.posts('begin'), 'the begin')
+        self.set_hang(False)
+        self.wait(lambda: len(emitted) == 1, 'the slow step')
+        for steps in (5, 9):        # twice 8 s of sound that waits while the server is busy
+            before = len(self.posts('feed'))
+            self.set_hang(True)
+            self.say(worker, 2.01)
+            self.wait(lambda: len(self.posts('feed')) == before + 1, 'the feed that is held')
+            self.say(worker, 6.0)
+            self.set_hang(False)
+            self.wait(lambda: emitted[-1] == (C * steps, P), f'{steps} steps')
+        self.assertEqual(worker.step_seconds, [5.0005] + [0.7005] * 8)
+        self.assertEqual([final for final, _ in emitted], [C, C * 2, C * 5, C * 6, C * 9],
+                         'three steps in one feed, twice, and no text lost')
+        self.assertFalse(worker.failed)
+        self.say(worker, 2.01)
+        self.wait(lambda: emitted[-1] == (C * 10, P), 'the preview to go on')
+
     def test_steps_within_the_budget_go_on(self):
         engine = self.engine(stream_run={'step_ms': 1999.0})
         worker, emitted = self.worker(engine)
