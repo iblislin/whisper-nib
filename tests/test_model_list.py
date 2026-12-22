@@ -439,7 +439,9 @@ class Placement(ListCase):
                                  ('model_options', 'local', 'model_path'): 'ct2_model_list',
                                  ('model_options', 'api', 'api_key'): 'api_account',
                                  # #235: what the live preview still needs, no list
-                                 ('misc', 'whisper_stream_preview'): 'preview_needs'})
+                                 ('misc', 'whisper_stream_preview'): 'preview_needs',
+                                 # #255: what the style's parts start from, no list
+                                 ('misc', 'status_style_custom'): 'style_parts'})
 
     def test_the_download_folder_and_open_folder(self):
         label = self.list.folder_label

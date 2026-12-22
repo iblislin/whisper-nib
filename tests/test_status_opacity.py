@@ -118,7 +118,11 @@ class TheRow(unittest.TestCase):
 
     def test_the_row_follows_the_position_and_the_preview_button_follows_the_slider(self):
         fields = [p for kind, p in tab_order(self.window, 'recording_options') if kind == 'field']
-        self.assertEqual(fields[fields.index('misc.status_position') + 1], PATH)
+        # (#255: after the style, which stands beside the position, and the style's parts)
+        between = fields[fields.index('misc.status_position') + 1:fields.index(PATH)]
+        self.assertEqual(between, ['misc.status_style', 'misc.status_style_custom',
+                                   'misc.status_waveform', 'misc.status_ripples',
+                                   'misc.status_ripple_waves', 'misc.status_ripples_follow_voice'])
         button = self.setting.field.action_buttons[0]
         self.assertTrue(self.setting.field.isAncestorOf(button))      # in the field's row (#56)
         self.assertEqual(button.text(), '預覽')
