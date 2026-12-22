@@ -24,6 +24,10 @@ another control. A container that is as narrow as the toggle, with no padding of
 hang over its own slot as well, up to an ancestor that has the room (a `Field`, a page): make it an
 `InkRoom`. `tests/test_toggle_ink.py` looks at every toggle of the app and fails when one is cut.
 
+All of this is the app's until fomantic-qt #55 (FormField places a control by its `box_rect()` and
+gives its ink margin room). Then `_ToggleForm` and the margins of `_Host` in `form.py` go, and so does
+`Toggle.moveEvent`; an `InkRoom` outside a FormField goes when #55 has a helper for it.
+
 `paint_toggle` and `toggle_size` are fomantic-qt's, for an item delegate that draws a toggle in
 a cell with no widget behind it (the list editor's toggle column).
 """
@@ -39,14 +43,18 @@ __all__ = ['InkColumn', 'InkOverhang', 'InkRoom', 'Toggle', 'paint_toggle', 'tog
 class InkOverhang:
     """Mixin, before the widget class: the widget is larger than the slot its layout gives it, by the
     ink margin on every side. Its size hints are the slot's, so no layout sees the difference; what
-    the margin holds is painted over the padding around the slot."""
+    the margin holds is painted over the padding around the slot.
+
+    Qt calls these overrides in the middle of a layout pass, where an exception ends the process
+    (PySide leaves it set and the next override crashes). So they only do sums on constants, and no
+    name of this class may hide one of the widget's: the first draft had a method `margins`, which
+    is a tuple in fomantic-qt's BoxWidget."""
 
     _fitted = QRect()       # the geometry `_fit` gave, to tell a layout's own from it
     _fitting = False
 
     def _ink(self):
-        """The ink margin (top, right, bottom, left), in px. (Not `margins`: a fomantic-qt widget has
-        an attribute of that name.)"""
+        """The ink margin (top, right, bottom, left), in px."""
         return toggle_ink_margins()
 
     def _overhangs(self):
@@ -170,7 +178,7 @@ class Toggle(InkOverhang, Checkbox):
         super().moveEvent(event)
         # fomantic-qt 0.14.1's FormField puts the label box at the top of its label row, so the ink
         # margin is above the field and cut: at 125 % and 150 % that takes a row of pixels off the
-        # lane. Until the FormField leaves room there, the toggle stays inside it, 1 px lower (#249).
+        # lane. Until it leaves room there (fomantic-qt #55) the toggle stays inside, 1 px lower (#249).
         if self._in_label_row() and self.y() < 0:
             self.move(self.x(), 0)
 

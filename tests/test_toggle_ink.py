@@ -24,13 +24,15 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from fomantic_qt.checkbox import Checkbox  # noqa: E402
+from fomantic_qt.form import FormField  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter.ui.widgets.form import Field  # noqa: E402
-from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
+from whisperwriter.ui.widgets.toggle import InkColumn, InkOverhang, InkRoom, Toggle  # noqa: E402
 
 SCALES = ('1.0', '1.25', '1.5')
 PROBE = os.path.join(REPO, 'tests', 'fixtures', 'toggle_ink_probe.py')
@@ -129,6 +131,21 @@ class TheRoomCostsNothing(unittest.TestCase):
         self.addCleanup(plain.deleteLater)
         for size in ('sizeHint', 'minimumSizeHint'):
             self.assertEqual(getattr(field, size)().height(), getattr(plain, size)().height(), size)
+
+
+class NoNameHidesAnother(unittest.TestCase):
+    """A method `margins` in the mixin hid BoxWidget's tuple `margins`: `heightForWidth` raised in the
+    middle of Qt's layout pass, and an exception there ends the process with a segmentation fault."""
+
+    QT_OVERRIDES = {'sizeHint', 'minimumSizeHint', 'heightForWidth', 'moveEvent', 'resizeEvent'}
+
+    def test_the_overhang_hides_only_the_qt_methods_it_overrides(self):
+        own = {name for name in vars(InkOverhang) if not name.startswith('__')}
+        self.assertLessEqual(self.QT_OVERRIDES, own, 'control: the overrides are found')
+        self.assertTrue(hasattr(FormField, 'margins'), 'control: the name that was hidden')
+        for widget in (Checkbox, FormField, QWidget):
+            hidden = {name for name in own if hasattr(widget, name)}
+            self.assertEqual(hidden, self.QT_OVERRIDES, widget.__name__)
 
 
 if __name__ == '__main__':

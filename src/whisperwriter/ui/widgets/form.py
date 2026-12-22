@@ -71,7 +71,7 @@ class _Host(QWidget):
 
 
 class _ToggleForm(InkOverhang, FormField):
-    """The FormField of a toggle field."""
+    """The FormField of a toggle field, until fomantic-qt #55 (see ui/widgets/toggle.py)."""
 
     def minimumSizeHint(self):  # noqa: N802
         # FormField takes the height from `self.sizeHint()`, which is the slot's already
