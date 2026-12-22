@@ -254,7 +254,7 @@ class MirrorJobStatic(unittest.TestCase):
     def test_the_job_exists_and_waits_for_the_build(self):
         self.assertIsNotNone(self.job)
         needs = self.job['needs']
-        self.assertEqual({needs} if isinstance(needs, str) else set(needs), {'msi'})
+        self.assertEqual({needs} if isinstance(needs, str) else set(needs), {'release'})
 
     def test_it_runs_only_for_a_v_tag_never_a_win_v_one_or_a_branch(self):
         condition = str(self.job['if'])
@@ -313,8 +313,10 @@ class MirrorJobStatic(unittest.TestCase):
         # a win-v tag starts the same build and publishes the same release as before; only a v tag
         # asks for a mirror
         self.assertEqual(self.wf['jobs']['msi'].get('if'), None)
-        publish = [s for s in self.wf['jobs']['msi']['steps'] if s.get('name', '').startswith('Publish the MSIs')]
-        self.assertEqual(publish[0]['if'], "steps.v.outputs.release == 'true'")
+        release = self.wf['jobs']['release']
+        self.assertEqual(release['if'], "needs.msi.outputs.release == 'true'")
+        self.assertEqual([s['name'] for s in release['steps'] if s.get('name', '').startswith('Publish the MSIs')],
+                         ['Publish the MSIs, source zip, checksums and notes'])
 
 
 class StopAt040(unittest.TestCase):
