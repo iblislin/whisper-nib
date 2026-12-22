@@ -1,0 +1,341 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The round status label (#255): a disc with the logo in the middle, and what moves in and around it.
+
+`RoundFace` only draws and keeps what is drawn: the ripples on their way and where the waveform's
+write position is. `RecIndicator` owns the window, the states, the colours, the levels and the one
+repaint timer; it pushes levels in, asks `tick()` which part of the window has changed, and calls
+`paint()`.
+
+While recording the disc shows the voice in one or both of two ways:
+
+- the waveform runs around the logo: a write position goes round like a second hand (one turn is
+  the level buffer, 3 s), the bars it leaves behind grow outward only and fade with their age;
+- ripples leave the disc (`voice_ripples.py`): each starts at a stressed syllable. They are drawn
+  outside the disc only, so the disc itself does not have to be painted again for them.
+
+When neither can be shown, a LEVEL RING takes their place, a white circle around the logo that is
+thicker the louder the voice: with ripples alone and no compositor (a masked window cannot fade to
+nothing), or with both parts switched off. A label that shows nothing of the voice would look the
+same with a dead microphone.
+
+Less motion asked for: no ripples and no turning waveform; the level ring stands still and only
+changes between LEVEL_STEPS thicknesses, at most twice a second.
+
+Lengths are shares of the disc's radius or diameter, from the maintainer's draft.
+"""
+import math
+import random
+from collections import namedtuple
+
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QBrush, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
+
+from whisperwriter import icons
+from whisperwriter.ui.voice_ripples import (
+    MIN_GAP_S, Ripple, RippleTrigger, irregularity_of, reach,
+)
+from whisperwriter.ui.theme import BUTTON_TEXT_INVERTED, PROGRESS_GROOVE_FLOOR, PROGRESS_TRACK, RED
+from whisperwriter.ui.widgets.colour import qcolor
+
+DIAMETER_EM = 10                # of the base font: 170 px on the reference screen
+LOGO_HEIGHT = 0.62              # shares of the diameter: the logo alone ...
+LOGO_HEIGHT_IN_RING = 0.47      # ... and with something drawn around it
+WAVE_BASE = 0.63                # shares of the radius: where the bars stand ...
+WAVE_HEIGHT = 0.31              # ... and how far the tallest one reaches
+WAVE_QUIET = 0.07               # a level below this has no bar
+WAVE_PEN = 0.0125               # share of the diameter
+WAVE_FRESH = 5                  # the newest bars are fully white, the oldest has WAVE_OLDEST left
+WAVE_OLDEST = 0.2
+RING_RADIUS = 0.77              # the progress ring, and its width as a share of the diameter
+RING_PEN = 0.05
+LEVEL_BASE = 0.73               # the level ring's inner edge; its width in shares of the radius
+LEVEL_THIN, LEVEL_THICK = 0.03, 0.21
+LEVEL_STEPS = 4
+LEVEL_HOLD_S = 0.5
+RIPPLE_FILL, RIPPLE_EDGE = 0.34, 0.75       # opacity at full strength
+RIPPLE_PEN = 0.03               # share of the radius
+RIPPLE_DIP = 0.9                # the waves of a new ripple dip under the disc's edge, never deeper
+WHITE = BUTTON_TEXT_INVERTED
+
+
+class RoundFace:
+    def __init__(self, clock, rng=random):
+        self._clock = clock
+        self._rng = rng
+        self.trigger = RippleTrigger()      # kept from take to take: it learns the voice
+        self.style = None
+        self.outward = False                # ripples are drawn
+        self.still = False                  # less motion asked for
+        self.ripples = []
+        self._heard = 0                     # levels of this take: where the write position is
+        self._dirty = False                 # levels came in since the last tick
+        self._drawn_reach = 0.0             # how far the ripples of the last paint reached
+        self._level = 0.0                   # what the level ring shows, 0..1
+        self._loudest = 0.0                 # ... and what it will show at the next step
+        self._stepped_at = None
+        self._disc = None                   # (key, pixmap) of the disc and its logo
+        self._turn = {}                     # bars -> their directions
+
+    def configure(self, style, still, compositor):
+        """What the label about to be shown is made of."""
+        self.style = style
+        self.still = still
+        self.outward = style.ripples and compositor and not still
+        self.ripples = []
+
+    def start_take(self):
+        self.trigger.start_take()
+        self._heard = 0
+        self._level = self._loudest = 0.0
+        self._stepped_at = None
+        self.ripples = []
+
+    def shows_wave(self):
+        return self.style.wave and not self.still
+
+    def shows_level_ring(self):
+        return not self.shows_wave() and not self.outward
+
+    def reach(self):
+        """How much room the label needs around its centre, in disc radii."""
+        if not self.outward:
+            return 1.0
+        return reach(self.style.irregularity) + RIPPLE_PEN / 2
+
+    # -- the voice -----------------------------------------------------------------------------
+
+    def push(self, height):
+        """One level, as high as its bar is drawn (0..1)."""
+        self._heard += 1
+        self._dirty = True
+        self._loudest = max(self._loudest, min(1.0, self.trigger.loudness(height)))
+        start = self.trigger.push(height)
+        if start is None or not self.outward:
+            return
+        now = self._clock()
+        # levels that waited while the interface was busy arrive together: one ripple is enough
+        if self.ripples and now - self.ripples[-1].born < MIN_GAP_S / 2:
+            return
+        irregularity = irregularity_of(start.loudness, self.style.irregularity,
+                                       self.style.follows_voice)
+        self.ripples.append(Ripple(start, irregularity, now, self._rng))
+
+    def tick(self, centre, radius):
+        """One frame of the repaint timer: the part of the window that looks different now (a
+        QRegion, empty for none)."""
+        now = self._clock()
+        self.ripples = [r for r in self.ripples if r.progress(now) < 1.0]
+        changed = QRegion()
+        if self.ripples or self._drawn_reach:
+            far = max([self._drawn_reach] + [self._reach_of(r, now) for r in self.ripples])
+            # the ripples lie outside the disc (but for RIPPLE_DIP): leave out the square inside
+            changed = QRegion(_square(centre, far * radius + 2)) - QRegion(
+                _square(centre, RIPPLE_DIP * radius / math.sqrt(2) - 2))
+            if not self.ripples:
+                self._drawn_reach = 0.0
+        if self.shows_wave():
+            if self._dirty:
+                changed += QRegion(_square(centre, radius)) - QRegion(
+                    _square(centre, radius * WAVE_BASE / math.sqrt(2) - 2))
+        elif self.shows_level_ring() and self._step_level(now):
+            changed += QRegion(_square(centre, radius))
+        self._dirty = False
+        return changed
+
+    @staticmethod
+    def _reach_of(ripple, now):
+        waves = sum(z for _n, _p, _s, z in ripple.waves)
+        return ripple.radius(now) * (1 + 0.1 * ripple.irregularity * waves) + RIPPLE_PEN / 2
+
+    def _step_level(self, now):
+        """Move the level ring; whether it looks different."""
+        if self.still:
+            if self._stepped_at is not None and now - self._stepped_at < LEVEL_HOLD_S:
+                return False
+            self._stepped_at = now
+            level = math.ceil(self._loudest * LEVEL_STEPS - 0.5) / LEVEL_STEPS
+        else:
+            level = max(self._loudest, self._level * 0.8)       # up at once, down slowly
+            level = 0.0 if level < 0.01 else level
+        self._loudest = 0.0
+        if level == self._level:
+            return False
+        self._level = level
+        return True
+
+    # -- painting ------------------------------------------------------------------------------
+
+    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None):
+        """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
+        logo's. Recording: `shown`, the bars' heights, oldest first. Otherwise `ring` is the colour of
+        the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
+        it filled."""
+        dpr = painter.device().devicePixelRatioF()
+        painter.setRenderHint(QPainter.Antialiasing)
+        recording = bool(shown)
+        if recording and self.outward:
+            self._paint_ripples(painter, centre, radius)
+        alone = recording and not self.shows_wave() and not self.shows_level_ring()
+        disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING)
+        half = disc.width() / dpr / 2
+        painter.drawPixmap(QPointF(centre.x() - half, centre.y() - half), disc)
+        if recording and self.shows_wave():
+            self._paint_wave(painter, centre, radius, shown)
+        elif recording and self.shows_level_ring():
+            width = radius * (LEVEL_THIN + (LEVEL_THICK - LEVEL_THIN) * self._level)
+            self._circle(painter, centre, radius * LEVEL_BASE + width / 2, qcolor(WHITE), width)
+        elif not recording:
+            self._paint_ring(painter, centre, radius, ring, progress)
+
+    def _paint_ripples(self, painter, centre, radius):
+        now = self._clock()
+        self._drawn_reach = 0.0
+        painter.save()
+        painter.translate(centre)
+        for ripple in self.ripples:
+            fade = ripple.fade(now)
+            if fade <= 0.0:
+                continue
+            self._drawn_reach = max(self._drawn_reach, self._reach_of(ripple, now))
+            path = QPainterPath()           # filled between the disc and the front (odd-even)
+            outline = ripple.front(now)
+            if outline:
+                path.addPolygon(QPolygonF([QPointF(x * radius, y * radius) for x, y in outline]))
+                path.closeSubpath()
+            else:
+                r = ripple.radius(now) * radius
+                path.addEllipse(QPointF(0, 0), r, r)
+            edge = qcolor(WHITE)
+            edge.setAlphaF(RIPPLE_EDGE * fade)
+            colour = qcolor(RED)
+            colour.setAlphaF(RIPPLE_FILL * fade)
+            filled = QPainterPath(path)
+            filled.addEllipse(QPointF(0, 0), radius - 1, radius - 1)
+            painter.fillPath(filled, QBrush(colour))
+            painter.strokePath(path, QPen(edge, RIPPLE_PEN * radius))
+        painter.restore()
+
+    def _paint_wave(self, painter, centre, radius, shown):
+        count = len(shown)
+        directions = self._directions(count)
+        base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
+        head = self._heard % count
+        pen = QPen(qcolor(WHITE), max(1.0, WAVE_PEN * 2 * radius))
+        pen.setCapStyle(Qt.FlatCap)
+        colour = qcolor(WHITE)
+        for age in range(count):
+            height = tall * (min(1.0, shown[-1 - age]) - WAVE_QUIET)
+            if height <= 0.008 * radius:
+                continue
+            colour.setAlphaF(1.0 if age < WAVE_FRESH else 1.0 - age / count * (1 - WAVE_OLDEST))
+            pen.setColor(colour)
+            painter.setPen(pen)
+            dx, dy = directions[(head - age) % count]
+            painter.drawLine(QPointF(centre.x() + dx * base, centre.y() + dy * base),
+                             QPointF(centre.x() + dx * (base + height),
+                                     centre.y() + dy * (base + height)))
+
+    def _directions(self, count):
+        """The unit vectors of `count` places around the circle, from 12 o'clock, clockwise."""
+        if count not in self._turn:
+            self._turn[count] = [(math.sin(2 * math.pi * i / count), -math.cos(2 * math.pi * i / count))
+                                 for i in range(count)]
+        return self._turn[count]
+
+    def _paint_ring(self, painter, centre, radius, ring, progress):
+        width = RING_PEN * 2 * radius
+        r = RING_RADIUS * radius
+        self._circle(painter, centre, r, qcolor(PROGRESS_TRACK) if ring is None else ring, width)
+        if ring is None and progress:
+            painter.setPen(QPen(qcolor(PROGRESS_GROOVE_FLOOR), width, Qt.SolidLine, Qt.RoundCap))
+            painter.drawArc(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r), 90 * 16,
+                            -round(360 * 16 * progress))
+
+    @staticmethod
+    def _circle(painter, centre, radius, colour, width):
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(colour, width))
+        painter.drawEllipse(centre, radius, radius)
+
+    def _disc_pixmap(self, radius, dpr, fill, mark, logo):
+        """The disc with the logo in it: the same picture in nearly every frame, so it is kept."""
+        key = (radius, dpr, fill.rgba(), mark.rgba(), logo)
+        if self._disc is None or self._disc[0] != key:
+            half = math.ceil(radius) + 1
+            pixmap = QPixmap(round(2 * half * dpr), round(2 * half * dpr))
+            pixmap.setDevicePixelRatio(dpr)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(fill)
+            middle = pixmap.width() / dpr / 2
+            painter.drawEllipse(QPointF(middle, middle), radius, radius)
+            glyph = icons.flat_logo_pixmap(logo * 2 * radius, dpr, mark)
+            left = round((middle - glyph.width() / dpr / 2) * dpr) / dpr
+            top = round((middle - glyph.height() / dpr / 2) * dpr) / dpr
+            painter.drawPixmap(QPointF(left, top), glyph)
+            painter.end()
+            self._disc = (key, pixmap)
+        return self._disc[1]
+
+
+Layout = namedtuple('Layout', 'window centre canvas text')
+
+
+def side_of_text(position):
+    """The side of the disc a notice stands on: away from the screen's edge."""
+    return 'left' if position == 'right' else 'right'
+
+
+def centre_of(position, screen, margin, radius, reach):
+    """Where the disc's centre goes on `screen` (its available area): against the chosen edge,
+    `margin` in, or as far in as its ripples need so that nothing is cut off."""
+    inset = max(margin + math.ceil(radius), _canvas_half(radius, reach))
+    middle = screen.center()
+    if position == 'bottom':
+        return QPoint(middle.x(), screen.top() + screen.height() - inset)
+    if position == 'left':
+        return QPoint(screen.left() + inset, middle.y())
+    if position == 'right':
+        return QPoint(screen.left() + screen.width() - inset, middle.y())
+    return QPoint(middle.x(), screen.top() + inset)
+
+
+def text_room(position, screen, margin, centre, radius, gap):
+    """How wide a notice beside the disc may be."""
+    edge = centre.x() + math.ceil(radius) + gap
+    if side_of_text(position) == 'right':
+        return screen.left() + screen.width() - margin - edge
+    return 2 * centre.x() - edge - screen.left() - margin
+
+
+def lay_out(position, screen, centre, radius, reach, gap, text_size=None):
+    """Global rectangles: the window, the disc's centre, the square the disc and its ripples live in
+    (the same in every state, so nothing beside it moves), and the notice or None."""
+    half = _canvas_half(radius, reach)
+    canvas = QRect(centre.x() - half, centre.y() - half, 2 * half, 2 * half)
+    if text_size is None:
+        return Layout(canvas, centre, canvas, None)
+    width, height = text_size.width(), text_size.height()
+    away = math.ceil(radius) + gap
+    left = centre.x() + away if side_of_text(position) == 'right' else centre.x() - away - width
+    top = centre.y() - height // 2
+    top = max(screen.top(), min(top, screen.top() + screen.height() - height))
+    text = QRect(left, top, width, height)
+    return Layout(canvas.united(text), centre, canvas, text)
+
+
+def _canvas_half(radius, reach):
+    return math.ceil(radius * reach) + 1
+
+
+def _square(centre, half):
+    """The whole pixels of a square around `centre` (none for a negative half side)."""
+    if half <= 0:
+        return QRect()
+    left, top = math.floor(centre.x() - half), math.floor(centre.y() - half)
+    return QRect(left, top, math.ceil(centre.x() + half) - left, math.ceil(centre.y() + half) - top)
+

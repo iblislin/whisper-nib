@@ -90,11 +90,12 @@ import weakref
 from collections import deque, namedtuple
 
 from PySide6.QtCore import (
-    QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot,
+    QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation,
+    Slot,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF,
-    QGuiApplication, QImage, QPainter,
+    QGuiApplication, QImage, QPainter, QRegion,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 import shiboken6
@@ -108,6 +109,10 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.label_scale import label_scale
+from whisperwriter.ui.label_style import BAR
+from whisperwriter.ui.round_label import (
+    DIAMETER_EM, RoundFace, centre_of, lay_out, text_room,
+)
 from whisperwriter.ui.tokens import (
     DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, WATER_FPS, px, scaled,
 )
@@ -123,7 +128,7 @@ from whisperwriter.ui.theme import (
     PARTIAL_TEXT_OPACITY, PROGRESS_FILL_MS, PROGRESS_GROOVE_FLOOR, PROGRESS_GROOVE_RIM,
     PROGRESS_GROOVE_TRACK_INK, PROGRESS_GROOVE_WALL, PROGRESS_RADIUS_PX, PROGRESS_TINY_BAR_HEIGHT_EM,
     PROGRESS_TINY_FONT_EM, PULSE_MIN_OPACITY, PULSE_MS, RED, REC_WAVE_BAR_EM, REC_WAVE_GAP_EM,
-    REC_WAVE_INSET_EM, SEMANTIC_REM_PX,
+    REC_WAVE_INSET_EM, SEMANTIC_REM_PX, TEXT,
 )
 
 # Colours and lengths are theme tokens (ui/tokens.py, docs/ui-theme.md): RED is
@@ -166,6 +171,8 @@ STYLES = {
 }
 # Twice the base font: the badge was doubled from 13 pt at the user's request, 2026-10-08.
 FONT_SCALE = 2
+# The text of a notice beside a round label (#255), as a share of the label's font.
+ROUND_NOTICE_FONT = 30 / 35
 # The playful mode's font (#71): the font's file under assets/fonts/ and the family name it
 # carries (tools/subset_label_font.py sets both; tests/test_label_font.py pins them).
 LABEL_FONT_FILE = 'WhisperNibLabel-Light.ttf'
@@ -346,7 +353,8 @@ class RecIndicator(QWidget):
     def __init__(self, platform_name=None, compositor_probe=x11_compositor_running,
                  position_source=None, playful_source=None, phrase_chooser=None,
                  opacity_source=None, cursor_source=None, clock=None, today_source=None,
-                 random_source=None, transcript_font_source=None, transcript_typing_source=None):
+                 random_source=None, transcript_font_source=None, transcript_typing_source=None,
+                 style_source=None):
         """platform_name: Qt's platform plugin (default: the running one); compositor_probe:
         asked once, only on xcb (tests pass fakes for both); position_source: a callable
         returning the wanted POSITIONS value (default: the `misc.status_position` setting);
@@ -362,7 +370,8 @@ class RecIndicator(QWidget):
         the two inputs of the seasonal REC icon (#82), which tests pin; transcript_font_source:
         a callable returning TRANSCRIPT_FONTS' choice for the transcript box (default: the
         `misc.transcript_font` setting); transcript_typing_source: a callable returning the box's
-        typing step in ms per character (default: the `misc.transcript_typing_ms` setting)."""
+        typing step in ms per character (default: the `misc.transcript_typing_ms` setting);
+        style_source: a callable returning the LabelStyle (ui/label_style.py) of the next label shown."""
         super().__init__(None)
         platform_name = platform_name or QGuiApplication.platformName()
         self.masked = needs_mask(platform_name, compositor_probe() if platform_name == 'xcb' else True)
@@ -381,6 +390,10 @@ class RecIndicator(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, not self.masked)
         self.setFocusPolicy(Qt.NoFocus)
         self._scale = 1.0           # the label's size on its screen (#253), set by _present
+        self._style = BAR           # what the label shown is made of (#255), set by _present
+        self._layout = None         # a round label's place: round_label.Layout, global px
+        self._accent = None         # a round label's notice: the colour the bar would have
+        self._notice_lines = []     # ... and its text, wrapped
         self._plain_font = plain_label_font()
         self.setFont(self._plain_font)
         self._hide_timer = QTimer(self)
@@ -415,6 +428,8 @@ class RecIndicator(QWidget):
         self._opacity_source = opacity_source or self._configured_opacity
         self._cursor_source = cursor_source or QCursor.pos
         self._clock = clock or time.monotonic
+        self._style_source = style_source or self._configured_style
+        self._face = RoundFace(self._clock)     # draws the round styles; keeps the voice it learnt
         self._today_source = today_source or seasonal.today
         self._random_source = random_source or random.random
         self._take_icon = None                       # the REC icon drawn for the take in progress (#82)
@@ -513,7 +528,7 @@ class RecIndicator(QWidget):
             self._held, self._preview = handover, ('', '')
             self._handover, self._recognising = True, True
         self._present(text, *style, wave=recording, morph=morph, keep_held=bool(handover))
-        if recording:
+        if recording and not self._style.round:     # a round label moves with the voice instead
             self.pulse.start()
         if status == 'error':
             self._hide_timer.start(ERROR_HIDE_MS)
@@ -537,8 +552,13 @@ class RecIndicator(QWidget):
     def _apply_font(self):
         """The label's font for the label about to be shown: the playful font while
         `misc.playful_status_text` is on, else the plain one (#71). Read at every presentation,
-        so the setting applies live."""
-        wanted = playful_label_font(self._scale) if self._playful_source() else self._plain_font
+        so the setting applies live. A round label has text only in its notices (#255)."""
+        if self._style.round:
+            wanted = plain_label_font(self._scale * ROUND_NOTICE_FONT)
+            if wanted != self.font():
+                self.setFont(wanted)
+            return
+        wanted =playful_label_font(self._scale) if self._playful_source() else self._plain_font
         if wanted != self.font():
             self.setFont(wanted)
 
@@ -549,7 +569,7 @@ class RecIndicator(QWidget):
         The phrase is picked when the label ENTERS Transcribing and kept for as long as it stays
         there (a repeated 'transcribing' update does not change it: no flicker); the next
         transcription never repeats it."""
-        if status != 'transcribing' or not self._playful_source():
+        if status != 'transcribing' or not self._playful_source() or self._style_source().round:
             self._phrase = None
             return translate('rec_indicator', source_text)
         if self._status == 'transcribing' and self.isVisible() and self._phrase is not None:
@@ -594,6 +614,8 @@ class RecIndicator(QWidget):
         self._levels.append(level)
         self._shown.append(self._envelope.push(level ** 0.5))
         self._levels_dirty = True
+        if self._style.round:
+            self._face.push(level ** 0.5)
 
     # -- streaming partial text (#66 option B, M0) -----------------------------------------
 
@@ -612,7 +634,7 @@ class RecIndicator(QWidget):
         if not self._wave or take != streaming_partials.current_take():
             return
         text = ' '.join((text or '').split())[-PARTIAL_MAX_CHARS:]
-        if text == self._partial:
+        if text == self._partial or self._style.round:      # (no line of text to follow there)
             return
         self._partial = text
         if self.morph.state() == QAbstractAnimation.Stopped:
@@ -775,10 +797,24 @@ class RecIndicator(QWidget):
             if provisional:
                 grey.append((len(text), len(text) + len(provisional)))
                 text += provisional
-        self._box.place(text, font, self.geometry(), self._anchor[0] == 'bottom', self._screen_rect,
+        self._box.place(text, font, self._room_taken(), self._anchor[0] == 'bottom', self._screen_rect,
                         typing_ms=self._transcript_typing_source(),
-                        recognising=self._recognising, grey=grey, scale=self._scale)
+                        recognising=self._recognising, grey=grey, scale=self._scale,
+                        joined=not self._style.round)
         self._refresh_shape()
+
+    def _room_taken(self):
+        """What the transcript box stands beside: the label, or a round label with the room of its
+        ripples (#255), which is the same in every state, so the box does not move with them."""
+        if not self._style.round or self._layout is None:
+            return self.geometry()
+        window, canvas = self._layout.window, QRect(self._layout.canvas)
+        if self._face.reach() == 1.0:       # no ripples: only the disc's own margin
+            gap = self._edge_margin()
+            canvas.adjust(0, -gap, 0, gap)
+        canvas.setTop(min(canvas.top(), window.top()))
+        canvas.setBottom(max(canvas.bottom(), window.bottom()))
+        return canvas
 
     def held_previews(self):
         """The previews of cut segments still shown while their text is awaited (#234)."""
@@ -812,6 +848,13 @@ class RecIndicator(QWidget):
         their own."""
         self._tick_hover()
         self._tick_progress()
+        if self._style.round:
+            self._levels_dirty = False
+            if self._wave:
+                changed = self._face.tick(self._disc_centre(), self._disc_radius())
+                if not changed.isEmpty():
+                    self.update(changed)
+            return
         if self.water_animating() and self.pulse.state() != QAbstractAnimation.Running:
             # the drifting join edge (#192): a frame of WATER_FPS, repainting only the band it
             # lives in, from this timer (no timer of its own); while the icon pulses the label is
@@ -945,6 +988,8 @@ class RecIndicator(QWidget):
         screen = self._live_screen()
         if screen is not None and not screen.geometry().contains(pos):
             return False
+        if self._style.round:       # not the clear corners, nor the room of the ripples
+            return self.isVisible() and self.label_region().contains(self.mapFromGlobal(pos))
         return self.isVisible() and self.geometry().contains(pos)
 
     def _tick_hover(self):
@@ -1044,6 +1089,8 @@ class RecIndicator(QWidget):
         return self._icon_px(), self._icon_px()
 
     def sizeHint(self):
+        if self._style.round and self._layout is not None:
+            return self._layout.window.size()
         em = self._em()
         metrics = QFontMetrics(self.font())
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1185,6 +1232,9 @@ class RecIndicator(QWidget):
 
     def _paint_label(self, painter):
         """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
+        if self._style.round:
+            self._paint_round(painter)
+            return
         em = self._em()
         # A painter on the window starts with the window's font, but one on the hover layer (an
         # image) starts with the application's default font, half the label's size: set it here
@@ -1239,11 +1289,94 @@ class RecIndicator(QWidget):
                                  self._partial)
         self._paint_progress(painter)
 
+    # -- the round styles (#255) ----------------------------------------------------------
+
+    def style(self):
+        """The LabelStyle of the label shown."""
+        return self._style
+
+    def face(self):
+        """What draws the round styles (round_label.RoundFace)."""
+        return self._face
+
+    @staticmethod
+    def _configured_style():
+        return BAR
+
+    def _disc_radius(self):
+        return DIAMETER_EM * self._base_px() / 2
+
+    def _disc_centre(self):
+        return QPointF(self._layout.centre - self._layout.window.topLeft())
+
+    def _edge_margin(self):
+        """The gap between the label and the edge of the screen it stands at."""
+        return round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * self._scale)
+
+    def _notice_size(self, room):
+        """Wrap the notice into `room` px and return the size of its box: the label's padding, its
+        icon and gap, and the lines."""
+        em = self._em()
+        pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
+        around = 2 * pad_h + self._notice_icon_width()
+        self._notice_lines = wrap_lines(self._text, self.font(), max(1, room - around))
+        metrics = QFontMetrics(self.font())
+        # (one px more than measured: a line exactly as wide as its box may lose its last edge)
+        wide = max(metrics.horizontalAdvance(line) for line in self._notice_lines) + 1
+        return QSize(around + wide, len(self._notice_lines) * metrics.height() + 2 * pad_v)
+
+    def _notice_icon_width(self):
+        return self._icon_px() + round(LABEL_ICON_GAP_EM * self._em()) if self._icon_name else 0
+
+    def _place_round(self):
+        """Put a round label's window where its disc belongs: the disc never moves between the
+        states; a notice widens the window on the side away from the screen's edge."""
+        position, screen, margin = self._anchor[0], self._screen_rect, self._edge_margin()
+        radius, reach = self._disc_radius(), self._face.reach()
+        centre = centre_of(position, screen, margin, radius, reach)
+        size = None
+        if self._accent is not None:
+            size = self._notice_size(text_room(position, screen, margin, centre, radius, margin))
+        self._layout = lay_out(position, screen, centre, radius, reach, margin, size)
+        self.setGeometry(self._layout.window)
+        self._sync_box()
+
+    def _paint_round(self, painter):
+        radius, centre = self._disc_radius(), self._disc_centre()
+        if self._accent is None:
+            mark = _over(self.text_color(), self.background_color())
+            progress = None if self._progress is None else self._progress_shown
+            self._face.paint(painter, centre, radius, self._label_fill(), mark,
+                             shown=self._shown if self._wave else (), progress=progress)
+            return
+        accent = _rgba(self._accent)
+        self._face.paint(painter, centre, radius, self._label_fill(), accent, ring=accent)
+        text = QRectF(self._notice_rect())
+        em = self._em()
+        pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self._label_fill())
+        painter.drawPath(rounded_path(text, self.corner_radius()))
+        if self._icon_name:
+            size = self._icon_px()
+            pm = icons.pixmap(self._icon_name, size, accent, self.devicePixelRatioF())
+            painter.drawPixmap(QRectF(text.left() + pad_h, text.center().y() - size / 2, size, size),
+                               pm, QRectF(pm.rect()))
+        metrics = QFontMetricsF(self.font())
+        painter.setFont(self.font())
+        painter.setPen(_rgba(TEXT))
+        for index, line in enumerate(self._notice_lines):
+            y = text.top() + pad_v + index * QFontMetrics(self.font()).height() + metrics.ascent()
+            painter.drawText(QPointF(text.left() + pad_h + self._notice_icon_width(), y), line)
+
+    def _notice_rect(self):
+        return self._layout.text.translated(-self._layout.window.topLeft())
+
     def shared_edge(self):
         """The edge of REC the transcript box touches (#93): the top while the box is above REC
         (REC at the bottom of the screen), the bottom while it is below. None while no box is
         shown."""
-        if not self._box.isVisible():
+        if not self._box.isVisible() or self._style.round:
             return None
         return 'top' if self._anchor[0] == 'bottom' else 'bottom'
 
@@ -1263,7 +1396,15 @@ class RecIndicator(QWidget):
         return JoinEdge(edge, self._box.fill_color(), self._label_fill())
 
     def label_region(self):
-        """The rounded label's shape as a QRegion (the mask when there is no compositor)."""
+        """The rounded label's shape as a QRegion (the mask when there is no compositor). A round
+        label's is its disc, without the ripples, and its notice."""
+        if self._style.round:
+            half = math.ceil(self._disc_radius())
+            centre = self._disc_centre().toPoint()
+            region = QRegion(centre.x() - half, centre.y() - half, 2 * half, 2 * half, QRegion.Ellipse)
+            if self._layout.text is not None:
+                region += rounded_region(self._notice_rect(), self.corner_radius())
+            return region
         return rounded_region(self.rect(), self.corner_radius(), self.square_corners())
 
     def _refresh_shape(self):
@@ -1309,6 +1450,11 @@ class RecIndicator(QWidget):
         """One frame of REC -> Transcribing: resize around the anchor (every resize re-cuts the
         mask, see resizeEvent) and repaint with the blended colour."""
         self._morph_progress = float(progress)
+        if self._style.round:       # the same disc: only its colour changes
+            if progress == 0.0:
+                self._place_round()
+            self.update()
+            return
         start_width = self._morph_from[0]
         width = round(start_width + (self.sizeHint().width() - start_width) * self._morph_progress)
         self._place(width)
@@ -1317,6 +1463,9 @@ class RecIndicator(QWidget):
     def _place(self, width):
         """Put the label, `width` wide, around its anchor: the anchored side stays still while
         the width morphs (centre for top and bottom, the screen-side edge for left and right)."""
+        if self._style.round:
+            self._place_round()
+            return
         position, x, y = self._anchor
         height = self.sizeHint().height()
         if position == 'top':
@@ -1398,6 +1547,8 @@ class RecIndicator(QWidget):
 
     def _present(self, text, icon_name, icon_color, text_color, background, wave=False, morph=False,
                  keep_held=False):
+        style = self._style_source()
+        morph = morph and style.round == self._style.round      # (no way from a bar to a disc)
         if morph:
             self._morph_from = (self.width(), self.background_color(), self.text_color())
         self._stop_motion()
@@ -1405,6 +1556,16 @@ class RecIndicator(QWidget):
         # the size goes with the place: both are read from the label's screen at every presentation,
         # so a screen that changed its resolution or was removed meanwhile gives a matching pair
         self._set_scale(label_scale(chosen.geometry()))
+        self._style = style
+        self._accent = None
+        if style.round:
+            if self._status not in ('recording', 'transcribing'):   # an error or a notice (#255):
+                self._accent = background           # a grey disc, a ring in its colour, and its
+                background = LABEL_BACKGROUND       # text in a box beside it
+            self._face.configure(style, still=motion.motion_reduced(), compositor=not self.masked)
+            if wave:
+                self._face.start_take()
+        self.setAccessibleName(text if style.round else '')     # (the bar shows its text)
         self._apply_font()
         self._wave = wave
         self._partial = ''          # partial text belongs to one recording (#66)
@@ -1429,8 +1590,7 @@ class RecIndicator(QWidget):
         self._screen_rect = screen      # the transcript box is placed on the same screen
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
-        margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * self._scale)
-        self._anchor = self._anchor_for(self.position(), screen, margin)
+        self._anchor = self._anchor_for(self.position(), screen, self._edge_margin())
         self._morph_progress = 0.0
         if morph:
             self.morph.start()      # its first frame sets the old width and colour again
