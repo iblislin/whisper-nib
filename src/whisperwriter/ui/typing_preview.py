@@ -4,7 +4,7 @@
 The live preview beside the transcript typing speed (`misc.transcript_typing_ms`): the settings
 window's `typing_sample` companion (maintainer request 2026-12-14).
 """
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtWidgets import QLabel
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -25,7 +25,12 @@ TYPING_PREVIEW_NAME = QT_TRANSLATE_NOOP('settings_window', 'Typing speed preview
 
 
 class TypingPreview(QLabel):
-    """A one-line label that types a sample sentence at the typing speed of the number input."""
+    """A one-line label that types a sample sentence at the typing speed of the number input.
+
+    Its size is fixed (`_reserve`), and that is what keeps the typing cheap: `QLabel.setText`
+    calls `updateGeometry()` whatever the text, which lays the whole page out again, and Qt leaves
+    that out only for a widget whose minimum size is its maximum size. A character is typed every
+    20 ms, and one layout of the page took longer than that on a slow computer."""
 
     def __init__(self, font, parent=None):
         super().__init__(parent)
@@ -42,7 +47,18 @@ class TypingPreview(QLabel):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.advance)
+        self._reserve()
         self._load_next_sample()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._reserve()
+
+    def _reserve(self):
+        size = self._reserved_size()
+        if self.minimumSize() != size or self.maximumSize() != size:
+            self.setFixedSize(size)
 
     def sizeHint(self):
         """The width of the longest sample, whatever is typed: the line keeps its size while it types,

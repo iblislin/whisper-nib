@@ -112,7 +112,7 @@ jobs:
             -r server/requirements-dev.txt
 
       - name: Gateway tests
-        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys tests.test_gateway_limits tests.test_gateway_accounting tests.test_gateway_telemetry tests.test_accounts tests.test_accounts_app_codes tests.test_accounts_app_sign_in tests.test_app_sign_in_e2e -v
+        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys tests.test_gateway_limits tests.test_gateway_accounting tests.test_gateway_telemetry tests.test_accounts tests.test_accounts_app_codes tests.test_accounts_app_sign_in tests.test_accounts_i18n tests.test_app_sign_in_e2e -v
 
   # api-compat: oasdiff compares docs/api/openapi.yaml with the spec of the last release tag and
   # fails a patch or minor release that breaks the API (#22, docs/api/compatibility.md).
@@ -299,7 +299,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(docker run --rm "$IMAGE_TAG" id -u)" = 10001
-          docker run --rm "$IMAGE_TAG" python -c "import accounts.app, joserfc, yaml; print('imports ok')"
+          docker run --rm "$IMAGE_TAG" python -c "import accounts.app, babel, joserfc, yaml; print('imports ok')"
           docker run --rm "$IMAGE_TAG" sh -c 'test -s /app/accounts/templates/base.html && test -s /app/accounts/static/fomantic/fomantic.css && test -s /app/accounts/static/app/app.css && test -s /licenses/NOTICE && ls /licenses | head -20'
           if docker run --rm "$IMAGE_TAG" >"$RUNNER_TEMP/no-config.log" 2>&1; then
             echo "the account service started without any configuration" >&2

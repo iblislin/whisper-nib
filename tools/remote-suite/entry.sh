@@ -19,4 +19,8 @@ git init -q
 git add -f -A -- . ':!.test-durations.json'
 git -c user.name=suite -c user.email=suite@localhost commit -q --allow-empty -m 'the copy under test'
 
-exec taskset -c "$cpus" nice -n "$level" xvfb-run -a python tools/run_tests_parallel.py "$@"
+# -noreset: without it the X server starts over each time its last client leaves, and cuts a client
+# that connects at that moment (about 1 in 85 connections of a probe; a test module then failed to
+# import pynput, twice in one day).
+exec taskset -c "$cpus" nice -n "$level" xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' \
+  python tools/run_tests_parallel.py "$@"
