@@ -184,6 +184,8 @@ COSMIC 與其他桌面沒有測。
 - **GNOME 51 的 Xwayland 與 xdotool**（#180 之前的行為）：它用 `-enable-ei-portal` 啟動 Xwayland，xdotool 的按鍵因此要經過 XDG 的「遠端桌面」portal。對話框的標題是「遠端桌面」，不會寫是哪個程式要求的，也沒有「記住」可以選：打開「允許遠端互動」，再按「分享」，等著的那一次貼上會補進去，上方列會出現橘色的分享圖示。Xwayland 在 xdotool 最後一次使用的十分鐘後收回許可（`xwayland-xtest.c` 的 `disconnect_timer`），所以會再問。GNOME 46 的容器裡沒有這個步驟；哪一版開始的沒有查。
 - **沒有類別的視窗（#140）**：前景是 Wayland 程式時，KDE 給 X11 的焦點視窗沒有 `WM_CLASS`，內附的 xdotool 讀它的類別會當掉（`getwindowclassname`，4.20251130.1 才修好）。`window_class()` 現在自己用 python-xlib 讀，讀不到就當成不認識的程式，用預設的 Ctrl+V。
 - **視窗為什麼走 XWayland**：`AppRun` 在 Wayland 工作階段把 `QT_QPA_PLATFORM` 設成 `xcb`（使用者設過就不動）。用 Qt 自己的 Wayland plugin 實測（sway），狀態標籤出現在畫面正中央、蓋住文字，**還搶走焦點，之後結束錄音的快捷鍵就收不到了**；走 XWayland 時整段口述完全正常。代價是非整數倍的縮放下，文字可能稍微模糊。
+- **走 XWayland 的代價（#236）**：同一個工作階段裡的其他 X11 程式，讀得到你在 WhisperNib 視窗裡打的字，例如「設定」裡的 API 金鑰（sway、KWin、GNOME 都實測過）。X11 工作階段本來就是這樣；你在其他原生 Wayland 程式裡打的字不受影響。「診斷」頁的「程式的視窗」會寫目前走哪一種。
+- **想暫時改用原生 Wayland 視窗**：用 `QT_QPA_PLATFORM=wayland ~/Apps/WhisperNib.AppImage` 啟動，其他程式就讀不到。但狀態標籤會搶走焦點，口述的文字可能貼不上，全螢幕的程式也會蓋住標籤，所以只適合用來輸入金鑰，之後請照平常的方式重新啟動。為什麼還不能兩者兼得，見 [`research/wayland-windows.md`](research/wayland-windows.md)。
 - **完全沒有 XWayland**（沒有 `DISPLAY`）：程式起不來，`AppRun` 會用一句話說明（終端機與桌面通知），不再是一段 traceback。
 - **自己設定快捷鍵**：把自己加進 `input` 群組、重新登入，把 `input_backend` 改成 `evdev`，快捷鍵就不受限。這代表你執行的任何程式都讀得到所有按鍵。貼上要另外裝 `ydotool` 或 `dotool` 並改 `input_method`。這次沒有測試這條路。
 

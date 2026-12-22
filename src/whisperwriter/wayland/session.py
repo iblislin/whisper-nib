@@ -32,3 +32,11 @@ def prefer_xwayland(environ=None):
         return None
     environ['QT_QPA_PLATFORM'] = 'xcb'
     return 'xcb'
+
+
+def windows_on(platform_name, environ=None):
+    """In a Wayland session, what this program's windows run on: 'xwayland' or 'wayland', from
+    QGuiApplication.platformName(). None in any other session and for any other platform (#236)."""
+    if not is_wayland(environ):
+        return None
+    return {'xcb': 'xwayland', 'wayland': 'wayland'}.get(platform_name)

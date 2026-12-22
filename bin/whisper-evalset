@@ -65,7 +65,8 @@ def build(app, mode, rec_dir, script):
     theme.apply_theme(app)
     if mode == 'listen':
         return evalset_ui.ListenWindow(rec_dir)
-    return evalset_ui.ReadWindow(rec_dir, script)
+    return evalset_ui.ReadWindow(rec_dir, script,
+                                 sound_device=evalset_ui.configured_sound_device())
 
 
 if __name__ == '__main__':
