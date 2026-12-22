@@ -185,8 +185,11 @@ class LongClips(Case):
         self.state.reload()
         self.gate.clear()
         cpn._clip_pool().submit(self.gate.wait, GATE_LIMIT_S)      # both requests wait their turn
-        self.select(3)
+        for i in (0, 2, 3):
+            self.select(i)
         other.list.setCurrentRow(other._row_of_entry([w for w, _t in self.state.entries].index(NAMES[1])))
+        self.assertNotEqual(self.panel._audio_token, other._audio_token,
+                            'control: equal numbers would hide a mix-up')
         self.gate.set()
         assert_within(self, lambda: self.shows(3), 'the clip of the first view')
         assert_within(self, lambda: other.player.source() == self.path(NAMES[1]), 'that of the second')
