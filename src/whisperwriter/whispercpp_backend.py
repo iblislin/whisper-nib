@@ -84,6 +84,7 @@ from whisperwriter import load_progress
 from whisperwriter import local_http
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
+from whisperwriter import shipped_files
 from whisperwriter import transcribe_progress
 from whisperwriter import whispercpp_preview
 from whisperwriter import whispercpp_tokens
@@ -476,7 +477,8 @@ def parse_options(model_options):
     else:
         raise WhisperCppError(f'model_options.whispercpp.flash_attn must be auto, on or off, got {flash_attn!r}.')
 
-    vad_model_path = app_paths.resolve_install_path(section.get('vad_model_path') or None)
+    # #252: a path that points nowhere gives way to the shipped file
+    vad_model_path = shipped_files.used('vad_model_path', section.get('vad_model_path') or None)
     if vad_model_path and not os.path.isfile(vad_model_path):
         # 0.2.1 #59: a VAD model that is not there means no VAD (the Status page says so);
         # whisper-server never gets -vm <missing>. The log names the file, not the folder.
@@ -484,7 +486,7 @@ def parse_options(model_options):
         vad_model_path = None
     temperature = common.get('temperature')
     return {
-        'server_path': app_paths.resolve_install_path(server_path),
+        'server_path': shipped_files.used('server_path', server_path),
         'model_path': app_paths.resolve_install_path(model_path),
         'vad_model_path': vad_model_path,
         # model_options.whispercpp.device (rc.6 item 6): 'cpu' is what use_gpu=false was (-ng);

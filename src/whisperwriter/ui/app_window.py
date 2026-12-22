@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from whisperwriter import app_info
 from whisperwriter import diagnostics
 from whisperwriter import icons
+from whisperwriter import shipped_files
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.message import Message
 from whisperwriter.ui.widgets.dimmer import Dimmer
@@ -273,6 +274,8 @@ class AboutPage(QWidget):
 class DiagnosticsPage(QWidget):
     # the dev-only 「觸發測試錯誤」 menu armed a simulated failure (0.3.0 #69, simulate.py)
     simulateRequested = Signal(str)
+    # #252: a whisper.cpp path was set to the shipped file: the engine is to be rebuilt
+    shippedFileChosen = Signal()
 
     def __init__(self, parent=None, error_log_source=None, dev_mode=None, cursor_tracer=None):
         """error_log_source: a callable returning the ErrorLog behind 「最近的錯誤」 (default:
@@ -302,6 +305,18 @@ class DiagnosticsPage(QWidget):
         logs.setObjectName('diagnostics_open_logs_button')
         logs.clicked.connect(self._logs_clicked)
         buttons.addWidget(logs)
+        # #252: shown only when the shipped file would change something (refresh)
+        self.shipped_buttons = {}
+        for key, text in (('server_path', QT_TRANSLATE_NOOP('app_window',
+                                                           'Use the shipped whisper-server')),
+                          ('vad_model_path', QT_TRANSLATE_NOOP('app_window',
+                                                               'Use the shipped VAD model'))):
+            button = Button(translate('app_window', text))
+            button.setObjectName(f'diagnostics_shipped_{key}_button')
+            button.clicked.connect(lambda _checked=False, key=key: self._use_shipped(key))
+            button.setVisible(False)
+            buttons.addWidget(button)
+            self.shipped_buttons[key] = button
         buttons.addStretch(1)
         layout.addLayout(buttons)
         # 0.3.0 #69: the failures come first, they are what someone opening this page is after
@@ -325,8 +340,16 @@ class DiagnosticsPage(QWidget):
     def set_log_folder_opener(self, opener):
         self._open_logs = opener
 
+    def _use_shipped(self, key):
+        shipped_files.use(key)
+        self.refresh()
+        self.shippedFileChosen.emit()
+
     def refresh(self):
         self.errors.refresh()
+        offers = diagnostics.shipped_offers(ConfigManager.get_config_section())
+        for key, button in self.shipped_buttons.items():
+            button.setVisible(key in offers)
         self.sections = diagnostics.collect_current(ConfigManager.get_config_section(),
                                                     self._runtime() or {})
         shown = [(title, self._table_rows(rows)) for title, rows in self.sections]
@@ -596,6 +619,7 @@ class AppWindow(SettingsWindow):
     # the dev-only menu of the 「診斷」 page armed a simulated failure (0.3.0 #69): main.py reloads
     # the engine for the `model-load` kind
     simulateErrorRequested = Signal(str)
+    shippedFileChosen = Signal()    # #252: main.py rebuilds the engine
 
     def __init__(self, environment=None):
         super().__init__(environment)
@@ -630,6 +654,7 @@ class AppWindow(SettingsWindow):
         facts = app_info.current_facts(ConfigManager.get_config_section())
         self.diagnostics_page = DiagnosticsPage()
         self.diagnostics_page.simulateRequested.connect(self.simulateErrorRequested)
+        self.diagnostics_page.shippedFileChosen.connect(self.shippedFileChosen)
         add_logo(self.diagnostics_page)
         self.diagnostics_index = self.tabs.insertTab(
             3, _scrolling(self.diagnostics_page), tr(DIAGNOSTICS_TAB), tab_icon('stethoscope', base))

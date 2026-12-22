@@ -21,6 +21,7 @@ from whisperwriter import app_paths
 from whisperwriter import audio_stats
 from whisperwriter import credentials
 from whisperwriter import mic_noise
+from whisperwriter import shipped_files
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 
 # Section titles stay English source texts inside the collected sections (they are the keys
@@ -180,6 +181,13 @@ SERVER_MISSING = QT_TRANSLATE_NOOP('diagnostics',
 VAD_MISSING = QT_TRANSLATE_NOOP(
     'diagnostics', 'VAD model not found, so VAD filter is off; see Diagnostics.')
 # (whispercpp_backend.parse_options turns VAD off for a VAD model that is not a file)
+# #252
+SHIPPED_USED = QT_TRANSLATE_NOOP(
+    'diagnostics', '{path} (not found; the shipped file is used: {shipped})')
+SHIPPED_WRITTEN = QT_TRANSLATE_NOOP(
+    'diagnostics', '{row}. The configured file was not found, so the shipped file is used.')
+VAD_OFF_NO_FILE = QT_TRANSLATE_NOOP(
+    'diagnostics', '{row}. VAD is off: this file does not exist and there is no shipped one.')
 
 
 def whispercpp_file(config, key, frozen=None, executable=None):
@@ -204,12 +212,20 @@ def whispercpp_file_rows(config, frozen=None, executable=None):
     rows = []
     for key, label in WHISPERCPP_FILES:
         path, exists, source = whispercpp_file(config, key, frozen, executable)
+        stand_in = shipped_files.fallback(key, path, frozen, executable)
         if path is None:
             value = tr(UNSET)
+        elif stand_in:
+            value = tr(SHIPPED_USED).format(path=path, shipped=stand_in)
         else:
             value = tr(FILE_ROW).format(
                 path=path, exists=tr(YES) if exists else tr(NO),
                 source=tr(BUNDLED_SOURCE if source == 'bundled' else CONFIG_FILE_SOURCE))
+            if key in shipped_files.repaired and not shipped_files.offer(
+                    key, path, frozen, executable):
+                value = tr(SHIPPED_WRITTEN).format(row=value)
+            elif key == 'vad_model_path' and not exists:
+                value = tr(VAD_OFF_NO_FILE).format(row=value)
         rows.append((tr(label), value))
     return rows
 
@@ -221,13 +237,25 @@ def whispercpp_problems(config, frozen=None, executable=None):
     options = _section(config, 'model_options') or {}
     if options.get('use_api') or _section(options, 'local', 'backend') != 'whispercpp':
         return []
+    def there(key):
+        path, exists, _source = whispercpp_file(config, key, frozen, executable)
+        return exists or shipped_files.fallback(key, path, frozen, executable) is not None
+
     out = []
-    if not whispercpp_file(config, 'server_path', frozen, executable)[1]:
+    if not there('server_path'):
         out.append(tr(SERVER_MISSING))
-    if _section(options, 'local', 'vad_filter') \
-            and not whispercpp_file(config, 'vad_model_path', frozen, executable)[1]:
+    if _section(options, 'local', 'vad_filter') and not there('vad_model_path'):
         out.append(tr(VAD_MISSING))
     return out
+
+
+def shipped_offers(config, frozen=None, executable=None):
+    """The setting keys for which the page offers 「use the shipped file」 (#252)."""
+    options = _section(config, 'model_options') or {}
+    if options.get('use_api') or _section(options, 'local', 'backend') != 'whispercpp':
+        return []
+    return [key for key, _label in WHISPERCPP_FILES
+            if shipped_files.offer(key, _section(options, 'whispercpp', key), frozen, executable)]
 
 
 def path_rows(config, environ, frozen=None):

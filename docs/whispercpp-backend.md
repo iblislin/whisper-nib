@@ -34,6 +34,8 @@ model_options:
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
 
+`server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），程式改用內附的檔案，並在啟動時把預設值寫回設定檔一次；存在的路徑不會更動。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供「改用內附的…」按鈕（#252）。
+
 `model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 這個 backend 不用（與 iOS app 相同，prompt 只放 hotwords）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
 
 ## 運作方式

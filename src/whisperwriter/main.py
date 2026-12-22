@@ -91,6 +91,7 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
+from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
@@ -567,6 +568,19 @@ def _show_wayland_notice(host):
     host.wayland_notice.show_modal()
 
 
+def _show_missing_files_notice(host):
+    """GUI thread, once the first engine is in place or failed (#252): a whisper.cpp file that
+    is missing with no shipped one to stand in is said once (shipped_files.notice_due)."""
+    if getattr(host, '_shutting_down', False):
+        return
+    from whisperwriter import diagnostics
+    texts = {'server_path': diagnostics.SERVER_MISSING, 'vad_model_path': diagnostics.VAD_MISSING}
+    due = shipped_files.notice_due(_model_options())
+    if due:
+        host.notify(TRAY_HINT_TITLE, ' '.join(diagnostics.tr(texts[key]) for key in due),
+                    lambda: host._ensure_settings_window().show_diagnostics())
+
+
 def _run_logged(what, function):
     """Call function(); an exception is logged with `what`, never raised, so the caller's
     next steps still run."""
@@ -844,6 +858,8 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
+        if not guest:       # #252: a whisper.cpp path that points nowhere, before the engine
+            _run_logged('the shipped files', shipped_files.repair)
         _prepare_api_key()      # #48: before anything reads the key
         # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a
         # failure is logged and nothing else.
@@ -886,6 +902,9 @@ class WhisperWriterApp(QObject):
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
         window.transcriptsRequested.connect(self._ensure_transcripts_view)
         window.simulateErrorRequested.connect(self.on_simulate_error)
+        shipped_file = getattr(window, 'shippedFileChosen', None)
+        if shipped_file is not None:
+            shipped_file.connect(self.reload_backend)
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
@@ -1097,6 +1116,9 @@ class WhisperWriterApp(QObject):
             self._engine_ready_callbacks.append(
                 lambda: QTimer.singleShot(0, lambda: _run_logged(
                     'the Wayland notice', lambda: _show_wayland_notice(self))))
+            self._engine_ready_callbacks.append(
+                lambda: QTimer.singleShot(0, lambda: _run_logged(
+                    'the missing files notice', lambda: _show_missing_files_notice(self))))
         # The error of the last failed engine build (first load or rebuild), None once one
         # succeeds: while set, an activation shows it instead of recording with no engine.
         self._engine_error = None

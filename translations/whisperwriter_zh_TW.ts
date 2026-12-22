@@ -416,6 +416,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只有 Windows 安裝版附有這個檔案；從原始碼執行時請看 LICENSING.md。</translation>
     </message>
     <message>
+        <source>Use the shipped whisper-server</source>
+        <translation>改用內附的 whisper-server</translation>
+    </message>
+    <message>
+        <source>Use the shipped VAD model</source>
+        <translation>改用內附的 VAD 模型</translation>
+    </message>
+    <message>
         <source>Download and update</source>
         <translation>下載並更新</translation>
     </message>
@@ -2209,6 +2217,18 @@ This cannot be undone.</source>
     <message>
         <source>VAD model not found, so VAD filter is off; see Diagnostics.</source>
         <translation>找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。</translation>
+    </message>
+    <message>
+        <source>{path} (not found; the shipped file is used: {shipped})</source>
+        <translation>{path}（找不到；改用內附的檔案：{shipped}）</translation>
+    </message>
+    <message>
+        <source>{row}. The configured file was not found, so the shipped file is used.</source>
+        <translation>{row}。設定的檔案找不到，已改用內附的檔案。</translation>
+    </message>
+    <message>
+        <source>{row}. VAD is off: this file does not exist and there is no shipped one.</source>
+        <translation>{row}。VAD 已停用：這個檔案不存在，也沒有內附的檔案。</translation>
     </message>
     <message>
         <source>Config file</source>
