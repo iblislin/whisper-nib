@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **研究：修正後用無障礙 API 精準取代剛貼上的文字**（#85，程式本身沒有改動）：量了 Linux 的 AT-SPI2，結果與建議寫在 `docs/research/accessibility-replace.md`。GTK、Qt、Firefox、LibreOffice 與 Chromium 的文字欄位裡，游標移走或繼續打字之後仍能只換掉那一段（10 種欄位各 30 次，全對）；VSCodium 不可靠，30 次裡 29 次多貼了一份。Windows 的部分只有文件整理與探測工具，還沒有執行。工具在 `tools/a11y-probe/`：Linux 的在沒有網路的容器裡跑，Windows 的是 `uia_probe.py`。
+
 ## 0.3.6-rc.2
 
 第二個 0.3.6 候選版（測試版）：修好 0.3.6-rc.1 的兩個介面變慢問題，下載模型時不再吃滿一個 CPU 核心，在比較慢的電腦上切換頁面也不再停頓；畫面看起來與 rc.1 完全相同，其餘內容見下方的 rc.1。
