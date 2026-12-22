@@ -127,6 +127,74 @@ class LongClips(Case):
         self.gate.set()
         assert_within(self, lambda: self.shows(2), 'the long clip')
 
+    # -- play pressed while the clip is being read -------------------------------------------------
+
+    def press_while_reading(self, i=2):
+        """Row `i` is being read and play was pressed; the button already shows it."""
+        self.gate.clear()
+        self.select(i)
+        self.panel.play_button.click()
+        self.assertTrue(self.panel.timeline.isPlaying())
+        self.assertEqual(self.panel.player.playbackState(), AudioPlayer.StoppedState)
+
+    def playing(self):
+        return self.panel.player.playbackState() == AudioPlayer.PlayingState
+
+    def test_play_pressed_early_starts_when_the_clip_is_there(self):
+        self.press_while_reading()
+        self.gate.set()
+        assert_within(self, lambda: self.shows(2) and self.playing(), 'the clip to play')
+        self.assertTrue(self.panel.timeline.isPlaying())
+        self.panel.play_button.click()          # from here on the button is the player's again
+        self.assertEqual(self.panel.player.playbackState(), AudioPlayer.PausedState)
+
+    def test_a_second_press_takes_it_back(self):
+        self.press_while_reading()
+        self.panel.play_button.click()
+        self.assertFalse(self.panel.timeline.isPlaying())
+        self.gate.set()
+        assert_within(self, lambda: self.shows(2), 'the long clip')
+        self.assertFalse(self.playing())
+
+    def test_another_row_forgets_it(self):
+        for other in (3, SHORT):
+            self.press_while_reading()
+            self.select(other)
+            self.assertFalse(self.panel.timeline.isPlaying())
+            self.gate.set()
+            assert_within(self, lambda: self.shows(other), 'the other clip')
+            self.finish_reads()
+            self.assertFalse(self.playing(), other)
+
+    def test_hiding_the_window_forgets_it(self):
+        self.press_while_reading()
+        self.panel.hide()
+        self.assertFalse(self.panel.timeline.isPlaying())
+        self.gate.set()
+        assert_within(self, lambda: self.shows(2), 'the long clip')
+        self.assertFalse(self.playing())
+
+    def test_a_deletion_forgets_it(self):
+        self.press_while_reading()
+        threading.Timer(0.1, self.gate.set).start()
+        # asked before the list is read again: with the last record gone no other row takes over
+        at_deletion = []
+        with mock.patch.object(cpn.record_delete, 'delete_record',
+                               lambda *args: at_deletion.append(self.panel.timeline.isPlaying())):
+            self.state.delete(NAMES[2])
+        self.assertEqual(at_deletion, [False])
+        self.finish_reads()
+        self.assertFalse(self.playing())
+        self.assertFalse(self.panel.timeline.isPlaying())
+
+    def test_an_unreadable_clip_forgets_it(self):
+        with open(self.path(NAMES[1]), 'r+b') as f:
+            f.write(b'not a FLAC')
+        self.press_while_reading(1)
+        self.gate.set()
+        assert_within(self, lambda: self.panel.timeline.message(), 'the message')
+        self.assertFalse(self.panel.timeline.isPlaying())
+
     def test_the_newest_row_wins_and_the_rows_passed_over_are_not_decoded(self):
         self.gate.clear()
         self.select(3)

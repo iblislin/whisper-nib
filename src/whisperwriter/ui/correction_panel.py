@@ -1202,6 +1202,8 @@ class CorrectionPanel(QWidget):
         # of the newest one, so that the worker leaves out the rows the user has already left.
         self._clip_wanted = [0]
         self._clip_reading = None
+        self._clip_awaited = False      # the shown row's long clip is still being read
+        self._play_when_read = False    # and play was pressed meanwhile
         self._clip_relay = WorkerRelay()
         self._clip_relay.ready.connect(self._clip_ready)
         self._loading = False       # the box is being filled by code, not typed in
@@ -1415,6 +1417,7 @@ class CorrectionPanel(QWidget):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.player.stop()      # a hidden view never keeps talking
+        self._set_play_when_read(False)     # nor starts to
         if not self._empty:
             self._keep_draft()  # Esc / Win+Q close, but the edit comes back on the next open
 
@@ -1594,6 +1597,8 @@ class CorrectionPanel(QWidget):
         another row (or back to this one), and that answer is dropped."""
         self._audio_token += 1
         token = self._clip_wanted[0] = self._audio_token
+        self._clip_awaited = False
+        self._set_play_when_read(False)
         self.state.load_audio(
             self.state.entries[row][0],
             lambda key, data, message: self._audio_ready(token, key, data, message))
@@ -1609,11 +1614,12 @@ class CorrectionPanel(QWidget):
             self.player.clearSource()
             self.timeline.setPeaks([])
             self.timeline.setMessage('')
+            self._clip_awaited = True
             self._clip_reading = _clip_pool().submit(
                 CorrectionPanel._read_long_clip, data, token, self._clip_wanted, self._clip_relay)
             return
         elif isinstance(data, str):
-            message ='' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
+            message = '' if self.player.setSource(data) else tr(UNREADABLE_AUDIO)
         else:
             samples, rate = data if isinstance(data, audio_clip.Original) else (None, PCM_RATE)
             self.player.setPcm(bytes(data) if samples is None else samples.tobytes(), rate,
@@ -1640,12 +1646,24 @@ class CorrectionPanel(QWidget):
         token, path, clip = answer
         if token != self._audio_token or self._shown_wav is None:
             return              # the newest row wins, and a deleted one shows nothing
+        play = self._play_when_read
+        self._clip_awaited = False
+        self._set_play_when_read(False)
         if clip is None:
             self.timeline.setMessage(tr(UNREADABLE_AUDIO))
             return
         pcm, rate, channels, peaks = clip
         self.player.setPcm(pcm, rate, channels, label=path)
         self.timeline.setPeaks(peaks)
+        if play:
+            self.player.play()
+
+    def _set_play_when_read(self, on):
+        """Remember (or forget) that play was pressed before the clip was there; the button shows
+        the pause icon meanwhile, so the press is seen and a second one takes it back."""
+        if on != self._play_when_read:
+            self._play_when_read = on
+            self.timeline.setPlaying(on)
 
     def _on_player_error(self, error):
         print(f'correction popup: {error}')
@@ -1679,7 +1697,9 @@ class CorrectionPanel(QWidget):
         """Play / pause the selected recording (the timeline's button)."""
         if self._empty or not self.play_button.isEnabled():
             return
-        if self.player.playbackState() == AudioPlayer.PlayingState:
+        if self._clip_awaited:
+            self._set_play_when_read(not self._play_when_read)
+        elif self.player.playbackState() == AudioPlayer.PlayingState:
             self.player.pause()
         else:
             self.player.play()
@@ -1838,6 +1858,8 @@ class CorrectionPanel(QWidget):
             self.player.clearSource()
             self._shown_wav = None
             self._clip_wanted[0] = 0
+            self._clip_awaited = False
+            self._set_play_when_read(False)
             if self._clip_reading is not None:      # #247: the worker may have the file open
                 from concurrent.futures import wait
                 wait([self._clip_reading], CLIP_READ_WAIT_S)
