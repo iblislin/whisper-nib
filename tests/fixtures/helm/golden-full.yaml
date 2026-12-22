@@ -1,0 +1,878 @@
+---
+# Source: whisper-server/templates/networkpolicy.yaml
+# Only the gateway reaches the backend, and the backend reaches nothing (the Compose project's
+# internal network). It needs a cluster network that enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whisper-server-backend
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: backend
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: whisper-server
+              app.kubernetes.io/instance: whisper-server
+              app.kubernetes.io/component: gateway
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress: []
+
+---
+# Source: whisper-server/templates/networkpolicy.yaml
+# The download needs to get out; nothing needs to get in.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whisper-server-model-fetch
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: model-fetch
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: model-fetch
+  policyTypes: [Ingress]
+  ingress: []
+
+---
+# Source: whisper-server/templates/networkpolicy.yaml
+# Only the gateway can send to the Collector.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whisper-server-otel-collector
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: otel-collector
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: otel-collector
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: whisper-server
+              app.kubernetes.io/instance: whisper-server
+              app.kubernetes.io/component: gateway
+      ports:
+        - protocol: TCP
+          port: 4318
+
+---
+# Source: whisper-server/templates/collector.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: whisper-server-otel-collector
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: otel-collector
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+data:
+  collector.yaml: |
+    # Copyright 2026 Iblis Lin <iblis@apache.org>
+    # SPDX-License-Identifier: Apache-2.0
+    #
+    # The OpenTelemetry Collector of compose.otel.yaml (#44): OTLP in from the gateway, OTLP/HTTP out
+    # to whatever backend the site runs. The core distribution has only what is used here.
+    #
+    # The ONE thing to set is where the data goes, with the standard variable the overlay passes
+    # through from OTEL_COLLECTOR_EXPORT_ENDPOINT in .env:
+    #   OTEL_EXPORTER_OTLP_ENDPOINT   http://aspire-dashboard:18890   (compose.aspire.yaml)
+    #                                 http://lgtm.example.org:4318     (a Grafana LGTM stack, README.md)
+    #                                 https://collector.example.org    (anything that takes OTLP/HTTP)
+    # A plaintext http:// endpoint is meant for the project's private network; use https:// for
+    # anything that leaves it. Credentials the endpoint wants go in the exporter's `headers` below,
+    # never in the URL.
+    #
+    # What the gateway sends is counts, durations and a few plain labels (server/DESIGN.md,
+    # "Observability"; tests/test_gateway_telemetry.py scans the real wire for audio, text, prompts,
+    # hotwords and keys). This file adds nothing of its own to it. To also scrub or drop attributes
+    # on the way out, use the `contrib` distribution and its `attributes` / `filter` processors.
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+          grpc:
+            endpoint: 0.0.0.0:4317
+    
+    processors:
+      # Refuse data rather than run out of memory when the backend is slow.
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 256
+        spike_limit_mib: 64
+    
+    exporters:
+      otlp_http:
+        endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
+        # Uncompressed by default: the Aspire Dashboard (compose.aspire.yaml) answers a gzip-compressed
+        # OTLP/HTTP request with HTTP 500 (measured, Aspire 13.6.5, Collector 0.167.0), and on the
+        # project's private network there is little to gain. A remote backend: gzip.
+        compression: ${env:OTEL_EXPORTER_OTLP_COMPRESSION:-none}
+        # headers:
+        #   authorization: "Bearer ..."     # if the backend wants one
+        sending_queue:
+          batch: {}
+    
+    service:
+      telemetry:
+        metrics:
+          level: none          # the Collector does not report on itself
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter]
+          exporters: [otlp_http]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter]
+          exporters: [otlp_http]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter]
+          exporters: [otlp_http]
+    
+
+---
+# Source: whisper-server/templates/pvc.yaml
+# Kept on `helm uninstall`, as `docker compose down` keeps its volumes: delete it by hand.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whisper-server-keys
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: "1Gi"
+
+---
+# Source: whisper-server/templates/pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whisper-server-models
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: "10Gi"
+
+---
+# Source: whisper-server/templates/backend.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-server-backend
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+
+---
+# Source: whisper-server/templates/collector.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-server-otel-collector
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: otel-collector
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: otel-collector
+  ports:
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+
+---
+# Source: whisper-server/templates/gateway.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-server-gateway
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+
+---
+# Source: whisper-server/templates/gateway.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-server-accounts
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+  ports:
+    - name: accounts
+      port: 8002
+      targetPort: accounts
+
+---
+# Source: whisper-server/templates/backend.yaml
+# One replica with one GPU. Recreate: a rolling update would wait for a second free GPU.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper-server-backend
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whisper-server
+        app.kubernetes.io/instance: whisper-server
+        app.kubernetes.io/component: backend
+        app.kubernetes.io/version: "VERSION"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: whisper-server-VERSION
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      
+      imagePullSecrets:
+        - name: "registry-pull"
+      runtimeClassName: "nvidia"
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      tolerations:
+        - effect: NoSchedule
+          key: nvidia.com/gpu
+          operator: Exists
+      containers:
+        - name: backend
+          image: "ghcr.io/example-org/whisper-server:VERSION-cuda"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: WHISPERNIB_BACKEND_KEY_FILE
+              value: /run/secrets/backend_key
+            - name: HF_HUB_OFFLINE
+              value: "1"
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: backend-key
+              mountPath: /run/secrets
+              readOnly: true
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+            requests:
+              cpu: 500m
+              memory: 2Gi
+              nvidia.com/gpu: 1
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: whisper-server-models
+        - name: backend-key
+          secret:
+            secretName: "whisper-backend-key"
+            defaultMode: 0440
+            items:
+              - key: "backend-key"
+                path: backend_key
+
+---
+# Source: whisper-server/templates/collector.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper-server-otel-collector
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: otel-collector
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: otel-collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whisper-server
+        app.kubernetes.io/instance: whisper-server
+        app.kubernetes.io/component: otel-collector
+        app.kubernetes.io/version: "VERSION"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: whisper-server-VERSION
+      annotations:
+        checksum/config: 60a702618101340f28a2cc441b14b29909a130620dce29ff3f36adb6d599451e
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: otel-collector
+          image: "docker.io/otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83"
+          args:
+            - --config=/etc/otelcol/collector.yaml
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "https://otel.example.org"
+            - name: OTEL_EXPORTER_OTLP_COMPRESSION
+              value: "none"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: whisper-server-otel-collector
+
+---
+# Source: whisper-server/templates/gateway.yaml
+# One replica, replaced not rolled: the key store is one SQLite file, and the queue and the rate
+# limits live in the process.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper-server-gateway
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whisper-server
+        app.kubernetes.io/instance: whisper-server
+        app.kubernetes.io/component: gateway
+        app.kubernetes.io/version: "VERSION"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: whisper-server-VERSION
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      
+      imagePullSecrets:
+        - name: "registry-pull"
+      initContainers:
+        # Creates an empty key store (mode 0600) on a new volume, so the gateway can start and
+        # `kubectl exec ... keyctl issue` can run in it. An empty store lets nobody in.
+        - name: init-key-store
+          image: "ghcr.io/example-org/whisper-server-gateway:VERSION@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - from gateway import keys; keys.KeyStore('/var/lib/whisper-nib/keys.db')
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+      containers:
+        - name: gateway
+          image: "ghcr.io/example-org/whisper-server-gateway:VERSION@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: WHISPERNIB_BACKEND
+              value: speaches
+            - name: WHISPERNIB_BACKEND_URL
+              value: "http://whisper-server-backend:8000"
+            - name: WHISPERNIB_BACKEND_KEY_FILE
+              value: /run/secrets/backend_key
+            - name: WHISPERNIB_BACKEND_DEVICE
+              value: cuda
+            - name: WHISPERNIB_DEFAULT_MODEL
+              value: "Systran/faster-whisper-tiny"
+            - name: WHISPERNIB_KEY_DB
+              value: /var/lib/whisper-nib/keys.db
+            - name: WHISPERNIB_MAX_CONCURRENT
+              value: "1"
+            - name: WHISPERNIB_QUEUE_MAX
+              value: "8"
+            - name: WHISPERNIB_QUEUE_TIMEOUT_S
+              value: "60"
+            - name: WHISPERNIB_REQUEST_TIMEOUT_S
+              value: "300"
+            - name: WHISPERNIB_MAX_UPLOAD_BYTES
+              value: "52428800"
+            - name: WHISPERNIB_RATE_LIMIT_PER_MINUTE
+              value: "0"
+            - name: WHISPERNIB_DAILY_AUDIO_SECONDS
+              value: "0"
+            - name: WHISPERNIB_ACCOUNTS_URL
+              value: "https://whisper.example.com"
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_LOGS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://whisper-server-otel-collector:4318"
+            # Plaintext inside the cluster, to the release's own Collector only.
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "15000"
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+            - name: backend-key
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+        # A second container of this pod, not a Deployment of its own: it writes the same SQLite
+        # file, which needs one host and one mount of the volume.
+        - name: accounts
+          image: "ghcr.io/example-org/whisper-server-accounts:VERSION"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: accounts
+              containerPort: 8002
+          env:
+            - name: WHISPERNIB_ACCOUNTS_PUBLIC_URL
+              value: "https://whisper.example.com"
+            - name: WHISPERNIB_ACCOUNTS_PROVIDERS_FILE
+              value: /etc/whispernib/accounts/providers.yaml
+            - name: WHISPERNIB_ACCOUNTS_SESSION_SECRET_FILE
+              value: /run/secrets/accounts/accounts_session_secret
+            - name: WHISPERNIB_ACCOUNTS_KEY_DB
+              value: /var/lib/whisper-nib/keys.db
+            - name: WHISPERNIB_ACCOUNTS_SESSION_HOURS
+              value: "8"
+            - name: WHISPERNIB_ACCOUNTS_MAX_KEYS_PER_USER
+              value: "20"
+            - name: WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS
+              value: "0"
+            - name: WHISPERNIB_ACCOUNTS_APP_KEY_DAYS
+              value: "180"
+            - name: WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES
+              value: ""
+            - name: SSL_CERT_FILE
+              value: "/etc/whispernib/accounts/ca.pem"
+          startupProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+            - name: accounts-config
+              mountPath: /etc/whispernib/accounts
+              readOnly: true
+            - name: accounts-session
+              mountPath: /run/secrets/accounts
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+      volumes:
+        - name: key-store
+          persistentVolumeClaim:
+            claimName: whisper-server-keys
+        - name: backend-key
+          secret:
+            secretName: "whisper-backend-key"
+            defaultMode: 0440
+            items:
+              - key: "backend-key"
+                path: backend_key
+        - name: accounts-config
+          secret:
+            secretName: "whisper-accounts-config"
+            defaultMode: 0440
+        - name: accounts-session
+          secret:
+            secretName: "whisper-accounts-session"
+            defaultMode: 0440
+            items:
+              - key: "accounts-session-secret"
+                path: accounts_session_secret
+        - name: tmp
+          emptyDir: {}
+
+---
+# Source: whisper-server/templates/ingress.yaml
+# /v1 and /health go to the gateway, everything else to the account service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: whisper-server
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+  annotations:
+    example.com/max-body: "28311552"
+spec:
+  ingressClassName: "example"
+  tls:
+    - hosts:
+        - "whisper.example.com"
+      secretName: "whisper-tls"
+  rules:
+    - host: "whisper.example.com"
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: whisper-server-gateway
+                port: {name: http}
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: whisper-server-gateway
+                port: {name: http}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: whisper-server-accounts
+                port: {name: accounts}
+---
+# Source: whisper-server/templates/model-fetch.yaml
+# The only step that needs the internet: the pinned revision goes into the model cache and is
+# written as the `main` ref, so the backend then runs offline on exactly those bytes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: whisper-server-model-fetch
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: model-fetch
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whisper-server
+        app.kubernetes.io/instance: whisper-server
+        app.kubernetes.io/component: model-fetch
+        app.kubernetes.io/version: "VERSION"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: whisper-server-VERSION
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      
+      imagePullSecrets:
+        - name: "registry-pull"
+      # On the backend's node: a ReadWriteOnce volume mounts on one node only.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: whisper-server
+                  app.kubernetes.io/instance: whisper-server
+                  app.kubernetes.io/component: backend
+              topologyKey: kubernetes.io/hostname
+      tolerations:
+        - effect: NoSchedule
+          key: nvidia.com/gpu
+          operator: Exists
+      containers:
+        - name: model-fetch
+          image: "ghcr.io/example-org/whisper-server:VERSION-cuda"
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import os, pathlib
+              from huggingface_hub import snapshot_download
+              model, revision = os.environ['MODEL_ID'], os.environ['MODEL_REVISION']
+              snapshot_download(model, revision=revision)
+              ref = pathlib.Path('/models/hf/models--' + model.replace('/', '--') + '/refs/main')
+              ref.parent.mkdir(parents=True, exist_ok=True)
+              ref.write_text(revision)
+              print('model ready:', model)
+          env:
+            - name: MODEL_ID
+              value: "Systran/faster-whisper-tiny"
+            - name: MODEL_REVISION
+              value: "d90ca5fe260221311c53c58e660288d3deb8d356"
+            - name: HF_HUB_OFFLINE
+              value: "0"
+            # A download takes no GPU, whatever the image's runtime would hand it.
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: void
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: whisper-server-models
+

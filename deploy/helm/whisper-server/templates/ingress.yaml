@@ -1,0 +1,47 @@
+{{- if .Values.ingress.enabled -}}
+{{- $i := .Values.ingress -}}
+{{- $full := include "ws.fullname" . -}}
+# /v1 and /health go to the gateway, everything else to the account service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $full }}
+  labels:
+    {{- include "ws.labels" (list . "gateway") | nindent 4 }}
+  {{- with $i.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $i.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ $i.host | quote }}
+      secretName: {{ $i.tlsSecretName | quote }}
+  rules:
+    - host: {{ $i.host | quote }}
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $full }}-gateway
+                port: {name: http}
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: {{ $full }}-gateway
+                port: {name: http}
+          {{- if .Values.accounts.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $full }}-accounts
+                port: {name: accounts}
+          {{- end }}
+{{- end }}

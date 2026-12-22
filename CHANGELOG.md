@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **轉寫伺服器的 Helm chart（Kubernetes）**（#42，尚未發佈）：`deploy/helm/whisper-server/` 安裝的內容和 Compose 專案一樣：gateway、一個指定使用一張 GPU 的後端，以及選用的帳號服務、經由叢集 ingress 的 HTTPS、OpenTelemetry Collector。金鑰和密碼只來自你事先建立的 Kubernetes Secret；每個 pod 都以 UID 10001、不帶任何 capability 執行；NetworkPolicy 讓只有 gateway 連得到後端，後端連不出去。安裝、升級與退版的步驟在 `deploy/helm/README.md`。CI 在 chart 或伺服器有變動時，在 kind 叢集上用 CPU 實際安裝一次；**還沒有在有 GPU 的叢集上跑過**。release 流程會打包並檢查 chart，但要維護者把 repository 變數 `PUBLISH_HELM_CHART` 設成 `true` 才會附到 release 上。
+
 ## 0.3.6-rc.1
 
 第一個 0.3.6 候選版（測試版）：整個介面換成 fomantic-qt 的元件，按鈕、下拉選單、表單欄位、訊息、進度條與對話框的外觀和行為都一致了；錄音時的即時預覽不再整段刪掉重打，而是像編輯器的取代模式一樣就地改成最後的文字；REC 標籤與逐字稿框之間的交界改成緩慢飄動的水面；新的辨識模型 r7.1 成為建議的版本，吵雜的環境認字更準，沒有人說話時幾乎不再編出文字；「模型」頁的檢查不再重新計算雜湊，也不再重新向 GitHub 抓整份清單；「關於」頁的「檢查更新」會直接執行檢查；按鈕的文字不再帶「…」，「設定 › 其他」的「設定檔」改成一個欄位；GNOME 上還沒設定貼上時文字留在剪貼簿，頂列的分享指示也會確實消失；只有標點符號的辨識結果不再貼上；訓練個人模型的 skill 改以最新一輪的模型為基礎。

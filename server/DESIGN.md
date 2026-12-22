@@ -86,9 +86,9 @@ allow-list of attribute names is enforced where attributes are set, and
 exporters and scans every byte on the wire. Deployment: `compose.otel.yaml` (gateway settings +
 an OpenTelemetry Collector) and, optional, `compose.aspire.yaml` (the standalone .NET Aspire
 Dashboard, MIT, in memory, loopback), both pinned by digest; Grafana LGTM (AGPL-3.0) is
-documented, not shipped. **Not yet**: the Helm chart's Collector (the chart is 0.3.x), and the
-app exporting its own spans through the gateway (0.3.x, opt-in, durations only). The app's side
-(#47) is in; what follows is the original design.
+documented, not shipped. The Helm chart (`deploy/helm/`, #42) runs the same Collector with
+`telemetry.enabled`. **Not yet**: the app exporting its own spans through the gateway (0.3.x,
+opt-in, durations only). The app's side (#47) is in; what follows is the original design.
 
 Both chosen upstreams already speak OTLP, so this is mostly configuration plus a privacy audit:
 
