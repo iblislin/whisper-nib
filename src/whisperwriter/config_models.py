@@ -1761,7 +1761,8 @@ class Misc(Section):
                     'How loud the low and the high sounds are at this moment.')}),
         description=(
             'What the bars of the status window show while you speak. What they show is never '
-            'stored or written to a log.'))
+            'stored or written to a log.\n\n'
+            'The spectrum starts with the next recording.'))
     status_ripples: bool = Field(
         True, title='Ripples',
         json_schema_extra=ui(

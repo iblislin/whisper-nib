@@ -872,8 +872,12 @@ Without a compositor (some Linux desktops) the ripples cannot be drawn. A white 
         <translation>波形</translation>
     </message>
     <message>
-        <source>What the bars of the status window show while you speak. What they show is never stored or written to a log.</source>
-        <translation>說話時，狀態視窗裡的波形顯示什麼。這些內容不會儲存，也不會寫進記錄檔。</translation>
+        <source>What the bars of the status window show while you speak. What they show is never stored or written to a log.
+
+The spectrum starts with the next recording.</source>
+        <translation>說話時，狀態視窗裡的波形顯示什麼。這些內容不會儲存，也不會寫進記錄檔。
+
+改成頻譜之後，從下一次錄音開始顯示。</translation>
     </message>
 </context>
 <context>
