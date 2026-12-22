@@ -519,6 +519,23 @@ class Checks(unittest.TestCase):
             msi_ui.watch(Proc(), lambda w, buttons: answered.append(buttons), 'shots', 'x')
         self.assertEqual(answered, [['Done']])
 
+    def test_the_running_program_is_one_that_started_its_engine(self):
+        # #240: with only its libraries loaded it is still starting, and msiexec cannot close it
+        answers = iter([{}, {7: 'WhisperNib'}, {7: 'WhisperNib', 8: 'whisper-server'}])
+        program = mock.Mock(poll=mock.Mock(return_value=None))
+
+        def wait_for(what, predicate, timeout):
+            while not predicate():
+                pass
+
+        with mock.patch.object(fi.ci, 'install_dir', return_value='nowhere'), \
+                mock.patch.object(fi.ci, 'installed_exe', return_value='WhisperNib.exe'), \
+                mock.patch.object(fi.ci, 'wait_for', wait_for), \
+                mock.patch.object(fi.subprocess, 'Popen', return_value=program), \
+                mock.patch.object(fi.install_files, 'programs_using', lambda files: next(answers)):
+            self.assertIs(fi.start_program(), program)
+        self.assertEqual(list(answers), [], 'it went on before the engine was among the holders')
+
     def test_built_in_fonts(self):
         line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'
         was = '\n'.join([line.format(0, 0, 'MS Shell Dlg'), line.format(1, 0, 'Arial')])
