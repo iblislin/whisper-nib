@@ -102,7 +102,10 @@ def render(name, *extra):
 
 
 def normalised(text):
-    return text.replace(chart_version(), 'VERSION')
+    """A render as it is committed: the release version as VERSION, and no blank lines (Helm 3,
+    which GitHub's runners have on PATH, and Helm 4 differ in nothing but those)."""
+    lines = text.replace(chart_version(), 'VERSION').splitlines()
+    return ''.join(line + '\n' for line in lines if line.strip())
 
 
 def compose_env(name, service):

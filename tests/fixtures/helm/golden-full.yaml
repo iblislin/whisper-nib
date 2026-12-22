@@ -31,7 +31,6 @@ spec:
         - protocol: TCP
           port: 8000
   egress: []
-
 ---
 # Source: whisper-server/templates/networkpolicy.yaml
 # The download needs to get out; nothing needs to get in.
@@ -54,7 +53,6 @@ spec:
       app.kubernetes.io/component: model-fetch
   policyTypes: [Ingress]
   ingress: []
-
 ---
 # Source: whisper-server/templates/networkpolicy.yaml
 # Only the gateway can send to the Collector.
@@ -86,7 +84,6 @@ spec:
       ports:
         - protocol: TCP
           port: 4318
-
 ---
 # Source: whisper-server/templates/collector.yaml
 apiVersion: v1
@@ -128,14 +125,12 @@ data:
             endpoint: 0.0.0.0:4318
           grpc:
             endpoint: 0.0.0.0:4317
-    
     processors:
       # Refuse data rather than run out of memory when the backend is slow.
       memory_limiter:
         check_interval: 1s
         limit_mib: 256
         spike_limit_mib: 64
-    
     exporters:
       otlp_http:
         endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
@@ -147,7 +142,6 @@ data:
         #   authorization: "Bearer ..."     # if the backend wants one
         sending_queue:
           batch: {}
-    
     service:
       telemetry:
         metrics:
@@ -165,8 +159,6 @@ data:
           receivers: [otlp]
           processors: [memory_limiter]
           exporters: [otlp_http]
-    
-
 ---
 # Source: whisper-server/templates/pvc.yaml
 # Kept on `helm uninstall`, as `docker compose down` keeps its volumes: delete it by hand.
@@ -188,7 +180,6 @@ spec:
   resources:
     requests:
       storage: "1Gi"
-
 ---
 # Source: whisper-server/templates/pvc.yaml
 apiVersion: v1
@@ -209,7 +200,6 @@ spec:
   resources:
     requests:
       storage: "10Gi"
-
 ---
 # Source: whisper-server/templates/backend.yaml
 apiVersion: v1
@@ -233,7 +223,6 @@ spec:
     - name: http
       port: 8000
       targetPort: http
-
 ---
 # Source: whisper-server/templates/collector.yaml
 apiVersion: v1
@@ -257,7 +246,6 @@ spec:
     - name: otlp-http
       port: 4318
       targetPort: otlp-http
-
 ---
 # Source: whisper-server/templates/gateway.yaml
 apiVersion: v1
@@ -281,7 +269,6 @@ spec:
     - name: http
       port: 8000
       targetPort: http
-
 ---
 # Source: whisper-server/templates/gateway.yaml
 apiVersion: v1
@@ -305,7 +292,6 @@ spec:
     - name: accounts
       port: 8002
       targetPort: accounts
-
 ---
 # Source: whisper-server/templates/backend.yaml
 # One replica with one GPU. Recreate: a rolling update would wait for a second free GPU.
@@ -349,7 +335,6 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      
       imagePullSecrets:
         - name: "registry-pull"
       runtimeClassName: "nvidia"
@@ -414,7 +399,6 @@ spec:
             items:
               - key: "backend-key"
                 path: backend_key
-
 ---
 # Source: whisper-server/templates/collector.yaml
 apiVersion: apps/v1
@@ -489,7 +473,6 @@ spec:
         - name: config
           configMap:
             name: whisper-server-otel-collector
-
 ---
 # Source: whisper-server/templates/gateway.yaml
 # One replica, replaced not rolled: the key store is one SQLite file, and the queue and the rate
@@ -534,7 +517,6 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      
       imagePullSecrets:
         - name: "registry-pull"
       initContainers:
@@ -730,7 +712,6 @@ spec:
                 path: accounts_session_secret
         - name: tmp
           emptyDir: {}
-
 ---
 # Source: whisper-server/templates/ingress.yaml
 # /v1 and /health go to the gateway, everything else to the account service.
@@ -816,7 +797,6 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      
       imagePullSecrets:
         - name: "registry-pull"
       # On the backend's node: a ReadWriteOnce volume mounts on one node only.
@@ -875,4 +855,3 @@ spec:
         - name: models
           persistentVolumeClaim:
             claimName: whisper-server-models
-

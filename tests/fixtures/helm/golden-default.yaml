@@ -31,7 +31,6 @@ spec:
         - protocol: TCP
           port: 8000
   egress: []
-
 ---
 # Source: whisper-server/templates/pvc.yaml
 # Kept on `helm uninstall`, as `docker compose down` keeps its volumes: delete it by hand.
@@ -53,7 +52,6 @@ spec:
   resources:
     requests:
       storage: "1Gi"
-
 ---
 # Source: whisper-server/templates/pvc.yaml
 apiVersion: v1
@@ -74,7 +72,6 @@ spec:
   resources:
     requests:
       storage: "10Gi"
-
 ---
 # Source: whisper-server/templates/backend.yaml
 apiVersion: v1
@@ -98,7 +95,6 @@ spec:
     - name: http
       port: 8000
       targetPort: http
-
 ---
 # Source: whisper-server/templates/gateway.yaml
 apiVersion: v1
@@ -122,7 +118,6 @@ spec:
     - name: http
       port: 8000
       targetPort: http
-
 ---
 # Source: whisper-server/templates/backend.yaml
 # One replica with one GPU. Recreate: a rolling update would wait for a second free GPU.
@@ -166,7 +161,6 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      
       containers:
         - name: backend
           image: "whisper-server:VERSION-cuda"
@@ -222,7 +216,6 @@ spec:
             items:
               - key: "backend-key"
                 path: backend_key
-
 ---
 # Source: whisper-server/templates/gateway.yaml
 # One replica, replaced not rolled: the key store is one SQLite file, and the queue and the rate
@@ -267,7 +260,6 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      
       initContainers:
         # Creates an empty key store (mode 0600) on a new volume, so the gateway can start and
         # `kubectl exec ... keyctl issue` can run in it. An empty store lets nobody in.
