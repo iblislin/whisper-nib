@@ -873,7 +873,7 @@ class Review(Case):
         window = self.window(None)
         self.assertTrue(window.open_transcript(record.id))
         labels = [window.panel.list.item(i).text() for i in range(window.panel.list.count())]
-        self.assertEqual(labels[0], '01:02:05–01:02:07  第0句 text0')
+        self.assertEqual(labels[0], '0001  01:02:05–01:02:07  第0句 text0')
         self.assertEqual(len(labels), 3)
         self.assertFalse(hasattr(window, 'title_label'), 'no title over the sentences (#122)')
         self.assertTrue(window.export_button.isEnabled())
@@ -1370,6 +1370,47 @@ class AudioExport(Case):
         made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
         self.assertEqual(sorted(n for n in os.listdir(made) if n.endswith('.wav')),
                          ['0002_01-02-10.000.wav', '0003_01-02-15.000.wav', '0004_01-02-20.000.wav'])
+
+    # -- the numbers of the sentence list (#226) --------------------------------------------
+
+    def numbers(self, window):
+        """The number each row of the list starts with."""
+        return [window.panel.list.item(i).text().split()[0]
+                for i in range(window.panel.list.count())]
+
+    def exported_numbers(self):
+        made = os.path.join(self.dest, f'{self.stem()} 音訊片段')
+        return sorted(name.split('_')[0] for name in os.listdir(made) if name.endswith('.wav'))
+
+    def test_the_numbers_in_the_list_are_the_numbers_of_the_exported_files(self):
+        window, record = self.opened(n=4)
+        self.assertEqual(self.numbers(window), ['0001', '0002', '0003', '0004'])
+        self.edit_row(window, 1, '改過的句子')     # an edit does not renumber
+        self.store.append_cues(record.id, cues(2, first=4), 3760.0)
+        self.assertEqual(self.numbers(window), ['0001', '0002', '0003', '0004', '0005', '0006'])
+        self.assertTrue(window.toolbox.whole(), 'one selected row: all lines are the default')
+        self.run_export(window, folder=self.dest)
+        self.assertEqual(self.exported_numbers(), self.numbers(window))
+
+    def test_a_selection_exports_the_numbers_its_rows_show(self):
+        window, _record = self.opened(n=5)
+        self.click_row(window, 2)
+        self.click_row(window, 4, Qt.ShiftModifier)
+        self.run_export(window, folder=self.dest)
+        self.assertEqual(self.exported_numbers(), self.numbers(window)[2:5])
+
+    def test_past_9999_lines_the_list_and_the_file_names_widen_together(self):
+        window, _record = self.opened(n=10000)
+        numbers = self.numbers(window)
+        self.assertEqual((numbers[0], numbers[1], numbers[-1]), ('00001', '00002', '10000'))
+        self.click_row(window, 1)
+        window.toolbox.set_whole(False)
+        _job, save, _folder = self.run_export(window, save=os.path.join(self.dest, 'one.wav'))
+        self.assertIn('_00002_', save.call_args.args[2])
+        self.click_row(window, 2, Qt.ShiftModifier)
+        self.run_export(window, folder=self.dest)
+        self.assertEqual(self.exported_numbers(), ['00002', '00003'],
+                         'as wide as in the list, though no exported number needs it')
 
     # -- the format -------------------------------------------------------------------------
 
@@ -2064,11 +2105,11 @@ class Source(Case):
         self.assertEqual(source.entries[0], ('0', '第0句 text0'))
         self.assertEqual([item[0] for item in source.layout()], ['entry'] * 3, 'flat, no headers')
 
-    def test_row_label_is_the_time_range_and_the_whole_text(self):
+    def test_row_label_is_the_number_the_time_range_and_the_whole_text(self):
         source = self.source(self.transcript(n=1))
         self.assertEqual(source.row_label('0', 'x' * 40),
-                         '01:02:05–01:02:07  ' + 'x' * 40)
-        self.assertEqual(source.row_label('99', 'x'), '--:--:--–--:--:--  x')
+                         '0001  01:02:05–01:02:07  ' + 'x' * 40)
+        self.assertEqual(source.row_label('99', 'x'), '0100  --:--:--–--:--:--  x')
 
     def test_record_writes_the_store_only(self):
         record = self.transcript()

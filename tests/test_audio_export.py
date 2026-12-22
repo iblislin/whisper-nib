@@ -93,7 +93,7 @@ class Names(unittest.TestCase):
     def test_the_number_widens_past_four_digits_instead_of_wrapping(self):
         self.assertEqual(ae.number_text(12345), '12345')
         self.assertEqual(ae.number_text(7), '0007')
-        self.assertEqual(ae.number_text(7, 5), '00007')
+        self.assertEqual(ae.number_text(7, 12345), '00007', 'as wide as the last line')
 
     def test_a_clip_has_at_least_a_tenth_of_a_second(self):
         self.assertEqual(ae.Clip(1, 5.0, 5.0, '').duration, ae.MIN_CLIP_S)

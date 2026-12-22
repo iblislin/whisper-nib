@@ -16,7 +16,7 @@ import traceback
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
-from whisperwriter.transcripts import media
+from whisperwriter.transcripts import audio_export, media
 from whisperwriter.ui.correction_panel import CorrectionSource
 
 CONTEXT = 'transcripts'
@@ -162,13 +162,15 @@ class TranscriptSource(CorrectionSource):
         return self.recognised.get(key, original)
 
     def row_label(self, key, text):
-        """`HH:MM:SS–HH:MM:SS  <text>`."""
+        """`NNNN  HH:MM:SS–HH:MM:SS  <text>`: the line's number is the one its exported audio file
+        carries (#226)."""
         try:
             cue = self.transcript().cues[int(key)]
             span = f'{clock(cue.start)}–{clock(cue.end)}'
         except (KeyError, IndexError, ValueError, OSError):
             span = '--:--:--–--:--:--'
-        return f'{span}  {text}'
+        number = audio_export.number_text(int(key) + 1, len(self.entries))
+        return f'{number}  {span}  {text}'
 
     # -- audio -------------------------------------------------------------------------------
 
