@@ -233,6 +233,8 @@ The account service needs: the provider's issuer URL, a client id, a client secr
 **gate** (claims a person must have; a provider without one is refused at start-up). The redirect
 URI to register is `<PUBLIC_URL>/callback/<provider id>`, e.g. `http://localhost:18182/callback/entra`.
 The app asks for the `openid` scope only: **no API permissions and no admin consent** are needed.
+(With `recheck: true`, below, it also asks for `offline_access`; a tenant that does not let users
+consent for themselves then needs an administrator to consent once.)
 
 ### Microsoft Entra ID (the exercised path), with the Azure CLI
 
@@ -275,6 +277,12 @@ write the file from it (`pass show ... | head -c -1 > file`, never into the tran
 
 The `tid` gate is the minimum: a person from another tenant cannot pass it. The format and
 what a gate does and does not guarantee: the bundle's `README.md` step 5 and `server/DESIGN-accounts.md`.
+
+The gate is checked at sign-in only. If the user wants access to end by itself when somebody leaves
+the group, the server can ask the provider again every hour (`recheck: true` and a token key file:
+the bundle's `README.md`, "Ending access when somebody leaves the group"). Say plainly that it has
+not been tried against a real tenant yet, and leave it off unless they want it. The key file is a
+secret like the client secret: create it with the command there, never print it.
 
 ### GitLab, Keycloak, others
 

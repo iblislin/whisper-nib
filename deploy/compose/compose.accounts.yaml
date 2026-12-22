@@ -46,6 +46,13 @@ services:
       WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS: ${ACCOUNTS_MAX_KEY_DAYS:-}
       # Keys the app obtains through its browser sign-in.
       WHISPERNIB_ACCOUNTS_APP_KEY_DAYS: ${ACCOUNTS_APP_KEY_DAYS:-180}
+      # The re-check of who may still have access (README.md, "Ending access when somebody leaves
+      # the group"): only for providers with `recheck: true` in providers.yaml, and then the key
+      # file is required: a file inside ACCOUNTS_CONFIG_DIR, as /etc/whispernib/accounts/<name>.
+      WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE: ${ACCOUNTS_TOKEN_KEY_FILE:-}
+      WHISPERNIB_ACCOUNTS_RECHECK_INTERVAL_MINUTES: ${ACCOUNTS_RECHECK_INTERVAL_MINUTES:-60}
+      WHISPERNIB_ACCOUNTS_RECHECK_GRACE_HOURS: ${ACCOUNTS_RECHECK_GRACE_HOURS:-72}
+      WHISPERNIB_ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS: ${ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS:-14}
       # Whose X-Forwarded-For the service believes, so its per-client rate limit counts the real
       # client and not the proxy: the Traefik service of compose.traefik.yaml, by NAME (looked up
       # again every 30 s, so a recreated proxy container is still recognised). Without that

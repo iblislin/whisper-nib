@@ -10,15 +10,18 @@ security property the tests break on purpose:
 
     authorization_url   state, nonce and the PKCE challenge go into the redirect
     exchange            the code goes to the token endpoint with the client secret
+    refresh             a refresh token goes to the token endpoint for a new ID token (#29)
     verify              signature (RS256 only, keys from the provider's JWKS), issuer, audience,
                         expiry, `sub` and the `nonce` must all check out
-    Gate.passes         the claims must satisfy EVERY gate of the provider (tenant, group, ...)
+    Provider.admits     the claims must satisfy EVERY gate of the provider (tenant, group, ...)
+    Provider.judge      the same question for a re-check, which tells proof of a loss from silence
 
 An identity is (provider id, `sub`). Nothing here logs; an OidcError carries a short fixed `code`
 and never a token, a code, a claim value or the client secret.
 """
 import base64
 import hashlib
+import json
 import time
 from dataclasses import dataclass, field
 
@@ -44,6 +47,26 @@ class OidcError(Exception):
         self.code = code
 
 
+class RefreshError(OidcError):
+    """A refresh gave no new tokens. `kind` says what that means for the owner:
+
+        refused      the provider says no to this token (invalid_grant, consent_required)
+        interaction  the provider wants the person to sign in again
+        provider     it could not be asked, or it refuses US (an expired client secret): says
+                     nothing about the owner"""
+
+    def __init__(self, code, kind):
+        super().__init__(code)
+        self.kind = kind
+
+
+@dataclass(frozen=True)
+class Tokens:
+    """What the token endpoint answered. Neither token is ever shown by repr."""
+    id_token: str | None = field(repr=False)
+    refresh_token: str | None = field(repr=False)
+
+
 @dataclass(frozen=True)
 class Gate:
     """One condition on the ID token's claims. `equals`: the claim is exactly this string.
@@ -62,6 +85,15 @@ class Gate:
         return any(isinstance(item, str) and item in self.contains_any for item in held)
 
 
+def overaged(claims, name):
+    """True when the provider left the claim `name` out because it was too long and put a pointer
+    in its place (OpenID Connect Core 5.6.2 distributed claims; Entra does it for `groups` above
+    200 groups, and has a short form `hasgroups`)."""
+    names = claims.get('_claim_names')
+    return (isinstance(names, dict) and name in names) \
+        or (name == 'groups' and claims.get('hasgroups') in (True, 'true'))
+
+
 @dataclass(frozen=True)
 class Provider:
     id: str
@@ -70,11 +102,38 @@ class Provider:
     client_secret: str = field(repr=False)
     scopes: tuple
     gates: tuple
+    recheck: bool = False       # ask again with a refresh token (accounts/recheck.py, #29)
 
     def admits(self, claims):
         """True when every gate passes. A provider always has at least one gate (the loader
         refuses a provider without), so an empty tuple is never an open door."""
         return bool(self.gates) and all(gate.passes(claims) for gate in self.gates)
+
+    def judge(self, claims):
+        """What the token says about the gate:
+
+            admitted   every gate passes
+            lost       a claim is there and does not satisfy its gate: proof
+            overage    the claim was left out for its length, which the token says
+            missing    the claim is not there and nothing says why: the person may be in no
+                       group, or this kind of token may simply not carry the claim"""
+        if self.admits(claims):
+            return 'admitted'
+        absent = []
+        for gate in self.gates:
+            if gate.passes(claims):
+                continue
+            if isinstance(claims.get(gate.claim), (str, list)):
+                return 'lost'
+            absent.append(gate)
+        return 'overage' if absent and all(overaged(claims, g.claim) for g in absent) \
+            else 'missing'
+
+    def gate_fingerprint(self):
+        """A short text that changes when the gate's configuration does (and not with the order
+        in which it is written)."""
+        gates = sorted([g.claim, g.equals or '', *sorted(g.contains_any)] for g in self.gates)
+        return hashlib.sha256(json.dumps(gates).encode('utf-8')).hexdigest()
 
 
 def pkce_challenge(verifier):
@@ -133,19 +192,30 @@ class OidcClient:
 
     def authorization_url(self, provider, redirect_uri, state, nonce, challenge):
         endpoint = self.metadata(provider)['authorization_endpoint']
+        scopes = self.scopes(provider)
         query = httpx.QueryParams({
             'response_type': 'code', 'client_id': provider.client_id,
-            'redirect_uri': redirect_uri, 'scope': ' '.join(provider.scopes),
+            'redirect_uri': redirect_uri, 'scope': ' '.join(scopes),
             'state': state, 'nonce': nonce,
             'code_challenge': challenge, 'code_challenge_method': 'S256'})
         separator = '&' if '?' in endpoint else '?'
         return endpoint + separator + str(query)
 
+    def scopes(self, provider):
+        """The configured scopes, and for a re-checked provider `offline_access` when it says it
+        knows that scope: Entra gives a refresh token only for it, while GitLab always gives one
+        and refuses a scope it does not know."""
+        supported = self.metadata(provider).get('scopes_supported')
+        if provider.recheck and 'offline_access' not in provider.scopes \
+                and isinstance(supported, list) and 'offline_access' in supported:
+            return provider.scopes + ('offline_access',)
+        return provider.scopes
+
     # ---- the code for a token --------------------------------------------------------------
 
     def exchange(self, provider, redirect_uri, code, verifier):
-        """Trade the authorization code for the ID token (a string). The client secret travels
-        only in this POST body, over https."""
+        """Trade the authorization code for Tokens (the ID token is always there). The client
+        secret travels only in this POST body, over https."""
         endpoint = self.metadata(provider)['token_endpoint']
         try:
             response = self._http.post(endpoint, data={
@@ -160,10 +230,54 @@ class OidcClient:
             body = response.json()
         except ValueError:
             raise OidcError('token_invalid')
-        token = body.get('id_token') if isinstance(body, dict) else None
-        if not isinstance(token, str) or not token:
+        tokens = self._tokens(body)
+        if tokens is None or tokens.id_token is None:
             raise OidcError('token_invalid')
-        return token
+        return tokens
+
+    @staticmethod
+    def _tokens(body):
+        if not isinstance(body, dict):
+            return None
+        return Tokens(*(value if isinstance(value, str) and value else None
+                        for value in (body.get('id_token'), body.get('refresh_token'))))
+
+    def refresh(self, provider, redirect_uri, refresh_token):
+        """Trade a refresh token for Tokens (RFC 6749 section 6, OpenID Connect Core 12). Either
+        may be missing: no new refresh token means the old one stays, and an ID token is not
+        promised. Raises RefreshError. `redirect_uri` is GitLab's requirement; others ignore a
+        parameter they do not know (RFC 6749 section 3.2)."""
+        try:
+            endpoint = self.metadata(provider)['token_endpoint']
+            scopes = self.scopes(provider)
+        except OidcError as err:
+            raise RefreshError(err.code, 'provider')
+        try:
+            response = self._http.post(endpoint, data={
+                'grant_type': 'refresh_token', 'refresh_token': refresh_token,
+                'client_id': provider.client_id, 'client_secret': provider.client_secret,
+                'redirect_uri': redirect_uri, 'scope': ' '.join(scopes)})
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+            raise RefreshError('refresh_unreachable', 'provider')
+        except httpx.HTTPError:
+            raise RefreshError('refresh_no_answer', 'provider')
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.status_code == 200:
+            tokens = self._tokens(body)
+            if tokens is None:
+                raise RefreshError('refresh_invalid', 'provider')
+            return tokens
+        if 400 <= response.status_code < 500:
+            error = body.get('error') if isinstance(body, dict) else None
+            if error in ('invalid_grant', 'consent_required'):
+                raise RefreshError('refresh_refused', 'refused')
+            if error in ('interaction_required', 'login_required'):
+                raise RefreshError('refresh_interaction', 'interaction')
+            raise RefreshError('refresh_client_refused', 'provider')
+        raise RefreshError('refresh_unavailable', 'provider')
 
     # ---- the ID token ----------------------------------------------------------------------
 
@@ -182,10 +296,11 @@ class OidcClient:
         self._jwks[provider.id] = (keyset, now)
         return keyset
 
-    def verify(self, provider, id_token, nonce):
+    def verify(self, provider, id_token, nonce, refreshed=False):
         """The claims of an ID token that is signed by the provider's key, issued by the provider
         to this client, unexpired, carries `sub`, and answers OUR nonce. Raises OidcError
-        ('invalid_token') otherwise."""
+        ('invalid_token') otherwise. `refreshed`: the token came from a refresh, where the nonce
+        should be absent and, if present, must be the original one (OpenID Connect Core 12.2)."""
         if id_token.count('.') != 2:        # a JWS; never a JWE or something stranger
             raise OidcError('invalid_token')
         keyset = self._keyset(provider)
@@ -201,7 +316,7 @@ class OidcClient:
                 aud={'essential': True, 'value': provider.client_id},
                 exp={'essential': True},
                 sub={'essential': True},
-                nonce={'essential': True, 'value': nonce})
+                nonce={'essential': not refreshed, 'value': nonce})
             registry.validate(token.claims)
         except (JoseError, ValueError, TypeError):
             raise OidcError('invalid_token')

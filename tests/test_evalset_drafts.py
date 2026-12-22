@@ -169,14 +169,15 @@ class DraftTest(unittest.TestCase):
         self.assertEqual((written, empty), (1, 1))
         self.assertEqual([r['wav'] for r in jsonl(self.out)], [WAVS[1][0]])
 
-    def test_a_stereo_or_non_16k_wav_is_refused(self):
-        wav = '20261101-000009-009.wav'
-        sf.write(os.path.join(self.rec, wav), np.zeros((SR * 4, 2), dtype=np.int16), SR,
+    def test_a_clip_kept_in_its_original_quality_reaches_the_model_at_16k_mono(self):
+        # #247: 5.0 s is what the fake transcriber sees only when 48 kHz stereo became 16 kHz mono
+        name = '20261101-000009-009.flac'
+        sf.write(os.path.join(self.rec, name), np.zeros((48000 * 5, 2), dtype=np.int16), 48000,
                  subtype='PCM_16')
-        fake, a, b = self.patched({})
-        with a, b, self.assertRaises(ValueError):
-            d.draft_clips(self.rec, [wav], 'M', self.META, self.out)
-        self.assertFalse(os.path.exists(self.out))
+        fake, a, b = self.patched({5.0: '一句'})
+        with a, b, contextlib.redirect_stderr(io.StringIO()):
+            d.draft_clips(self.rec, [name], 'M', self.META, self.out)
+        self.assertEqual([r['draft'] for r in jsonl(self.out)], ['一句'])
 
     def run_cmd(self, argv, texts=None):
         """cmd_draft with the model, configuration and model lookup replaced by fakes."""

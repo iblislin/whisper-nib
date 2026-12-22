@@ -66,11 +66,20 @@ def close(colour, expected, tolerance=3):
     return all(abs(g - e) <= tolerance for g, e in zip(got, expected))
 
 
+def setUpModule():  # noqa: N802
+    """The tolerances in rows are those of the label at its reference size (#253)."""
+    from label_scale_support import reference_label_size
+    reference_label_size()
+
+
 class FakeScreen:
     def __init__(self, rect):
         self.rect = rect
 
     def availableGeometry(self):    # noqa: N802
+        return self.rect
+
+    def geometry(self):
         return self.rect
 
 

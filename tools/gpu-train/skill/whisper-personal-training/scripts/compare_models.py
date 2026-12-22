@@ -20,8 +20,8 @@
 * `noisy-manifest` copies a manifest with background noise mixed into every clip at one SNR (dB),
   with the release's own mixer (`tools/gpu-train/noise_mix.py`, `--release` is the cloned source),
   so the same `decode` and `score` lines then measure the noisy-speech result of both models. The
-  clips and the noise file must be 16 kHz (the app's evaluation set is); the noise offset is the
-  same for every clip, so both models hear the same mix. Needs numpy and soundfile (the training
+  clips and the noise file may have any sample rate (the release's `whisperwriter.audio_clip` reads
+  them as 16 kHz mono, as the app does); the noise offset is the same for every clip, so both models hear the same mix. Needs numpy and soundfile (the training
   environment has them). The noisy clips hold the user's voice: private, mode 600, shredded
   afterwards.
 * `decode` transcribes every clip of a manifest with faster-whisper as the model cards measured:
@@ -155,20 +155,17 @@ def cmd_noisy_manifest(args):
     import numpy as np          # the training environment has both; the other subcommands need neither
     import soundfile as sf
     sys.path.insert(0, os.path.join(args.release, 'tools', 'gpu-train'))
+    sys.path.insert(0, os.path.join(args.release, 'src'))
     from noise_mix import SR, mix_at_snr
-    noise, rate = sf.read(args.noise, dtype='float32', always_2d=True)
-    if rate != SR:
-        print(f'noisy-manifest: the noise file is {rate} Hz, not {SR}', file=sys.stderr)
-        return 2
-    noise = noise[:, 0]
+    from whisperwriter import audio_clip
+
+    def read(path):
+        return audio_clip.read_model(path).astype(np.float32) / 32768
+    noise = read(args.noise)
     os.makedirs(args.audio_dir, mode=0o700, exist_ok=True)
     rows = []
     for item in _read_jsonl(args.manifest):
-        speech, rate = sf.read(item['audio'], dtype='float32', always_2d=True)
-        if rate != SR:
-            print(f'noisy-manifest: clip {item["id"]} is {rate} Hz, not {SR}', file=sys.stderr)
-            return 2
-        mixed, added = mix_at_snr(speech[:, 0], noise, args.snr, OFFSET)
+        mixed, added = mix_at_snr(read(item['audio']), noise, args.snr, OFFSET)
         if added is None:
             print(f'noisy-manifest: clip {item["id"]} or the noise has no energy', file=sys.stderr)
             return 2

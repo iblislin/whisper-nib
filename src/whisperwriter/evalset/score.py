@@ -297,18 +297,13 @@ def transcribe_clips(rec_dir, records, model, out_path):
     and collapses punctuation runs. The file is created exclusively with
     mode 600, because it holds hypotheses.
     """
-    import soundfile as sf
-    from whisperwriter import transcription
+    from whisperwriter import audio_clip, transcription
 
     fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     n = 0
     with os.fdopen(fd, 'w', encoding='utf-8') as out:
         for rec in records:
-            audio, rate = sf.read(os.path.join(rec_dir, store.EVAL_SUBDIR, rec['wav']),
-                                  dtype='int16')
-            if audio.ndim != 1 or rate != 16000:
-                raise ValueError(f"{rec['id']}: expected 16 kHz mono, got "
-                                 f'{rate} Hz, shape {audio.shape}')
+            audio = audio_clip.read_model(os.path.join(rec_dir, store.EVAL_SUBDIR, rec['wav']))
             raw = transcription.transcribe_local(audio, model)
             hyp = transcription.post_process_transcription(raw)
             out.write(json.dumps({'id': rec['id'], 'hyp': hyp, 'raw': raw},
