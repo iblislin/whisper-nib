@@ -160,6 +160,29 @@ systemd-run --user --scope --slice=background.slice --nice=19 -p CPUWeight=20 -p
   taskset -c 4-19 env QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -t .
 ```
 
+### 在另一台機器的 CPU 上跑完整測試
+
+工作站上跑一次要 9 到 22 分鐘，而且跑完整測試的人共用一把鎖，兩個人要排隊。`tools/remote_suite.sh` 把同一個平行執行器放進容器，在另一台有很多核心的機器上跑，把輸出一路傳回來（那台機器上要有 `ssh`、`rsync`、bash、`flock` 與 Docker）：
+
+```sh
+WN_SUITE_HOST=somehost tools/remote_suite.sh                       # 目前所在的 worktree，32 份
+tools/remote_suite.sh --host somehost --jobs 24 --cpus 32
+tools/remote_suite.sh --host somehost -- --modules test_tray       # `--` 後面的旗標交給執行器
+tools/remote_suite.sh --host somehost --allow-dirty --include tests/test_new.py   # 還沒提交的修改
+```
+
+- **做了什麼**：先確認 worktree 沒有未提交的修改（有就拒絕）。映像檔在那台機器上建一次，標籤是 `whisper-nib-suite:<hash>`、帶 `org.whispernib.suite=1` 標籤，hash 來自 `poetry.lock`、`pyproject.toml`、`server/requirements*.txt` 與 `tools/remote-suite/Dockerfile`，所以依賴一變就會重建，重建後只刪**帶這個標籤**的舊映像。接著把 git 追蹤的檔案複製到一個全新的暫存目錄，用你的 uid／gid 在容器裡跑 `tools/run_tests_parallel.py`，跑完（失敗或 Ctrl-C 也一樣）刪掉暫存目錄。**只有輸出的最後一行是 `OK` 時才以 0 結束。**
+- **沒提交的檔案**：`--allow-dirty` 送已追蹤檔案目前的內容；沒追蹤的新檔案**不會送**，要用 `--include 路徑`（可重複）逐一指名，沒送出的會列在輸出裡。`.env*`（`.env.example` 除外）、`src/config.yaml`、`recordings/`、`last_recording.wav`、`ios-settings.json` 任何情況都不送。
+- **同時幾份、各用幾顆核心**：那台機器上同一時間最多 2 份（`--slots`，不是一把全域鎖）：每份搶一個 `flock` 的位置，兩份都在跑時第三份等（`--slot-wait`，預設 3600 秒）。`--cpus N`（預設 32）用 `taskset` 把整個容器限制在一塊核心上並以 `nice -n 10` 執行：位置 0 用那台機器**最後** N 顆，位置 1 用再往前的 N 顆，所以兩份加起來不超過 64 顆，留空間給別人的訓練工作。不用 Docker 自己的 `--cpus`／`--cpuset-cpus`，因為有的主機核心不支援。要指定核心用 `--cpu-list 0-31`。`--memory`（預設 64g）限制容器記憶體。
+- **磁碟**：容器一律 `--rm`，沒有任何 volume（只 bind-mount 該次的暫存目錄；`/tmp` 是 tmpfs，也就是記憶體）；建映像檔前要求 20 GB、跑之前要求 10 GB 以上的可用空間（`--min-free`），不夠就拒絕；上一次被殺掉的跑留下的 `run-*` 目錄（超過一天）下一次會清掉；跑完印出暫存目錄用了多少 MB、映像檔大小與剩餘空間。映像檔約 4.3 GB，一個標籤，是唯一留下來的東西。不會碰別人的映像檔或 volume，也不執行 `docker system prune`。
+- **權限**：那台機器上的基底目錄（預設 `$HOME/.cache/whisper-nib-suite`，可用 `WN_SUITE_REMOTE_BASE` 改；Docker daemon 必須能掛載這個路徑）與每次的暫存目錄都是 700，本機的 log 放在 `mktemp -d` 建的私人目錄。各模組的耗時存在基底目錄的 `test-durations.json`，下一次依那台機器自己的耗時分配。
+- **映像檔從哪裡來**：預設用公開的 `python:3.14-slim` 與 PyPI。能連內部鏡像的機器可以用 `--base-image` 與 `--pip-index`（或 `WN_SUITE_BASE_IMAGE`、`WN_SUITE_PIP_INDEX`）改成鏡像；建置參數會留在 `docker history`，所以 `--pip-index` 不接受帶帳號密碼的網址。
+- **跟本機結果的差別**：測試總數相同（10776）。映像檔裡有 `tests/` 用到的工具（ffmpeg、jq、git、gcc、docker CLI 與 compose 外掛、oasdiff）以及 `server/requirements-dev.txt` 的套件，所以伺服器的測試（工作站的 venv 沒裝，會略過約 500 個）在這裡**會跑**。`tests/test_semantic_gap.py` 的 2 個要讀 fomantic-qt 原始碼目錄的 `coverage.yaml` 與 `harness/components`：腳本從本機的 fomantic-qt 目錄（`--fqt-dir`，預設 `$FOMANTIC_QT_DIR` 或 `~/git/fomantic-qt`）取 `pyproject.toml` 釘的版本對應的 tag（`fomantic-qt==0.14.0` → `v0.14.0`），用 `git archive` 打包只讀掛進容器，所以這兩個也會跑；找不到目錄或 tag 時印警告並略過這兩個。仍然略過的：`test_whisper_stream_engine`、`test_streaming_*` 的 10 個要 torch（映像檔不裝：repo 裡沒有釘版本的清單，CPU 版又要幾百 MB；工作站也略過）；沒有 `src/config.yaml`，讀真正設定檔的那個測試和本機 worktree 一樣會略過。Qt 跑在 Xvfb 上。
+- **字型要跟工作站一樣**：有幾個測試量實際畫出來的字（徽章高度、反鋸齒像素數），結果跟 Qt 找到的字型有關，所以映像檔裡的 Noto Sans、Noto Sans Mono 是與工作站逐位元相同的檔案（固定 commit、SHA-256 驗證），另外裝 Noto Sans CJK 與文泉驛正黑。換了工作站的字型或主題的 CJK 後備字型，這份 `tools/remote-suite/Dockerfile` 要跟著改。
+- **幾份**：`--jobs N` 是平行的份數；斷言真實時間的模組（`PARALLEL_SAFE = False`，目前 5 個）在平行的份跑完之後各自單獨一份，所以預設 32 會顯示 37 份。
+- **看各份的紀錄**：`--pull-logs DIR` 把執行器的每份 log 與 JSON 結果複製回 DIR。
+- **耗時（2026-12-22，那台機器 80 邏輯核心）**：單獨一份用 40 顆核心，`--jobs 32` 約 7.5 分鐘；兩份同時各用 32 顆（兩個 worktree 同時開始）各約 8.3 分鐘，都是 `OK`。再多核心沒有幫助，最長的單一模組 `test_run_tests_parallel`（它自己再跑好幾輪執行器）要 400 秒，全程不會比它短。
+
 測試不得寫到使用者真正的資料夾（曾有測試把合成的 token 速率寫進真正的 `~/.config/WhisperWriter/token-rate.bin`，狀態頁的圖表因此失真）。平行執行器替每份設好沙盒（`WW_TEST_SANDBOX`）；`python -m unittest tests.test_x` 與 `discover -s tests -t .` 會因為匯入 `tests/__init__.py` 而自動把 `HOME`／`XDG_*` 換成暫存目錄。直接執行單一模組（`cd tests && python -m unittest test_x`、`python tests/test_x.py`、不帶 `-t .` 的 `discover -s tests`）也有沙盒：每個測試模組開頭都先 `import sandboxed`（`tests/sandboxed.py`，三行寫法見該檔），在任何東西解析使用者路徑之前就換好暫存的 `HOME`／`XDG_*`；`tests/test_user_dirs_bootstrap.py` 會檢查每個 `tests/**/test*.py` 都有這個匯入，並在各種啟動方式下實測。新增測試模組時照其他模組開頭複製這幾行。測試裡建出整個 `WhisperWriterApp`（`initialize_components()`）時，要像 `daily_stats.default` 一樣把 `token_rate.default` 換掉。
 
 會起真正的程序或 socket 的測試（單一執行個體、修正視窗的 IPC）一律用 `WHISPERWRITER_IPC_NAME`／`WHISPERWRITER_TEST_PASSWD_HOME`／`WHISPERWRITER_TEST_HOST_ID` 指到自己的暫存目錄，不用固定名稱，平行跑時才不會互相撞到；新寫這類測試請照做。
