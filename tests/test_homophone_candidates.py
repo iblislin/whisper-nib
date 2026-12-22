@@ -218,6 +218,18 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(self.engine(ranker).suggest('問提', 0, 2)), 1)
         self.assertEqual(len(ranker.seen[0]), 2, 'the text as it is and one replacement')
 
+    def test_the_cut_to_that_number_does_not_depend_on_the_order_of_the_options(self):
+        ranker = FakeRanker()
+        self.addCleanup(setattr, hc, 'MAX_CANDIDATES', hc.MAX_CANDIDATES)
+        hc.MAX_CANDIDATES = 2
+        engine = self.engine(ranker)
+        engine.ready()
+        options = [hc.Option(t, 0.0, hc.Candidate(0, 1, t, 'homophone', 'same'), False)
+                   for t in '是事心']
+        for order in (options, options[::-1]):
+            engine._gains('四', 0, 1, order)
+        self.assertEqual(ranker.seen[0], ranker.seen[1])
+
     def test_a_failed_dictionary_is_not_asked_for_again_at_once(self):
         calls = []
 

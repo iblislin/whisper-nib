@@ -560,7 +560,8 @@ class CandidateEngine:
         text[start:end]."""
         a, b = sentence_window(text, start, end)
         if len(options) > MAX_CANDIDATES:
-            options = sorted(options, key=lambda o: -o.nats)[:MAX_CANDIDATES]
+            # by the text too: the options come out of sets, whose order differs from run to run
+            options = sorted(options, key=lambda o: (-o.nats, o.text))[:MAX_CANDIDATES]
         as_it_is, *scores = self.ranker.rank(text[a:start], text[end:b],
                                              [text[start:end]] + [o.text for o in options])
         out = []
