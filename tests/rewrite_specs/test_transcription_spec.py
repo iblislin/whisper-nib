@@ -136,7 +136,7 @@ def fake_whispercpp_module(record):
 
     def parse_options(model_options):
         record.setdefault('parse', []).append(model_options)
-        return {'language': model_options['common']['language'],
+        return {'language': model_options['common']['language'], 'use_gpu': True,
                 'hotwords': model_options['common'].get('hotwords')}
 
     class WhisperCppBackend:
@@ -676,7 +676,7 @@ class LocalBackendSpec(Base):
             self.assertEqual(rec['transcribe'][0][1], 16000)
             self.mo['common']['hotwords'] = 'Kubernetes'
             tr.transcribe_local(AUDIO, backend)
-            self.assertEqual(rec['update'], [{'language': self.mo['common']['language'],
+            self.assertEqual(rec['update'], [{'language': self.mo['common']['language'], 'use_gpu': True,
                                               'hotwords': 'Kubernetes'}])
 
 

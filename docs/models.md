@@ -254,14 +254,20 @@ The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of
   no `ggml-` prefix and not `.bin`, so `resolve_model` never picks it.
 - `models.find_adapter` looks in every `models.model_dirs()` folder, then in the program's own
   `models\` folder (the full portable zip keeps the r7.1 adapter there, beside its model).
+  `models.local_candidates`, which the list row and the checksum check use, looks there too.
 - The full q8_0 MSI and the full portable zip carry the r7.1 adapter (`packaging/windows/ci.py`
   pins its release and SHA-256). The MSI installs it into the models folder as a permanent
   component, so an app-only update keeps it.
-- **The app does not download adapters yet** (#235): the user puts the file in the models folder and
-  restarts the app. There is no row for it in 「可用的模型」; the AppImage and the app-only MSI carry none. The
-  setting is shown only while an adapter is on disk (or the PyTorch preview is available), which is
-  checked once per process. The app does not check the file's SHA-256; the server's loader refuses an
-  adapter made for another model.
+- **It is listed, downloaded and verified as a model is** (#235): `fetch_listing` reads its release
+  too (`Listing.adapters`; one that cannot be read is left out), and `ModelController` treats it as one
+  more file, with the same states, the same SHA-256 check and the same single download at a time. In
+  「可用的模型」 it is a row after the models of its round, 「r7.1 即時預覽」, because it belongs to the
+  round and not to one precision. It has no 「使用」: the engine takes it together with its model.
+- **It is downloaded only after a click**, on that row or on the button of the message under the
+  preview's switch (`ui/preview_needs.py`). When the file the preview of the model in use was waiting
+  for arrives, `main.on_model_installed` starts the engine again; no restart of the program.
+- The AppImage and the app-only MSI carry no adapter. A file put into the folder by hand works as
+  well. The server's loader refuses an adapter made for another model.
 
 ## Old names (#42)
 
