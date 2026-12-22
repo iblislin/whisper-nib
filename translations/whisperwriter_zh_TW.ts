@@ -3242,10 +3242,6 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>重新讀取每個模型檔，與發行版的檢查碼比對</translation>
     </message>
     <message>
-        <source>Downloading…</source>
-        <translation>下載中…</translation>
-    </message>
-    <message>
         <source>The file does not match the release; downloading it again is recommended</source>
         <translation>檔案與發布版本不符，建議重新下載</translation>
     </message>

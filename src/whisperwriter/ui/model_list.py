@@ -12,9 +12,9 @@ tab, where the download used to be the 狀態 page's button and dialog.
     下載位置：%LOCALAPPDATA%\\WhisperWriter\\models  [開啟資料夾]
 
 One row per models.MODEL_ASSETS entry (the app's fomantic-qt Table, ui/widgets/table.py, #16 F8):
-its name, size and state, and one action. The name, the size and the action are `collapsing`
-columns (their text on one line, never wrapped); the state takes the rest. The states, strongest
-first:
+its name, size and state, and one action. Every column gives way in a narrow window (#251): a name
+and a size break at a space, and the action's two buttons go on two lines; nothing is cut and the
+page never scrolls sideways. The states, strongest first:
 
     downloading  fomantic-qt's compact DownloadRow: a bar and 「N%」, the megabytes in its
                  tooltip; 「檢查中…」 while its checksum is verified   「取消」
@@ -73,6 +73,7 @@ A setting gets this block by declaring `ui(panel='model_list')` (PANELS below); 
 window never names the setting.
 """
 import os
+import re
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
@@ -90,6 +91,7 @@ from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
+from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.table import Block, Table, group
 from whisperwriter.ui import theme
 
@@ -114,8 +116,7 @@ CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
 RECHECK = QT_TRANSLATE_NOOP('model_list', 'Check again')
 RECHECK_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'Read every model file again and compare it with the release\'s checksums')
-# the download row's: before the first byte, and the word in front of 「49.5 / 109.8 MB」
-WAITING = QT_TRANSLATE_NOOP('model_list', 'Downloading…')
+# the download row's: the word in front of 「49.5 / 109.8 MB」
 DOWNLOADED = QT_TRANSLATE_NOOP('model_list', 'Downloaded')
 MISMATCH_TIP = QT_TRANSLATE_NOOP(
     'model_list', 'The file does not match the release; downloading it again is recommended')
@@ -205,6 +206,31 @@ class MiddleElidedLabel(QLabel):
         self.setText(self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, max(0, self.width())))
 
 
+BREAK_HERE = '\u200b'        # a zero width space: a line may break after it
+
+
+class NameLabel(QLabel):
+    """A model's name in a cell: on one line where there is room, else broken after a hyphen,
+    or before the 「en」 of 「medium.en」 (#251)."""
+
+    def __init__(self, name, tip, parent=None):
+        super().__init__(re.sub(r'\.(?=[a-z])', '.' + BREAK_HERE, name), parent)
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(True)
+        self.setToolTip(tip)
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 1,
+                     super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        """The widest piece between two places it may break (Qt answers with a wider one)."""
+        width = self.fontMetrics().horizontalAdvance
+        pieces = re.split(rf'(?<=-)|{BREAK_HERE}| ', self.text())
+        return QSize(max(width(piece) for piece in pieces) + 1,
+                     super().minimumSizeHint().height())
+
+
 class StateCell(QWidget):
     """The state column: the state's text or, in its place while downloading, the compact download
     row (fomantic-qt's, #143: the same counting as the Updates page), with the megabytes in its
@@ -218,8 +244,11 @@ class StateCell(QWidget):
         self.label.setTextFormat(Qt.PlainText)
         self.label.setWordWrap(wrap)        # a long state breaks at a space when the row is narrow
         self.download = DownloadRow(
-            {'waiting': tr(WAITING), 'downloaded': tr(DOWNLOADED),
-             'checking': tr(STATE_TEXT['verifying'])}, compact=True, color='primary')
+            # #251: the row keeps room for its widest word, which the narrowest window does not
+            # have beside 「取消」: percentages only. 「檢查中…」 is the cell's own text, which wraps,
+            # and the last three are never shown here
+            {'waiting': '0%', 'downloaded': tr(DOWNLOADED), 'checking': '100%',
+             'done': '', 'failed': '', 'cancelled': ''}, compact=True, color='primary')
         row.addWidget(self.label, 0, Qt.AlignVCenter)
         row.addWidget(self.download, 1, Qt.AlignVCenter)
         self.download.hide()
@@ -239,17 +268,17 @@ class StateCell(QWidget):
         self.label.show()
 
     def show_download(self, done, total):
-        """`done` of `total` bytes (total 0: the size is not known yet)."""
+        """`done` of `total` bytes (total 0: the size is not known yet). After the last byte the
+        file is checked, and the cell says so in words."""
         row = self.download
+        if total and done >= total:
+            self.show_text(tr(STATE_TEXT['verifying']))
+            return
         if row.isHidden():
             self.label.hide()
             row.set_waiting()               # a new download
             row.show()
-        if total and done >= total:
-            if row.state != 'checking':
-                row.set_bytes(done, total)
-                row.set_checking()
-        elif total:
+        if total:
             row.set_bytes(done, total)
 
 
@@ -295,9 +324,10 @@ class ModelList(QWidget):
         self.title.setObjectName('model_list_title')
         self.title.setProperty(ROLE, 'field-label')
         layout.addWidget(self.title)
-        # the name, the size and the action never wrap (`collapsing`); the state takes the rest
+        # #251: no `collapsing` column: fomantic-qt's minimum width of a table leaves those out,
+        # so a page believed it fitted while its last button was cut
         headers = [tr(HEADER_MODEL), tr(HEADER_SIZE), tr(HEADER_STATE), tr(HEADER_ACTION)]
-        self.table = Table(headers, collapsing=self.collapsing_columns())
+        self.table = Table(headers)
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
         self._buttons = {}          # key -> its Button
@@ -330,8 +360,8 @@ class ModelList(QWidget):
                 self._buttons[spec.key] = button
                 self.row_of[spec.key] = len(rows)
                 # the state fills its cell and wraps at a space in a narrow window (a block)
-                rows.append([self.row_name(spec), DASH, Block(cell),
-                             self._make_actions(spec, button)])
+                rows.append([self.name_cell(spec), DASH, Block(cell),
+                             Block(self._make_actions(spec, button))])
         self.table.set_rows(rows)
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
@@ -396,11 +426,6 @@ class ModelList(QWidget):
         """The rows, in order: each round's models, then the live preview's file for them (#235)."""
         return models.downloadable_assets()
 
-    def collapsing_columns(self):
-        """The columns whose cells never wrap and that take no extra width: the size and the
-        action (as wide as the widest button)."""
-        return (1, 3)
-
     def narrow_columns(self):
         """The columns as narrow as their longest word (a name breaks at a space): the name. The
         state takes all the width left (#53's rule: a short name like 「r3.2 q8_0」 is never cut
@@ -416,6 +441,17 @@ class ModelList(QWidget):
         if not older:
             return [(None, self.specs)]
         return [(tr(GROUP_NEWEST), newest), (tr(GROUP_OLDER), older)]
+
+    def name_cell(self, spec):
+        """The first cell of the row: its name (the table breaks it at a space)."""
+        return self.row_name(spec)
+
+    def name_text(self, key):
+        """The name a row shows."""
+        cell = self.cell(key, 0)
+        if isinstance(cell, str):
+            return cell
+        return getattr(cell, 'widget', cell).text().replace(BREAK_HERE, '')
 
     def row_name(self, spec):
         if models.is_adapter(spec):
@@ -611,12 +647,10 @@ class ModelList(QWidget):
         trash.hide()
         self._deletes[key] = trash
         cell = QWidget()
-        row = QHBoxLayout(cell)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(theme.px(theme.LABELS_GAP_EM, _base(self)))
+        # #251: side by side while the column has the room, else one under the other
+        row = FlowLayout(cell, spacing=theme.px(theme.LABELS_GAP_EM, _base(self)))
         row.addWidget(button)
         row.addWidget(trash)
-        row.addStretch(1)
         return cell
 
     # -- deleting (#232) ----------------------------------------------------------------------
@@ -920,6 +954,11 @@ class Ct2ModelList(ModelList):
     a download is among them; our own groups stay in view."""
 
     folded_groups = (GROUP_OPENAI,)
+
+    def name_cell(self, spec):
+        """#251: 「whisper-turbo-zhtw」 and 「large-v3-turbo」 are one word each for the table,
+        wider than the column in the narrowest window; a label breaks them after a hyphen."""
+        return Block(NameLabel(self.row_name(spec), self.row_tip(spec)))
 
     def __init__(self, path_value=None, name_value=None, parent=None):
         self.name_value = name_value or (lambda: None)

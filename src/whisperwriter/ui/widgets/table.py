@@ -194,6 +194,18 @@ class Table(fomantic_table.Table):
             return super().keyPressEvent(event)
         event.accept()
 
+    # -- one height, not two (#251) -------------------------------------------------------------
+    def setFixedHeight(self, height):  # noqa: N802
+        """fomantic-qt fixes the height for the width it has. Qt sets the minimum first, which
+        may resize the table at once, and the resize fixes the height again from inside this
+        call; the outer call then put its older maximum under the newer minimum. The layout
+        placed the table by the smaller one, over the line under the model list. The last height
+        asked for wins."""
+        self._asked_height = height
+        super().setFixedHeight(height)
+        if self._asked_height != height:
+            super().setFixedHeight(self._asked_height)
+
     # -- growing with the page -----------------------------------------------------------------
     def grow_with_page(self):
         """While a group slides, bring the page to each new height at once (`grow_at_once`)."""
