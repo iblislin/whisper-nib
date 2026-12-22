@@ -135,7 +135,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `PreviewNeeds`, `_Shown`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `PreviewNeeds`, `_Shown`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.InkRoom`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -181,7 +181,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/settings_window.py new_page |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py Window._add_close_button |
-| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 16 more |
+| `QWidget` | 23 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 15 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
