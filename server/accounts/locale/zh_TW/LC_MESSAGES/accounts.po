@@ -1,6 +1,6 @@
-# Traditional Chinese (Taiwan) for the WhisperNib account service pages.
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
+# Traditional Chinese (Taiwan) for the WhisperNib account service pages.
 # Updated by tools/update_accounts_translations.py; the wording follows the desktop app's
 # (translations/whisperwriter_zh_TW.ts).
 msgid ""

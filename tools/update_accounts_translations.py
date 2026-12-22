@@ -32,9 +32,10 @@ MO = PO[:-3] + '.mo'
 # the same marker accounts/app.py renders
 MARKER = re.compile(r'\{\{(.+?)\}\}', re.S)
 KEYWORDS = {'_': None, 'N_': None, 'ngettext': (1, 2)}
-HEADER = '''# Traditional Chinese (Taiwan) for the WhisperNib account service pages.
-# Copyright 2026 Iblis Lin <iblis@apache.org>
+# the licence lines first, as in every file of the repository (tests/test_licensing.py)
+HEADER = '''# Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
+# Traditional Chinese (Taiwan) for the WhisperNib account service pages.
 # Updated by tools/update_accounts_translations.py; the wording follows the desktop app's
 # (translations/whisperwriter_zh_TW.ts).'''
 

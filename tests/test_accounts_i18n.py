@@ -99,6 +99,14 @@ class CatalogueTest(unittest.TestCase):
                       'Signed in as $identity.', '{day}: {requests} requests, {failed} failed'):
             self.assertIn(msgid, found)
 
+    def test_an_extraction_writes_the_licence_lines_first(self):
+        # tests/test_licensing.py wants them as the first two lines: the tool must write them
+        # there, or the next update would undo a file fixed by hand
+        written = catalogue_tool.po_bytes(catalogue_tool.merged(catalogue_tool.read_catalogue()))
+        self.assertEqual(written.decode('utf-8').split('\n')[:2],
+                         ['# Copyright 2026 Iblis Lin <iblis@apache.org>',
+                          '# SPDX-License-Identifier: Apache-2.0'])
+
     def test_a_translation_keeps_the_placeholders_of_its_source(self):
         checked = 0
         for message in catalogue_tool.read_catalogue():
