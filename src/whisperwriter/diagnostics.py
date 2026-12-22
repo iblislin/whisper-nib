@@ -284,6 +284,9 @@ def environment_rows(environment, runtime):
         ('GPU', get('gpu')),
         (translate('diagnostics', 'Key listener backend'), get('key_listener_backend')),
         (translate('diagnostics', 'Recording hotkeys'), get('activation_keys')),
+        # the state's own name (wayland/shortcut.py), for a problem report; a Wayland session only
+        *([(translate('diagnostics', 'Hotkey through the desktop'), runtime['shortcut'])]
+          if runtime.get('shortcut') else []),
         (translate('diagnostics', 'Correction popup hotkey (registered)'),
          get('correction_hotkey')),
         (translate('diagnostics', 'Recording devices'), shown),

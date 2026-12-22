@@ -2308,6 +2308,10 @@ This cannot be undone.</source>
         <translation>錄音快捷鍵</translation>
     </message>
     <message>
+        <source>Hotkey through the desktop</source>
+        <translation>桌面提供的快捷鍵</translation>
+    </message>
+    <message>
         <source>Correction popup hotkey (registered)</source>
         <translation>修正視窗快捷鍵（已註冊）</translation>
     </message>
@@ -3119,6 +3123,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>正在執行的是從原始碼安裝的版本，不是這個 AppImage。同一時間只能執行一個：兩個都會聽同一個快捷鍵，每次口述就會輸入兩次。
 
 想用這一個，請先結束另一個：在它的系統匣選單選「結束」，或停止它的 systemd 服務。兩邊的設定與錄音是分開存放的。</translation>
+    </message>
+    <message>
+        <source>Start or stop dictation</source>
+        <translation>開始或結束口述</translation>
     </message>
     <message>
         <source>Loading the model: reading the file {percent}%</source>
@@ -5597,6 +5605,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>桌面結束了只限這次執行的權限。</translation>
     </message>
     <message>
+        <source>The desktop now knows WhisperNib by its name, and permissions belong to the name, so it asks once more.</source>
+        <translation>桌面現在認得 WhisperNib 這個名稱，而許可是記在名稱底下，所以會再問一次。</translation>
+    </message>
+    <message>
         <source>GNOME opens a window titled 「Remote Desktop」, which may not name WhisperNib. Turn on 「Allow Remote Interaction」, keep 「Remember This Selection」 ticked and choose 「Share」: GNOME then does not ask again. While a dictation is pasted, the top bar shows a sharing indicator for a moment.</source>
         <translation>GNOME 會開啟標題為「遠端桌面」的視窗，裡面可能不會寫出 WhisperNib。打開「允許遠端互動」，保留「記住此選擇」的勾選，再按「分享」，之後 GNOME 就不會再問。貼上口述文字時，頂列會短暫出現分享指示。</translation>
     </message>
@@ -5612,6 +5624,98 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <source>Ask again</source>
         <translation>再問一次</translation>
     </message>
+    <message>
+        <source>Recording hotkey: {state}</source>
+        <translation>錄音快捷鍵：{state}</translation>
+    </message>
+    <message>
+        <source>The key is seen only while a program that uses X11 is in front.</source>
+        <translation>只有使用 X11 的程式在最前面時，才收得到這個鍵。</translation>
+    </message>
+    <message>
+        <source>ready in every program.</source>
+        <translation>可以使用，在每個程式裡都收得到。</translation>
+    </message>
+    <message>
+        <source>not allowed.</source>
+        <translation>未允許。</translation>
+    </message>
+    <message>
+        <source>the desktop has no key for it yet.</source>
+        <translation>桌面還沒有指定按鍵。</translation>
+    </message>
+    <message>
+        <source>this desktop does not pass one to programs.</source>
+        <translation>這個桌面不會把快捷鍵交給程式。</translation>
+    </message>
+    <message>
+        <source>You chose another key, which the desktop does not know yet.</source>
+        <translation>你換了按鍵，桌面還不知道新的按鍵。</translation>
+    </message>
+    <message>
+        <source>The desktop does not recognise WhisperNib. Press &quot;Set up&quot;; if that does not help, start WhisperNib from the application menu and press it again.</source>
+        <translation>桌面認不出 WhisperNib。請按「設定」；如果沒有用，從應用程式選單啟動 WhisperNib，再按一次。</translation>
+    </message>
+    <message>
+        <source>WhisperNib could not add itself to the application menu.</source>
+        <translation>WhisperNib 無法把自己加進應用程式選單。</translation>
+    </message>
+    <message>
+        <source>The desktop cannot be told this key. Choose another one below, for example the right Ctrl or F9.</source>
+        <translation>這個按鍵沒辦法交給桌面。請在下面換一個，例如右 Ctrl 或 F9。</translation>
+    </message>
+    <message>
+        <source>The connection to the desktop was lost. WhisperNib tries it again.</source>
+        <translation>和桌面的連線中斷了，WhisperNib 會再試。</translation>
+    </message>
+    <message>
+        <source>The desktop says: {keys}.</source>
+        <translation>桌面顯示的按鍵：{keys}。</translation>
+    </message>
+    <message>
+        <source>This desktop does not report when the key is let go. In the recording mode Hold, press once to start and once more to end.</source>
+        <translation>這個桌面不會回報放開按鍵。錄音模式選「按住錄音」時，請按一下開始，再按一下結束。</translation>
+    </message>
+    <message>
+        <source>{keys}: seen only while a program that uses X11 is in front.</source>
+        <translation>{keys}：只有使用 X11 的程式在最前面時才收得到。</translation>
+    </message>
+    <message>
+        <source>Choose one in the system settings.</source>
+        <translation>請在系統設定裡選一個。</translation>
+    </message>
+    <message>
+        <source>Put this line into hyprland.lua:</source>
+        <translation>請把這一行加進 hyprland.lua：</translation>
+    </message>
+    <message>
+        <source>Put this line into the configuration of sway:</source>
+        <translation>請把這一行加進 Sway 的設定檔：</translation>
+    </message>
+    <message>
+        <source>Bind this command to a key in the keyboard settings of the desktop:</source>
+        <translation>請在桌面的鍵盤設定裡，把這個指令綁到一個鍵上：</translation>
+    </message>
+    <message>
+        <source>The desktop gives a hotkey only to a program it knows. So WhisperNib first adds itself to the application menu (the file whispernib.desktop in your home folder).</source>
+        <translation>桌面只把快捷鍵交給它認得的程式，所以 WhisperNib 會先把自己加進應用程式選單（家目錄裡的 whispernib.desktop 檔案）。</translation>
+    </message>
+    <message>
+        <source>GNOME then opens a window titled 「Add Keyboard Shortcuts」 with your key filled in. Choose 「Add」. It does not ask again unless you choose another key.</source>
+        <translation>接著 GNOME 會開啟標題為「新增鍵盤快捷鍵」的視窗，裡面已經填好你的按鍵，請按「加入」。除非你換了按鍵，否則不會再問。</translation>
+    </message>
+    <message>
+        <source>The desktop may then ask whether WhisperNib may have the key. It does not ask again unless you choose another key.</source>
+        <translation>接著桌面可能會問，是否讓 WhisperNib 使用這個按鍵。除非你換了按鍵，否則不會再問。</translation>
+    </message>
+    <message>
+        <source>Change in the system settings</source>
+        <translation>到系統設定更改</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>複製</translation>
+    </message>
 </context>
 <context>
     <name>wayland_notice</name>
@@ -5620,8 +5724,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>在 Wayland 工作階段使用 WhisperNib</translation>
     </message>
     <message>
-        <source>This desktop session uses Wayland. What works there depends on the desktop:&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then choose 「Allow」, and it does not ask again.&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;: the recording hotkey is noticed only while a program that uses X11 is in front, and many current programs use Wayland. GNOME may ask before a paste: turn on 「Allow Remote Interaction」, then choose 「Share」. It asks again after about ten minutes without a paste, and after the screen was locked or you signed in again. That one paste may bring what you had copied before: press Enter in the correction window to paste again.&lt;br&gt;• &lt;b&gt;Sway and Hyprland&lt;/b&gt;: the paste works in every program. For the hotkey, bind &lt;b&gt;WhisperNib.AppImage --record toggle&lt;/b&gt; to a key (see the page below); it helps on GNOME too.&lt;br&gt;&lt;br&gt;An X11 session has none of these limits. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
-        <translation>目前的桌面工作階段是 Wayland，能用的範圍要看桌面：&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt;：只有使用 X11 的程式在最前面時，才收得到錄音快捷鍵，而現在有許多程式使用 Wayland。貼上前 GNOME 可能會詢問：打開「允許遠端互動」，再按「分享」。約十分鐘沒有貼上，或螢幕鎖定、重新登入之後，會再問一次。被詢問的那一次，貼上的可能是你先前複製的內容：在修正視窗按 Enter，就會把口述的文字再貼一次。&lt;br&gt;• &lt;b&gt;Sway 與 Hyprland&lt;/b&gt;：每個程式都貼得進去。快捷鍵要把 &lt;b&gt;WhisperNib.AppImage --record toggle&lt;/b&gt; 綁到一個鍵上（見下方的說明頁），在 GNOME 也可以這樣做。&lt;br&gt;&lt;br&gt;X11 工作階段沒有這些限制。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
+        <source>This desktop session uses Wayland. What works there depends on the desktop:&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;: with the default hotkey (right Ctrl) dictation works in every program. KDE asks before the first paste: tick 「Always allow apps claiming to be xdotool」, then choose 「Allow」, and it does not ask again.&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt; 48 and later: set up the hotkey and the paste once, in Settings › Recording options › Wayland. GNOME asks once for each: choose 「Add」 for the hotkey; for the paste, turn on 「Allow Remote Interaction」, then choose 「Share」. Until then the hotkey is noticed only while a program that uses X11 is in front, and dictated text stays on the clipboard.&lt;br&gt;• &lt;b&gt;Hyprland&lt;/b&gt;: the paste works in every program. For the hotkey, press 「Set up」 on that page and put the line it shows into your configuration.&lt;br&gt;• &lt;b&gt;Sway&lt;/b&gt;: the paste works in every program. For the hotkey, that page shows the line for your configuration.&lt;br&gt;&lt;br&gt;An X11 session has none of these limits. Where the desktop offers one, choose it on the sign-in screen (Ubuntu 22.04 and 24.04: the gear, then 「Ubuntu on Xorg」).&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;More about WhisperNib on Wayland&lt;/a&gt;</source>
+        <translation>目前的桌面工作階段是 Wayland，能用的範圍要看桌面：&lt;br&gt;&lt;br&gt;• &lt;b&gt;KDE Plasma&lt;/b&gt;：用預設的快捷鍵（右 Ctrl），在每個程式裡都能口述。第一次貼上前 KDE 會詢問：勾選「總是允許宣稱是 xdotool 的應用程式」，再按「允許」，之後就不會再問。&lt;br&gt;• &lt;b&gt;GNOME&lt;/b&gt; 48 以上：到「設定 › 錄音 › Wayland」把快捷鍵和貼上各設定一次，GNOME 對兩者各問一次：快捷鍵按「加入」；貼上則打開「允許遠端互動」，再按「分享」。設定好之前，只有使用 X11 的程式在最前面時才收得到快捷鍵，口述的文字會留在剪貼簿。&lt;br&gt;• &lt;b&gt;Hyprland&lt;/b&gt;：每個程式都貼得進去。快捷鍵請在同一頁按「設定」，再把顯示的那一行加進設定檔。&lt;br&gt;• &lt;b&gt;Sway&lt;/b&gt;：每個程式都貼得進去。快捷鍵要寫進設定檔的那一行，同一頁會顯示。&lt;br&gt;&lt;br&gt;X11 工作階段沒有這些限制。桌面有提供的話，請在登入畫面選擇（Ubuntu 22.04 與 24.04：按齒輪，選「Ubuntu on Xorg」）。&lt;br&gt;&lt;br&gt;&lt;a href=&quot;{url}&quot;&gt;更多關於在 Wayland 使用 WhisperNib 的說明&lt;/a&gt;</translation>
     </message>
     <message>
         <source>OK</source>

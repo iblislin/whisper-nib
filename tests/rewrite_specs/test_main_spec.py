@@ -1580,7 +1580,15 @@ class RuntimeFactsSpec(Base):
     def test_the_keys(self):
         facts = self.facts()
         self.assertEqual(set(facts), {'key_listener_backend', 'activation_keys', 'correction_hotkey',
-                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on'})
+                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on',
+                                      'shortcut'})
+
+    def test_the_hotkeys_portal_is_named_with_its_reason(self):      # #49 step 8
+        self.assertIsNone(self.facts()['shortcut'])
+        for status, text in ((SimpleNamespace(state='bound', reason=None), 'bound'),
+                             (SimpleNamespace(state='not_asked', reason='lost'), 'not_asked (lost)')):
+            keys = SimpleNamespace(status=status)
+            self.assertEqual(self.facts(shortcut_keys=keys)['shortcut'], text)
 
     def test_what_the_windows_run_on_comes_from_qts_platform(self):      # #236
         with mock.patch.dict(os.environ, {'XDG_SESSION_TYPE': 'wayland'}), \

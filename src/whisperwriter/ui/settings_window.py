@@ -1699,16 +1699,16 @@ class SettingsWindow(Window):
         page.widget().layout().insertWidget(0, field)
 
     def build_wayland_block(self):
-        """「Wayland」 at the top of Recording options (#49 step 7): only in a Wayland session on
-        Linux; the block hides itself where the desktop offers no RemoteDesktop portal."""
+        """「Wayland」 at the top of Recording options (#49 steps 7 and 8): only in a Wayland session
+        on Linux; the block hides itself until the desktop has said what it offers."""
         self.wayland_block = None
         page = self.tab_pages.get(WAYLAND_TAB)
         from whisperwriter.wayland.session import is_wayland
         if page is None or self.environment.platform != 'linux' or not is_wayland():
             return
         from whisperwriter.ui.wayland_block import WaylandBlock
-        from whisperwriter.wayland import remote_keys
-        self.wayland_block = WaylandBlock(remote_keys.shared())
+        from whisperwriter.wayland import remote_keys, shortcut
+        self.wayland_block = WaylandBlock(remote_keys.shared(), keys=shortcut.shared())
         page.widget().layout().insertWidget(0, self.wayland_block)
 
     def build_run_as_admin_block(self, exe=None, system=None, winreg=None, run=None):

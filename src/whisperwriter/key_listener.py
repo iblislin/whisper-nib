@@ -190,6 +190,7 @@ class KeyListener:
     event goes to it instead of the activation chord.
     """
     capture_hook = None
+    elsewhere = frozenset()         # see leave_to_desktop()
 
     def __init__(self):
         self.callbacks = {'on_activate': [], 'on_deactivate': [], 'on_activity': []}
@@ -274,8 +275,14 @@ class KeyListener:
         """
         setting = ConfigManager.get_config_value('recording_options', 'activation_key')
         chords = [KeyChord(self.parse_key_combination(part))
-                  for part in config_models.list_items(setting)]
+                  for part in config_models.list_items(setting) if part not in self.elsewhere]
         self.key_chord = chords[0] if len(chords) == 1 else AnyKeyChord(chords)
+
+    def leave_to_desktop(self, chords):
+        """The desktop's portal reports these chords from now on (#49 step 8, only in a Wayland
+        session): this listener must not count the same press a second time."""
+        self.elsewhere = frozenset(chords)
+        self.load_activation_keys()
 
     def parse_key_combination(self, combination_string):
         """Return the key set of one chord, printing each name that matched nothing.
