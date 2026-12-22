@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import socket
 import unittest
 from unittest import mock
 
@@ -23,7 +24,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 import test_whispercpp_backend as twb  # noqa: E402
 from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
-from whisperwriter import config_models, main, models, transcription, whisper_stream  # noqa: E402
+from whisperwriter import main, models, transcription, whisper_stream  # noqa: E402
 from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
 from whisperwriter import whispercpp_preview as wp  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
@@ -176,6 +177,18 @@ class Start(Files):
         self.assertEqual(self.started(), [(Q8, ADAPTER)])
         self.assertEqual(b.preview, wp.State(True, precision='q8_0'))
         self.assertEqual(wp.text(b.preview), '')
+        self.assertDictates(b)
+
+    def test_a_port_lost_to_another_process_costs_no_preview(self):
+        # free_port() closes the port it found; whoever takes it before the server binds it must not
+        # look like a server that crashed with the adapter
+        with socket.create_server(('127.0.0.1', 0)) as held:
+            free, taken = wcpp.free_port, [held.getsockname()[1]]
+            with mock.patch.object(wcpp, 'free_port', lambda: taken.pop() if taken else free()):
+                b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(taken, [], 'the held port was tried')
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
         self.assertDictates(b)
 
     def test_the_preview_off_starts_the_server_as_before(self):
@@ -399,7 +412,7 @@ class TheState(Files):
         self.cm = self.configure(Q8)
         options = self.cm.config['model_options']
         with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertIn(ADAPTER, main._preview_problem(options, None))
+            self.assertIn('one more file for the model r7.1', main._preview_problem(options, None))
         with mock.patch.object(whisper_stream, 'available', return_value=True):
             self.assertEqual(main._preview_problem(options, None), '')
 
@@ -411,11 +424,23 @@ class TheState(Files):
                 self.assertNotIn('{', text)
                 self.assertNotIn('None', text)
 
-    def test_the_setting_is_offered_once_an_adapter_is_there(self):
-        with mock.patch.object(whisper_stream, 'available', return_value=False):
-            self.assertNotIn('whisper_stream', config_models.detect_capabilities())
-            self.put(ADAPTER)
-            self.assertIn('whisper_stream', config_models.detect_capabilities())
+    def test_a_server_that_runs_without_an_adapter_says_whether_it_could(self):
+        # #235: nobody is told to download a file that a stock whisper-server cannot use
+        self.put(Q8)
+        for control, serves, reason in (({'stream': {}}, True, wp.ADAPTER_MISSING),
+                                        ({}, False, wp.SERVER_UNSUPPORTED)):
+            engine = self.start(using='Vulkan0', device_lines=VULKAN, **control)
+            self.assertIsNone(engine.preview)
+            self.assertIs(engine.serves_preview, serves)
+            self.assertEqual(self.state(engine).reason, reason)
+            self.assertDictates(engine)
+            engine.close()
+
+    def test_a_gpu_that_is_not_used_is_said_before_any_file(self):
+        self.put(Q8)
+        engine = self.start(stream={}, no_gpu=True)
+        self.assertEqual(engine.vendor, 'cpu')
+        self.assertEqual(self.state(engine).reason, wp.NO_GPU)
 
 
 class StatusPage(unittest.TestCase):

@@ -58,7 +58,7 @@ def fake_whispercpp_module(model_path):
         common = model_options['common']
         return {'model_path': model_path, 'language': common.get('language') or 'auto',
                 'temperature': float(common.get('temperature') or 0.0),
-                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False,
+                'hotwords': ', '.join(common.get('hotwords') or []), 'vad': False, 'use_gpu': True,
                 # as whispercpp_backend.parse_options: it chooses the request's max_context
                 'condition_on_previous_text':
                     model_options['local'].get('condition_on_previous_text', True) is not False}

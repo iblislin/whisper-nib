@@ -54,12 +54,12 @@ States still **missing** where Fomantic defines them and the application can rea
 | Table as an item view | collections/table: ui compact celled striped selectable table | styled |  | yes | n/a | yes | n/a | n/a | seen in 1 scene |  |
 | List editor rows | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 1 scene |  |
 | History list | collections/table: ui selectable table rows | styled |  | yes | yes | yes | yes | n/a | seen in 2 scenes | the generic `QListWidget::item` rules exist, so a list needs no local sheet |
-| Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 10 scenes |  |
+| Message | collections/message: ui info / warning / positive message | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 11 scenes |  |
 | Modal | modules/modal: ui tiny modal | harness | modal | n/a | n/a | n/a | n/a | n/a | seen in 6 scenes |  |
 | Modal adapter (window and plumbing) | modules/modal: ui tiny modal | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 5 scenes |  |
 | Modal dimmer | modules/dimmer: ui page dimmer | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a modal was a bare window over the app |
 | Text loader | elements/loader: ui text loader (in a ui active inverted dimmer) | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree | was plain; the element did not exist: a reload showed only a message on the 狀態 page |
-| Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 6 scenes |  |
+| Download row | no Fomantic element: ui primary progress, ui text and a ui button | styled |  | yes | yes | yes | n/a | n/a | seen in 7 scenes |  |
 | Accordion | modules/accordion: ui accordion (one title, a table as its content) | styled |  | n/a | yes | yes | n/a | n/a | not a widget in the tree |  |
 | Ratio bar (two segments) | modules/progress: ui multiple small progress | styled |  | n/a | n/a | n/a | n/a | n/a | seen in 1 scene |  |
 | Tooltip | modules/popup: ui popup | styled |  | n/a | n/a | n/a | n/a | n/a | not a widget in the tree |  |
@@ -135,7 +135,7 @@ Notes per element:
 
 ### Containers (no look of their own, not counted)
 
-- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.InkRoom`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
+- `AboutPage`, `ActivityHeatmap`, `ApiAccountPanel`, `AppWindow`, `CorrectionPage`, `CorrectionPanel`, `CorrectionPopup`, `Ct2ModelList`, `CursorTraceBlock`, `DiagnosticsPage`, `HotkeyListEditor`, `KeyCaps`, `LabelStats`, `ListenWindow`, `ModelList`, `PreviewNeeds`, `_Shown`, `ReadWindow`, `RecentErrorsBlock`, `SettingPathField`, `SoundDeviceInput`, `StateCell`, `StatusPage`, `TokenRateChart`, `TrainingSkillRow`, `TranscriptsPage`, `UpdatesBlock`, `WinHotkeyInput`, `WinHotkeyPanel`, `widgets.AudioTimeline`, `widgets.ChipEditor`, `widgets.FieldRow`, `widgets.LabeledSlider`, `widgets.Dropdown`, `widgets.EditableDropdown`, `widgets.ListEditor`, `widgets.InkRoom`, `widgets.DividingHeader`, `widgets._Header`, `widgets.VerticalTabs`, `widgets._ChipArea`, `widgets._Column[vtabs-column]`, `QScrollArea`, `QScrollArea[vtabs-scroll]`, `QStackedWidget`, `QWidget`
 
 ## Live walk, by scene
 
@@ -147,7 +147,7 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 - **main window / 診斷**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Page logo, Plain text, Scroll bar, Table, Table as an item view, Toggle
 - **main window / 關於**: Button (grey, primary, basic, red), Field wrapper (whole-row hover, bar, hint), Message, Plain text, Scroll bar, Table
 - **main window / 模型**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field note line, Field wrapper (whole-row hover, bar, hint), Message, Mode segment, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Table, Text input, Textarea, Toggle
-- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Labeled button group (choose a state), Number input, Plain text, Scroll bar, Slider, Toggle
+- **main window / 錄音**: Button (grey, primary, basic, red), Button group (choose a state), Chip, Chip delete icon, Dividing header, Download row, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Keycap, Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Slider, Toggle
 - **main window / 後處理**: Button (grey, primary, basic, red), Button group (choose a state), Dividing header, Dropdown, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), List editor rows, Number input, Plain line edit (list and chip editors), Plain text, Scroll bar, Toggle
 - **main window / 其他**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Button group (choose a state), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), Labeled button group (choose a state), Message, Number input, Plain text, Scroll bar, Toggle
 - **main window / 修正**: Action input (path display), Button (grey, primary, basic, red), Button group (actions), Dividing header, Error prompt (editors), Field (label above its control), Field help line, Field wrapper (whole-row hover, bar, hint), History list, Keycap, Labeled button group (choose a state), Message, Number input, Plain line edit (list and chip editors), Plain text, Plain text box, Ratio bar (two segments), Scroll bar, Shortcut key table, Text input, Toggle, Waveform seek bar
@@ -181,7 +181,7 @@ Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by c
 | `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
 | `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/settings_window.py new_page |
 | `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py Window._add_close_button |
-| `QWidget` | 23 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 15 more |
+| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
