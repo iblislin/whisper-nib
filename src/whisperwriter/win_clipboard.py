@@ -26,7 +26,8 @@ goes out, and after it nobody who is known to read without pasting (MANAGERS). W
 the key is the paste, whatever program it is: Notepad, WordPad and Word say who they are, Chrome
 opens the clipboard without naming a window. What cannot be told apart is a clipboard manager that
 asks for the first time only after the key; it counts as the paste, and the old content then goes
-back as early as it always did, 0.4 s after the key.
+back although the program in front may not have read yet. One read is not the end either: Word reads
+again a moment later (QUIET_S).
 
 WHEN to press. The clipboard service of Windows (cbdhsvc, in a svchost.exe) opens the clipboard 200 ms
 after a change, whoever made it, and a program that pastes in that moment gets nothing. The key used to

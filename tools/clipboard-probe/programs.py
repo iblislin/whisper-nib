@@ -4,7 +4,7 @@
 """
 #256, Windows test machines: programs that are awkward with the clipboard. ctypes only.
 
-  programs.py reader --delay MS [--null] [--log FILE]
+  programs.py reader --delay MS [--null]
       a window whose Ctrl+V reads the clipboard only MS milliseconds later, as Word does while it is
       busy. Its title is `clipboard-probe reader:` and then what it has pasted so far. --null opens
       the clipboard without naming a window, so that nobody can tell who reads.
