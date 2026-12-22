@@ -79,6 +79,10 @@ whispernib-stream: failed CODE STEP: 說明       CODE 是 whisper_stream_status
   73 MB）。先做，記憶體不足就發生在啟動時，不是在第一次聽寫。不帶 `--stream-adapter` 時不做這一步；那時配置失敗，那一次
   請求回 500，server 繼續執行（0014；原版會在下一次請求崩潰）。
 
+**app 怎麼用它**（#208）：`whispercpp_backend.py` 在即時預覽開著時帶 `--stream-adapter` 啟動 server，讀上面的啟動紀錄決定
+要不要退回（f16 → q8_0 → 沒有預覽），`whisper_stream_wcpp.py` 在錄音時送聲音。使用者看到的行為與 `/inference` 逐 token
+比對的段數見 [`docs/whispercpp-backend.md`](../../docs/whispercpp-backend.md)「串流即時預覽」。原版 `whisper-server` 沒有這些路由。
+
 ## 檢查
 
 ```bash

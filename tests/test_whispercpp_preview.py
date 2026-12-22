@@ -107,6 +107,26 @@ class Files(twb.FakeServerCase):
                          'a server was started while an earlier one still ran')
 
 
+class ShippedPrecision(Files):
+    """q8_0 for everyone, f16 by hand (maintainer, 2026-12-20, #208)."""
+
+    def test_a_default_configuration_runs_the_preview_on_q8_0(self):
+        self.put(Q8, F16, ADAPTER)
+        cm = self.configure(F16, stream={})     # the selected file does not decide the precision
+        shipped = cm.load_default_config()['model_options']['whispercpp']['stream_precision']
+        self.assertEqual(shipped, 'q8_0')
+        cm.config['model_options']['whispercpp']['stream_precision'] = shipped
+        self.build()
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+
+    def test_a_configuration_without_the_key_runs_it_on_q8_0_too(self):
+        self.put(Q8, F16, ADAPTER)
+        cm = self.configure(F16, stream={})
+        del cm.config['model_options']['whispercpp']['stream_precision']
+        self.build()
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+
+
 class Plan(Files):
     def test_the_adapter_belongs_to_the_round_of_the_model(self):
         self.put(Q8, R6_Q8, ADAPTER, R6_ADAPTER)

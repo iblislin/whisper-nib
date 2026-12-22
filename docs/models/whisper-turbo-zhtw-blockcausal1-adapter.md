@@ -35,12 +35,20 @@ tags:
 - **誰會用到**：WhisperNib 0.4.0 起的即時預覽。**0.3.x 用不到，不需要下載。**
 - **只影響預覽**：錄音中 adapter 打開；放開按鍵後 adapter 關掉，由原本的模型重算整段。adapter 關掉時，輸出與原本的模型逐字相同
   （r6、r7.1 各以 Common Voice 300 段與維護者聽寫 50 段核對）。
+- **GTX 1650（4 GB）開著 app 的情況還沒有實測**。
 - **需要 WhisperNib 的 whisper.cpp 分支**：block-causal 的運算在 `packaging/whisper.cpp/patches/` 的 patch 裡，原版 whisper.cpp、
   faster-whisper 與 transformers 都不能直接使用這兩個檔案。
 
 ## 怎麼用
 
-一般使用者：在 WhisperNib 0.4.0 打開即時預覽。
+一般使用者（WhisperNib 0.4.0）：
+
+1. 準備和你用的模型同一輪的兩個檔案：這個 adapter，以及該輪的 **q8_0** 模型（`ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`，在「設定 › 模型」的清單下載）。
+2. 程式還不會替你下載 adapter。自己下載後放進模型資料夾（「設定 › 模型」清單下方的「開啟資料夾」），再重新啟動 WhisperNib。
+3. 打開「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」。
+
+預設用 q8_0；f16 可以手動選，配置不起來時自動改回 q8_0。缺檔案或其他原因沒有預覽時，「狀態」頁會說明，聽寫照常。細節與限制見
+[`docs/whispercpp-backend.md`](../whispercpp-backend.md)。
 
 直接使用分支的伺服器（建置方式見 [`packaging/whisper.cpp/README.md`](../../packaging/whisper.cpp/README.md)）：
 
