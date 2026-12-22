@@ -31,11 +31,16 @@ Secure, HttpOnly, SameSite=Lax. A key is returned by KeyStore.issue() once, writ
 response that creates it, and exists nowhere else: not in the session, the database, the audit log
 or a log line. Audit rows name key ids and visible prefixes only.
 
+For a provider with `recheck: true` the sign-in gate is asked again on a schedule and the access of
+who no longer passes it ends (#29, accounts/recheck.py). The cookie carries the owner's
+`generation` number, so ending somebody's sessions is adding one to it in the database.
+
 A page never echoes a claim, a query parameter or an error body from the provider.
 
 The pages are in zh_TW or English (#39, accounts/i18n.py): the cookie of the language switch, else
 Accept-Language, else English. The app's JSON endpoints, the log and the audit log stay English.
 """
+import contextlib
 import hmac
 import html
 import ipaddress
@@ -60,6 +65,7 @@ from accounts import chart as chart_mod
 from accounts import config as config_mod
 from accounts import i18n
 from accounts import oidc as oidc_mod
+from accounts import recheck as recheck_mod
 from accounts import session as session_mod
 from accounts.admins import Admins
 from accounts.i18n import N_, _, ngettext
@@ -190,8 +196,10 @@ def _tag(name, text):
 
 
 REVOKE_BUTTON = 'ui compact negative button'
-_STATUS_COLOUR = {'active': 'green', 'revoked': 'red', 'expired': 'grey'}
-_STATUS_WORD = {'active': N_('active'), 'revoked': N_('revoked'), 'expired': N_('expired')}
+_STATUS_COLOUR = {'active': 'green', 'suspended': 'orange', 'revoked': 'red', 'expired': 'grey'}
+_STATUS_WORD = {'active': N_('active'), 'suspended': N_('suspended'), 'revoked': N_('revoked'),
+                'expired': N_('expired')}
+REVOCABLE = ('active', 'suspended')
 
 
 def _status_label(status):
@@ -333,10 +341,12 @@ def _lifetime_text(days):
     return ngettext('{days} day', '{days} days', days).format(days=i18n.number(days))
 
 
-def create_app(settings, http_client=None, clock=None, providers=None, resolver=None):
+def create_app(settings, http_client=None, clock=None, providers=None, resolver=None,
+               background=True):
     """The account service. `http_client` (an httpx.Client), `clock` and `resolver` (host name
     -> set of IP address texts, replacing a DNS lookup) are for the tests; `providers` replaces
-    the provider file."""
+    the provider file. `background=False` leaves the re-check thread out: a test calls
+    `app.state.rechecks.tick()` itself."""
     clock = clock or time.time
     parts = urlsplit(settings.public_url)
     if not _public_url_allowed(parts):
@@ -359,7 +369,21 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     session_s = int(settings.session_hours * 3600)
     static = static_files()
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    def callback_uri(provider):
+        return '%s/callback/%s' % (public, provider.id)
+
+    rechecks = recheck_mod.Rechecks(settings, providers, client, store, ledger, _label,
+                                    callback_uri, clock=clock)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app):
+        if background:
+            rechecks.start()
+        yield
+        rechecks.stop()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.rechecks = rechecks         # for the tests
 
     # ---- plumbing --------------------------------------------------------------------------
 
@@ -453,6 +477,12 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         if data is None or not isinstance(data.get('exp'), (int, float)) \
                 or data['exp'] <= clock():
             return {}
+        user = _user_of(data)
+        if user is not None:
+            generation, valid_until = store.owner_access(user)
+            if data['user'].get('g', 0) != generation \
+                    or (valid_until is not None and valid_until <= clock()):
+                del data['user']          # signed out by the server; a sign-in under way goes on
         return data
 
     def send(response, session):
@@ -551,7 +581,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         verifier = secrets.token_urlsafe(48)
         try:
             url = client.authorization_url(
-                provider, '%s/callback/%s' % (public, provider.id), state, nonce,
+                provider, callback_uri(provider), state, nonce,
                 oidc_mod.pkce_challenge(verifier))
         except oidc_mod.OidcError as err:
             log.warning('login provider=%s failed: %s', provider.id, err.code)
@@ -582,10 +612,9 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         code = params.get('code', '')
         if not code:
             return refuse(400)
-        redirect_uri = '%s/callback/%s' % (public, provider.id)
         try:
-            id_token = client.exchange(provider, redirect_uri, code, txn['verifier'])
-            claims = client.verify(provider, id_token, txn['nonce'])
+            tokens = client.exchange(provider, callback_uri(provider), code, txn['verifier'])
+            claims = client.verify(provider, tokens.id_token, txn['nonce'])
         except oidc_mod.OidcError as err:
             log.warning('callback provider=%s failed: %s', provider.id, err.code)
             if err.code == 'invalid_token':
@@ -598,11 +627,15 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             if first_in_window('denied', provider.id, claims['sub']):
                 audit(actor, 'sign_in', provider.id, result='denied')
             log.info('sign-in provider=%s result=denied', provider.id)
+            rechecks.sign_in_refused((provider.id, claims['sub']), claims)
             return refuse(403)
         audit(actor, 'sign_in', provider.id, result='ok')
         log.info('sign-in provider=%s result=ok', provider.id)
-        fresh = {'user': {'p': provider.id, 's': claims['sub']},
-                 'csrf': secrets.token_urlsafe(32), 'exp': clock() + session_s}
+        expires = clock() + session_s
+        generation = rechecks.signed_in((provider.id, claims['sub']), tokens.refresh_token,
+                                        txn['nonce'], expires)
+        fresh = {'user': {'p': provider.id, 's': claims['sub'], 'g': generation},
+                 'csrf': secrets.token_urlsafe(32), 'exp': expires}
         pending = app_txn(session)      # the app's sign-in is waiting for this person: on to consent
         if pending is not None:
             fresh['app'] = pending
@@ -611,8 +644,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
 
     @app.post('/logout')
     def logout(request: Request, csrf: str = Form('')):
-        session, _ = need_user(request)
+        session, user = need_user(request)
         need_csrf(session, csrf)
+        if rechecks.covers(user[0]):      # there is state to end; elsewhere only the cookie goes
+            rechecks.end_sessions(user)
         response = RedirectResponse('/', status_code=303)
         response.delete_cookie(SESSION_COOKIE, path='/', secure=True, httponly=True,
                                samesite='lax')
@@ -850,8 +885,14 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         except keys_mod.KeyLimitError:
             log.info('app token result=key_limit')
             return invalid
-        record = store.lookup(key)
-        codes.attach_key(result.code_hash, record.id)
+        record = store.lookup(key, include_suspended=True)
+        if record is None or not codes.attach_key(result.code_hash, record.id):
+            # the owner's access ended meanwhile, before or after the key was made. Nobody has
+            # seen the key: revoke it, also when the owner is only suspended
+            log.info('app token result=access_ended')
+            if record is not None:
+                store.revoke(record.id)
+            return invalid
         audit(_label(*result.owner), 'key_issued', 'key:%d' % record.id, name=record.name,
               prefix=record.display_prefix, expires=record.expires, via='app')
         log.info('app token result=ok')
@@ -862,7 +903,8 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
     def app_revoke(request: Request):
         """The app signing out: revoke the key it presents, and only that one."""
         scheme, _, presented = request.headers.get('authorization', '').partition(' ')
-        record = store.lookup(presented) if scheme.lower() == 'bearer' else None
+        record = store.lookup(presented, include_suspended=True) \
+            if scheme.lower() == 'bearer' else None
         if record is None:
             return json_answer({'error': 'invalid_token'}, 401, **{'WWW-Authenticate': 'Bearer'})
         revoke(_label(record.owner_provider, record.owner_subject), record, via='app')
@@ -927,12 +969,16 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         rows = []
         for record in store.list(owner=user, limit=KEYS_SHOWN, newest_first=True):
             action = Raw('')
-            if record.status(now) == 'active':
+            if record.status(now) in REVOCABLE:
                 action = render('post_button.html', action='/keys/%d/revoke' % record.id,
                                 csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON)
             rows.append(render('key_row.html',name=record.name, prefix=record.display_prefix,
                                created=_when(record.created), expires=_when(record.expires),
                                status=_status_label(record.status(now)), action=action))
+        deadline = store.sign_in_by(user)
+        if deadline is not None:
+            notice = Raw(render('sign_in_again.html', provider=user[0],
+                                deadline=_when(deadline)) + notice)
         cap = config_mod.web_key_days(settings)
         limit = min(MAX_EXPIRY_DAYS, cap) if cap else None
         note = _('Keys last at most {days} days.').format(days=cap) if cap else ''
@@ -986,12 +1032,19 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         if problem:
             return keys_page(session, user, error_notice(problem), 400)
         try:      # the count and the insert are one transaction: concurrent posts cannot all pass
-            key = store.issue(user, name, expires=expires, max_active=settings.max_keys_per_user)
+            key = store.issue(user, name, expires=expires, max_active=settings.max_keys_per_user,
+                              generation=session['user'].get('g', 0))
+        except keys_mod.OwnerChangedError:      # their access ended while this request ran
+            raise HTTPException(status_code=303, headers={'Location': '/'})
         except keys_mod.KeyLimitError:
             return keys_page(session, user, error_notice(
                 _('You already hold the most active keys allowed ({max}); revoke one first.')
                 .format(max=settings.max_keys_per_user)), 400)
-        record = store.lookup(key)
+        record = store.lookup(key, include_suspended=True)
+        if record is None or record.status(clock()) != 'active':        # ... or just after it
+            if record is not None:
+                store.revoke(record.id)         # nobody has seen it, so nobody could use it later
+            raise HTTPException(status_code=303, headers={'Location': '/'})
         audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         notice = render('new_key.html', name=name, key=key)
         # no language switch here: following it would lose the key that is shown only now
@@ -1031,7 +1084,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         for record in store.list(limit=KEYS_SHOWN, newest_first=True):
             requests, audio = usage.get(record.id, (0, 0.0))
             action = Raw('')
-            if record.status(now) == 'active':
+            if record.status(now) in REVOCABLE:
                 action = render('post_button.html',
                                 action='/admin/keys/%d/revoke' % record.id,
                                 csrf=session['csrf'], label=_('Revoke'), style=REVOKE_BUTTON)

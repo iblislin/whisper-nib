@@ -56,12 +56,16 @@ kubectl create namespace "$NS"
   head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > "$work/backend-key"
   head -c 48 /dev/urandom | base64 | tr -d '=+/\n' > "$work/session"
   head -c 32 /dev/urandom | base64 | tr -d '=+/\n' > "$work/client-secret"
+  head -c 32 /dev/urandom | base64 > "$work/token-keys"
   printf '%s\n' '- id: fake' '  issuer_url: https://idp.example.org' '  client_id: ci-client' \
-      '  client_secret_file: idp-client-secret' '  gate:' \
+      '  client_secret_file: idp-client-secret' '  recheck: true' '  gate:' \
       '    - {claim: tid, equals: ci-tenant}' > "$work/providers.yaml" )
 k create secret generic whisper-backend-key --from-file=backend-key="$work/backend-key"
 k create secret generic whisper-accounts-session \
     --from-file=accounts-session-secret="$work/session"
+# `recheck: true` above: the account service starts only when it can read and use this key.
+k create secret generic whisper-accounts-token-keys \
+    --from-file=accounts-token-keys="$work/token-keys"
 k create secret generic whisper-accounts-config \
     --from-file=providers.yaml="$work/providers.yaml" \
     --from-file=idp-client-secret="$work/client-secret"

@@ -240,6 +240,7 @@ class Usage:
     tokens: int = 0          # the output tokens (an estimate from the text), 0 if none came out
     model: str = ''          # the model that decoded, only once it did
     request_bytes: int | None = None   # the size of the uploaded file, once it was read
+    sign_in_by: int | None = None      # the key stops then unless its owner signs in again (#29)
 
 
 def server_timing_header(queue_s, decode_s):
@@ -372,6 +373,10 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             # to report.
             response.headers['Server-Timing'] = server_timing_header(usage.queue_s,
                                                                       usage.decode_s)
+        if response.status_code == 200 and usage.sign_in_by is not None:
+            # #29: this key's owner has to sign in again before this time, or the key stops
+            response.headers['X-WhisperNib-Sign-In-By'] = time.strftime(
+                '%Y-%m-%dT%H:%M:%SZ', time.gmtime(usage.sign_in_by))
         if accounting is not None:
             # Booked after the response has been sent: a slow database never slows a request.
             # A request with no key (a refused 401, the static key file, an open server) is
@@ -401,6 +406,7 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
         if principal is None:
             return unauthorised()
         usage.key_id = principal.key_id
+        usage.sign_in_by = principal.sign_in_by
         # Refused before the body is touched: a key over its rate costs the server nothing.
         key = limits.limit_key(principal)
         if limiter is not None:
