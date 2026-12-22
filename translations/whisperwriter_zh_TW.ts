@@ -2204,6 +2204,14 @@ This cannot be undone.</source>
         <translation>安裝位置</translation>
     </message>
     <message>
+        <source>XWayland: other X11 programs can read what you type into them</source>
+        <translation>XWayland：其他 X11 程式讀得到你在這些視窗裡打的字</translation>
+    </message>
+    <message>
+        <source>Wayland: other programs cannot read what you type into them, but the status label takes the focus, so a dictation may not be pasted</source>
+        <translation>Wayland：其他程式讀不到你在這些視窗裡打的字，但狀態標籤會搶走焦點，口述的文字可能貼不上</translation>
+    </message>
+    <message>
         <source>input overflow</source>
         <translation>輸入溢位</translation>
     </message>
@@ -2251,6 +2259,10 @@ This cannot be undone.</source>
     <message>
         <source>Platform</source>
         <translation>平台</translation>
+    </message>
+    <message>
+        <source>Windows of this program</source>
+        <translation>程式的視窗</translation>
     </message>
     <message>
         <source>Detected capabilities</source>

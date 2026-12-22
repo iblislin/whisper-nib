@@ -19,6 +19,7 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 
+from whisperwriter import diagnostics  # noqa: E402
 from whisperwriter.wayland import session  # noqa: E402
 
 WAYLAND = {'XDG_SESSION_TYPE': 'wayland', 'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'}
@@ -49,6 +50,27 @@ class TheChoice(unittest.TestCase):
     def test_an_empty_choice_counts_as_none(self):
         environ = dict(WAYLAND, QT_QPA_PLATFORM='')
         self.assertEqual(session.prefer_xwayland(environ), 'xcb')
+
+
+class WhatTheWindowsRunOn(unittest.TestCase):
+    """#236: the diagnostics page says it, in a Wayland session only."""
+
+    def test_the_platform_plugin_decides_not_the_session(self):
+        self.assertEqual(session.windows_on('xcb', WAYLAND), 'xwayland')
+        self.assertEqual(session.windows_on('wayland', WAYLAND), 'wayland')
+        self.assertIsNone(session.windows_on('offscreen', WAYLAND))
+
+    def test_an_x11_session_and_windows_have_nothing_to_say(self):
+        self.assertIsNone(session.windows_on('xcb', {'XDG_SESSION_TYPE': 'x11', 'DISPLAY': ':0'}))
+        self.assertIsNone(session.windows_on('windows', {}))
+
+    def test_the_diagnostics_page_has_the_row(self):
+        def row(where):
+            return dict(diagnostics.environment_rows(None, {'windows_on': where})).get(
+                'Windows of this program')
+        self.assertIn('other X11 programs can read what you type', row('xwayland'))
+        self.assertIn('the status label takes the focus', row('wayland'))
+        self.assertIsNone(row(None))
 
 
 class TheProgramChoosesBeforeQt(unittest.TestCase):

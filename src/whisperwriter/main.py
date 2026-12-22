@@ -1549,6 +1549,7 @@ class WhisperWriterApp(QObject):
             'gpu': f'{name or "?"} (vendor {vendor or "?"})' if name or vendor else None,
             # An empty section goes through as it is, not wrapped in a config-shaped dict.
             'mode': app_info.mode_text({'model_options': options} if options else options),
+            'windows_on': wayland_session.windows_on(QApplication.platformName()),    # #236
         }
 
     def note_transcription_timing(self, timing):

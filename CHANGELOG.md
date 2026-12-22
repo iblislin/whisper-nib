@@ -5,6 +5,10 @@
 
 WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本歷史，新的在上面，依 Windows 版的 `win-v*` release 整理，版本號與日期以 [Releases 頁](https://github.com/iblislin/whisper-nib/releases)為準。日期是 release 發佈的日期（UTC）。
 
+## 未發佈
+
+- **Wayland：說明程式的視窗走 XWayland 的代價，「診斷」頁也會寫目前走哪一種**：程式在 Wayland 桌面上的視窗走 XWayland，REC 標籤才不會搶走焦點，但同一個工作階段裡的其他 X11 程式因此讀得到你在 WhisperNib 視窗裡打的字，例如 API 金鑰（在 sway、KWin 與 GNOME 的容器裡實測）。`docs/linux-appimage.md` 寫明這一點，以及怎麼暫時改用原生 Wayland 視窗；「診斷 › 執行環境」在 Wayland 工作階段多一列「程式的視窗」。行為沒有改變。讓標籤留在 XWayland、其他視窗走原生 Wayland 的做法已經試過，不需要另一個程序，工作清單在 `docs/research/wayland-windows.md`（#236）
+
 ## 0.3.6-rc.1
 
 第一個 0.3.6 候選版（測試版）：整個介面換成 fomantic-qt 的元件，按鈕、下拉選單、表單欄位、訊息、進度條與對話框的外觀和行為都一致了；錄音時的即時預覽不再整段刪掉重打，而是像編輯器的取代模式一樣就地改成最後的文字；REC 標籤與逐字稿框之間的交界改成緩慢飄動的水面；新的辨識模型 r7.1 成為建議的版本，吵雜的環境認字更準，沒有人說話時幾乎不再編出文字；「模型」頁的檢查不再重新計算雜湊，也不再重新向 GitHub 抓整份清單；「關於」頁的「檢查更新」會直接執行檢查；按鈕的文字不再帶「…」，「設定 › 其他」的「設定檔」改成一個欄位；GNOME 上還沒設定貼上時文字留在剪貼簿，頂列的分享指示也會確實消失；只有標點符號的辨識結果不再貼上；訓練個人模型的 skill 改以最新一輪的模型為基礎。

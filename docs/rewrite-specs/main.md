@@ -652,7 +652,9 @@ there is no backend or no listener attribute), `activation_keys` (the configured
 `default_input`; `gpu`: when the engine has a truthy `device_name` or `vendor`, the text
 `"<device_name or ?> (vendor <vendor or ?>)"`, else none; `mode`: `app_info.mode_text(x)` with
 `x = {'model_options': options}` when the options section is non-empty, **else the empty section
-itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper).
+itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper); `windows_on` (#236):
+`wayland.session.windows_on(QApplication.platformName())`, `'xwayland'` or `'wayland'` in a Wayland
+session, else none.
 
 ### 12.3 `note_status(status)`
 
