@@ -44,7 +44,7 @@ tested without a display.
 | `wayland/wire.py`, `wayland/data_control.py` | a small Wayland client of the standard library; read and set both selections | open windows |
 | `wayland/shortcut.py` | the GlobalShortcuts session: bind, `Activated` / `Deactivated`, debounce | start recordings itself |
 | `session_lock.py` (not only Wayland) | `is_locked()`: logind's `LockedHint`; in an X11 session also a known locker's window over every monitor | block longer than 300 ms |
-| `desktop_entry.py` | writes, updates and removes `~/.local/share/applications/whispernib.desktop` | act without the user's yes |
+| `desktop_entry.py` | writes and updates `~/.local/share/applications/io.github.iblislin.whispernib.desktop` | act without the user's yes |
 
 Where they plug in:
 
@@ -225,7 +225,7 @@ Settings › Recording options › Wayland. KDE, sway and Hyprland keep the orde
 The same code, with three differences:
 
 - it has no AppImage to point a `.desktop` file at: `Exec` is `bin/whispernib`, and the file's name is
-  `whispernib.desktop` in both cases because that name is the application id. If both are installed the
+  `io.github.iblislin.whispernib.desktop` in both cases because that name is the application id. If both are installed the
   last one to write it wins; the permission belongs to the id, so both programs share the desktop's
   answer but not the token (each data folder has its own). Only one of them runs at a time anyway;
 - `systemd/whispernib.service` sets `DISPLAY` and `XAUTHORITY` by hand. On Wayland the unit must take
@@ -305,6 +305,7 @@ whatever is set while an X11 window has the focus, also by a second `wl-copy --p
      `preferred_trigger` for an id they know. Another key in our settings therefore needs "Set up" again.
    - Two more states: `listener` (KDE with modifiers, evdev: nothing to set up) and `no_key` (the
      desktop has the shortcut and no key for it; always so on Hyprland until the first press).
+   - A state `taken`: the desktop uses the key itself (F13 on GNOME and KDE) and accepts it all the same.
    - The repeat window is 0.7 s for a modifier alone and 2 s for a key that reports its release.
    - A paste permission given before the `.desktop` file existed is asked for again right after it was
      written: the desktop keeps permissions by name (`RemoteKeys.ask_by_name`).
@@ -317,7 +318,7 @@ them.
 
 ## 12. Defaults chosen (2026-12-16; the maintainer may still change them)
 
-1. The program writes `whispernib.desktop` only when the user presses "Set up" for the hotkey, with a
+1. The program writes `io.github.iblislin.whispernib.desktop` only when the user presses "Set up" for the hotkey, with a
    sentence that says so (the button's tooltip, by the rule of #237).
 2. GNOME: the session, and so the indicator, is open only during a dictation.
 3. KDE: nobody is moved by the program. Who already allowed `xdotool` keeps it until they press "Set

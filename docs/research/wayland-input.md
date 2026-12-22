@@ -306,6 +306,7 @@ tools/wayland-probe/check.py gnome           # starts it, checks, stops it; exit
 
 A new machine has no permissions yet: copy the probes, run `remote_desktop.py xpaste x` and
 `global_shortcut.py --trigger Control_R` once in the guest (`vm.py session gnome …`), and answer the
-dialogs with `vm.py click`. On GNOME the program's hotkey also needs a `whispernib.desktop`, which
+dialogs with `vm.py click`. On GNOME the program's hotkey also needs a
+`io.github.iblislin.whispernib.desktop`, which
 `guest/setup-app.sh` writes. With the restore token taken away `check.py` fails on the portal paste,
 as it should.

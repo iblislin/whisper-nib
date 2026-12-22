@@ -26,7 +26,8 @@ class DesktopEntry(unittest.TestCase):
         self.home = folder.name
         self.system = os.path.join(self.home, 'system')
         self.environ = {'HOME': self.home, 'XDG_DATA_DIRS': self.system}
-        self.path = os.path.join(self.home, '.local/share/applications/whispernib.desktop')
+        self.path = os.path.join(
+            self.home, '.local/share/applications/io.github.iblislin.whispernib.desktop')
 
     def install(self, program='/apps/W.AppImage'):
         return desktop_entry.install(self.environ, program)
@@ -57,7 +58,8 @@ class DesktopEntry(unittest.TestCase):
 
     def test_somebody_elses_file_is_used_and_not_changed(self):
         theirs = '[Desktop Entry]\nType=Application\nName=Mine\nExec=/mine\n'
-        for path in (self.path, os.path.join(self.system, 'applications/whispernib.desktop')):
+        for path in (self.path,
+                     os.path.join(self.system, 'applications', os.path.basename(self.path))):
             with self.subTest(path=path):
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, 'w', encoding='utf-8') as file:
@@ -68,6 +70,22 @@ class DesktopEntry(unittest.TestCase):
                     self.assertEqual(file.read(), theirs)
                 os.remove(path)
         self.assertFalse(os.path.exists(self.path))
+
+    def test_the_file_of_a_development_build_goes_only_when_it_is_ours(self):
+        old = os.path.join(os.path.dirname(self.path), 'whispernib.desktop')
+        os.makedirs(os.path.dirname(old))
+        for content, stays in (('[Desktop Entry]\nName=Mine\n', True),
+                               (desktop_entry.text('/apps/old.AppImage'), False)):
+            with self.subTest(stays=stays):
+                with open(old, 'w', encoding='utf-8') as file:
+                    file.write(content)
+                self.assertTrue(self.install())
+                self.assertEqual(os.path.exists(old), stays)
+                os.remove(self.path)
+
+    def test_the_windows_of_the_frozen_program_are_found_by_their_class(self):
+        self.assertIn('\nStartupWMClass=WhisperNib\n', desktop_entry.text('/apps/W', frozen=True))
+        self.assertNotIn('StartupWMClass', desktop_entry.text('/src/bin/whispernib', frozen=False))
 
     def test_the_path_is_quoted(self):
         self.assertEqual(desktop_entry.quoted('/a b/100%.AppImage'), '"/a b/100%%.AppImage"')

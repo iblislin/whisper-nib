@@ -5839,6 +5839,22 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>這個桌面不會把快捷鍵交給程式。</translation>
     </message>
     <message>
+        <source>the desktop uses this key itself.</source>
+        <translation>這個鍵是桌面自己在用的。</translation>
+    </message>
+    <message>
+        <source>{keys}: the desktop opens its settings with this key, so a press does not reach WhisperNib.</source>
+        <translation>{keys}：桌面用這個鍵開啟系統設定，所以 WhisperNib 收不到。</translation>
+    </message>
+    <message>
+        <source>{keys}: the desktop takes a screenshot with this key, so a press does not reach WhisperNib.</source>
+        <translation>{keys}：桌面用這個鍵擷取螢幕畫面，所以 WhisperNib 收不到。</translation>
+    </message>
+    <message>
+        <source>Choose another key below, for example F14 to F18 or the right Ctrl. If a foot pedal sends this key, set the pedal to one of those.</source>
+        <translation>請在下面換一個鍵，例如 F14 到 F18，或右 Ctrl。如果這個鍵是腳踏板送出來的，請把腳踏板改設成其中一個。</translation>
+    </message>
+    <message>
         <source>You chose another key, which the desktop does not know yet.</source>
         <translation>你換了按鍵，桌面還不知道新的按鍵。</translation>
     </message>
@@ -5887,8 +5903,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>請在桌面的鍵盤設定裡，把這個指令綁到一個鍵上：</translation>
     </message>
     <message>
-        <source>The desktop gives a hotkey only to a program it knows. So WhisperNib first adds itself to the application menu (the file whispernib.desktop in your home folder).</source>
-        <translation>桌面只把快捷鍵交給它認得的程式，所以 WhisperNib 會先把自己加進應用程式選單（家目錄裡的 whispernib.desktop 檔案）。</translation>
+        <source>The desktop gives a hotkey only to a program it knows. So WhisperNib first adds itself to the application menu (the file io.github.iblislin.whispernib.desktop in your home folder).</source>
+        <translation>桌面只把快捷鍵交給它認得的程式，所以 WhisperNib 會先把自己加進應用程式選單（家目錄裡的 io.github.iblislin.whispernib.desktop 檔案）。</translation>
     </message>
     <message>
         <source>GNOME then opens a window titled 「Add Keyboard Shortcuts」 with your key filled in. Choose 「Add」. It does not ask again unless you choose another key.</source>
