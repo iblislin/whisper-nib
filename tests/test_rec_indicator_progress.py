@@ -46,6 +46,11 @@ FAR_AWAY = QPoint(-5000, -5000)
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def setUpModule():  # noqa: N802
+    from label_scale_support import reference_label_size
+    reference_label_size()
+
+
 class Clock:
     def __init__(self):
         self.now = 100.0
