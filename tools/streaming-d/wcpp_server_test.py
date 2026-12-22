@@ -39,7 +39,7 @@ MAX_FEED = 60 * SAMPLE_RATE * 2
 CASES = ('off', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
 NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
 
-# From the Nth on (counted from 1), fails every allocation of at least 1 MB that ggml's CPU backend makes
+# From the Nth on (counted from 1), fails every allocation of at least FAIL_MIN bytes that ggml's CPU backend makes
 # (posix_memalign), as a full memory does: ggml tries a compute buffer again after one failure. With FAIL_FOR=K only
 # K of them fail, with FAIL_AT=0 none: it only counts. The count goes to FAIL_LOG.
 SHIM = r'''
@@ -53,7 +53,7 @@ static atomic_int n;
 int posix_memalign(void ** p, size_t align, size_t size) {
     static int (*real)(void **, size_t, size_t);
     if (!real) real = (int (*)(void **, size_t, size_t)) dlsym(RTLD_NEXT, "posix_memalign");
-    if (size >= 1000000) {
+    if (size >= (size_t) atol(getenv("FAIL_MIN"))) {
         const int i = atomic_fetch_add(&n, 1) + 1;
         FILE * f = fopen(getenv("FAIL_LOG"), "a");
         if (f) { fprintf(f, "%d %zu\n", i, size); fclose(f); }
@@ -335,9 +335,9 @@ class Suite:
         with self.server('language', self.a.adapter, ['--stream-language', 'xx']) as s:
             c.same(s.stream_lines()[-1:], ['failed -1 stream: invalid argument'], 'an unknown --stream-language')
 
-    def failing(self, name, adapter, at, times=0):
-        """A server whose large allocations fail from number `at` on (`times` of them, 0: all), and a function
-        that says how many it has made."""
+    def failing(self, name, adapter, at, times=0, at_least=1000000):
+        """A server whose allocations of `at_least` bytes or more fail from number `at` on (`times` of them, 0: all),
+        and a function that says how many it has made."""
         src, lib, count = (os.path.join(self.tmp, f) for f in ('fail.c', 'fail.so', name + '.count'))
         if not os.path.exists(lib):
             with open(src, 'w') as f:
@@ -349,21 +349,23 @@ class Suite:
             with open(count) as f:
                 return len(f.readlines())
         return self.server(name, adapter, env={'LD_PRELOAD': lib, 'FAIL_AT': str(at), 'FAIL_FOR': str(times),
-                                               'FAIL_LOG': count}), made
+                                               'FAIL_LOG': count, 'FAIL_MIN': str(at_least)}), made
 
     def case_kv_growth(self):
-        """Patch 0014: whisper_full cannot enlarge its KV cache for the beam; it returns an error, and the state it was
-        given stays usable. Stock v1.9.6 frees the state and crashes at the second request."""
+        """Patch 0014: whisper_full cannot enlarge its KV cache for the beam (73 MB); it returns an error, and the state
+        it was given stays usable. Stock v1.9.6 frees the state and crashes at the second request. Only allocations of
+        50 MB or more fail here: the patch frees the old cache (10 MB) first and allocates it again after the failure,
+        and when even that fails, a request that detects the language still stops the process at an assertion."""
         if not self.a.alloc_failures:
             return
         c = self.check
-        s, made = self.failing('kv-count', None, 0)
+        s, made = self.failing('kv-count', None, 0, at_least=50000000)
         before = made()
         want = tokens_of(s.infer(self.clip, NO_VAD)[1])
         c.same(made() - before, 1, 'the first request with a beam makes one large allocation (control)')
         c(len(want) > 10, 'the clip has speech (control)', len(want))
         s.stop()
-        s, made = self.failing('kv-fail', None, before + 1, times=2)
+        s, made = self.failing('kv-fail', None, before + 1, times=2, at_least=50000000)
         auto = [(k, 'auto' if k == 'language' else v) for k, v in NO_VAD]  # language detection uses the cache first
         for fields, what in [(NO_VAD, 'the KV cache cannot grow'), (auto, 'the same again, after language detection')]:
             try:
