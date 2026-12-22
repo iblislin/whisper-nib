@@ -184,7 +184,7 @@ def watch(proc, react, shots, label, timeout=300, timeline=None):
     """
     Follow the windows of msiexec until `proc` ends. Every change (a window, or the texts in one)
     is printed and screenshotted as <shots>/<label>-NN.png; react(window, button_texts) is called
-    once for each set of buttons a window shows. Returns every (title, class, texts) seen, in order.
+    once for each set of buttons a window shows, when all of them have their captions. Returns every (title, class, texts) seen, in order.
 
     `timeline`, when given, is filled with [state, samples] runs: every consecutive run of equal
     samples (an empty state too) and how many samples it lasted, ending with one sample taken
@@ -221,7 +221,9 @@ def watch(proc, react, shots, label, timeout=300, timeline=None):
         for w, texts in now:
             # by its texts too: Windows may give the second page the first one's handle
             key = (w.hwnd, tuple(text for cls, text in texts if cls == 'Button'))
-            if key[1] and key not in reacted:
+            # a button without a caption: the dialog is still being built. Answering it then
+            # closes a page before it was read (#240, the last page on a fresh runner)
+            if key[1] and all(key[1]) and key not in reacted:
                 reacted.add(key)
                 react(w, list(key[1]))
         if ended:

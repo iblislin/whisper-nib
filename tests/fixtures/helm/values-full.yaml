@@ -1,0 +1,38 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# Every option of the chart with the CUDA backend.
+image:
+  prefix: ghcr.io/example-org/
+  pullSecrets: [registry-pull]
+  digests:
+    gateway: sha256:0000000000000000000000000000000000000000000000000000000000000000
+backendKey:
+  existingSecret: whisper-backend-key
+modelFetch:
+  enabled: true
+gateway:
+  maxUploadBytes: 52428800
+backend:
+  runtimeClassName: nvidia
+  nodeSelector: {nvidia.com/gpu.present: "true"}
+  tolerations:
+    - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+accounts:
+  enabled: true
+  publicUrl: https://whisper.example.com
+  maxKeyDays: 0
+  caFile: ca.pem
+  config:
+    existingSecret: whisper-accounts-config
+  sessionSecret:
+    existingSecret: whisper-accounts-session
+ingress:
+  enabled: true
+  className: example
+  host: whisper.example.com
+  tlsSecretName: whisper-tls
+  annotations:
+    example.com/max-body: "28311552"
+telemetry:
+  enabled: true
+  exportEndpoint: https://otel.example.org

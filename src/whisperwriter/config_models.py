@@ -275,6 +275,11 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
 STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
+# #208: the model precision of the live preview says nothing while the preview is off; hidden then.
+PREVIEW_ON = when('misc.whisper_stream_preview', [True],
+                  QT_TRANSLATE_NOOP('config_models',
+                                    'Only has an effect while Live Whisper preview is on.'),
+                  hide=True)
 # faster-whisper loads Model path when it is set and only otherwise downloads the size in Model;
 # an empty string counts as unset, like None.
 MODEL_PATH_UNSET = when(
@@ -714,8 +719,7 @@ CAPABILITIES = {
         'Needs sherpa-onnx and a streaming model in the models folder.'),
     'whisper_stream': QT_TRANSLATE_NOOP(
         'config_models',
-        'Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models '
-        'folder.'),
+        'Needs the preview file of a model in the models folder.'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
 # (#66 M0: the streaming partials are an experiment that most installations cannot run; #71: the
@@ -744,8 +748,10 @@ def detect_capabilities():
     from whisperwriter import streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
+    # The live preview has two engines: whisper-server with an adapter (#208), and PyTorch (#71).
+    from whisperwriter import models
     from whisperwriter import whisper_stream
-    if whisper_stream.available():          # find_spec, /proc and a few stat calls, no import
+    if models.adapter_installed() or whisper_stream.available():    # stat calls, find_spec, /proc
         found.add('whisper_stream')
     return frozenset(found)
 
@@ -1269,6 +1275,19 @@ class WhisperCpp(Section):
             'work that stays on the processor: the voice activity detector (always on the '
             'processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).\n'
             '• Device CPU: they run the whole model.'))
+    # #208: q8_0 for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection). It chooses
+    # the file of the selected model's round while the preview is on; whispercpp_preview.plan.
+    stream_precision: Literal['q8_0', 'f16'] = Field(
+        'q8_0', title='Model precision with the live preview',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
+                             applies_when=[PREVIEW_ON]),
+        description=(
+            'Which file of the selected model runs while the live preview is on. It also writes the '
+            'final text.\n'
+            '• q8_0: smaller, uses less GPU memory.\n'
+            '• f16: needs about 0.7 GB more GPU memory. When it does not fit, the program goes on '
+            'with q8_0 and says so on the Status page.\n\n'
+            'Applying the settings restarts the server, which applies it.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
@@ -1630,23 +1649,25 @@ class Misc(Section):
             'heard so far. It is only a preview: the text that is typed still comes from the '
             'full transcription when the recording ends.\n\n'
             'Runs on the processor. The next recording uses the new choice.'))
-    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper on an NVIDIA GPU
-    # (whisper_stream.py). Off by default and hidden unless PyTorch, the GPU and the model are
-    # present; with it on it replaces the small model above for the take. MACHINE: it depends on
-    # this computer's graphics card. A new key with a default needs no schema step.
+    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper: on whisper-server with the
+    # model's adapter (#208, whispercpp_preview.py) or with PyTorch on an NVIDIA GPU
+    # (whisper_stream.py). Off by default and hidden unless one of the two has its files; with it on
+    # it replaces the small model above for the take. MACHINE: it depends on this computer's
+    # graphics card. Live, because only whisper-server has to be started again for it:
+    # main._preview_changes_engine.
     whisper_stream_preview: bool = Field(
         False, title='Live Whisper preview while recording',
         json_schema_extra=ui(
             apply='live', portability=MACHINE, tab='recording_options', section=FEEDBACK,
             display_after='misc.streaming_partials', applies_when=[STATUS_WINDOW_ON],
-            platforms=['linux'], requires=['whisper_stream']),
+            platforms=['linux', 'win32'], requires=['whisper_stream']),
         description=(
             'While you speak, the box beside the recording label shows what a streaming Whisper '
             'model has heard so far: settled text in the normal colour, text that may still change '
             'in grey.\n\nIt is only a preview: the text that is typed still comes from the full '
             'transcription when the recording ends.\n\n'
-            'Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses '
-            'the new choice.'))
+            'Runs on the graphics card and uses some of its memory. The next recording uses the new '
+            'choice.'))
     # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
     # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
     # slider's hard bounds. A new key with a default needs no schema step (like status_position).

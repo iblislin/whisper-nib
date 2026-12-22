@@ -375,14 +375,16 @@ class ModelList(QWidget):
         """The update_ui.ModelController the rows read and drive (None: nothing downloads)."""
         old, self.controller = self.controller, controller
         if old is not None:
-            for signal in (old.listingChanged, old.rowChanged, old.stateChanged):
+            for signal, slot in ((old.listingChanged, self._changed),
+                                 (old.rowChanged, self._row_changed),
+                                 (old.stateChanged, self._changed)):
                 try:
-                    signal.disconnect(self._changed)
+                    signal.disconnect(slot)
                 except (RuntimeError, TypeError):
                     pass
         if controller is not None:
             controller.listingChanged.connect(self._changed)
-            controller.rowChanged.connect(self._changed)
+            controller.rowChanged.connect(self._row_changed)
             controller.stateChanged.connect(self._changed)
             if self.isVisible():
                 controller.ensure_listing()
@@ -390,6 +392,31 @@ class ModelList(QWidget):
 
     def _changed(self, *_):
         self.refresh()
+
+    def _row_changed(self, key):
+        """The controller has news of one row. A report of progress (ten a second while a model
+        downloads, one per percent while a file is hashed) changes that row's state cell and
+        nothing else: no other row, no look at the disk, no button. Anything else is a change of
+        state, which can touch every row (a download disables the other rows' buttons)."""
+        if self._only_progress(key):
+            self._show_state(self._spec(key), self._states[key])
+        else:
+            self.refresh()
+
+    def _only_progress(self, key):
+        """Whether `key`'s row is still in the state it shows (as `state_of` would decide), so that
+        only its bytes or its percentage can have changed. Answered from memory."""
+        controller, shown = self.controller, self._states.get(key)
+        if controller is None:
+            return False
+        if controller.download_key == key:
+            return shown == 'downloading'
+        # a row in use says so while its file is hashed (it shows no percentage)
+        return (shown in ('verifying', 'in_use') and controller.check(key) == 'verifying'
+                and not controller.error(key))
+
+    def _spec(self, key):
+        return next(s for s in self.specs if s.key == key)
 
     def showEvent(self, event):
         super().showEvent(event)

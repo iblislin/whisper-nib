@@ -27,15 +27,15 @@ same fillers from both sides (``metrics.strip_fillers``). Saving a long clip wit
 the draft as it was asks first, because a draft shown but not really checked is the one way
 a blind-ish label goes wrong.
 
-Audio playback and recording sit behind ``play`` and ``Recorder`` so tests can swap them.
-Every temporary wav (a ±3 s seek slice, a replay of a fresh take) lives in
-``<recordings>/evalset/`` (mode 700) as a mode-600 file and is deleted when it is no
-longer playing.
+Audio playback and recording sit behind ``new_player`` and ``Recorder`` so tests can swap them.
+Playback is the app's own ``AudioPlayer`` (sounddevice), the one the correction view uses, so it
+works on Windows as well as Linux. Every temporary wav (a ±3 s seek slice, a replay of a fresh
+take) lives in ``<recordings>/evalset/`` (mode 700) as a mode-600 file and is deleted when it is
+no longer playing.
 """
 import glob
 import os
 import re
-import subprocess
 import tempfile
 import threading
 import time
@@ -50,6 +50,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from whisperwriter import sound_devices
+from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.evalset import metrics, store
 from whisperwriter.ui.widgets.modal import Modal
@@ -100,25 +102,10 @@ ERROR_STYLE = f'color: {ERROR_TEXT};'
 INFO_STYLE = f'color: {LABEL_TEXT};'
 
 
-class PlaybackError(RuntimeError):
-    """No player could be started."""
-
-
-_player = None
-
-
-def stop_playback():
-    """Stop the player started by ``play``, if one is still running."""
-    global _player
-    proc, _player = _player, None
-    if proc is None or proc.poll() is not None:
-        return
-    proc.terminate()
-    try:
-        proc.wait(timeout=1)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+def new_player(parent):
+    """The clip player of a window: the app's own AudioPlayer, the one the correction view plays
+    through. Tests replace this with a player whose output stream makes no sound."""
+    return AudioPlayer(parent)
 
 
 def confirm(parent, title, text, yes=None, no=None):
@@ -129,44 +116,79 @@ def confirm(parent, title, text, yes=None, no=None):
     return Modal.confirm(parent, title, text, yes=yes, no=no)
 
 
-def play(wav_path):
-    """Non-blocking playback: pw-play first, aplay as a fallback (as bin/whisper-review).
+def input_device_of(stream, sd_module=sd):
+    """``{'name', 'host_api'}`` of the input device an open stream records from, or None.
 
-    A previous playback is stopped first, so two clips never overlap. Raises
-    PlaybackError when neither player is installed.
+    The name is the one sound_devices gives the device; the host API is its name (MME, WASAPI,
+    ALSA ...). Windows lists one device once per host API under the same name, so the pair is
+    what tells two microphones apart. Only the stream's device index is read: nothing is opened.
     """
-    global _player
-    stop_playback()
-    for cmd in (['pw-play', wav_path], ['aplay', '-q', wav_path]):
-        try:
-            _player = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
-        except FileNotFoundError:
-            continue
-    raise PlaybackError('找不到 pw-play 或 aplay，無法播放')
+    try:
+        index = stream.device
+        if isinstance(index, (tuple, list)):     # a duplex stream: the input comes first
+            index = index[0]
+        name = sound_devices.stored_device_name(index, sd_module)
+        host_api = sd_module.query_hostapis(sd_module.query_devices(index)['hostapi'])['name']
+    except Exception as e:   # recorded as unknown; the take itself is not a failure
+        print(f'evalset: cannot name the input device: {e}')
+        return None
+    return {'name': name, 'host_api': host_api} if name else None
+
+
+def configured_device(value):
+    """How the recorder opens the stored ``recording_options.sound_device``: ``(index, missing)``.
+
+    ``index`` is what sounddevice gets, resolved as result_thread resolves it (None: the system
+    default input). ``missing`` is the stored value when it names a device that is not present
+    now, else None. A missing device is never swapped for another one here: the caller shows it
+    and lets the user choose the default.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, None
+    index = sound_devices.resolve_input_device(value)
+    if index is None or sound_devices.stored_device_name(index) is None:
+        return None, value
+    return index, None
+
+
+def configured_sound_device():
+    """The stored ``recording_options.sound_device`` (None: the system default). The launcher
+    reads it once when a read window is made; tests pass the value in instead."""
+    from whisperwriter.utils import ConfigManager
+    ConfigManager.initialize()
+    return ConfigManager.get_config_value('recording_options', 'sound_device')
 
 
 class Recorder:
-    """Microphone capture, 16 kHz mono int16 (same as src/whisperwriter/result_thread.py)."""
+    """Microphone capture, 16 kHz mono int16 (same as src/whisperwriter/result_thread.py).
 
-    def __init__(self):
+    ``device`` is the sounddevice index to open (from ``configured_device``); None is the system
+    default input. ``self.device`` is the device the stream really opened, once ``start()`` has
+    run (``input_device_of``), else None.
+    """
+
+    def __init__(self, device=None):
         self._chunks = []
         self._stream = None
+        self.requested = device
+        self.device = None
 
     def start(self):
         self._chunks = []
+        self.device = None
 
         def on_audio(indata, frames, time_info, status):
             self._chunks.append(indata[:, 0].copy())
 
         stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype='int16',
-                                callback=on_audio)
+                                device=self.requested, callback=on_audio)
         try:
             stream.start()
         except BaseException:
             stream.close()
             raise
         self._stream = stream
+        self.device = input_device_of(stream)
 
     def stop(self):
         """Stop capturing and return everything heard since start() as an int16 array."""
@@ -213,6 +235,9 @@ class _EvalWindow(QWidget):
         self._stash = None           # the clip that was being labelled while one is edited
         self._done_ids = []
         self._done_shown = None      # (rows, ids) the 「已完成」 table was last built from
+        # Owned by the window (a child QObject), so closing the window ends its sound too.
+        self.player = new_player(self)
+        self.player.errorOccurred.connect(self._on_player_error)
         # A plain Dialog window, as the correction popup: a tiling window manager floats it
         # at its own size. Unlike the popup this is the application's only window, so the
         # default WA_QuitOnClose stays on: closing it ends the program.
@@ -360,6 +385,8 @@ class _EvalWindow(QWidget):
             self._stash = self._stash_pending()
         self._editing = row
         self._hide_done_screen()
+        # Cleared before the clip starts: a playback error it raises must stay on the line.
+        self._set_status('')
         self._begin_edit(row)
         self.ref_edit.setPlainText(row.get('ref') or '')
         self.ref_edit.moveCursor(QTextCursor.End)
@@ -372,7 +399,6 @@ class _EvalWindow(QWidget):
         self.save_button.setText(self._update_text)
         self._after_edit_state()
         self.ref_edit.setFocus()
-        self._set_status('')
 
     def _hide_done_screen(self):
         self.done_label.hide()
@@ -494,13 +520,22 @@ class _EvalWindow(QWidget):
     # -- playback and temp files ------------------------------------------------
 
     def _play(self, path):
-        """Start playback; a missing player is a red status line, never an exit."""
-        try:
-            play(path)
-        except (PlaybackError, OSError) as exc:
-            self._set_status(f'無法播放：{exc}', error=True)
+        """Play the wav at ``path`` from its beginning and return whether it is playing.
+
+        ``setSource`` stops whatever plays, so two clips never overlap. A failure reaches the
+        window through ``_on_player_error`` (a red status line, never an exit).
+        """
+        if not self.player.setSource(path):
             return False
-        return True
+        self.player.play()
+        if self.player.playbackState() == AudioPlayer.PlayingState:
+            return True
+        if not self.player.errorString():    # no output error, so the clip itself is empty
+            self._set_status('這段錄音沒有聲音可以播放', error=True)
+        return False
+
+    def _on_player_error(self, message):
+        self._set_status(f'無法播放：{message}', error=True)
 
     def _drop_stale_tmp(self):
         """Remove temp wavs a crashed earlier run left behind."""
@@ -515,7 +550,7 @@ class _EvalWindow(QWidget):
         """Delete the current temp wav. The player may still be reading it: stop it first."""
         if self._tmp is None:
             return
-        stop_playback()
+        self.player.stop()
         try:
             os.unlink(self._tmp)
         except OSError:
@@ -542,7 +577,7 @@ class _EvalWindow(QWidget):
 
     def _release(self):
         """Stop sound and delete temp files; called when the window goes away."""
-        stop_playback()
+        self.player.stop()
         self._drop_tmp()
 
     def closeEvent(self, event):
@@ -744,12 +779,12 @@ class ListenWindow(_EvalWindow):
     def _start_playback(self, offset):
         """Play the current clip from ``offset`` seconds.
 
-        pw-play cannot seek, so a non-zero offset is cut out with soundfile into a temp
-        wav. The original recording is only ever read.
+        The player plays a file from its beginning, so a non-zero offset is cut out with
+        soundfile into a temp wav. The original recording is only ever read.
         """
         if self.current_wav is None:
             return
-        stop_playback()
+        self.player.stop()
         self._drop_tmp()
         path = self._clip_path()
         try:
@@ -783,7 +818,7 @@ class ListenWindow(_EvalWindow):
         if self._play_started is None:
             return
         at = self._position()
-        stop_playback()
+        self.player.stop()
         self._drop_tmp()
         self._play_started = None
         self._set_paused(at)
@@ -909,14 +944,18 @@ class ReadWindow(_EvalWindow):
     _done_kind = 'read'
     _withdraw_text = '退回待念'
 
-    def __init__(self, rec_dir, script_path):
+    def __init__(self, rec_dir, script_path, sound_device=None):
+        """``sound_device``: the stored recording_options.sound_device (None: system default)."""
         super().__init__(rec_dir, 'WhisperNib evalset - read')
         self._script_total = 0
         self._pending = []
         self._script_text = {}       # script line -> sentence, to put a withdrawn line back
         self._line = None
         self._audio = None
+        self._take_device = None     # the input device of the take in _audio, else None
         self._recorder = None
+        self._sound_device = sound_device
+        self._use_default = False    # the user chose the system default for this window
         # The window itself, not the text box, holds the keyboard by default, so a bare
         # Space starts the recording instead of typing a space into the reference.
         self.setFocusPolicy(Qt.StrongFocus)
@@ -926,19 +965,27 @@ class ReadWindow(_EvalWindow):
         self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), hint)
         self.hint_label = hint
         self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.edit_label)
+        # Which microphone the takes come from (the stored one, or the default); shown in
+        # error style when the stored one is not present.
+        self.mic_label = self._plain_label('')
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.mic_label)
 
         row = QHBoxLayout()
         self.record_button = self._make_button('● 錄音', self.toggle_record)
         self.replay_button = self._make_button('▶ 重播', self.replay)
         self.rerecord_button = self._make_button('重錄', self.rerecord)
         self.save_button = self._make_button(self._save_text, self.save)
+        self.default_mic_button = self._make_button('改用系統預設麥克風',
+                                                    self.use_default_microphone)
+        self.default_mic_button.hide()
         for button in (self.record_button, self.replay_button, self.rerecord_button,
-                       self.save_button):
+                       self.save_button, self.default_mic_button):
             row.addWidget(button)
         row.addStretch(1)
         row.addWidget(self._make_quit_button())
         self.layout_.addLayout(row)
         self._finish_layout()
+        self._refresh_mic()
 
         self.ref_edit.textChanged.connect(self._refresh_buttons)
         QShortcut('Ctrl+Return', self, activated=self.save)
@@ -986,6 +1033,7 @@ class ReadWindow(_EvalWindow):
         self._release()
         self._refresh_done_list()
         self._audio = None
+        self._take_device = None
         if not self._pending:
             self._line = None
             self.progress_label.setText(f'{self._script_total} / {self._script_total}')
@@ -1024,9 +1072,49 @@ class ReadWindow(_EvalWindow):
         else:
             self._start_recording()
 
+    def _microphone(self):
+        """``(index, missing)`` the next take is opened from: the stored device, or the system
+        default once the user chose it (see ``configured_device``)."""
+        if self._use_default:
+            return None, None
+        return configured_device(self._sound_device)
+
+    def _refresh_mic(self):
+        """Say which microphone the next take uses, and offer the default when the stored one
+        is missing. The default's name is what the system default is right now."""
+        index, missing = self._microphone()
+        if missing is not None:
+            self.mic_label.setText(f'找不到設定的麥克風：{missing}')
+            self.mic_label.setStyleSheet(ERROR_STYLE)
+            self.default_mic_button.show()
+            return
+        self.default_mic_button.hide()
+        self.mic_label.setStyleSheet(INFO_STYLE)
+        if index is not None:
+            self.mic_label.setText(f'麥克風：{sound_devices.stored_device_name(index)}')
+            return
+        _names, default = sound_devices.list_input_devices()
+        note = f'（設定的 {self._sound_device} 找不到）' if self._use_default and self._sound_device else ''
+        self.mic_label.setText(f'系統預設（目前：{default or "沒有麥克風"}）{note}')
+
+    def use_default_microphone(self):
+        """Take the takes from the system default for this window. The stored setting is not
+        changed; the next window goes back to it."""
+        self._use_default = True
+        self._refresh_mic()
+        self._set_status('之後的錄音改用系統預設麥克風（設定沒有改）')
+        self._refresh_buttons()
+
     def _start_recording(self):
         self._release()
-        recorder = Recorder()
+        index, missing = self._microphone()
+        self._refresh_mic()
+        if missing is not None:
+            self._set_status(f'沒有開始錄音：找不到設定的麥克風「{missing}」。'
+                             '接好麥克風，或按「改用系統預設麥克風」。', error=True)
+            self._refresh_buttons()
+            return
+        recorder = Recorder(index)
         try:
             recorder.start()
         except Exception as exc:  # PortAudioError, no device, busy device, ...
@@ -1035,6 +1123,7 @@ class ReadWindow(_EvalWindow):
             return
         self._recorder = recorder
         self._audio = None
+        self._take_device = None
         self._set_status('錄音中…')
         self._refresh_buttons()
 
@@ -1051,6 +1140,7 @@ class ReadWindow(_EvalWindow):
             self._set_status('沒有錄到聲音，請再錄一次。', error=True)
         else:
             self._audio = audio.astype(np.int16, copy=False)
+            self._take_device = recorder.device
             self._set_status(f'錄到 {len(self._audio) / SAMPLE_RATE:.1f} 秒')
         self._refresh_buttons()
 
@@ -1082,10 +1172,12 @@ class ReadWindow(_EvalWindow):
         ref = self._reference_text()
         if self._line is None or self._audio is None or self.recording or not ref:
             return
+        device = self._take_device or {}
         try:
             store.save_clip(self._rec_dir, kind='read', ref=ref, source_wav=None,
                             audio=self._audio, sample_rate=SAMPLE_RATE,
-                            script_line=self._line)
+                            script_line=self._line, input_device=device.get('name'),
+                            host_api=device.get('host_api'))
         except (ValueError, OSError, RuntimeError) as exc:
             self._set_status(f'儲存失敗：{exc}', error=True)
             return
@@ -1098,13 +1190,15 @@ class ReadWindow(_EvalWindow):
 
     def _stash_pending(self):
         """Park the line being read with its take and the text typed so far."""
-        return {'line': self._line, 'audio': self._audio, 'text': self.ref_edit.toPlainText()}
+        return {'line': self._line, 'audio': self._audio, 'device': self._take_device,
+                'text': self.ref_edit.toPlainText()}
 
     def _begin_edit(self, row):
         # No line and no take while a saved clip is open: nothing can be recorded over it.
         self._release()
         self._line = None
         self._audio = None
+        self._take_device = None
         self._play(os.path.join(self._rec_dir, store.EVAL_SUBDIR, row['wav']))
 
     def _after_edit_state(self):
@@ -1116,6 +1210,7 @@ class ReadWindow(_EvalWindow):
             return
         self._release()
         self._line, self._audio = stash['line'], stash['audio']
+        self._take_device = stash.get('device')
         self.progress_label.setText(
             f'第 {self._script_total - len(self._pending)} / {self._script_total} 句')
         self.ref_edit.setPlainText(stash['text'])

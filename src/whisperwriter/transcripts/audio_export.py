@@ -42,11 +42,13 @@ PART_SUFFIX = '.part'
 
 class Clip(NamedTuple):
     """One segment to write: its number (1-based place in the transcript), its times in the
-    source in seconds, and its current text (an edit when there is one)."""
+    source in seconds, its current text (an edit when there is one) and the number of lines of
+    the transcript (0: not known), which sets the zero padding."""
     number: int
     start: float
     end: float
     text: str
+    total: int = 0
 
     @property
     def duration(self):
@@ -71,18 +73,21 @@ def csv_stamp(seconds):
     return '{:02d}:{:02d}:{:02d}.{:03d}'.format(*_split(seconds))
 
 
-def number_text(number, width=NUMBER_DIGITS):
+def number_text(number, total=0):
+    """Line `number` of a transcript of `total` lines, zero padded: what the sentence list shows
+    and what the exported file names carry, so the two agree (#226)."""
+    width = max(NUMBER_DIGITS, len(str(max(number, total))))
     return f'{number:0{width}d}'
 
 
 def single_name(stem, clip, fmt):
     """`<media stem>_<NNNN>_<HH-MM-SS.mmm>.<ext>`: the suggested name of a one-segment export."""
-    return f'{stem}_{number_text(clip.number)}_{file_stamp(clip.start)}.{fmt}'
+    return f'{stem}_{number_text(clip.number, clip.total)}_{file_stamp(clip.start)}.{fmt}'
 
 
-def folder_clip_name(clip, fmt, width=NUMBER_DIGITS):
+def folder_clip_name(clip, fmt):
     """`<NNNN>_<HH-MM-SS.mmm>.<ext>`: a clip inside the export folder."""
-    return f'{number_text(clip.number, width)}_{file_stamp(clip.start)}.{fmt}'
+    return f'{number_text(clip.number, clip.total)}_{file_stamp(clip.start)}.{fmt}'
 
 
 def unique_folder(parent, name):
@@ -138,14 +143,13 @@ def export_many(clips, source, ffmpeg, fmt, parent, folder_name, on_progress=lam
     `on_progress(done, total)` after each clip. On cancel or failure everything this run wrote,
     the folder included, is removed again and the error is raised."""
     folder = unique_folder(parent, folder_name)
-    width = max(NUMBER_DIGITS, len(str(max(clip.number for clip in clips))))
     written, rows = [], []
     try:
         on_progress(0, len(clips))
         for done, clip in enumerate(clips):
             if cancelled():
                 raise media.MediaError('cancelled')
-            name = folder_clip_name(clip, fmt, width)
+            name = folder_clip_name(clip, fmt)
             path = os.path.join(folder, name)
             media.cut_clip(source, ffmpeg, clip.start, clip.duration, path, fmt, cancelled,
                            low_priority)

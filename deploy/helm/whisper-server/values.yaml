@@ -1,0 +1,156 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Values of the whisper-server chart. The names follow deploy/compose/.env.example and
+# server/DESIGN-deploy.md. Nothing here is a secret, and no value can hold one: every key and
+# secret comes from a Kubernetes Secret you create first (deploy/helm/README.md).
+
+image:
+  # IMAGE_PREFIX: registry prefix with a trailing slash. A released chart carries the registry of
+  # the release; empty means the images are already on the nodes.
+  prefix: ""
+  # WHISPERNIB_VERSION: empty is the chart's appVersion. The images of one release belong together.
+  tag: ""
+  # IMAGE_VARIANT: cuda (NVIDIA) or vulkan (AMD / Intel, preview, not released).
+  variant: cuda
+  pullPolicy: IfNotPresent
+  # Names of existing image pull Secrets.
+  pullSecrets: []
+  # Optional `sha256:...` digests, added to the tag, to pin the exact bytes of a release.
+  digests:
+    gateway: ""
+    backend: ""
+    accounts: ""
+
+# REQUIRED. The one random key the gateway and the backend share, in an existing Secret.
+backendKey:
+  existingSecret: ""
+  key: backend-key
+
+model:
+  # MODEL_ID and MODEL_REVISION. This one is small (75 MB, MIT) and proves the setup; check the
+  # licence of the model you choose.
+  id: Systran/faster-whisper-tiny
+  revision: d90ca5fe260221311c53c58e660288d3deb8d356
+
+# The one step that needs the internet: a Job that downloads model.id at model.revision into the
+# model cache, run after an install or upgrade. CUDA backend only.
+modelFetch:
+  enabled: false
+  backoffLimit: 3
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+
+modelCache:
+  # Name of an existing PersistentVolumeClaim; empty: the chart creates one.
+  existingClaim: ""
+  size: 10Gi
+  # Empty: the cluster's default StorageClass.
+  storageClass: ""
+
+# The key store (SQLite): key hashes, accounts, usage, audit log. Back it up. It needs a
+# block or local file system, never NFS.
+keyStore:
+  existingClaim: ""
+  size: 1Gi
+  storageClass: ""
+
+gateway:
+  maxConcurrentDecodes: 1
+  queueMax: 8
+  queueTimeoutSeconds: 60
+  requestTimeoutSeconds: 300
+  maxUploadBytes: 26214400
+  rateLimitPerMinute: 0
+  dailyAudioSeconds: 0
+  service:
+    type: ClusterIP
+    port: 8000
+    # Only with type NodePort or LoadBalancer: a fixed node port instead of an assigned one.
+    nodePort: null
+  nodeSelector: {}
+  tolerations: []
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+
+backend:
+  # HF_HUB_OFFLINE: the backend never downloads at request time.
+  hfHubOffline: true
+  # Decode on the CPU on purpose (WHISPERNIB_ALLOW_CPU=1, int8). For CI and local checks only; on
+  # a GPU cluster it would hide a missing GPU.
+  allowCpu: false
+  gpu:
+    # The one GPU the backend asks for, always exactly one. Empty is nvidia.com/gpu for cuda;
+    # vulkan needs it set (amd.com/gpu or gpu.intel.com/i915).
+    resourceName: ""
+  # For example `nvidia`, where the cluster's NVIDIA container runtime is not the default.
+  runtimeClassName: ""
+  # Which node, so which card: for example {nvidia.com/gpu.product: "Tesla-V100-PCIE-32GB"}.
+  nodeSelector: {}
+  tolerations: []
+  # For vulkan: the host's `render` group id, to open /dev/dri.
+  supplementalGroups: []
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+
+# Only for image.variant=vulkan.
+vulkan:
+  # LocalAI reads its key from a JSON list; a Secret with that file, holding the backend key.
+  apiKeysSecret:
+    existingSecret: ""
+    key: backend-keys.json
+  # A PersistentVolumeClaim with the ggml model and its LocalAI YAML (`name:` equals model.id).
+  modelsClaim: ""
+
+# The account service: people sign in with an OpenID Connect provider and issue their own keys.
+accounts:
+  enabled: false
+  # The address people reach it at: https, no path.
+  publicUrl: ""
+  # An existing Secret mounted as the configuration directory: providers.yaml, the client secret
+  # files it names, and optionally a private CA file (caFile).
+  config:
+    existingSecret: ""
+  # An existing Secret with the cookie-signing secret (32 bytes or more).
+  sessionSecret:
+    existingSecret: ""
+    key: accounts-session-secret
+  sessionHours: 8
+  maxKeysPerUser: 20
+  # Unset: web keys last at most 90 days and app keys are not capped by it.
+  maxKeyDays: null
+  appKeyDays: 180
+  # Whose X-Forwarded-For is believed (host names or addresses, comma-separated). Empty: nobody.
+  trustedProxies: ""
+  # The file name of a private CA inside config.existingSecret.
+  caFile: ""
+  port: 8002
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+
+# Optional HTTPS front through the cluster's own ingress controller: /v1 and /health go to the
+# gateway, everything else to the account service. Body size and timeouts are set with the
+# controller's annotations (README).
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  # An existing TLS Secret (or the one cert-manager writes). Required with ingress.enabled.
+  tlsSecretName: ""
+  annotations: {}
+
+# OpenTelemetry, as deploy/compose/compose.otel.yaml: OFF unless enabled. The gateway sends to a
+# Collector in the release, which forwards to exportEndpoint (OTLP over HTTP).
+telemetry:
+  enabled: false
+  exportEndpoint: ""
+  # A plaintext http:// exportEndpoint on another host must be allowed on purpose.
+  allowInsecureExport: false
+  compression: none
+  metricExportIntervalMillis: 15000
+  image: docker.io/otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+  # An existing Secret with a whole `collector.yaml`, for an exporter that needs credentials.
+  existingConfigSecret: ""
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}

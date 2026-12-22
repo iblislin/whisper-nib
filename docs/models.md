@@ -237,6 +237,28 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   the model in use is the newest file of the models folder (the rule above), so such a user's new
   download becomes the model in use when it arrives; with a path set it waits for 「使用」.
 
+## The live preview adapters (#208)
+
+The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of that round (about
+47 MB), and by default that round's q8_0 file, whichever precision is selected in the list
+(`model_options.whispercpp.stream_precision`; `whispercpp_preview.plan`).
+
+| Adapter file | Release | Fits |
+|---|---|---|
+| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1` | r7.1 q8_0 and f16 |
+| `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r6-blockcausal1` | r6 q8_0 and f16 |
+
+- Each release has its own `SHA256SUMS.txt`; the model releases are not touched. Licence and
+  evaluation: [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md).
+- `models.ADAPTER_ASSETS` is the only place the file names are spelled. An adapter is not a model:
+  no `ggml-` prefix and not `.bin`, so `resolve_model` never picks it.
+- `models.find_adapter` looks in every `models.model_dirs()` folder.
+- **The app does not download adapters yet** (#235): the user puts the file in the models folder and
+  restarts the app. There is no row for it in 「可用的模型」, and no MSI or AppImage carries one. The
+  setting is shown only while an adapter is on disk (or the PyTorch preview is available), which is
+  checked once per process. The app does not check the file's SHA-256; the server's loader refuses an
+  adapter made for another model.
+
 ## Old names (#42)
 
 Up to 0.2.0 the model was named breeze-turbo r3.2. The bytes are unchanged; only the names moved,

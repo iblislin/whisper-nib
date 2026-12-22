@@ -22,6 +22,7 @@ APP_LOGGERS = (
     'icons',
     'streaming_partials',
     'whisper_stream',
+    'result_thread',               # #208: how long a take's text took, never the text
     'label_stats',
     'whisperwriter.ui.transcript_box',
     # #48: these log only exception type names and states, never a key, code or token.

@@ -31,8 +31,13 @@ version is the tag without its prefix, the same form as before; there are no flo
 
 **Not released:** the Vulkan image. CI builds it on every push (job `images`) and the Compose
 overlay `compose.vulkan.yaml` ships in the archive as a preview, but nothing pushes the image until
-it has been measured on a real AMD or Intel GPU (server plan, open question 3). There is no Helm
-chart yet (Task 19 is not in 0.3.0), so none is packaged.
+it has been measured on a real AMD or Intel GPU (server plan, open question 3).
+
+**Not released yet:** the Helm chart (`deploy/helm/`, #42). `release-assets` packages and checks
+it on every release and dry run, with `version` and `appVersion` from the tag and `image.prefix`
+`ghcr.io/<owner>/`, but attaches `whisper-server-X.Y.Z.tgz` (and its line in
+`SHA256SUMS-server.txt`) only when the repository variable `PUBLISH_HELM_CHART` is `true`
+(Settings → Secrets and variables → Actions → Variables). Delete the variable to stop again.
 
 ## The gates: the contract suite on both sides
 
@@ -47,6 +52,8 @@ out with a side that fails the contract:
 | `python-currency` | the Python minor of the images' base is still supported by python.org (a release tag fails on end of life; `tools/python_currency.py`, #38) |
 | `images` | all four images build, start, run as UID 10001 and honour their key |
 | `compose-smoke` | the Compose project as an operator runs it, with the contract suite against the published port; then the account service signing a person in against a fake identity provider, a key issued on its page and used at the gateway, and Traefik in front (routes, redirect, body limits) |
+| `helm-chart` | the Helm chart lints, renders as committed and refuses what it should (`tests/test_helm_chart.py`) |
+| `helm-install` | the chart on a throw-away kind cluster, on the CPU: contract suite, NetworkPolicy, upgrade, rollback, uninstall (`tools/helm_smoke.sh`). Outside a tag or a manual run it runs only when the chart or the server changed |
 
 The tag run executes them against the tagged commit, i.e. at the release version. If any fails,
 nothing is pushed and no release asset is added; fix, delete the tag and tag again (or cut the

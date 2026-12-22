@@ -135,9 +135,59 @@ model_options:
 
 每次多出約 0.5 秒；在 CPU 或較慢的 GPU 上載入成本只會更高。
 
+## 串流即時預覽（#208，0.4.0）
+
+錄音時，浮動視窗旁的文字框先顯示目前聽到的內容。預覽只給你看，貼上的文字仍然是錄音結束後的完整轉寫。預覽預設關閉（「設定 › 錄音 › 提示 › 錄音時即時預覽（Whisper）」，需要「顯示狀態視窗」開著）。程式在 `whispercpp_preview.py`（要哪些檔案、為什麼沒有預覽）、`whispercpp_backend.py`（啟動與備援）與 `whisper_stream_wcpp.py`（錄音時送聲音）。
+
+### 一份模型，兩種用途
+
+同一個 `whisper-server` 行程、同一份載入的模型，做預覽也做最後的轉寫。預覽時 adapter 開著（encoder 逐塊計算）；最後的轉寫不經過 adapter，所以**貼上的文字與沒有 adapter 時相同**。與原版 whisper.cpp v1.9.6 比對 token id，全部相同：
+
+| 後端 | 比對的錄音 | 精度 | 情況 |
+|---|---|---|---|
+| CUDA（V100） | CV300（300 段）＋聽寫 50 段 | q8_0、f16 | 閒置、預覽同時在送聲音 |
+| Vulkan（RTX 5060 Ti） | 公開語音 300 段（不是 CV300）＋聽寫 50 段 | q8_0、f16 | 閒置、預覽同時在送聲音 |
+| CPU | 公開語音 300 段（不是 CV300）＋聽寫 50 段 | q8_0 | 第一輪（patch 拆分前的程式）；最終程式另跑聽寫 50 段（閒置） |
+
+說明：比對方法看得出差異（原版的 q8_0 對 f16 在 CV300 是 294/300、在聽寫 50 段是 44～48/50，依後端而異）。patch 0014 後來換成上游的版本，只改到配置失敗之後的路徑；換完後在 CPU 與 Vulkan 的部分項目重跑過，CUDA 沒有重跑。GTX 1650 與 Windows（MSVC）建置**還沒有實測**。
+
+### 需要的檔案
+
+預覽只支援 r7.1 與 r6。每一輪要兩個檔案：
+
+| 檔案 | 從哪裡取得 |
+|---|---|
+| 模型 `ggml-whisper-turbo-zhtw-<r7.1 或 r6>-q8_0.bin`（選 f16 時另外要 f16 檔） | 「設定 › 模型」清單下載 |
+| adapter `whisper-turbo-zhtw-<r7.1 或 r6>-blockcausal1-adapter.gguf`（約 47 MB） | release [`models-whisper-turbo-zhtw-r7.1-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1-blockcausal1) 或 [`…-r6-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r6-blockcausal1) |
+
+- adapter 要和選用模型同一輪。載入到別的模型會被拒絕。
+- **程式還不會替你下載 adapter**（#235）。自己下載後放進模型資料夾（「設定 › 模型」清單下方的「開啟資料夾」），可以用 release 的 `SHA256SUMS.txt` 核對，然後**重新啟動 WhisperNib**。模型資料夾裡沒有任何 adapter 時，這個開關不會出現（Linux 上有 PyTorch 預覽的檔案時除外）。
+- 引擎必須是 whisper.cpp（`model_options.local.backend: whispercpp`；Windows 與 AppImage 本來就是，從原始碼執行的預設是 `ctranslate2`）、運算裝置是 GPU、語言是中文或自動偵測。
+- 原版 `whisper-server` 沒有預覽。要用本文下一節的 fork。
+
+### 精度：預設 q8_0
+
+「設定 › 模型 › 即時預覽時的模型精度」（`model_options.whispercpp.stream_precision`，只有預覽開著時出現）。開著預覽時，用的是選用模型那一輪的 q8_0 檔，**不論你在清單上選的是哪個精度**；這個檔案也負責最後的轉寫。
+
+- 預設 **q8_0**，所有人都一樣。2026-12-20 維護者決定，取代先前的「f16，4 GB 以下用 q8_0」（見 [`research/streaming-whispercpp-189.md`](research/streaming-whispercpp-189.md) §5）。
+- **f16** 要手動選，多用約 0.7 GB 顯示記憶體。f16 配置不起來時，程式自己改用 q8_0，原因寫在「狀態」頁。你存的 f16 選擇不變。q8_0 也失敗時，沒有預覽，聽寫照常。
+
+### 你會看到什麼
+
+- 錄音滿約 4 秒出現第一段預覽，之後大約每 2 秒更新。
+- **沒有預覽時**，「狀態」頁寫原因（開關開著時），例如「目前沒有即時預覽：需要預覽檔 …，但這台電腦上沒有。聽寫功能照常運作。」其他原因有缺模型檔、這個模型沒有預覽檔、語言不是中文、沒有使用 GPU、server 版本沒有預覽功能、顯示記憶體不足。
+- **第一次（剛安裝，或更新顯示卡驅動後）可能停頓。** 顯示卡驅動要先編譯 shader。實測（RTX 5060 Ti、Vulkan、q8_0，驅動的快取是空的）：server 啟動到就緒 18.8 秒（快取有資料時 0.9 秒），第一段錄音裡最長卡 3.4 秒。
+- **連續模式**下，上一段的最後轉寫和下一段的預覽同時用顯示卡，最後轉寫會變慢。同一張卡上 50 段聽寫的中位數從 0.48 秒變 0.75 秒。
+- **預覽造成的當掉只讓你失去預覽**：見下面「在 GPU 上掛掉時改用 CPU」。
+
+### 還沒有的
+
+- GTX 1650（4 GB）上開著 app 的記憶體與速度還沒量（#189 的數字是關著 app 量的）。
+- app 內下載 adapter、「模型」頁的子列（#235）。
+
 ## 從原始碼建 fork 的 server（#168、#208）
 
-MSI 與 AppImage 內附的 `whisper-server` 是 **fork**：whisper.cpp v1.9.6（`96ec4d9`）加上 `packaging/whisper.cpp/patches/` 的 patch 系列（見該資料夾的 `README.md`）。建置時用 `git am` 套用，並檢查結果的 tree hash 等於 `packaging/linux/pins.env` 的 `WHISPER_CPP_PATCHED_TREE`（Windows 的 `windows-msi.yml` 有同一個值，`tests/test_linux_packaging.py` 比對兩者），patch 少一個、多一個或順序不同都會讓建置失敗。現在的 server 行為與原版相同（`/inference` 逐 token 相同）；串流預覽用的路由是後續的工作（#208）。
+MSI 與 AppImage 內附的 `whisper-server` 是 **fork**：whisper.cpp v1.9.6（`96ec4d9`）加上 `packaging/whisper.cpp/patches/` 的 patch 系列（見該資料夾的 `README.md`）。建置時用 `git am` 套用，並檢查結果的 tree hash 等於 `packaging/linux/pins.env` 的 `WHISPER_CPP_PATCHED_TREE`（Windows 的 `windows-msi.yml` 有同一個值，`tests/test_linux_packaging.py` 比對兩者），patch 少一個、多一個或順序不同都會讓建置失敗。不帶 `--stream-adapter` 時行為與原版相同（`/inference` 逐 token 相同）；帶了之後多出串流預覽的 `/stream/*` 路由（見 [`packaging/whisper.cpp/README.md`](../packaging/whisper.cpp/README.md)），`/inference` 仍然相同。
 
 從原始碼執行 app 的人要自己建，指令與 AppImage 的 whisper.cpp 那一步相同，只是只建這一步：
 
@@ -156,7 +206,7 @@ tools/build-whispercpp-fork.sh [--out DIR] [--test-programs] [--cache DIR]
   ```
 
 - `--test-programs` 另外建 `whisper-stream-encode` 與 `whisper-stream-decode`（patch 加的測試程式，放在 `whisper.cpp/test-programs/`，帶自己的函式庫：它們不呼叫 `ggml_backend_load_all()`，所以用另一次把 backend 連結進去的建置，而不是 server 那份 `GGML_BACKEND_DL` 的建置）。發版前手動跑 `--api-test`（不在 CI 跑，因為要下載約 1 GB 的模型）：`test-programs/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test`，應該是 61/61。這兩個程式不會進 MSI 或 AppImage。
-- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有串流路由；之後的串流預覽會把這種情況當成「沒有預覽」，並說明要執行這個腳本。
+- 指到舊的原版 `whisper-server`（沒有 fork）的 `server_path` 仍然照舊可用，只是沒有即時預覽。app 把它當成「沒有預覽」，「狀態」頁寫「這個 whisper-server 的版本沒有預覽功能」；要預覽就用這個腳本建 fork，再把 `server_path` 指過去。要在原始碼執行上用預覽，還要設 `model_options.local.backend: whispercpp`。
 - Windows：`build-whispercpp.ps1 -TestPrograms` 另外建一份 backend 連結進去的版本，把兩個測試程式與它們的 DLL 放在輸出資料夾的 `test-programs\`；`ci.py stage` 一律不把它們放進 MSI，而且 stage 會讀 `whisper.cpp-fork.txt`，與 checkout 的 patch 清單不同（例如快取了舊的原版建置）就失敗。MSVC 建置在 #168 之前從未編譯過這些 patch 的 C++。
 
 ## Vulkan 建置
@@ -228,6 +278,8 @@ cd ~/git/whisper-dictate-ios && ~/venv/whisper-dictate-ios/bin/python scripts/ev
 ### 在 GPU 上掛掉時改用 CPU
 
 ggml-vulkan 沒有 CPU fallback，device lost 會讓 whisper-server 整個結束。所以：server 在 GPU 上啟動完成之後，如果在某次聽寫時發現它已經不在、或請求中途連線斷掉，就**重啟一次並帶 `-ng`**，重送同一段錄音，跳通知「GPU 發生錯誤，已改用 CPU（較慢）。請把 %APPDATA%\WhisperNib\logs 傳給開發者」，之後這次執行都留在 CPU（設定改了要重啟 server 也一樣），重新開 app 才會再試 GPU。原本就在 CPU 上的 server 掛掉時，照舊用同樣旗標重啟一次，不通知。CPU 也失敗時丟出 `WhisperCppError`（`failed again after a restart on the CPU` 或 `could not be restarted`），並跳「轉寫失敗」通知；錄音在轉寫前就已依 `misc.save_recordings` 存檔，不會因此不見。
+
+**開著即時預覽時多一步**（#208）：掛掉的 server 如果載入了預覽的 adapter，原因可能就是預覽多用的顯示記憶體。所以第一次先在 GPU 上重啟、不帶 `--stream-adapter`，重送同一段錄音，這次執行不再有即時預覽，原因寫在「狀態」頁，不跳通知；再掛一次（或這次重啟失敗）才照上面的做法改用 CPU。
 
 沒有做的：**模型載入期間**在 GPU 上就 crash（server 根本沒啟動成功）不會改用 CPU，app 會像以前一樣啟動失敗；這時要手動把 `device` 改成 `cpu`。
 

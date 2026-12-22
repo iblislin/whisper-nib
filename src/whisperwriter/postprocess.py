@@ -23,6 +23,7 @@ docs/replacements-dsl.md and tests/replacements_dsl_cases.json. Behaviour marked
 The opencc package is imported inside the function that needs it, so that importing this
 module never requires it (the command line tool is used when it is on PATH).
 """
+import contextlib
 import functools
 import json
 import os
@@ -50,8 +51,28 @@ def set_logger(logger):
 
 def _say(message):
     """Pass message to the installed log sink, looked up at call time. Silent by default."""
-    if _logger is not None:
+    if _logger is not None and not _in_preview():
         _logger(message)
+
+
+_thread = threading.local()
+
+
+@contextlib.contextmanager
+def for_preview():
+    """The passes this thread runs in the block are the live preview's (#238, preview_text.py): they
+    log nothing (they run several times per update, on text nobody has asked for yet) and OpenCC
+    runs in this process, since the command line tool takes 0.1 to 0.3 s a call."""
+    before = _in_preview()
+    _thread.preview = True
+    try:
+        yield
+    finally:
+        _thread.preview = before
+
+
+def _in_preview():
+    return getattr(_thread, 'preview', False)
 
 
 def _comma_items(text):
@@ -270,7 +291,7 @@ def convert_with_opencc(text, opencc_config):
     code page cannot carry Chinese).
     (spec quirk, kept) The command line result is stripped, the package result is not.
     """
-    if opencc_uses_package():
+    if _in_preview() or opencc_uses_package():
         return _convert_with_opencc_package(text, opencc_config)
     try:
         completed = subprocess.run(
@@ -286,6 +307,11 @@ def convert_with_opencc(text, opencc_config):
 def _simplified_form(word):
     """The Simplified spelling of a kept word, converted once per process."""
     return convert_with_opencc(word, 't2s')
+
+
+def keep_forms(keep_spec):
+    """Every spelling convert_keeping() shields for the user's keep list: listed and Simplified."""
+    return [form for word in _list_items(keep_spec) for form in (word, _simplified_form(word))]
 
 
 _PLACEHOLDER_BASE = 0xE000   # start of the Unicode private use area

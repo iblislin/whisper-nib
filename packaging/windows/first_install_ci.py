@@ -564,16 +564,30 @@ def cmd_first_install_test(args):
     require_nothing_installed('at the end')
 
 
+def engine_running(holders):
+    return any('whisper-server' in name.lower() for name in holders.values())
+
+
 def start_program():
-    """The installed program, running, and seen on its libraries by the Restart Manager, which is
-    what msiexec asks."""
-    libraries = install_files.files_in(os.path.join(ci.install_dir(), '_internal'))
+    """The installed program, up: it has started its engine, as the Restart Manager (which is what
+    msiexec asks) sees it. Its libraries alone are not enough: msiexec then finds a program still
+    starting, cannot close it, and gives up (#240, seen on a fresh runner, where a first start
+    takes longer). The model is the one the earlier full install left."""
+    files = install_files.files_in(ci.install_dir())
     program = subprocess.Popen([ci.installed_exe()])
-    ci.wait_for('the program to load its libraries',
-                lambda: program.poll() is not None or install_files.programs_using(libraries), 120)
+    ci.wait_for('the program to start its engine',
+                lambda: program.poll() is not None or engine_running(install_files.programs_using(files)), 120)
     if program.poll() is not None:
         fail(f'the installed program ended by itself with {program.returncode}: nothing is in use')
     return program
+
+
+def print_holders(when, program):
+    """For the log: whether the program started here still runs, and who has files of the install
+    folder open (the Restart Manager's answer, which is what msiexec asks)."""
+    holders = install_files.programs_using(install_files.files_in(ci.install_dir()))
+    state = 'none started' if program is None else f'pid {program.pid}, exit code {program.poll()}'
+    print(f'{when}: program {state}; files in use by {holders}', flush=True)
 
 
 def check_previous_by_hand(args, previous_msi, new_msi, running):
@@ -590,9 +604,13 @@ def check_previous_by_hand(args, previous_msi, new_msi, running):
     def queued():
         return install_files.queued_here(install_files.read_operations(), ci.install_dir())
     before = queued()
+    if running:
+        print_holders('before msiexec', program)
     page = PageDriver()
     code, seen = run_by_hand(new_msi, name, shots, page)
     if code != 0:
+        print_holders('after msiexec', program)
+        print(f"the program's log:\n{ci.app_log_tail()}", flush=True)
         fail(f'the update by hand from the previous release ended with {code}; said {page.said}')
     ci.product_version_of(ci.APP_VARIANT, ci.numeric_version(args.version))
     text = PROGRESS_UPDATING.format(version=ci.numeric_version(args.version))
