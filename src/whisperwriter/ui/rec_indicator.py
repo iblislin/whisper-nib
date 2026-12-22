@@ -1555,7 +1555,7 @@ class RecIndicator(QWidget):
         chosen = self._screen_for_label()
         # the size goes with the place: both are read from the label's screen at every presentation,
         # so a screen that changed its resolution or was removed meanwhile gives a matching pair
-        self._set_scale(label_scale(chosen.geometry()))
+        self._set_scale(self._size_on(chosen))
         self._style = style
         self._accent = None
         if style.round:
@@ -1598,6 +1598,13 @@ class RecIndicator(QWidget):
         else:
             self._place(self.sizeHint().width())
             self.update()
+        self._appear()
+
+    def _size_on(self, screen):
+        """The label's scale on `screen` (#253). The pictures of the settings window have their own."""
+        return label_scale(screen.geometry())
+
+    def _appear(self):
         self.show()
         self.raise_()
         self._level_timer.start()   # the pointer check of every state needs the tick, not only the wave's

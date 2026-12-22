@@ -40,6 +40,27 @@ def speech_like_stream(seed=0, block_s=DEFAULT_BLOCK_S):
         index += 1
 
 
+def stressed_speech_stream(seed=0):
+    """An endless stream of 0..1 peaks, one per 30 ms block, for the pictures of the label's styles
+    (#255): phrases of 4 to 10 syllables, about one in three stressed, that lose a little breath
+    towards the end, with pauses between them. The ripples need stresses to follow, which the even
+    humps of speech_like_stream do not have. From the maintainer's draft; the draft's numbers are
+    heights of bars, so each is squared into a peak."""
+    rng = random.Random(seed)
+    while True:
+        for _ in range(rng.randint(1, 2)):
+            syllables = rng.randint(4, 10)
+            for index in range(syllables):
+                height = rng.uniform(0.8, 1.0) if rng.random() < 0.35 else rng.uniform(0.35, 0.65)
+                height *= 0.75 * (1 - 0.25 * index / syllables)
+                blocks = rng.randint(6, 9)
+                for block in range(blocks):
+                    hump = math.sin(math.pi * (block + 0.5) / blocks) ** 0.8
+                    yield min(1.0, 0.04 + height * hump * rng.uniform(0.88, 1.12)) ** 2
+        for _ in range(rng.randint(14, 40)):
+            yield rng.uniform(0.03, 0.05) ** 2
+
+
 def speech_like_levels(n, seed=0, block_s=DEFAULT_BLOCK_S):
     """The first n levels of speech_like_stream(seed, block_s)."""
     return list(islice(speech_like_stream(seed, block_s), n))
