@@ -338,7 +338,7 @@ class WithoutRipples(Case):
             self.assertGreater(max(pictures), 2 * quiet, name)
             self.assertEqual(badge.face().ripples, [], name)
             gaps = [b - a for a, b in zip(asked, asked[1:])]
-            self.assertTrue(all(gap >= round_label.LEVEL_HOLD_S - 1e-6 for gap in gaps), (name, gaps))
+            self.assertTrue(gaps and min(gaps) >= 0.5 - 1e-6, (name, gaps))     # twice a second at most
             badge.hide()
 
     def test_without_a_compositor_the_window_is_the_disc_and_the_loudness_shows(self):
