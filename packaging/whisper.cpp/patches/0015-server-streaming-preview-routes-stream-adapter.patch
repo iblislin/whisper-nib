@@ -1,0 +1,698 @@
+From 208b87e4d82593de5b3f02888cb93cab74fcf982 Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Tue, 22 Dec 2026 09:40:08 +0800
+Subject: [PATCH 15/15] server : streaming preview routes (--stream-adapter)
+
+whisper-server gets --stream-adapter FILE (a GGUF LoRA adapter for the
+encoder, whisper-stream.h) and --stream-language. One process then serves
+/inference and a block-causal preview from one copy of the model:
+POST /stream/begin, /feed (raw 16 kHz s16le), /cancel and /reset, and GET
+/stream/info. A feed and /inference run at the same time: the stream has
+its own mutex, caches and backends, and cancel takes no lock.
+
+Everything the stream needs is allocated before the server listens, after
+a short whisper_full that makes the self-attention cache as large as a
+beam of 5 needs, so a lack of memory shows at the start and not in the
+first take. A "whispernib-stream: " line is written to stderr before and
+after each step, so the parent process can tell which one failed or
+crashed. When the stream cannot be made, the server runs without it.
+
+Without --stream-adapter nothing is allocated and the routes answer 503.
+They answer loopback clients only and refuse requests from web pages.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ examples/server/CMakeLists.txt  |   2 +-
+ examples/server/server.cpp      |  45 ++-
+ examples/server/stream-routes.h | 511 ++++++++++++++++++++++++++++++++
+ 3 files changed, 556 insertions(+), 2 deletions(-)
+ create mode 100644 examples/server/stream-routes.h
+
+diff --git a/examples/server/CMakeLists.txt b/examples/server/CMakeLists.txt
+index c082546..2eec6ea 100644
+--- a/examples/server/CMakeLists.txt
++++ b/examples/server/CMakeLists.txt
+@@ -2,7 +2,7 @@ set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ 
+ set(TARGET whisper-server)
+-add_executable(${TARGET} server.cpp httplib.h)
++add_executable(${TARGET} server.cpp httplib.h stream-routes.h)
+ 
+ include(DefaultTargetOptions)
+ 
+diff --git a/examples/server/server.cpp b/examples/server/server.cpp
+index 9ef0205..a3ead4f 100644
+--- a/examples/server/server.cpp
++++ b/examples/server/server.cpp
+@@ -4,6 +4,7 @@
+ #include "whisper.h"
+ #include "httplib.h"
+ #include "json.hpp"
++#include "stream-routes.h"
+ 
+ #include <cfloat>
+ #include <chrono>
+@@ -62,6 +63,9 @@ struct server_params
+     std::string inference_path = "/inference";
+     std::string tmp_dir        = ".";
+ 
++    std::string stream_adapter  = "";
++    std::string stream_language = "zh";
++
+     int32_t port          = 8080;
+     int32_t read_timeout  = 600;
+     int32_t write_timeout = 600;
+@@ -175,6 +179,8 @@ void whisper_print_usage(int /*argc*/, char ** argv, const whisper_params & para
+     fprintf(stderr, "  --inference-path PATH,                 [%-7s] Inference path for all requests\n",                         sparams.inference_path.c_str());
+     fprintf(stderr, "  --convert,                             [%-7s] Convert audio to WAV, requires ffmpeg on the server\n",     sparams.ffmpeg_converter ? "true" : "false");
+     fprintf(stderr, "  --tmp-dir,                             [%-7s] Temporary directory for ffmpeg transcoded files\n",         sparams.tmp_dir.c_str());
++    fprintf(stderr, "  --stream-adapter FILE,                 [%-7s] LoRA adapter (GGUF) of the streaming preview; turns on the /stream routes\n", sparams.stream_adapter.c_str());
++    fprintf(stderr, "  --stream-language LANG,                [%-7s] language of the streaming preview\n",                       sparams.stream_language.c_str());
+     fprintf(stderr, "  -sns,      --suppress-nst              [%-7s] suppress non-speech tokens\n",                              params.suppress_nst ? "true" : "false");
+     fprintf(stderr, "  -nth N,    --no-speech-thold N         [%-7.2f] no speech threshold\n",                                   params.no_speech_thold);
+     fprintf(stderr, "  -ng,       --no-gpu                    [%-7s] do not use gpu\n",                                          params.use_gpu ? "false" : "true");
+@@ -255,6 +261,8 @@ bool whisper_params_parse(int argc, char ** argv, whisper_params & params, serve
+         else if (                   arg == "--inference-path")  { sparams.inference_path = argv[++i]; }
+         else if (                   arg == "--convert")         { sparams.ffmpeg_converter     = true; }
+         else if (                   arg == "--tmp-dir")         { sparams.tmp_dir     = argv[++i]; }
++        else if (                   arg == "--stream-adapter")  { sparams.stream_adapter  = argv[++i]; }
++        else if (                   arg == "--stream-language") { sparams.stream_language = argv[++i]; }
+ 
+         // Voice Activity Detection (VAD)
+         else if (                   arg == "--vad")                         { params.vad                         = true; }
+@@ -728,15 +736,37 @@ int main(int argc, char ** argv) {
+     std::unique_ptr<httplib::Server> svr = std::make_unique<httplib::Server>();
+     std::atomic<server_state> state{SERVER_STATE_LOADING_MODEL};
+ 
++    // the streaming preview (stream-routes.h); nothing happens without --stream-adapter
++    stream_routes stream;
++    stream.adapter_path = sparams.stream_adapter;
++    stream.language     = sparams.stream_language;
++    stream.n_threads    = params.n_threads;
++
++    if (stream.enabled()) {
++        stream_routes::log_step("allocating", "model");
++    }
++
+     struct whisper_context * ctx = whisper_init_from_file_with_params(params.model.c_str(), cparams);
+ 
+     if (ctx == nullptr) {
++        if (stream.enabled()) {
++            stream_routes::log_failed(WHISPER_STREAM_ERR_MODEL, "model", "the model could not be loaded");
++        }
+         fprintf(stderr, "error: failed to initialize whisper context\n");
+         return 3;
+     }
+ 
+     // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
+     whisper_ctx_init_openvino_encoder(ctx, nullptr, params.openvino_encode_device.c_str(), nullptr);
++
++    if (stream.enabled()) {
++        stream_routes::log_step("allocated", "model");
++    }
++    if (!stream.start(ctx)) {
++        fprintf(stderr, "error: the model cannot transcribe\n");
++        whisper_free(ctx);
++        return 4;
++    }
+     state.store(SERVER_STATE_READY);
+ 
+ 
+@@ -1205,6 +1235,7 @@ int main(int argc, char ** argv) {
+         }
+ 
+         // clean up
++        stream.stop();
+         whisper_free(ctx);
+ 
+         // whisper init
+@@ -1219,6 +1250,11 @@ int main(int argc, char ** argv) {
+         // initialize openvino encoder. this has no effect on whisper.cpp builds that don't have OpenVINO configured
+         whisper_ctx_init_openvino_encoder(ctx, nullptr, params.openvino_encode_device.c_str(), nullptr);
+ 
++        if (!stream.start(ctx)) {
++            fprintf(stderr, "error: the model cannot transcribe\n");
++            exit(4);
++        }
++
+         state.store(SERVER_STATE_READY);
+         const std::string success = "Load was successful!";
+         res.set_content(success, "application/text");
+@@ -1226,6 +1262,8 @@ int main(int argc, char ** argv) {
+         // check if the model is in the file system
+     });
+ 
++    stream.add(*svr, sparams.request_path);
++
+     svr->Get(sparams.request_path + "/health", [&](const Request &, Response &res){
+         server_state current_state = state.load();
+         if (current_state == SERVER_STATE_READY) {
+@@ -1251,7 +1289,10 @@ int main(int argc, char ** argv) {
+         res.status = 500;
+     });
+ 
+-    svr->set_error_handler([](const Request &req, Response &res) {
++    svr->set_error_handler([&](const Request &req, Response &res) {
++        if (stream.answered(req, res)) {
++            return;
++        }
+         if (res.status == 400) {
+             res.set_content("Invalid request", "text/plain");
+         } else if (res.status != 500) {
+@@ -1272,6 +1313,7 @@ int main(int argc, char ** argv) {
+     bool was_bound = false;
+     if (is_sock) {
+         svr->set_address_family(AF_UNIX);
++        stream.unix_socket = true;
+         // AF_UNIX ignores the port, but bind_to_port requires a nonzero value
+         was_bound = svr->bind_to_port(sparams.hostname, 8080);
+     } else {
+@@ -1322,6 +1364,7 @@ int main(int argc, char ** argv) {
+     // clean up function, to be called before exit
+     auto clean_up = [&]() {
+         whisper_print_timings(ctx);
++        stream.stop();
+         whisper_free(ctx);
+     };
+ 
+diff --git a/examples/server/stream-routes.h b/examples/server/stream-routes.h
+new file mode 100644
+index 0000000..01faaba
+--- /dev/null
++++ b/examples/server/stream-routes.h
+@@ -0,0 +1,511 @@
++#pragma once
++
++// Streaming preview routes of whisper-server (--stream-adapter FILE), on whisper-stream.h.
++//
++// One model serves two things at once: /inference (whisper_full on the context's own state, never
++// touched by the adapter) and a block-causal stream with a LoRA adapter on the encoder, which has
++// caches, backends and compute buffers of its own. Without --stream-adapter nothing here allocates
++// anything and every /stream route answers 503 {"status":"off"}.
++//
++//   POST /stream/begin          starts a take (and ends the one before): {"status":"ok","take":N}
++//   POST /stream/reset          the same for a take that exists; 409 "no_take" before the first begin
++//   POST /stream/feed[?take=N]  body: raw PCM, 16 kHz mono signed 16 bit little endian. Runs every
++//                               step that is due and answers when they are done:
++//                               {"status":"ok","take":N,"committed":"...","provisional":"...",
++//                                "steps":[{"event":"block"|"cut","piece":P,"step":K,"block_ms":x,
++//                                          "decoder_ms":y,"passes":n}, ...]}
++//                               One feed at a time: concurrent feeds are run one after the other in
++//                               no particular order. An empty body only asks for the text.
++//   POST /stream/cancel[?take=N]  ends the take; never waits for a running feed
++//   GET  /stream/info           what was loaded, or why there is no stream; never waits either
++//
++// Answers other than 200 are {"status":S,"error":"..."}: 400 "bad_request", 403 "forbidden",
++// 409 "no_take" / "stale_take" / "cancelled", 413 "too_large", 500 "failed" (with "code", an enum
++// whisper_stream_status; the take is over), 503 "off" / "failed" / "loading" (no stream).
++//
++// Locks:
++//   whisper_mutex (server.cpp)  the context's own state: held by /inference for the whole request,
++//                               and by /load. No /stream route takes it, which is why a feed and
++//                               /inference run at the same time.
++//   stream_mutex                the stream, its text, the adapter, and `take` when it is written.
++//                               Held by begin, reset and feed while they work. /load takes it after
++//                               whisper_mutex (the only place that holds both).
++//   info_mutex                  the answer of /stream/info; held only to copy it.
++//   take, cancelled             atomics, so that cancel and the decoder's abort callback need no lock.
++// The model's weights are shared and only read after loading.
++
++#include "httplib.h"
++#include "json.hpp"
++
++#include "whisper.h"
++#include "whisper-stream.h"
++
++#include <atomic>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <mutex>
++#include <new>
++#include <string>
++#include <vector>
++
++struct stream_routes {
++    using json = nlohmann::ordered_json;
++
++    // a feed carries at most 60 s; a longer body is read to its end but not kept
++    static constexpr size_t MAX_FEED_BYTES = 60*WHISPER_SAMPLE_RATE*sizeof(int16_t);
++
++    // the beam that the start-up run of /inference makes room for (see start)
++    static constexpr int INFERENCE_BEAMS = 5;
++
++    std::string adapter_path; // --stream-adapter; empty: off
++    std::string language  = "zh";
++    int         n_threads = 4;
++    bool        unix_socket = false; // the server listens on a unix domain socket
++
++    bool enabled() const { return !adapter_path.empty(); }
++
++    // The start-up log for the program that runs the server: one line on stderr, flushed, before
++    // and after every step that allocates, so that a process that dies shows where it was.
++    //   whispernib-stream: allocating STEP     STEP: model, inference, adapter, stream, buffers, warmup
++    //   whispernib-stream: allocated STEP
++    //   whispernib-stream: ready
++    //   whispernib-stream: failed CODE STEP: TEXT     CODE: enum whisper_stream_status
++    static void log_step(const char * what, const char * step) {
++        fprintf(stderr, "whispernib-stream: %s %s\n", what, step);
++        fflush(stderr);
++    }
++
++    static void log_failed(int code, const char * step, const char * text) {
++        fprintf(stderr, "whispernib-stream: failed %d %s: %s\n", code, step, text);
++        fflush(stderr);
++    }
++
++    // Allocates everything the stream needs on ctx and runs one step. False only if the context
++    // itself cannot transcribe: the server is of no use then. A stream that cannot be made is not
++    // an error of the server (/stream/info has the reason).
++    bool start(struct whisper_context * ctx) {
++        if (!enabled()) {
++            return true;
++        }
++        // whisper_full makes its self-attention cache larger at the first request with a beam. Do it
++        // now, before the stream takes memory: a failure then shows at the start, not in the first take.
++        if (!start_inference(ctx)) {
++            return false;
++        }
++
++        std::lock_guard<std::mutex> lock(stream_mutex);
++        const char * step = "adapter";
++        int rc = WHISPER_STREAM_OK;
++        try {
++            rc = allocate(ctx, step);
++        } catch (const std::bad_alloc &) {
++            rc = WHISPER_STREAM_ERR_MEMORY;
++        } catch (...) {
++            rc = WHISPER_STREAM_ERR_COMPUTE;
++        }
++        if (rc != WHISPER_STREAM_OK) {
++            release();
++            const char * text = whisper_stream_status_str(rc);
++            log_failed(rc, step, text);
++            set_info(json{{"status", "failed"}, {"api", WHISPER_STREAM_API_VERSION}, {"code", rc}, {"step", step}, {"error", text}});
++            return true;
++        }
++        set_info(json{
++            {"status",         "ready"},
++            {"api",            WHISPER_STREAM_API_VERSION},
++            {"adapter",        true},
++            {"ftype",          whisper_model_ftype(ctx)},
++            {"language",       language},
++            {"sample_rate",    WHISPER_SAMPLE_RATE},
++            {"format",         "s16le"},
++            {"max_feed_bytes", MAX_FEED_BYTES},
++        });
++        fprintf(stderr, "whispernib-stream: ready\n");
++        fflush(stderr);
++        return true;
++    }
++
++    // ends the take and frees the stream; the context may be freed afterwards
++    void stop() {
++        if (!enabled()) {
++            return;
++        }
++        cancel_up_to(take.load());
++        std::lock_guard<std::mutex> lock(stream_mutex);
++        set_info(json{{"status", "loading"}, {"api", WHISPER_STREAM_API_VERSION}, {"error", "the model is being loaded"}});
++        release();
++    }
++
++    // prefix: the server's --request-path
++    void add(httplib::Server & svr, const std::string & prefix) {
++        path = prefix + "/stream/";
++        if (enabled()) {
++            // the head and the body of an answer are two writes: without this the second one waits
++            // for the client's delayed ACK, about 40 ms for every feed
++            svr.set_tcp_nodelay(true);
++        }
++        svr.Get(path + "info", [this](const httplib::Request & req, httplib::Response & res) {
++            if (!admit(req, res)) {
++                return;
++            }
++            const json info = get_info();
++            answer(res, info["status"] == "ready" ? 200 : 503, info);
++        });
++        svr.Post(path + "begin", [this](const httplib::Request & req, httplib::Response & res) {
++            if (admit(req, res)) {
++                begin(res, false);
++            }
++        });
++        svr.Post(path + "reset", [this](const httplib::Request & req, httplib::Response & res) {
++            if (admit(req, res)) {
++                begin(res, true);
++            }
++        });
++        svr.Post(path + "cancel", [this](const httplib::Request & req, httplib::Response & res) {
++            if (admit(req, res)) {
++                cancel(req, res);
++            }
++        });
++        svr.Post(path + "feed", [this](const httplib::Request & req, httplib::Response & res, const httplib::ContentReader & reader) {
++            feed(req, res, reader);
++        });
++    }
++
++    // whether the answer is one of ours, which the server's error page must not replace
++    bool answered(const httplib::Request & req, const httplib::Response & res) const {
++        return !path.empty() && req.path.compare(0, path.size(), path) == 0 && !res.body.empty();
++    }
++
++private:
++    std::string path;
++
++    std::mutex stream_mutex;
++    struct whisper_stream         * stream  = nullptr;
++    struct whisper_stream_adapter * adapter = nullptr;
++    int64_t last_take = 0;                       // takes are never numbered twice
++    const httplib::Request * feeding = nullptr;  // the request whose feed is running
++
++    std::atomic<int64_t> take{0};      // the current take; 0: none
++    std::atomic<int64_t> cancelled{0}; // every take up to this one is cancelled
++
++    std::mutex info_mutex;
++    json info = json{{"status", "off"}, {"api", WHISPER_STREAM_API_VERSION}, {"error", "the server was started without --stream-adapter"}};
++
++    void set_info(const json & value) {
++        std::lock_guard<std::mutex> lock(info_mutex);
++        info = value;
++    }
++
++    json get_info() {
++        std::lock_guard<std::mutex> lock(info_mutex);
++        return info;
++    }
++
++    static void answer(httplib::Response & res, int status, const json & body) {
++        res.status = status;
++        res.set_content(body.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
++    }
++
++    static void refuse(httplib::Response & res, int status, const char * name, const char * error) {
++        answer(res, status, json{{"status", name}, {"error", error}});
++    }
++
++    void refuse_no_stream(httplib::Response & res) {
++        answer(res, 503, get_info());
++    }
++
++    bool is_cancelled(int64_t t) const {
++        return t > 0 && cancelled.load() >= t;
++    }
++
++    void cancel_up_to(int64_t t) {
++        int64_t seen = cancelled.load();
++        while (seen < t && !cancelled.compare_exchange_weak(seen, t)) {
++        }
++    }
++
++    // asked before every decoder pass, on the thread that runs the feed
++    static bool abort_step(void * data) {
++        const auto * self = static_cast<const stream_routes *>(data);
++        return self->is_cancelled(self->take.load()) || (self->feeding && self->feeding->is_connection_closed());
++    }
++
++    static bool start_inference(struct whisper_context * ctx) {
++        log_step("allocating", "inference");
++        const std::vector<float> silence(WHISPER_SAMPLE_RATE, 0.0f);
++        whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
++        wp.print_progress        = false;
++        wp.print_timestamps      = false;
++        wp.beam_search.beam_size = INFERENCE_BEAMS;
++        wp.greedy.best_of        = INFERENCE_BEAMS;
++        wp.temperature_inc       = 0.0f;
++        int rc = -1;
++        try {
++            rc = whisper_full(ctx, wp, silence.data(), (int) silence.size());
++        } catch (...) {
++        }
++        if (rc != 0) {
++            log_failed(WHISPER_STREAM_ERR_MEMORY, "inference", "whisper_full failed");
++            return false;
++        }
++        log_step("allocated", "inference");
++        return true;
++    }
++
++    // step: the one that runs, for the message if it fails
++    int allocate(struct whisper_context * ctx, const char * & step) {
++        int rc = WHISPER_STREAM_OK;
++
++        step = "adapter";
++        log_step("allocating", step);
++        adapter = whisper_stream_adapter_load(ctx, adapter_path.c_str(), &rc);
++        if (!adapter) {
++            return rc;
++        }
++        log_step("allocated", step);
++
++        step = "stream";
++        log_step("allocating", step);
++        whisper_stream_params sp = whisper_stream_default_params();
++        sp.n_threads           = n_threads;
++        sp.decode              = 1;
++        sp.language            = language.c_str();
++        sp.abort_callback      = abort_step;
++        sp.abort_callback_data = this;
++        stream = whisper_stream_init(ctx, sp, &rc);
++        if (!stream) {
++            return rc;
++        }
++        log_step("allocated", step);
++
++        step = "buffers"; // the compute buffer grows for the adapter
++        log_step("allocating", step);
++        rc = whisper_stream_set_adapter(stream, adapter);
++        if (rc != WHISPER_STREAM_OK) {
++            // ERR_COMPUTE here: the memory did not even suffice to make the smaller buffer again
++            return rc == WHISPER_STREAM_ERR_COMPUTE ? WHISPER_STREAM_ERR_MEMORY : rc;
++        }
++        log_step("allocated", step);
++
++        // the first step is slow on some drivers (shader compilation): do it on silence
++        step = "warmup";
++        log_step("allocating", step);
++        const std::vector<float> silence(5*WHISPER_SAMPLE_RATE, 0.0f);
++        rc = whisper_stream_feed(stream, silence.data(), (int) silence.size());
++        for (int event = WHISPER_STREAM_EVENT_BLOCK; rc == WHISPER_STREAM_OK && event != WHISPER_STREAM_EVENT_NONE; ) {
++            rc = whisper_stream_step(stream, &event);
++        }
++        if (rc == WHISPER_STREAM_OK) {
++            rc = whisper_stream_reset(stream);
++        }
++        if (rc != WHISPER_STREAM_OK) {
++            return rc;
++        }
++        log_step("allocated", step);
++        return WHISPER_STREAM_OK;
++    }
++
++    // with stream_mutex held
++    void release() {
++        whisper_stream_free(stream);
++        whisper_stream_adapter_free(adapter);
++        stream  = nullptr;
++        adapter = nullptr;
++        take    = 0;
++    }
++
++    // Loopback clients only, whatever --host is, and no web pages: the server's default headers let
++    // any page read an answer, and these answers hold what the user is saying. Browsers send Origin
++    // with every POST and with every GET whose answer a page of another site may read.
++    bool admit(const httplib::Request & req, httplib::Response & res) const {
++        const std::string & a = req.remote_addr;
++        const bool local = a.compare(0, 4, "127.") == 0 || a == "::1" || a.compare(0, 11, "::ffff:127.") == 0 ||
++                           (unix_socket && a.empty());
++        if (!local) {
++            refuse(res, 403, "forbidden", "the stream routes answer loopback clients only");
++            return false;
++        }
++        if (req.has_header("Origin")) {
++            refuse(res, 403, "forbidden", "the stream routes do not answer web pages");
++            return false;
++        }
++        return true;
++    }
++
++    // the optional ?take=N; false: answered 400. absent: 0
++    static bool take_param(const httplib::Request & req, httplib::Response & res, int64_t & value) {
++        value = 0;
++        if (!req.has_param("take")) {
++            return true;
++        }
++        const std::string s = req.get_param_value("take");
++        if (s.empty() || s.size() > 18 || s.find_first_not_of("0123456789") != std::string::npos ||
++            (value = std::strtoll(s.c_str(), nullptr, 10)) == 0) {
++            refuse(res, 400, "bad_request", "take is not a take number");
++            return false;
++        }
++        return true;
++    }
++
++    void begin(httplib::Response & res, bool need_take) {
++        cancel_up_to(take.load()); // a feed that still runs stops at its next decoder pass
++        std::lock_guard<std::mutex> lock(stream_mutex);
++        if (!stream) {
++            refuse_no_stream(res);
++            return;
++        }
++        if (need_take && take == 0) {
++            refuse(res, 409, "no_take", "no take was begun");
++            return;
++        }
++        cancel_up_to(take.load()); // another begin may have come first
++        const int rc = whisper_stream_reset(stream);
++        if (rc != WHISPER_STREAM_OK) {
++            refuse_failed(res, rc);
++            return;
++        }
++        take = ++last_take;
++        answer(res, 200, json{{"status", "ok"}, {"take", last_take}});
++    }
++
++    void cancel(const httplib::Request & req, httplib::Response & res) {
++        int64_t wanted = 0;
++        if (!take_param(req, res, wanted)) {
++            return;
++        }
++        const json now = get_info();
++        if (now["status"] != "ready") {
++            answer(res, 503, now);
++            return;
++        }
++        const int64_t current = take.load();
++        if (wanted == 0 || wanted > current) {
++            wanted = current;
++        }
++        cancel_up_to(wanted);
++        answer(res, 200, json{{"status", "ok"}, {"take", current}, {"cancelled", is_cancelled(current)}});
++    }
++
++    static void refuse_failed(httplib::Response & res, int rc) {
++        answer(res, 500, json{{"status", "failed"}, {"code", rc}, {"error", whisper_stream_status_str(rc)}});
++    }
++
++    void feed(const httplib::Request & req, httplib::Response & res, const httplib::ContentReader & reader) {
++        // The body first, whole and without a lock: a client that goes away while it sends feeds
++        // nothing. It is read to its end even when it is refused, or its rest would be taken for the
++        // connection's next request.
++        std::string body;
++        size_t n_bytes = 0;
++        const bool form = req.is_multipart_form_data();
++        const auto keep = [&](const char * data, size_t n) {
++            n_bytes += n;
++            if (!form && n_bytes <= MAX_FEED_BYTES) {
++                body.append(data, n);
++            }
++            return true;
++        };
++        const bool whole = form ? reader([](const httplib::MultipartFormData &) { return true; }, keep) : reader(keep);
++
++        int64_t wanted = 0;
++        if (!admit(req, res) || !take_param(req, res, wanted)) {
++            return;
++        }
++        if (form) {
++            refuse(res, 400, "bad_request", "the body must be raw PCM, not a form");
++            return;
++        }
++        if (!whole) {
++            refuse(res, 400, "bad_request", "the body could not be read");
++            return;
++        }
++        if (n_bytes > MAX_FEED_BYTES) {
++            refuse(res, 413, "too_large", "the body is longer than 60 s of sound");
++            return;
++        }
++        if (n_bytes % sizeof(int16_t) != 0) {
++            refuse(res, 400, "bad_request", "the body is not a whole number of 16 bit samples");
++            return;
++        }
++        std::vector<float> pcm(n_bytes/sizeof(int16_t));
++        for (size_t i = 0; i < pcm.size(); ++i) {
++            const unsigned lo = (unsigned char) body[2*i];
++            const unsigned hi = (unsigned char) body[2*i + 1];
++            pcm[i] = (float) (int16_t) (uint16_t) (lo | (hi << 8))/32768.0f;
++        }
++
++        std::lock_guard<std::mutex> lock(stream_mutex);
++        if (!stream) {
++            refuse_no_stream(res);
++            return;
++        }
++        const int64_t current = take.load();
++        if (current == 0) {
++            refuse(res, 409, "no_take", "no take was begun");
++            return;
++        }
++        if (wanted != 0 && wanted != current) {
++            refuse(res, 409, "stale_take", "this is not the current take");
++            return;
++        }
++
++        struct feeding_guard { // also when something below throws
++            const httplib::Request * & slot;
++            feeding_guard(const httplib::Request * & where, const httplib::Request * r) : slot(where) { slot = r; }
++            ~feeding_guard() { slot = nullptr; }
++        } guard(feeding, &req);
++
++        json steps = json::array();
++        int rc = WHISPER_STREAM_OK;
++        if (!is_cancelled(current)) {
++            rc = whisper_stream_feed(stream, pcm.data(), (int) pcm.size());
++        }
++        while (rc == WHISPER_STREAM_OK) {
++            if (abort_step(this)) {
++                rc = WHISPER_STREAM_ERR_ABORTED;
++                break;
++            }
++            int event = WHISPER_STREAM_EVENT_NONE;
++            rc = whisper_stream_step(stream, &event);
++            if (rc != WHISPER_STREAM_OK || event == WHISPER_STREAM_EVENT_NONE) {
++                break;
++            }
++            whisper_stream_text t;
++            rc = whisper_stream_get_text(stream, &t);
++            if (rc != WHISPER_STREAM_OK) {
++                break;
++            }
++            steps.push_back(json{
++                {"event",      event == WHISPER_STREAM_EVENT_CUT ? "cut" : "block"},
++                {"piece",      t.piece},
++                {"step",       t.step},
++                {"block_ms",   t.block_ms + t.ahead_ms},
++                {"decoder_ms", t.decode_ms},
++                {"passes",     t.n_passes},
++            });
++        }
++        if (rc == WHISPER_STREAM_OK && is_cancelled(current)) {
++            rc = WHISPER_STREAM_ERR_ABORTED; // during the last step: its text is not wanted any more
++        }
++        if (rc != WHISPER_STREAM_OK) {
++            cancel_up_to(current); // the take is over in every case; begin or reset starts the next
++            if (rc == WHISPER_STREAM_ERR_ABORTED) {
++                refuse(res, 409, "cancelled", "the take was cancelled");
++            } else {
++                fprintf(stderr, "whispernib-stream: step failed %d: %s\n", rc, whisper_stream_status_str(rc));
++                refuse_failed(res, rc);
++            }
++            return;
++        }
++        whisper_stream_text t;
++        whisper_stream_get_text(stream, &t); // cannot fail: the stream decodes
++        answer(res, 200, json{
++            {"status",      "ok"},
++            {"take",        current},
++            {"committed",   t.committed},
++            {"provisional", t.provisional},
++            {"steps",       steps},
++        });
++    }
++};
+-- 
+2.56.1
+

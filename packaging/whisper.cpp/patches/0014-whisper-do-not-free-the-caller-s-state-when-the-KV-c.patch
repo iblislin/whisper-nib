@@ -1,0 +1,70 @@
+From 48f7f08f68ff3335d02709f721ea54509eed51bf Mon Sep 17 00:00:00 2001
+From: Iblis Lin <iblislin@gmail.com>
+Date: Tue, 22 Dec 2026 15:33:05 +0800
+Subject: [PATCH 14/15] whisper : do not free the caller's state when the KV
+ cache cannot grow
+
+whisper_full_with_state() makes the self-attention KV cache larger the
+first time it runs with more than one decoder (beam search or best-of).
+When that allocation fails, for example because the GPU memory is full, it
+called whisper_free_state() on the state and returned -7. The state belongs
+to the caller, who frees it (whisper_free() for whisper_full()) or passes
+it to the next call: a double free or a use after free. whisper-server
+answered the first request with an error and crashed at the second one.
+
+Allocate the new cache first and replace the old one only when that worked.
+After a failure the state is as it was, and a later call can try again. Old
+and new cache exist together for a moment, which takes about 10 MB more
+than before for large-v3-turbo.
+
+Also free the ggml context when whisper_kv_cache_init() fails.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/whisper.cpp | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/src/whisper.cpp b/src/whisper.cpp
+index 7ddb5f3..36b91c0 100644
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -992,6 +992,7 @@ static bool whisper_kv_cache_init(
+     cache.buffer = ggml_backend_alloc_ctx_tensors(ctx, backend);
+     if (!cache.buffer) {
+         WHISPER_LOG_ERROR("%s: failed to allocate memory for the kv cache\n", __func__);
++        ggml_free(ctx);
+         return false;
+     }
+ 
+@@ -8589,20 +8590,24 @@ int whisper_full_with_state(
+                 if (state->kv_self_n_dec < n_decoders_cur) {
+                     WHISPER_LOG_DEBUG("%s: recreating KV cache: n_decoders_cur = %d\n", __func__, n_decoders_cur);
+ 
+-                    whisper_kv_cache_free(state->kv_self);
+-
+                     // overallocate to workaround KV cache fragmentation issues
+                     const int factor = n_decoders_cur > 1 ? n_decoders_cur + 2 : 1;
+ 
+-                    if (!whisper_kv_cache_init(state->kv_self, state->backends[0], ctx->itype,
++                    // the state belongs to the caller: keep the old cache until the new one exists, so that
++                    // the state can still be used and freed after a failure
++                    whisper_kv_cache kv_self_new;
++
++                    if (!whisper_kv_cache_init(kv_self_new, state->backends[0], ctx->itype,
+                                 ctx->model.hparams.n_text_state,
+                                 ctx->model.hparams.n_text_layer,
+                                 GGML_PAD(ctx->model.hparams.n_text_ctx, 256)*factor)) {
+                         WHISPER_LOG_ERROR("%s: whisper_kv_cache_init() failed for self-attention cache\n", __func__);
+-                        whisper_free_state(state);
+                         return -7;
+                     }
+ 
++                    whisper_kv_cache_free(state->kv_self);
++                    state->kv_self = std::move(kv_self_new);
++
+                     state->kv_self_n_dec = n_decoders_cur;
+                 }
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,461 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""API test of the /stream routes of the whisper.cpp fork's server (#208, patch 0015), against a real model.
+
+  wcpp_server_test.py --server BIN --model r6.bin --adapter r6-adapter.gguf --wrong-adapter other.gguf
+                      --clip speech.wav [--vad silero.bin] [--alloc-failures] [--only CASE] [--logs DIR] [--extra ...]
+
+--clip       16 kHz mono 16 bit speech, at least 12 s; it is not printed
+--alloc-failures   also start with memory running out at each large allocation in turn, and let whisper_full fail to
+                   enlarge its KV cache (patch 0014) (Linux, the CPU backend, needs cc): a small LD_PRELOAD library
+                   does it, the server has no test hook. It never fills a GPU
+--only       one case; "kv_growth" needs no fork, so it also shows the crash of a stock server
+--extra      more server options, last on the line (e.g. --extra -ng)
+
+Exit 0 only if every check passed. Run by hand before a release, like `whisper-stream-decode --api-test`: it
+needs a model. A build with -fsanitize=thread or address works too (slower: --slow, --settle); its reports go to
+the server's log, which the last check reads.
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wcpp_server import FIELDS, SAMPLE_RATE, Server, multipart, read_audio, tokens_of, wav_bytes  # noqa: E402
+
+STEPS = ['model', 'inference', 'adapter', 'stream', 'buffers', 'warmup']
+START = [f'{what} {step}' for step in STEPS for what in ('allocating', 'allocated')] + ['ready']
+ERR_MEMORY, ERR_ADAPTER = -4, -7
+MAX_FEED = 60 * SAMPLE_RATE * 2
+CASES = ('off', 'api', 'bad_adapter', 'kv_growth', 'alloc_failures')
+NO_VAD = [(k, v) for k, v in FIELDS if not k.startswith('vad')] + [('vad', 'false')]
+
+# From the Nth on (counted from 1), fails every allocation of at least 1 MB that ggml's CPU backend makes
+# (posix_memalign), as a full memory does: ggml tries a compute buffer again after one failure. With FAIL_FOR=K only
+# K of them fail, with FAIL_AT=0 none: it only counts. The count goes to FAIL_LOG.
+SHIM = r'''
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+static atomic_int n;
+int posix_memalign(void ** p, size_t align, size_t size) {
+    static int (*real)(void **, size_t, size_t);
+    if (!real) real = (int (*)(void **, size_t, size_t)) dlsym(RTLD_NEXT, "posix_memalign");
+    if (size >= 1000000) {
+        const int i = atomic_fetch_add(&n, 1) + 1;
+        FILE * f = fopen(getenv("FAIL_LOG"), "a");
+        if (f) { fprintf(f, "%d %zu\n", i, size); fclose(f); }
+        const int at = atoi(getenv("FAIL_AT")), k = atoi(getenv("FAIL_FOR"));
+        if (at > 0 && i >= at && (k == 0 || i < at + k)) return ENOMEM;
+    }
+    return real(p, align, size);
+}
+'''
+
+
+class Checks:
+    def __init__(self):
+        self.n = self.failed = 0
+
+    def __call__(self, ok, what, got=None):
+        self.n += 1
+        if not ok:
+            self.failed += 1
+            print(f'FAIL {what}' + (f': got {got!r}' if got is not None else ''), flush=True)
+
+    def same(self, got, want, what):
+        self(got == want, what, got if len(repr(got)) < 400 else f'{len(repr(got))} characters')
+
+
+class Suite:
+    def __init__(self, a, tmp):
+        self.a, self.tmp, self.check, self.logs = a, tmp, Checks(), []
+        self.clip = read_audio(a.clip)
+        if len(self.clip) < 12 * SAMPLE_RATE:
+            sys.exit('--clip is shorter than 12 s')
+        self.clip = self.clip[:28 * SAMPLE_RATE]
+        self.long = np.tile(self.clip, 5)[:58 * SAMPLE_RATE]  # keeps a feed running for many steps
+        self.spoken = set()
+        self.cancel_ms = self.leave_ms = None
+        self.alloc = {}
+
+    def server(self, name, adapter=None, extra=(), **kw):
+        log = os.path.join(self.tmp, name + '.log')
+        self.logs.append(log)
+        return Server(self.a.server, self.a.model, log, adapter, self.a.vad, [*extra, *self.a.extra], **kw)
+
+    # -- helpers ------------------------------------------------------------------------------
+
+    def feed(self, s, pcm, query='', **kw):
+        return s.post('/stream/feed' + query, pcm.tobytes(), **kw)
+
+    def play(self, s, pcm, chunk=SAMPLE_RATE // 2):
+        """The whole clip in chunks: [(committed, provisional)] of every step, and the last reply."""
+        out, r = [], {}
+        for at in range(0, len(pcm), chunk):
+            status, r = self.feed(s, pcm[at:at + chunk])
+            if status != 200:
+                return out, r
+            if r['steps']:
+                out.append((r['committed'], r['provisional']))
+                self.spoken.add(r['committed'] + r['provisional'])
+        return out, r
+
+    def running(self, s, query=''):
+        """A thread that feeds the long body, once it is surely running a step."""
+        box = {}
+
+        def go():
+            box['reply'] = self.feed(s, self.long, query)
+            box['end'] = time.monotonic()
+        t = threading.Thread(target=go)
+        t.box = box
+        t.start()
+        time.sleep(self.a.settle)
+        self.check(t.is_alive(), 'the long feed is still running (else the case proves nothing)')
+        return t
+
+    def quick(self, s, method, path, what, limit=0.5):
+        t0 = time.monotonic()
+        r = s.request(method, path)
+        took = time.monotonic() - t0
+        self.check(took < limit * self.a.slow, f'{what} answers at once while a feed runs', round(took, 3))
+        return r
+
+    # -- cases --------------------------------------------------------------------------------
+
+    def case_off(self):
+        c = self.check
+        with self.server('off') as s:
+            c(s.up, 'the server starts without --stream-adapter')
+            c.same(s.stream_lines(), [], 'no stream lines without --stream-adapter')
+            for method, route in [('GET', 'info')] + [('POST', r) for r in ('begin', 'feed', 'cancel', 'reset')]:
+                status, r = s.request(method, '/stream/' + route, body=b'\0\0' if method == 'POST' else None)
+                c.same((status, r['status']), (503, 'off'), f'{route} without --stream-adapter')
+            status, r = s.infer(self.clip, NO_VAD)
+            c.same(status, 200, '/inference without --stream-adapter')
+            self.want = tokens_of(r)
+            c(len(self.want) > 10, 'the clip has speech (control)', len(self.want))
+            c('block cache' not in s.log() and 'lora' not in s.log().lower(), 'nothing of the stream was allocated')
+            c('kv self size' in s.log(), 'the log does name allocations (control)')
+            c.same(s.request('GET', '/nothing')[0], 404, "an unknown path keeps the stock server's answer")
+            c.same(s.stop(), 0, 'exit code after SIGTERM')
+
+    def case_api(self):
+        c = self.check
+        with self.server('api', self.a.adapter) as s:
+            c(s.up, 'the server starts with the adapter')
+            c.same(s.stream_lines(), START, 'the start-up lines, in order')
+            c('block cache' in s.log(), 'the log names the block cache (control of the check without an adapter)')
+            status, info = s.request('GET', '/stream/info')
+            c.same(status, 200, 'info')
+            c(isinstance(info.pop('ftype', None), int), 'info names the ftype')
+            c.same(info, {'status': 'ready', 'api': 3, 'adapter': True, 'language': 'zh', 'sample_rate': 16000,
+                          'format': 's16le', 'max_feed_bytes': MAX_FEED}, 'info fields')
+
+            # before the first begin
+            status, r = self.feed(s, self.clip[:10])
+            c.same((status, r['status']), (409, 'no_take'), 'feed before begin')
+            status, r = s.post('/stream/reset')
+            c.same((status, r['status']), (409, 'no_take'), 'reset before begin')
+            c.same(s.post('/stream/cancel'), (200, {'status': 'ok', 'take': 0, 'cancelled': False}), 'cancel with no take')
+
+            # a take
+            c.same(s.post('/stream/begin'), (200, {'status': 'ok', 'take': 1}), 'begin')
+            c.same(self.feed(s, self.clip[:0]), (200, {'status': 'ok', 'take': 1, 'committed': '', 'provisional': '', 'steps': []}),
+                   'an empty feed')
+            steps, last = self.play(s, self.clip)
+            # step k needs 2k + 2.03 s; none closes the piece before 26 s
+            n_want = sum(2*k + 2.03 <= len(self.clip)/SAMPLE_RATE for k in range(1, 12))
+            c(len(steps) >= n_want, 'every due step ran', (len(steps), n_want))
+            c(all(b[0].startswith(x[0]) for x, b in zip(steps, steps[1:])), 'the committed text only grows')
+            c(len(last['committed']) > 5, 'the take has committed text', len(last['committed']))
+            self.steps = steps
+            self.refused(s, last)
+
+            # reset: a new take, no text; the same sound gives the same text
+            c.same(s.post('/stream/reset'), (200, {'status': 'ok', 'take': 2}), 'reset')
+            c.same(self.feed(s, self.clip[:0])[1]['committed'], '', 'reset drops the text')
+            r = self.feed(s, self.clip)[1]
+            c(len(r['steps']) >= n_want and all(x['event'] in ('block', 'cut') and x['block_ms'] > 0 and x['decoder_ms'] > 0
+                                                for x in r['steps']), 'one feed runs all its steps, with their times')
+            c.same((r['committed'], r['provisional']), steps[-1], 'one feed gives the text of many small ones')
+
+            self.cancelling(s)
+            self.leaving(s)
+            self.concurrent(s)
+
+            # /load frees the context the stream lives on
+            body, ctype = multipart([('model', self.a.model)], b'')
+            status, _ = s.request('POST', '/load', body=body, headers={'Content-Type': ctype})
+            c.same(status, 200, '/load')
+            c.same(s.stream_lines(), START + START[2:], 'the stream is made again after /load')
+            c.same(self.feed(s, self.clip[:10])[1]['status'], 'no_take', 'no take after /load')
+            c.same(s.post('/stream/begin')[0], 200, 'begin after /load')
+            c.same(self.play(s, self.clip)[0], steps, 'the same text after /load')
+            c.same(tokens_of(s.infer(self.clip, NO_VAD)[1]), self.want, '/inference after /load')
+
+            # stop with a feed running
+            s.post('/stream/begin')
+            t = self.running(s)
+            s.post('/stream/cancel')
+            c.same(s.stop(), 0, 'exit code after SIGTERM with a feed running')
+            t.join()
+            log = s.log()
+            c(not any(x in log for text in self.spoken if text for x in (text, text[:12])), 'the log holds none of the text')
+
+    def refused(self, s, last):
+        """Requests that are refused leave the take as it was, also on the same connection."""
+        c = self.check
+        conn = s.connect()
+        form, ctype = multipart([], wav_bytes(self.clip))
+        for body, query, headers, want, what in [
+                (b'\0', '', {}, (400, 'bad_request'), 'half a sample'),
+                (b'\0' * 32001, '', {}, (400, 'bad_request'), 'an odd number of bytes'),
+                (b'\0' * (MAX_FEED + 2), '', {}, (413, 'too_large'), 'more than 60 s'),
+                (b'\0\0', '?take=x', {}, (400, 'bad_request'), 'take=x'),
+                (b'\0\0', '?take=0', {}, (400, 'bad_request'), 'take=0'),
+                (b'\0\0', '?take=99', {}, (409, 'stale_take'), 'a take that is not the current one'),
+                (b'\0\0', '', {'Origin': 'http://example.com'}, (403, 'forbidden'), 'a web page'),
+                (form, '', {'Content-Type': ctype}, (400, 'bad_request'), 'a form')]:
+            status, r = s.request('POST', '/stream/feed' + query, body=body, headers=headers, conn=conn)
+            c.same((status, r['status']), want, f'feed: {what}')
+        status, r = self.feed(s, self.clip[:0], '?take=1', conn=conn)
+        c.same((status, r.get('committed'), r.get('provisional')), (200, last['committed'], last['provisional']),
+               'the refused feeds changed nothing')
+        # chunked, and longer than a feed may be: read to its end, not kept
+        conn.request('POST', '/stream/feed', body=iter([b'\0' * 1000000] * 3), encode_chunked=True,
+                     headers={'Transfer-Encoding': 'chunked'})
+        r = conn.getresponse()
+        r.read()
+        c.same(r.status, 413, 'feed: more than 60 s, chunked')
+        for route in ('begin', 'reset', 'cancel'):
+            c.same(s.post(f'/stream/{route}', headers={'Origin': 'null'}, conn=conn)[0], 403, f'{route}: a web page')
+        c.same(s.request('GET', '/stream/info', headers={'Origin': 'null'}, conn=conn)[0], 403, 'info: a web page')
+        c.same(self.feed(s, self.clip[:0], conn=conn)[1].get('take'), 1, 'the take is still the first one')
+        conn.close()
+
+    def cancelling(self, s):
+        c = self.check
+        take = s.post('/stream/begin')[1]['take']
+        t = self.running(s)
+        c.same(self.quick(s, 'GET', '/stream/info', 'info')[0], 200, 'info during a feed')
+        r = self.quick(s, 'POST', '/stream/cancel', 'cancel')
+        done = time.monotonic()
+        c.same(r, (200, {'status': 'ok', 'take': take, 'cancelled': True}), 'cancel during a feed')
+        t.join()
+        c.same((t.box['reply'][0], t.box['reply'][1]['status']), (409, 'cancelled'), 'the running feed says it was cancelled')
+        self.cancel_ms = round(1000 * (t.box['end'] - done))
+        c.same(self.feed(s, self.clip[:10])[1]['status'], 'cancelled', 'feed after cancel')
+        c.same(s.post('/stream/cancel')[0], 200, 'cancel twice')
+        c.same(s.post('/stream/begin')[1], {'status': 'ok', 'take': take + 1}, 'begin after cancel')
+        c.same(s.post(f'/stream/cancel?take={take}')[1]['cancelled'], False, 'a late cancel of the take before')
+        c.same(self.play(s, self.clip)[0], self.steps, 'the text after a cancelled take')
+        s.post('/stream/cancel')
+        c.same(s.post('/stream/reset')[1], {'status': 'ok', 'take': take + 2}, 'reset after cancel')
+        c.same(self.feed(s, self.clip[:10])[0], 200, 'feed after cancel and reset')
+
+        # begin twice, then once more while the second take's feed runs
+        a, b = s.post('/stream/begin')[1]['take'], s.post('/stream/begin')[1]['take']
+        c.same(b, a + 1, 'a double begin gives a new take')
+        t = self.running(s, f'?take={b}')
+        c.same(s.post('/stream/begin'), (200, {'status': 'ok', 'take': b + 1}), 'begin during a feed')
+        t.join()
+        c.same(t.box['reply'][1]['status'], 'cancelled', 'begin ends the feed of the take before')
+        c.same(self.feed(s, self.clip[:10], f'?take={b}')[1]['status'], 'stale_take', 'feed for the take before')
+        c.same(self.play(s, self.clip)[0], self.steps, 'the text of the take after')
+
+    def leaving(self, s):
+        """Clients that go away."""
+        c = self.check
+        s.post('/stream/begin')
+        last = self.play(s, self.clip)[1]
+        head = 'POST /stream/feed HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n'
+        with socket.create_connection(('127.0.0.1', s.port)) as k:  # half a body
+            k.sendall((head % 320000).encode() + b'\1' * 100000)
+        time.sleep(0.3)
+        r = self.feed(s, self.clip[:0])[1]
+        c.same((r.get('committed'), r.get('provisional')), (last['committed'], last['provisional']), 'half a body feeds nothing')
+
+        s.post('/stream/begin')
+        body = self.long.tobytes()
+        with socket.create_connection(('127.0.0.1', s.port)) as k:  # gone while the steps run
+            k.sendall((head % len(body)).encode() + body)
+            time.sleep(self.a.settle)
+        t0 = time.monotonic()
+        status, r = self.feed(s, self.clip[:0])
+        c.same((status, r['status']), (409, 'cancelled'), 'a client that leaves during its feed ends the take')
+        self.leave_ms = round(1000 * (time.monotonic() - t0))
+        c.same(s.post('/stream/begin')[0], 200, 'begin after a client left')
+        c.same(self.play(s, self.clip)[0], self.steps, 'the text after a client left')
+
+    def concurrent(self, s):
+        c = self.check
+        s.post('/stream/begin')
+        t = self.running(s)
+        t0 = time.monotonic()
+        status, r = s.infer(self.clip[:8 * SAMPLE_RATE], NO_VAD)
+        took = time.monotonic() - t0
+        c.same(status, 200, '/inference during a feed')
+        c(t.is_alive(), '/inference ended before the feed that ran when it came (they are not serialised)', round(took, 2))
+        t.join()
+        c.same(t.box['reply'][0], 200, 'the feed that ran beside /inference')
+        c.same(tokens_of(r), tokens_of(s.infer(self.clip[:8 * SAMPLE_RATE], NO_VAD)[1]),
+               '/inference gives the same tokens beside a feed')
+        c.same(tokens_of(s.infer(self.clip, NO_VAD)[1]), self.want, '/inference gives the tokens of a server without a stream')
+
+    def case_bad_adapter(self):
+        c = self.check
+        for name, path, message in [('wrong', self.a.wrong_adapter, 'made for another base model'),
+                                    ('missing', os.path.join(self.tmp, 'no-such.gguf'), None)]:
+            with self.server('adapter-' + name, path) as s:
+                c(s.up, f'{name} adapter: the server starts')
+                lines = s.stream_lines()
+                c.same(lines[:-1], START[:5], f'{name} adapter: the start-up lines')
+                c(lines[-1].startswith(f'failed {ERR_ADAPTER} adapter: '), f'{name} adapter: the failure line', lines[-1])
+                if message:
+                    c(message in s.log(), f"{name} adapter: the fork's own message")
+                status, r = s.request('GET', '/stream/info')
+                c.same((status, r['status'], r['code'], r['step']), (503, 'failed', ERR_ADAPTER, 'adapter'), f'{name} adapter: info')
+                for route in ('begin', 'feed', 'cancel', 'reset'):
+                    c.same(s.post('/stream/' + route, b'\0\0')[0], 503, f'{name} adapter: {route}')
+                c.same(tokens_of(s.infer(self.clip, NO_VAD)[1]), self.want, f'{name} adapter: /inference')
+        with self.server('language', self.a.adapter, ['--stream-language', 'xx']) as s:
+            c.same(s.stream_lines()[-1:], ['failed -1 stream: invalid argument'], 'an unknown --stream-language')
+
+    def failing(self, name, adapter, at, times=0):
+        """A server whose large allocations fail from number `at` on (`times` of them, 0: all), and a function
+        that says how many it has made."""
+        src, lib, count = (os.path.join(self.tmp, f) for f in ('fail.c', 'fail.so', name + '.count'))
+        if not os.path.exists(lib):
+            with open(src, 'w') as f:
+                f.write(SHIM)
+            subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-o', lib, src, '-ldl'], check=True)
+        open(count, 'w').close()
+
+        def made():
+            with open(count) as f:
+                return len(f.readlines())
+        return self.server(name, adapter, env={'LD_PRELOAD': lib, 'FAIL_AT': str(at), 'FAIL_FOR': str(times),
+                                               'FAIL_LOG': count}), made
+
+    def case_kv_growth(self):
+        """Patch 0014: whisper_full cannot enlarge its KV cache for the beam; it returns an error, and the state it was
+        given stays usable. Stock v1.9.6 frees the state and crashes at the second request."""
+        if not self.a.alloc_failures:
+            return
+        c = self.check
+        s, made = self.failing('kv-count', None, 0)
+        before = made()
+        want = tokens_of(s.infer(self.clip, NO_VAD)[1])
+        c.same(made() - before, 1, 'the first request with a beam makes one large allocation (control)')
+        c(len(want) > 10, 'the clip has speech (control)', len(want))
+        s.stop()
+        s, made = self.failing('kv-fail', None, before + 1, times=2)
+        auto = [(k, 'auto' if k == 'language' else v) for k, v in NO_VAD]  # language detection uses the cache first
+        for fields, what in [(NO_VAD, 'the KV cache cannot grow'), (auto, 'the same again, after language detection')]:
+            try:
+                got = s.infer(self.clip, fields)[0]
+            except OSError as e:
+                got = type(e).__name__
+            c.same(got, 500, f'/inference: {what}')
+        c.same(made() - before, 2, 'both requests tried the allocation')
+        try:
+            got = tokens_of(s.infer(self.clip, NO_VAD)[1])
+        except OSError as e:
+            got = type(e).__name__
+        c.same(got, want, '/inference when there is memory again')
+        c(s.log().count('whisper_kv_cache_init() failed for self-attention cache') == 2, "whisper_full's own message, twice")
+        c.same(s.stop(), 0, 'exit code after SIGTERM (the state is freed once)')
+
+    def case_alloc_failures(self):
+        if not self.a.alloc_failures:
+            return
+        c = self.check
+
+        def start(n):
+            s, made = self.failing(f'fail-{n}', self.a.adapter, n)
+            return s, made()
+        s, total = start(0)
+        c(s.up and s.stream_lines() == START, 'the counting library changes nothing (control)')
+        s.stop()
+        c(total > 5, 'the start-up makes large allocations (control)', total)
+        seen = {}
+        for n in range(1, total + 1):
+            s, _ = start(n)
+            lines, code = s.stream_lines(), s.proc.poll()
+            if lines == START[:1] and code is not None and code < 0:
+                # whisper.cpp itself aborts in whisper_model_load when the weights do not fit; the last line says where
+                seen['model (aborted)'] = seen.get('model (aborted)', 0) + 1
+                s.stop()
+                continue
+            c(code is None or code >= 0, f'allocation {n} fails: no signal', (code, lines[-1:]))
+            m = re.match(r'failed (-?\d+) (\w+): ', lines[-1])
+            c(bool(m) and lines[-2] == f'allocating {m.group(2)}', f'allocation {n} fails: the failure line names its step', lines[-2:])
+            if not m:
+                s.stop()
+                continue
+            step = m.group(2)
+            seen[step] = seen.get(step, 0) + 1
+            if step in ('model', 'inference'):
+                c.same((s.up, code), (False, 3 if step == 'model' else 4), f'allocation {n} ({step}): exit code')
+            else:
+                c(s.up, f'allocation {n} ({step}): the server runs')
+                c.same(int(m.group(1)), ERR_MEMORY, f'allocation {n} ({step}): code')
+                c.same(s.request('GET', '/stream/info')[1]['status'], 'failed', f'allocation {n} ({step}): info')
+                c.same(tokens_of(s.infer(self.clip, NO_VAD)[1]), self.want, f'allocation {n} ({step}): /inference')
+                c.same(s.stop(), 0, f'allocation {n} ({step}): exit code')
+            s.stop()
+        self.alloc = {'allocations': total, 'failed_at': seen}
+        c({'model (aborted)', 'model', 'inference', 'adapter', 'stream', 'buffers'} <= seen.keys(), 'a failure in every allocating step was seen', seen)
+
+    def sanitizers(self):
+        reports = 0
+        for path in self.logs:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                reports += len(re.findall(r'==ERROR: |WARNING: ThreadSanitizer|runtime error: ', f.read()))
+        self.check.same(reports, 0, 'no sanitizer reports in the logs')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    for k in ('--server', '--model', '--adapter', '--wrong-adapter', '--clip'):
+        p.add_argument(k, required=True)
+    p.add_argument('--vad')
+    p.add_argument('--alloc-failures', action='store_true')
+    p.add_argument('--only', choices=('off', 'kv_growth'), help='one case that needs no other case before it')
+    p.add_argument('--settle', type=float, default=0.3, help='seconds until a feed is surely running (default 0.3)')
+    p.add_argument('--slow', type=float, default=1.0, help='factor on the time limits, for a sanitizer build')
+    p.add_argument('--logs', help="keep the server's logs in this folder")
+    p.add_argument('--extra', nargs=argparse.REMAINDER, default=[])
+    a = p.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        if a.logs:
+            os.makedirs(a.logs, exist_ok=True)
+            tmp = a.logs
+        s = Suite(a, tmp)
+        for case in ([a.only] if a.only else CASES):
+            n, t0 = s.check.n, time.monotonic()
+            getattr(s, 'case_' + case)()
+            print(f'{case}: {s.check.n - n} checks, {time.monotonic() - t0:.0f} s', flush=True)
+        s.sanitizers()
+        print(json.dumps({'api_test': 'FAIL' if s.check.failed else 'PASS', 'checks': s.check.n, 'failed': s.check.failed,
+                          'feed_ended_after_cancel_ms': s.cancel_ms, 'feed_ended_after_disconnect_ms': s.leave_ms,
+                          **s.alloc}))
+        return 1 if s.check.failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

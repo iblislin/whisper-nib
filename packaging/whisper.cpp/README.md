@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Iblis Lin <iblis@apache.org> -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# whisper.cpp 的 patch（串流 block-causal encoder、decoder 路徑與可開關的 adapter，#169、#170、#189）
+# whisper.cpp 的 patch（串流 block-causal encoder、decoder 路徑、可開關的 adapter 與 server 的串流路由，#169、#170、#189、#208）
 
 `patches/` 是套在 **whisper.cpp v1.9.6**（commit `96ec4d9`，WhisperNib 釘選的版本）上的 `git format-patch` 系列。
 它加上串流 block-causal encoder、用模型自己的 decoder 逐步解碼的文字輸出（rule pad1-e、local agreement），與它們的
@@ -23,8 +23,10 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0011-whisper-add-a-LoRA-adapter-to-the-block-encoder-inte.patch` | block encoder 的執行期 LoRA（內部）：q／k／v／out／mlp 兩個線性層，alpha／rank 在載入時併進 B；`whisper_encode`／`whisper_full` 完全看不到它 | `src/whisper.cpp` +379 / −22、`src/whisper-block.h` +36 |
 | `0012-whisper-stream-load-and-switch-an-encoder-adapter-wh.patch` | 串流 API v3：`whisper_stream_adapter_load`／`_free`、`whisper_stream_set_adapter`（只能在一段的開頭切換）、`ERR_ADAPTER` | `include/whisper-stream.h` +29 / −1、`src/whisper-stream.cpp` +64 |
 | `0013-examples-stream-decode-adapter-offline-pass-and-over.patch` | `whisper-stream-decode` 加 `--adapter`、`--offline`（放開後的離線整段重算）、`--overlap` | `examples/stream-decode/stream-decode.cpp` +172 / −6 |
+| `0014-whisper-do-not-free-the-caller-s-state-when-the-KV-c.patch` | 修上游的缺陷：第一次用 beam 時 self-attention 的 KV cache 要加大，配置失敗時原版把呼叫端的 state 釋放掉，之後再用或再釋放就崩潰。改成先配置新的、成功才換掉舊的（與串流無關，可以單獨送上游） | `src/whisper.cpp` +9 / −4 |
+| `0015-server-streaming-preview-routes-stream-adapter.patch` | `whisper-server` 加 `--stream-adapter`、`--stream-language` 與 `/stream/*` 路由：同一個 process、同一份模型，邊錄邊給預覽，`/inference` 同時照常服務（見下面「server 的串流路由」） | `examples/server/stream-routes.h` +511、`examples/server/server.cpp` +44 / −1、`examples/server/CMakeLists.txt` ±1 |
 
-13 個 patch，合計 11 個檔；ggml 與 `include/whisper.h` 沒有改。
+15 個 patch，合計 14 個檔；ggml 與 `include/whisper.h` 沒有改。
 
 ## 套用
 
@@ -40,11 +42,42 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`fe9bd16678ab4f07415ef5a73045abf6df8d33cd`，13 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`da556d90eb183abfc664481e26d15212fbd47f4c`，15 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
-`whisper-stream.h` 會和 `whisper.h` 一起安裝。新的程式碼只用 C++11 與標準函式庫。
+`whisper-stream.h` 會和 `whisper.h` 一起安裝。新的程式碼只用 C++11 與標準函式庫（server 的部分是 C++17，與 `server.cpp` 相同）。
+
+## server 的串流路由（0015）
+
+不給 `--stream-adapter` 就是原版 server：不多配置任何東西，`/stream/*` 一律回 503 `{"status":"off"}`。給了之後：
+
+| 路由 | 作用 |
+|---|---|
+| `GET /stream/info` | 200：API 版本、模型的 ftype、聲音格式；503：沒有串流的原因（`code`、`step`、`error`） |
+| `POST /stream/begin` | 開始一段錄音，回 `take`（編號）；前一段如果還在，會先被取消 |
+| `POST /stream/feed` | 內容是 16 kHz 單聲道 s16le 的原始 PCM，最多 60 s；算完所有到期的步驟才回答 `committed`、`provisional`、`steps` |
+| `POST /stream/cancel` | 結束這一段；不等正在跑的 feed，後者在下一次 decoder pass 之前停下，回 409 `cancelled` |
+| `POST /stream/reset` | 同 begin，但要先有一段 |
+
+feed 與 cancel 可以加 `?take=N`，晚到的請求就不會動到下一段。路由只回答本機（loopback）的連線，`--host` 開到外面時，外來的連線得到
+403；帶 `Origin` 標頭的請求（瀏覽器裡的網頁）也是 403，因為 server 的預設標頭允許任何網頁讀取回應，而回應裡是正在說的話。
+`/inference` 等原版路由沒有這兩項限制。完整的狀態碼與鎖的說明在 `examples/server/stream-routes.h` 開頭。
+
+**給 app 讀的啟動紀錄**：stderr 上以 `whispernib-stream: ` 開頭的行，每一行都立刻 flush，配置每一樣東西的前後各一行：
+
+```
+whispernib-stream: allocating STEP      STEP 依序是 model、inference、adapter、stream、buffers、warmup
+whispernib-stream: allocated STEP
+whispernib-stream: ready
+whispernib-stream: failed CODE STEP: 說明       CODE 是 whisper_stream_status（-4 記憶體不足、-7 adapter 不合）
+```
+
+- 最後一行是 `allocating STEP` 而 process 已經不在：在那一步崩潰。模型本身放不下時，原版的 `whisper_model_load` 可能直接 abort，就是這種情況。
+- `failed` 之後 server 照常服務 `/inference`；例外是 `model`（結束碼 3）與 `inference`（結束碼 4），這兩個沒有模型可用。
+- `inference` 這一步先用靜音跑一次 beam 5 的 `whisper_full`：第一次用 beam 時 self-attention 的 cache 才加大（turbo 是
+  73 MB）。先做，記憶體不足就發生在啟動時，不是在第一次聽寫。不帶 `--stream-adapter` 時不做這一步；那時配置失敗，那一次
+  請求回 500，server 繼續執行（0014；原版會在下一次請求崩潰）。
 
 ## 檢查
 
@@ -52,7 +85,12 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 build/bin/whisper-stream-encode -m <large-v3-turbo 結構的 ggml 模型> --api-test       # 39 項誤用都要回傳預期的錯誤碼
 build/bin/whisper-stream-decode -m <large-v3-turbo 結構的 ggml 模型> --api-test       # 解碼 API 的 43 項檢查
 build/bin/whisper-stream-decode -m <r6 的 ggml 模型> --adapter <adapter.gguf> --api-test   # 加上 adapter 的 61 項檢查
+python tools/streaming-d/wcpp_server_test.py --server build/bin/whisper-server --model <r6 的 ggml 模型> \
+    --adapter <r6 的 adapter> --wrong-adapter <別的底模的 adapter> --clip <12 s 以上的 16 kHz wav>       # /stream 路由
 ```
+
+server 的 `/inference` 與原版逐 token 相同、以及 HTTP 的額外時間，用 `tools/streaming-d/wcpp_server.py` 的 `infer`／`compare` 與
+`stream` 量。
 
 adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `adapter.pt` 轉出，檔內記錄它適用的 ggml 檔的指紋
 （encoder 第 0 層與第 31 層 query 權重的 FNV-1a 64），載入到別的底模會被拒絕。「放開按鍵後 adapter 關掉的離線結果與
@@ -63,8 +101,8 @@ adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `ad
 
 ## 更新 patch
 
-patch 由 fork 的 `block-causal-189` branch 產生（`git format-patch 96ec4d9..block-causal-189`；先前的系列在
-`block-causal-m3b`，是它的前 10 個 commit）。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
+0001–0013 由 fork 的 `block-causal-189` branch 產生（`git format-patch 96ec4d9..block-causal-189`；先前的系列在
+`block-causal-m3b`，是它的前 10 個 commit）；0014 與 0015 是在這 13 個 patch 之上的兩個 commit。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
 上 `git am` 一次，確認 tree hash 與 fork branch 的相同，再把新的 tree hash 寫進 `pins.env` 與 `windows-msi.yml` 的
 `WHISPER_CPP_PATCHED_TREE`（建置會檢查它；兩個 workflow 的快取 key 含 patch 檔，所以換 patch 會自動重建）。
 
