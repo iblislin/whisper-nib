@@ -906,7 +906,7 @@ def _post_processing_part(section):
     }, ensure_ascii=False)
 
 
-def _timed_api_request(client, request):
+def _timed_api_request(client, request, base_url=None):
     """The transcription request to a self-hosted server, with a W3C `traceparent` (one trace
     id for this dictation, noted for decode.jsonl) and its time split into network / queue /
     decode from the reply's `Server-Timing` (api_timing, #47). Returns the parsed response; the
@@ -927,6 +927,7 @@ def _timed_api_request(client, request):
         api_timing.note(timing)
         decode_log.add_note(**timing.as_dict())
         _say(api_timing_line(timing))
+    key_health.report_sign_in_by(base_url, raw.headers.get('x-whispernib-sign-in-by'))
     return raw.parse()
 
 
@@ -1013,7 +1014,7 @@ def transcribe_api(audio_data, context=None):
         if extension is None:   # OpenAI itself: no trace, no timing, the request as it always was
             response = client.audio.transcriptions.create(**request)
         else:
-            response = _timed_api_request(client, request)
+            response = _timed_api_request(client, request, base_url)
     except _authentication_error() as error:
         if key_source is None:
             # #129: no key was sent (the placeholder is not one), so the server did not refuse a

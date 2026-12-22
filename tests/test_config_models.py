@@ -112,7 +112,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'post_processing.numerals_to_digits': True,        # #5, 2026-12-18
                    'post_processing.paste_key_hold_ms': 50,           # #184, 2026-12-20
                    'misc.streaming_partials': False,                  # #66 M0, 2026-12-11
-                   'misc.whisper_stream_preview': False,              # #71, 2026-12-18
+                   'misc.whisper_stream_preview': True,               # #71; on by default: #235
                    'model_options.whispercpp.stream_precision': 'q8_0',   # #208, 2026-12-22
                    'misc.transcript_font': 'label',                   # #89
                    'misc.transcript_typing_ms': 20,                   # 2026-12-14
@@ -878,7 +878,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.playful_status_text': {'misc.status_indicator'},    # 0.2.2 #70: the same
         'misc.status_opacity': {'misc.status_indicator'},    # 0.2.2 #10: the same
         'misc.streaming_partials': {'misc.status_indicator'},    # #66 M0: drawn in the label
-        'misc.whisper_stream_preview': {'misc.status_indicator'},    # #71: the box beside it
+        'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
         'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
         'misc.transcript_typing_ms': {'misc.status_indicator'},    # 2026-12-14: the same box
         'misc.recording_quality': {'misc.save_recordings'},    # #247: nothing kept, no quality

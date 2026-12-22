@@ -336,7 +336,7 @@ class TheConsumers(Case):
         from whisperwriter import whispercpp_backend
         section = {'common': {'hotwords': ['Claude Code', 'K8s'], 'language': 'zh'},
                    'local': {}, 'whispercpp': {'server_path': 'x', 'model_path': 'y'}}
-        with mock.patch('whisperwriter.app_paths.resolve_install_path', side_effect=lambda p: p):
+        with mock.patch('whisperwriter.app_paths.resolve_install_path', side_effect=lambda p, *_: p):
             opts = whispercpp_backend.parse_options(section)
         self.assertEqual(opts['hotwords'], 'Claude Code, K8s')
 

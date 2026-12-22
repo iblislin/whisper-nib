@@ -63,7 +63,8 @@ EXPECTED = {
     ],
     'whispercpp': [
         (MODEL, [wcpp('model_path')]),
-        (RUN, [wcpp('device'), wcpp('flash_attn'), wcpp('threads')]),
+        # the preview's precision shows while the live preview is on, which is the default (#235)
+        (RUN, [wcpp('device'), wcpp('flash_attn'), wcpp('threads'), wcpp('stream_precision')]),
         (DECODING, [local('condition_on_previous_text'), local('vad_filter'),
                     wcpp('suppress_nst')]),
         (ADVANCED, [wcpp('extra_args')]),

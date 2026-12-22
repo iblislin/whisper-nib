@@ -119,7 +119,9 @@ def ui(**meta):
       typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
                      preview beside the number input types a sample sentence at the value in the
                      input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
-      panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
+      panel          'model_list' | 'ct2_model_list' | 'api_account' | 'preview_needs' (#235, a
+                     message there only while the setting is on and cannot work,
+                     ui/preview_needs.py): a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
@@ -178,7 +180,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -735,14 +737,11 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
-    'whisper_stream': QT_TRANSLATE_NOOP(
-        'config_models',
-        'Needs the preview file of a model in the models folder.'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
-# (#66 M0: the streaming partials are an experiment that most installations cannot run; #71: the
-# live Whisper preview is one too).
-HIDDEN_WITHOUT = frozenset({'streaming_partials', 'whisper_stream'})
+# (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
+# Whisper preview is neither hidden nor greyed (#235): it says what it needs (ui/preview_needs.py).
+HIDDEN_WITHOUT = frozenset({'streaming_partials'})
 
 
 class Environment(typing.NamedTuple):
@@ -766,11 +765,6 @@ def detect_capabilities():
     from whisperwriter import streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
-    # The live preview has two engines: whisper-server with an adapter (#208), and PyTorch (#71).
-    from whisperwriter import models
-    from whisperwriter import whisper_stream
-    if models.adapter_installed() or whisper_stream.available():    # stat calls, find_spec, /proc
-        found.add('whisper_stream')
     return frozenset(found)
 
 
@@ -1669,16 +1663,18 @@ class Misc(Section):
             'Runs on the processor. The next recording uses the new choice.'))
     # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper: on whisper-server with the
     # model's adapter (#208, whispercpp_preview.py) or with PyTorch on an NVIDIA GPU
-    # (whisper_stream.py). Off by default and hidden unless one of the two has its files; with it on
-    # it replaces the small model above for the take. MACHINE: it depends on this computer's
-    # graphics card. Live, because only whisper-server has to be started again for it:
-    # main._preview_changes_engine.
+    # (whisper_stream.py). With it on it replaces the small model above for the take. MACHINE: it
+    # depends on this computer's graphics card. Live, because only whisper-server has to be started
+    # again for it: main._preview_changes_engine.
+    # On by default since schema version 6 (#235, config_upgrade.upgrade_5_to_6), and always shown
+    # and never greyed, so that people find it: when it is on and cannot run, `panel` says what it
+    # needs and offers the fix. So the status window is no `applies_when` here but one such reason.
     whisper_stream_preview: bool = Field(
-        False, title='Live Whisper preview while recording',
+        True, title='Live Whisper preview while recording',
         json_schema_extra=ui(
             apply='live', portability=MACHINE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.streaming_partials', applies_when=[STATUS_WINDOW_ON],
-            platforms=['linux', 'win32'], requires=['whisper_stream']),
+            display_after='misc.streaming_partials', platforms=['linux', 'win32'],
+            panel='preview_needs'),
         description=(
             'While you speak, the box beside the recording label shows what a streaming Whisper '
             'model has heard so far: settled text in the normal colour, text that may still change '

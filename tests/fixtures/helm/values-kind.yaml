@@ -21,6 +21,10 @@ accounts:
     existingSecret: whisper-accounts-config
   sessionSecret:
     existingSecret: whisper-accounts-session
+  recheck:
+    enabled: true
+    tokenKeySecret:
+      existingSecret: whisper-accounts-token-keys
 telemetry:
   enabled: true
   # Reserved name: nothing is received; the test is that the Collector runs and is reached.

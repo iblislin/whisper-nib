@@ -33,6 +33,14 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 from i18n_support import zh_tw_module  # noqa: E402
+
+
+def setUpModule():  # noqa: N802
+    """The sizes are the reference ones; how they follow the screen is test_label_scale.py's (#253)."""
+    from label_scale_support import reference_label_size
+    reference_label_size()
+
+
 zh_tw_module(globals())
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt  # noqa: E402

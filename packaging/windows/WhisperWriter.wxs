@@ -40,6 +40,10 @@
     the app is not part of any component, so no upgrade and no uninstall touches it. The staged
     package keeps the file as models\ggml-whisper-turbo-zhtw.bin; the harvest of INSTALLFOLDER
     excludes it. The app-only MSI is built without ModelFile: no component.
+    #208: that MSI (q8_0 only) also installs the live preview's encoder adapter of the model's
+    round, the same way: a second PERMANENT component in the models folder, under the name the app
+    looks for (-d AdapterFile=..., from the adapter flag of `ci.py model-file`; src/whisperwriter/models.py
+    ADAPTER_ASSETS). An update by the app-only MSI and an uninstall leave it, as they leave the model.
     #42: up to 0.2.0 the model was named ggml-breeze-turbo-r32-q8_0.bin; that permanent
     component of an older full install stays where it is and the app accepts either name
     (src/whisperwriter/models.py LEGACY_FILES). The unit tests pin this; the Windows upgrade
@@ -369,6 +373,7 @@
            (rc.6 tag run 47622549355 failed with WIX0004 on Exclude="..."). -->
       <Files Include="!(bindpath.App)\**" Directory="INSTALLFOLDER">
         <Exclude Files="!(bindpath.App)\models\ggml-whisper-turbo-zhtw.bin" />
+        <Exclude Files="!(bindpath.App)\models\*.gguf" />
       </Files>
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="LegacyPathShim" />
@@ -377,6 +382,9 @@
       <?ifdef ModelFile?>
       <ComponentRef Id="BundledModel" />
       <?endif?>
+      <?ifdef AdapterFile?>
+      <ComponentRef Id="BundledAdapter" />
+      <?endif?>
     </Feature>
 
     <?ifdef ModelFile?>
@@ -384,6 +392,14 @@
     <Component Id="BundledModel" Directory="MODELSFOLDER" Permanent="yes">
       <File Id="BundledModelFile" Name="$(var.ModelFile)"
             Source="!(bindpath.App)\models\ggml-whisper-turbo-zhtw.bin" KeyPath="yes" />
+    </Component>
+    <?endif?>
+
+    <?ifdef AdapterFile?>
+    <!-- #208: the live preview's adapter beside the model, permanent too: see the header. -->
+    <Component Id="BundledAdapter" Directory="MODELSFOLDER" Permanent="yes">
+      <File Id="BundledAdapterFile" Name="$(var.AdapterFile)"
+            Source="!(bindpath.App)\models\$(var.AdapterFile)" KeyPath="yes" />
     </Component>
     <?endif?>
 
