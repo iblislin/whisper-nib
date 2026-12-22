@@ -650,13 +650,60 @@ def _prefetch_server_version():
         server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
 
 
-def _preload_whisper_stream():
-    """#71: load the live preview's model on its own thread when misc.whisper_stream_preview is on
-    and the capability is present, so the first take does not wait for it. Called once the first
-    engine has loaded: the two loads would compete for the disk and the GPU. A failed load only
-    means no preview (whisper_stream logs it)."""
+def _preload_whisper_stream(engine):
+    """#71: load the PyTorch live preview's model on its own thread when misc.whisper_stream_preview
+    is on and the capability is present, so the first take does not wait for it. Not when the
+    engine's whisper-server makes the preview (#208): it has everything loaded, and a second model
+    would only take GPU memory. Called once the first engine has loaded: the two loads would compete
+    for the disk and the GPU. A failed load only means no preview (whisper_stream logs it)."""
     from whisperwriter import whisper_stream
-    whisper_stream.preload()
+    from whisperwriter import whisper_stream_wcpp
+    from whisperwriter import whispercpp_preview
+    if whispercpp_preview.leaves_it_to_pytorch(whisper_stream_wcpp.state(engine)):
+        whisper_stream.preload()
+
+
+def _may_change_the_preview(changed):
+    """Whether one of the settings saved decides if whisper-server gets the preview's adapter: the
+    preview's own, and with the preview on the dictation language."""
+    return 'misc.whisper_stream_preview' in changed or (
+        'model_options.common.language' in changed
+        and ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True)
+
+
+def _preview_changes_engine(host):
+    """Whether the live preview setting or the dictation language that was just saved needs
+    whisper-server started again (#208): its adapter is a start flag, the preview has a model
+    precision of its own, and there is none for a language that is not Chinese. False
+    where the setting starts and stops nothing (another engine, a model without an adapter), so
+    those engines are not rebuilt for it."""
+    options = _model_options() or {}
+    if options.get('use_api') or (options.get('local') or {}).get('backend') != 'whispercpp':
+        return False
+    opts = getattr(getattr(host, 'local_model', None), 'opts', None)
+    if not isinstance(opts, Mapping):       # being built, perhaps with the old value; or none at all
+        return bool(getattr(host, '_engine_loading', False)
+                    or getattr(host, '_backend_reloading', False))
+    from whisperwriter import transcription
+    try:
+        wanted = transcription.whispercpp_options()
+    except models.NoModel:
+        return False
+    return any(wanted.get(key) != opts.get(key) for key in ('model_path', 'stream_adapter'))
+
+
+def _preview_problem(options, engine):
+    """The Status page's sentence about the live preview on whisper-server (#208): why there is
+    none, or that it runs as q8_0; '' when there is nothing to say, also while the PyTorch preview
+    (#71) does the work instead."""
+    from whisperwriter import whisper_stream
+    from whisperwriter import whispercpp_preview
+    on = ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True
+    state = whispercpp_preview.state(options, on, engine)
+    text = whispercpp_preview.text(state)
+    if text and whispercpp_preview.leaves_it_to_pytorch(state) and whisper_stream.available():
+        return ''
+    return text
 
 
 def _remind_key_expiry():
@@ -1194,7 +1241,7 @@ class WhisperWriterApp(QObject):
             _run_logged('the server version probe', _prefetch_server_version)
             _run_logged('the key expiry reminder', _remind_key_expiry)
             # #71: after the engine, never during its load; nothing unless the setting is on
-            _run_logged('the live preview model', _preload_whisper_stream)
+            _run_logged('the live preview model', lambda: _preload_whisper_stream(model))
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
         _run_logged('the model review notice', self.refresh_model_review)
@@ -1279,7 +1326,9 @@ class WhisperWriterApp(QObject):
             self.apply_status_indicator()
         if changed & UPDATE_SETTINGS:
             _run_logged('the update settings', self.apply_update_settings)
-        if level == 'reload_backend':
+        if level == 'reload_backend' or (
+                level == 'live' and _may_change_the_preview(changed)
+                and _preview_changes_engine(self)):       # #208
             self.reload_backend()
         # API mode or the device may have changed before the engine is rebuilt
         _refresh_transcripts_engine(self)
@@ -1493,6 +1542,9 @@ class WhisperWriterApp(QObject):
             if backend == 'whispercpp':
                 engine_opts = getattr(engine, 'opts', None)
                 path = engine_opts.get('model_path') if isinstance(engine_opts, Mapping) else None
+                running = getattr(engine, 'running_model', None)
+                if path and isinstance(running, str):
+                    path = running      # #208: q8_0 after an f16 preview did not fit
                 if not path:
                     path = models.resolve_model(models.configured_model_path(options)).path
                 missing = path is None
@@ -1516,6 +1568,7 @@ class WhisperWriterApp(QObject):
             'model_missing': missing,
             # 0.2.1 #59: whisper-server / VAD model missing -> the Status page's hint line
             'path_problems': diagnostics.whispercpp_problems({'model_options': options}),
+            'preview_problem': _preview_problem(options, engine),       # #208
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
@@ -1549,6 +1602,7 @@ class WhisperWriterApp(QObject):
             'gpu': f'{name or "?"} (vendor {vendor or "?"})' if name or vendor else None,
             # An empty section goes through as it is, not wrapped in a config-shaped dict.
             'mode': app_info.mode_text({'model_options': options} if options else options),
+            'windows_on': wayland_session.windows_on(QApplication.platformName()),    # #236
         }
 
     def note_transcription_timing(self, timing):

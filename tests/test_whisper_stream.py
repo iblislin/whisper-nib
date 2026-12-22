@@ -622,10 +622,12 @@ class SettingVisibility(unittest.TestCase):
         self.assertFalse(v.applies)
         self.assertTrue(v.hidden)
 
-    def test_offered_with_the_capability_on_linux_only(self):
-        self.assertTrue(self.verdict({'whisper_stream'}).applies)
-        self.assertFalse(self.verdict({'whisper_stream'}).hidden)
-        self.assertTrue(self.verdict({'whisper_stream'}, 'win32').hidden)
+    def test_offered_with_the_capability_on_linux_and_windows(self):
+        # Windows since #208: whisper-server's preview (test_whispercpp_preview.py)
+        for platform in ('linux', 'win32'):
+            self.assertTrue(self.verdict({'whisper_stream'}, platform).applies)
+            self.assertFalse(self.verdict({'whisper_stream'}, platform).hidden)
+        self.assertTrue(self.verdict({'whisper_stream'}, 'darwin').hidden)
 
     def test_off_by_default_and_live(self):
         field = config_models.Misc.model_fields['whisper_stream_preview']

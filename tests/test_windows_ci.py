@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import windows_workflow  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 
 
@@ -845,7 +846,7 @@ class F16Transition(unittest.TestCase):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.text = f.read()
         cls.doc = yaml.safe_load(cls.text)
-        cls.steps = cls.doc['jobs']['msi']['steps']
+        cls.steps = windows_workflow.steps(cls.doc)
         cls.names = [s.get('name', '') for s in cls.steps]
         with open(os.path.join(REPO, 'packaging', 'windows', 'release-notes.md'), encoding='utf-8') as f:
             cls.template = f.read()
@@ -905,7 +906,9 @@ class F16Transition(unittest.TestCase):
         self.assertGreaterEqual(len(f16_steps), 3)
         for s in f16_steps:
             with self.subTest(step=s['name']):
-                self.assertEqual(s.get('if'), "steps.f16.outputs.build == 'true'")
+                self.assertIn(s.get('if'), ("steps.f16.outputs.build == 'true'",
+                                            "matrix.suite == 'chain' && needs.msi.outputs.f16 == 'true'"))
+        self.assertEqual(self.doc['jobs']['msi']['outputs']['f16'], '${{ steps.f16.outputs.build }}')
 
     def test_the_f16_msi_is_built_from_its_own_stage_and_replaces_the_full_one(self):
         fetch = self.step('Download and verify the f16 model')
@@ -920,15 +923,14 @@ class F16Transition(unittest.TestCase):
         install = self.step('Install the f16 MSI over')['run']
         self.assertIn('install-test --msi out/WhisperWriter-zhTW-$env:VERSION-f16.msi --variant f16', install)
         self.assertIn('--wav wcpp-out/samples/jfk.wav', install)       # and it transcribes
-        self.assertLess(self.index('Install the full MSI over the app-only one'),
-                        self.index('Download and verify the f16 model'))
         self.assertLess(self.index('Download and verify the f16 model'), self.index('Stage and build the f16 MSI'))
         self.assertLess(self.index('Stage and build the f16 MSI'), self.index('Install the f16 MSI over'))
+        self.assertLess(self.index('Install the full MSI over the app-only one'), self.index('Install the f16 MSI over'))
         self.assertLess(self.index('Install the f16 MSI over'), self.index('Uninstall'))
 
     def test_uninstall_removes_the_product_that_is_installed(self):
         step = self.step('Uninstall')
-        self.assertEqual(step['env']['F16'], '${{ steps.f16.outputs.build }}')
+        self.assertEqual(step['env']['F16'], '${{ needs.msi.outputs.f16 }}')
         self.assertIn("'f16' } else { 'q8_0' }", step['run'])
         # #44: the f16 MSI keeps its old asset name, the q8_0 one has the new name
         self.assertIn('$msi = if ($env:F16 -eq \'true\') { "out/WhisperWriter-zhTW-$env:VERSION-f16.msi" } '
@@ -938,19 +940,20 @@ class F16Transition(unittest.TestCase):
     def test_the_f16_asset_name_is_the_one_old_updaters_look_for(self):
         from whisperwriter import updater
         self.assertEqual(updater.msi_asset_name('$env:VERSION', 'f16'), 'WhisperWriter-zhTW-$env:VERSION-f16.msi')
-        # the build, the install test, the uninstall and the publish step spell it; nothing else
-        # does (#44: the f16 MSI exists only for rc.4-and-earlier updaters, so it keeps the old name)
-        self.assertEqual(self.text.count('WhisperWriter-zhTW-$env:VERSION-f16.msi'), 4)
+        # the build, the digests, the install test, the uninstall and the publish step spell it;
+        # nothing else does (#44: the f16 MSI exists only for rc.4-and-earlier updaters, so it
+        # keeps the old name)
+        self.assertEqual(self.text.count('WhisperWriter-zhTW-$env:VERSION-f16.msi'), 5)
         self.assertEqual(ci.release_assets('X', True)[3], 'out/WhisperWriter-zhTW-X-f16.msi')
         for version in ('0.2.0-rc.5', '0.2.0'):    # rc.4's updater: the same name + SHA256SUMS.txt
             self.assertEqual(updater.msi_asset_name(version, 'f16'), f'WhisperWriter-zhTW-{version}-f16.msi')
 
     def test_the_publish_step_covers_all_three_msis_and_sums_covers_every_asset(self):
         publish = self.step('Publish')
-        self.assertEqual(publish['if'], "steps.v.outputs.release == 'true'")
+        self.assertEqual(self.doc['jobs']['release']['if'], "needs.msi.outputs.release == 'true'")
         run = publish['run']
         self.assertIn('$f16 = "out/WhisperWriter-zhTW-$env:VERSION-f16.msi"', run)
-        self.assertEqual(publish['env']['F16'], '${{ steps.f16.outputs.build }}')
+        self.assertEqual(publish['env']['F16'], '${{ needs.msi.outputs.f16 }}')
         # the list handed to sums and to the first upload is built once by ci.py, f16 only when
         # built (#44: ci.release_assets, RenameRelease below)
         self.assertIn('ci.py release-assets --version $env:VERSION --f16 $env:F16 --out out', run)
@@ -1575,16 +1578,17 @@ class UpdateArm(unittest.TestCase):
     def test_the_workflow_runs_the_arm_on_every_build(self):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             text = f.read()
-        step = text[text.index('- name: In-app update from a local MSI'):]
-        step = step[:step.index('\n      - name:', 1)]
-        self.assertIn('ci.py update-test', step)
-        self.assertNotIn('if:', step, 'runs on tag and workflow_dispatch builds alike')
+        import yaml
+        steps = windows_workflow.steps(yaml.safe_load(text))
+        names = [s.get('name', '') for s in steps]
+        i = names.index('In-app update from a local MSI (msiexec, relaunch, outcome, no PowerShell)')
+        self.assertIn('ci.py update-test', steps[i]['run'])
+        # only the suite picks it: it runs on tag and workflow_dispatch builds alike
+        self.assertEqual(steps[i]['if'], "matrix.suite == 'chain'")
         self.assertIn('ci.py next-version', text)
         self.assertIn('ci.py restage-version', text)
-        # after the Uninstall step, so the machine is clean, and before the previous-release upgrade
-        self.assertLess(text.index('- name: Uninstall'), text.index('- name: In-app update from a local MSI'))
-        self.assertLess(text.index('- name: In-app update from a local MSI'),
-                        text.index('- name: Upgrade from the previous public release'))
+        # after the Uninstall step, so the machine is clean
+        self.assertLess(names.index('Uninstall'), i)
 
 
 def fake_pe_imports(imports=(), delay_imports=()):
@@ -2216,12 +2220,18 @@ class BootloaderWithoutComctl32(unittest.TestCase):
         build = names.index("Build PyInstaller's bootloader without COMCTL32 (#148)")
         check = names.index('Check the launcher imports no COMCTL32 (#148)')
         freeze = names.index('Freeze the app (PyInstaller)')
+        install = names.index('Install the bootloader without COMCTL32 (#148)')
         self.assertLess(names.index('Install Python dependencies (hash-locked)'), build)
-        self.assertLess(build, freeze)
+        self.assertLess(build, install)
+        self.assertLess(install, freeze)
+        # built or restored from the cache, it is installed (and checked) on every run
+        self.assertEqual(steps[build]['if'], "steps.bl.outputs.cache-hit != 'true'")
+        self.assertNotIn('if', steps[install])
+        self.assertIn('ci.py install-bootloader bootloader-out', steps[install]['run'])
         self.assertEqual(check, freeze + 1)
         run = steps[build]['run']
         for part in ('Get-FileHash -Algorithm SHA256', '$env:PYINSTALLER_SDIST_SHA256',
-                     'ci.py patch-bootloader $src', 'python ./waf all', 'ci.py install-bootloader $src'):
+                     'ci.py patch-bootloader $src', 'python ./waf all', 'ci.py keep-bootloader $src bootloader-out'):
             self.assertIn(part, run)
         self.assertLess(run.index('Get-FileHash'), run.index('tar -xzf'))
         self.assertLess(run.index('patch-bootloader'), run.index('waf all'))

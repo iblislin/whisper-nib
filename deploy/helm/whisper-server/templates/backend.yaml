@@ -1,0 +1,170 @@
+{{- $v := .Values -}}
+{{- $b := .Values.backend -}}
+{{- $vulkan := eq .Values.image.variant "vulkan" -}}
+{{- $name := printf "%s-backend" (include "ws.fullname" .) -}}
+# One replica with one GPU. Recreate: a rolling update would wait for a second free GPU.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "backend") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ws.selector" (list . "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ws.labels" (list . "backend") | nindent 8 }}
+    spec:
+      {{- include "ws.podDefaults" . | nindent 6 }}
+      {{- with $b.supplementalGroups }}
+        supplementalGroups:
+          {{- toYaml . | nindent 10 }}
+      {{- end }}
+      {{- include "ws.pullSecrets" . | nindent 6 }}
+      {{- with $b.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
+      {{- with $b.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $b.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: backend
+          image: {{ include "ws.backendImage" . | quote }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ include "ws.backendPort" . }}
+          env:
+            {{- if $vulkan }}
+            - name: LOCALAI_BACKENDS_PATH
+              value: /backends
+            - name: LOCALAI_MODELS_PATH
+              value: /models
+            - name: LOCALAI_CONFIG_DIR
+              value: /configuration
+            - name: LOCALAI_DATA_PATH
+              value: /data
+            {{- else }}
+            - name: WHISPERNIB_BACKEND_KEY_FILE
+              value: /run/secrets/backend_key
+            - name: HF_HUB_OFFLINE
+              value: {{ ternary "1" "0" $b.hfHubOffline | quote }}
+            {{- if $b.allowCpu }}
+            # A CPU run on purpose; the image refuses to start without a GPU otherwise.
+            - name: WHISPERNIB_ALLOW_CPU
+              value: "1"
+            - name: WHISPER__INFERENCE_DEVICE
+              value: cpu
+            - name: WHISPER__COMPUTE_TYPE
+              value: int8
+            # The CUDA base image asks its runtime for every GPU; a CPU run takes none.
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: void
+            {{- end }}
+            {{- end }}
+          {{- if $vulkan }}
+          startupProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- else }}
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- end }}
+          securityContext:
+            {{- include "ws.backendSecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              {{- if $vulkan }}
+              readOnly: true
+              {{- end }}
+            {{- if $vulkan }}
+            - name: api-keys
+              mountPath: /configuration/api_keys.json
+              subPath: api_keys.json
+              readOnly: true
+            {{- else }}
+            - name: backend-key
+              mountPath: /run/secrets
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- $resources := deepCopy $b.resources }}
+            {{- if not $b.allowCpu }}
+            {{- $gpu := dict (include "ws.gpuResource" .) 1 }}
+            {{- $_ := set $resources "limits" (merge (deepCopy $gpu) ($resources.limits | default dict)) }}
+            {{- $_ := set $resources "requests" (merge (deepCopy $gpu) ($resources.requests | default dict)) }}
+            {{- end }}
+            {{- toYaml $resources | nindent 12 }}
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ if $vulkan }}{{ $v.vulkan.modelsClaim | quote }}{{ else }}{{ include "ws.modelClaim" . }}{{ end }}
+        {{- if $vulkan }}
+        - name: api-keys
+          secret:
+            secretName: {{ $v.vulkan.apiKeysSecret.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ $v.vulkan.apiKeysSecret.key | quote }}
+                path: api_keys.json
+        {{- else }}
+        - name: backend-key
+          secret:
+            secretName: {{ $v.backendKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ $v.backendKey.key | quote }}
+                path: backend_key
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "backend") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ws.selector" (list . "backend") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ include "ws.backendPort" . }}
+      targetPort: http

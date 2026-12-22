@@ -1,0 +1,363 @@
+---
+# Source: whisper-server/templates/networkpolicy.yaml
+# Only the gateway reaches the backend, and the backend reaches nothing (the Compose project's
+# internal network). It needs a cluster network that enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whisper-server-backend
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: backend
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: whisper-server
+              app.kubernetes.io/instance: whisper-server
+              app.kubernetes.io/component: gateway
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress: []
+---
+# Source: whisper-server/templates/pvc.yaml
+# Kept on `helm uninstall`, as `docker compose down` keeps its volumes: delete it by hand.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whisper-server-keys
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: "1Gi"
+---
+# Source: whisper-server/templates/pvc.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: whisper-server-models
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: "10Gi"
+---
+# Source: whisper-server/templates/backend.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-server-backend
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+# Source: whisper-server/templates/gateway.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: whisper-server-gateway
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+# Source: whisper-server/templates/backend.yaml
+# One replica with one GPU. Recreate: a rolling update would wait for a second free GPU.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper-server-backend
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whisper-server
+        app.kubernetes.io/instance: whisper-server
+        app.kubernetes.io/component: backend
+        app.kubernetes.io/version: "VERSION"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: whisper-server-VERSION
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: "whisper-server:VERSION-cuda"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: WHISPERNIB_BACKEND_KEY_FILE
+              value: /run/secrets/backend_key
+            - name: HF_HUB_OFFLINE
+              value: "1"
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: backend-key
+              mountPath: /run/secrets
+              readOnly: true
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+            requests:
+              cpu: 500m
+              memory: 2Gi
+              nvidia.com/gpu: 1
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: whisper-server-models
+        - name: backend-key
+          secret:
+            secretName: "whisper-backend-key"
+            defaultMode: 0440
+            items:
+              - key: "backend-key"
+                path: backend_key
+---
+# Source: whisper-server/templates/gateway.yaml
+# One replica, replaced not rolled: the key store is one SQLite file, and the queue and the rate
+# limits live in the process.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whisper-server-gateway
+  labels:
+    app.kubernetes.io/name: whisper-server
+    app.kubernetes.io/instance: whisper-server
+    app.kubernetes.io/component: gateway
+    app.kubernetes.io/version: "VERSION"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: whisper-server-VERSION
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whisper-server
+      app.kubernetes.io/instance: whisper-server
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whisper-server
+        app.kubernetes.io/instance: whisper-server
+        app.kubernetes.io/component: gateway
+        app.kubernetes.io/version: "VERSION"
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: whisper-server-VERSION
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Creates an empty key store (mode 0600) on a new volume, so the gateway can start and
+        # `kubectl exec ... keyctl issue` can run in it. An empty store lets nobody in.
+        - name: init-key-store
+          image: "whisper-server-gateway:VERSION"
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -c
+            - from gateway import keys; keys.KeyStore('/var/lib/whisper-nib/keys.db')
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+      containers:
+        - name: gateway
+          image: "whisper-server-gateway:VERSION"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: WHISPERNIB_BACKEND
+              value: speaches
+            - name: WHISPERNIB_BACKEND_URL
+              value: "http://whisper-server-backend:8000"
+            - name: WHISPERNIB_BACKEND_KEY_FILE
+              value: /run/secrets/backend_key
+            - name: WHISPERNIB_BACKEND_DEVICE
+              value: cuda
+            - name: WHISPERNIB_DEFAULT_MODEL
+              value: "Systran/faster-whisper-tiny"
+            - name: WHISPERNIB_KEY_DB
+              value: /var/lib/whisper-nib/keys.db
+            - name: WHISPERNIB_MAX_CONCURRENT
+              value: "1"
+            - name: WHISPERNIB_QUEUE_MAX
+              value: "8"
+            - name: WHISPERNIB_QUEUE_TIMEOUT_S
+              value: "60"
+            - name: WHISPERNIB_REQUEST_TIMEOUT_S
+              value: "300"
+            - name: WHISPERNIB_MAX_UPLOAD_BYTES
+              value: "26214400"
+            - name: WHISPERNIB_RATE_LIMIT_PER_MINUTE
+              value: "0"
+            - name: WHISPERNIB_DAILY_AUDIO_SECONDS
+              value: "0"
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+            - name: backend-key
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+      volumes:
+        - name: key-store
+          persistentVolumeClaim:
+            claimName: whisper-server-keys
+        - name: backend-key
+          secret:
+            secretName: "whisper-backend-key"
+            defaultMode: 0440
+            items:
+              - key: "backend-key"
+                path: backend_key
+        - name: tmp
+          emptyDir: {}
