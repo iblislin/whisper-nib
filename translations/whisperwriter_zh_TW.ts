@@ -2633,6 +2633,10 @@ This cannot be undone.</source>
         <translation>GNOME 要你先允許一次，WhisperNib 才能按下貼上鍵，所以沒有貼上文字</translation>
     </message>
     <message>
+        <source>WhisperNib pressed Ctrl+V, but the program in front did not take the text</source>
+        <translation>WhisperNib 按了 Ctrl+V，但前面的程式沒有取走文字</translation>
+    </message>
+    <message>
         <source>The program&apos;s font could not be loaded, so the system font is used</source>
         <translation>程式的字型無法載入，改用系統字型</translation>
     </message>
@@ -2711,6 +2715,10 @@ This cannot be undone.</source>
     <message>
         <source>The text is on the clipboard and in the correction window: paste it where you want it. To have WhisperNib paste from now on, press &quot;Set up&quot; in Settings &gt; Recording options &gt; Wayland and allow it in the window GNOME opens</source>
         <translation>文字已放進剪貼簿，也在「更正」視窗裡，請自己貼到想要的地方。要讓 WhisperNib 之後自動貼上，請到「設定 › 錄音 › Wayland」按「設定」，再在 GNOME 開啟的視窗裡允許</translation>
+    </message>
+    <message>
+        <source>The text is on the clipboard and in the correction window. Click where you want it, check that it is not there already, and press Ctrl+V</source>
+        <translation>文字還在剪貼簿和修正視窗裡。在要輸入的地方按一下，先確認文字還沒有出現，再按 Ctrl+V</translation>
     </message>
     <message>
         <source>Nothing needs doing: dictation works. Restart the program; if the font fails again, reinstall it</source>

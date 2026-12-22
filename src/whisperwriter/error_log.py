@@ -78,7 +78,8 @@ SCREEN_LOCKED = 'screen-locked'     # no key is sent to a lock screen (#142)
 OWN_WINDOW = 'own-window'       # nor, in a Wayland session, into a window of this program (#141)
 NO_PASTE_KEY = 'no-paste-key'   # a Wayland desktop offered no way to press the paste key (#49)
 PASTE_NOT_SET_UP = 'paste-not-set-up'   # GNOME on Wayland before "Set up": no key is tried (#180)
-REPLACE_REFUSED = 'replace-refused'    # Shift+Enter could not replace, so it pasted new text (#84)
+PASTE_NOT_READ = 'paste-not-read'   # Windows: no program read the text after Ctrl+V (#256)
+REPLACE_REFUSED = 'replace-refused'   # Shift+Enter could not replace, so it pasted new text (#84)
 SKILL_UNREADABLE = 'skill-unreadable'   # the program's own skill could not be read or prepared (#126)
 NO_KEY = 'no-key'               # the OpenAI API was asked for with no key set (#129)
 SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request that carried no key (#129)
@@ -87,7 +88,7 @@ SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
 CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
-         NO_PASTE_KEY, PASTE_NOT_SET_UP, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
+         NO_PASTE_KEY, PASTE_NOT_SET_UP, PASTE_NOT_READ, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
 # (the correction paste's own notice), so no second toast and no error label.
 QUIET_CODES = (REPLACE_REFUSED,)
@@ -142,6 +143,7 @@ _TITLES = {
     OWN_WINDOW: QT_TRANSLATE_NOOP('error_log', 'WhisperNib was in front'),
     NO_PASTE_KEY: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP('error_log', 'Pasting is not set up'),
+    PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text was not pasted'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The font did not load'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
@@ -178,6 +180,8 @@ _SUMMARIES = {
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
         'error_log', 'GNOME lets WhisperNib press the paste key only after you allow it once, so '
         'the text was not pasted'),
+    PASTE_NOT_READ: QT_TRANSLATE_NOOP(
+        'error_log', 'WhisperNib pressed Ctrl+V, but the program in front did not take the text'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'The program\'s font could not be loaded, so the system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP(
@@ -230,6 +234,9 @@ _ADVICE = {
         'error_log', 'The text is on the clipboard and in the correction window: paste it where '
         'you want it. To have WhisperNib paste from now on, press "Set up" in Settings > '
         'Recording options > Wayland and allow it in the window GNOME opens'),
+    PASTE_NOT_READ: QT_TRANSLATE_NOOP(
+        'error_log', 'The text is on the clipboard and in the correction window. Click where you '
+        'want it, check that it is not there already, and press Ctrl+V'),
     FONT: QT_TRANSLATE_NOOP(
         'error_log', 'Nothing needs doing: dictation works. Restart the program; if the font '
         'fails again, reinstall it'),
@@ -274,6 +281,7 @@ _HINTS = {
     PASTE_NOT_SET_UP: QT_TRANSLATE_NOOP(
         'error_log', 'The text is on the clipboard; press "Set up" in Settings > Recording '
         'options > Wayland'),
+    PASTE_NOT_READ: QT_TRANSLATE_NOOP('error_log', 'The text is on the clipboard'),
     FONT: QT_TRANSLATE_NOOP('error_log', 'The system font is used'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'Delete the old text by hand'),
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'Choose another folder'),
@@ -399,8 +407,8 @@ def classify(exc, stage=None):
         return PASTE, TARGET_GONE           # #75: its message names a window, not a cause to read
     for error in chain:
         if getattr(error, 'paste_blocked', None) in (SCREEN_LOCKED, OWN_WINDOW, NO_PASTE_KEY,
-                                                     PASTE_NOT_SET_UP):
-            return PASTE, error.paste_blocked   # #141, #142: likewise
+                                                     PASTE_NOT_SET_UP, PASTE_NOT_READ):
+            return PASTE, error.paste_blocked   # #141, #142, #256: likewise
     if any(getattr(error, 'replace_refused', False) for error in chain):
         return PASTE, REPLACE_REFUSED       # #84: its message is the guard's reason, not an OS error
     if any(getattr(error, 'api_key_missing', False) for error in chain):
