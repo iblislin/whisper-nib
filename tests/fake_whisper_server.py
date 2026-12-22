@@ -35,7 +35,7 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   `whispernib-stream:` start-up lines and answers GET /stream/info. Keyed by the
                   model's file name ('*' for any other): {} for a stream that works, or
                   {"die_at": STEP}, {"fail": [CODE, STEP]}, {"hang_at": STEP}. An adapter whose
-                  name does not start with the round in the model's name is refused (-7). Without
+                  name before "-blockcausal" is not in the model's name is refused (-7). Without
                   this key the fake is a stock server: --stream-adapter is an unknown argument, a
                   usage error with exit status 0
     stream_run    dict: how the takes of /stream/* go (FakeStream): {"feed_s": N} makes a feed that
@@ -129,7 +129,7 @@ def start_stream(model, adapter, specs, err):
         return {'status': 'off', 'api': 3, 'error': 'the server was started without --stream-adapter'}
     name = os.path.basename(model)
     spec = specs.get(name, specs.get('*', {}))
-    if '-' + os.path.basename(adapter).split('-')[0] + '-' not in name:
+    if '-' + os.path.basename(adapter).split('-blockcausal')[0] + '-' not in name:
         spec = {'fail': [-7, 'adapter']}
     code, failed = spec.get('fail', (0, None))
     for step in STREAM_STEPS:
