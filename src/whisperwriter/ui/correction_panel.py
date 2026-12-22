@@ -127,8 +127,12 @@ CANDIDATE_SOUNDS = {
     'fused': QT_TRANSLATE_NOOP('correction_popup', 'run together'),
 }
 CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
-# The second way is for an input method that takes the plain digits (Zhuyin).
+# A Zhuyin input method takes the plain digits as symbols (measured with Microsoft Bopomofo: 1 begins
+# a syllable and replaces the selection), and they must stay typable, since many syllables begin
+# with one; Alt and a digit, Enter and the mouse pick with it. So the Alt keys come first where such
+# an input method may be on (candidate_keys).
 CANDIDATE_KEYS = QT_TRANSLATE_NOOP('correction_popup', '1-9 or Alt+1-9')
+CANDIDATE_KEYS_ZHUYIN = QT_TRANSLATE_NOOP('correction_popup', 'Alt+1-9; 1-9 when not in Zhuyin')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
     'correction_popup', 'No pronunciation dictionary: the download failed')
@@ -1090,6 +1094,14 @@ def candidates_enabled():
     return simulate.dev_mode()
 
 
+def candidate_keys():
+    """The list's hint for the input method that is on now. Qt tells its language only, and Zhuyin
+    is one of several for Taiwan's."""
+    from PySide6.QtGui import QGuiApplication
+    zhuyin = QGuiApplication.inputMethod().locale().name() == 'zh_TW'
+    return CANDIDATE_KEYS_ZHUYIN if zhuyin else CANDIDATE_KEYS
+
+
 def text_index(text, position):
     """The index in `text` of a QTextCursor position: Qt counts UTF-16 units, in which an emoji or
     a rare Han character is two."""
@@ -1909,7 +1921,7 @@ class CorrectionPanel(QWidget):
             at.setPosition(position)
             ends.append(self.edit.cursorRect(at))
         return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message,
-                                              tr(CANDIDATE_KEYS))
+                                              tr(candidate_keys()))
 
     def _close_candidates(self):
         """Close the list and drop an answer that is still on its way."""

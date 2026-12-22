@@ -2028,6 +2028,10 @@ This cannot be undone.</source>
         <translation>1-9 或 Alt+1-9</translation>
     </message>
     <message>
+        <source>Alt+1-9; 1-9 when not in Zhuyin</source>
+        <translation>Alt+1-9，非注音輸入時 1-9</translation>
+    </message>
+    <message>
         <source>Loading the pronunciation dictionary</source>
         <translation>正在載入讀音字典</translation>
     </message>

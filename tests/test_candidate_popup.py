@@ -582,9 +582,14 @@ class InTheCorrectionWindow(Case):
         self.assertLess(box.top() - word.y(), 40)
 
     def test_the_list_says_that_alt_and_a_digit_picks_too(self):
-        self.double_click(4)
-        self.assertEqual(self.list_open().hint(), cpn.tr(cpn.CANDIDATE_KEYS))
-        self.assertIn('Alt+1-9', cpn.CANDIDATE_KEYS)
+        for locale, keys in (('en_US', '1-9 or Alt+1-9'), ('zh_CN', '1-9 or Alt+1-9'),
+                             ('zh_TW', 'Alt+1-9; 1-9 when not in Zhuyin')):
+            method = mock.Mock()
+            method.locale.return_value.name.return_value = locale
+            with mock.patch('PySide6.QtGui.QGuiApplication.inputMethod', lambda: method):
+                self.double_click(4)
+                self.assertEqual(self.list_open().hint(), cpn.tr(keys), locale)
+            self.key(Qt.Key_Escape)
 
 
 class Room(unittest.TestCase):
