@@ -52,6 +52,8 @@ FAILED = 'failed'
 DIED_IN_USE = 'died_in_use'                 # it was ready, and the process died later
 # A smaller model may help against these, so f16 is followed by q8_0.
 MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
+# Everything was there and the server failed: an error, not something that is missing (#235).
+TRIED_AND_FAILED = MEMORY_REASONS | {ADAPTER_REFUSED, DIED_IN_USE}
 # No file can change these: the model the user selected is used, as without a preview.
 NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
 # No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either: after a crash it

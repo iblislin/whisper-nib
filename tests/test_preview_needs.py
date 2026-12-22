@@ -630,9 +630,24 @@ class TheStatusPage(twp.Files):
         ask()
         self.assertEqual(len(jobs), 2)
 
-    def test_it_names_only_what_a_click_can_help(self):
-        # maintainer, 2026-12-23: the preview is on for everybody, so a computer without a GPU is not
-        # told about it on this page for ever
+    def test_it_names_a_preview_that_was_tried_and_failed(self):
+        # an error, which nobody would look for under the switch
+        without_pytorch(self)
+        self.put(Q8, ADAPTER)
+        self.cm = self.configure(Q8)
+        self.assertGreater(len(wp.TRIED_AND_FAILED), 5)
+        for reason in sorted(wp.TRIED_AND_FAILED):
+            with self.subTest(reason):
+                engine = SimpleNamespace(
+                    opts={'model_path': self.path(Q8), 'selected_model': self.path(Q8),
+                          'stream_adapter': self.path(ADAPTER), 'use_gpu': True},
+                    preview=wp.State(False, reason, step='stream', code=-5), vendor='amd',
+                    serves_preview=None)
+                self.assertTrue(main._preview_problem(self.cm.config['model_options'], engine))
+
+    def test_it_names_no_lasting_state_that_a_click_cannot_change(self):
+        # the preview is on for everybody, so a computer without a GPU is not told about it on this
+        # page for ever
         without_pytorch(self)
         self.cm = self.configure(Q8)
         options, misc = self.cm.config['model_options'], self.cm.config['misc']
