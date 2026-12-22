@@ -479,7 +479,8 @@ def parse_options(model_options):
 
     # #252: a path that points nowhere gives way to the shipped file
     vad_model_path = shipped_files.used('vad_model_path', section.get('vad_model_path') or None)
-    if vad_model_path and not shipped_files.is_there(vad_model_path, os.path.isfile):
+    # only a definite "no": a look that has no answer yet keeps the configured file (#252)
+    if vad_model_path and shipped_files.is_there(vad_model_path, os.path.isfile) is False:
         # 0.2.1 #59: a VAD model that is not there means no VAD (the Status page says so);
         # whisper-server never gets -vm <missing>. The log names the file, not the folder.
         print(f'whisper.cpp: VAD model {os.path.basename(vad_model_path)} not found; VAD is off.')

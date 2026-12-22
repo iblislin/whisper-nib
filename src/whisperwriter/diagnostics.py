@@ -189,12 +189,17 @@ SHIPPED_WRITTEN = QT_TRANSLATE_NOOP(
     'diagnostics', '{row}. The configured file was not found, so the shipped file is used.')
 VAD_OFF_NO_FILE = QT_TRANSLATE_NOOP(
     'diagnostics', '{row}. VAD is off: this file does not exist and there is no shipped one.')
+# a look that did not come back: never worded as "not found"
+NO_ANSWER = QT_TRANSLATE_NOOP('diagnostics', 'no answer')
+SHIPPED_NO_ANSWER = QT_TRANSLATE_NOOP(
+    'diagnostics', '{path} (the file set in the configuration did not answer; the shipped one is '
+                   'used: {shipped})')
 
 
 def whispercpp_file(config, key, frozen=None, executable=None):
     """(path, exists, source) of the whisper.cpp file setting `key`: the path as the backend
     resolves it (whispercpp_backend.parse_options: relative to the install dir), whether it is
-    a file, and 'bundled' when it lies inside the install dir, else 'config'. (None, False,
+    a file (None: no answer yet), and 'bundled' when it lies inside the install dir, else 'config'. (None, False,
     None) when the setting is not set."""
     configured = _section(config, 'model_options', 'whispercpp', key)
     if not configured:
@@ -206,7 +211,7 @@ def whispercpp_file(config, key, frozen=None, executable=None):
     except ValueError:        # another drive (Windows)
         inside = False
     # #252: never waits long for a share that does not answer (this runs on the GUI thread)
-    exists = shipped_files.is_there(path, os.path.isfile) is True
+    exists = shipped_files.is_there(path, os.path.isfile)
     return path, exists, 'bundled' if inside else 'config'
 
 
@@ -219,15 +224,16 @@ def whispercpp_file_rows(config, frozen=None, executable=None):
         if path is None:
             value = tr(UNSET)
         elif stand_in:
-            value = tr(SHIPPED_USED).format(path=path, shipped=stand_in)
+            value = tr(SHIPPED_NO_ANSWER if exists is None else SHIPPED_USED).format(
+                path=path, shipped=stand_in)
         else:
             value = tr(FILE_ROW).format(
-                path=path, exists=tr(YES) if exists else tr(NO),
+                path=path, exists=tr({True: YES, False: NO, None: NO_ANSWER}[exists]),
                 source=tr(BUNDLED_SOURCE if source == 'bundled' else CONFIG_FILE_SOURCE))
             if key in shipped_files.repaired and not shipped_files.offer(
                     key, path, frozen, executable):
                 value = tr(SHIPPED_WRITTEN).format(row=value)
-            elif key == 'vad_model_path' and not exists:
+            elif key == 'vad_model_path' and exists is False:
                 value = tr(VAD_OFF_NO_FILE).format(row=value)
         rows.append((tr(label), value))
     return rows
@@ -242,7 +248,10 @@ def whispercpp_problems(config, frozen=None, executable=None):
         return []
     def there(key):
         path, exists, _source = whispercpp_file(config, key, frozen, executable)
-        return exists or shipped_files.fallback(key, path, frozen, executable) is not None
+        # no answer is not "missing"
+        unset = path is None
+        return (not unset and exists is not False) \
+            or shipped_files.fallback(key, path, frozen, executable) is not None
 
     out = []
     if not there('server_path'):

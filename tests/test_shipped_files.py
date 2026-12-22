@@ -257,8 +257,93 @@ class OwnPaths(Case):
         self.assertIsNone(self.value('vad_model_path'))
 
 
+class HeldLook(Case):
+    """A file that is there, whose first look does not come back while the test runs: a sleeping
+    disk, a busy computer. No answer is not "missing" anywhere."""
+    SHIPS = ()
+
+    def setUp(self):
+        super().setUp()
+        self.release = threading.Event()
+        self.mine = os.path.join(self.tmp, 'slow', 'silero.bin')
+        self.touch(self.mine)
+        self.hold(self.mine)
+
+    def hold(self, held):
+        for name in ('exists', 'isfile'):
+            real = getattr(os.path, name)
+
+            def look(path, real=real):
+                if path == held:
+                    self.release.wait(10)
+                return real(path)
+            look.__name__ = name
+            patcher = mock.patch(f'os.path.{name}', look)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(shipped_files, 'PROBE_WAIT_S', 0.05)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.let_go)
+
+    def let_go(self):
+        self.release.set()
+        for thread in list(shipped_files._probes.values()):
+            thread.join(10)
+
+    def server(self):
+        path = os.path.join(self.tmp, 'mine', 'whisper-server')
+        self.touch(path)
+        return path
+
+    def test_the_engine_keeps_the_configured_vad_model(self):
+        self.start(server=self.server(), vad=self.mine)
+        opts = wcpp.parse_options(self.options())
+        self.assertEqual((opts['vad_model_path'], opts['vad']), (self.mine, True))
+
+    def test_nobody_is_told_that_it_is_missing(self):
+        self.start(server=self.server(), vad=self.mine)
+        self.assertEqual(shipped_files.missing(self.options()), [])
+        self.assertEqual(shipped_files.notice_due(self.options()), [])
+
+    def test_diagnostics_and_the_status_page_say_no_answer(self):
+        self.start(server=self.server(), vad=self.mine)
+        row = self.rows()['VAD 模型']
+        self.assertIn('沒有回應', row)
+        self.assertNotIn('存在：否', row)
+        self.assertNotIn('VAD 已停用', row)
+        self.assertEqual(dg.whispercpp_problems(ConfigManager.get_config_section()), [])
+
+    def test_the_shipped_file_stands_in_without_saying_not_found(self):
+        self.touch(os.path.join(self.install, VAD))
+        self.start(server=self.server(), vad=self.mine)
+        self.assertEqual(wcpp.parse_options(self.options())['vad_model_path'],
+                         os.path.join(self.install, VAD))
+        row = self.rows()['VAD 模型']
+        self.assertIn('沒有回應', row)
+        self.assertNotIn('找不到', row)
+
+
+class OwnInstallFolderIsSlow(Case):
+    def test_a_file_of_this_install_is_looked_at_however_long_it_takes(self):
+        older = os.path.join(self.install, 'models', 'ggml-silero-v5.1.2.bin')
+        self.touch(older)
+        real = os.path.exists
+
+        def exists(path):
+            if path == older:
+                threading.Event().wait(0.3)     # the time under test: longer than the limit
+            return real(path)
+        for patcher in (mock.patch('os.path.exists', exists),
+                        mock.patch.object(shipped_files, 'PROBE_WAIT_S', 0.05)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.assertIsNone(shipped_files.fallback('vad_model_path', older))
+        self.assertEqual(shipped_files.used('vad_model_path', older), older)
+
+
 class ShareThatDoesNotAnswer(Case):
-    UNC = '\\\\nas\\share\\WhisperNib\\models\\ggml-silero-v6.2.0.bin'
+    UNC = '//nas/share/WhisperNib/models/ggml-silero-v6.2.0.bin'
 
     def setUp(self):
         super().setUp()

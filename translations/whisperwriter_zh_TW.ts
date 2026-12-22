@@ -2227,6 +2227,14 @@ This cannot be undone.</source>
         <translation>{row}。VAD 已停用：這個檔案不存在，也沒有內附的檔案。</translation>
     </message>
     <message>
+        <source>no answer</source>
+        <translation>沒有回應</translation>
+    </message>
+    <message>
+        <source>{path} (the file set in the configuration did not answer; the shipped one is used: {shipped})</source>
+        <translation>{path}（設定的檔案沒有回應，改用內附的檔案：{shipped}）</translation>
+    </message>
+    <message>
         <source>Config file</source>
         <translation>設定檔</translation>
     </message>

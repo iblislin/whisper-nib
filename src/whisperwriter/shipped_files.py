@@ -53,11 +53,20 @@ _answers = {}       # key -> its last answer
 _silent = set()     # keys that once did not answer in time: nobody waits for them again
 
 
+def _below_install_folder(path):
+    install = os.path.normcase(os.path.abspath(app_paths.install_dir()))
+    return os.path.normcase(os.path.abspath(path)).startswith(os.path.join(install, ''))
+
+
 def is_there(path, check=None):
-    """check(path) (os.path.exists), or None while there is no answer. The look runs on a
-    thread of its own and is waited for PROBE_WAIT_S, once: a share that does not answer can
-    take a minute."""
+    """check(path) (os.path.exists), or None while there is no answer. Only False means the
+    file is not there: a sleeping disk or a busy computer answers late, so never read None as
+    missing. A file of this install is looked at directly. Any other look runs on a thread of
+    its own and is waited for PROBE_WAIT_S, once: a share that does not answer can take a
+    minute."""
     check = check or os.path.exists
+    if _below_install_folder(path):
+        return check(path)
     key = (check.__name__, path)
 
     def look():
@@ -197,7 +206,7 @@ def missing(model_options):
         configured = section.get(key)
         if not configured or (key == 'vad_model_path' and not local.get('vad_filter')):
             continue
-        if not is_there(app_paths.resolve_install_path(configured)) and shipped(key) is None:
+        if is_there(app_paths.resolve_install_path(configured)) is False and shipped(key) is None:
             out.append(key)
     return out
 
