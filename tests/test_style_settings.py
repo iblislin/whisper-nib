@@ -64,10 +64,15 @@ class TheValues(unittest.TestCase):
         self.assertEqual(style_from(OWN.get), LabelStyle(round=True, wave=False, ripples=True,
                                                          irregularity=0.4))
 
-    def test_the_bar_takes_nothing_from_the_ripples(self):
-        self.assertFalse(style_from({**OWN, STYLE: 'bar'}.get).ripples)
-        self.assertFalse(style_from({**OWN, STYLE: 'bar'}.get).round)
-        self.assertTrue(style_from({**OWN, STYLE: 'bar'}.get).wave)
+    def test_the_bar_takes_nothing_from_the_ripples_and_always_has_a_waveform(self):
+        for waveform in ('none', 'time'):
+            self.assertEqual(style_from({**OWN, STYLE: 'bar', WAVEFORM: waveform}.get), BAR)
+
+    def test_the_spectrum_is_a_choice_for_every_style(self):
+        for name in STYLES:
+            style = style_from({**OWN, STYLE: name, WAVEFORM: 'spectrum'}.get)
+            self.assertEqual((style.wave, style.spectrum, style.round), (True, True, name != 'bar'))
+            self.assertEqual(parts_of(style)[WAVEFORM], 'spectrum')
 
     def test_ripples_off_leave_no_trace_of_their_shape(self):
         style = style_from({**OWN, RIPPLES: False, FOLLOW: True}.get)
@@ -151,10 +156,27 @@ class TheWindow(unittest.TestCase):
 
     def test_with_the_bar_the_ripples_are_greyed_and_a_line_says_why(self):
         w = self.window(**{STYLE: 'bar', CUSTOM: True})
-        self.assertFalse(self.usable(w) & {RIPPLES, WAVES, FOLLOW})
+        self.assertEqual(self.usable(w), {WAVEFORM})
         self.assertIn('長條', self.panel.note.text())
         self.assertIn('長條沒有漣漪', w.settings[RIPPLES].field.disabled_reason())
-        self.assertTrue(self.panel.back.isHidden())
+
+    def test_the_bar_offers_time_or_spectrum_and_its_card_shows_the_choice(self):
+        w = self.window(**{STYLE: 'bar', CUSTOM: True, WAVES: 40})
+        waveform = w.settings[WAVEFORM]
+        self.assertEqual(waveform.shown_options(), ['time', 'spectrum'])
+        waveform.widget.set_value('spectrum')
+        self.assertEqual(self.picture(), LabelStyle(spectrum=True))
+        self.assertTrue(self.panel.back.isEnabled())
+        self.panel.back.click()
+        self.assertEqual((waveform.value(), self.picture()), ('time', BAR))
+        self.assertEqual(w.settings[WAVES].value(), 40)     # the ripples' settings are left alone
+        self.cards.set_value('ring')
+        self.assertEqual(waveform.shown_options(), ['none', 'time', 'spectrum'])
+
+    def test_a_stored_none_reads_as_time_with_the_bar(self):
+        w = self.window(**{**OWN, STYLE: 'bar'})
+        self.assertEqual(w.settings[WAVEFORM].widget.value(), 'time')
+        self.assertEqual((w.settings[WAVEFORM].value(), w.unapplied_settings()), ('none', []))
 
     def test_ripples_off_grey_what_shapes_them(self):
         w = self.window(**{STYLE: 'ring', CUSTOM: True})

@@ -1740,20 +1740,28 @@ class Misc(Section):
         description=(
             'Start from the chosen style and change its parts. The picture of the chosen style '
             'shows the result.'))
-    status_waveform: Literal['none', 'time'] = Field(
+    status_waveform: Literal['none', 'time', 'spectrum'] = Field(
         'time', title='Waveform',
         json_schema_extra=ui(
             apply='live', portability=PORTABLE, tab='recording_options', section=FEEDBACK,
             display_after='misc.status_style_custom',
-            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM, ROUND_STYLE],
+            applies_when=[STATUS_WINDOW_ON, STYLE_CUSTOM],
+            option_when={'none': [ROUND_STYLE]},        # the bar always has a waveform
+            option_same_as={'none': (BAR_STYLE, 'time')},
             option_labels={
                 'none': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'None'),
-                'time': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Time')},
+                'time': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Time'),
+                'spectrum': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Spectrum')},
             option_help={
                 'none': QT_TRANSLATE_NOOP('config:misc.status_waveform', 'No waveform.'),
                 'time': QT_TRANSLATE_NOOP('config:misc.status_waveform',
-                                          'How loud the last 3 seconds were.')}),
-        description='What the bars of the status window show while you speak.')
+                                          'How loud the last 3 seconds were.'),
+                'spectrum': QT_TRANSLATE_NOOP(
+                    'config:misc.status_waveform',
+                    'How loud the low and the high sounds are at this moment.')}),
+        description=(
+            'What the bars of the status window show while you speak. What they show is never '
+            'stored or written to a log.'))
     status_ripples: bool = Field(
         True, title='Ripples',
         json_schema_extra=ui(

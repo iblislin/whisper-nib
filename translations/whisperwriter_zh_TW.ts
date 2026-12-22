@@ -852,6 +852,10 @@ Without a compositor (some Linux desktops) the ripples cannot be drawn. A white 
         <translation>時間</translation>
     </message>
     <message>
+        <source>Spectrum</source>
+        <translation>頻譜</translation>
+    </message>
+    <message>
         <source>No waveform.</source>
         <translation>不顯示波形。</translation>
     </message>
@@ -860,12 +864,16 @@ Without a compositor (some Linux desktops) the ripples cannot be drawn. A white 
         <translation>最近 3 秒的音量。</translation>
     </message>
     <message>
+        <source>How loud the low and the high sounds are at this moment.</source>
+        <translation>這一刻低音到高音各有多大聲。</translation>
+    </message>
+    <message>
         <source>Waveform</source>
         <translation>波形</translation>
     </message>
     <message>
-        <source>What the bars of the status window show while you speak.</source>
-        <translation>說話時，狀態視窗裡的波形顯示什麼。</translation>
+        <source>What the bars of the status window show while you speak. What they show is never stored or written to a log.</source>
+        <translation>說話時，狀態視窗裡的波形顯示什麼。這些內容不會儲存，也不會寫進記錄檔。</translation>
     </message>
 </context>
 <context>
@@ -4951,8 +4959,8 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
 <context>
     <name>style_parts</name>
     <message>
-        <source>The bar has no parts to combine. Choose one of the round styles above.</source>
-        <translation>長條沒有可以搭配的部分。請先在上面選一種圓形的樣式。</translation>
+        <source>The bar has no ripples; only its waveform can be changed.</source>
+        <translation>長條沒有漣漪，只能更換波形的種類。</translation>
     </message>
     <message>
         <source>This is {style} as it is. Change a part below to make it your own.</source>

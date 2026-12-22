@@ -61,6 +61,33 @@ def stressed_speech_stream(seed=0):
             yield rng.uniform(0.03, 0.05) ** 2
 
 
+class InventedBands:
+    """The spectrum that goes with an invented level (#255): humps where the vowels have theirs,
+    and now and then one far to the right for an s. Every few blocks another sound begins. From the
+    maintainer's draft."""
+
+    def __init__(self, bands, seed=0):
+        self._bands = bands
+        self._rng = random.Random(seed)
+        self._left = 0
+        self._humps = []            # (middle, width, height) in bands
+
+    def next(self, level):
+        """The heights (0..1) of the bands for a block whose peak is `level`."""
+        rng = self._rng
+        self._left -= 1
+        if self._left <= 0:
+            self._left = rng.randint(5, 9)
+            if rng.random() < 0.25:
+                self._humps = [(rng.uniform(19, 24), 4, 0.95), (10, 5, 0.25)]
+            else:
+                self._humps = [(rng.uniform(1.5, 3.5), 1.6, 0.75), (rng.uniform(4, 8), 1.7, 1.0),
+                               (rng.uniform(11, 17), 2.2, 0.8), (rng.uniform(19, 22), 2.6, 0.45)]
+        shape = [max([0.12] + [height * math.exp(-((band - middle) / width) ** 2 / 2)
+                               for middle, width, height in self._humps]) for band in range(self._bands)]
+        return tuple(min(1.0, 1.15 * level ** 0.5 * part * rng.uniform(0.7, 1.3)) for part in shape)
+
+
 def speech_like_levels(n, seed=0, block_s=DEFAULT_BLOCK_S):
     """The first n levels of speech_like_stream(seed, block_s)."""
     return list(islice(speech_like_stream(seed, block_s), n))

@@ -24,7 +24,7 @@ from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
 
 NO_PARTS = QT_TRANSLATE_NOOP(
-    'style_parts', 'The bar has no parts to combine. Choose one of the round styles above.')
+    'style_parts', 'The bar has no ripples; only its waveform can be changed.')
 AS_IT_IS = QT_TRANSLATE_NOOP(
     'style_parts', 'This is {style} as it is. Change a part below to make it your own.')
 YOUR_OWN = QT_TRANSLATE_NOOP('style_parts', 'Your own combination, started from {style}.')
@@ -93,7 +93,6 @@ class StyleParts(QWidget):
         else:
             text = tr(YOUR_OWN if changed else AS_IT_IS).format(style=name)
         self.note.setText(text)
-        self.back.setVisible(preset.round)
         self.back.setEnabled(changed)
 
 

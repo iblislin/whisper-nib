@@ -133,7 +133,7 @@ FIELDS = (
     QT_TRANSLATE_NOOP('config:misc.status_style_custom', 'Advanced: combine the parts yourself'),
     QT_TRANSLATE_NOOP('config:misc.status_style_custom', 'Start from the chosen style and change its parts. The picture of the chosen style shows the result.'),
     QT_TRANSLATE_NOOP('config:misc.status_waveform', 'Waveform'),
-    QT_TRANSLATE_NOOP('config:misc.status_waveform', 'What the bars of the status window show while you speak.'),
+    QT_TRANSLATE_NOOP('config:misc.status_waveform', 'What the bars of the status window show while you speak. What they show is never stored or written to a log.'),
     QT_TRANSLATE_NOOP('config:misc.status_ripples', 'Ripples'),
     QT_TRANSLATE_NOOP('config:misc.status_ripples', 'Ripples leave the round status window at the stressed syllables. In silence a weak one every few seconds shows that the recording still runs.'),
     QT_TRANSLATE_NOOP('config:misc.status_ripple_waves', 'Irregularity of the ripples'),

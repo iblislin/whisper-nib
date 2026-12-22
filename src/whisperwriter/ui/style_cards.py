@@ -19,8 +19,8 @@ from PySide6.QtGui import QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from whisperwriter.ui import motion, tokens
-from whisperwriter.ui.label_style import BAR, STYLES
-from whisperwriter.ui.preview_wave import stressed_speech_stream
+from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS, STYLES
+from whisperwriter.ui.preview_wave import InventedBands, stressed_speech_stream
 from whisperwriter.ui.rec_indicator import WAVE_PEAKS, RecIndicator, _delete_later
 from whisperwriter.ui.round_label import DIAMETER_EM
 from whisperwriter.ui.tokens import px, scaled
@@ -40,6 +40,7 @@ class PaintedLabel(RecIndicator):
         self.picture_style = style
         self.picture_scale = 1.0
         self._dpr = 1.0
+        self._voice = InventedBands(SPECTRUM_BANDS, SPEECH_SEED)
         super().__init__(platform_name='xcb', compositor_probe=lambda: compositor,
                          position_source=lambda: 'top', playful_source=lambda: False,
                          opacity_source=lambda: tokens.BADGE_BACKGROUND_OPACITY_DEFAULT_PCT,
@@ -62,6 +63,8 @@ class PaintedLabel(RecIndicator):
 
     def hear(self, level):
         self.push_level(level)
+        if self.style().spectrum:
+            self.push_bands(self._voice.next(level))
         if self.style().round:
             self._face.tick(self._disc_centre(), self._disc_radius())
 
@@ -172,7 +175,7 @@ class StyleCards(QWidget):
     def _restyle(self):
         for i, ((value, _title, _text), picture) in enumerate(zip(self._options, self.pictures)):
             style = STYLES.get(value, BAR)
-            if i == self._index and self._custom is not None and style.round:
+            if i == self._index and self._custom is not None:
                 style = self._custom
             if picture.label.picture_style != style:
                 picture.label.picture_style = style

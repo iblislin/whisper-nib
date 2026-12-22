@@ -109,7 +109,7 @@ from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
 from whisperwriter.ui.label_scale import label_scale
-from whisperwriter.ui.label_style import BAR, configured_style
+from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS as BANDS, configured_style
 from whisperwriter.ui.round_label import (
     DIAMETER_EM, RoundFace, centre_of, lay_out, text_room,
 )
@@ -254,6 +254,10 @@ WAVE_FPS = 30
 # Below this many device px for a bar and its gap, the bars are drawn on whole pixels (see
 # _wave_metrics). At the reference size they take 2.8, so only smaller labels are concerned.
 WAVE_MIN_PITCH_PX = 2.5
+# The spectrum (#255): how far a bar goes towards a louder value and what is left of it otherwise,
+# per 30 ms frame, and a bar's share of its place. From the maintainer's draft.
+SPECTRUM_RISE, SPECTRUM_FALL = 0.7, 0.8
+SPECTRUM_BAR_SHARE = 0.6
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
@@ -470,6 +474,7 @@ class RecIndicator(QWidget):
         self._levels = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)
         self._shown = deque([0.0] * WAVE_PEAKS, maxlen=WAVE_PEAKS)     # the bar heights drawn
         self._envelope = LevelEnvelope(DURATION_FAST_MS, WAVE_PEAK_MS)
+        self._bands = [0.0] * BANDS                  # the spectrum's bars (#255), as drawn
         self._levels_dirty = False
         self._level_timer = QTimer(self)             # the one repaint a tick, however many levels
         self._level_timer.setInterval(round(1000 / WAVE_FPS))
@@ -620,9 +625,25 @@ class RecIndicator(QWidget):
         level = min(1.0, max(0.0, float(level)))
         self._levels.append(level)
         self._shown.append(self._envelope.push(level ** 0.5))
-        self._levels_dirty = True
+        self._levels_dirty = self._levels_dirty or not self._style.spectrum     # else push_bands says
         if self._style.round:
             self._face.push(level ** 0.5)
+
+    @Slot(object)
+    def push_bands(self, heights):
+        """How loud each band of the voice is now (voice_spectrum.BandMeter, from the recorder's
+        `bandsSignal`), for a style that shows the spectrum: fast up, slowly down. Like the levels
+        only stored; the timer repaints."""
+        if not self._wave or not self._style.spectrum:
+            return
+        self._bands = [old + (new - old) * SPECTRUM_RISE if new > old else max(new, old * SPECTRUM_FALL)
+                       for old, new in zip(self._bands, heights)]
+        self._levels_dirty = True
+        self._face.bands_moved()
+
+    def bands(self):
+        """The heights (0..1) of the spectrum's bars, low sounds first."""
+        return list(self._bands)
 
     # -- streaming partial text (#66 option B, M0) -----------------------------------------
 
@@ -1287,7 +1308,10 @@ class RecIndicator(QWidget):
                 left = round(left * dpr) / dpr
             rect = QRectF(left, inset, wave_w,
                           self.height() - 2 * inset)
-            paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
+            if self._style.spectrum:
+                self._paint_bands(painter, rect, text_color)
+            else:
+                paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
             if self._partial:
                 muted = QColor(text_color)
                 muted.setAlphaF(muted.alphaF() * PARTIAL_TEXT_OPACITY)
@@ -1295,6 +1319,20 @@ class RecIndicator(QWidget):
                 painter.drawText(QPointF(self._partial_x(x, em), self._text_baseline()),
                                  self._partial)
         self._paint_progress(painter)
+
+    def _paint_bands(self, painter, rect, color):
+        """The spectrum in the bar's waveform area (#255): one bar per band, low sounds left, growing
+        up and down from the middle line, on whole device pixels."""
+        dpr = self.devicePixelRatioF()
+        pitch = max(2, int(rect.width() * dpr / len(self._bands)))
+        thick = max(1, round(pitch * SPECTRUM_BAR_SHARE)) / dpr
+        left = round((rect.left() + (rect.width() - pitch * len(self._bands) / dpr) / 2) * dpr) / dpr
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        for i, level in enumerate(self._bands):
+            height = max(thick, level * rect.height())
+            painter.drawRoundedRect(QRectF(left + i * pitch / dpr, rect.center().y() - height / 2,
+                                           thick, height), thick / 2, thick / 2)
 
     # -- the round styles (#255) ----------------------------------------------------------
 
@@ -1350,7 +1388,8 @@ class RecIndicator(QWidget):
             mark = _over(self.text_color(), self.background_color())
             progress = None if self._progress is None else self._progress_shown
             self._face.paint(painter, centre, radius, self._label_fill(), mark,
-                             shown=self._shown if self._wave else (), progress=progress)
+                             shown=self._shown if self._wave else (), progress=progress,
+                             bands=self._bands)
             return
         accent = _rgba(self._accent)
         self._face.paint(painter, centre, radius, self._label_fill(), accent, ring=accent)
@@ -1584,6 +1623,7 @@ class RecIndicator(QWidget):
         self._shown.extend([0.0] * WAVE_PEAKS)
         self._envelope.reset()
         self._levels_dirty = False
+        self._bands = [0.0] * BANDS
         self._background = background
         self._text = text
         self._icon_name = icon_name

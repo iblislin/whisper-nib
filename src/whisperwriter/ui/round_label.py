@@ -48,7 +48,9 @@ WAVE_QUIET = 0.07               # a level below this has no bar
 WAVE_PEN = 0.0125               # share of the diameter
 WAVE_FRESH = 5                  # the newest bars are fully white, the oldest has WAVE_OLDEST left
 WAVE_OLDEST = 0.2
-RING_RADIUS = 0.77              # the progress ring, and its width as a share of the diameter
+SPECTRUM_PEN = 0.026            # share of the diameter
+SPECTRUM_LEAST = 0.02           # a silent band's height: the ring is there before the first word
+RING_RADIUS = 0.77             # the progress ring, and its width as a share of the diameter
 RING_PEN = 0.05
 LEVEL_BASE = 0.73               # the level ring's inner edge; its width in shares of the radius
 LEVEL_THIN, LEVEL_THICK = 0.03, 0.21
@@ -109,7 +111,7 @@ class RoundFace:
     def push(self, height):
         """One level, as high as its bar is drawn (0..1)."""
         self._heard += 1
-        self._dirty = True
+        self._dirty = self._dirty or not self.style.spectrum
         self._loudest = max(self._loudest, min(1.0, self.trigger.loudness(height)))
         start = self.trigger.push(height)
         if start is None or not self.outward:
@@ -121,6 +123,10 @@ class RoundFace:
         irregularity = irregularity_of(start.loudness, self.style.irregularity,
                                        self.style.follows_voice)
         self.ripples.append(Ripple(start, irregularity, now, self._rng))
+
+    def bands_moved(self):
+        """The bars of the spectrum have new heights (RecIndicator.push_bands)."""
+        self._dirty = True
 
     def tick(self, centre, radius):
         """One frame of the repaint timer: the part of the window that looks different now (a
@@ -167,9 +173,10 @@ class RoundFace:
 
     # -- painting ------------------------------------------------------------------------------
 
-    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None):
+    def paint(self, painter, centre, radius, fill, mark, shown=(), ring=None, progress=None, bands=()):
         """The label around `centre`. `fill`: the disc's colour (with its opacity), `mark`: the
-        logo's. Recording: `shown`, the bars' heights, oldest first. Otherwise `ring` is the colour of
+        logo's. Recording: `shown`, the bars' heights, oldest first, and `bands`, the heights of the
+        spectrum, low sounds first, which a style with a spectrum shows instead. Otherwise `ring` is the colour of
         the ring around the logo, or None for the track of the progress, with `progress` 0..1 of
         it filled."""
         dpr = painter.device().devicePixelRatioF()
@@ -181,7 +188,9 @@ class RoundFace:
         disc = self._disc_pixmap(radius, dpr, fill, mark, LOGO_HEIGHT if alone else LOGO_HEIGHT_IN_RING)
         half = disc.width() / dpr / 2
         painter.drawPixmap(QPointF(centre.x() - half, centre.y() - half), disc)
-        if recording and self.shows_wave():
+        if recording and self.shows_wave() and self.style.spectrum:
+            self._paint_spectrum(painter, centre, radius, bands)
+        elif recording and self.shows_wave():
             self._paint_wave(painter, centre, radius, shown)
         elif recording and self.shows_level_ring():
             width = radius * (LEVEL_THIN + (LEVEL_THICK - LEVEL_THIN) * self._level)
@@ -236,6 +245,20 @@ class RoundFace:
             painter.drawLine(QPointF(centre.x() + dx * base, centre.y() + dy * base),
                              QPointF(centre.x() + dx * (base + height),
                                      centre.y() + dy * (base + height)))
+
+    def _paint_spectrum(self, painter, centre, radius, bands):
+        """One bar per band on each side, low sounds at the top, high ones at the bottom."""
+        base, tall = WAVE_BASE * radius, WAVE_HEIGHT * radius
+        pen = QPen(qcolor(WHITE), max(2.0, SPECTRUM_PEN * 2 * radius))
+        pen.setCapStyle(Qt.FlatCap)
+        painter.setPen(pen)
+        for i, height in enumerate(bands):
+            angle = math.pi * (i + 0.5) / len(bands)
+            far = base + tall * max(SPECTRUM_LEAST, height)
+            for side in (1, -1):
+                dx, dy = side * math.sin(angle), -math.cos(angle)
+                painter.drawLine(QPointF(centre.x() + dx * base, centre.y() + dy * base),
+                                 QPointF(centre.x() + dx * far, centre.y() + dy * far))
 
     def _directions(self, count):
         """The unit vectors of `count` places around the circle, from 12 o'clock, clockwise."""

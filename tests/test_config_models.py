@@ -885,8 +885,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.status_style': {'misc.status_indicator'},           # #255
         'misc.status_style_custom': {'misc.status_indicator'},    # #255
         # #255: the parts show while the user combines them; the bar has none of them
-        'misc.status_waveform': {'misc.status_indicator', 'misc.status_style_custom',
-                                 'misc.status_style'},
+        'misc.status_waveform': {'misc.status_indicator', 'misc.status_style_custom'},
         'misc.status_ripples': {'misc.status_indicator', 'misc.status_style_custom',
                                 'misc.status_style'},
         **{f'misc.{k}': {'misc.status_indicator', 'misc.status_style_custom', 'misc.status_style',

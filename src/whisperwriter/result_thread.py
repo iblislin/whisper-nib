@@ -159,6 +159,16 @@ def start_preview(recorder):
         lambda take, text: recorder.partialSignal.emit(take, shown.partial(text)))
 
 
+def start_spectrum(recorder):
+    """The measure of the take's spectrum (#255), or None unless the label shows one. The recorder
+    feeds it on its own thread, never in the audio callback. What it measures goes to the label by
+    `bandsSignal` and nowhere else: it is never logged or stored."""
+    if not recorder.wants_bands:
+        return None
+    from whisperwriter.voice_spectrum import BandMeter
+    return BandMeter()
+
+
 def peak_level(block):
     """The loudest sample of a block's first channel as 0..1 (int16 full scale = 1.0).
 
@@ -177,6 +187,10 @@ class ResultThread(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    # #255: how loud each band of the voice is in each 30 ms frame (voice_spectrum.BandMeter), only
+    # with `wants_bands`, which main.py sets before the start when the label shows the spectrum
+    bandsSignal = Signal(object)
+    wants_bands = False
     # #66 option B (M0): what the streaming model has heard so far, for the REC label's grey
     # text; only with misc.streaming_partials on (streaming_partials.py), never typed. The int is
     # the take's id (streaming_partials.begin_take): the label drops a partial of an older take
@@ -335,6 +349,7 @@ class ResultThread(QThread):
         # #66 option B (M0) / #71: None unless a preview setting is on and its model is in place;
         # it gets each kept frame as well, the take itself is unchanged.
         partials = start_preview(self)
+        spectrum = start_spectrum(self)
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
@@ -358,6 +373,8 @@ class ResultThread(QThread):
                         frames.append(frame)
                         if partials is not None:
                             partials.feed(frame)
+                        if spectrum is not None:
+                            self.bandsSignal.emit(spectrum.feed(frame))
                         if max_frames and len(frames) >= max_frames:
                             ConfigManager.console_print('Maximum duration reached.')
                             ended = True
@@ -497,6 +514,8 @@ class ContinuousRecorder(QThread):
     statusSignal = Signal(str)
     resultSignal = Signal(str)
     levelSignal = Signal(float)      # peak of each 30 ms block, 0..1, for the REC label's waveform
+    bandsSignal = Signal(object)     # #255: the spectrum of each frame, as ResultThread.bandsSignal
+    wants_bands = False
     timingSignal = Signal(object)    # #26: one segment's timing, as ResultThread.timingSignal
     partialSignal = Signal(int, str)    # #66 (M0): (take id, the segment so far), as ResultThread's
     previewSignal = Signal(int, str, str)   # #71: (take id, final, provisional), as ResultThread's
@@ -616,6 +635,7 @@ class ContinuousRecorder(QThread):
         leftover = np.zeros(0, dtype=np.int16)
         # #66 option B (M0) / #71: preview of the segment being recorded; starts over at each cut.
         partials = start_preview(self)
+        spectrum = start_spectrum(self)
         try:
             # #76: --simulate-error dead-mic swaps in a stream that never calls back
             open_stream = simulate.DeadInputStream if simulate.take('dead-mic') else sd.InputStream
@@ -636,6 +656,8 @@ class ContinuousRecorder(QThread):
                         frame, leftover = leftover[:frame_len], leftover[frame_len:]
                         if partials is not None:
                             partials.feed(frame)
+                        if spectrum is not None:
+                            self.bandsSignal.emit(spectrum.feed(frame))
                         segment = cutter.feed(frame)
                         if segment is not None:
                             # #208: the preview of the next segment and the transcription of

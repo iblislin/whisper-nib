@@ -873,7 +873,10 @@ the first engine is still loading (`_engine_loading`, default False; #50).
   as `result_thread`.
 - Connections, in this order, all to attributes looked up on `self` now: `statusSignal` →
   `update_tray_status`, then `note_status`; if `rec_indicator` is truthy: `statusSignal` →
-  `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level` and `partialSignal` →
+  `rec_indicator.updateStatus`, `levelSignal` → `rec_indicator.push_level`, `bandsSignal` →
+  `rec_indicator.push_bands` (#255: the spectrum of each frame; both recorders have the signal, it emits only with
+  `wants_bands`, which is set here, before the start, from `label_style.configured_style().spectrum`; without the
+  label it stays False) and `partialSignal` →
   `rec_indicator.set_partial` (#66 M0: the grey partial text, `(take id, text)`; both recorders have the signal, it
   emits only with `misc.streaming_partials` on) and `previewSignal` → `rec_indicator.set_preview` (#71: the live
   Whisper preview, `(take id, final, provisional)`; both recorders have the signal, it emits only with

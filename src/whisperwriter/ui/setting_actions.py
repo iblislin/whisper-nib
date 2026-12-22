@@ -98,8 +98,10 @@ from whisperwriter.ui.tokens import ACTION_GAP_EM, BADGE_BACKGROUND_OPACITY_DEFA
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui import skill_buttons
-from whisperwriter.ui.label_style import BAR, configured_style, style_from
-from whisperwriter.ui.preview_wave import speech_like_stream, stressed_speech_stream
+from whisperwriter.ui.label_style import BAR, SPECTRUM_BANDS, configured_style, style_from
+from whisperwriter.ui.preview_wave import (
+    InventedBands, speech_like_stream, stressed_speech_stream,
+)
 from whisperwriter.ui.rec_indicator import WAVE_PEAK_MS, WAVE_PEAKS, RecIndicator
 
 CONTEXT = 'setting_actions'
@@ -156,6 +158,7 @@ class StatusPreview:
         self.position = None
         self.opacity = BADGE_BACKGROUND_OPACITY_DEFAULT_PCT
         self.style = BAR
+        self._bands = InventedBands(SPECTRUM_BANDS, PREVIEW_WAVE_SEED)
         self.indicator = RecIndicator(position_source=lambda: self.position,
                                       opacity_source=lambda: self.opacity,
                                       style_source=lambda: self.style)
@@ -187,7 +190,10 @@ class StatusPreview:
     def _push_next_level(self):
         if self._levels is None:
             return
-        self.indicator.push_level(next(self._levels))
+        level = next(self._levels)
+        self.indicator.push_level(level)
+        if self.style.spectrum:
+            self.indicator.push_bands(self._bands.next(level))
 
     def hide(self):
         self.timer.stop()
