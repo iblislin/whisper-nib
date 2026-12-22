@@ -306,7 +306,9 @@ class WiringBase(unittest.TestCase):
         self.error = None
 
     def create(self):
-        self.release.wait(5)
+        # setUp's cleanup sets it, so the limit is only for a test that hangs. 5 s was over before the
+        # last tab switch on a loaded machine: the reload ended and the overlay rightly went away.
+        self.release.wait(120)
         if self.error:
             raise self.error
         return mock.Mock(name='new')
