@@ -30,9 +30,12 @@ read-only file systems (the backend does not, as in the Compose project). No pod
 path. The third-party image (the Collector) is pinned by digest; `image.digests` can pin ours.
 
 The account service shares the gateway's pod on purpose: both write one SQLite file, which needs
-one host and one mount of the volume. A broken sign-in does not take transcription down: the account
-service is only restarted when it hangs, and with `accounts.enabled` the gateway's Service sends to
-the pod even while the pod is not ready ([how to see that sign-in is down](#is-sign-in-down)).
+one host and one mount of the volume. A broken sign-in does not take transcription down: with
+`accounts.enabled` the gateway's Service sends to the pod even while the pod is not ready
+(`publishNotReadyAddresses`; [how to see that sign-in is down](#is-sign-in-down)).
+
+The cost of that: the Service also sends requests to a gateway that is **still starting**, so during
+a restart or an upgrade a client can see a short connection error instead of being held back.
 
 There is no PodDisruptionBudget: each workload is a single replica (one SQLite writer, one GPU),
 so a budget would only stop a node from being drained.
@@ -156,10 +159,8 @@ kubectl -n whisper port-forward deploy/whisper-server-gateway 18182:8002 &
 curl -fsS http://127.0.0.1:18182/health                                 # does it answer
 ```
 
-A wrong or missing Secret shows as a growing restart count; because the service has no readiness
-probe, the pod can read `2/2` for a moment after each restart, and `helm upgrade --wait` can
-succeed in such a moment. So check the restart count and the log after a change. A service that
-hangs is restarted after about a minute and a half.
+A wrong or missing Secret shows as `1/2` with a growing restart count, and `helm upgrade --wait`
+reports the release as not ready. A service that hangs is restarted after about a minute and a half.
 
 ## HTTPS through the cluster's ingress (optional)
 

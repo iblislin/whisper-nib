@@ -13,7 +13,7 @@ WhisperNib server {{ .Chart.AppVersion }} ({{ .Values.image.variant }}).
 {{- if .Values.accounts.enabled }}
 
 Sign-in can be down while transcription works. To check it:
-     kubectl -n {{ .Release.Namespace }} get pods          # the gateway pod: 2/2 and no restarts
+     kubectl -n {{ .Release.Namespace }} get pods          # the gateway pod should be 2/2
      kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "ws.fullname" . }}-gateway -c accounts
 {{- end }}
 {{- if .Values.backend.allowCpu }}

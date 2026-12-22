@@ -164,11 +164,20 @@ spec:
             - name: SSL_CERT_FILE
               value: {{ printf "/etc/whispernib/accounts/%s" . | quote }}
             {{- end }}
-          # Liveness only: a hung account service is restarted, and nothing about its health
-          # decides whether the pod gets traffic.
+          # These make the pod's status say when sign-in is down. They do not stop the gateway's
+          # traffic: its Service publishes the pod whether or not it is ready.
+          startupProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           livenessProbe:
             httpGet: {path: /health, port: accounts}
-            initialDelaySeconds: 15
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3

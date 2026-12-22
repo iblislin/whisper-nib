@@ -317,9 +317,7 @@ class RenderedSecurityTests(unittest.TestCase):
     def test_the_account_service_does_not_decide_whether_the_gateway_gets_traffic(self):
         objects = golden('full')
         accounts = container(objects, 'whisper-server-gateway', 'accounts')
-        self.assertNotIn('readinessProbe', accounts)
-        self.assertNotIn('startupProbe', accounts)          # it gates readiness too
-        self.assertIn('livenessProbe', accounts)            # still restarted when it hangs
+        self.assertIn('readinessProbe', accounts)           # the pod's status tells the truth
         self.assertIs(objects[('Service', 'whisper-server-gateway')]['spec']
                       ['publishNotReadyAddresses'], True)
         self.assertNotIn('publishNotReadyAddresses',
@@ -338,9 +336,7 @@ class RenderedSecurityTests(unittest.TestCase):
             self.assertEqual(c['ports'][0]['containerPort'], port)
             dockerfile = read(os.path.join(REPO, 'deploy', 'images', name, 'Dockerfile'))
             self.assertIn(f"http://127.0.0.1:{port}/health", dockerfile)
-            probes = ('livenessProbe',) if name == 'accounts' else (
-                'startupProbe', 'readinessProbe', 'livenessProbe')
-            for probe in probes:
+            for probe in ('startupProbe', 'readinessProbe', 'livenessProbe'):
                 self.assertEqual(c[probe]['httpGet']['path'], '/health', (name, probe))
         backend = container(objects, 'whisper-server-backend', 'backend')
         self.assertIn("create_connection(('127.0.0.1', 8000)",
