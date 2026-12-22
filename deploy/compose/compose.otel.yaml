@@ -40,6 +40,8 @@ services:
     environment:
       # Where the Collector sends what it receives: the standard variable, read by collector.yaml.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_COLLECTOR_EXPORT_ENDPOINT:?set OTEL_COLLECTOR_EXPORT_ENDPOINT, see .env.example}
+      # none (the default) or gzip, for a backend far away (README.md, "Telemetry").
+      OTEL_EXPORTER_OTLP_COMPRESSION: ${OTEL_EXPORTER_OTLP_COMPRESSION:-none}
     volumes:
       - ./otel/collector.yaml:/etc/otelcol/collector.yaml:ro
     networks:

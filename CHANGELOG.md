@@ -8,6 +8,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 ## 未發佈
 
 - **轉寫伺服器的 Helm chart（Kubernetes）**（#42，尚未發佈）：`deploy/helm/whisper-server/` 安裝的內容和 Compose 專案一樣：gateway、一個指定使用一張 GPU 的後端，以及選用的帳號服務、經由叢集 ingress 的 HTTPS、OpenTelemetry Collector。金鑰和密碼只來自你事先建立的 Kubernetes Secret；每個 pod 都以 UID 10001、不帶任何 capability 執行；NetworkPolicy 讓只有 gateway 連得到後端，後端連不出去。安裝、升級與退版的步驟在 `deploy/helm/README.md`。CI 在 chart 或伺服器有變動時，在 kind 叢集上用 CPU 實際安裝一次；**還沒有在有 GPU 的叢集上跑過**。release 流程會打包並檢查 chart，但要維護者把 repository 變數 `PUBLISH_HELM_CHART` 設成 `true` 才會附到 release 上。
+- **Compose 的遙測：`OTEL_EXPORTER_OTLP_COMPRESSION` 現在傳得到 Collector**：README 說把它設成 `gzip` 可以壓縮送往遠端的資料，但 `compose.otel.yaml` 沒有把這個變數傳進 Collector，寫在 `.env` 裡沒有任何效果。現在會傳進去，預設仍然是不壓縮（`none`）。
 
 ## 0.3.6-rc.1
 
