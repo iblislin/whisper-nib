@@ -3,7 +3,8 @@ license: apache-2.0
 language:
 - zh
 - en
-base_model: openai/whisper-large-v3-turbo
+base_model: iblislin/whisper-turbo-zhtw-ggml
+base_model_relation: adapter
 pipeline_tag: automatic-speech-recognition
 library_name: whisper.cpp
 tags:
