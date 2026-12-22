@@ -25,6 +25,8 @@ in the text (the gateway runs it on a stranger's text; tests/test_numerals.py Li
 import re
 
 _NUMERAL_CHARS = '零〇一二兩三四五六七八九十百千萬億'
+# The same before OpenCC, where they may be Simplified (the live preview, preview_text.py)
+RAW_NUMERAL_CHARS = _NUMERAL_CHARS + '两万亿'
 _DIGIT_VALUE = {'零': 0, '〇': 0, '一': 1, '二': 2, '兩': 2, '三': 3, '四': 4, '五': 5,
                 '六': 6, '七': 7, '八': 8, '九': 9}
 _SMALL_UNIT = {'十': 10, '百': 100, '千': 1000}

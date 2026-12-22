@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import windows_workflow  # noqa: E402
 
 from whisperwriter import app_paths, models, updater  # noqa: E402
 
@@ -369,7 +370,7 @@ class Workflow(unittest.TestCase):
     def setUpClass(cls):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.text = f.read()
-        cls.steps = yaml.safe_load(cls.text)['jobs']['msi']['steps']
+        cls.steps = windows_workflow.steps(yaml.safe_load(cls.text))
         cls.names = [s.get('name', '') for s in cls.steps]
 
     def step(self, prefix):

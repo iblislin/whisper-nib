@@ -1,0 +1,19 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: whisper-server
+description: >-
+  WhisperNib transcription server: the gateway (API keys, limits, post-processing) in front of one
+  decoding backend, with an optional account service and OpenTelemetry Collector.
+type: application
+# The app, the images and this chart carry one version number (server/DESIGN-deploy.md).
+# tests/test_helm_chart.py keeps both equal to pyproject.toml; the release packages the chart with
+# the version of the tag.
+version: 0.3.0
+appVersion: "0.3.0"
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/iblislin/whisper-nib
+sources:
+  - https://github.com/iblislin/whisper-nib
+annotations:
+  licenses: Apache-2.0

@@ -1468,7 +1468,9 @@ class StatusFactsSpec(Base):
                                       'last_transcription_s', 'last_audio_s',
                                       'last_output_tokens', 'last_api_timing', 'reloading',
                                       'load_stage_text', 'load_percent', 'first_load',
-                                      'engine_failure', 'path_problems'})
+                                      'engine_failure', 'path_problems',
+                                      'preview_problem'})       # #208
+        self.assertEqual(facts['preview_problem'], '')          # the preview is off
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
         self.assertIsNone(facts['engine_failure'])      # #62: only after a failed build
 
@@ -1578,7 +1580,12 @@ class RuntimeFactsSpec(Base):
     def test_the_keys(self):
         facts = self.facts()
         self.assertEqual(set(facts), {'key_listener_backend', 'activation_keys', 'correction_hotkey',
-                                      'input_devices', 'default_input', 'gpu', 'mode'})
+                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on'})
+
+    def test_what_the_windows_run_on_comes_from_qts_platform(self):      # #236
+        with mock.patch.dict(os.environ, {'XDG_SESSION_TYPE': 'wayland'}), \
+                mock.patch.object(main.QApplication, 'platformName', return_value='xcb'):
+            self.assertEqual(self.facts()['windows_on'], 'xwayland')
 
     def test_devices_come_from_the_sound_devices_module(self):
         facts = self.facts()

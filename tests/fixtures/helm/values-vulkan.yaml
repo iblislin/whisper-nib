@@ -1,0 +1,15 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The AMD / Intel preview.
+image:
+  variant: vulkan
+backendKey:
+  existingSecret: whisper-backend-key
+backend:
+  gpu:
+    resourceName: amd.com/gpu
+  supplementalGroups: [109]
+vulkan:
+  apiKeysSecret:
+    existingSecret: whisper-backend-keys-json
+  modelsClaim: whisper-localai-models

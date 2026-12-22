@@ -5,7 +5,10 @@
 # Run a built AppImage on clean systems (#33, docs/linux-appimage.md):
 #
 #   packaging/linux/smoke/run.sh --image FILE --version X.Y.Z --native DIR --out DIR
-#                                [--cache DIR] [--mirror UBUNTU_MIRROR] [DISTRIBUTION...]
+#                                [--cache DIR] [--mirror UBUNTU_MIRROR] [--reuse-images]
+#                                [DISTRIBUTION...]
+#   packaging/linux/smoke/run.sh --images-only --image-cache DIR [--mirror M] [DISTRIBUTION...]
+#   packaging/linux/smoke/run.sh --base-of display|DISTRIBUTION
 #
 # DISTRIBUTION: ubuntu-22.04 ubuntu-24.04 debian-12 fedora (default: all four). --native is
 # build-native.sh's output (jfk.wav, and a whisper-server for API mode). For each one: the start in
@@ -17,11 +20,20 @@
 # on a real desktop is listed in docs/linux-appimage.md. Needs docker and python3. Everything it
 # starts carries its own random name prefix and is removed at the end; the images
 # whispernib-smoke:* stay (they are the cache of the next run).
+#
+# For CI, which keeps the images for a week (#241): --images-only makes the images of the display
+# and of each DISTRIBUTION, loaded from DIR/NAME.tar.zst or else built and saved there;
+# --reuse-images then runs on the images that are there instead of building; --base-of prints
+# the image a smoke image is built from.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../pins.env"
 image='' version='' native='' out='' mirror='' cache="$HOME/.cache/whispernib-appimage" distros=()
+images_only='' image_cache='' reuse='' base_of=''
+declare -A base=([display]=ubuntu:24.04 [ubuntu-22.04]=ubuntu:22.04 [ubuntu-24.04]=ubuntu:24.04
+                 [debian-12]=debian:12 [fedora]=fedora:latest)
+usage() { sed -n '/^#   packaging/,/^# DISTRIBUTION/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --image) image="$(realpath "$2")"; shift 2 ;;
@@ -30,16 +42,41 @@ while [ $# -gt 0 ]; do
         --out) mkdir -p "$2"; out="$(realpath "$2")"; shift 2 ;;
         --cache) mkdir -p "$2"; cache="$(realpath "$2")"; shift 2 ;;
         --mirror) mirror="$2"; shift 2 ;;
-        -*) sed -n '6,20p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+        --images-only) images_only=1; shift ;;
+        --image-cache) mkdir -p "$2"; image_cache="$(realpath "$2")"; shift 2 ;;
+        --reuse-images) reuse=1; shift ;;
+        --base-of) base_of="$2"; shift 2 ;;
+        -*) usage ;;
         *) distros+=("$1"); shift ;;
     esac
 done
-[ -n "$image" ] && [ -n "$version" ] && [ -n "$native" ] && [ -n "$out" ] \
-    || { sed -n '6,20p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+if [ -n "$base_of" ]; then printf '%s\n' "${base[$base_of]:?no smoke image $base_of}"; exit 0; fi
+if [ -n "$images_only" ]; then
+    [ -n "$image_cache" ] || usage
+else
+    [ -n "$image" ] && [ -n "$version" ] && [ -n "$native" ] && [ -n "$out" ] || usage
+fi
 [ ${#distros[@]} -gt 0 ] || distros=(ubuntu-22.04 ubuntu-24.04 debian-12 fedora)
 
-declare -A base=([ubuntu-22.04]=ubuntu:22.04 [ubuntu-24.04]=ubuntu:24.04
-                 [debian-12]=debian:12 [fedora]=fedora:latest)
+build() { docker build --quiet --target "$1" --tag "$2" --build-arg UBUNTU_MIRROR="$mirror" "${@:3}" "$HERE" > /dev/null; }
+smoke_image() {     # smoke_image display|DISTRIBUTION: make whispernib-smoke:NAME
+    local name="$1" tag="whispernib-smoke:$1" file="${image_cache:+$image_cache/$1.tar.zst}"
+    if [ -n "$reuse" ] && docker image inspect "$tag" > /dev/null 2>&1; then return; fi
+    if [ -n "$file" ] && [ -f "$file" ]; then zstd -dc "$file" | docker load --quiet > /dev/null; return; fi
+    case "$name" in
+        display) build display "$tag" ;;
+        fedora) build rpm "$tag" --build-arg BASE="${base[$name]}" ;;
+        ubuntu-24.04) build deb "$tag" --build-arg BASE="${base[$name]}" \
+            --build-arg GLIB=libglib2.0-0t64 --build-arg ALSA=libasound2t64 ;;
+        *) build deb "$tag" --build-arg BASE="${base[$name]}" ;;
+    esac
+    # (renamed when complete: a cut file is never taken for the image)
+    if [ -n "$file" ]; then docker save "$tag" | zstd -T0 -q -f -o "$file.part"; mv "$file.part" "$file"; fi
+}
+if [ -n "$images_only" ]; then
+    for name in display "${distros[@]}"; do smoke_image "$name"; done
+    exit 0
+fi
 limits=(--cpus "${SMOKE_CPUS:-4}" --memory "${SMOKE_MEMORY:-6g}")
 
 # the recording and the model (OpenAI's `base`, MIT), verified on every run
@@ -59,8 +96,7 @@ with open(sys.argv[1] + '/jfk.raw', 'wb') as f:
     f.write(samples + bytes(16000 * 2 * 3))
 EOF
 
-build() { docker build --quiet --target "$1" --tag "$2" --build-arg UBUNTU_MIRROR="$mirror" "${@:3}" "$HERE" > /dev/null; }
-build display whispernib-smoke:display
+smoke_image display
 
 name="wnib-smoke-$$"
 x11="$(mktemp -d)"; chmod 1777 "$x11"
@@ -135,12 +171,7 @@ update() {      # update DISTRIBUTION RESULT_FOLDER DOCKER_OPTION...
 for distro in "${distros[@]}"; do
     echo "== $distro"
     mkdir -p "$out/$distro/selftest"; chmod 777 "$out/$distro/selftest"
-    case "$distro" in
-        fedora) build rpm "whispernib-smoke:$distro" --build-arg BASE="${base[$distro]}" ;;
-        ubuntu-24.04) build deb "whispernib-smoke:$distro" --build-arg BASE="${base[$distro]}" \
-            --build-arg GLIB=libglib2.0-0t64 --build-arg ALSA=libasound2t64 ;;
-        *) build deb "whispernib-smoke:$distro" --build-arg BASE="${base[$distro]}" ;;
-    esac
+    smoke_image "$distro"
     mounts=(-v "$image:/app.AppImage:ro" -v "$HERE:/smoke:ro" -v "$data:/data:ro"
             -v "$model:/model.bin:ro" -v "$out/$distro/selftest:/out")
 
