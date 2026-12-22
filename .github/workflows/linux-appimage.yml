@@ -7,7 +7,8 @@
 #   and Fedora containers (one job each), keeps it as an artifact for a few days. Nothing is
 #   published.
 # - push to main that changes an input of the native parts, and twice a week: only fills the caches
-#   (the native parts with the build image, the smoke test's model). A tag's run can read the
+#   (the native parts with the build image, the smoke test's model and, per ISO week, the images
+#   it runs on). A tag's run can read the
 #   caches of its own tag and of main, nothing else, so tag runs save none and main has to have
 #   them (#241). GitHub drops a cache that nothing read for 7 days.
 # - tag vX.Y.Z (or vX.Y.Z-rc.N): as workflow_dispatch, then attaches WhisperNib-<version>-x86_64.AppImage and
@@ -34,7 +35,7 @@ on:
   push:
     tags: ['v*']
     # only the caches are filled for these (the `paths` filter does not apply to tags). The list
-    # is the native cache's key below, and this file
+    # is what the keys of the native cache and of the images hash, and this file
     branches: [main]
     paths:
       - packaging/linux/Dockerfile
@@ -43,6 +44,8 @@ on:
       - packaging/linux/build-native.sh
       - packaging/linux/build.sh
       - packaging/whisper.cpp/patches/*.patch
+      - packaging/linux/smoke/Dockerfile
+      - packaging/linux/smoke/run.sh
       - .github/workflows/linux-appimage.yml
   schedule:
     - cron: '23 4 * * 1,4'     # Mondays and Thursdays: no gap reaches the 7 days
@@ -233,11 +236,11 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-  # One job per distribution of smoke/run.sh, on the file `build` made
+  # One job per distribution of smoke/run.sh, on the file `build` made. When only the caches are
+  # filled, it makes and saves that distribution's images and stops there.
   smoke:
     name: smoke (${{ matrix.distro }})
     needs: build
-    if: needs.build.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -250,19 +253,74 @@ jobs:
         with:
           persist-credentials: false
 
+      # The images of this distribution and of the display, kept for the ISO week: the test is
+      # for a bare image with the distribution's current libraries, so they are not kept longer.
+      # The key also follows what they are built from, the base image's digest included
+      - name: The smoke images' keys
+        id: images
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          set -euo pipefail
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          for name in display "$DISTRO"; do
+            base="$(packaging/linux/smoke/run.sh --base-of "$name")"
+            digest="$(docker buildx imagetools inspect "$base" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "no digest of $base" >&2; exit 1; }
+            if [ "$name" = display ]; then key=display; else key=distro; fi
+            echo "$key=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Restore the display image
+        id: display
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/smoke-images/display.tar.zst
+          key: appimage-smoke-image-display-${{ steps.images.outputs.week }}-${{ steps.images.outputs.display }}-${{ hashFiles('packaging/linux/smoke/Dockerfile', 'packaging/linux/smoke/run.sh') }}
+
+      - name: Restore the distribution's image
+        id: distro
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/smoke-images/${{ matrix.distro }}.tar.zst
+          key: appimage-smoke-image-${{ matrix.distro }}-${{ steps.images.outputs.week }}-${{ steps.images.outputs.distro }}-${{ hashFiles('packaging/linux/smoke/Dockerfile', 'packaging/linux/smoke/run.sh') }}
+
+      - name: Load or build the smoke images
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: packaging/linux/smoke/run.sh --images-only --image-cache appimage-cache/smoke-images "$DISTRO"
+
+      # (the four jobs have the display image's key in common: one of them saves it)
+      - name: Save the display image
+        if: steps.display.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/smoke-images/display.tar.zst
+          key: ${{ steps.display.outputs.cache-primary-key }}
+
+      - name: Save the distribution's image
+        if: steps.distro.outputs.cache-hit != 'true' && github.ref_type != 'tag'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: appimage-cache/smoke-images/${{ matrix.distro }}.tar.zst
+          key: ${{ steps.distro.outputs.cache-primary-key }}
+
       - name: Download the AppImage
+        if: needs.build.outputs.full == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-appimage-${{ github.run_number }}
           path: out
 
       - name: Download the smoke test's inputs
+        if: needs.build.outputs.full == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-appimage-smoke-inputs-${{ github.run_number }}
           path: .
 
       - name: It is the file the build job made
+        if: needs.build.outputs.full == 'true'
         env:
           VERSION: ${{ needs.build.outputs.version }}
           SHA256: ${{ needs.build.outputs.sha256 }}
@@ -276,6 +334,7 @@ jobs:
           zstd -dc appimage-cache/build-image.tar.zst | docker load
 
       - name: The smoke test's model
+        if: needs.build.outputs.full == 'true'
         id: model
         run: |
           set -euo pipefail
@@ -284,21 +343,24 @@ jobs:
 
       # On a miss run.sh downloads it; it checks the SHA-256 in both cases
       - name: Restore the smoke test's model
+        if: needs.build.outputs.full == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: appimage-cache/downloads/ggml-base.bin
           key: appimage-smoke-model-${{ steps.model.outputs.sha256 }}
 
       - name: Run it on a clean distribution
+        if: needs.build.outputs.full == 'true'
         env:
           VERSION: ${{ needs.build.outputs.version }}
           DISTRO: ${{ matrix.distro }}
         run: |
           packaging/linux/smoke/run.sh --image "out/WhisperNib-$VERSION-x86_64.AppImage" \
             --version "$VERSION" --native appimage-cache/native-* --cache appimage-cache --out smoke \
-            "$DISTRO"
+            --reuse-images "$DISTRO"
 
       - name: Note the pass, with the file's SHA-256
+        if: needs.build.outputs.full == 'true'
         env:
           DISTRO: ${{ matrix.distro }}
           SHA256: ${{ needs.build.outputs.sha256 }}
@@ -307,6 +369,7 @@ jobs:
           echo "$SHA256" > "passed/$DISTRO"
 
       - name: Upload the pass
+        if: needs.build.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-appimage-passed-${{ github.run_number }}-${{ matrix.distro }}
@@ -316,7 +379,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload the smoke test's logs and screenshots
-        if: always()
+        if: always() && needs.build.outputs.full == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-appimage-smoke-${{ github.run_number }}-${{ matrix.distro }}

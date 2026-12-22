@@ -298,16 +298,47 @@ class Workflow(unittest.TestCase):
 
     def test_a_push_to_main_warms_the_cache_when_an_input_of_its_key_changes(self):
         paths = self.doc[True]['push']['paths']
-        self.assertEqual(set(paths), set(self.native_key_files()) | {'.github/workflows/linux-appimage.yml'})
+        image_files = {f for key in self.image_keys().values() for f in re.findall(r"'([^']+)'", key)}
+        self.assertEqual(set(paths), set(self.native_key_files()) | image_files
+                         | {'.github/workflows/linux-appimage.yml'})
         self.assertIn('schedule', self.doc[True])
         self.assertIn('${{ github.event_name }}', self.doc['concurrency']['group'])
 
     def test_a_tag_run_saves_no_cache(self):
         saves = [s for job in self.doc['jobs'] for s in self.steps(job, 'actions/cache/save')]
-        self.assertEqual(len(saves), 2)
+        self.assertEqual(len(saves), 4)
         for step in saves:
             self.assertIn("github.ref_type != 'tag'", step['if'], step['name'])
         self.assertEqual([u for u in re.findall(r'uses: (actions/cache)@', self.text)], [])    # it saves too
+
+    def image_keys(self):
+        return {s['with']['path'].rsplit('/', 1)[1]: s['with']['key']
+                for s in self.steps('smoke', 'actions/cache/restore') if 'smoke-images/' in s['with']['path']}
+
+    def test_the_smoke_images_are_kept_for_a_week_and_follow_their_inputs(self):
+        keys = self.image_keys()
+        self.assertEqual(set(keys), {'display.tar.zst', '${{ matrix.distro }}.tar.zst'})
+        for name, key in keys.items():
+            digest = 'display' if name.startswith('display') else 'distro'
+            self.assertIn('${{ steps.images.outputs.week }}', key)
+            self.assertIn('${{ steps.images.outputs.%s }}' % digest, key)
+            self.assertIn("hashFiles('packaging/linux/smoke/Dockerfile', 'packaging/linux/smoke/run.sh')", key)
+        script = [s['run'] for s in self.doc['jobs']['smoke']['steps'] if s.get('id') == 'images'][0]
+        self.assertIn('date -u +%G-W%V', script)
+        self.assertIn('imagetools inspect', script)
+        # the digest asked for is of the image the display is built from
+        done = subprocess.run([os.path.join(LINUX, 'smoke', 'run.sh'), '--base-of', 'display'],
+                              capture_output=True, text=True, check=True)
+        self.assertIn(f'\nFROM {done.stdout.strip()} AS display\n', read('packaging', 'linux', 'smoke', 'Dockerfile'))
+
+    def test_a_run_that_only_fills_the_caches_tests_nothing_and_needs_no_gate(self):
+        steps = self.doc['jobs']['smoke']['steps']
+        self.assertNotIn('if', self.doc['jobs']['smoke'])
+        only_full = [s['name'] for s in steps if "needs.build.outputs.full == 'true'" in s.get('if', '')]
+        names = [s['name'] for s in steps]
+        self.assertEqual(only_full, names[names.index('Download the AppImage'):])
+        self.assertIn('Load or build the smoke images', names[:names.index('Download the AppImage')])
+        self.assertIn("needs.build.outputs.full == 'true'", self.doc['jobs']['smoke-gate']['if'])
 
     # #241: one smoke job per distribution, and the gate
 
@@ -322,7 +353,7 @@ class Workflow(unittest.TestCase):
         self.assertIs(jobs['smoke']['strategy']['fail-fast'], False)
         self.assertEqual(set(jobs['release']['needs']), {'build', 'smoke', 'smoke-gate'})
         self.assertNotIn('continue-on-error', self.text)
-        run = [s['run'] for s in jobs['smoke']['steps'] if 'smoke/run.sh' in s.get('run', '')]
+        run = [s['run'] for s in jobs['smoke']['steps'] if 'smoke/run.sh --image "' in s.get('run', '')]
         self.assertEqual(len(run), 1)
         self.assertIn('"$DISTRO"', run[0])
         for job in ('smoke', 'release'):
@@ -523,6 +554,42 @@ class SmokeReport(unittest.TestCase):
     def test_pasted_text(self):
         self.assertEqual(check_report.pasted_problems('for your Country.\n'), [])
         self.assertEqual(len(check_report.pasted_problems('')), 1)
+
+
+class SmokeImages(unittest.TestCase):
+    """#241: run.sh makes its images from the files CI keeps, over a docker of the test's own."""
+
+    def run_sh(self, tmp, *args, present=''):
+        docker = os.path.join(tmp, 'docker')
+        with open(docker, 'w') as f:
+            f.write('#!/bin/sh\nprintf "%s\\n" "$*" >> "$LOG"\n'
+                    'case "$1 $2" in "image inspect") [ -n "$PRESENT" ] || exit 1 ;; '
+                    '"save "*) echo "saved $2" ;; "load "*) cat > /dev/null ;; esac\n')
+        os.chmod(docker, 0o755)
+        log = os.path.join(tmp, 'log')
+        open(log, 'w').close()
+        done = subprocess.run([os.path.join(LINUX, 'smoke', 'run.sh'), *args], capture_output=True, text=True,
+                              env={'PATH': f'{tmp}:/usr/bin:/bin', 'HOME': tmp, 'LOG': log, 'PRESENT': present})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(log) as f:
+            return [line.split()[0] for line in f], done
+
+    @unittest.skipUnless(shutil.which('zstd'), 'zstd packs the kept images')
+    def test_an_image_is_built_and_saved_once_and_then_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            images = os.path.join(tmp, 'images')
+            args = ('--images-only', '--image-cache', images, 'fedora')
+            calls, _ = self.run_sh(tmp, *args)
+            self.assertEqual(calls, ['build', 'save', 'build', 'save'])
+            self.assertEqual(sorted(os.listdir(images)), ['display.tar.zst', 'fedora.tar.zst'])
+            calls, _ = self.run_sh(tmp, *args)
+            self.assertEqual(calls, ['load', 'load'])
+
+    def test_reuse_takes_the_image_that_is_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ('--images-only', '--image-cache', os.path.join(tmp, 'images'), '--reuse-images', 'debian-12')
+            calls, _ = self.run_sh(tmp, *args, present='1')
+            self.assertEqual(calls, ['image', 'image'])
 
 
 class ScriptsAndDesktopFile(unittest.TestCase):
