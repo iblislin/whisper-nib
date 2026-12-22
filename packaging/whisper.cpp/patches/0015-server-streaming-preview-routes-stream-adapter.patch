@@ -1,4 +1,4 @@
-From 208b87e4d82593de5b3f02888cb93cab74fcf982 Mon Sep 17 00:00:00 2001
+From b379845887a9bdf1dc6f92d6218a98c3ac7d2acc Mon Sep 17 00:00:00 2001
 From: Iblis Lin <iblislin@gmail.com>
 Date: Tue, 22 Dec 2026 09:40:08 +0800
 Subject: [PATCH 15/15] server : streaming preview routes (--stream-adapter)

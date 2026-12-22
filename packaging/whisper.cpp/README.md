@@ -23,7 +23,7 @@ C API（`include/whisper-stream.h`，目前 v3）。設計、驗證與數字：`
 | `0011-whisper-add-a-LoRA-adapter-to-the-block-encoder-inte.patch` | block encoder 的執行期 LoRA（內部）：q／k／v／out／mlp 兩個線性層，alpha／rank 在載入時併進 B；`whisper_encode`／`whisper_full` 完全看不到它 | `src/whisper.cpp` +379 / −22、`src/whisper-block.h` +36 |
 | `0012-whisper-stream-load-and-switch-an-encoder-adapter-wh.patch` | 串流 API v3：`whisper_stream_adapter_load`／`_free`、`whisper_stream_set_adapter`（只能在一段的開頭切換）、`ERR_ADAPTER` | `include/whisper-stream.h` +29 / −1、`src/whisper-stream.cpp` +64 |
 | `0013-examples-stream-decode-adapter-offline-pass-and-over.patch` | `whisper-stream-decode` 加 `--adapter`、`--offline`（放開後的離線整段重算）、`--overlap` | `examples/stream-decode/stream-decode.cpp` +172 / −6 |
-| `0014-whisper-do-not-free-the-caller-s-state-when-the-KV-c.patch` | 修上游的缺陷：第一次用 beam 時 self-attention 的 KV cache 要加大，配置失敗時原版把呼叫端的 state 釋放掉，之後再用或再釋放就崩潰。改成先配置新的、成功才換掉舊的（與串流無關，可以單獨送上游） | `src/whisper.cpp` +9 / −4 |
+| `0014-Fix-the-use-after-free-when-the-KV-cache-re-allocati.patch` | **上游 master 的 `9f255e3b`（#4218）原樣 cherry-pick；下一個含它的 whisper.cpp 版本就可以拿掉**。第一次用 beam 時 self-attention 的 KV cache 要加大，配置失敗時 v1.9.6 把呼叫端的 state 釋放掉，之後再用或再釋放就崩潰；修正後保留 state，並把 cache 配回預設大小（約 10 MB）。連這 10 MB 也配不到時，下一個要偵測語言的請求仍會讓 process 停在 assertion | `src/whisper.cpp` +11 / −2 |
 | `0015-server-streaming-preview-routes-stream-adapter.patch` | `whisper-server` 加 `--stream-adapter`、`--stream-language` 與 `/stream/*` 路由：同一個 process、同一份模型，邊錄邊給預覽，`/inference` 同時照常服務（見下面「server 的串流路由」） | `examples/server/stream-routes.h` +511、`examples/server/server.cpp` +44 / −1、`examples/server/CMakeLists.txt` ±1 |
 
 15 個 patch，合計 14 個檔；ggml 與 `include/whisper.h` 沒有改。
@@ -42,7 +42,7 @@ cmake --build build --config Release --target whisper whisper-stream-encode whis
 **CI 與發行版都這樣建（#168、#208）**：Windows MSI（`packaging/windows/build-whispercpp.ps1`）、Linux AppImage
 （`packaging/linux/build-native.sh`）與從原始碼執行的人用的 `tools/build-whispercpp-fork.sh` 都在 `96ec4d9` 上 `git am`
 這個資料夾的 patch，然後要求 `git rev-parse 'HEAD^{tree}'` 等於 `WHISPER_CPP_PATCHED_TREE`（目前
-`da556d90eb183abfc664481e26d15212fbd47f4c`，15 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
+`0031630fbb46e7c4589a649f414a0c69e4ba7027`，15 個 patch），不一樣就讓建置失敗。這個值在 `packaging/linux/pins.env` 與
 `.github/workflows/windows-msi.yml`，兩處要相同（`tests/test_linux_packaging.py` 比對）。patch 檔在任何平台都用 LF 檢出
 （`.gitattributes`），否則 Windows runner 的 CRLF 會讓 `git am` 失敗。
 
@@ -102,7 +102,8 @@ adapter 檔（GGUF）由 `tools/streaming-d/wcpp_adapter.py` 從 PyTorch 的 `ad
 ## 更新 patch
 
 0001–0013 由 fork 的 `block-causal-189` branch 產生（`git format-patch 96ec4d9..block-causal-189`；先前的系列在
-`block-causal-m3b`，是它的前 10 個 commit）；0014 與 0015 是在這 13 個 patch 之上的兩個 commit。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
+`block-causal-m3b`，是它的前 10 個 commit）；在這 13 個之上，0014 是上游的 commit（`git cherry-pick -x`），
+0015 是我們的 commit。改 patch 時整個系列一起換，並在上面的表更新行數。換完後在乾淨的 `96ec4d9`
 上 `git am` 一次，確認 tree hash 與 fork branch 的相同，再把新的 tree hash 寫進 `pins.env` 與 `windows-msi.yml` 的
 `WHISPER_CPP_PATCHED_TREE`（建置會檢查它；兩個 workflow 的快取 key 含 patch 檔，所以換 patch 會自動重建）。
 
