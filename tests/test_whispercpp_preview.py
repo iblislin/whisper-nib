@@ -12,6 +12,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import socket
 import unittest
 from unittest import mock
 
@@ -176,6 +177,18 @@ class Start(Files):
         self.assertEqual(self.started(), [(Q8, ADAPTER)])
         self.assertEqual(b.preview, wp.State(True, precision='q8_0'))
         self.assertEqual(wp.text(b.preview), '')
+        self.assertDictates(b)
+
+    def test_a_port_lost_to_another_process_costs_no_preview(self):
+        # free_port() closes the port it found; whoever takes it before the server binds it must not
+        # look like a server that crashed with the adapter
+        with socket.create_server(('127.0.0.1', 0)) as held:
+            free, taken = wcpp.free_port, [held.getsockname()[1]]
+            with mock.patch.object(wcpp, 'free_port', lambda: taken.pop() if taken else free()):
+                b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(taken, [], 'the held port was tried')
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
         self.assertDictates(b)
 
     def test_the_preview_off_starts_the_server_as_before(self):

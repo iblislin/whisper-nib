@@ -160,6 +160,16 @@ spec:
               value: {{ int64 $a.appKeyDays | quote }}
             - name: WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES
               value: {{ $a.trustedProxies | quote }}
+            # Empty with accounts.recheck.enabled=false: a provider with `recheck: true` is then
+            # refused at start.
+            - name: WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE
+              value: {{ if $a.recheck.enabled }}/run/secrets/accounts-recheck/token_keys{{ else }}""{{ end }}
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_INTERVAL_MINUTES
+              value: {{ int64 $a.recheck.intervalMinutes | quote }}
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_GRACE_HOURS
+              value: {{ int64 $a.recheck.graceHours | quote }}
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS
+              value: {{ int64 $a.recheck.firstSignInDays | quote }}
             {{- with $a.caFile }}
             - name: SSL_CERT_FILE
               value: {{ printf "/etc/whispernib/accounts/%s" . | quote }}
@@ -192,6 +202,11 @@ spec:
             - name: accounts-session
               mountPath: /run/secrets/accounts
               readOnly: true
+            {{- if $a.recheck.enabled }}
+            - name: accounts-token-keys
+              mountPath: /run/secrets/accounts-recheck
+              readOnly: true
+            {{- end }}
             - name: tmp
               mountPath: /tmp
           resources:
@@ -224,6 +239,16 @@ spec:
             items:
               - key: {{ $a.sessionSecret.key | quote }}
                 path: accounts_session_secret
+        {{- if $a.recheck.enabled }}
+        - name: accounts-token-keys
+          secret:
+            secretName: {{ $a.recheck.tokenKeySecret.existingSecret | quote }}
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: {{ $a.recheck.tokenKeySecret.key | quote }}
+                path: token_keys
+        {{- end }}
         {{- end }}
         - name: tmp
           emptyDir: {}

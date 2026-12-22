@@ -697,16 +697,19 @@ def _preview_problem(options, engine):
     """The Status page's sentence about the live preview (#208): why there is none, or that it runs
     as q8_0 because f16 did not fit; '' when there is nothing to say.
 
-    The preview is on for everybody (#235, maintainer 2026-12-23), so a reason is named here only when
-    a click can help (whispercpp_preview.need gives a fix). What no click changes, such as a computer
-    without a GPU, is said under the switch alone. No model at all has its own notice on the page."""
+    The preview is on for everybody (#235), so what no click changes and what lasts, such as a
+    computer without a GPU or an API, is said under the switch alone. Named here are a reason a click
+    can help with (whispercpp_preview.need gives a fix) and a preview that was tried and failed, which
+    is an error nobody would look for under the switch. No model at all has its own notice here."""
     from whisperwriter import whispercpp_preview
     needed = whispercpp_preview.need(
         options, ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
         ConfigManager.get_config_value('misc', 'status_indicator') is not False, engine)
     if needed.state.ready:
         return whispercpp_preview.text(needed.state)
-    if needed.fix is None or needed.state.reason == whispercpp_preview.NO_MODEL:
+    reason = needed.state.reason
+    if reason == whispercpp_preview.NO_MODEL or (
+            needed.fix is None and reason not in whispercpp_preview.TRIED_AND_FAILED):
         return ''
     return whispercpp_preview.need_text(needed)
 

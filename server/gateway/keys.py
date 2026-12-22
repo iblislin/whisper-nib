@@ -18,6 +18,13 @@ keeps a valid key's record for CACHE_TTL_S seconds: a revocation made by ANOTHER
 at most that late; a revocation through the same KeyStore object is immediate; EXPIRY is checked
 on every lookup, cached or not.
 
+A key can also be SUSPENDED: the account service keeps, per owner, the time until which the
+owner's access has been confirmed with their identity provider (`owner_access.valid_until`, #29).
+Past it every key of that owner is refused, and works again as soon as the time is moved forward.
+It is a time and not a flag on purpose: when nobody confirms anything any more (the account
+service is stopped, the provider is unreachable), access ends by itself. No row, or no time in
+it, means the owner is not re-checked.
+
 Authenticator combines the store with the snapshot server's static key file (keyauth.py,
 fail-closed, ALLOW_NO_AUTH exactly "1") and is what the gateway asks "who is this?".
 
@@ -43,6 +50,11 @@ KeyConfigError = keyauth.KeyConfigError
 class KeyLimitError(ValueError):
     """The owner already holds as many active keys as issue(max_active=...) allows."""
 
+
+class OwnerChangedError(ValueError):
+    """The owner's sessions were ended after the caller looked (issue(generation=...))."""
+
+
 CACHE_TTL_S = 30
 KEY_PREFIX = 'wn_'
 _KEY_RE = re.compile(r'^wn_[A-Za-z0-9_-]{43}$')
@@ -66,8 +78,25 @@ CREATE TABLE IF NOT EXISTS keys (
 CREATE INDEX IF NOT EXISTS keys_prefix ON keys (prefix);
 CREATE INDEX IF NOT EXISTS keys_owner ON keys (owner_provider, owner_subject);
 """
+# What the account service knows about an owner as a whole (#29): `generation` counts how often
+# all web sessions of the owner were ended (a session cookie carries the number it was made
+# under), `valid_until` is the time their keys and sessions are good for, or NULL for no limit, and
+# `ask_sign_in` is 1 while only a new sign-in of the person can move that time forward.
+_OWNER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS owner_access (
+    provider    TEXT    NOT NULL,
+    subject     TEXT    NOT NULL,
+    generation  INTEGER NOT NULL DEFAULT 0,
+    valid_until INTEGER,
+    ask_sign_in INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (provider, subject)
+);
+"""
 _COLUMNS = ('id, prefix, owner_provider, owner_subject, name, created, expires, revoked, '
-            'allowed_models, role')
+            'allowed_models, role, (SELECT valid_until FROM owner_access WHERE '
+            'provider = owner_provider AND subject = owner_subject), '
+            '(SELECT valid_until FROM owner_access WHERE provider = owner_provider AND '
+            'subject = owner_subject AND ask_sign_in = 1)')
 
 
 @dataclass(frozen=True)
@@ -83,6 +112,8 @@ class KeyRecord:
     revoked: int | None
     allowed_models: tuple | None
     role: str
+    valid_until: int | None = None      # the owner's (see the module docstring), not the key's
+    sign_in_by: int | None = None       # the same time when only a new sign-in can move it
 
     @property
     def display_prefix(self):
@@ -100,7 +131,15 @@ class KeyRecord:
             return 'revoked'
         if self.expires is not None and self.expires <= now:
             return 'expired'
+        if self.valid_until is not None and self.valid_until <= now:
+            return 'suspended'
         return 'active'
+
+
+def _owner_access(db, owner):
+    row = db.execute('SELECT generation, valid_until FROM owner_access WHERE provider = ? AND '
+                     'subject = ?', tuple(owner)).fetchone()
+    return (0, None) if row is None else (row[0], row[1])
 
 
 def _hash(key):
@@ -111,7 +150,8 @@ def _record(row):
     models = None if row[8] is None else tuple(json.loads(row[8]))
     return KeyRecord(id=row[0], prefix=row[1], owner_provider=row[2], owner_subject=row[3],
                      name=row[4], created=row[5], expires=row[6], revoked=row[7],
-                     allowed_models=models, role=row[9])
+                     allowed_models=models, role=row[9], valid_until=row[10],
+                     sign_in_by=row[11])
 
 
 BUSY_TIMEOUT_S = 5.0
@@ -184,6 +224,9 @@ class KeyStore:
                                              % self.path)
                     db.executescript(_SCHEMA)
                     db.execute('PRAGMA user_version = %d' % SCHEMA_VERSION)
+                # the gateway too: a database from before #29 has no such table, and the gateway
+                # may open it before the account service does
+                db.executescript(_OWNER_SCHEMA)
                 db.execute('SELECT %s FROM keys LIMIT 1' % _COLUMNS).fetchall()
         except sqlite3.DatabaseError:
             raise KeyConfigError('refusing to start: %s is not a usable key database' % self.path)
@@ -194,7 +237,7 @@ class KeyStore:
     # ---- writing ---------------------------------------------------------------------------
 
     def issue(self, owner, name, expires=None, allowed_models=None, role='user',
-              max_active=None):
+              max_active=None, generation=None):
         """Create a key and return its plaintext, the only time it exists outside the caller.
         `owner` is (provider, subject); `expires` an absolute time (epoch seconds) or None;
         `allowed_models` a list of model ids or None for every model.
@@ -202,7 +245,11 @@ class KeyStore:
         `max_active`: raise KeyLimitError, writing nothing, when the owner already holds that
         many active (unrevoked, unexpired) keys. The count and the insert happen in one
         BEGIN IMMEDIATE transaction, so concurrent callers (threads, or other processes on the
-        same file) cannot all pass the check and exceed the limit together."""
+        same file) cannot all pass the check and exceed the limit together.
+
+        `generation`: raise OwnerChangedError, writing nothing, unless the owner's generation is
+        still this one (same transaction): a request that was let in just before the owner's
+        access was cut must not leave a new key behind."""
         provider, subject = owner
         if not provider or not subject or not isinstance(provider, str) \
                 or not isinstance(subject, str):
@@ -222,6 +269,8 @@ class KeyStore:
         key = KEY_PREFIX + secrets.token_urlsafe(32)
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')       # the write lock before the count is read
+            if generation is not None and _owner_access(db, owner)[0] != generation:
+                raise OwnerChangedError('the sessions of the owner were ended')
             if max_active is not None:
                 held = db.execute('SELECT COUNT(*) FROM keys WHERE owner_provider = ? AND '
                                   'owner_subject = ? AND revoked IS NULL AND '
@@ -243,8 +292,26 @@ class KeyStore:
             exists = db.execute('SELECT 1 FROM keys WHERE id = ?', (key_id,)).fetchone()
             db.execute('UPDATE keys SET revoked = ? WHERE id = ? AND revoked IS NULL',
                        (int(self._clock()), key_id))
-        self._cache.clear()    # this process stops accepting it at once; others after the TTL
+        self.forget_cached()    # this process stops accepting it at once; others after the TTL
         return exists is not None
+
+    def resume(self, owner, until):
+        """Give a suspended owner (provider, subject) access again until the time `until`, by an
+        administrator's decision. Always for a limited time: only a sign-in that passes the
+        gate gives more. False, changing nothing, when the owner is not suspended."""
+        now = int(self._clock())
+        if until <= now:
+            raise ValueError('until must be in the future')
+        with closing(self._connect()) as db, db:
+            changed = db.execute('UPDATE owner_access SET valid_until = ?, ask_sign_in = 1 WHERE '
+                                 'provider = ? AND subject = ? AND valid_until <= ?',
+                                 (int(until),) + tuple(owner) + (now,)).rowcount == 1
+        self.forget_cached()
+        return changed
+
+    def forget_cached(self):
+        """Drop the lookup cache: something else changed the database."""
+        self._cache.clear()
 
     # ---- reading ---------------------------------------------------------------------------
 
@@ -268,6 +335,20 @@ class KeyStore:
             row = db.execute('SELECT %s FROM keys WHERE id = ?' % _COLUMNS,
                              (key_id,)).fetchone()
         return None if row is None else _record(row)
+
+    def owner_access(self, owner):
+        """(generation, valid_until) of `owner` (provider, subject); (0, None) when nothing was
+        ever recorded about them."""
+        with closing(self._connect()) as db:
+            return _owner_access(db, owner)
+
+    def sign_in_by(self, owner):
+        """The time this owner's access ends unless they sign in again, or None when nothing is
+        asked of them."""
+        with closing(self._connect()) as db:
+            row = db.execute('SELECT valid_until FROM owner_access WHERE provider = ? AND '
+                             'subject = ? AND ask_sign_in = 1', tuple(owner)).fetchone()
+        return None if row is None else row[0]
 
     def key_ids(self, owner):
         """The ids of every key `owner` (provider, subject) ever had, revoked and expired
@@ -294,8 +375,9 @@ class KeyStore:
         with closing(self._connect()) as db:
             return db.execute('SELECT COUNT(*) FROM keys').fetchone()[0]
 
-    def lookup(self, presented):
-        """The KeyRecord of a valid, unrevoked, unexpired key, else None.
+    def lookup(self, presented, include_suspended=False):
+        """The KeyRecord of a valid, unrevoked, unexpired key whose owner is not suspended
+        (`include_suspended`: or is; for revoking it), else None.
 
         The candidate rows are found by prefix and the stored hash is compared with
         hmac.compare_digest. The cache is keyed by the hash, never the key."""
@@ -312,9 +394,9 @@ class KeyStore:
                 self._cache.pop(digest, None)
                 return None
             self._cache[digest] = (record, now)
-        if record.expires is not None and record.expires <= now:   # every call, cached or not
-            return None
-        return record
+        state = record.status(now)                       # every call, cached or not
+        return record if state == 'active' or (include_suspended and state == 'suspended') \
+            else None
 
     def _fetch(self, presented, digest):
         prefix = presented[len(KEY_PREFIX):len(KEY_PREFIX) + 8]
@@ -323,8 +405,8 @@ class KeyStore:
                               (prefix,)).fetchall()
         found = None
         for row in rows:     # no early exit: the work does not depend on which row matched
-            if hmac.compare_digest(row[10], digest) and found is None:
-                found = _record(row[:10])
+            if hmac.compare_digest(row[12], digest) and found is None:
+                found = _record(row[:12])
         return found
 
 
@@ -337,6 +419,7 @@ class Principal:
     role: str
     allowed_models: tuple | None
     source: str      # 'store', 'file' or 'open'
+    sign_in_by: int | None = None       # the key stops then unless its owner signs in again
 
     def allows_model(self, model):
         if self.allowed_models is None:
@@ -387,7 +470,7 @@ class Authenticator:
             record = self.store.lookup(authorization[len('Bearer '):])
             if record is not None:
                 return Principal(record.id, record.name, record.role, record.allowed_models,
-                                 'store')
+                                 'store', record.sign_in_by)
         if self.file_keys and keyauth.key_matches(authorization, self.file_keys):
             return _FILE
         return None

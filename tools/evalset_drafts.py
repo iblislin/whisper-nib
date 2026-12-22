@@ -183,14 +183,11 @@ def draft_clips(wav_dir, wavs, model, meta, out_path):
     ``meta`` is the fixed part of every row (model, revision, post-processing ...). A clip whose
     draft comes out empty gets no row. Returns ``(written, empty)``.
     """
-    import soundfile as sf
-    from whisperwriter import transcription
+    from whisperwriter import audio_clip, transcription
 
     lines, empty = [], 0
     for n, wav in enumerate(wavs, 1):
-        audio, rate = sf.read(os.path.join(wav_dir, wav), dtype='int16')
-        if audio.ndim != 1 or rate != SAMPLE_RATE:
-            raise ValueError(f'{wav}: expected 16 kHz mono, got {rate} Hz, shape {audio.shape}')
+        audio = audio_clip.read_model(os.path.join(wav_dir, wav))
         text = transcription.post_process_content(transcription.transcribe_local(audio, model))
         if text.strip():
             row = {'wav': wav, 'draft': text, **meta,

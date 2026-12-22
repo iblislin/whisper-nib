@@ -32,7 +32,7 @@ import time
 import numpy as np
 import soundfile as sf
 
-from whisperwriter import training_exclusion
+from whisperwriter import audio_clip, training_exclusion
 
 EVAL_SUBDIR = 'evalset'
 QUOTA = {'short': 15, 'mid': 12, 'long': 8}
@@ -217,8 +217,8 @@ def _index_wavs(rec_dir):
 def _wav_duration(path):
     """Duration in seconds from the wav header, or None if it cannot be read."""
     try:
-        return sf.info(path).duration
-    except (RuntimeError, OSError):
+        return audio_clip.info(path).duration
+    except audio_clip.ClipError:
         return None
 
 
@@ -434,7 +434,7 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
         src = os.path.join(rec_dir, source_wav)
         # Read the duration from the original BEFORE linking, so a corrupt or missing
         # source raises with nothing created.
-        duration = sf.info(src).duration
+        duration = audio_clip.info(src).duration
     else:
         if audio is None:
             raise ValueError('audio is required for kind "read"')
