@@ -23,7 +23,7 @@ Test seams a rewrite must keep: the module-level names `credentials`, `app_sign_
 `ConfigManager` and `translate` are looked up as module globals at call time, and
 `QGuiApplication.primaryScreen()` is where the screen is read.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_settings_window_spec.py'
 """
 import os

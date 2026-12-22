@@ -5,7 +5,7 @@
 model id, one reason per entry. They are only an input of the review, never a layer of the
 resolution (docs/model-settings-design.md sections 5 and 6).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_recommendations
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_recommendations
 """
 import os
 import sys

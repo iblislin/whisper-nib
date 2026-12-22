@@ -4,7 +4,7 @@
 #43: bin/whisper-review-web's "sent" column reads Claude Code's own history file. It is optional
 (an absent file is an empty column) and its path is configurable with WHISPER_REVIEW_HISTORY.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_review_web_history
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_review_web_history
 
 Every file is in a temp dir; the real ~/.claude is never read.
 """

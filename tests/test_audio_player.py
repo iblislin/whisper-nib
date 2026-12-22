@@ -3,7 +3,7 @@
 """
 AudioPlayer: wav playback through a sounddevice-style output stream, QMediaPlayer-like API.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_audio_player
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_audio_player
 
 No real audio device is opened: every player gets a FakeStream factory, and the test drives
 the stream's callback by hand (pump), exactly as PortAudio's thread would. Audio is synthetic.

@@ -3,7 +3,7 @@
 """
 Headless tests for the eval-set Qt tool.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tests/test_evalset_ui.py -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_evalset_ui.py -v
 
 Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
 recordings/ (the user's voice and dictation) is never read or written. `play` and

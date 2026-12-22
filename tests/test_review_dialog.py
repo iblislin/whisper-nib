@@ -5,7 +5,7 @@
 of a model's recommendations, the settings window's per-model scope line under each model-scoped
 setting, and the 「設定檔」 export / import block. Synthetic data and temp files only.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_review_dialog
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_review_dialog
 """
 import os
 import sys

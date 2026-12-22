@@ -6,7 +6,7 @@ page's model row, and for the read stage a true percentage from pre-reading the 
 
 Everything runs on temp files and fake backends; no real config, model or recording is touched.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_load_progress
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_load_progress
 """
 import os
 import sys

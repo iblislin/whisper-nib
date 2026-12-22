@@ -4,7 +4,7 @@
 The generated images in assets/ match their SVG sources and the icon rules
 (.claude/rules/ui-design.md: Phosphor only, Regular at <= 20 px, Thin at >= 24 px, no Fill).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_assets
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_assets
 """
 import os
 import sys

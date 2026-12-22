@@ -9,7 +9,7 @@ and an engine rebuild closes the old engine inside GATE.exclusive(), after the s
 flight. Every test swaps in a fresh EngineGate so none depends on another and none touches the
 process-wide GATE.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_engine_gate_wiring
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_engine_gate_wiring
 """
 import os
 import sys

@@ -12,7 +12,7 @@ The commands run with a throwaway HOME (a ~/git/whisper-writer link to this chec
 a launcher that still looked there would be caught by its path in the output), a fake
 systemctl and a fake venv python: nothing outside the temp dir is touched.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_profile_dirs
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_profile_dirs
 """
 import os
 import sys

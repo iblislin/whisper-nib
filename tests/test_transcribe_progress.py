@@ -5,7 +5,7 @@ The transcription progress bar's source side (0.3.0): src/whisperwriter/transcri
 its use in transcription.transcribe_local, the whisper.cpp server's `-pp` lines, and the
 ResultThread signal. The label that draws the value is tests/test_rec_indicator_progress.py.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcribe_progress
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcribe_progress
 
 Synthetic only: no model, no network, fake clocks, the fake whisper-server of tests/.
 """

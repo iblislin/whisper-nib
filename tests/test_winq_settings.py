@@ -6,7 +6,7 @@ controller (registration, the reason a hotkey is not in use, freeing / restoring
 in DisabledHotkeys) and its block in the settings window, on Linux with fakes for user32,
 winreg, Explorer and the timer.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_winq_settings.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_winq_settings.py
 """
 import os
 import sys

@@ -10,7 +10,7 @@ so the tests import the REAL server.py with small stand-ins for those two packag
 prints or asserts a key value: keys are random, temporary, and only lengths and modes are
 checked.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_server_security
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_server_security
 """
 import os
 import sys

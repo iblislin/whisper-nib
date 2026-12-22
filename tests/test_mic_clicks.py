@@ -7,7 +7,7 @@ Synthetic sound only (white noise, noise with bursts at chosen times, tones): th
 the detector was measured on are private and never part of the repository. The detector's scores
 were compared with the prototype it was ported from on 200 real recordings, outside the suite.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_mic_clicks
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_mic_clicks
 """
 import os
 import sys

@@ -15,7 +15,7 @@ layout.
 fomantic-qt's em size is process-wide and frozen by the first widget, so the check that needs a
 different em runs in an interpreter of its own (as tests/test_fomantic_theme.py does).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_inputs
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_inputs
 """
 import os
 import sys

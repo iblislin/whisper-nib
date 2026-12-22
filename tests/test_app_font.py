@@ -7,7 +7,7 @@ with Chinese falling back through Noto Sans CJK TC, Noto Sans TC, Microsoft Jhen
 PingFang TC (the order of the account pages' font stack, #39). The names live in one place,
 `ui/theme.py`, and the frozen app carries the font files.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_app_font
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_app_font
 """
 import os
 import sys

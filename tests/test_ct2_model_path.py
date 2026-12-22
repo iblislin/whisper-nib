@@ -9,7 +9,7 @@ tokenizer.json, vocabulary.json, ...). The setting now declares `path='model_dir
 chooses a folder, and the check says what is wrong with it (no such folder / not a folder /
 no model.bin in it) in the interface language. The whisper.cpp model path stays a file.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_ct2_model_path
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ct2_model_path
 """
 import os
 import sys

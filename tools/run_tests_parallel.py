@@ -4,13 +4,13 @@
 """
 Run the whole test suite in N parallel shards (issue #66).
 
-    ~/venv/whisper-writer/bin/python tools/run_tests_parallel.py            # 12 shards
-    ~/venv/whisper-writer/bin/python tools/run_tests_parallel.py --jobs 6
-    ~/venv/whisper-writer/bin/python tools/run_tests_parallel.py --modules test_tray test_chime
+    ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py            # 12 shards
+    ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py --jobs 6
+    ~/venv/whisper-nib-314/bin/python tools/run_tests_parallel.py --modules test_tray test_chime
 
 The serial command keeps working and runs the same tests:
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -t .
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -t .
 
 (`-t .` imports tests/__init__.py, which gives the process a throwaway HOME; see
 tests/test_user_dirs_guard.py.)

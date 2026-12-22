@@ -6,7 +6,7 @@ tells the label the reason on the GUI thread; a failed paste, a failed engine lo
 simulated failure all arrive there; the toast's 「詳細」 opens the 診斷 page; the dev switch is read
 from the command line.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_error_wiring
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_error_wiring
 """
 import os
 import sys

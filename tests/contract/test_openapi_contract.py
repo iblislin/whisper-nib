@@ -5,7 +5,7 @@ tests/contract/openapi_contract.py: the validator that checks a request or a res
 docs/api/openapi.yaml (#19, server plan Task 4). Every request body here is built by hand, so a
 wrong validator cannot agree with a wrong client by accident.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest discover -s tests/contract -t . -v
+Run: ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests/contract -t . -v
 """
 import os
 import sys

@@ -15,7 +15,7 @@ What is proved here:
       opens and never calls back, once, so the above can be shown without the controller;
   (d) the sentences of the new error code, in English and zh-TW.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_dead_microphone
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_dead_microphone
 """
 import os
 import sys

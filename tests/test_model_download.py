@@ -8,7 +8,7 @@ bundled model before it runs the app-only MSI (UpdateController.before_install).
 The list itself (rows, states, download, cancel, 「使用」; 0.2.1 #65 replaced the 「下載模型」
 button and its dialogs) is tests/test_model_list.py.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_download
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_download
 """
 import os
 import sys

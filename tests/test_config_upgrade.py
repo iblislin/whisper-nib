@@ -5,7 +5,7 @@ rc.7 item 1: the versioned configuration schema -- the chain of one-function-per
 (`upgrade_N_to_N+1(config, ask)`), the declarative questions a step may ask, and the portability
 class every setting carries.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_upgrade
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_config_upgrade
 """
 import os
 import sys

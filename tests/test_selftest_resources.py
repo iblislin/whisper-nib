@@ -6,7 +6,7 @@ runner the RAM of the app pid plus the bundled whisper-server child is > 0 and t
 counted, and the PDH query opens and collects without error (a runner with no WDDM GPU may
 report no instance at all, which is 「未使用 GPU」, not an error).
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_selftest_resources
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_selftest_resources
 """
 import os
 import sys

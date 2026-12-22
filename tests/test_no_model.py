@@ -10,7 +10,7 @@ rc.5 item 22: NO MODEL is a normal state of the app-only install, never a start-
 - the frozen app's `--selftest` has a no-model case that passes (src/whisperwriter/selftest.py), and a
   model-present case that reports which rule found the model.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_no_model
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_no_model
 """
 import os
 import sys

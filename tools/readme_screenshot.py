@@ -5,9 +5,9 @@
 Render the screenshot of the main window's Status page that sits above the table of contents of
 README.md and README.en.md. Regenerate both images (from the repository root) with:
 
-    ~/venv/whisper-writer/bin/python tools/readme_screenshot.py --lang zh_TW --scale 2.0 \
+    ~/venv/whisper-nib-314/bin/python tools/readme_screenshot.py --lang zh_TW --scale 2.0 \
         --out docs/images/main-window.zh-TW.png
-    ~/venv/whisper-writer/bin/python tools/readme_screenshot.py --lang en --scale 2.0 \
+    ~/venv/whisper-nib-314/bin/python tools/readme_screenshot.py --lang en --scale 2.0 \
         --out docs/images/main-window.en.png
 
 then shrink them with a PNG optimiser if one is installed (the committed ones were optimised

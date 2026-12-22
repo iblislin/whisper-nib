@@ -16,7 +16,7 @@ process probe passes its code as a string and is not a call here; `tests/fixture
 that only ever run as a child process, so a fresh process is what they have. ALLOWED names the
 files that must make the raw call, each with its reason.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme_apply_scan
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_theme_apply_scan
 """
 import os
 import sys

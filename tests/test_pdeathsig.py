@@ -4,7 +4,7 @@
 The Linux guard that kills whisper-server with the app (src/whisperwriter/pdeathsig.py), and its use in
 WhisperCppServer.start.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_pdeathsig
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_pdeathsig
 
 The Linux cases use real processes through tests/pdeathsig_helper.py and kill only the pids
 that helper printed or this test started.

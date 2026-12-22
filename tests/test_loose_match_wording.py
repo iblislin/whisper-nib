@@ -5,7 +5,7 @@ rc.6 item 8: the replacements table says 「寬鬆比對」 ("Loose match"), nev
 The stored format is unchanged (the DSL keeps `~`); only the one message that is about a cell
 typed starting with `~` names the character.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_loose_match_wording.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_loose_match_wording.py
 """
 import os
 import sys

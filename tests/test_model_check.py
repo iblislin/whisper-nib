@@ -7,7 +7,7 @@ src/whisperwriter/model_check.py answers, on a worker thread, "is the file that 
 release's file?": a catalogue model (by file name, or by the size the release lists) is hashed
 and compared with the release's SHA256SUMS.txt; any other model gets the error text only.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_check
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_check
 
 The GitHub side is test_models.FakeModelsRelease on 127.0.0.1 (the token is a fake string); the
 engine failure is a made-up error; the files are written to temp directories.

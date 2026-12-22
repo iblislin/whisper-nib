@@ -5,7 +5,7 @@ Fomantic's custom scrollbar (site.variables, "Scroll Bars") for QScrollBar: 10 p
 rgba(0,0,0,.1) track, a rgba(0,0,0,.25) thumb with a 5 px radius, .15 while the window is
 inactive, rgba(128,135,139,.8) under the mouse, and a 0.2 s fade between them.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_scrollbar
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_scrollbar
 """
 import os
 import sys

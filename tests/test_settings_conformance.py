@@ -9,7 +9,7 @@ EFFECTIVE option count (the options this platform offers: another platform's opt
 there; one whose requirement is missing is greyed, not removed, and counts), the fonts are the
 base font, and no length or colour in the settings code is a literal.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_conformance.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_settings_conformance.py
 """
 import os
 import sys

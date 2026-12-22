@@ -9,7 +9,7 @@ bundle carries `tokenizers` (hash-locked, with the dependencies its metadata mak
 demand) and assets/whisper-tokenizer.json, which `find_tokenizer_file` falls back to, and the
 frozen selftest counts a known string and CI compares the number.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_bundled_tokenizer
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_bundled_tokenizer
 """
 import os
 import sys

@@ -2,9 +2,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 # Launcher and program in one file: sh runs the next line, which replaces it with the venv's
-# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
-# that does nothing. So the module docstring is assigned to __doc__ below.
-"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+# Python ($WHISPERWRITER_PYTHON, else $WHISPERNIB_VENV; docs/dev-setup.md); to Python that line
+# is a string that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-${WHISPERNIB_VENV:-$HOME/venv/whisper-nib-314}/bin/python}" "$0" "$@"
 __doc__ = """Daily incremental decode: find wavs in recordings/ that have no row yet in
 drafts.jsonl, decode only those with the round-3 model, exactly the way
 tools/make_drafts.py does it (same decode settings, same post-processing --
@@ -46,6 +46,7 @@ import json
 import os
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 
@@ -56,9 +57,8 @@ import time
 # os.environ after faster_whisper/ctranslate2 is already imported is too late
 # -- so if it is missing, re-exec this same interpreter once with it set,
 # exactly like bin/whisperwriter's `export` + `exec` does for the shell case.
-_SITE = os.path.join(os.path.expanduser('~'), 'venv', 'whisper-writer',
-                      'lib', f'python{sys.version_info.major}.{sys.version_info.minor}',
-                      'site-packages')
+# The site-packages of the interpreter running this file, whichever venv the first line chose.
+_SITE = sysconfig.get_paths()['purelib']
 _CUDA_LIBS = f"{_SITE}/nvidia/cublas/lib:{_SITE}/nvidia/cudnn/lib"
 if _CUDA_LIBS not in os.environ.get('LD_LIBRARY_PATH', ''):
     _ld = os.environ.get('LD_LIBRARY_PATH', '')

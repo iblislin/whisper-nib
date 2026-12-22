@@ -8,7 +8,7 @@ On Windows B the tray appeared 3 s after "Qt ready", 2.4 s of it building `AppWi
 whichever caller needs one first (a tray click, a wake request, the first-run window). These
 tests pin the order, and that no caller ever sees a window or popup that is not there yet.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_deferred_window
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_deferred_window
 """
 import os
 import sys

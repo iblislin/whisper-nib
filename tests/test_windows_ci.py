@@ -3,7 +3,7 @@
 """
 The platform-neutral steps of packaging/windows/ci.py (checksums, staging, notes, size).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_windows_ci
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_windows_ci
 
 The Windows-only steps (whisper-server, --selftest, msiexec) run in the workflow itself.
 """

@@ -5,7 +5,7 @@
 plus the cap's own padding at the current font; when the row is too narrow the keys wrap onto
 the next line (or the chips use fewer columns) -- nothing is squeezed or truncated.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_keycap_fit.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_keycap_fit.py
 """
 import os
 import sys

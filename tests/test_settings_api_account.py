@@ -15,7 +15,7 @@ real (over httpx.MockTransport) where it is about what the panel stores.
 Texts are the zh-TW strings of the design (docs/superpowers/specs/2026-12-11-app-sign-in-design.md,
 〈設定 › API 頁的介面草稿〉), which are the translations of the English sources.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_api_account -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_api_account -v
 """
 import os
 import sys

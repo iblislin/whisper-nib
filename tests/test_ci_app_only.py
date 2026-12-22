@@ -17,7 +17,7 @@ rc.5 item 22, the packaging side: the app-only MSI next to the full q8_0 one.
   the app-only MSI over a full one keeps it (`install-test --keeps-model`), and the uninstall
   leaves it (`uninstall-test --keeps-model`).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_ci_app_only
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ci_app_only
 
 The Windows-only steps (msiexec, the frozen exe) run in the workflow itself.
 """

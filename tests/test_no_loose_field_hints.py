@@ -19,7 +19,7 @@ ALLOWED is the to-do list of the audit. A reason that starts with "to move to a 
 that is still open; every other reason says why the line is right as a line of text. An entry that
 no code needs any more fails the test, so the list cannot go stale.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_no_loose_field_hints
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_no_loose_field_hints
 """
 import os
 import sys

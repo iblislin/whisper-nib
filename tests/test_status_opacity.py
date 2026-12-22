@@ -12,7 +12,7 @@ Issue #10: `misc.status_opacity`, the opacity of the floating label's BACKGROUND
 - the preview: shows the label with the value the slider has NOW, applied or not, and never reads
   the saved one.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_status_opacity.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_status_opacity.py
 """
 import os
 import sys

@@ -6,7 +6,7 @@ with a plain-language reason and a 「詳細」 link to the diagnostics page; th
 60 s is one toast with a count; it never takes focus (the user's window manager follows the
 pointer) and fits the toast's single line at 1.0 and 1.5 device pixels per logical pixel.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_error_toast
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_error_toast
 """
 import os
 import sys

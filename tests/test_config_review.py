@@ -10,7 +10,7 @@ model recommendation, ticked for an import, answer 5); a recommendation the user
 away until the recommended value changes. The point of all this is the anti-mergemaster rule:
 the usual number of laid-out rows is 0 to 2.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_review
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_config_review
 """
 import os
 import sys

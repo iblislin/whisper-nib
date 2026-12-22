@@ -25,7 +25,7 @@ written to the report either: name the run with `--label`.
 
 Real run against a GPU host (a measurement for the maintainer; no GPU is used by the tests):
 
-    ~/venv/whisper-writer/bin/python tools/server_bench.py \\
+    ~/venv/whisper-nib-314/bin/python tools/server_bench.py \\
         --url http://<gpu-host>:<port>/v1/audio/transcriptions --key-file <path-to-key-file> \\
         --clips <eval-clips-dir> --refs <refs.tsv> --concurrency 1,2,4 --warmup 3 --repeat 3 \\
         --gpu-mem-cmd 'nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i 1' \\

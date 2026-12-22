@@ -6,7 +6,7 @@ the 「關於」 and 「診斷」 sections.
 
 SECRETS: see tests/test_diagnostics.py; never assert on os.environ with assertIn/NotIn/Equal.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_app_window
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_app_window
 """
 import os
 import sys

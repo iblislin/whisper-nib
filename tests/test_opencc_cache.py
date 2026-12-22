@@ -10,7 +10,7 @@ raises; main.py starts the warm-up on a daemon thread only where the Python pack
 Faked: the opencc package (a counting module in sys.modules) and the opencc executable lookup
 (shutil.which). The timing spec uses the real package and is skipped when it is not importable.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -B -m unittest discover \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -B -m unittest discover \
           -s tests -p 'test_opencc_cache.py'
 """
 import os

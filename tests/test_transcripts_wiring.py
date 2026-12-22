@@ -9,7 +9,7 @@ The host is a `WhisperWriterApp` made without `__init__` (as test_deferred_windo
 real TranscriptStore over a temp folder and the real view under the zh_TW translation; the
 queue's jobs are never run (the queue itself is tested in test_transcripts_queue.py).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcripts_wiring -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcripts_wiring -v
 """
 import os
 import sys

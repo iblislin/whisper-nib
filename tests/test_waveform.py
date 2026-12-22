@@ -3,7 +3,7 @@
 """
 ui.widgets.waveform: a waveform that is its own scrubber, and the audio timeline around it.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_waveform
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_waveform
 """
 import os
 import sys

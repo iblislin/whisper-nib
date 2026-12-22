@@ -11,7 +11,7 @@ every family has: the widget grows with the app's em, fits zh-TW text and follow
 fomantic-qt's em size is process-wide and frozen by the first widget, so the check that needs a
 different em runs in an interpreter of its own (as tests/test_fomantic_theme.py does).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_slider
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_slider
 """
 import os
 import sys

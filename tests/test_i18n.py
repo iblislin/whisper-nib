@@ -3,7 +3,7 @@
 """
 i18n (rc.4 wave F): English source strings, a zh_TW translation, the language choice.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_i18n
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_i18n
 """
 import os
 import sys

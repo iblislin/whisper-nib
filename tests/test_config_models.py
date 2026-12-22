@@ -6,7 +6,7 @@ and UI metadata), plus loading, validation, applicability, conflicts and persist
 class per entry of docs/config-pydantic-test-list.md; expected values come from the rc.3
 settings fixture or are written by hand, never from the models themselves.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_config_models
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_config_models
 """
 import os
 import sys

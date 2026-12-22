@@ -9,7 +9,7 @@ Two halves, joined by one Qt signal:
   - `RecIndicator.push_level` keeps the last ~3 s of peaks and paints them while recording,
     repainting at most ~30 times a second however fast the levels arrive.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rec_waveform
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rec_waveform
 """
 import os
 import sys

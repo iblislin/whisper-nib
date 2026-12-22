@@ -23,7 +23,7 @@ What they pin:
     workflow also uses, creating it only if it is absent and tolerating either workflow being
     first.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_release_workflow
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_release_workflow
 """
 import os
 import sys

@@ -11,7 +11,7 @@ installs with `pip --require-hashes`), the installed package has the data files 
 and the PyInstaller spec collects them (and bundle_prune does not drop them again). The frozen
 app's own selftest proves the same inside the MSI (CI: ci.py check_selftest_report).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_fomantic_dependency
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_fomantic_dependency
 """
 import os
 import sys

@@ -12,7 +12,7 @@ before the session's top row (the list is newest first). A session of one row co
 single take is unmarked. The header cannot be selected and the keyboard moves over it; a
 missing or malformed sidecar is simply "everything is a single take".
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_correction_sessions
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_sessions
 """
 import os
 import sys

@@ -10,7 +10,7 @@ nothing extra), that each image is a real picture, and that 1.5x and 2.0x (a 4K 
 #45) are the same window drawn at 1.5 and 2 times the pixels. `--baseline` writes all of
 BASELINE_SCALES.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_window_screenshots
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_window_screenshots
 (each scale renders in a child process, as the tool does from the command line: the pixel ratio
 is fixed when the QApplication is created).
 """

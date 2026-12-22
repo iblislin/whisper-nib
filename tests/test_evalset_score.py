@@ -3,7 +3,7 @@
 """
 Tests for the eval-set scorer.
 
-Run:  ~/venv/whisper-writer/bin/python tests/test_evalset_score.py -v
+Run:  ~/venv/whisper-nib-314/bin/python tests/test_evalset_score.py -v
 
 Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
 recordings/ (the user's voice and dictation) is never read or written, and no real model

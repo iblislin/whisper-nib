@@ -7,7 +7,7 @@ records).
 
 Temp dirs only: never the user's real token-rate.bin.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_token_rate
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_token_rate
 """
 import os
 import sys

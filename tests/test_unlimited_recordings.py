@@ -6,7 +6,7 @@ none, N > 0 keeps the latest N); nothing is ever pruned for -1. The settings win
 「不限」 toggle at the right end of the title row (0.2.1 #67) for ANY int setting that
 declares `ui(unlimited=...)`; it must not name the setting.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_unlimited_recordings.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_unlimited_recordings.py
 """
 import os
 import sys

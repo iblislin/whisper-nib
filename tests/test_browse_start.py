@@ -10,7 +10,7 @@ missing), the VAD model in the install dir's `models`, whisper-server in the ins
 (tests/test_semantic_path_field.py); here: the declarations, their resolution, and that the
 models folder is created at start-up (a failure is logged, not fatal).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_browse_start
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_browse_start
 """
 import os
 import sys

@@ -4,7 +4,7 @@
 tools/run_tests_parallel.py (issue #66): discovery, balancing, the summary, and one small
 end-to-end run over a synthetic tests tree.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_run_tests_parallel
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_run_tests_parallel
 """
 import os
 import sys

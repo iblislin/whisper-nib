@@ -30,7 +30,7 @@ Poetry 自己跑在哪一版 Python 都可以，但**重新鎖定**（`poetry lo
 
 ## Linux：裝進既有的 venv
 
-從 0.3.0 起 `bin/whispernib` 預設用 `~/venv/whisper-nib-314`（Python 3.14，#35）；要用別的 venv，設環境變數 `WHISPERNIB_VENV` 指向它。啟動器不寫死 Python 的小版本：CUDA 函式庫在 venv 的 site-packages 裡，路徑是問那個 venv 自己的 Python 得來的（`sysconfig` 的 `purelib`）；找不到 `$VENV/bin/python` 時直接報錯結束。舊的 `~/venv/whisper-writer`（3.12）不能直接升級成 3.14，要另建新的 venv，舊的留到確認新的沒問題再刪。
+從 0.3.0 起 `bin/whispernib` 預設用 `~/venv/whisper-nib-314`（Python 3.14，#35）；要用別的 venv，設環境變數 `WHISPERNIB_VENV` 指向它。啟動器不寫死 Python 的小版本：CUDA 函式庫在 venv 的 site-packages 裡，路徑是問那個 venv 自己的 Python 得來的（`sysconfig` 的 `purelib`）；找不到 `$VENV/bin/python` 時直接報錯結束。舊的 `~/venv/whisper-writer`（3.12）不能直接升級成 3.14，要另建新的 venv，舊的留到確認新的沒問題再刪（`bin/` 與 `tools/` 的指令已經不再用它）。
 
 venv 已經存在時，啟用它，再叫 Poetry 不要另建 venv：
 
@@ -104,10 +104,11 @@ whisper-profile mine
 
 ## `bin/` 指令用哪個 Python
 
-`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。預設用 `$HOME/venv/whisper-writer/bin/python`（這幾支還沒跟著改成 3.14 的 venv，要用新 venv 就設 `WHISPERWRITER_PYTHON`）；venv 在別處時，設環境變數 `WHISPERWRITER_PYTHON` 指向那個 `python`：
+`bin/whisperwriter` 與 `bin/whisper-profile` 是 shell 腳本。其餘的 `bin/whisper-correct`、`bin/whisper-evalset`、`bin/whisper-evalset-score`、`bin/whisper-review`、`bin/whisper-review-web`，以及 `tools/` 裡可以直接執行的 `build_r4_user_set.py`、`dictation_stats.py`、`export_ios_settings.py`、`refresh_drafts.py`（其中 `dictation_stats.py` 與 `refresh_drafts.py` 由 systemd timer 啟動）是 Python 程式，第一行是 `#!/bin/sh`，接著一行用 venv 的 Python 重新執行自己（對 Python 來說那一行只是一個不做事的字串），所以檔案裡不寫任何人的家目錄。用的 venv 和啟動器 `bin/whispernib` 相同，依序是：`WHISPERWRITER_PYTHON`（直接指向一個 `python`，最優先）、`WHISPERNIB_VENV`（指向一個 venv）、預設的 `~/venv/whisper-nib-314`。例如：
 
 ```sh
 WHISPERWRITER_PYTHON=/opt/ww/venv/bin/python bin/whisper-review --stats
+WHISPERNIB_VENV=/opt/ww/venv bin/whisper-review --stats
 ```
 
 視窗管理員的 Meta+Q 綁定、`~/bin` 裡指向這些檔案的 symlink 都不用改（程式以 `realpath` 找 `src/`）。找不到 Python 時 shell 會直接報錯，不會改用系統的 Python。

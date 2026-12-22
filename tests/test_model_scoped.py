@@ -5,7 +5,7 @@
 (docs/model-settings-design.md section 4). Only portable settings that take effect without a
 restart may be model-scoped: switching the model rebuilds the backend anyway.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_scoped
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_scoped
 """
 import os
 import sys

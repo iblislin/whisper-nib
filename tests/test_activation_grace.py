@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """on_activation ignores a second trigger inside the grace window (pedal bounce, 2026-10-23).
 
-Run: DISPLAY=${DISPLAY:-:0} QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_activation_grace
+Run: DISPLAY=${DISPLAY:-:0} QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_activation_grace
 """
 import os
 import sys

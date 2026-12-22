@@ -6,7 +6,7 @@ with no outer border (transcribing: Fomantic's primary blue; recording: red). sr
 tray_icon.py draws them and tools/tray_icon_sketches.py renders the same function. The idle
 picture is the 0.3.0 logo icon (tray.logo_icon, pinned in tests/test_tray.py), never a square.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tray_icon
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_tray_icon
 """
 import os
 import sys

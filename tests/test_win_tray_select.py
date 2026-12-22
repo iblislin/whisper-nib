@@ -3,7 +3,7 @@
 """
 #191: on Windows a tray click must always open the window, even right after a double click.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_win_tray_select
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_win_tray_select
 
 All of it runs on Linux: the Windows calls are fakes. What Qt itself does with the messages
 (it drops the select after a double click) was measured on a Windows test machine; the

@@ -8,7 +8,7 @@ after. Run on temp COPIES of tests/fixtures/profiles_before_migration (the shape
 pre-#13 profiles; the real ones left the repository in #43) and a synthetic configuration: never
 the user's src/config.yaml, never a profiles folder in use.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_migrate_profiles
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_migrate_profiles
 """
 import os
 import sys

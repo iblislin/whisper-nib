@@ -16,7 +16,7 @@ Everything works on temp directories: `app_paths.user_config_path` is patched to
 dir for every test, `utils.PROFILES_DIR` to a temp folder, `app_paths.configure` to a recorder,
 and the profile environment variable is blanked. Never the user's real src/config.yaml.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_utils_spec.py'
 """
 import os

@@ -8,7 +8,7 @@
 Both are now imported on first use. Each check runs in a fresh interpreter, so `sys.modules`
 starts clean and nothing another test imported can hide a regression.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_startup_imports
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_startup_imports
 """
 import os
 import sys

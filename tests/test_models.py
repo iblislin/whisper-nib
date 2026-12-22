@@ -5,7 +5,7 @@ src/whisperwriter/models.py (rc.5 item 22): the models directory, the order a mo
 of the models release, the verified download and the copy of the bundled model before an
 upgrade to the app-only MSI.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_models
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_models
 
 No test leaves this machine: the HTTP tests talk to http.server instances on 127.0.0.1, and the
 token in every test is SENTINEL, which no log line, report or exception may contain.

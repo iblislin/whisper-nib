@@ -8,7 +8,7 @@ copyable; cleared on request; and, in dev mode only, the menu that arms a simula
 The helper that logs a failure is called `blow`, never `fail`: unittest's own assertions call
 `self.fail`, and a helper of that name turned every list comparison into a silent pass.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_recent_errors
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_recent_errors
 """
 import os
 import sys

@@ -12,7 +12,7 @@ each kind of widget is; these tests keep the two, and the committed document, fr
 - the instrument itself works: the controls below FAIL when the registry is wrong, so an empty
   list of problems means something.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_gap
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_gap
 """
 import os
 import sys

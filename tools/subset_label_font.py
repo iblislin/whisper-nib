@@ -7,9 +7,9 @@ named so it is not confused with the original. It ships WHOLE (#89, maintainer 2
 transcript box shows whatever was said, so a cut-down font would drop characters); the cut-down
 form of #71 (only the characters the floating label can show, 218 KB) stays available as a mode.
 
-    ~/venv/whisper-writer/bin/python tools/subset_label_font.py <IansuiDTTO-Light.ttf> [--out PATH]
-    ~/venv/whisper-writer/bin/python tools/subset_label_font.py <IansuiDTTO-Light.ttf> --subset
-    ~/venv/whisper-writer/bin/python tools/subset_label_font.py --list     # the label's characters only
+    ~/venv/whisper-nib-314/bin/python tools/subset_label_font.py <IansuiDTTO-Light.ttf> [--out PATH]
+    ~/venv/whisper-nib-314/bin/python tools/subset_label_font.py <IansuiDTTO-Light.ttf> --subset
+    ~/venv/whisper-nib-314/bin/python tools/subset_label_font.py --list     # the label's characters only
 
 The source font is SIL OFL 1.1 without a Reserved Font Name, so a Modified Version may be made
 and shipped under any name that is not the original's; this one is named `WhisperNib Label`. The

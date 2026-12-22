@@ -4,7 +4,7 @@
 rc.4 wave E, item 6: the eval tool's colours come from the theme tokens (A and D flagged its
 own #fafafa / #212121 / #c62828 / #37474f).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rc4e_tokens
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rc4e_tokens
 """
 import os
 import sys

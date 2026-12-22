@@ -4,7 +4,7 @@
 rc.6 item 18 (c): the sound device's 「重新整理」 is an icon button (Phosphor `arrows-clockwise`,
 weight by physical size) with its text as the tooltip and the accessible name.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_device_refresh_icon.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_device_refresh_icon.py
 """
 import os
 import sys

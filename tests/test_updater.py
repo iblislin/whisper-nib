@@ -3,7 +3,7 @@
 """
 The in-app updater (src/whisperwriter/updater.py, src/whisperwriter/update_ui.py) and its CI steps (packaging/windows/ci.py).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_updater
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_updater
 
 No test leaves this machine: the HTTP tests talk to http.server instances on 127.0.0.1.
 The token in every test is SENTINEL, and the logging tests assert it never shows up.

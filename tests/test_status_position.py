@@ -10,7 +10,7 @@ right of the screen the pointer is on), shown right after 「顯示狀態視窗�
   rem-based margin from the edge, on the available area (never over the taskbar); the REC ->
   Transcribing width animation keeps the anchored side still.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_status_position.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_status_position.py
 """
 import os
 import sys

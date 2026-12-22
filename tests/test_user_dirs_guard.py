@@ -11,7 +11,7 @@ first by every test module, gives one to a module started directly.
 This module fails when it runs with no sandbox, which means a test module that does not import
 `sandboxed` (tests/test_user_dirs_bootstrap.py names it) or a runner that bypasses both.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_user_dirs_guard
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_user_dirs_guard
 """
 import os
 import sys

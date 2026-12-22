@@ -10,7 +10,7 @@ were edited, to remove internal information, so the file is not byte-identical. 
 test asserts byte identity: it copies the fixture and checks how the loader migrates its values.
 It has no `schema_version`, so it is version 1 and runs every step of the chain up to the latest version.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_config_win_v014.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_config_win_v014.py
 """
 import os
 import sys

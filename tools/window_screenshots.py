@@ -4,7 +4,7 @@
 """
 Render a picture of every scene of the app, for before/after comparisons (#16, Task A0).
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/window_screenshots.py \
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/window_screenshots.py \
         --scale 1.5 --out build/screens/baseline [--scene 'modal / confirm' ...]
 
 writes `<out>/<scene>@<scale>.png`, one per scene of tools/semantic_gap.py `Scenes` and, for a

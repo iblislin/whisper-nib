@@ -13,7 +13,7 @@ directories. No network, no model, no real OpenCC.
 Environment variables are only ever set through mock.patch.dict with dummy values, and no
 assertion here formats os.environ.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_transcription_spec.py'
 """
 import os

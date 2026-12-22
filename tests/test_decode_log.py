@@ -7,7 +7,7 @@ Issue #46: `recordings/decode.jsonl` (what each saved recording was decoded with
 The real transcribe() runs; only the decoders are fake (a model object for faster-whisper, a
 fake whispercpp_backend module, a fake OpenAI client). Temporary recordings folders only.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_decode_log
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_decode_log
 """
 import os
 import sys

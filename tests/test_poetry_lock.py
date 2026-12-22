@@ -10,7 +10,7 @@ installs with pip --require-hashes --no-deps, is generated from it:
 no longer matches the lock, so a change to pyproject.toml / poetry.lock without a fresh export
 cannot reach the MSI build. They read both files directly: no Poetry is needed to run them.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_poetry_lock
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_poetry_lock
 """
 import os
 import sys

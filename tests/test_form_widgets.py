@@ -4,7 +4,7 @@
 The generic Semantic UI form widgets (text area, list editor): focus fade and the list editor's
 round trip. The number inputs are tests/test_widgets_number_input.py.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_form_widgets.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_form_widgets.py
 """
 import os
 import sys

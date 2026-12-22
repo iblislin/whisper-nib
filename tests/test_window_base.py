@@ -4,7 +4,7 @@
 ui.window_base: the shared window shell (rc.4 wave E, written from a description of the
 behaviour; it replaces the upstream base window).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_window_base
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_window_base
 """
 import os
 import sys

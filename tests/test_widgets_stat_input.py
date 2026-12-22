@@ -10,7 +10,7 @@ centred number that takes no focus and no typing, the icon that can be replaced,
 and the three checks every family has: the widget grows with the app's em, fits zh-TW text and
 follows its layout. How the four sit on the page is tests/test_correction_label_stats.py.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_stat_input
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_stat_input
 """
 import os
 import sys

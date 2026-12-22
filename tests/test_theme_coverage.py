@@ -15,7 +15,7 @@ Two checks:
   a stylesheet rule -- the app's or one its ancestors set -- matched on its class chain, its
   dynamic properties and its object name, or is a plain container.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme_coverage
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_theme_coverage
 """
 import os
 import sys

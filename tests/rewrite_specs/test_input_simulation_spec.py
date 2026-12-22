@@ -11,7 +11,7 @@ time.sleep. Nothing here touches the real keyboard, clipboard or windows.
 Tests whose names contain `windows` run the Windows code path on any OS by patching
 sys.platform and supplying a fake user32.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_input_simulation_spec.py'
 """
 import os

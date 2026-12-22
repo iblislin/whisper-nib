@@ -5,7 +5,7 @@ The path field (acceptance criterion, user 2026-12-05): NO typed paths. A read-o
 of the chosen path (or 「預設（目前：…）」 when null), 「瀏覽」 opens the NATIVE picker,
 「清除」 goes back to the default -- Fomantic's `ui action file input`.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_path_field
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_path_field
 """
 import os
 import sys

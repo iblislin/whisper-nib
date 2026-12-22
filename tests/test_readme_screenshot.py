@@ -4,7 +4,7 @@
 tools/readme_screenshot.py: the README's main-window picture is rendered from synthetic data
 only and reads nothing of the machine it runs on.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_readme_screenshot
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_readme_screenshot
 (the render itself runs in a child process, as the tool does from the command line: the pixel
 ratio is fixed when the QApplication is created).
 """

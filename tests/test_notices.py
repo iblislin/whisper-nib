@@ -5,7 +5,7 @@ packaging/windows/notices.py: THIRD_PARTY_NOTICES.txt for the MSI (rc.4 wave E),
 CI from the hash-locked requirements and the packages' own metadata, plus a hand list for
 what pip does not install (whisper.cpp, icons, theme values, model weights, Python itself).
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_notices
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_notices
 """
 import os
 import sys

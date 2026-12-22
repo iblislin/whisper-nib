@@ -6,7 +6,7 @@ inside the label's bottom padding. The label's height is measured in pixels with
 at 1.0 and 1.5 device pixels per logical pixel; the opacity setting, the fade under the pointer and
 the width morph keep working. Where the numbers come from is tests/test_transcribe_progress.py.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rec_indicator_progress
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rec_indicator_progress
 
 Synthetic only; the label is never given real dictation.
 """

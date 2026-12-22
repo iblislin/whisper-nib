@@ -7,7 +7,7 @@ deliberate exception (docs/project-rename-design.md, section C and the internal 
 The sweep reads the SOURCE (string literals, not comments or docstrings) and the translation
 catalogue, so a new "WhisperWriter" in a window title, a notification or a message fails here.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_product_name
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_product_name
 """
 import os
 import sys
