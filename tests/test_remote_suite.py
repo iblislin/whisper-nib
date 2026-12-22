@@ -275,5 +275,21 @@ class RemoteSuiteScript(unittest.TestCase):
         self.assertEqual(self.leftovers(), [])
 
 
+class TheXServerDoesNotStartOver(unittest.TestCase):
+    """An Xvfb without -noreset starts over when its last client leaves and cuts one that connects at
+    that moment: a test module then failed to import pynput, now and then."""
+
+    def test_every_suite_runs_under_an_x_server_with_noreset(self):
+        workflow = os.path.join(REPO, '.github', 'workflows', 'tests.yml')
+        for path, wanted in ((ENTRY, "xvfb-run -a -s '-screen 0 1280x1024x24 -noreset'"),
+                             (workflow, 'xvfb-run -a -s "$XVFB_ARGS"')):
+            with open(path, encoding='utf-8') as handle:
+                text = handle.read()
+            with self.subTest(os.path.basename(path)):
+                self.assertGreater(text.count('xvfb-run -a'), 0)
+                self.assertEqual(text.count('xvfb-run -a'), text.count(wanted))
+        self.assertRegex(text, r"XVFB_ARGS: '[^']*-noreset'")
+
+
 if __name__ == '__main__':
     unittest.main()

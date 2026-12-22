@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import os
 import sys
+import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +39,25 @@ import semantic_gap_doc as doc  # noqa: E402
 import semantic_gap_elements as reg  # noqa: E402
 
 DOC = os.path.join(REPO, 'docs', 'semantic-gap.md')
+
+# A one-module package for the source scan: one raw QLabel, created in a method.
+PANEL = (
+    'from PySide6.QtWidgets import QLabel\n'
+    '\n'
+    '\n'
+    'class Panel:\n'
+    '    def build(self):\n'
+    '        return QLabel("a")\n'
+)
+
+
+def write_panel(root, text):
+    """Write `text` as ui/panel.py under `root` and return its path."""
+    os.makedirs(os.path.join(root, 'ui'), exist_ok=True)
+    path = os.path.join(root, 'ui', 'panel.py')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return path
 
 
 class Walk(unittest.TestCase):
@@ -76,9 +96,43 @@ class Walk(unittest.TestCase):
         self.assertTrue(all({'hover', 'focus', 'pressed', 'disabled'} <= r.states for r in buttons))
 
     def test_the_source_scan_finds_raw_widgets(self):
-        classes = {cls for _path, _line, cls in self.raw}
+        classes = {cls for _path, _scope, cls in self.raw}
         self.assertIn('QLabel', classes)              # control: known to be created in src/whisperwriter/ui
-        self.assertTrue(all(not path.startswith(('ui/widgets/',)) for path, _l, _c in self.raw))
+        self.assertTrue(all(not path.startswith(('ui/widgets/',)) for path, _s, _c in self.raw))
+
+    def test_the_scan_names_the_class_and_method_of_a_call(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_panel(root, PANEL)
+            self.assertEqual(gap.raw_widgets_in_source(package=root),
+                             [('ui/panel.py', 'Panel.build', 'QLabel')])
+
+    def test_a_blank_line_above_a_call_leaves_the_document_unchanged(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = write_panel(root, PANEL)
+            before = gap.raw_widgets_in_source(package=root)
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('\n' + PANEL)                  # every line of the file moves down by one
+            after = gap.raw_widgets_in_source(package=root)
+        self.assertEqual(before, [('ui/panel.py', 'Panel.build', 'QLabel')])   # control: a call was found
+        self.assertEqual(after, before)
+        self.assertEqual(doc.render(self.rows, self.scenes, after),
+                         doc.render(self.rows, self.scenes, before))
+
+    def test_each_place_is_listed_once_sorted_and_every_call_is_counted(self):
+        raw = [('ui/b.py', '', 'QLabel'),
+               ('ui/a.py', 'Panel.build', 'QLabel'),
+               ('ui/a.py', 'Panel.build', 'QLabel'),
+               ('ui/a.py', 'Panel.build', 'QLabel')]
+        text = doc.render(self.rows, self.scenes, raw)
+        row = next(line for line in text.splitlines() if line.startswith('| `QLabel` |'))
+        self.assertIn('| `QLabel` | 4 |', row)                      # control: all four calls counted
+        self.assertTrue(row.endswith('| ui/a.py Panel.build, ui/b.py |'), row)
+
+    def test_the_source_scan_section_names_no_line_numbers(self):
+        text = doc.render(self.rows, self.scenes, self.raw)
+        section = text.split('## Source scan', 1)[1].split('## Deferred', 1)[0]
+        self.assertIn('QLabel', section)               # control: the section has its table
+        self.assertNotRegex(section, r'\.py:\d')
 
     # -- the registry against the walk ---------------------------------------------------------
     def test_registry_and_walk_agree(self):
