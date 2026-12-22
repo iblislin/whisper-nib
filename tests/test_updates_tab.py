@@ -41,6 +41,7 @@ from whisperwriter import error_log  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import update_ui  # noqa: E402
+from whisperwriter import update_toast  # noqa: E402
 from whisperwriter import updater  # noqa: E402
 from whisperwriter.input_simulation import OWN_WINDOW, SCREEN_LOCKED, PasteNotSent  # noqa: E402
 from whisperwriter.ui.widgets.table import Table  # noqa: E402
@@ -395,11 +396,18 @@ class TheDownload(Case):
     def test_the_file_is_checked_then_installed(self):
         self.download((SIZE, SIZE), self.gate)
         self.reach('verifying')
-        self.assertEqual(self.block.row.state, 'checking')
-        self.assertFalse(self.block.row.cancel_button.isVisible())
+        # #250: the steps in words, with a bar that shows no number
+        self.assertEqual(self.on_screen('row', 'steps', 'stop_button'), ['steps', 'stop_button'])
+        self.assertEqual(self.block.steps.states(), ['done', 'now', 'later', 'later'])
+        self.assertEqual(self.block.steps.bar.line(), '正在檢查下載的檔案…')
+        self.assertEqual(self.block.steps.bar.indeterminate(), 'sliding')
+        self.assertFalse(self.block.steps.bar.show_text)
+        self.assertEqual(self.block.message.header_text(), '正在更新到 0.3.4')
         self.gate.set()
         self.reach('installing')
-        self.assertIn('正在安裝', self.block.message.text())
+        self.assertEqual(self.on_screen('row', 'steps', 'stop_button'), ['steps'])
+        self.assertEqual(self.block.steps.states(), ['done', 'done', 'now', 'later'])
+        self.assertIn('自動開啟', self.block.message.text())
         assert_within(self, lambda: self.installed, 'the installation')
         self.assertEqual(self.installed, [self.upd.path])
         self.assertEqual([n for n in self.notes if '準備好' in n], [], 'nothing was waited for')
@@ -521,6 +529,165 @@ class Cancelling(Case):
         self.block.confirm_button.click()
         self.assertEqual(self.block.row.state, 'waiting', 'the bar begins at nothing')
         self.assertEqual(self.block.row.percent, 0)
+
+
+class TheInstallation(Case):
+    """#250: install() for real, up to the start of msiexec."""
+
+    def setUp(self):
+        super().setUp()
+        del self.ctl.install                        # the class's own again
+        self.order, self.threads = [], {}
+        self.rest, self.quits = threading.Event(), []
+        self.addCleanup(self.rest.set)
+        self.ctl.quit_app = lambda: self.quits.append(1)
+        self.ctl.exit_now = lambda code: self.did('exit')
+        self.ctl.prepare_exit = self.release
+        self.launch_error = None
+        for name, stand_in in (
+                ('installer_present', lambda *_a, **_k: True),
+                ('installer_needs_elevation', lambda *_a, **_k: False),
+                ('check_installer_allowed', lambda *_a, **_k: None),
+                ('launch_installer', self.launch)):
+            patch = mock.patch.object(updater, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(update_toast.Notice, 'show', lambda _self: self.did('notice'))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.cleared = []
+        patch = mock.patch.object(update_toast.Notice, 'clear', lambda _self: self.cleared.append(1))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def did(self, what):
+        self.order.append(what)
+        self.threads[what] = threading.current_thread() is threading.main_thread()
+
+    def release(self):
+        self.did('release')
+
+        def rest():
+            self.rest.wait(20)
+            self.did('engine closed')
+        return rest
+
+    def launch(self, *_a, **_k):
+        self.did('msiexec')
+        if self.launch_error is not None:
+            raise self.launch_error
+        return SimpleNamespace(pid=9)
+
+    def pending_file(self):
+        return os.path.exists(updater.pending_path(self.upd.folder))
+
+    def test_the_page_goes_on_while_the_engine_is_closed(self):
+        self.download()
+        assert_within(self, lambda: self.block.steps.isVisible() and self.order == ['release'],
+                      'the release')
+        turns = []                                  # the GUI thread is free: its timers run
+        timer = QTimer()
+        timer.timeout.connect(lambda: turns.append(1))
+        timer.start(0)
+        assert_within(self, lambda: len(turns) > 20, 'the event loop')
+        timer.stop()
+        self.assertEqual(self.block.steps.bar.line(), '正在關閉語音引擎…')
+        self.assertEqual(self.order, ['release'], 'control: the engine is still being closed')
+        self.rest.set()
+        assert_within(self, lambda: 'exit' in self.order, 'the end')
+        self.assertEqual(self.order, ['release', 'engine closed', 'notice', 'msiexec', 'exit'])
+        self.assertEqual(self.threads, {'release': True, 'engine closed': False, 'notice': False,
+                                        'msiexec': False, 'exit': False})
+        self.assertTrue(self.pending_file())
+        assert_within(self, lambda: self.block.steps.states() == ['done'] * 3 + ['now'], 'the page')
+        self.assertIn('正在啟動安裝程式', self.block.steps.bar.line())
+
+    def test_clicks_do_nothing_once_the_program_is_ending(self):
+        self.download()
+        assert_within(self, lambda: self.order == ['release'], 'the release')
+        tabs = self.window.tabs
+        before = tabs.currentIndex()
+        QTest.mouseClick(self.block.check_button, Qt.LeftButton)
+        QTest.keyClick(self.window, Qt.Key_Escape)
+        self.assertEqual(tabs.currentIndex(), before)
+        self.assertTrue(self.window.isVisible())
+        self.launch_error = OSError('refused')
+        self.rest.set()
+        assert_within(self, lambda: self.quits, 'the program to quit')
+        QTest.keyClick(self.window, Qt.Key_Escape)      # positive control: keys count again
+        self.assertFalse(self.window.isVisible())
+
+    def test_something_begun_in_the_last_instant_puts_it_off(self):
+        looks = iter([[], [], ['dictation']])       # the third look is the worker's question
+        self.ctl.find_blockers = lambda: next(looks, list(self.blockers))
+        self.blockers = ['dictation']
+        self.download()
+        self.reach('waiting')
+        self.assertEqual(self.order, [], 'nothing was released')
+        self.assertFalse(self.pending_file())
+        self.blockers = []
+        self.rest.set()
+        assert_within(self, lambda: 'exit' in self.order, 'the installation after all')
+
+    def test_a_program_that_holds_a_file_is_named(self):
+        free = threading.Event()
+        self.addCleanup(free.set)
+
+        def held(_folder, children_too=True, on_wait=None):
+            if children_too:
+                on_wait(['Backup'])
+                free.wait(20)
+        self.ctl.install_dir = self.upd.folder
+        self.rest.set()
+        with mock.patch.object(updater, 'check_files_free', held), \
+                mock.patch.object(updater, 'check_nothing_queued', lambda _f: None):
+            self.download()
+            assert_within(self, lambda: self.ctl.programs == ['Backup'], 'the name')
+            self.assertEqual(self.block.steps.bar.line(), '等待這些程式放開 WhisperNib 的檔案：Backup')
+            self.assertEqual(self.block.steps.states(), ['done', 'done', 'now', 'later'])
+            free.set()
+            assert_within(self, lambda: 'exit' in self.order, 'the end')
+
+    def test_a_release_that_fails_ends_the_program(self):
+        def broken():
+            raise RuntimeError('half way')
+        self.ctl.prepare_exit = broken
+        said = []
+        with mock.patch.object(update_ui.Modal, 'message', lambda *a: said.append(a[2])), \
+                mock.patch.object(sys, 'excepthook', lambda *_a: None), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.download()
+            assert_within(self, lambda: self.quits, 'the program to quit')
+        self.assertNotIn('msiexec', self.order)
+        self.assertFalse(self.pending_file())
+        self.assertEqual(len(said), 1)
+
+    def test_a_failed_start_takes_the_notification_away(self):
+        self.launch_error = OSError('refused')
+        self.rest.set()
+        self.download()
+        assert_within(self, lambda: self.quits, 'the program to quit')
+        self.assertEqual(self.cleared, [1])
+        self.assertIn('無法啟動安裝程式', self.notes[-1])
+
+    def test_an_exit_before_the_answer_starts_no_installer(self):
+        handover = update_ui.Handover(SimpleNamespace(send=lambda *_a: None))
+        self.ctl._phase, self.ctl._handover = 'installing', handover
+        self.ctl.cancel()                           # aboutToQuit
+        with self.assertRaises(updater.Cancelled):
+            handover()
+        self.ctl.on_release_asked(handover)
+        self.assertEqual(self.order, [], 'and the late question releases nothing')
+
+    def test_the_log_has_the_time_of_every_step(self):
+        self.rest.set()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.download((SIZE, SIZE))
+            assert_within(self, lambda: 'exit' in self.order, 'the end')
+        steps = [line.split(': ')[2] for line in out.getvalue().splitlines() if ': step: ' in line]
+        self.assertEqual(steps, ['download verified', 'last checks', 'ready to install',
+                                 'files released', 'msiexec started'])
 
 
 class WaitingForTheUser(Case):

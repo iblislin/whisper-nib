@@ -417,6 +417,7 @@ class Scenes:
         # -- the Updates page with an update under way (#144)
         for name, show in (('updates page / question', lambda c: c.start_update()),
                            ('updates page / download', lambda c: c._enter(update_ui.DOWNLOADING)),
+                           ('updates page / installing', lambda c: c._enter(update_ui.INSTALLING)),
                            ('updates page / download failed', lambda c: c._fail('connection reset'))):
             controller = update_ui.UpdateController(
                 lambda *_a: None, lambda: None, upd=mock.Mock(installed='0.3.3'), updates_dir=self.tmp.name)

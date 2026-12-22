@@ -1160,13 +1160,41 @@ def check_nothing_queued(folder):
                        'restarts. Restart Windows first, then update'))
 
 
-def check_files_free(folder, children_too=True, timeout=FILES_FREE_WAIT_S):
+class StepTimes:
+    """
+    The time each step of an update takes, in the log (#250): from the last downloaded byte to
+    msiexec's start nothing but words is on the screen, and how long that lasts depends on the
+    computer (a slow disk, an antivirus that reads the MSI, a program that holds a file). A user
+    who waits long can send these lines. `done(what)` ends a step. Plain Python, used by one thread
+    after the other.
+    """
+
+    def __init__(self, clock=time.monotonic, log=print):
+        self._clock, self._log = clock, log
+        self.begin()
+
+    def begin(self):
+        self._first = self._last = self._clock()
+
+    def done(self, what):
+        now = self._clock()
+        self._log(f'updater: step: {what}: {now - self._last:.2f} s '
+                  f'({now - self._first:.2f} s in all)')
+        self._last = now
+
+
+# The steps of install_and_exit, as `on_step(step, programs)` gets them. FILES comes only when
+# another program holds a file; `programs` are the names of those that do.
+STEP_RELEASE, STEP_FILES, STEP_START = 'release', 'files', 'start'
+
+
+def check_files_free(folder, children_too=True, timeout=FILES_FREE_WAIT_S, on_wait=None):
     """
     Raise UpdateError, naming them, when other programs still use files of the install `folder`
     after `timeout` seconds (#130): msiexec would leave such a file to the next restart. With
     children_too False our own child processes (whisper-server) are not counted, for the check
     made while the program still runs; with True they must be gone, and one that outlived its
-    release is ended first.
+    release is ended first. `on_wait(names)` is called when it has to wait, and for whom.
     """
     children = install_files.own_children(folder) if sys.platform == 'win32' else []
     ignore = [child.pid for child in children]
@@ -1177,7 +1205,8 @@ def check_files_free(folder, children_too=True, timeout=FILES_FREE_WAIT_S):
                 child.kill()
             except Exception as e:     # noqa: BLE001 -- already gone, mostly; the wait decides
                 print(f'updater: could not end pid {child.pid}: {type(e).__name__}')
-    users = install_files.wait_until_free(folder, timeout, ignore=ignore)
+    more = {} if on_wait is None else {'on_wait': on_wait}
+    users = install_files.wait_until_free(folder, timeout, ignore=ignore, **more)
     if users:
         print(f'updater: the install folder is still in use by {users}')
         raise UpdateError(translate(
@@ -1217,11 +1246,19 @@ def pending_outcome(pending, installed, now=None, log_status=msiexec_log_status)
 
 def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_exit=None,
                      on_launch_failed=None, popen=None, exit_=hard_exit, log=print,
-                     install_dir=None, elevate=None):
+                     install_dir=None, elevate=None, on_step=None, before_start=None, times=None):
     """
     The in-app update's last step, shared by the tray (update_ui.UpdateController.install) and
     the CI arm (cli_install_main): record pending-update.json, release everything that holds a
     file of the install dir (`prepare_exit`), start msiexec, end the process (`exit_`).
+
+    It takes seconds (whisper-server has to end, another program may hold a file), so the tray
+    runs it on a worker thread (#250). `exit_` is called right after msiexec has started, on that
+    same thread: a detour over the GUI thread would come out of the time before InstallValidate.
+    `on_step` is told each step (STEP_RELEASE ...); `before_start()` runs when nothing but the start
+    of msiexec is left, and whatever it raises is only logged; `times` (StepTimes) logs the steps.
+    When `prepare_exit` raises Cancelled (the user began something), nothing was released: the
+    pending file is taken back and Cancelled goes on to the caller.
 
     Raises UpdateError, with nothing released, when msiexec.exe is missing, when a policy forbids
     the installation (check_installer_allowed, #164) or the pending file cannot be written: the
@@ -1236,6 +1273,8 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
     `elevate`: start msiexec elevated (#159); None asks installer_needs_elevation().
     """
     from whisperwriter import app_paths
+    step = on_step or (lambda _step, _programs=(): None)
+    times = times or StepTimes(log=log)
     log_dir = log_dir or app_paths.log_dir()
     msi_log = os.path.join(log_dir, MSIEXEC_LOG_FILE)
     argv = install_command(msi, msi_log)
@@ -1250,11 +1289,25 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
         write_pending(dest_dir, version, installed, msi, msi_log)
     except OSError as e:
         raise UpdateError(_safe_reason(e)) from None
+    times.done('ready to install')
+    step(STEP_RELEASE)
     if prepare_exit is not None:
-        prepare_exit()
+        try:
+            prepare_exit()
+        except Exception:
+            drop_pending(dest_dir)      # nothing is being installed
+            raise
+    times.done('files released')
     try:
         if install_dir:
-            check_files_free(install_dir)
+            check_files_free(install_dir, on_wait=lambda programs: step(STEP_FILES, programs))
+            times.done('no other program uses a file')
+        step(STEP_START)
+        if before_start is not None:
+            try:
+                before_start()
+            except Exception as e:      # noqa: BLE001 -- a notification must not stop an update
+                log(f'updater: before the start of msiexec: {type(e).__name__}: {e}')
         proc = launch_installer(argv, popen=popen, elevate=elevate)
     except (OSError, UpdateError) as e:
         drop_pending(dest_dir)
@@ -1262,6 +1315,7 @@ def install_and_exit(msi, version, installed, dest_dir, log_dir=None, prepare_ex
         if on_launch_failed is not None:
             on_launch_failed(e)
         return None
+    times.done('msiexec started')
     log(f'updater: msiexec pid {getattr(proc, "pid", "?")} installs {msi} '
         f'({installed} -> {version}); this process ends now')
     exit_(0)
@@ -1457,9 +1511,14 @@ def cli_install_main(argv, exit_=hard_exit, popen=None):
         check_nothing_queued(install_dir)
         write_report(result='starting msiexec', pending=pending_path(os.path.dirname(msi)),
                      argv=install_command(msi, os.path.join(app_paths.log_dir(), MSIEXEC_LOG_FILE)))
+        # the notification too (#250), so that the test covers what the tray's update does; the
+        # program this ends in takes it away again
+        from whisperwriter import update_toast
+        notice = update_toast.Notice(f'Updating to {args.version}', 'CI', 'Close',
+                                     os.path.dirname(msi))
         install_and_exit(msi, args.version, installed, os.path.dirname(msi),
                          on_launch_failed=failed, popen=popen, exit_=exit_,
-                         install_dir=install_dir)
+                         install_dir=install_dir, before_start=notice.show)
     except (UpdateError, OSError) as e:
         failed(e)
     return 2
