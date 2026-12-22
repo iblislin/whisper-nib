@@ -74,11 +74,10 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
+from whisperwriter import audio_clip  # noqa: E402
 from whisperwriter import label_rules  # noqa: E402
 from whisperwriter import training_exclusion  # noqa: E402
 from whisperwriter.evalset import store  # noqa: E402
-
-import soundfile as sf  # noqa: E402
 
 DEFAULT_OUT_DIR = os.path.expanduser('~/.local/share/whisper-r4')
 MANIFEST_NAME = 'user_set.jsonl'
@@ -211,11 +210,11 @@ def sha256_file(path):
 
 
 def eval_audio_hashes(rec_dir):
-    """sha256 of every .wav in <rec_dir>/evalset/ (withdrawn clips included: their audio
+    """sha256 of every WAV and FLAC in <rec_dir>/evalset/ (withdrawn clips included: their audio
     stays on disk and must stay out of training too). Missing folder: empty."""
     folder = os.path.join(rec_dir, 'evalset')
     try:
-        names = sorted(n for n in os.listdir(folder) if n.lower().endswith('.wav'))
+        names = sorted(n for n in os.listdir(folder) if audio_clip.is_clip_name(n))
     except OSError:
         return set()
     return {sha256_file(os.path.join(folder, n)) for n in names
@@ -252,7 +251,7 @@ def read_sessions(rec_dir):
                 if len(parts) < 3:
                     continue
                 wav, session_id, number = parts[0], parts[1], parts[2]
-                if not wav.endswith('.wav') or not session_id or not number.isdigit() \
+                if not audio_clip.is_clip_name(wav) or not session_id or not number.isdigit() \
                         or int(number) < 1:
                     continue
                 found[wav] = (session_id, int(number), parts[3] if len(parts) > 3 else '')
@@ -263,8 +262,8 @@ def read_sessions(rec_dir):
 
 def wav_duration(path):
     try:
-        return sf.info(path).duration
-    except (RuntimeError, OSError):
+        return audio_clip.info(path).duration
+    except audio_clip.ClipError:
         return None
 
 

@@ -111,6 +111,7 @@ capabilities:
 {{- if not $v.accounts.publicUrl -}}{{- fail "accounts.publicUrl is required with accounts.enabled" -}}{{- end -}}
 {{- if not $v.accounts.config.existingSecret -}}{{- fail "accounts.config.existingSecret is required with accounts.enabled" -}}{{- end -}}
 {{- if not $v.accounts.sessionSecret.existingSecret -}}{{- fail "accounts.sessionSecret.existingSecret is required with accounts.enabled" -}}{{- end -}}
+{{- if and $v.accounts.recheck.enabled (not $v.accounts.recheck.tokenKeySecret.existingSecret) -}}{{- fail "accounts.recheck.tokenKeySecret.existingSecret is required with accounts.recheck.enabled" -}}{{- end -}}
 {{- end -}}
 {{- if $v.ingress.enabled -}}
 {{- if not $v.ingress.host -}}{{- fail "ingress.host is required with ingress.enabled" -}}{{- end -}}

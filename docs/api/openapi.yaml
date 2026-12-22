@@ -9,7 +9,10 @@ info:
     A subset of OpenAI's audio transcription API, plus a few optional WhisperNib extension
     fields (marked `x-whispernib-extension: true`). An unmodified OpenAI client keeps working
     against a WhisperNib server, and the WhisperNib app keeps working against any server that
-    implements the three operations below.
+    implements `GET /health`, `GET /v1/models` and `POST /v1/audio/transcriptions`.
+
+    **Streaming preview**: `asyncapi.yaml` describes the one interface that is not a request and an
+    answer. `GET /v1/capabilities` says whether a server has it; today none does.
 
     **Compatibility** (`docs/api/compatibility.md`): only backward compatibility is promised,
     so a newer server keeps serving older apps. Adding an optional request field is allowed in a
@@ -26,6 +29,9 @@ info:
   license:
     name: Apache-2.0
     identifier: Apache-2.0
+externalDocs:
+  description: The streaming preview over a WebSocket (AsyncAPI; not implemented by any release yet).
+  url: asyncapi.yaml
 servers:
   - url: "{baseUrl}"
     description: Where the server runs; operators choose the address.
@@ -39,7 +45,7 @@ tags:
   - name: health
     description: Liveness, version and capabilities. Public.
   - name: models
-    description: The models the server offers.
+    description: The models the server offers, and its optional interfaces.
   - name: audio
     description: Speech to text.
 paths:
@@ -81,6 +87,62 @@ paths:
                 $ref: "#/components/schemas/ModelList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /v1/capabilities:
+    get:
+      operationId: getCapabilities
+      tags: [models]
+      summary: What this API key can use on this server
+      description: |
+        The version, the transcription models this key may use, and the optional interfaces that
+        are running now. A client asks once, when it is set up for this server.
+
+        **It needs a key**, although `GET /health` does not: the answer names models, and which ones
+        depends on the key. Without a key it tells a stranger nothing `GET /health` does not.
+
+        **`streaming_preview` is there only while a client can open a stream.** No release has a
+        preview worker yet, so today it is always absent.
+
+        **For a client, everything but a usable `streaming_preview` object means "no preview"**, and
+        never an error, a notice or a retry during a dictation: a `404` (servers before this route,
+        and other programs), any other status, an answer that is not JSON, a missing or malformed
+        object, a `protocol` the client does not know, no model for the person's language. Text
+        then comes from `POST /v1/audio/transcriptions` alone, as always.
+      responses:
+        "200":
+          description: What the key can use.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Capabilities"
+              examples:
+                noPreview:
+                  summary: Every server today
+                  value:
+                    version: 0.4.0
+                    transcription_models: [example-model]
+                withPreview:
+                  summary: A later server with a preview worker
+                  value:
+                    version: 0.5.0
+                    transcription_models: [example-model]
+                    streaming_preview:
+                      protocol: whispernib-realtime-preview.v1
+                      url: /v1/realtime?intent=transcription
+                      models:
+                        - id: example-model
+                          languages: [zh]
+                      max_streams_per_key: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: The server cannot list its models now. Retry after the delay.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/audio/transcriptions:
     post:
       operationId: createTranscription
@@ -132,6 +194,8 @@ paths:
           headers:
             Server-Timing:
               $ref: "#/components/headers/ServerTiming"
+            X-WhisperNib-Sign-In-By:
+              $ref: "#/components/headers/SignInBy"
           content:
             application/json:
               schema:
@@ -206,6 +270,16 @@ components:
       schema:
         type: string
         example: "queue;dur=12.3, decode;dur=1840.7"
+    SignInBy:
+      description: |
+        Present only when the server checks regularly that the owner of the API key may still use
+        it and needs a new sign-in for that: the key stops working at this time unless its owner
+        signs in at the account service (`accounts.url` of `/health`) before it. A client shows it
+        to the person; one that does not know it loses nothing.
+      schema:
+        type: string
+        format: date-time
+        example: "2027-01-18T12:00:00Z"
     RetryAfter:
       description: Seconds to wait before sending the request again.
       schema:
@@ -295,6 +369,70 @@ components:
           enum: [model]
         owned_by:
           type: string
+    Capabilities:
+      type: object
+      description: "Tolerant reader: clients ignore members they do not know."
+      required: [version, transcription_models]
+      additionalProperties: true
+      properties:
+        version:
+          type: string
+          description: The server's WhisperNib release version, as in `GET /health`.
+        transcription_models:
+          type: array
+          description: |
+            The model ids this key may name in a transcription, as in `GET /v1/models`. Empty when
+            it may use none of them.
+          items:
+            type: string
+        streaming_preview:
+          $ref: "#/components/schemas/StreamingPreview"
+    StreamingPreview:
+      type: object
+      description: |
+        Preliminary text while the person is speaking, over a WebSocket (`asyncapi.yaml`). Present
+        only while the server's preview worker is running and this key may use one of its models.
+      required: [protocol, url, models, max_streams_per_key]
+      additionalProperties: true
+      properties:
+        protocol:
+          type: string
+          description: |
+            The id of the message protocol. `whispernib-realtime-preview.v1` is the one of
+            `asyncapi.yaml`. A client that does not know the id has no preview.
+        url:
+          type: string
+          pattern: "^/[^/\\\\\\s][^\\\\\\s]*$"
+          description: |
+            Where to open the WebSocket: a path with its query, on the scheme, host and port the
+            client already uses for the API (`wss` for `https`, `ws` for `http`). Never another
+            host, because the client sends its API key there: a client refuses anything that does
+            not start with exactly one `/`.
+        models:
+          type: array
+          minItems: 1
+          description: The preview models this key may name in `session.update`.
+          items:
+            type: object
+            required: [id]
+            additionalProperties: true
+            properties:
+              id:
+                type: string
+              languages:
+                type: array
+                minItems: 1
+                description: |
+                  ISO 639-1 codes of the languages the preview was made for. Absent: every
+                  language the model knows. In another language there is no preview.
+                items:
+                  type: string
+        max_streams_per_key:
+          type: integer
+          minimum: 1
+          description: |
+            Streams this key may have open at once; one more is refused with `429`. The server as a
+            whole may be full before that (`503`).
     TranscriptionRequest:
       type: object
       required: [file]
