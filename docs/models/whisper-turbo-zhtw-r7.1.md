@@ -179,7 +179,8 @@ text = "".join(segment.text for segment in segments)
 | `ATTRIBUTION.txt`（噪音池每一段的來源、作者與授權） | 606,846 | `d1540e7d84b2078464d43ad8d98c01ef318203376ad34eb1b1ae7a54c1f987bd` |
 
 CT2 另有 `config.json`、`preprocessor_config.json`、`tokenizer.json`、`vocabulary.json`（與 r6 的逐位元相同），release 另附 VAD 模型
-`ggml-silero-v6.2.0.bin`（與 r6 的相同）。合併前的 Hugging Face 權重（`model.safetensors`，sha256 以 `5295bcdafbeeda45` 開頭）不公開。
+`ggml-silero-v6.2.0.bin`（與 r6 的相同）。合併後的 Hugging Face 權重（fp16，可用來再微調）也在同一個 release，檔名以 `hf-whisper-turbo-zhtw-r7.1-` 開頭：
+`model.safetensors` 1,617,824,864 位元組，sha256 以 `5295bcdafbeeda45` 開頭，另有設定檔與 tokenizer 檔；完整的 sha256 在 release 的 `SHA256SUMS.txt`。
 
 ## 訓練資料
 
