@@ -79,6 +79,9 @@ Subcommands:
     check-shim PATH                  the built rename shim is a small Windows executable
     model-file --variant V           print the file name a full MSI's model gets in the models folder
     model-file --staged              print the name the staged package keeps its model under
+    model-file --adapter             print the preview adapter's file name (#208)
+    smoke-stream                     bundled whisper-server with model and preview adapter on the
+                                     CPU: the stream routes answer jfk.wav (#208)
     uninstall-test                   remove it again and check the folder is gone (--keeps-model:
                                      and the model is still in the models folder)
     sums OUT FILE...                 write SHA256SUMS.txt
@@ -117,6 +120,15 @@ VAD_NAME = models.VAD_FILE
 INSTALLED_MODEL_NAME = models.BUNDLED_FILE           # see tools/make_windows_default_config.py
 APP_VARIANT = models.APP_VARIANT                     # the app-only MSI: no ggml model
 FULL_VARIANT = models.FULL_VARIANT                   # the full MSI's model
+# #208: the full packages (the q8_0 MSI and the full portable zip) also carry the live preview's
+# adapter of the bundled round, under its catalogue name (src/whisperwriter/models.py
+# ADAPTER_ASSETS, where the app looks for it). The adapter has a release of its own; its tag and the
+# SHA-256 of the published file are pinned here, so a new newest round fails until it is pinned.
+ADAPTER_PINS = {
+    'r7.1': ('models-whisper-turbo-zhtw-r7.1-blockcausal1',
+             '4c9115cfe37f00c6f2d01d93689496b2a8bb708f8c9d8a0a6d916c3bbec81678'),
+}
+ADAPTER_DOWNLOADS = 'adapter'    # fetch-models' subfolder: that release has a SHA256SUMS.txt too
 MARKER_NAME = 'ci-marker.txt'                        # a file the upgrades must leave in the models dir
 # #44 step 3 (docs/project-rename-design.md): the program, its folder, its shortcut and the
 # product name are WhisperNib; the old names are what an older install left behind.
@@ -259,7 +271,49 @@ def fetch_models(out, variant=FULL_VARIANT, repo=None, runner=subprocess.run):
     paths = [os.path.join(out, name) for name in wanted]
     verify_files(os.path.join(out, models.SUMS_FILE), paths)
     check_same_bytes_as_legacy(os.path.join(out, models.SUMS_FILE))
+    if variant == FULL_VARIANT:
+        paths.append(fetch_adapter(out, repo, runner))
     return paths
+
+
+def bundled_adapter_name():
+    """The file name of the preview adapter the full packages carry (the newest round's)."""
+    adapter = models.adapter_asset(models.NEWEST.key)
+    if adapter is None or adapter.round not in ADAPTER_PINS:
+        fail(f'no pinned preview adapter for round {models.NEWEST.key}: add it to ADAPTER_PINS')
+    return adapter.file
+
+
+def adapter_pin():
+    """(release tag, sha256) of the bundled preview adapter."""
+    bundled_adapter_name()
+    return ADAPTER_PINS[models.NEWEST.key]
+
+
+def check_adapter_file(path):
+    """`path` is the pinned preview adapter, byte for byte."""
+    if not os.path.isfile(path):
+        fail(f'{path} is missing: the full package must carry the live preview adapter')
+    got = sha256(path)
+    want = adapter_pin()[1]
+    if got != want:
+        fail(f'{os.path.basename(path)}: sha256 {got}, pinned {want}')
+    ok(f'{os.path.basename(path)} sha256 {got} is the pinned one ({os.path.getsize(path)} bytes)')
+
+
+def fetch_adapter(out, repo, runner=subprocess.run):
+    """Download the preview adapter into <out>\\adapter, verified against its release's checksums
+    and against the pin. Returns its path."""
+    name = bundled_adapter_name()
+    folder = os.path.join(out, ADAPTER_DOWNLOADS)
+    cmd = ['gh', 'release', 'download', adapter_pin()[0], '-R', repo, '-D', folder, '--clobber',
+           '-p', models.SUMS_FILE, '-p', name]
+    print('$', ' '.join(cmd), flush=True)
+    runner(cmd, check=True)
+    path = os.path.join(folder, name)
+    verify_files(os.path.join(folder, models.SUMS_FILE), [path])
+    check_adapter_file(path)
+    return path
 
 
 def legacy_name(name):
@@ -441,6 +495,7 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
                                                 programs), ggml/whisper DLLs, CRT
         models\\ggml-whisper-turbo-zhtw.bin     the variant's model under a neutral name
                                                 (NOT in the app-only package, variant 'app')
+        models\\whisper-turbo-zhtw-*-adapter.gguf the live preview's adapter (#208; only 'q8_0')
         models\\ggml-silero-v6.2.0.bin
         models\\variant.txt                     'q8_0', 'f16' or 'app'
         ffmpeg\\                               the decode-only LGPL FFmpeg (#14): ffmpeg.exe, its
@@ -469,6 +524,9 @@ def stage(app, whispercpp, models_src, variant, out, notices=None, ffmpeg=None):
     if variant != APP_VARIANT:
         shutil.copyfile(os.path.join(models_src, MODEL_NAME[variant]),
                         os.path.join(mdir, INSTALLED_MODEL_NAME))
+    if variant == FULL_VARIANT:
+        name = bundled_adapter_name()
+        shutil.copyfile(os.path.join(models_src, ADAPTER_DOWNLOADS, name), os.path.join(mdir, name))
     shutil.copyfile(os.path.join(models_src, VAD_NAME), os.path.join(mdir, VAD_NAME))
     with open(os.path.join(mdir, 'variant.txt'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(variant + '\n')
@@ -1055,6 +1113,73 @@ def cmd_check_no_comctl32(args):
 
 # --- smoke tests --------------------------------------------------------------------------
 
+def _wait_healthy(proc, port, log_path, seconds):
+    """Until the server `proc` answers /health with 200; fails when it ends first or is too slow."""
+    deadline = time.monotonic() + seconds
+    while True:
+        if proc.poll() is not None:
+            fail(f'whisper-server exited with {proc.returncode}; see {log_path}')
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=2) as r:
+                if r.status == 200:
+                    return
+        except OSError:
+            pass
+        if time.monotonic() > deadline:
+            fail(f'whisper-server not ready within {seconds} s')
+        time.sleep(0.5)
+
+
+def cmd_smoke_stream(args):
+    """#208: the bundled whisper-server, started with the bundled model and preview adapter on the
+    CPU, makes its stream at start-up and answers one take of jfk.wav on /stream/* with text."""
+    from whisperwriter import whispercpp_backend as wcpp
+    with wave.open(args.wav, 'rb') as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
+            fail(f'{args.wav} is not 16 kHz mono 16 bit')
+        pcm = w.readframes(w.getnframes())
+    port = wcpp.free_port()
+    server = os.path.abspath(args.server)
+    cmd = [server, '-m', os.path.abspath(args.model), '--host', '127.0.0.1', '--port', str(port),
+           '-t', '4', '-ng', '--stream-adapter', os.path.abspath(args.adapter),
+           '--stream-language', 'en']          # the fixture is English
+    log_path = os.path.abspath(args.log)
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    with open(log_path, 'wb') as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=os.path.dirname(server))
+
+    def call(route, body=None, timeout=900):
+        req = urllib.request.Request(f'http://127.0.0.1:{port}/stream/{route}', data=body,
+                                     headers={'Content-Type': 'application/octet-stream'},
+                                     method='GET' if body is None else 'POST')
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            fail(f'/stream/{route}: HTTP {e.code} {e.read().decode("utf-8", "replace")}')
+
+    try:
+        _wait_healthy(proc, port, log_path, 900)    # one /inference and one stream step on the CPU
+        info = call('info')
+        if info.get('status') != 'ready':
+            fail(f'/stream/info: {info}')
+        ok(f'the stream is ready: {info}')
+        take = call('begin', b'')['take']
+        t0 = time.monotonic()
+        answer = call(f'feed?take={take}', pcm)
+        text = f"{answer.get('committed', '')}{answer.get('provisional', '')}".strip()
+        steps = answer.get('steps') or []
+        print(f'preview ({time.monotonic() - t0:.1f} s, {len(steps)} steps): {text}')
+        if answer.get('status') != 'ok' or not steps or EXPECT_WORD not in text.lower():
+            fail(f'the preview of jfk.wav lacks "{EXPECT_WORD}": {answer}')
+        ok('bundled whisper-server streams a preview with the bundled model and adapter (CPU)')
+    finally:
+        proc.kill()
+        proc.wait(timeout=30)
+        with open(log_path, encoding='utf-8', errors='replace') as f:
+            print('\n'.join(line for line in f.read().splitlines() if line.startswith('whispernib-stream:')))
+
+
 def cmd_smoke_server(args):
     """Start the bundled whisper-server on the CPU and transcribe jfk.wav in English. With
     --health-only it stops once /health answers 200: the binary, its DLLs and the model load,
@@ -1072,19 +1197,7 @@ def cmd_smoke_server(args):
     with open(log_path, 'wb') as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=os.path.dirname(server))
     try:
-        deadline = time.monotonic() + 300
-        while True:
-            if proc.poll() is not None:
-                fail(f'whisper-server exited with {proc.returncode}; see {log_path}')
-            try:
-                with urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=2) as r:
-                    if r.status == 200:
-                        break
-            except OSError:
-                pass
-            if time.monotonic() > deadline:
-                fail('whisper-server not ready within 300 s')
-            time.sleep(0.5)
+        _wait_healthy(proc, port, log_path, 300)
         if args.health_only:
             ok(f"bundled whisper-server loaded its model ({'GPU allowed' if args.gpu else 'CPU, -ng'}); "
                'no request sent')
@@ -1549,6 +1662,11 @@ def portable_entries(stage_dir, with_model):
         fail(f'{stage_dir} holds no {INSTALLED_MODEL_NAME}: not a full package')
     if not with_model and os.path.exists(model):
         fail(f'{stage_dir} holds {INSTALLED_MODEL_NAME}: not the program-only package')
+    adapter = os.path.join(stage_dir, 'models', bundled_adapter_name())
+    if with_model and not _is_file(adapter):
+        fail(f'{stage_dir} holds no {bundled_adapter_name()}: not a full package')
+    if not with_model and os.path.exists(adapter):
+        fail(f'{stage_dir} holds {bundled_adapter_name()}: not the program-only package')
     for required in (APP_EXE, os.path.join('whisper.cpp', 'whisper-server.exe'),
                      os.path.join('models', 'variant.txt'), os.path.join('models', VAD_NAME),
                      os.path.join(FFMPEG_DIR, FFMPEG_EXE)):
@@ -1587,8 +1705,8 @@ def make_portable_zip(stage_dir, zip_path, with_model):
         for path, name in entries:
             if name == variant_entry:
                 z.writestr(name, PORTABLE_VARIANT + '\n')
-            elif name.endswith('.bin') and os.path.getsize(path) > (1 << 24):
-                z.write(path, name, compress_type=zipfile.ZIP_STORED)    # the model: nothing to squeeze
+            elif name.endswith(('.bin', '.gguf')) and os.path.getsize(path) > (1 << 24):
+                z.write(path, name, compress_type=zipfile.ZIP_STORED)    # weights: nothing to squeeze
             else:
                 z.write(path, name)
     os.replace(part, zip_path)
@@ -1615,6 +1733,11 @@ def check_portable_layout(folder, with_model):
     model = os.path.join(folder, 'models', INSTALLED_MODEL_NAME)
     if with_model != _is_file(model):
         fail(f"the portable folder {'lacks' if with_model else 'holds'} {INSTALLED_MODEL_NAME}")
+    adapter = os.path.join(folder, 'models', bundled_adapter_name())
+    if with_model:
+        check_adapter_file(adapter)
+    elif os.path.exists(adapter):
+        fail(f'the program-only portable folder holds {bundled_adapter_name()}')
 
 
 def isolated_portable_env(folder, base=None):
@@ -2014,6 +2137,18 @@ def check_model_matches_release(variant, sums_path, environ=None):
     ok(f'{name} sha256 {got} is the one the release lists ({os.path.getsize(path)} bytes)')
 
 
+def adapter_in_folder(environ=None):
+    """Where the full q8_0 MSI puts the preview adapter (#208): beside its model."""
+    return os.path.join(models.models_dir(environ), bundled_adapter_name())
+
+
+def check_adapter_kept(variant, environ=None):
+    """After a `variant` full MSI: the preview adapter is in the models folder with the pinned
+    digest. Only the q8_0 MSI brings one; an install, an update and an uninstall all leave it."""
+    if variant == FULL_VARIANT:
+        check_adapter_file(adapter_in_folder(environ))
+
+
 def make_newest(variant, environ=None):
     """Touch the model of `variant` so the app picks it (the newest model of the folder wins):
     an f16 install lands next to the q8_0 model that is still there, and the selftest must be
@@ -2048,11 +2183,13 @@ def check_variant_layout(variant, folder, environ=None):
     as a permanent component. The app-only MSI carries none. Both carry the Silero VAD and say
     which they are in models/variant.txt."""
     mdir = os.path.join(folder, 'models')
-    bundled = os.path.join(mdir, INSTALLED_MODEL_NAME)
-    if os.path.exists(bundled):
-        fail(f'the {variant} install still holds {bundled}: the model belongs in the models folder')
+    for name in (INSTALLED_MODEL_NAME, bundled_adapter_name()):
+        bundled = os.path.join(mdir, name)
+        if os.path.exists(bundled):
+            fail(f'the {variant} install still holds {bundled}: it belongs in the models folder')
     if variant != APP_VARIANT:
         check_model_kept(variant, environ)
+        check_adapter_kept(variant, environ)
     if not os.path.isfile(os.path.join(mdir, VAD_NAME)):
         fail(f'the {variant} install lacks the VAD model {VAD_NAME}')
     with open(os.path.join(mdir, 'variant.txt'), encoding='utf-8') as f:
@@ -2080,6 +2217,7 @@ def cmd_install_test(args):
         model = args.variant if args.variant != APP_VARIANT else args.keeps_model
         if args.variant == APP_VARIANT and model:
             check_model_kept(model)
+            check_adapter_kept(model)
         if args.sums and args.variant != APP_VARIANT:
             check_model_matches_release(args.variant, args.sums)       # #78
         if args.fresh:
@@ -3095,6 +3233,9 @@ def print_relaunch_lines(log):
 
 
 def cmd_model_file(args):
+    if args.adapter:
+        print(bundled_adapter_name())
+        return
     print(INSTALLED_MODEL_NAME if args.staged else MODEL_NAME[args.variant])
 
 
@@ -3113,6 +3254,7 @@ def cmd_uninstall_test(args):
     if args.keeps_model:
         # documented in the README: uninstalling leaves the models, like settings and recordings
         check_model_kept(args.keeps_model)
+        check_adapter_kept(args.keeps_model)
     ok('uninstalled')
 
 
@@ -3270,6 +3412,12 @@ def main(argv=None):
     p.add_argument('--gpu', action='store_true', help='leave the GPU on (no -ng); for a software Vulkan run')
     p.set_defaults(func=cmd_smoke_server)
 
+    p = sub.add_parser('smoke-stream', help='one /stream take with the model and the preview adapter (#208)')
+    for name in ('--server', '--model', '--adapter', '--wav'):
+        p.add_argument(name, required=True)
+    p.add_argument('--log', default='logs/smoke-stream.log')
+    p.set_defaults(func=cmd_smoke_stream)
+
     p = sub.add_parser('smoke-selftest')
     for name in ('--exe', '--wav', '--report'):
         p.add_argument(name, required=True)
@@ -3409,6 +3557,7 @@ def main(argv=None):
     g.add_argument('--variant', choices=sorted(MODEL_NAME))
     g.add_argument('--staged', action='store_true',
                    help="the variant-neutral name the staged package keeps its model under")
+    g.add_argument('--adapter', action='store_true', help="the preview adapter's file name (#208)")
     p.set_defaults(func=cmd_model_file)
 
     p = sub.add_parser('uninstall-test')

@@ -12,8 +12,9 @@
 #   1. refuses a worktree with uncommitted changes (--allow-dirty ships them as they are);
 #   2. checks the free disk space of the host, builds the image once per (poetry.lock,
 #      pyproject.toml, server/requirements*.txt, tools/remote-suite/Dockerfile) on the host,
-#      tagged whisper-nib-suite:<hash> with the label org.whispernib.suite=1, and removes older
-#      tags that carry the label (nothing else on the host is ever touched);
+#      tagged whisper-nib-suite:<hash> with the label org.whispernib.suite=1, and after a build
+#      removes the oldest tags that carry the label, so that five stay (nothing else on the host
+#      is ever touched);
 #   3. copies the files git tracks (--allow-dirty: their working-tree content, plus the files
 #      named with --include), never .env files, src/config.yaml or recordings, into a fresh
 #      directory (mode 700) there;
@@ -24,8 +25,8 @@
 #      exits 0 only when the runner's last line is `OK`.
 #
 # Disk: the container always runs with --rm, has no volume (the run directory is bind-mounted,
-# /tmp is a tmpfs, i.e. RAM), and the image is the only thing a run leaves behind (about 5 GB,
-# one tag). A run refuses to start with less than 10 GB free where the run directory lives, an
+# /tmp is a tmpfs, i.e. RAM), and the image is the only thing a run leaves behind (about 5 GB
+# each, five tags at most). A run refuses to start with less than 10 GB free where the run directory lives, an
 # image build with less than 20 GB. Run directories that a killed run left over (older than a
 # day, in our own base directory) are removed at the start of the next run.
 #
@@ -169,6 +170,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/remote-suite.XXXXXX")"
 LOG="$WORK/run.log"
 IMAGE_REPO="whisper-nib-suite"
 LABEL="org.whispernib.suite=1"
+KEEP_IMAGES=5       # tags with our label that stay on the host, the one of this run included
 
 # The image's identity: every file the Dockerfile copies, the Dockerfile, and the build arguments.
 SHA="$(cd "$ROOT" && sha256sum "${CTX_FILES[@]}" | awk '{print $1}')"
@@ -234,9 +236,11 @@ if [[ "$REBUILD" -eq 1 ]] || ! have_image; then
         docker build --pull --force-rm -f '$CTX/tools/remote-suite/Dockerfile' -t '$IMAGE' $BUILD_ARGS '$CTX' || exit 1
       fi\"" 2>&1 | tee "$WORK/build.log" | tail -n 25
   [[ "${PIPESTATUS[0]}" -eq 0 ]] || die "image build failed (log: $WORK/build.log)"
-  # One image: remove the other tags that carry OUR label, and only those.
+  # Remove old tags that carry OUR label, and only those. The newest ones stay (docker lists the
+  # newest first): a run of another branch may be waiting for a slot with one of them, and its
+  # `docker run` failed when this step removed every other tag (2026-12-23).
   "${SSH[@]}" "docker images --filter 'label=$LABEL' --format '{{.Repository}}:{{.Tag}}' \
-      | grep -v -x '$IMAGE' | xargs -r docker rmi >/dev/null 2>&1 || true"
+      | grep -v -x '$IMAGE' | tail -n +$KEEP_IMAGES | xargs -r docker rmi >/dev/null 2>&1 || true"
   FREE="$(free_gb)"
 fi
 [[ "$FREE" -ge "$MIN_FREE_GB" ]] || die "$HOST has $FREE GB free in $REMOTE_BASE, a run needs $MIN_FREE_GB GB (--min-free)"
@@ -345,7 +349,7 @@ if [ -s "$RDIR/src/.test-durations.json" ]; then
 fi
 {
   du -sm "$RDIR" | awk '{print "disk: run directory after the run:  " $1 " MB (removed now)"}'
-  docker image inspect "$IMAGE" --format 'disk: image {{.Size}} bytes (kept, one tag)' 2>/dev/null
+  docker image inspect "$IMAGE" --format 'disk: image {{.Size}} bytes (kept)' 2>/dev/null
   df -Pk "$BASE" | awk 'NR==2 {print "disk: " int($4/1048576) " GB free in the base directory"}'
 } >> "$RDIR/disk-report.txt"
 exit $rc

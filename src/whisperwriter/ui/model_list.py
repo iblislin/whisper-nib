@@ -28,6 +28,18 @@ first:
     downloaded   「已下載」                                    「使用」
     absent       「未下載」                                    「下載」
 
+After the models of a round comes the live preview's file of that round (#235, models.ADAPTER_ASSETS):
+「r7.1 即時預覽」. It belongs to the round, not to one precision, so it is a row of its own and not a
+part of a model's row. It has the same states and the same 「下載」 / 「取消」, but no 「使用」: the
+program takes it by itself together with its model.
+
+A row with a file in a models directory also has a red trash button (#232, model_delete): it asks in
+a modal (「取消」 has the keyboard) and removes that row's files, after which the row says what was
+freed. It is greyed, with the reason as its tooltip, for the model in use, the preview file the
+live preview uses, a model a profile selects, and while the file is being checked. A copy that
+came with the install folder has no such button. Deleting the last model of a round offers to
+delete that round's preview file with it.
+
 A file that did not change since it was last checked shows its verdict at once (#233: the digests
 and the checksums are kept between runs); 「重新檢查」 under the list checks every file anew.
 
@@ -63,14 +75,19 @@ window never names the setting.
 import os
 
 from fomantic_qt.contrib.download import DownloadRow, format_size
-from PySide6.QtCore import QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from shiboken6 import isValid
 
 from whisperwriter import ct2_models
+from whisperwriter import error_log
+from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.message import Message
+from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
+from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter.ui.widgets.table import Block, Table, group
@@ -90,6 +107,7 @@ STATE_TEXT = {
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
     'queued': QT_TRANSLATE_NOOP('model_list', 'Waiting to be checked'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
+    'waiting': QT_TRANSLATE_NOOP('model_list', 'In the download queue'),     # #246
 }
 # the row whose file is being hashed (#233)
 CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
@@ -113,6 +131,29 @@ DASH = '—'
 # a group's title is one bold cell across the whole row (Span): it takes no width of its columns
 GROUP_NEWEST = QT_TRANSLATE_NOOP('model_list', 'Newest')
 GROUP_OLDER = QT_TRANSLATE_NOOP('model_list', 'Older')
+# #235: the live preview's file of a round, a row after the round's models
+PREVIEW_ROW = QT_TRANSLATE_NOOP('model_list', '{round} live preview')
+PREVIEW_TIP = QT_TRANSLATE_NOOP(
+    'model_list', 'An extra file that lets the program show text while you are still speaking. It '
+                  'is not a model: it works only together with {round} (q8_0 or f16).')
+# #232: deleting
+DELETE = QT_TRANSLATE_NOOP('model_list', 'Delete')
+DELETE_NAME = QT_TRANSLATE_NOOP('model_list', 'Delete {name}')
+DELETE_TITLE = QT_TRANSLATE_NOOP('model_list', 'Delete {name}?')
+DELETE_TEXT = QT_TRANSLATE_NOOP(
+    'model_list', 'It will be deleted from this computer, which frees {size}.')
+DELETE_AGAIN = QT_TRANSLATE_NOOP('model_list', 'You can download it again.')
+DELETE_NOT_AGAIN = QT_TRANSLATE_NOOP(
+    'model_list', 'This build cannot download it again.')
+DELETE_ALSO = QT_TRANSLATE_NOOP('model_list', 'Also delete the {round} live preview file ({size})')
+DELETED = QT_TRANSLATE_NOOP('model_list', 'Deleted {name}. {size} freed.')
+FREED_SHOWN_MS = 6000       # how long 「已刪除」 stays under the list
+WHY_IN_USE = QT_TRANSLATE_NOOP(
+    'model_list', 'The program is using this model. Switch to another one first.')
+WHY_PREVIEW = QT_TRANSLATE_NOOP(
+    'model_list', 'The live preview is using this file. Turn the live preview off and apply first.')
+WHY_PROFILE = QT_TRANSLATE_NOOP('model_list', 'The profile {name} uses this model.')
+WHY_CHECKING = QT_TRANSLATE_NOOP('model_list', 'The file is being checked.')
 # states whose file is on this computer: what 「N 個已下載」 counts on the folded group's title
 HAVE_FILE = ('downloaded', 'in_use', 'verifying', 'queued', 'mismatch')
 
@@ -212,6 +253,27 @@ class StateCell(QWidget):
             row.set_bytes(done, total)
 
 
+def delete_dialog(parent, name, size, again, also=None):
+    """(modal, toggle) asking whether to delete `name` (#232). `again`: it can be downloaded
+    again; `also`: (round, bytes) of the preview file offered with it, else None and no toggle.
+    「取消」 has the keyboard, the red 「刪除」 is the only one that accepts."""
+    text = '\n\n'.join((tr(DELETE_TEXT).format(size=format_size(size)),
+                        tr(DELETE_AGAIN if again else DELETE_NOT_AGAIN)))
+    content = toggle = None
+    if also is not None:
+        content = InkRoom()
+        column = QVBoxLayout(content)
+        column.setContentsMargins(0, 0, 0, 0)
+        toggle = Toggle(tr(DELETE_ALSO).format(round=also[0], size=format_size(also[1])), True)
+        toggle.setObjectName('model_delete_also')
+        column.addWidget(toggle)
+    box = Modal(tr(DELETE_TITLE).format(name=name), text, parent, content=content)
+    box.setObjectName('model_delete_modal')
+    box.add_action(tr(CANCEL), REJECT, default=True)
+    box.add_action(tr(DELETE), ACCEPT, variant='red')
+    return box, toggle
+
+
 class ModelList(QWidget):
     """The block itself. `path_value()` is the model path field's current value (None when
     unset); `useRequested(path)` asks the owner to put `path` into that field."""
@@ -239,6 +301,8 @@ class ModelList(QWidget):
         self.table.setObjectName('model_list_table')
         self._cells = {}            # key -> StateCell
         self._buttons = {}          # key -> its Button
+        self._deletes = {}          # key -> its trash Button (#232)
+        self._profiles = None       # what the profiles select, read once per showing
         self._states = {}           # key -> the state shown
         rows = []
         self.row_of = {}            # key -> its row of the table (a group's title takes a row)
@@ -266,7 +330,8 @@ class ModelList(QWidget):
                 self._buttons[spec.key] = button
                 self.row_of[spec.key] = len(rows)
                 # the state fills its cell and wraps at a space in a narrow window (a block)
-                rows.append([self.row_name(spec), DASH, Block(cell), button])
+                rows.append([self.row_name(spec), DASH, Block(cell),
+                             self._make_actions(spec, button)])
         self.table.set_rows(rows)
         for column in self.narrow_columns():
             # a width of 1 px: the column is its longest word wide, and gets none of the rest
@@ -285,6 +350,15 @@ class ModelList(QWidget):
         self.message.setObjectName('model_list_message')
         self.message.hide()
         layout.addWidget(self.message)
+        # #232: 「已刪除 …」, shown for a while after a deletion
+        self.freed = Message(None, '', variant='positive')
+        self.freed.setObjectName('model_list_freed')
+        self.freed.hide()
+        layout.addWidget(self.freed)
+        self.freed_timer = QTimer(self)
+        self.freed_timer.setSingleShot(True)
+        self.freed_timer.setInterval(FREED_SHOWN_MS)
+        self.freed_timer.timeout.connect(self.freed.hide)
         folder_row = QHBoxLayout()
         folder_row.setContentsMargins(0, 0, 0, 0)
         folder_row.setSpacing(theme.px(theme.LABELS_GAP_EM * 2, base))
@@ -319,8 +393,8 @@ class ModelList(QWidget):
     folded_groups = (GROUP_OLDER,)
 
     def catalogue(self):
-        """The rows, in order."""
-        return list(models.MODEL_ASSETS)
+        """The rows, in order: each round's models, then the live preview's file for them (#235)."""
+        return models.downloadable_assets()
 
     def collapsing_columns(self):
         """The columns whose cells never wrap and that take no extra width: the size and the
@@ -344,9 +418,13 @@ class ModelList(QWidget):
         return [(tr(GROUP_NEWEST), newest), (tr(GROUP_OLDER), older)]
 
     def row_name(self, spec):
+        if models.is_adapter(spec):
+            return tr(PREVIEW_ROW).format(round=spec.round)
         return models.short_name(spec)
 
     def row_tip(self, spec):
+        if models.is_adapter(spec):
+            return f'{spec.file}\n\n' + tr(PREVIEW_TIP).format(round=spec.round)
         return spec.file
 
     def local_files(self, spec):
@@ -421,6 +499,7 @@ class ModelList(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         controller = self.controller
+        self._profiles = None
         if controller is not None:
             if controller.listing is None:
                 controller.ensure_listing()     # which starts the checks too
@@ -449,11 +528,13 @@ class ModelList(QWidget):
         counts only with a copy on this computer: a CT2 stock size named by the settings file is
         in use before it is downloaded (#205)."""
         specs = {s.key: s for s in self.specs}
-        have = sum(1 for key in self.fold_keys if self._states.get(key) in HAVE_FILE
+        # a preview file (#235) is not a model
+        keys = [key for key in self.fold_keys if not models.is_adapter(specs[key])]
+        have = sum(1 for key in keys if self._states.get(key) in HAVE_FILE
                    and (self._states.get(key) != 'in_use' or self.local_files(specs[key])))
         # a literal context and text, with a count: that is what lupdate reads as a plural text
         return translate('model_list', '%n model(s), {downloaded} downloaded', '',
-                         len(self.fold_keys)).format(downloaded=have)
+                         len(keys)).format(downloaded=have)
 
     @property
     def title_rows(self):
@@ -479,7 +560,17 @@ class ModelList(QWidget):
         keys = {self.in_use_key()}
         if controller is not None:
             keys.add(controller.download_key)
+            keys.update(key for key in self.fold_keys if self._in_queue(key))
         return keys & set(self.fold_keys)
+
+    def _in_queue(self, key):
+        """Whether `key` waits for the downloads before it (#246)."""
+        queued = getattr(self.controller, 'queued', None)
+        return queued is not None and queued(key)
+
+    def _busy_with(self, key):
+        """Whether `key` is being downloaded or waits for it."""
+        return self.controller.download_key == key or self._in_queue(key)
 
     def row_state(self, key):
         return self._states[key]
@@ -506,6 +597,127 @@ class ModelList(QWidget):
     def button(self, key):
         return self._buttons[key]
 
+    def delete_button(self, key):
+        return self._deletes[key]
+
+    def _make_actions(self, spec, button):
+        """The action cell: the row's button, and the trash button beside it (#232)."""
+        key = spec.key
+        trash = Button('', 'red', icon='trash')
+        trash.setObjectName(f'model_list_{key}_delete')
+        trash.setAutoDefault(False)
+        trash.setAccessibleName(tr(DELETE_NAME).format(name=self.row_name(spec)))
+        trash.clicked.connect(lambda _checked=False: self.delete_row(key))
+        trash.hide()
+        self._deletes[key] = trash
+        cell = QWidget()
+        row = QHBoxLayout(cell)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.px(theme.LABELS_GAP_EM, _base(self)))
+        row.addWidget(button)
+        row.addWidget(trash)
+        row.addStretch(1)
+        return cell
+
+    # -- deleting (#232) ----------------------------------------------------------------------
+    def can_delete(self):
+        return hasattr(self.controller, 'delete')
+
+    def held_files(self):
+        """What may not be deleted now: the profiles' selections and what the program uses."""
+        if self._profiles is None:
+            self._profiles = model_delete.profile_selections()
+        held = getattr(self.controller, 'held', None)
+        return {**self._profiles, **(held() if held else {})}
+
+    def why_not(self, spec, held=None):
+        """Why the row's files may not be deleted now (model_delete's reasons), or None."""
+        return model_delete.why_not(spec, self.held_files() if held is None else held)
+
+    def _show_deletes(self):
+        held = None             # asked once, and only when some row has a file
+        for spec in self.specs:
+            trash, state = self._deletes[spec.key], self._states[spec.key]
+            if (not self.can_delete() or state in ('downloading', 'waiting')
+                    or not model_delete.files_of(spec)):
+                trash.hide()
+                continue
+            if held is None:
+                held = self.held_files()
+            reason = self.why_not(spec, held)
+            if state == 'in_use':
+                reason = reason or model_delete.IN_USE
+            if reason == model_delete.IN_USE:
+                tip = tr(WHY_IN_USE)
+            elif reason == model_delete.PREVIEW:
+                tip = tr(WHY_PREVIEW)
+            elif reason:
+                tip = tr(WHY_PROFILE).format(name=reason[1])
+            elif self.controller.check(spec.key) in ('verifying', 'queued'):
+                tip = tr(WHY_CHECKING)      # the hashing thread has the file open
+            else:
+                tip = ''
+            trash.setEnabled(not tip)
+            trash.setToolTip(tip or tr(DELETE))
+            trash.show()
+
+    def _companion(self, spec):
+        """The preview file that has no use left once the model `spec` is gone, or None."""
+        if not isinstance(spec, models.ModelAsset):
+            return None
+        adapter = models.adapter_asset(spec.round)
+        if (adapter is None or not model_delete.files_of(adapter) or self.why_not(adapter)
+                or self._busy_with(adapter.key)):
+            return None
+        # a model of the round stays: another precision, or a copy that came with the program
+        gone = {os.path.normcase(os.path.abspath(p)) for p in model_delete.files_of(spec)}
+        left = [p for other in models.assets_of(spec.round) for p in self.local_files(other)
+                if os.path.normcase(os.path.abspath(p)) not in gone]
+        return None if left else adapter
+
+    def ask_delete(self, spec, size, companion):
+        """The confirmation: (whether to delete, whether the preview file goes too). 「取消」 has
+        the keyboard, so Enter deletes nothing."""
+        also = None if companion is None else (
+            companion.round, model_delete.size_of(model_delete.files_of(companion)))
+        box, toggle = delete_dialog(self, self.row_name(spec), size,
+                                    self.can_download_row(spec), also)
+        try:
+            confirmed = box.exec() == Modal.Accepted
+            return confirmed, bool(confirmed and toggle is not None and toggle.isChecked())
+        finally:
+            box.dispose()
+
+    def delete_row(self, key):
+        """The trash button: ask, look again (much may have happened while the question was
+        open), delete, and say what was freed."""
+        spec = self._spec(key)
+        paths = model_delete.files_of(spec)
+        if not paths or not self.can_delete():
+            self.refresh()
+            return
+        name = self.row_name(spec)
+        companion = self._companion(spec)
+        confirmed, also = self.ask_delete(spec, model_delete.size_of(paths), companion)
+        if not confirmed or not isValid(self):
+            return
+        self._profiles = None
+        chosen = [spec] + ([companion] if also else [])
+        chosen = [s for s in chosen
+                  if not self._busy_with(s.key) and not self.why_not(s)]
+        freed = 0
+        try:
+            for one in chosen:
+                freed += self.controller.delete(one.key)
+        except OSError as error:
+            error_log.report(error, stage=error_log.MODEL_DELETE)
+        else:
+            if chosen:
+                self.freed.setText(tr(DELETED).format(name=name, size=format_size(freed)))
+                self.freed.show()
+                self.freed_timer.start()
+        self.refresh()
+
     def in_use_key(self):
         """The catalogue key of the model the field's path resolves to, or None."""
         return self.in_use_key_for(self.path_value())
@@ -515,6 +727,8 @@ class ModelList(QWidget):
         check = controller.check(key) if controller is not None else None
         if controller is not None and controller.download_key == key:
             return 'downloading'
+        if self._in_queue(key):
+            return 'waiting'
         if controller is not None and controller.error(key):
             return 'failed'
         if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
@@ -556,6 +770,7 @@ class ModelList(QWidget):
             self.set_cell_text(spec.key, 1, self.size_text(spec))
             self._show_state(spec, state)
             self._show_button(spec, state, self.can_download_row(spec))
+        self._show_deletes()
         self._show_rows()
         self._show_fold()
         folder = self.folder()
@@ -617,11 +832,13 @@ class ModelList(QWidget):
         button = self._buttons[spec.key]
         # the download arrow belongs to the states that offer a download
         button.set_icon('download-simple' if state in ('absent', 'mismatch', 'failed') else None)
-        if state == 'in_use':
+        # a preview file (#235) is used with its model by itself: nothing to choose once it is here
+        if state == 'in_use' or (models.is_adapter(spec)
+                                 and state in ('downloaded', 'verifying', 'queued')):
             button.hide()
             return
         button.show()
-        if state == 'downloading':
+        if state in ('downloading', 'waiting'):
             button.setText(tr(CANCEL))
             button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
             button.setEnabled(True)
@@ -636,8 +853,8 @@ class ModelList(QWidget):
         else:                                   # absent, mismatch, failed
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
-            busy = self.controller is not None and self.controller.downloading
-            button.setEnabled(can_download and not busy)
+            # #246: enabled while another file downloads: a click joins the queue
+            button.setEnabled(can_download)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
             self._style(button, primary=spec.recommended and state == 'absent')
@@ -652,10 +869,12 @@ class ModelList(QWidget):
         spec = next(s for s in self.specs if s.key == key)
         if state == 'downloading':
             self.controller.cancel()
+        elif state == 'waiting':
+            self.controller.cancel(key)
         elif state in ('absent', 'mismatch', 'failed'):
             if self.controller is not None:
                 self.controller.download(key)
-        elif state == 'downloaded':
+        elif state == 'downloaded' and not models.is_adapter(spec):
             path = self.local_path(spec)
             if path:
                 self.useRequested.emit(path)
@@ -750,7 +969,7 @@ class Ct2ModelList(ModelList):
             return False
         return controller is None or not (controller.published(spec.key)
                                           or controller.unreadable(spec.key)
-                                          or controller.download_key == spec.key)
+                                          or self._busy_with(spec.key))
 
     def folder(self):
         controller = self.controller
@@ -798,8 +1017,14 @@ def attach_api_account(setting):
     return api_account.attach(setting)
 
 
+def attach_preview_needs(setting):
+    """What the live preview still needs, under its switch (#235)."""
+    from whisperwriter.ui import preview_needs
+    return preview_needs.attach(setting)
+
+
 PANELS = {'model_list': attach_model_list, 'ct2_model_list': attach_ct2_model_list,
-          'api_account': attach_api_account}
+          'api_account': attach_api_account, 'preview_needs': attach_preview_needs}
 
 
 def attach(name, setting):

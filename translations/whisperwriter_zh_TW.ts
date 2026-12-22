@@ -416,6 +416,14 @@ The third-party components shipped with the program and the full texts of their 
         <translation>只有 Windows 安裝版附有這個檔案；從原始碼執行時請看 LICENSING.md。</translation>
     </message>
     <message>
+        <source>Use the shipped whisper-server</source>
+        <translation>改用內附的 whisper-server</translation>
+    </message>
+    <message>
+        <source>Use the shipped VAD model</source>
+        <translation>改用內附的 VAD 模型</translation>
+    </message>
+    <message>
         <source>Download and update</source>
         <translation>下載並更新</translation>
     </message>
@@ -638,6 +646,37 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
     </message>
 </context>
 <context>
+    <name>config:misc.recording_quality</name>
+    <message>
+        <source>Original quality</source>
+        <translation>原始音質</translation>
+    </message>
+    <message>
+        <source>Small files</source>
+        <translation>小檔案</translation>
+    </message>
+    <message>
+        <source>Keeps the sound as the microphone gives it, with the most detail when you listen again: about 145 to 190 MB per hour of recording.</source>
+        <translation>保留麥克風原本的聲音，重聽時細節最多：每小時的錄音約 145 到 190 MB。</translation>
+    </message>
+    <message>
+        <source>Keeps only what the speech model needs (16 kHz): about 115 MB per hour of recording.</source>
+        <translation>只保留辨識模型需要的部分（16 kHz）：每小時的錄音約 115 MB。</translation>
+    </message>
+    <message>
+        <source>Recording quality</source>
+        <translation>錄音的音質</translation>
+    </message>
+    <message>
+        <source>How the kept recordings are stored. Recognition is as accurate either way.
+
+Recordings made before keep the quality they have. The next recording uses the new choice.</source>
+        <translation>保留下來的錄音用哪一種方式儲存。兩種選擇的辨識準確度一樣。
+
+以前的錄音維持原來的音質。下一次錄音就會用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.recordings_dir</name>
     <message>
         <source>Recordings folder</source>
@@ -659,16 +698,16 @@ The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over
         <translation>保留錄音數</translation>
     </message>
     <message>
-        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.
+        <source>Keep this many of the latest recordings in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.
 • 0: keeps none.
 • Unlimited (-1 in the configuration file): keeps all and never deletes one.
 
-A recording takes about 32 KB per second of audio.</source>
-        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
+How much space a recording takes depends on Recording quality.</source>
+        <translation>在錄音資料夾裡保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
 • 0：都不保留。
 • 「不限」（設定檔裡寫成 -1）：全部保留，絕不刪除。
 
-每秒錄音約佔 32 KB。</translation>
+一筆錄音佔多少空間，看「錄音的音質」。</translation>
     </message>
     <message>
         <source>Keep all</source>
@@ -1734,6 +1773,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只在偵測停頓的錄音模式有作用：「錄音模式」為 continuous 或 voice_activity_detection 時才會套用。</translation>
     </message>
     <message>
+        <source>Only has an effect when recordings are kept: Save recordings is 0 now.</source>
+        <translation>要保留錄音才有作用：「保留錄音數」現在是 0。</translation>
+    </message>
+    <message>
         <source>Only has an effect in the continuous recording mode, where one segment follows the other.</source>
         <translation>只在 continuous 錄音模式有作用：該模式下一段接著一段錄音。</translation>
     </message>
@@ -1865,10 +1908,6 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Needs sherpa-onnx and a streaming model in the models folder.</source>
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
-    </message>
-    <message>
-        <source>Needs the preview file of a model in the models folder.</source>
-        <translation>需要模型資料夾裡有模型的預覽檔。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
@@ -2243,6 +2282,22 @@ This cannot be undone.</source>
         <translation>找不到 VAD 模型，VAD 過濾已停用；詳見「診斷」。</translation>
     </message>
     <message>
+        <source>{row}. The configured file was not found, so the shipped file is used.</source>
+        <translation>{row}。設定的檔案找不到，已改用內附的檔案。</translation>
+    </message>
+    <message>
+        <source>{row}. VAD is off: this file does not exist and there is no shipped one.</source>
+        <translation>{row}。VAD 已停用：這個檔案不存在，也沒有內附的檔案。</translation>
+    </message>
+    <message>
+        <source>no answer</source>
+        <translation>沒有回應</translation>
+    </message>
+    <message>
+        <source>{path} (the file set in the configuration did not answer; the shipped one is used: {shipped})</source>
+        <translation>{path}（設定的檔案沒有回應，改用內附的檔案：{shipped}）</translation>
+    </message>
+    <message>
         <source>Config file</source>
         <translation>設定檔</translation>
     </message>
@@ -2302,6 +2357,10 @@ This cannot be undone.</source>
     <message>
         <source>{counts} ({blocks} blocks received); log: {path}</source>
         <translation>{counts}（已收到 {blocks} 個音訊區塊）；記錄檔：{path}</translation>
+    </message>
+    <message>
+        <source>{path} (the file set in the configuration was not found; the shipped one is used: {shipped})</source>
+        <translation>{path}（找不到設定的檔案，改用內附的檔案：{shipped}）</translation>
     </message>
     <message>
         <source>{device} (system default)</source>
@@ -2593,6 +2652,10 @@ This cannot be undone.</source>
         <translation>skill 沒有被移除</translation>
     </message>
     <message>
+        <source>The model was not deleted</source>
+        <translation>模型沒有刪除</translation>
+    </message>
+    <message>
         <source>The old text was not replaced</source>
         <translation>舊的文字沒有被取代</translation>
     </message>
@@ -2685,6 +2748,10 @@ This cannot be undone.</source>
         <translation>Claude Code 裡的伺服器架設 skill 資料夾沒能移除</translation>
     </message>
     <message>
+        <source>A model file could not be deleted</source>
+        <translation>有模型檔案無法刪除</translation>
+    </message>
+    <message>
         <source>The OpenAI API needs an API key, and none is set</source>
         <translation>OpenAI API 需要 API 金鑰，但還沒有設定</translation>
     </message>
@@ -2765,6 +2832,10 @@ This cannot be undone.</source>
         <translation>資料夾仍然原樣留在原處。請關閉開著它的檔案的 Claude Code、終端機與編輯器，再試一次；詳細資料會說是哪個檔案</translation>
     </message>
     <message>
+        <source>Another program may have the file open: close it and try again; the details say which file</source>
+        <translation>可能有其他程式開著這個檔案：關閉後再試一次；是哪個檔案請看詳細內容</translation>
+    </message>
+    <message>
         <source>Enter your API key in Settings &gt; API, or point the Base URL at a server of your own</source>
         <translation>請到「設定 › API」輸入你的 API 金鑰，或把 Base URL 改成你自己的伺服器</translation>
     </message>
@@ -2839,6 +2910,10 @@ This cannot be undone.</source>
     <message>
         <source>Close the programs that use the folder</source>
         <translation>請關閉使用這個資料夾的程式</translation>
+    </message>
+    <message>
+        <source>Close the programs that use the file</source>
+        <translation>請關閉使用這個檔案的程式</translation>
     </message>
     <message>
         <source>Enter an API key in the settings</source>
@@ -3013,8 +3088,8 @@ This cannot be undone.</source>
         <translation>模型載入中，請稍候</translation>
     </message>
     <message>
-        <source>The new model was not downloaded (another download is running, or this build cannot download models). Use the model list in Settings.</source>
-        <translation>沒有開始下載新模型（另一個下載正在進行，或這個版本無法下載模型）。請到設定的模型清單操作。</translation>
+        <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
+        <translation>新模型沒有下載（這個版本無法下載模型）。請使用設定裡的模型清單。</translation>
     </message>
     <message>
         <source>The completion sound cannot be played ({reason}); this is shown once</source>
@@ -3246,6 +3321,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>下載失敗</translation>
     </message>
     <message>
+        <source>In the download queue</source>
+        <translation>排隊中</translation>
+    </message>
+    <message>
         <source>Checking… {percent}%</source>
         <translation>檢查中… {percent}%</translation>
     </message>
@@ -3300,6 +3379,62 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Older</source>
         <translation>舊版</translation>
+    </message>
+    <message>
+        <source>{round} live preview</source>
+        <translation>{round} 即時預覽</translation>
+    </message>
+    <message>
+        <source>An extra file that lets the program show text while you are still speaking. It is not a model: it works only together with {round} (q8_0 or f16).</source>
+        <translation>讓程式在你還在說話時就顯示文字的額外檔案。它不是模型，只能和 {round}（q8_0 或 f16）一起使用。</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>刪除</translation>
+    </message>
+    <message>
+        <source>Delete {name}</source>
+        <translation>刪除 {name}</translation>
+    </message>
+    <message>
+        <source>Delete {name}?</source>
+        <translation>刪除 {name}？</translation>
+    </message>
+    <message>
+        <source>It will be deleted from this computer, which frees {size}.</source>
+        <translation>它會從這台電腦刪除，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>You can download it again.</source>
+        <translation>之後可以再下載。</translation>
+    </message>
+    <message>
+        <source>This build cannot download it again.</source>
+        <translation>這個版本無法重新下載它。</translation>
+    </message>
+    <message>
+        <source>Also delete the {round} live preview file ({size})</source>
+        <translation>一併刪除 {round} 即時預覽檔（{size}）</translation>
+    </message>
+    <message>
+        <source>Deleted {name}. {size} freed.</source>
+        <translation>已刪除 {name}，釋出 {size}。</translation>
+    </message>
+    <message>
+        <source>The program is using this model. Switch to another one first.</source>
+        <translation>程式正在使用這個模型，請先改用別的模型。</translation>
+    </message>
+    <message>
+        <source>The live preview is using this file. Turn the live preview off and apply first.</source>
+        <translation>即時預覽正在使用這個檔案，請先關閉即時預覽並套用。</translation>
+    </message>
+    <message>
+        <source>The profile {name} uses this model.</source>
+        <translation>profile {name} 使用這個模型。</translation>
+    </message>
+    <message>
+        <source>The file is being checked.</source>
+        <translation>正在檢查這個檔案。</translation>
     </message>
     <message numerus="yes">
         <source>%n model(s), {downloaded} downloaded</source>
@@ -3361,6 +3496,53 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>Could not copy the model to {folder} ({reason})</source>
         <translation>無法把模型複製到 {folder}（{reason}）</translation>
+    </message>
+</context>
+<context>
+    <name>preview_needs</name>
+    <message>
+        <source>The live preview cannot run at the moment</source>
+        <translation>即時預覽目前不能用</translation>
+    </message>
+    <message>
+        <source>Download the preview file ({size})</source>
+        <translation>下載預覽檔（{size}）</translation>
+    </message>
+    <message>
+        <source>Download it again ({size})</source>
+        <translation>重新下載預覽檔（{size}）</translation>
+    </message>
+    <message>
+        <source>Download {model}</source>
+        <translation>下載 {model}</translation>
+    </message>
+    <message>
+        <source>Download {model} ({size})</source>
+        <translation>下載 {model}（{size}）</translation>
+    </message>
+    <message>
+        <source>Switch to {model}</source>
+        <translation>改用 {model}</translation>
+    </message>
+    <message>
+        <source>Put this model into Model path on the Model page; it is used once you apply the settings</source>
+        <translation>把這個模型填進「模型」頁的「模型路徑」，套用設定後就會使用</translation>
+    </message>
+    <message>
+        <source>Show the status window</source>
+        <translation>開啟狀態視窗</translation>
+    </message>
+    <message>
+        <source>Switch on &quot;Show status window&quot;; it is used once you apply the settings</source>
+        <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
+    </message>
+    <message>
+        <source>Cancel the queued download</source>
+        <translation>取消排隊中的下載</translation>
+    </message>
+    <message>
+        <source>In the download queue: it starts when the files before it are done.</source>
+        <translation>排隊中：前面的檔案下載完就會開始。</translation>
     </message>
 </context>
 <context>
@@ -3492,6 +3674,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>own-window：前面是 WhisperNib 自己的視窗</translation>
     </message>
     <message>
+        <source>model-delete: a downloaded model cannot be deleted</source>
+        <translation>model-delete：無法刪除下載的模型</translation>
+    </message>
+    <message>
         <source>The next transcription fails with a GPU out-of-memory error and is retried on the CPU.</source>
         <translation>下一次轉寫會發生 GPU 記憶體不足，並改用 CPU 重試。</translation>
     </message>
@@ -3542,6 +3728,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
     <message>
         <source>The next paste finds a window of WhisperNib in front and leaves the text on the clipboard.</source>
         <translation>下一次貼上時會當作前面是 WhisperNib 自己的視窗，文字留在剪貼簿。</translation>
+    </message>
+    <message>
+        <source>The next deletion of a model fails as a file that is in use does, and removes nothing.</source>
+        <translation>下一次刪除模型時，會像檔案正被使用中那樣失敗，什麼都不會刪掉。</translation>
     </message>
 </context>
 <context>
@@ -5767,6 +5957,58 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>No live preview: {reason}. Dictation works as usual.</source>
         <translation>目前沒有即時預覽：{reason}。聽寫功能照常運作。</translation>
+    </message>
+    <message>
+        <source>The text is shown beside the recording label, and &quot;Show status window&quot; is off.</source>
+        <translation>預覽的文字顯示在錄音標籤旁邊，但「顯示狀態視窗」是關閉的。</translation>
+    </message>
+    <message>
+        <source>With an API there is no live preview: the server would have to send text back while you are still speaking, and the servers this program works with cannot do that yet. A local model can.</source>
+        <translation>使用 API 時沒有即時預覽：伺服器必須在你還在說話時就送回文字，本程式支援的伺服器目前都還做不到。改用本機模型就可以。</translation>
+    </message>
+    <message>
+        <source>The live preview needs the engine whispercpp: choose it on the Model page, under Backend.</source>
+        <translation>即時預覽需要 whispercpp 引擎：請到「模型」頁的「後端」選擇它。</translation>
+    </message>
+    <message>
+        <source>The live preview only works for Chinese, and Language on the Model page is set to another one.</source>
+        <translation>即時預覽只支援中文，而「模型」頁的「語言」設定成另一種。</translation>
+    </message>
+    <message>
+        <source>There is no speech model on this computer yet.</source>
+        <translation>這台電腦上還沒有語音模型。</translation>
+    </message>
+    <message>
+        <source>The live preview was not made for the selected model. It works with {newest}.</source>
+        <translation>選用的模型不支援即時預覽，支援的是 {newest}。</translation>
+    </message>
+    <message>
+        <source>With the live preview, {round} runs in the precision {precision}, and that file is not on this computer.</source>
+        <translation>開著即時預覽時，{round} 會使用 {precision} 精度的檔案，但這台電腦上沒有這個檔案。</translation>
+    </message>
+    <message>
+        <source>The live preview needs one more file for the model {round}. It is not on this computer yet.</source>
+        <translation>即時預覽還需要模型 {round} 的一個額外檔案，這台電腦上還沒有。</translation>
+    </message>
+    <message>
+        <source>The live preview needs a graphics card. whisper-server is computing on the processor, which is too slow for it.</source>
+        <translation>即時預覽需要顯示卡（GPU）。whisper-server 目前用處理器運算，速度跟不上。</translation>
+    </message>
+    <message>
+        <source>This whisper-server was built without the live preview. WhisperNib&apos;s own build has it: the Windows installer and the AppImage bring it along; when you run from source, build it with tools/build-whispercpp-fork.sh.</source>
+        <translation>這個 whisper-server 是沒有即時預覽的版本，需要 WhisperNib 自己建置的版本：Windows 安裝檔和 AppImage 都已內含；從原始碼執行時，請用 tools/build-whispercpp-fork.sh 建置。</translation>
+    </message>
+    <message>
+        <source>whisper-server does not accept the preview file of {round}. It may be damaged: download it again.</source>
+        <translation>whisper-server 無法使用 {round} 的預覽檔，檔案可能已經損壞，請重新下載。</translation>
+    </message>
+    <message>
+        <source>Dictation works as usual.</source>
+        <translation>聽寫功能照常運作。</translation>
+    </message>
+    <message>
+        <source>{text} {more}</source>
+        <translation>{text}{more}</translation>
     </message>
 </context>
 <context>

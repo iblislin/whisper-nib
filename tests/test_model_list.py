@@ -148,7 +148,8 @@ class Listing(ControllerCase):
         self.ctl.ensure_listing()
         pump(lambda: False, limit=10)
         tags = [p for p, _a in self.gh.seen if 'tags/' in p]
-        self.assertEqual(len(tags), len(models.ROUNDS))        # one release per round, once
+        # one release per round and one per preview adapter (#235), once
+        self.assertEqual(len(tags), len(models.ROUNDS) + len(models.ADAPTER_ASSETS))
         self.assertEqual([r.key for r in self.ctl.listing.models], ['q8_0', 'f16'])
 
     def test_a_failed_listing_is_kept_as_its_reason_and_retried_later(self):
@@ -298,9 +299,12 @@ class Download(ControllerCase):
         self.slow_model()
         self.listed()
         self.assertTrue(self.ctl.download('q8_0'))
-        self.assertFalse(self.ctl.download('f16'))
+        self.assertTrue(self.ctl.download('f16'))            # #246: it waits its turn
+        self.assertEqual((self.ctl.download_key, self.ctl.queued('f16')), ('q8_0', True))
+        self.ctl.cancel('f16')
         self.let_it_finish()
         self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.files(), [Q8])
 
     def test_cancel_leaves_no_file_and_does_not_hand_anything_over(self):
         self.slow_model()
@@ -380,7 +384,11 @@ class Placement(ListCase):
     def test_the_list_sits_in_the_model_path_field_with_one_row_per_catalogue_model(self):
         from whisperwriter.ui.model_list import ModelList
         self.assertIsInstance(self.list, ModelList)
-        self.assertEqual(self.list.keys(), [s.key for s in models.MODEL_ASSETS])
+        self.assertEqual([k for k in self.list.keys() if not k.endswith('-preview')],
+                         [s.key for s in models.MODEL_ASSETS])
+        # #235: the live preview's file is a row right after the models of its round
+        self.assertEqual(self.list.keys()[:6], ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview',
+                                                'r6-q8_0', 'r6-f16', 'r6-preview'])
         self.assertEqual(self.list.title.text(), '可用的模型')
         self.assertEqual(self.list.cell_tooltip('q8_0', 0), Q8)
         self.assertIn('r3.2 q8_0', self.list.cell('q8_0', 0))
@@ -432,7 +440,9 @@ class Placement(ListCase):
                  if config_models.field_meta(k).get('panel')}
         self.assertEqual(found, {MODEL_PATH: 'model_list',
                                  ('model_options', 'local', 'model_path'): 'ct2_model_list',
-                                 ('model_options', 'api', 'api_key'): 'api_account'})
+                                 ('model_options', 'api', 'api_key'): 'api_account',
+                                 # #235: what the live preview still needs, no list
+                                 ('misc', 'whisper_stream_preview'): 'preview_needs'})
 
     def test_the_download_folder_and_open_folder(self):
         label = self.list.folder_label
@@ -510,11 +520,11 @@ class States(ListCase):
         self.assertEqual(table.cell(self.list.fold_row, 0), '舊版')
         self.assertEqual(table.groups(), [self.list.fold_row])
         self.assertEqual(self.list.group_members[self.list.group_rows[0]],
-                         ['r7.1-q8_0', 'r7.1-f16'])
+                         ['r7.1-q8_0', 'r7.1-f16', 'r7.1-preview'])
         self.assertEqual(self.list.fold_keys,
-                         ['r6-q8_0', 'r6-f16', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
+                         ['r6-q8_0', 'r6-f16', 'r6-preview', 'r4-q8_0', 'r4-f16', 'q8_0', 'f16'])
         # r7.1 on top, then r6, r4 and r3.2: the older rounds under 「舊版」 in order, newest first
-        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16')]
+        newest = [self.list.row_of[k] for k in ('r7.1-q8_0', 'r7.1-f16', 'r7.1-preview')]
         older = [self.list.row_of[k] for k in self.list.fold_keys]
         self.assertEqual(newest, sorted(newest))
         self.assertEqual(older, sorted(older))
@@ -710,7 +720,7 @@ class ProgressReports(ListCase):
         self.slow_model()
         self.show_list()
         self.list.button('q8_0').click()
-        self.assertFalse(self.list.button('f16').isEnabled(), 'one download at a time')
+        self.assertTrue(self.list.button('f16').isEnabled(), '#246: a click would queue it')
         self.ctl.on_download_progress('q8_0', 42, 100)
         self.list.button('q8_0').click()                     # 取消
         self.let_it_finish()
@@ -772,9 +782,9 @@ class FoldedOlder(ControllerCase):
         self.assertEqual(self.phase(panel), 'closed')
         self.assertFalse(panel.folded_open())
         self.assertEqual(table.focusPolicy(), Qt.TabFocus)
-        # one table: 「最新」, its two rows, 「舊版」 and its six rows
-        self.assertEqual(table.row_count(), 1 + 2 + 1 + 6)
-        self.assertEqual(len(table.group_rows(panel.fold_row)), 6)
+        # one table: 「最新」, its two models and their preview file, 「舊版」, its six models and one
+        self.assertEqual(table.row_count(), 1 + 3 + 1 + 7)
+        self.assertEqual(len(table.group_rows(panel.fold_row)), 7)
         panel.show()
         self.assertFalse(panel.button('q8_0').isVisible())
         self.assertTrue(panel.button('r7.1-q8_0').isVisible())
@@ -783,9 +793,9 @@ class FoldedOlder(ControllerCase):
         panel = self.make()
         self.assertEqual(list(panel.table.headers), ['模型', '大小', '狀態', '動作'])
         self.assertEqual([panel.cell(k, 0) for k in panel.keys()],
-                         ['r7.1 q8_0', 'r7.1 f16', 'r6 q8_0', 'r6 f16', 'r4 q8_0', 'r4 f16', 'r3.2 q8_0',
-                          'r3.2 f16'])
-        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 8)
+                         ['r7.1 q8_0', 'r7.1 f16', 'r7.1 即時預覽', 'r6 q8_0', 'r6 f16', 'r6 即時預覽',
+                          'r4 q8_0', 'r4 f16', 'r3.2 q8_0', 'r3.2 f16'])
+        self.assertEqual([panel.row_state(k) for k in panel.keys()], ['absent'] * 10)
 
     def test_the_folded_rows_line_up_with_the_ones_above(self):
         # the newest model is in use and an older one is downloaded: its 「使用」 button is wider

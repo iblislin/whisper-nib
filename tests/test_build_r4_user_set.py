@@ -509,9 +509,15 @@ class ExternalEvalSet(unittest.TestCase):
             a, c = os.path.join(t, 'a.wav'), os.path.join(t, 'c.wav')
             write_wav(a, 1.0)
             write_wav(c, 1.5)
-            eval_hashes = {b.sha256_file(a)}
+            eval_hashes = {b.audio_sha256(a)}
             with self.assertRaises(AssertionError):
                 b.assert_audio_disjoint([a], eval_hashes)
+            # #247: the same sound in the other format is the same clip
+            flac = os.path.join(t, 'a.flac')
+            samples, rate = sf.read(a, dtype='int16')
+            sf.write(flac, samples, rate)
+            with self.assertRaises(AssertionError):
+                b.assert_audio_disjoint([flac], eval_hashes)
             self.assertEqual(b.assert_audio_disjoint([c], eval_hashes), 1)
 
     def test_a_missing_or_empty_external_eval_set_is_an_error(self):

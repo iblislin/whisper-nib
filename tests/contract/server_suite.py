@@ -34,6 +34,7 @@ from tests.contract import openapi_contract   # noqa: E402
 
 HEALTH = '/health'
 MODELS = '/v1/models'
+CAPABILITIES = '/v1/capabilities'
 TRANSCRIBE = '/v1/audio/transcriptions'
 # Exactly the forms a release carries, like server/gateway/version.py: X.Y.Z and X.Y.Z-rc.N.
 SEMVER = re.compile(r'\d+\.\d+\.\d+(?:-rc\.\d+)?')
@@ -251,6 +252,23 @@ class ServerContract(unittest.TestCase):
         self.check(reply, 'GET', MODELS, 200)
         if not self.body_json(reply).get('data'):
             self.fail('GET /v1/models: data is empty')
+
+    # ---- /v1/capabilities ------------------------------------------------------------------
+
+    def test_capabilities_require_auth_and_name_the_models(self):
+        reply = self.http('GET', CAPABILITIES)
+        if reply.status == 404:
+            self.skipTest('the server has no GET /v1/capabilities (it predates the route)')
+        self.check(self.http('GET', CAPABILITIES, key=NO_KEY), 'GET', CAPABILITIES, 401)
+        self.check(self.http('GET', CAPABILITIES, key=self.settings.key + '-wrong'), 'GET',
+                   CAPABILITIES, 401)
+        self.check(reply, 'GET', CAPABILITIES, 200)
+        body = self.body_json(reply)
+        listed = [m.get('id') for m in self.body_json(self.http('GET', MODELS)).get('data', [])]
+        if body['transcription_models'] != listed:
+            self.fail('GET /v1/capabilities: transcription_models is not the list of GET /v1/models')
+        if body['version'] != self.body_json(self.http('GET', HEALTH, key=NO_KEY)).get('version'):
+            self.fail('GET /v1/capabilities: version is not the one of GET /health')
 
     # ---- /v1/audio/transcriptions ----------------------------------------------------------
 

@@ -87,6 +87,9 @@ class Base(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
+        # #235: with the preview on, status_facts() starts a worker that nobody joins here, and it
+        # reads what the NEXT test has patched; tests/test_preview_needs.py tests that worker
+        cm.config['misc']['whisper_stream_preview'] = False
         self.cm = cm
         self.console = []
         self.out = io.StringIO()
@@ -1886,7 +1889,8 @@ class ModelDownloadSpec(Base):
         with mock.patch.object(update_ui, 'ModelController') as cls:
             host.setup_model_download()
         cls.assert_called_once_with(updater.client_from_environment, host.notify,
-                                    host.on_model_installed, parent=host)
+                                    host.on_model_installed, parent=host,
+                                    queue=host.download_queue)      # #246
         self.assertIs(host.model_controller, cls.return_value)
 
     def test_an_installed_model_rebuilds_the_whispercpp_engine_when_it_is_the_one_in_use(self):

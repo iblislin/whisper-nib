@@ -57,6 +57,9 @@ def patched_config(testcase):
     cm = ConfigManager()
     cm.schema = cm.load_config_schema()
     cm.config = cm.load_default_config()
+    # #235: with the preview on, status_facts() of an app built here starts a worker that nobody
+    # joins, and it reads what the NEXT test has patched; test_preview_needs.py tests that worker
+    cm.config['misc']['whisper_stream_preview'] = False
 
     def reload_defaults():
         cm.config = cm.load_default_config()

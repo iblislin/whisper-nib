@@ -353,8 +353,11 @@ class Downloading(Case):
         self.hf.gate = threading.Event()        # the download stays in flight until the test says so
         _w, _setting, panel = self.start('base')
         panel.button('base').click()
-        self.assertFalse(panel.button('tiny').isEnabled())
-        self.assertFalse(self.ctl.download('tiny'))
+        panel.button('tiny').click()                        # #246: it waits its turn
+        self.assertEqual((self.ctl.download_key, self.ctl.queued('tiny')), ('base', True))
+        self.assertEqual(panel.row_state('tiny'), 'waiting')
+        panel.button('tiny').click()                        # 取消
+        self.assertEqual(panel.row_state('tiny'), 'absent')
         self.ctl.cancel()
         self.hf.gate.set()
         self.assertTrue(pump(lambda: not self.ctl.downloading))

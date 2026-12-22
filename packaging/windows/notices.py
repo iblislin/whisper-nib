@@ -46,6 +46,11 @@ MODEL_CARD_PATH = 'docs/models/whisper-turbo-zhtw-r7.1.md'
 MODEL_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + MODEL_CARD_PATH
 MODEL_CARD_LICENCE = ('fine-tuned weights Apache-2.0; base model MIT (Copyright (c) 2022 OpenAI); '
                       'training data and their licences: ' + SEE_MODEL_CARD)
+# #208: the card of the live preview adapters and the licence line written for the bundled one
+ADAPTER_CARD_PATH = 'docs/models/whisper-turbo-zhtw-blockcausal1-adapter.md'
+ADAPTER_CARD_URL = 'https://github.com/iblislin/whisper-nib/blob/main/' + ADAPTER_CARD_PATH
+ADAPTER_CARD_LICENCE = ('adapter weights Apache-2.0; base model MIT (Copyright (c) 2022 OpenAI); '
+                        'training data and their licences: ' + SEE_MODEL_CARD)
 RULE = '=' * 78
 
 # Packages whose wheel carries no licence text, and the licence they are taken under. PySide6
@@ -396,6 +401,12 @@ def hand_entries(whispercpp_licence, whispercpp_version, python_licence, repo, f
               'speech, with background noise from public-domain, CC0 and CC BY recordings; '
               'not derived from MediaTek Breeze-ASR-25)', 'r7.1',
               MODEL_CARD_LICENCE, openai_mit, MODEL_CARD_URL),
+        # #208: the full packages also carry the live preview's adapter of the bundled round, a LoRA
+        # on the encoder (ADAPTER_CARD_PATH: Apache-2.0, the base model's MIT notice kept).
+        Entry('Model: whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf (bundled live preview '
+              'adapter; LoRA on the encoder of whisper-turbo-zhtw r7.1, trained on recorded human '
+              'speech only, without the maintainer\'s recordings)', 'r7.1',
+              ADAPTER_CARD_LICENCE, openai_mit, ADAPTER_CARD_URL),
         # snakers4/silero-vad, LICENSE of the tag v6.2 (fetched 2026-12-07): MIT, "Copyright (c)
         # 2020-present Silero Team".
         Entry('Model: Silero VAD (ggml-silero-v6.2.0.bin)', 'v6.2.0', 'MIT (Copyright (c) 2020-present Silero Team)',
