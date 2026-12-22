@@ -16,14 +16,16 @@ the first step needs (it runs under Python 3.6 on the GPU box):
       formats:  jsonl        rows with `audio` (a path under --root, or absolute) and `text`
                 corrections  a recordings folder (corrections.jsonl, corrections-weak.jsonl, labeled/):
                              the clips with a label; a clip excluded from training (#186) is left out
-                dir          every .wav of a folder, no text (the non-speech set)
+                dir          every .wav and .flac of a folder, no text (the non-speech set)
   compare       the table
       decontam_check.py compare --train cv17.fp.jsonl cv25.fp.jsonl ... --eval dictation.fp.jsonl ...
           [--threshold 0.90] [--min-near-chars 10] [--json out.json] [--report-dir PRIVATE_DIR]
 
 Audio hash: sha256 of the decoded 16-bit samples of the first channel, the same as
 tools/gpu-train/build_train_mix_r6.py's audio_digest, so a FLAC and a WAV of one clip are equal and
-a hash printed there is comparable.
+a hash printed there is comparable. A clip at another rate than 16 kHz (a recording kept in its
+original quality, #247) is hashed as the 16 kHz mono sound a model gets, so it equals its own 16 kHz
+copy; that needs this checkout's src/whisperwriter/audio_clip.py, with numpy and soundfile.
 
 Text key: NFKC, then OpenCC s2twp, then casefold, then every character that is not a letter or a digit
 dropped (punctuation, spaces, symbols). "Exact" is key equality. "Near" is key similarity
@@ -61,10 +63,30 @@ EXCLUSIONS = 'training-exclusions.jsonl'
 
 # -- audio hash -------------------------------------------------------------------------------
 
+def model_digest(path):
+    """sha256 of `path` as 16 kHz mono (#247), by the app's own reader; None when it cannot be read.
+    Without the reader the comparison would silently miss clips, so that stops the run."""
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src')
+    if src not in sys.path:
+        sys.path.append(src)
+    try:
+        from whisperwriter import audio_clip
+    except ImportError as error:
+        raise SystemExit('a clip is not 16 kHz, and comparing it needs src/whisperwriter/audio_clip.py '
+                         'of this checkout, numpy and soundfile (%s)' % error)
+    try:
+        return hashlib.sha256(audio_clip.read_model(path).tobytes()).hexdigest()
+    except audio_clip.ClipError:
+        return None
+
+
 def audio_digest(path):
-    """sha256 of the decoded 16-bit samples (first channel) of `path`; None when it cannot be read."""
+    """sha256 of the decoded 16-bit samples (first channel) of `path`, at 16 kHz; None when it cannot
+    be read."""
     try:
         with wave.open(path, 'rb') as w:
+            if w.getframerate() != 16000:
+                return model_digest(path)
             if w.getsampwidth() == 2:
                 channels = w.getnchannels()
                 frames = w.readframes(w.getnframes())
@@ -76,9 +98,11 @@ def audio_digest(path):
         pass
     try:                                    # FLAC, float or 24-bit WAV: whatever soundfile reads
         import soundfile as sf
-        data, _rate = sf.read(path, dtype='int16', always_2d=True)
+        data, rate = sf.read(path, dtype='int16', always_2d=True)
     except Exception:
         return None
+    if rate != 16000:
+        return model_digest(path)
     return hashlib.sha256(data[:, 0].tobytes()).hexdigest()
 
 

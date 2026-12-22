@@ -222,6 +222,7 @@ class SavedRecording(unittest.TestCase):
                 mock.patch.object(ConfigManager, 'console_print', lambda message: None), \
                 mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': folder.name}):
             tr.transcribe(quiet, model)
+            self.assertTrue(tr.finish_recordings(20))       # written by its own thread (#247)
         wavs = [name for name in os.listdir(folder.name) if name.endswith('.wav')]
         self.assertEqual(len(wavs), 1)
         saved, _rate = sf.read(os.path.join(folder.name, wavs[0]), dtype='int16')

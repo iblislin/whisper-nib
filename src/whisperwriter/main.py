@@ -107,7 +107,8 @@ from whisperwriter.input_simulation import InputSimulator, PasteNotSent, TargetW
 from whisperwriter.key_listener import KeyListener  # noqa: E402
 from whisperwriter.result_thread import ContinuousRecorder, ResultThread  # noqa: E402
 from whisperwriter.ui.widgets.modal import Modal  # noqa: E402
-from whisperwriter.transcription import create_local_model, opencc_uses_package, warm_opencc  # noqa: E402
+from whisperwriter.transcription import (create_local_model, finish_recordings,  # noqa: E402
+                                         opencc_uses_package, warm_opencc)
 from whisperwriter.tray import (CORRECT_LABEL, EXIT_LABEL, OPEN_LOGS_LABEL, SETTINGS_LABEL,  # noqa: E402, F401
                   TRAY_STATES, Tray, message_tooltip, tray_tooltip)
 from whisperwriter.typing_worker import OrderedWorker  # noqa: E402
@@ -139,6 +140,8 @@ RECORD_REPEAT_S = 0.7
 # finish first), so that its transcript is written as interrupted; after this the exit goes on
 # and the store reads such a transcript as interrupted at the next start anyway.
 TRANSCRIPT_STOP_WAIT_S = 10.0
+# #247: how long it waits for recordings that are still being written (normally a few ms)
+RECORDINGS_EXIT_WAIT_S = 5.0
 # #48 A6: how often a long-running app looks again at the app key's expiry (the reminder itself is
 # once a local day, key_health.remind_expiry)
 KEY_REMINDER_CHECK_MS = 6 * 60 * 60 * 1000
@@ -163,8 +166,8 @@ ENGINE_RELOADING = QT_TRANSLATE_NOOP(
 # The activation chord was pressed while the first engine of this run is still being built (#50).
 ENGINE_LOADING = QT_TRANSLATE_NOOP('main', 'The model is loading; please wait.')
 NEW_MODEL_NOT_STARTED = QT_TRANSLATE_NOOP(
-    'main', 'The new model was not downloaded (another download is running, or this build '
-            'cannot download models). Use the model list in Settings.')
+    'main', 'The new model was not downloaded (this build cannot download models). Use the model '
+            'list in Settings.')
 # The REC label's icon for that notice (assets/phosphor).
 ENGINE_LOADING_ICON = 'dots-three-circle'
 # The REC label's icon for the "the server is older than this app" notice (assets/phosphor).
@@ -1881,12 +1884,16 @@ class WhisperWriterApp(QObject):
         from whisperwriter import update_ui
         from whisperwriter import updater
         # The client factory is handed over uncalled; the controller calls it when needed.
+        from whisperwriter.download_queue import DownloadQueue
+        self.download_queue = DownloadQueue()      # #246: one download at a time, of either list
         self.model_controller = update_ui.ModelController(
-            updater.client_from_environment, self.notify, self.on_model_installed, parent=self)
+            updater.client_from_environment, self.notify, self.on_model_installed, parent=self,
+            queue=self.download_queue)
         # #54: the CT2 backend's model list; a download only waits for 「使用」 and 套用
         from whisperwriter import ct2_controller
         self.ct2_model_controller = ct2_controller.Ct2ModelController(
-            updater.client_from_environment, self.notify, lambda path: None, parent=self)
+            updater.client_from_environment, self.notify, lambda path: None, parent=self,
+            queue=self.download_queue)
         # #232: what the program is using, which the lists do not delete
         self.model_controller.held = self.ct2_model_controller.held = self.held_model_files
 
@@ -2258,6 +2265,8 @@ class WhisperWriterApp(QObject):
         transcripts = getattr(self, 'transcripts_store', None)
         if transcripts is not None:
             _run_logged('the transcript store', transcripts.flush)
+        # #247: a recording still being written; an update ends the process without joining threads
+        _run_logged('the recordings', lambda: finish_recordings(RECORDINGS_EXIT_WAIT_S))
         ipc = getattr(self, 'ipc_server', None)
         if ipc:
             ipc.close()
@@ -2278,6 +2287,11 @@ class WhisperWriterApp(QObject):
             error_log.remove_listener(listener)
         if self.input_simulator:
             self.input_simulator.cleanup()
+        # #246: a queued download never starts while the program is on its way out; the one that
+        # runs ends with the process, as before, and its partial file is swept by the next one
+        queue = getattr(self, 'download_queue', None)
+        if queue is not None:
+            queue.close()
         # The whisper.cpp backend owns a server process that must be gone before a restart.
         close = getattr(getattr(self, 'local_model', None), 'close', None)
         if callable(close):

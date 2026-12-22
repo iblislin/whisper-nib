@@ -12,6 +12,7 @@ Windows lists each device once per host API (MME, DirectSound, WASAPI, ...), und
 a truncated name, so the list and the lookup use the host API of the default input device
 and fall back to any host API for a name only found elsewhere.
 """
+import sys
 
 
 def _sd():
@@ -103,3 +104,54 @@ def resolve_input_device(value, sd=None):
         return (preferred or matches)[0]
     print(f'sound device {value!r} is not present; recording from the system default')
     return None
+
+
+# -- the rate a recording in its original quality is made at (#247) --------------------------------
+
+SPEECH_RATE = 16000         # config_models.SAMPLE_RATE: what a recording is made at otherwise
+FULL_RATE = 48000           # asked for when the device's own rate is not known, and the highest used
+
+
+def original_rate(device, sd=None, platform=sys.platform):
+    """The rate to record `device` (an index, or None for the default input) at to keep what it
+    gives: its own rate, never a higher one when that is known, between 16 and 48 kHz. Never raises.
+
+    PortAudio's `default_samplerate` is the device's own rate only for WASAPI, where it is the rate
+    of the Windows mixer. For MME it is the first of a list that works, and the list begins with
+    44100; ALSA begins there too, and PipeWire's ALSA device accepts everything. So Windows asks the
+    WASAPI entry of the same microphone, and Linux takes 48000 unless ALSA had to go lower."""
+    try:
+        sd = sd or _sd()
+        rate = _wasapi_rate(device, sd) if platform == 'win32' else _alsa_rate(device, sd)
+    except Exception:       # no such device, or PortAudio does not say: the opening will tell
+        rate = None
+    rate = int(rate or FULL_RATE)
+    return FULL_RATE if rate > FULL_RATE else max(rate, SPEECH_RATE)
+
+
+def _alsa_rate(device, sd):
+    """The device's own rate when it is known to be below 44100, else None."""
+    info = sd.query_devices(device) if device is not None else sd.query_devices(kind='input')
+    rate = info.get('default_samplerate') or 0
+    return rate if 0 < rate < 44100 else None
+
+
+def _wasapi_rate(device, sd):
+    """The mixer's rate of the microphone `device`, whatever host API the index belongs to; None
+    when WASAPI has no entry of that name."""
+    hosts = list(sd.query_hostapis())
+    wasapi = next((i for i, host in enumerate(hosts) if 'WASAPI' in host.get('name', '')), None)
+    if wasapi is None:
+        return None
+    devices = list(sd.query_devices())
+    if device is None:
+        index = hosts[wasapi].get('default_input_device', -1)
+        return devices[index].get('default_samplerate') if index >= 0 else None
+    chosen = devices[device]
+    if chosen.get('hostapi') == wasapi:
+        return chosen.get('default_samplerate')
+    # MME cuts a name after 31 characters
+    rates = {d.get('default_samplerate') for d in devices
+             if d.get('hostapi') == wasapi and d.get('max_input_channels', 0) > 0
+             and d['name'].startswith(chosen['name'])}
+    return min(rates) if rates else None

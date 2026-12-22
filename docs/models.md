@@ -107,7 +107,11 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    and with no network the stored copies are used and a line under the table says so. Showing the
    list again only stats the files; hashing starts before the network answers, and 「重新檢查」 under
    the list reads every file anew. When the sums were never had, a present file counts as downloaded.
-3. **The download runs in the row**, one at a time: to `<name>.part` in the models directory (or over
+3. **The download runs in the row**, one at a time. Both lists and the preview files share one
+   queue (#246, `download_queue.py`): a click while something downloads puts the row in it (「排隊中」,
+   「取消」 takes it out; no trash button meanwhile). The next one starts when the running one ends,
+   also after a failure or a cancel, and its free space is checked then. The queue is not kept over
+   a restart. A download goes to `<name>.part` in the models directory (or over
    the mismatching / failing file in place), free space checked first, SHA-256 verified against
    `SHA256SUMS.txt`, renamed over the final name in one step. A mismatch, a cancel, a network error
    or a full disk removes the `.part` and leaves an existing model untouched.

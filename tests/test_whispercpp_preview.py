@@ -312,6 +312,68 @@ class Start(Files):
         self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
 
 
+class NoAnswerInTime(Files):
+    """A slow computer: /health answers, /stream/info does not within its limit. The server has said
+    on stderr how its stream ended before it opened the port, so that decides, at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.put(Q8, F16, ADAPTER)
+        self.hold = os.path.join(self.tmp.name, 'hold')
+        open(self.hold, 'w').close()
+        self.addCleanup(lambda: os.path.exists(self.hold) and os.remove(self.hold))
+        patch = mock.patch.object(wcpp, 'STREAM_INFO_TIMEOUT_S', 0.2)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def begin(self, **kw):
+        engine = self.start(info_while=self.hold, using='Vulkan0', device_lines=VULKAN, **kw)
+        self.assertTrue(os.path.exists(self.hold), 'still held: nothing was answered')
+        return engine
+
+    def asked(self):
+        return sum(1 for e in self.events() if 'info_asked' in e)
+
+    def test_a_ready_preview_is_kept_and_nobody_asks_or_waits_again(self):
+        b = self.begin(stream={})
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertEqual(self.asked(), 1)
+        self.assertDictates(b)
+        self.assertEqual(wp.state(self.cm.config['model_options'], True, b), b.preview)
+
+    def test_f16_stays_f16(self):
+        b = self.begin(precision='f16', stream={})
+        self.assertEqual((b.preview.ready, b.preview.precision), (True, 'f16'))
+        self.assertEqual(self.started(), [(F16, ADAPTER)])
+
+    def test_a_failure_the_server_reported_is_still_that_failure(self):
+        b = self.begin(precision='f16', stream={F16: {'fail': [-4, 'buffers']}})
+        self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
+        self.assertTrue(b.preview.ready)
+        self.assertEqual((b.preview.earlier.reason, b.preview.earlier.step), (wp.OUT_OF_MEMORY, 'buffers'))
+        b.close()
+        self.record += '2'
+        b = self.begin(stream={Q8: {'fail': [-7, 'adapter']}})
+        self.assertEqual(b.preview.reason, wp.ADAPTER_REFUSED)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertDictates(b)
+
+    def test_a_server_that_died_meanwhile_is_not_ready_whatever_its_log_says(self):
+        os.remove(self.hold)
+        # the connection breaks a moment before the process is seen to have ended: that moment, held
+        with mock.patch.object(wcpp.WhisperCppServer, 'alive', return_value=True):
+            b = self.start(info_dies=True, stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual((b.preview.ready, b.preview.reason), (False, wp.FAILED))
+        self.assertEqual(self.started()[0], (Q8, ADAPTER))
+
+    def test_without_a_word_in_the_log_it_is_a_failure_as_before(self):
+        self.assertEqual(wp.state_of_info({'status': wp.NO_ANSWER}, wp.StartupLog()),
+                         wp.State(False, wp.FAILED))
+        self.assertEqual(wp.state_of_info({'status': wp.NO_ANSWER}).reason, wp.FAILED)
+        self.assertIsNone(wp.serves_preview({'status': wp.NO_ANSWER}))
+
+
 class Host:
     """What on_settings_applied and rebuild_backend use of the app, the engine built in place."""
     on_settings_applied = main.WhisperWriterApp.on_settings_applied
