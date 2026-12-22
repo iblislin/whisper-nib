@@ -137,13 +137,15 @@ class TheLabel(unittest.TestCase):
         self.addCleanup(self.badge.hide)
         screen = mock.MagicMock()
         screen.availableGeometry.return_value = SCREEN
+        screen.geometry.return_value = SCREEN
         patcher = mock.patch.object(rec_indicator.QApplication, 'screenAt', return_value=screen)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     @property
     def margin(self):
-        return round(12 / 14 * QFontInfo(QApplication.font()).pixelSize())
+        # a screen 1080 px high: 0.75 of the reference size (#253)
+        return round(12 / 14 * QFontInfo(QApplication.font()).pixelSize() * 0.75)
 
     def show(self, position, status='recording'):
         self.position = position

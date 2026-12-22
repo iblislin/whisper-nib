@@ -11,7 +11,9 @@ rec_indicator.py for why each one is there). The text flows on up to the whole w
 screen the label is on and shows the newest SESSION_TEXT_MAX_LINES lines.
 
 This module only draws and places. The owner (`RecIndicator`) decides WHEN the box shows, which
-font it has, its typing speed and where the label is: it hands all of them to `place()`.
+font it has, its typing speed, where the label is and how large the label is on its screen (`scale`,
+#253: the font it hands over already has it; the corner radius and the margin to the screen's sides,
+which come from the base font, are multiplied by it here): it hands all of them to `place()`.
 
 New text types in one character at a time (#89 follow-up): `place()` is given the full text, the box
 shows the part typed so far, and its own timer types the next character (`advance_typing()`).
@@ -179,6 +181,7 @@ class TranscriptBox(QWidget):
         self._wrap_width = 0
         self._wrapped = None        # ((text, font key, width), all the wrapped lines): kept
         self._single_line = False   # the shown text is one line: centred in the box (#93 follow-up)
+        self._scale = 1.0           # the label's size on its screen (#253), from the last place()
         self._ends = []             # grapheme_ends(self._text): where each character ends
         self._placement = None      # (font, label rect, above, screen) of the last place() with text
         self._step_ms = 0           # the interval between two characters now (see _take_new_text)
@@ -345,10 +348,9 @@ class TranscriptBox(QWidget):
         """(vertical, horizontal) padding in px: the label's, in em of the box's own font."""
         return tuple(round(e * self._em()) for e in LABEL_PADDING_EM)
 
-    @staticmethod
-    def screen_margin():
+    def screen_margin(self):
         """The gap kept to the screen's sides: the label's own margin to its edge."""
-        return round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())
+        return round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * self._scale)
 
     def _max_width(self, screen):
         return max(1, screen.width() - 2 * self.screen_margin())
@@ -359,15 +361,15 @@ class TranscriptBox(QWidget):
         return self._wrap_width
 
     def corner_radius(self):
-        """4 px at the 14 px rem, at the base font: the label's radius."""
+        """4 px at the 14 px rem, at the base font times the label's scale: the label's radius."""
         base = QFont()
         base.setPointSize(BASE_FONT_PT)
-        return ABSOLUTE_RADIUS_PX * QFontInfo(base).pixelSize() / SEMANTIC_REM_PX
+        return ABSOLUTE_RADIUS_PX * (QFontInfo(base).pixelSize() * self._scale) / SEMANTIC_REM_PX
 
     # -- placing ---------------------------------------------------------------------------------
 
     def place(self, text, font, label_rect, above, screen, typing_ms=TYPING_CHAR_MS,
-              recognising=False, provisional='', grey=None):
+              recognising=False, provisional='', grey=None, scale=1.0):
         """Show `text` in `font` touching the label at `label_rect` (global px): directly above it
         when `above`, else directly below it, with no gap (#93), on `screen` (the available area of
         the label's screen). Nothing to show closes the box. The width is the text's until it fills
@@ -383,7 +385,9 @@ class TranscriptBox(QWidget):
         (`provisional_color`): the live preview's text that may still change. The two are typed,
         wrapped and laid out as one text. `grey` (#234), when given, names the provisional
         stretches of text + provisional as [(start, end)] instead (a held segment's preview between
-        settled text)."""
+        settled text). `scale` (#253) is the label's size on its screen, for the lengths that do not
+        come from `font`."""
+        self._scale = scale
         if recognising and not self._recognising:
             self._spin_started = self._clock()      # a turn starts when the spinner comes on
         self._recognising = recognising             # kept while the box is closed (no text yet)

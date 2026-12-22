@@ -70,6 +70,11 @@ NOTICE_SOURCES = (
 )
 
 
+def setUpModule():  # noqa: N802
+    from label_scale_support import reference_label_size
+    reference_label_size()
+
+
 def label_strings():
     """Every string the label can show, in both languages, asked of the program itself: the
     status texts through `translate` under each installed language, the phrase lists, the
