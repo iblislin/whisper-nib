@@ -146,6 +146,58 @@ class Recordings(unittest.TestCase):
             self.assertNotEqual(texts['history'][texts['shown']], texts['corrected'])
 
 
+# Renders two pictures as the tool does on a holiday (the REC label's seasonal icons, #82) and
+# reports what the label showed and the day of every transcript of the list.
+ON_A_HOLIDAY = """
+import datetime, json, os, sys, time
+repo, out = sys.argv[1:]
+sys.path[:0] = [os.path.join(repo, 'tools'), os.path.join(repo, 'src')]
+import readme_screenshots as shots
+shots.shared.isolate_environment(out)
+from whisperwriter import seasonal
+from whisperwriter.transcripts import store
+from whisperwriter.ui import rec_indicator
+seasonal.today = lambda: datetime.date(2026, 12, 25)
+seen = {'icons': [], 'days': [], 'created': []}
+update, create = rec_indicator.RecIndicator.updateStatus, store.TranscriptStore.create
+
+def spy_update(self, status, *args):
+    update(self, status, *args)
+    if status == 'recording':
+        seen['icons'].append(self.icon_name())
+
+def spy_create(self, *args):
+    record = create(self, *args)
+    seen['created'].append(record.created)
+    seen['days'].append(time.strftime('%Y-%m-%d', time.localtime(record.created)))
+    return record
+
+rec_indicator.RecIndicator.updateStatus = spy_update
+store.TranscriptStore.create = spy_create
+shots.render('en', 1.0, ('continuous', 'transcripts'), os.path.join(out, 'pictures'))
+print('SEEN ' + json.dumps(seen))
+"""
+
+
+class SameOnAnyDay(unittest.TestCase):
+    def test_a_retake_on_a_holiday_shows_the_normal_icon_and_the_fixed_day(self):
+        from whisperwriter import seasonal
+        self.assertTrue(seasonal.in_window(shots.datetime.date(2026, 12, 25)))     # control
+        self.assertFalse(seasonal.in_window(shots.DAY))
+        with tempfile.TemporaryDirectory() as out:
+            done = subprocess.run(
+                [sys.executable, '-c', ON_A_HOLIDAY, REPO, out],
+                env=dict(os.environ, QT_QPA_PLATFORM='offscreen'),
+                capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        lines = [line for line in done.stdout.splitlines() if line.startswith('SEEN ')]
+        self.assertEqual(len(lines), 1, done.stdout[-2000:])
+        seen = json.loads(lines[0][len('SEEN '):])
+        self.assertEqual(seen['icons'], [seasonal.NORMAL])
+        self.assertEqual(seen['days'], [shots.DAY.isoformat()] * 3)
+        self.assertEqual(seen['created'], sorted(set(seen['created'])))     # the list's order
+
+
 class Render(unittest.TestCase):
     def test_renders_pictures_and_leaves_a_decoy_home_alone(self):
         with tempfile.TemporaryDirectory() as decoy, tempfile.TemporaryDirectory() as out:

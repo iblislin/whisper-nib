@@ -41,6 +41,7 @@ The images are written with the lossless settings of ImageMagick's `magick` when
 import argparse
 import contextlib
 import datetime
+import itertools
 import json
 import math
 import os
@@ -64,7 +65,9 @@ PAGE_SHOTS = ('status', 'recording', 'continuous', 'correction', 'transcripts', 
 HERO_SCALE = 2.0
 PAGE_SCALE = 1.0
 
-DAY = datetime.date(2026, 12, 14)             # a fixed day: the pictures do not depend on today
+# The day of the synthetic recordings, of the transcripts' Date column and of the REC label: fixed,
+# and outside the label's holiday icons (seasonal.py, #82), so a retake does not depend on today.
+DAY = datetime.date(2026, 12, 14)
 SERVER = 'https://asr.example.com/v1'   # the example server of the API picture
 SETTLE_S = 5.0
 TRANSITION_S = 0.8            # longer than the fomantic-qt default transition (0.1 s) with a wide margin
@@ -451,7 +454,10 @@ class Shooter:
         texts = TEXTS[self.language]
         media = os.path.join(self.root, 'media')
         os.makedirs(media, exist_ok=True)
-        store = tstore.TranscriptStore(root=os.path.join(self.root, 'transcripts'))
+        noon = time.mktime(datetime.datetime.combine(DAY, datetime.time(12)).timetuple())
+        ticks = itertools.count(int(noon), 60)      # a minute apart: the list keeps its order
+        store = tstore.TranscriptStore(root=os.path.join(self.root, 'transcripts'),
+                                       clock=lambda: float(next(ticks)))
 
         def make(name, cues, status, duration):
             path = os.path.join(media, name)
@@ -509,7 +515,7 @@ class Shooter:
         from whisperwriter.ui.rec_indicator import RecIndicator, WAVE_PEAKS
 
         with self.configured(misc={'transcript_typing_ms': 0}):
-            badge = RecIndicator()
+            badge = RecIndicator(today_source=lambda: DAY)
             badge.updateStatus('recording')
             rng = random.Random(shared.SEED)
             level = 0.3
