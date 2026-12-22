@@ -512,9 +512,13 @@ class Shooter:
         place on the (virtual) screen."""
         from PySide6.QtCore import QAbstractAnimation, QPoint, QRect
         from PySide6.QtGui import QColor, QImage, QPainter
+        from unittest import mock
+        from whisperwriter.ui import rec_indicator
         from whisperwriter.ui.rec_indicator import RecIndicator, WAVE_PEAKS
 
-        with self.configured(misc={'transcript_typing_ms': 0}):
+        # the label at its reference size (#253), not the one of the virtual screen
+        with self.configured(misc={'transcript_typing_ms': 0}), \
+                mock.patch.object(rec_indicator, 'label_scale', lambda _geometry: 1.0):
             badge = RecIndicator(today_source=lambda: DAY)
             badge.updateStatus('recording')
             rng = random.Random(shared.SEED)
