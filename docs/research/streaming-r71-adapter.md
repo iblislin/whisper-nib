@@ -22,8 +22,8 @@ adapter 綁在訓練時的底模權重上（GGUF 版帶底模檔的指紋，載�
 - **adapter 關掉＝r7.1**：cv300 300/300、聽寫 50/50 段文字完全相同 [M]。
 - **whisper.cpp fork**（patch 0001–0013，API v3）：r7.1 的 f16 與 q8_0 都 `--api-test` 61/61；一段公開的長輸入（24.8 秒）上，
   adapter 開著的串流最後文字與 PyTorch 引擎**完全相同**（f16、q8_0 都是）；r6-blockcausal1 的 adapter 載入到 r7.1 被拒絕 [M]。
-- **發佈**：只放在私人 Hugging Face repo `iblislin/whisper-turbo-zhtw-r7.1-blockcausal1`（private），檔案組成與
-  r6-blockcausal1 相同；沒有公開發佈。
+- **發佈**：GGUF adapter 在 2026-12-22 公開（[model card](../models/whisper-turbo-zhtw-blockcausal1-adapter.md)）；完整的一組檔案
+  （合併權重、`encoder.pt`、ggml）只放在私人 Hugging Face repo `iblislin/whisper-turbo-zhtw-r7.1-blockcausal1`，組成與 r6-blockcausal1 相同。
 
 ## 1. 設定
 
