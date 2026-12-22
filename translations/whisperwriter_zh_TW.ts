@@ -2993,8 +2993,8 @@ This cannot be undone.</source>
         <translation>模型載入中，請稍候</translation>
     </message>
     <message>
-        <source>The new model was not downloaded (another download is running, or this build cannot download models). Use the model list in Settings.</source>
-        <translation>沒有開始下載新模型（另一個下載正在進行，或這個版本無法下載模型）。請到設定的模型清單操作。</translation>
+        <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
+        <translation>新模型沒有下載（這個版本無法下載模型）。請使用設定裡的模型清單。</translation>
     </message>
     <message>
         <source>The completion sound cannot be played ({reason}); this is shown once</source>
@@ -3226,6 +3226,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>下載失敗</translation>
     </message>
     <message>
+        <source>In the download queue</source>
+        <translation>排隊中</translation>
+    </message>
+    <message>
         <source>Checking… {percent}%</source>
         <translation>檢查中… {percent}%</translation>
     </message>
@@ -3438,8 +3442,12 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
     </message>
     <message>
-        <source>Another file is being downloaded. Try again when it has finished.</source>
-        <translation>正在下載另一個檔案，等它下載完再試。</translation>
+        <source>Cancel the queued download</source>
+        <translation>取消排隊中的下載</translation>
+    </message>
+    <message>
+        <source>In the download queue: it starts when the files before it are done.</source>
+        <translation>排隊中：前面的檔案下載完就會開始。</translation>
     </message>
 </context>
 <context>

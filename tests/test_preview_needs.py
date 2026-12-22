@@ -517,15 +517,17 @@ class TheMessage(MessageCase):
         assert_within(self, lambda: self.panel.download.state == 'failed', 'the failure')
         self.assertIn('500', self.panel.download.text())
 
-    def test_another_download_disables_the_button_and_says_why(self):
+    def test_behind_another_download_the_file_waits_in_the_queue_and_can_leave_it(self):
         self.open(Q8)
-        self.ctl.download_key = 'r6-f16'
-        self.ctl.stateChanged.emit()
-        self.assertFalse(self.panel.button.isEnabled())
-        self.assertIn('另一個檔案', self.panel.button.toolTip())
-        self.ctl.download_key = None
-        self.ctl.stateChanged.emit()
+        self.assertTrue(self.ctl.queue.add('another list', 'x', lambda: None))   # it runs
         self.assertTrue(self.panel.button.isEnabled())
+        self.panel.button.click()
+        self.assertTrue(self.ctl.queued(self.panel._key()))
+        self.assertEqual(self.panel.button.text(), '取消排隊中的下載')
+        self.assertIn('排隊中', self.panel.button.toolTip())
+        self.panel.button.click()
+        self.assertFalse(self.ctl.queued(self.panel._key()))
+        self.assertIn('下載', self.panel.button.text())
 
     def test_a_build_that_cannot_download_says_where_the_file_goes(self):
         self.ctl = self.controller(lambda: (None, 'update token absent'))

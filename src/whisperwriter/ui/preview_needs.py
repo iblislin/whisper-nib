@@ -57,8 +57,10 @@ USE_MODEL_TIP = QT_TRANSLATE_NOOP(
 SHOW_LABEL = QT_TRANSLATE_NOOP('preview_needs', 'Show the status window')
 SHOW_LABEL_TIP = QT_TRANSLATE_NOOP(
     'preview_needs', 'Switch on "Show status window"; it is used once you apply the settings')
-BUSY_TIP = QT_TRANSLATE_NOOP(
-    'preview_needs', 'Another file is being downloaded. Try again when it has finished.')
+# #246: the file waits for the downloads before it
+LEAVE_QUEUE = QT_TRANSLATE_NOOP('preview_needs', 'Cancel the queued download')
+QUEUED_TIP = QT_TRANSLATE_NOOP(
+    'preview_needs', 'In the download queue: it starts when the files before it are done.')
 
 SETTING = 'misc.whisper_stream_preview'
 LABEL_SETTING = 'misc.status_indicator'
@@ -248,7 +250,7 @@ class PreviewNeeds(QWidget):
         elif failure:
             if row.state != 'failed' or row.text() != failure:
                 row.set_failed(failure)
-        elif row.isHidden() or not answered:
+        elif row.isHidden() or not (answered or self._queued(key)):
             return
         shown = bool(running or failure)
         row.setVisible(shown)
@@ -265,12 +267,14 @@ class PreviewNeeds(QWidget):
             self.download.set_bytes(done, total)
 
     def _show_button(self, fix):
-        button, tip, icon, enabled = self.button, '', None, True
+        button, tip, icon = self.button, '', None
         asset = models.asset_by_key(fix.key) if fix.key is not None else None
         if fix.kind == preview.FIX_LABEL:
             text, tip = tr(SHOW_LABEL), tr(SHOW_LABEL_TIP)
         elif fix.kind == preview.FIX_USE:
             text, tip = tr(USE_MODEL).format(model=models.short_name(asset)), tr(USE_MODEL_TIP)
+        elif self._queued(fix.key):
+            text, tip = tr(LEAVE_QUEUE), tr(QUEUED_TIP)
         else:
             icon = 'download-simple'
             remote = self.controller.remote(fix.key)
@@ -284,14 +288,15 @@ class PreviewNeeds(QWidget):
                                                       size=format_size(size))
             else:
                 text = tr(DOWNLOAD_MODEL).format(model=models.short_name(asset))
-            enabled = not self.controller.downloading
-            tip = '' if enabled else tr(BUSY_TIP)
         if text != button.text():
             button.setText(text)
             button.setAccessibleName(text)
             button.set_icon(icon)
         button.setToolTip(tip)
-        button.setEnabled(enabled)
+
+    def _queued(self, key):
+        queued = getattr(self.controller, 'queued', None)
+        return key is not None and queued is not None and queued(key)
 
     def _row_changed(self, key):
         """The controller has news of one file. Its progress moves the bar and nothing else."""
@@ -309,7 +314,9 @@ class PreviewNeeds(QWidget):
         if fix is None:
             return
         if fix.kind == preview.FIX_DOWNLOAD:
-            if self.controller is not None:
+            if self._queued(fix.key):
+                self.controller.cancel(fix.key)
+            elif self.controller is not None:
                 self._asked = fix.key
                 self.controller.download(fix.key)
         elif fix.kind == preview.FIX_USE:

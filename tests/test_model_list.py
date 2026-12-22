@@ -299,9 +299,12 @@ class Download(ControllerCase):
         self.slow_model()
         self.listed()
         self.assertTrue(self.ctl.download('q8_0'))
-        self.assertFalse(self.ctl.download('f16'))
+        self.assertTrue(self.ctl.download('f16'))            # #246: it waits its turn
+        self.assertEqual((self.ctl.download_key, self.ctl.queued('f16')), ('q8_0', True))
+        self.ctl.cancel('f16')
         self.let_it_finish()
         self.assertTrue(pump(lambda: self.installed))
+        self.assertEqual(self.files(), [Q8])
 
     def test_cancel_leaves_no_file_and_does_not_hand_anything_over(self):
         self.slow_model()
@@ -717,7 +720,7 @@ class ProgressReports(ListCase):
         self.slow_model()
         self.show_list()
         self.list.button('q8_0').click()
-        self.assertFalse(self.list.button('f16').isEnabled(), 'one download at a time')
+        self.assertTrue(self.list.button('f16').isEnabled(), '#246: a click would queue it')
         self.ctl.on_download_progress('q8_0', 42, 100)
         self.list.button('q8_0').click()                     # 取消
         self.let_it_finish()

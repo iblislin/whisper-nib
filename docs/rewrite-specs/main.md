@@ -742,7 +742,9 @@ offered to the status page as the fact `last_api_timing`.
   section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
   on the download worker's thread.
 - `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
-  self.notify, self.on_model_installed, parent=self)` — the client factory is passed **uncalled**.
+  self.notify, self.on_model_installed, parent=self, queue=self.download_queue)` — the client
+  factory is passed **uncalled**. `download_queue` (#246, one `DownloadQueue`) is shared with the
+  CT2 controller, and `cleanup()` closes it so that nothing more starts on the way out.
 - `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
   `'whispercpp'`, do nothing (the file waits in the models folder). Otherwise
   `self.reload_backend()` only when `path` is the model now in use:
