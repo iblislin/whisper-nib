@@ -1,0 +1,279 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+tools/remote_suite.sh (#194): the script runs end to end against stand-ins for ssh, rsync and docker,
+on its success path AND its failure path (the first real use died on the failure path, and the
+demos had never reached it), and its refusals.
+
+The stand-ins: `ssh` runs the remote command with bash on this machine, `rsync` is the real one with
+the `host:` prefix taken off the destination, and `docker` answers the few questions the script asks
+and, for `docker run`, prints what the runner would and exits like it. So the whole of remote_suite.sh
+-- the generated run.sh, the slot lock, the disk report, the clean-up -- executes for real.
+
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_remote_suite
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(REPO, 'tools', 'remote_suite.sh')
+ENTRY = os.path.join(REPO, 'tools', 'remote-suite', 'entry.sh')
+
+# What the script needs in a checkout (remote_suite.sh: CTX_FILES and the two tools).
+CHECKOUT_FILES = ('poetry.lock', 'pyproject.toml', 'tools/remote-suite/Dockerfile',
+                  'server/requirements.txt', 'server/requirements-dev.txt',
+                  'server/requirements-accounts.txt', 'tools/run_tests_parallel.py',
+                  'tools/remote-suite/entry.sh')
+
+SSH = r'''#!/bin/bash
+# stand-in: drop the options and the host, run the command here
+while [[ "$1" == -* ]]; do [[ "$1" == -o ]] && shift; shift; done
+shift
+exec bash -c "$1"
+'''
+
+RSYNC = r'''#!/usr/bin/env python3
+import os, re, sys
+args, out, i = sys.argv[1:], [], 0
+while i < len(args):
+    if args[i] == '-e':
+        i += 2
+        continue
+    a = args[i]
+    out.append(re.sub(r'^[A-Za-z][A-Za-z0-9_.-]*:(/)', r'\1', a))
+    i += 1
+os.execv(os.environ['REAL_RSYNC'], [os.environ['REAL_RSYNC']] + out)
+'''
+
+DOCKER = r'''#!/bin/bash
+case "$1" in
+  image) exit 0 ;;                       # `image inspect`: the image exists
+  images) exit 0 ;;                      # nothing of ours to remove
+  rm) exit 0 ;;
+  run)
+    echo "stand-in docker run: $*" >> "$STUB_LOG"
+    sleep "${STUB_SLEEP:-0}"
+    echo "362 modules: 4 parallel shards"
+    if [[ "$STUB_RESULT" == OK ]]; then
+      echo "Ran 3 tests in 1.0s over 1 shards: failures=0 errors=0"
+      echo OK
+      exit 0
+    fi
+    echo "FAILURE: test_x.T.test_bad  (module test_x, shard 1)"
+    echo "Ran 3 tests in 1.0s over 1 shards: failures=1 errors=0"
+    echo FAILED
+    exit 1 ;;
+esac
+exit 0
+'''
+
+
+def write_exec(path, text):
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write(text)
+    os.chmod(path, 0o755)
+
+
+def have(tool):
+    return shutil.which(tool) is not None
+
+
+@unittest.skipUnless(have('bash') and have('rsync') and have('flock') and have('git'),
+                     'needs bash, rsync, flock and git')
+class RemoteSuiteScript(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = self.tmp.name
+        self.base = os.path.join(root, 'remote-base')          # the "host's" base directory
+        self.stubs = os.path.join(root, 'stubs')
+        os.makedirs(self.stubs)
+        write_exec(os.path.join(self.stubs, 'ssh'), SSH)
+        write_exec(os.path.join(self.stubs, 'rsync'), RSYNC)
+        write_exec(os.path.join(self.stubs, 'docker'), DOCKER)
+        self.log = os.path.join(root, 'docker.log')
+        self.checkout = os.path.join(root, 'checkout')
+        for name in CHECKOUT_FILES:
+            target = os.path.join(self.checkout, name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copy(os.path.join(REPO, name), target)
+        self.git('init', '-q')
+        self.git('add', '-A')
+        self.git('-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '-m', 'x')
+        self.tmpdir = os.path.join(root, 'tmp')                # where the script's private dir goes
+        os.makedirs(self.tmpdir)
+
+    def git(self, *args):
+        subprocess.run(['git', '-C', self.checkout] + list(args), check=True, capture_output=True)
+
+    def run_script(self, *args, result='OK', host='stub-host', env_extra=None):
+        env = dict(os.environ, PATH=self.stubs + os.pathsep + os.environ['PATH'],
+                   REAL_RSYNC=shutil.which('rsync'), STUB_LOG=self.log, STUB_RESULT=result,
+                   WN_SUITE_REMOTE_BASE=self.base, TMPDIR=self.tmpdir, WN_SUITE_SLOT_WAIT='5',
+                   WN_SUITE_CPUS='1', FOMANTIC_QT_DIR=os.path.join(self.tmp.name, 'none'))
+        env.pop('WN_SUITE_HOST', None)
+        env.update(env_extra or {})
+        cmd = ['bash', SCRIPT, '--worktree', self.checkout]
+        if host:
+            cmd += ['--host', host]
+        return subprocess.run(cmd + list(args), capture_output=True, text=True, env=env,
+                              timeout=120)
+
+    def leftovers(self):
+        if not os.path.isdir(self.base):
+            return []
+        return [n for n in os.listdir(self.base) if n.startswith('run-')]
+
+    # -- the file itself -----------------------------------------------------------------------
+
+    def test_the_script_parses(self):
+        for path in (SCRIPT, ENTRY):
+            done = subprocess.run(['bash', '-n', path], capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr), (0, ''), path)
+
+    @unittest.skipUnless(have('shellcheck'), 'shellcheck is not installed')
+    def test_shellcheck_has_no_warning(self):
+        # warnings and errors only: the info-level notes differ between shellcheck versions
+        done = subprocess.run(['shellcheck', '-s', 'bash', '-S', 'warning', SCRIPT, ENTRY], capture_output=True,
+                              text=True)
+        self.assertEqual((done.returncode, done.stdout), (0, ''))
+
+    def test_the_body_is_one_function_read_before_anything_runs(self):
+        # a script file replaced during a run (a merge in the worktree) must not break it
+        with open(SCRIPT, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+        self.assertIn('main() {', lines)
+        self.assertEqual(lines[-2:], ['main "$@"', 'exit $?'])
+
+    # -- a run ----------------------------------------------------------------------------------
+
+    def test_a_script_file_replaced_during_the_run_does_not_break_it(self):
+        # the first real use: the worktree was merged while the run was going, bash read the
+        # replaced file at its old offsets and died with "syntax error near unexpected token"
+        copy = os.path.join(self.tmp.name, 'remote_suite_copy.sh')
+        shutil.copy(SCRIPT, copy)
+        env = dict(os.environ, PATH=self.stubs + os.pathsep + os.environ['PATH'],
+                   REAL_RSYNC=shutil.which('rsync'), STUB_LOG=self.log, STUB_RESULT='FAILED',
+                   STUB_SLEEP='4', WN_SUITE_REMOTE_BASE=self.base, TMPDIR=self.tmpdir,
+                   WN_SUITE_CPUS='1', FOMANTIC_QT_DIR=os.path.join(self.tmp.name, 'none'))
+        proc = subprocess.Popen(['bash', copy, '--worktree', self.checkout, '--host', 'stub-host'],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        deadline = __import__('time').time() + 30
+        while not os.path.exists(self.log) and __import__('time').time() < deadline:
+            __import__('time').sleep(0.1)
+        with open(copy, 'r+', encoding='utf-8') as handle:      # a different file of another length
+            text = handle.read()
+            handle.seek(0)
+            handle.write('# a line added by a merge\n' * 40 + text.replace('=', ' = ', 30))
+        out = proc.communicate(timeout=60)[0]
+        self.assertNotIn('syntax error', out)
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertIn('== last line of the runner: FAILED', out)
+
+    def test_a_passing_run_exits_0_and_cleans_up(self):
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('== last line of the runner: OK', done.stdout)
+        self.assertIn('disk: run directory after the run:', done.stdout)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_failing_run_exits_1_reports_and_cleans_up(self):
+        # the path the first real use died on: the runner's last line is FAILED
+        done = self.run_script(result='FAILED')
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertNotIn('syntax error', done.stdout + done.stderr)
+        self.assertIn('FAILURE: test_x.T.test_bad', done.stdout)
+        self.assertIn('== last line of the runner: FAILED', done.stdout)
+        self.assertIn('disk: run directory after the run:', done.stdout)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_the_directories_are_private(self):
+        self.run_script()
+        modes = {name: stat.S_IMODE(os.stat(os.path.join(self.base, name)).st_mode)
+                 for name in os.listdir(self.base)}
+        self.assertEqual(stat.S_IMODE(os.stat(self.base).st_mode), 0o700)
+        self.assertTrue(modes)
+        for name, mode in modes.items():
+            self.assertEqual(mode & 0o077, 0, name)
+
+    def test_the_container_is_removed_when_it_ends_and_has_no_volume(self):
+        self.run_script()
+        with open(self.log, encoding='utf-8') as handle:
+            line = handle.read()
+        self.assertIn(' --rm ', line)
+        # every -v is a bind of a file or directory under the run directory
+        words = line.split()
+        for index, word in enumerate(words):
+            if word == '-v':
+                self.assertIn('/run-', words[index + 1])
+        self.assertIn('--tmpfs', line)
+
+    def test_a_run_waits_for_a_slot_and_gives_up_with_a_message(self):
+        # the only slot is held by someone else: no run starts, nothing is left behind
+        import fcntl
+        os.makedirs(self.base, mode=0o700, exist_ok=True)
+        with open(os.path.join(self.base, 'slot-0.lock'), 'w', encoding='utf-8') as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            done = self.run_script('--slots', '1', '--slot-wait', '0')
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn('run slots of this host are busy', done.stdout)
+        self.assertIn('no free run slot', done.stdout + done.stderr)
+        self.assertFalse(os.path.exists(self.log))        # docker run was never reached
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_free_slot_is_used_and_names_its_cores(self):
+        done = self.run_script('--slots', '2')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('== running: slot 0, cores ', done.stdout)
+
+    # -- refusals ---------------------------------------------------------------------------------
+
+    def test_no_host_is_refused(self):
+        done = self.run_script(host=None)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn('no host', done.stderr)
+
+    def test_a_dirty_worktree_is_refused_unless_allowed(self):
+        with open(os.path.join(self.checkout, 'pyproject.toml'), 'a', encoding='utf-8') as handle:
+            handle.write('\n# changed\n')
+        done = self.run_script()
+        self.assertEqual(done.returncode, 2)
+        self.assertIn('uncommitted changes', done.stderr)
+        self.assertEqual(self.run_script('--allow-dirty').returncode, 0)
+
+    def test_untracked_files_need_include_and_secrets_never_go(self):
+        for name in ('new_test.py', '.env', 'src/config.yaml'):
+            path = os.path.join(self.checkout, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write('x\n')
+        done = self.run_script('--allow-dirty')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('NOT shipped', done.stdout)
+        self.assertIn('new_test.py', done.stdout)
+        refused = self.run_script('--allow-dirty', '--include', '.env')
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn('never shipped', refused.stderr)
+
+    def test_a_pip_index_with_credentials_is_refused(self):
+        done = self.run_script('--pip-index', 'https://user:secret@example.invalid/simple/')
+        self.assertEqual(done.returncode, 2)
+        self.assertIn('without credentials', done.stderr)
+        self.assertNotIn('secret', done.stdout)
+
+    def test_too_little_free_disk_is_refused(self):
+        done = self.run_script('--min-free', '99999999')
+        self.assertEqual(done.returncode, 2)
+        self.assertIn('GB free', done.stderr)
+        self.assertEqual(self.leftovers(), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
