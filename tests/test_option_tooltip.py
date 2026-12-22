@@ -37,6 +37,7 @@ from whisperwriter.ui.widgets.tip_body import BULLET, parse_tip  # noqa: E402
 
 MODE = 'recording_options.recording_mode'
 COMPUTE = 'model_options.local.compute_type'
+QUALITY = 'misc.recording_quality'      # #247
 DEVICE = 'model_options.local.device'
 MODES = ['continuous', 'voice_activity_detection', 'press_to_toggle', 'hold_to_record']
 
@@ -165,7 +166,7 @@ class EveryOptionHelp(unittest.TestCase):
         themed(self)
         w = env_window(self, ENVIRONMENTS['linux (nothing installed)'])
         with_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
-        self.assertEqual(sorted(with_help), sorted([MODE, COMPUTE]))      # control
+        self.assertEqual(sorted(with_help), sorted([MODE, COMPUTE, QUALITY]))      # control
         for path in with_help:
             setting = w.settings[path]
             shown = [o for o in setting.shown_options() if o != setting.extra_option]
@@ -174,7 +175,7 @@ class EveryOptionHelp(unittest.TestCase):
             self.assertTrue(expected, path)
 
     def test_every_option_help_has_a_label_in_both_languages(self):
-        for path in (MODE, COMPUTE):
+        for path in (MODE, COMPUTE, QUALITY):
             meta = config_models.field_meta(tuple(path.split('.')))
             for option in meta['option_help']:
                 self.assertIn(option, meta['option_labels'], f'{path}.{option}')

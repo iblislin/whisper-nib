@@ -107,7 +107,11 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    and with no network the stored copies are used and a line under the table says so. Showing the
    list again only stats the files; hashing starts before the network answers, and 「重新檢查」 under
    the list reads every file anew. When the sums were never had, a present file counts as downloaded.
-3. **The download runs in the row**, one at a time: to `<name>.part` in the models directory (or over
+3. **The download runs in the row**, one at a time. Both lists and the preview files share one
+   queue (#246, `download_queue.py`): a click while something downloads puts the row in it (「排隊中」,
+   「取消」 takes it out; no trash button meanwhile). The next one starts when the running one ends,
+   also after a failure or a cancel, and its free space is checked then. The queue is not kept over
+   a restart. A download goes to `<name>.part` in the models directory (or over
    the mismatching / failing file in place), free space checked first, SHA-256 verified against
    `SHA256SUMS.txt`, renamed over the final name in one step. A mismatch, a cancel, a network error
    or a full disk removes the `.part` and leaves an existing model untouched.
@@ -119,6 +123,17 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    configured file replaced in place (#62's 「重新下載這個模型」, which opens this list and shows the
    progress in the row). A model downloaded while another configured model is in use waits for
    「使用」 and 「套用」. In API mode (or another backend) the file just waits.
+
+**Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
+in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
+directory, legacy names included, and says for a few seconds what was freed. One function does it,
+`model_delete.delete`, and only for names the catalogue knows (for a CT2 row, the files of
+`CT2_FILES` in `ct2/<key>`; the folder goes only when empty). Nothing in the install folder or at a
+path of the user's own is touched. The button is greyed, with the reason, for the model in use
+(the settings', the path field's, or the running engine's), the adapter the live preview uses, a
+model a profile selects, and while the file is hashed. Deleting the last model of a round offers to
+delete that round's adapter too. The full MSI's model and adapter are ordinary files of the models
+folder, so they can be deleted; the next install of a full MSI brings them back.
 
 Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
 run downloads like an installed build (#154): the models releases are public and need no token, and

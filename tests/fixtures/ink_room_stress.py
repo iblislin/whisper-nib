@@ -165,8 +165,11 @@ holder = gap.Scenes()
 for patch in holder.patches():
     patch.start()
 once = main_window if options.window else containers
+gc.collect()
+gc.freeze()         # the modules are not walked again by every collection: that was most of the time
 once()              # imports, caches: what is made once does not count as lost
 gc.collect()
+gc.freeze()
 before = {key: sys.getrefcount(function) for key, function in watched.items()}
 gc.set_threshold(1)
 for _ in range(options.rounds):

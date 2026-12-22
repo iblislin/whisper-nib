@@ -62,12 +62,21 @@ def clip_id(path):
 
 
 def audio_digest(path):
-    """sha256 of the decoded samples (16-bit, first channel); None when the file cannot be read."""
+    """sha256 of the decoded samples (16-bit, first channel) at 16 kHz; None when the file cannot be
+    read. A clip at another rate (a recording kept in its original quality, #247) counts as the 16 kHz
+    mono sound the app gives a model, so it equals its own 16 kHz copy; that needs the checkout's
+    src/whisperwriter/audio_clip.py, and without it such a clip stops the build."""
     import soundfile as sf
     try:
-        data, _rate = sf.read(path, dtype="int16", always_2d=True)
+        data, rate = sf.read(path, dtype="int16", always_2d=True)
     except (RuntimeError, OSError):
         return None
+    if rate != 16000:
+        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src")
+        if src not in sys.path:
+            sys.path.append(src)
+        from whisperwriter import audio_clip
+        return hashlib.sha256(audio_clip.read_model(path).tobytes()).hexdigest()
     return hashlib.sha256(data[:, 0].tobytes()).hexdigest()
 
 

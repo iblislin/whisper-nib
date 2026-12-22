@@ -34,6 +34,8 @@ model_options:
     extra_args: null            # 額外的 server 啟動旗標，例如 "-nfa" 或 "-dev 1"
 ```
 
+`server_path` 或 `vad_model_path` 指向不存在的檔案、而安裝版附有該檔案時（例如安裝資料夾改過名稱），這次執行改用內附的檔案。只有指向本程式安裝資料夾（`WhisperNib`、`WhisperWriter`、`WhisperWriter zh-TW`、`WhisperWriter-zhTW` 或目前的安裝位置）裡內附檔案的路徑，啟動時才把預設值寫回設定檔一次；網路路徑（UNC）與不存在的磁碟機一律不寫回。存在的路徑不會更動。兩者都沒有時通知一次，「診斷」頁寫出原因，並提供改用內附檔案的按鈕（#252）。
+
 `model_options.common` 的 `language`、`temperature`、`hotwords` 照常使用；`initial_prompt` 這個 backend 不用（與 iOS app 相同，prompt 只放 hotwords）。`local` 底下的 `backend`、`vad_filter`、`condition_on_previous_text`（0.3.0 起，見「參考前文」）兩個 backend 都用；其他鍵（`model`、`device`、`compute_type`、`without_timestamps`、`model_path`）只屬於 faster-whisper。
 
 ## 運作方式
@@ -181,6 +183,7 @@ model_options:
 - **「狀態」頁**寫按一下就能解決的原因（缺檔案、模型不支援、狀態視窗關著）、試過但失敗的原因（顯示記憶體不足、server 當掉、預覽檔被拒絕等），以及 f16 放不下而改用 q8_0。按什麼都不會變的狀態（沒有使用 GPU、API 模式、其他引擎、其他語言、原版 server）只寫在開關下方。
 - **第一次（剛安裝，或更新顯示卡驅動後）可能停頓。** 顯示卡驅動要先編譯 shader。實測（RTX 5060 Ti、Vulkan、q8_0，驅動的快取是空的）：server 啟動到就緒 18.8 秒（快取有資料時 0.9 秒），第一段錄音裡最長卡 3.4 秒。
 - **連續模式**下，上一段的最後轉寫和下一段的預覽同時用顯示卡，最後轉寫會變慢。同一張卡上 50 段聽寫的中位數從 0.48 秒變 0.75 秒。
+- **電腦很慢時不會因此失去預覽**：server 載入後 5 秒內沒回答 `/stream/info`，程式就看它的啟動紀錄。server 開 port 之前已經寫下 `ready` 或失敗原因，所以不必再問，也不必多等。
 - **預覽造成的當掉只讓你失去預覽**：見下面「在 GPU 上掛掉時改用 CPU」。
 
 ### 還沒有的

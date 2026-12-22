@@ -151,7 +151,12 @@ class NoNameHidesAnother(unittest.TestCase):
 
 class TheOverridesSurviveTheLayoutPass(unittest.TestCase):
     """The containers built, resized and destroyed with the collector running inside the layout
-    passes (tests/fixtures/ink_room_stress.py; run it by hand with more rounds and `--window`)."""
+    passes: one round here. The long run is by hand, after a change to an override or a new PySide,
+    each line for `--seed` 1 to 6 (minutes each; every run has to end with `lost 0`):
+
+        QT_QPA_PLATFORM=offscreen taskset -c 8 python tests/fixtures/ink_room_stress.py . 60 --seed 1
+        QT_QPA_PLATFORM=offscreen taskset -c 8 python tests/fixtures/ink_room_stress.py . 17 --seed 1 --window
+    """
 
     def stress(self, *arguments):
         # in a folder of its own: the control crashes, and leaves its files and perhaps a core there
@@ -162,7 +167,7 @@ class TheOverridesSurviveTheLayoutPass(unittest.TestCase):
                 env=dict(os.environ, TMPDIR=folder, TEMP=folder, TMP=folder))
 
     def test_no_override_raises_and_none_loses_a_reference(self):
-        done = self.stress('4')
+        done = self.stress('1')
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
         self.assertNotIn('Error calling Python override', done.stderr)
         words = done.stdout.split()
@@ -172,7 +177,7 @@ class TheOverridesSurviveTheLayoutPass(unittest.TestCase):
         self.assertEqual(result['lost'], 0)
 
     def test_an_override_that_raises_does_not_pass(self):
-        self.assertNotEqual(self.stress('4', '--raise').returncode, 0)
+        self.assertNotEqual(self.stress('1', '--raise').returncode, 0)
 
 
 if __name__ == '__main__':

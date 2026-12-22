@@ -63,6 +63,9 @@ SKILL = 'skill'
 # program holds a file in it open, or the folder is protected). Also reported in the 'export'
 # category, with its own code: 「The file was not saved」 would say the wrong thing.
 SKILL_REMOVE = 'skill-remove'
+# Another stage (#232): a downloaded model could not be deleted (on Windows a program holds the
+# file open). Also reported in the 'export' category, with its own code.
+MODEL_DELETE = 'model-delete'
 CATEGORIES = (GPU, MODEL_LOAD, TRANSCRIBE, PASTE, NETWORK, MICROPHONE, FONT, EXPORT)
 # Stages whose failure is not followed by the recorder's own 'error' status: main.py shows the
 # label's error itself for them.
@@ -85,7 +88,8 @@ SERVER_NEEDS_KEY = 'server-needs-key'   # a server answered 401 to a request tha
 # #132: the same, and OPENAI_API_KEY is set in the environment: it is only sent to api.openai.com
 SERVER_NEEDS_KEY_ENV = 'server-needs-key-env'
 SKILL_NOT_REMOVED = 'skill-not-removed'     # the skill's folder in Claude Code stayed (#128)
-CODES = (CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
+MODEL_NOT_DELETED = 'model-not-deleted'     # a downloaded model's file stayed (#232)
+CODES = (MODEL_NOT_DELETED, CUDA_OOM, CUDA_DEVICE, CUDA_OTHER, 'model-load', 'transcribe', CPU_FAILED, 'paste',
          'network', MICROPHONE, NO_AUDIO, TARGET_GONE, SCREEN_LOCKED, OWN_WINDOW, FONT,
          NO_PASTE_KEY, PASTE_NOT_SET_UP, REPLACE_REFUSED, EXPORT, SKILL_UNREADABLE, SKILL_NOT_REMOVED, NO_KEY, SERVER_NEEDS_KEY, SERVER_NEEDS_KEY_ENV)
 # Codes that are only listed on the diagnostics page: the user was already told at the time
@@ -146,6 +150,7 @@ _TITLES = {
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'The file was not saved'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'The skill could not be prepared'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'The skill was not removed'),
+    MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'The model was not deleted'),
     REPLACE_REFUSED: QT_TRANSLATE_NOOP('error_log', 'The old text was not replaced'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'No API key'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'This server needs an API key'),
@@ -188,6 +193,7 @@ _SUMMARIES = {
         'error_log', 'The server setup skill inside this installation could not be read or prepared'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP(
         'error_log', "The server setup skill's folder in Claude Code could not be removed"),
+    MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'A model file could not be deleted'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'The OpenAI API needs an API key, and none is set'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP(
@@ -243,6 +249,9 @@ _ADVICE = {
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP(
         'error_log', 'The folder is still there as it was. Close Claude Code and any terminal or '
         'editor that has a file of it open, then try again; the details say which file'),
+    MODEL_NOT_DELETED: QT_TRANSLATE_NOOP(
+        'error_log', 'Another program may have the file open: close it and try again; the details '
+        'say which file'),
     NO_KEY: QT_TRANSLATE_NOOP(
         'error_log', 'Enter your API key in Settings > API, or point the Base URL at a server of '
         'your own'),
@@ -279,6 +288,7 @@ _HINTS = {
     EXPORT: QT_TRANSLATE_NOOP('error_log', 'Choose another folder'),
     SKILL_UNREADABLE: QT_TRANSLATE_NOOP('error_log', 'Please report this'),
     SKILL_NOT_REMOVED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the folder'),
+    MODEL_NOT_DELETED: QT_TRANSLATE_NOOP('error_log', 'Close the programs that use the file'),
     NO_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter an API key in the settings'),
     SERVER_NEEDS_KEY: QT_TRANSLATE_NOOP('error_log', 'Enter its key in the settings'),
     SERVER_NEEDS_KEY_ENV: QT_TRANSLATE_NOOP(
@@ -430,6 +440,8 @@ def classify(exc, stage=None):
         return EXPORT, SKILL_UNREADABLE
     if stage == SKILL_REMOVE:
         return EXPORT, SKILL_NOT_REMOVED
+    if stage == MODEL_DELETE:
+        return EXPORT, MODEL_NOT_DELETED
     if stage == 'recording':
         return MICROPHONE, MICROPHONE
     return TRANSCRIBE, 'transcribe'

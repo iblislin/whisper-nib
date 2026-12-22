@@ -47,9 +47,11 @@ from PySide6.QtGui import QAction
 
 from whisperwriter import icons
 from whisperwriter import install_files
+from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter import update_toast
 from whisperwriter import updater
+from whisperwriter.download_queue import DownloadQueue
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui.widgets.modal import ACCEPT, REJECT, Modal
 from whisperwriter.ui.widgets.worker_relay import WorkerRelay, reemit
@@ -1059,11 +1061,12 @@ class ModelController(QObject):
     _hashDone = Signal(object, str)                 # cancel event, key
 
     def __init__(self, client_factory, notify, on_installed, parent=None, models_dir=None,
-                 digests=None, release_cache=None):
+                 digests=None, release_cache=None, queue=None):
         super().__init__(parent)
         self.client_factory = client_factory
         self.notify = notify
         self.on_installed = on_installed
+        self.queue = queue or DownloadQueue()      # #246: main shares one between the lists
         self.models_dir = models_dir or models.models_dir
         self.digests = digests              # a models.DigestCache; the app-wide one when None
         # a models.ResponseCache; the app-wide one when None
@@ -1208,9 +1211,11 @@ class ModelController(QObject):
         self.start_checks()
 
     def _drop_queued(self, key):
+        """A download that waited for the listing ends without having started."""
         self.download_key = None
         self.stateChanged.emit()
         self.rowChanged.emit(key)
+        self.queue.done(self, key)
 
     # -- verifying what is already there (rc.6 item 16) ---------------------------------------
     def _remotes(self):
@@ -1376,11 +1381,26 @@ class ModelController(QObject):
 
     # -- the download ------------------------------------------------------------------------
     def download(self, key, replace=None):
-        """Start downloading the catalogue model `key` (into the models folder, or over the file
-        `replace` in place). A row whose file did not match the release is replaced in place.
-        False when another download runs or this build cannot download."""
-        if self.downloading or self._ensure_client() is None:
+        """Download the catalogue model `key` (into the models folder, or over the file `replace`
+        in place): now, or after the downloads asked for before it (#246). A row whose file did
+        not match the release is replaced in place. False when this build cannot download it;
+        asking again for one that runs or waits changes nothing."""
+        if self._ensure_client() is None or (self.listing is not None and self.remote(key) is None):
             return False
+        if not self.queue.add(self, key, functools.partial(self._begin, key, replace)):
+            return False
+        if self.queue.waiting(self, key):
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+        return True
+
+    def queued(self, key):
+        """Whether `key` waits for the downloads before it."""
+        return self.queue.waiting(self, key)
+
+    def _begin(self, key, replace):
+        """`key`'s turn has come."""
         if replace is None:
             check = self.check(key)
             if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
@@ -1393,11 +1413,8 @@ class ModelController(QObject):
             self.stateChanged.emit()
             self.rowChanged.emit(key)
             self.ensure_listing()
-            return True
-        if self.remote(key) is None:
-            return False
+            return
         self._start(key, replace)
-        return True
 
     def _start(self, key, replace):
         remote = self.remote(key)
@@ -1419,8 +1436,16 @@ class ModelController(QObject):
                 progress=functools.partial(relay.send, '_downloadProgress', key)),
             functools.partial(relay.send, '_downloadFinished', key)).start()
 
-    def cancel(self):
-        """「取消」 on the downloading row; the worker stops and removes its partial file."""
+    def cancel(self, key=None):
+        """「取消」: a waiting `key` leaves the queue; else the running download stops (its
+        worker removes the partial file) and the next one starts."""
+        if key is not None:
+            if self.queue.remove(self, key):
+                self.stateChanged.emit()
+                self.rowChanged.emit(key)
+                return
+            if key != self.download_key:
+                return
         if self.cancel_event is not None:
             self.cancel_event.set()
         elif self._queued is not None:        # still waiting for the listing
@@ -1433,9 +1458,8 @@ class ModelController(QObject):
         failed to load. It is replaced in place -- under its own name, in its own folder, so the
         configured path stays right -- through <name>.part and a rename once the checksum
         matched; a failed download leaves the file as it was. Nothing is written to the
-        configuration. The row of `key` in the model list shows the progress."""
-        if self.downloading:
-            return
+        configuration. The row of `key` in the model list shows the progress (or its place in
+        the queue)."""
         if self._ensure_client() is None:
             self.notify(tr_models(MODEL_DIALOG_TITLE), self._cannot_download_text())
             return
@@ -1447,6 +1471,12 @@ class ModelController(QObject):
             self.rowChanged.emit(key)
 
     def on_download_finished(self, key, path, error):
+        try:
+            self._show_finished(key, path, error)
+        finally:                    # #246: the next one starts however this one ended
+            self.queue.done(self, key)
+
+    def _show_finished(self, key, path, error):
         cancelled = self.cancel_event is not None and self.cancel_event.is_set()
         self.cancel_event = None
         self.download_key = None
@@ -1474,8 +1504,24 @@ class ModelController(QObject):
             file=os.path.basename(path)))
         self.on_installed(path)
 
+    # -- deleting (#232) ----------------------------------------------------------------------
+    held = None     # what the program is using (model_delete.in_use), set by main
+
+    def delete(self, key):
+        """Remove the files of the row `key` (model_delete.delete); returns the bytes freed."""
+        try:
+            return model_delete.delete(models.asset_by_key(key))
+        finally:                    # whatever is left on disk is what the row shows now
+            self._checks.pop(key, None)
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+            self.start_checks()
+
     def shutdown(self):
-        """Stop the hashing and a running download (the app is quitting, a test ends)."""
+        """Stop the hashing, a running download and the queue (the app is quitting, a test
+        ends)."""
         self._stop_checks()
+        self.queue.close()
         if self.cancel_event is not None:
             self.cancel_event.set()

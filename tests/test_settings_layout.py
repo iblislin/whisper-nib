@@ -248,9 +248,9 @@ class RecordingMode(unittest.TestCase):
         w = env_window(self, WIN)
         with_hint = [p for p, s in w.settings.items() if s.field.hint()]
         with_option_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
-        # control: recording_mode and (#51) compute_type declare option_help
+        # control: recording_mode, (#51) compute_type and (#247) recording_quality declare option_help
         self.assertEqual(sorted(with_option_help),
-                         ['model_options.local.compute_type', self.PATH])
+                         ['misc.recording_quality', 'model_options.local.compute_type', self.PATH])
         self.assertEqual(sorted(with_hint), sorted(with_option_help))
 
     def test_a_too_long_row_falls_back_to_a_dropdown(self):

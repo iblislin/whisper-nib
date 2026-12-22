@@ -13,6 +13,9 @@ The provider list is a mounted YAML file, a list of mappings:
       gate:                           # EVERY entry must hold; at least one is required
         - {claim: tid, equals: <tenant-id>}
         - {claim: groups, contains_any: [<group-object-id>]}      # optional
+      recheck: true                   # optional (#29): ask the provider again on a schedule and
+                                      # end the access of who no longer passes the gate; needs
+                                      # token_key_file
 
     - id: gitlab
       issuer_url: https://<gitlab-host>
@@ -70,6 +73,21 @@ class Settings(BaseSettings):
     # How long a key obtained through the app's browser sign-in lasts (#48 decision 7), at least 1.
     # The smaller of this and an explicitly set, non-zero max_key_days applies.
     app_key_days: int = APP_KEY_DAYS
+
+    # The re-check of who may still have access (#29, accounts/recheck.py), for the providers with
+    # `recheck: true`. The key file holds one or more keys that encrypt the refresh tokens in the
+    # key database, one per line, the newest first (accounts/tokenbox.py says how to make one).
+    token_key_file: str | None = None
+    # The longest time between two checks of one owner.
+    recheck_interval_minutes: float = 60.0
+    # How long an owner keeps access after the last successful check when the provider cannot be
+    # asked; then their keys are suspended until a check or a sign-in succeeds. Three days, so
+    # that something that breaks on a Friday evening (an outage, a client secret that expired) is
+    # found and repaired on Monday before anybody is locked out.
+    recheck_grace_hours: float = 72.0
+    # How long an owner whose keys exist but who has not signed in since the re-check was switched
+    # on (so there is no refresh token) has to sign in once.
+    recheck_first_sign_in_days: float = 14.0
 
     # Whose X-Forwarded-For header is believed (#48): reverse proxies in front of this service, as
     # a comma-separated list of IP addresses and host names (a Compose service name such as
@@ -171,9 +189,12 @@ def load_providers(path):
         if not isinstance(raw_gates, list) or not raw_gates:
             raise KeyConfigError('%s: `gate` is required (who may sign in?)' % where)
         gates = tuple(_gate(g, where) for g in raw_gates)
+        recheck = entry.get('recheck', False)
+        if not isinstance(recheck, bool):
+            raise KeyConfigError('%s: `recheck` must be true or false' % where)
         secret = _read_secret(os.path.join(os.path.dirname(os.path.abspath(path)),
                                            entry['client_secret_file']),
                               '%s client secret file' % where)
         providers[ident] = Provider(ident, entry['issuer_url'], entry['client_id'], secret,
-                                    scopes, gates)
+                                    scopes, gates, recheck)
     return providers

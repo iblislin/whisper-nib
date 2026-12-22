@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from recording_support import write_before_returning  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
 from whisperwriter.utils import ConfigManager  # noqa: E402
 
@@ -50,6 +51,7 @@ class Env(unittest.TestCase):
                         mock.patch.object(transcription, '_say')):
             patcher.start()
             self.addCleanup(patcher.stop)
+        write_before_returning(self)
 
     def path(self, name):
         return os.path.join(self.tmp, name)
@@ -196,7 +198,8 @@ class RecorderSession(Base):
         # The real transcribe() (only the engine is faked): one sidecar line per saved segment,
         # in segment order, each naming the wav index.tsv names, each carrying the text of the
         # segment before it (use_previous_context is on by default).
-        self.cm.config['misc']['save_recordings'] = 50
+        # the fake microphone gives 16 kHz only; test_capture.py has the original quality
+        self.cm.config['misc'].update(save_recordings=50, recording_quality='small')
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.dict(os.environ, {'WHISPER_RECORDINGS_DIR': tmp}), \
                 mock.patch.object(rt_mod, 'transcribe', transcription.transcribe), \
@@ -204,6 +207,7 @@ class RecorderSession(Base):
                 mock.patch.object(transcription, 'transcribe_local',
                                   side_effect=lambda audio, model, context=None: f'T{int(audio[0])}'):
             self.run_session(3)
+            self.assertTrue(transcription.finish_recordings(20))
             with open(os.path.join(tmp, 'sessions.tsv'), encoding='utf-8') as f:
                 side = [line.split('\t') for line in f.read().split('\n')[:-1]]
             with open(os.path.join(tmp, 'index.tsv'), encoding='utf-8') as f:

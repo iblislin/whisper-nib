@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 sys.path.insert(0, os.path.join(REPO, 'tests'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from recording_support import write_before_returning  # noqa: E402
 from whisperwriter import main  # noqa: E402
 from whisperwriter import transcription  # noqa: E402
 from whisperwriter.ui import correction_panel  # noqa: E402
@@ -78,6 +79,7 @@ class Env(unittest.TestCase):
                         mock.patch.object(transcription, '_say', self.said.append)):
             patcher.start()
             self.addCleanup(patcher.stop)
+        write_before_returning(self)
 
     def dictate(self, raw, backend='local'):
         time.sleep(0.003)       # saved names are millisecond timestamps
