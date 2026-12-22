@@ -96,6 +96,21 @@ MODEL_ASSETS = (
     ModelAsset('f16', 'ggml-whisper-turbo-zhtw-r3.2-f16.bin', False, 'r3.2', 'f16'),
 )
 
+# The live preview's encoder adapters (#208), one per round that has one: a small GGUF file that fits
+# only the models of its round (the server checks a fingerprint), in any precision. THE mapping from a
+# model to its adapter: a round without an entry has no preview. An adapter's name is not a model name
+# (`is_model_name`), so one in the models folder is never taken for a model.
+AdapterAsset = collections.namedtuple('AdapterAsset', 'round file')
+ADAPTER_ASSETS = (
+    AdapterAsset('r7.1', 'r7.1-blockcausal1-adapter.gguf'),
+    AdapterAsset('r6', 'r6-blockcausal1-adapter.gguf'),
+)
+
+
+def adapter_asset(round_key):
+    """The AdapterAsset of a round, or None."""
+    return next((a for a in ADAPTER_ASSETS if a.round == round_key), None)
+
 
 def round_of(spec):
     """The ModelRound a ModelAsset belongs to."""
@@ -159,6 +174,12 @@ def catalogue_key(path, frozen=None, executable=None):
         bundled = _bundled_asset(frozen, executable, name)
         return bundled.key if bundled else None
     return None
+
+
+def asset_of(path):
+    """The ModelAsset of the model file at `path` (`catalogue_key`), or None."""
+    key = catalogue_key(path)
+    return next((a for a in MODEL_ASSETS if a.key == key), None) if key else None
 
 # Free space kept beyond the model itself while downloading or copying one.
 DISK_SLACK = 256 * 1024 * 1024
@@ -258,6 +279,28 @@ def downloaded_models(environ=None):
                 found.append((path, os.path.getmtime(path)))
     found.sort(key=lambda item: (-item[1], item[0]))
     return found
+
+
+def _first_file(folders, names):
+    paths = (os.path.join(folder, name) for folder in folders for name in names)
+    return next((path for path in paths if _is_model_file(path)), None)
+
+
+def find_model(spec, near=None, environ=None):
+    """The file of a ModelAsset on this computer, or None: in the folder of the file `near` first
+    (a model kept elsewhere may have its other precision beside it), then in model_dirs()."""
+    folders = ([os.path.dirname(near)] if near else []) + model_dirs(environ)
+    return _first_file(folders, asset_names(spec))
+
+
+def find_adapter(adapter, environ=None):
+    """The file of an AdapterAsset in the models directories, or None."""
+    return _first_file(model_dirs(environ), (adapter.file,))
+
+
+def adapter_installed(environ=None):
+    """Whether any round's adapter is on this computer."""
+    return any(find_adapter(a, environ) for a in ADAPTER_ASSETS)
 
 
 def _round_rank(path):

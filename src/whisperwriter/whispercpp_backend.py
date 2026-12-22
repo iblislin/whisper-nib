@@ -46,9 +46,17 @@ the GPU is identified from the server's own start-up log (DeviceLog), flash atte
 turned off there when whispercpp.flash_attn is 'auto', and a server that dies after it was
 up on a GPU is restarted once on the CPU for the rest of the session, because ggml-vulkan
 has no CPU fallback of its own after device init.
+
+The live preview (#208, whispercpp_preview): with opts['stream_adapter'] our fork's server is started
+with --stream-adapter and makes the preview's stream before it opens its port. It may report a
+failure (and serve dictation all the same) or die. Each configuration is started once, in the order
+f16 with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
+there is no crash loop, and `preview` has the reason. The old process has always ended before the next
+one starts: two loaded models at once do not fit on a small card.
 """
 import atexit
 import collections
+import http.client
 import io
 import json
 import logging
@@ -76,6 +84,7 @@ from whisperwriter import local_http
 from whisperwriter import pdeathsig
 from whisperwriter import pe_resources
 from whisperwriter import transcribe_progress
+from whisperwriter import whispercpp_preview
 from whisperwriter import whispercpp_tokens
 from whisperwriter import win_job
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -94,7 +103,11 @@ WHISPER_MAX_PROMPT_TOKENS = 223  # whisper_n_text_ctx / 2 - 1 for every Whisper 
 WHISPER_PROMPT_CONTEXT = WHISPER_MAX_PROMPT_TOKENS + 1  # n_text_ctx / 2: a window's whole prompt budget
 
 START_TIMEOUT_S = 180.0        # model load; a cold CPU load of f16 is the slow case
-REQUEST_TIMEOUT_S = 900.0      # a long dictation on the CPU can take minutes
+# With the preview's adapter: from the loaded model to the open port (the allocations, one
+# transcription and one preview step on silence; seconds on a GPU).
+STREAM_START_TIMEOUT_S = 120.0
+STREAM_INFO_TIMEOUT_S = 5.0
+REQUEST_TIMEOUT_S = 900.0     # a long dictation on the CPU can take minutes
 PROBE_LOG_WAIT_S = 3.0
 LOG_RING_LINES = 200
 BIND_ATTEMPTS = 3
@@ -148,6 +161,22 @@ FAILED_TITLE = QT_TRANSLATE_NOOP('whispercpp_backend', 'Transcription failed')
 
 class WhisperCppError(RuntimeError):
     """Raised for any whisper.cpp backend failure; the message is meant for the user."""
+
+
+class ServerDied(WhisperCppError):
+    """The server ended, or was stopped for taking too long (`timed_out`), before it was ready."""
+
+    def __init__(self, message, timed_out=False):
+        super().__init__(message)
+        self.timed_out = timed_out
+
+
+class StreamStartFailed(Exception):
+    """The server cannot be used with the preview's adapter; `state` has the reason."""
+
+    def __init__(self, state):
+        super().__init__(state.reason)
+        self.state = state
 
 
 class EarlyRestart(Exception):
@@ -595,7 +624,7 @@ def server_cwd(server_path, platform=None):
 def build_server_command(opts, port, file_args=None):
     """
     The whisper-server argv: model, loopback address, threads, GPU switch, flash attention,
-    VAD model, extras.
+    VAD model, the live preview's adapter, extras.
 
     flash_attn 'on' passes -fa, 'off' passes -nfa (server.cpp v1.9.6: --flash-attn /
     --no-flash-attn), 'auto' passes neither, leaving the server's default (on). The
@@ -617,6 +646,8 @@ def build_server_command(opts, port, file_args=None):
         cmd.append('-nfa')
     if opts['vad_model_path']:
         cmd += ['-vm', vad_arg]
+    if opts.get('stream_adapter'):
+        cmd += ['--stream-adapter', opts['stream_adapter']]
     return cmd + list(opts['extra_args'])
 
 
@@ -838,7 +869,8 @@ class WhisperCppServer:
 
     def __init__(self, opts, popen=subprocess.Popen, urlopen=local_http.urlopen_direct,
                  start_timeout=START_TIMEOUT_S, request_timeout=REQUEST_TIMEOUT_S,
-                 log=print, bind=win_job.bind_to_app, server_log=None, spawn=pdeathsig.spawn):
+                 log=print, bind=win_job.bind_to_app, server_log=None, spawn=pdeathsig.spawn,
+                 stream_start_timeout=STREAM_START_TIMEOUT_S):
         self.opts = opts
         self._popen = popen
         self._spawn = spawn
@@ -846,6 +878,7 @@ class WhisperCppServer:
         self._bind = bind
         self.in_job = False
         self.start_timeout = start_timeout
+        self.stream_start_timeout = stream_start_timeout
         self.request_timeout = request_timeout
         self._log = log
         self._server_log = server_log
@@ -853,6 +886,8 @@ class WhisperCppServer:
         self.port = None
         self.logs = _LogRing()
         self.device_log = DeviceLog()
+        self.stream_log = whispercpp_preview.StartupLog()
+        self._reader = None         # the thread that reads the running server's output
         self.load_s = None
         # Called with every log line (on the log reader thread): the first load's progress (#51).
         self.line_hook = None
@@ -879,10 +914,18 @@ class WhisperCppServer:
         # makes it read UTF-8 (and this Windows honours that), else as its 8.3 short path; the
         # working directory is the server's own folder, never the model's (server_cwd)
         model, vad = self.opts['model_path'], self.opts['vad_model_path']
+        opts, adapter = self.opts, self.opts.get('stream_adapter')
         utf8 = False
-        if sys.platform == 'win32' and not all(p.isascii() for p in (model, vad) if p):
+        if sys.platform == 'win32' and not all(p.isascii() for p in (model, vad, adapter) if p):
             utf8 = server_reads_utf8(self.opts['server_path'])
         model_arg, vad_arg = process_paths(model, vad, utf8=utf8)
+        if adapter:
+            try:
+                opts = dict(opts, stream_adapter=process_paths(adapter, utf8=utf8)[0])
+            except WhisperCppError as e:    # a path this server cannot open costs only the preview
+                self._log(f'whisper.cpp: the preview file: {e}')
+                raise StreamStartFailed(whispercpp_preview.State(
+                    False, whispercpp_preview.ADAPTER_REFUSED, step='adapter')) from e
         cwd = server_cwd(self.opts['server_path'])
         if sys.platform == 'win32' and not all(p.isascii() for p in (model, vad) if p):
             how = ('as UTF-8 (the server manifest sets its code page)' if utf8 else
@@ -893,9 +936,10 @@ class WhisperCppServer:
                 self._server_log.event(note)
         for _ in range(BIND_ATTEMPTS):
             self.port = free_port()
-            cmd = build_server_command(self.opts, self.port, (model_arg, vad_arg))
+            cmd = build_server_command(opts, self.port, (model_arg, vad_arg))
             mark = self.logs.mark()
             self.device_log = DeviceLog()
+            self.stream_log = whispercpp_preview.StartupLog()
             t0 = time.monotonic()
             try:
                 # Linux: pdeathsig.spawn also has the kernel SIGTERM the server when the app
@@ -917,7 +961,9 @@ class WhisperCppServer:
                 self.in_job = False
                 self._log(f'whisper.cpp: could not tie whisper-server to the app ({e}); '
                           'it may outlive a crash of the app.')
-            threading.Thread(target=self._drain, args=(self.proc, self.device_log), daemon=True).start()
+            self._reader = threading.Thread(
+                target=self._drain, args=(self.proc, self.device_log, self.stream_log), daemon=True)
+            self._reader.start()
             try:
                 self._wait_ready(t0, abort_if)
                 self.load_s = time.monotonic() - t0
@@ -930,7 +976,7 @@ class WhisperCppServer:
                 # another process took the port between free_port() and the bind: retry
         raise last_error
 
-    def _drain(self, proc, device_log):
+    def _drain(self, proc, device_log, stream_log):
         stream = proc.stdout
         if stream is None:
             return
@@ -949,6 +995,7 @@ class WhisperCppServer:
                             pass
                     continue   # a counter, not log material: three or four of them per request
                 device_log.feed(line)
+                stream_log.feed(line)
                 hook = self.line_hook
                 if hook is not None:
                     try:
@@ -963,13 +1010,15 @@ class WhisperCppServer:
 
     def _wait_ready(self, t0, abort_if=None):
         url = f'http://127.0.0.1:{self.port}/health'
+        limit = t0 + self.start_timeout
+        model_loaded = False
         while True:
             if abort_if is not None and abort_if(self):
                 self.stop()
                 raise EarlyRestart()
             if self.proc.poll() is not None:
                 self._join_log_reader()
-                raise WhisperCppError(
+                raise ServerDied(
                     f'whisper-server exited with code {self.proc.returncode} while loading the model; '
                     f'last log lines: {self.logs.tail()}')
             try:
@@ -978,15 +1027,20 @@ class WhisperCppServer:
                         return
             except (urllib.error.URLError, ConnectionError, OSError):
                 pass   # not listening yet, or 503 "loading model"
-            if time.monotonic() - t0 > self.start_timeout:
+            now = time.monotonic()
+            if not model_loaded and 'model' in self.stream_log.done:
+                model_loaded = True     # the port opens only once the preview's stream is warmed up
+                limit = now + self.stream_start_timeout
+            if now > limit:
                 self.stop()
-                raise WhisperCppError(f'whisper-server did not become ready within {self.start_timeout:.0f} s; '
-                                      f'last log lines: {self.logs.tail()}')
+                raise ServerDied(f'whisper-server did not become ready within {now - t0:.0f} s; '
+                                 f'last log lines: {self.logs.tail()}', timed_out=True)
             time.sleep(0.1)
 
     def _join_log_reader(self):
-        # give the stderr reader a moment to collect the exit message
-        time.sleep(0.2)
+        # The process has ended, so the reader comes to the end of the pipe: its last words say why
+        if self._reader is not None:
+            self._reader.join(timeout=2.0)
 
     def stop(self):
         proc, self.proc = self.proc, None
@@ -1014,6 +1068,21 @@ class WhisperCppServer:
                                      headers={'Content-Type': ctype}, method='POST')
         with self._urlopen(req, timeout=self.request_timeout) as resp:
             return resp.read().decode('utf-8', errors='replace')
+
+    def stream_info(self):
+        """The answer of GET /stream/info: a dict whose 'status' is 'ready', 'failed' (with 'code' and
+        'step'), 'off', or 'none' from a server without that route. Never raises."""
+        url = f'http://127.0.0.1:{self.port}/stream/info'
+        try:
+            try:
+                with self._urlopen(url, timeout=STREAM_INFO_TIMEOUT_S) as resp:
+                    info = json.loads(resp.read())
+            except urllib.error.HTTPError as e:     # 503: no stream, and why; 404: a stock server
+                with e:
+                    info = json.loads(e.read()) if e.code == 503 else None
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            info = {'status': 'failed', 'error': f'{type(e).__name__}: {e}'}
+        return info if isinstance(info, dict) else {'status': 'none'}
 
 
 class PromptTokenProbe:
@@ -1065,6 +1134,10 @@ class WhisperCppBackend:
         vendor (str): 'intel' | 'amd' | 'nvidia' | 'other' | 'cpu' for that device.
         flash_attn (str): the flash_attn the running server was started with
             ('on' | 'off' | 'auto' = server default).
+        running_model (str): the model file the running server was started with: the q8_0 one after
+            an f16 preview did not fit, where opts['model_path'] is what was asked for.
+        preview (whispercpp_preview.State | None): whether the live preview is possible on the
+            running server; None when no adapter was asked for.
         cpu_fallback (bool): the GPU failed once this session; the server now runs on the
             CPU until the app restarts.
     """
@@ -1104,6 +1177,9 @@ class WhisperCppBackend:
         self.device_name = None
         self.vendor = None
         self.flash_attn = None
+        self.running_model = None
+        self.preview = None
+        self._settled = None        # (_stream_key(), model, adapter, State) of the last good start
         try:
             self._start()
         except BaseException as e:
@@ -1141,8 +1217,13 @@ class WhisperCppBackend:
     def _use_gpu(self):
         return bool(self.opts['use_gpu']) and not self.cpu_fallback
 
-    def _launch(self, use_gpu, flash_attn, abort_if=None):
-        server = self._factory(dict(self.opts, use_gpu=use_gpu, flash_attn=flash_attn),
+    def _launch(self, model, adapter, use_gpu, flash_attn, abort_if=None):
+        """Start one server. The one before it has ended by then: two loaded models at once would
+        not fit on a small card."""
+        if self.server is not None:
+            self.server.stop()
+        server = self._factory(dict(self.opts, model_path=model, stream_adapter=adapter,
+                                    use_gpu=use_gpu, flash_attn=flash_attn),
                                server_log=self.server_log)
         self.server = server
         reporter = load_progress.current()
@@ -1151,9 +1232,71 @@ class WhisperCppBackend:
         server.start(abort_if=abort_if)
         return server
 
+    def _stream_key(self):
+        return tuple(self.opts.get(k) for k in ('model_path', 'stream_adapter', 'stream_fallback'))
+
     def _start(self):
         """
-        Start whisper-server with the flags this session calls for, then probe the prompt.
+        Start whisper-server, with the live preview's adapter when the options name one, then probe
+        the prompt.
+
+        A server whose stream failed (it said so, or it died while making it) is followed by at
+        most two more starts: the q8_0 model with the adapter, when the failed one was f16, then no
+        adapter. One that only reported the failure still transcribes and is kept when no other
+        model is left to try. The outcome is kept for these options, so a later restart (after a
+        crash in a request) does not go through the failures again. Without an adapter an error is
+        raised as it always was.
+        """
+        model, adapter, state = self.opts['model_path'], self.opts.get('stream_adapter'), None
+        if self._settled is not None and self._settled[0] == self._stream_key():
+            _key, model, adapter, state = self._settled
+        if adapter and not self._use_gpu():
+            adapter = None
+            state = whispercpp_preview.State(False, whispercpp_preview.NO_GPU)
+        while True:
+            alive = False
+            try:
+                server = self._start_server(model, adapter)
+                if not adapter:
+                    break
+                found = whispercpp_preview.state_of_info(server.stream_info())
+                alive = server.alive()
+            except StreamStartFailed as e:
+                found = e.state
+            except ServerDied as e:
+                if not adapter:
+                    raise
+                self.server_log.event(str(e))
+                found = whispercpp_preview.state_of_death(self.server.stream_log, e.timed_out)
+            if state is not None and state.ready:
+                state = state.earlier
+            state = found._replace(precision=whispercpp_preview.precision_of(model), earlier=state)
+            if state.ready:
+                self._event(f'live preview ready ({state.precision})')
+                break
+            self._event(f'no live preview with {os.path.basename(model)}: {state.reason} '
+                        f'(step {state.step}, code {state.code})')
+            fallback = self.opts.get('stream_fallback')
+            if state.reason in whispercpp_preview.MEMORY_REASONS and fallback and model != fallback:
+                model = fallback
+            else:
+                adapter = None
+                if alive:
+                    break       # it goes on without the stream
+                if state.reason in whispercpp_preview.NEVER_POSSIBLE:
+                    model = self.opts.get('selected_model') or model
+            self.restarts += 1
+            self._event(f'restarting whisper-server with {os.path.basename(model)}'
+                        f'{"" if adapter else ", without the live preview"}')
+        self._settled = (self._stream_key(), model, adapter, state)
+        self.running_model, self.preview = model, state
+        self._count_prompt_for(server)
+
+    def _start_server(self, model, adapter):
+        """
+        One server for these files, ready to transcribe. Raises StreamStartFailed when it has an
+        adapter but computes on the CPU, where a preview cannot keep up (its warm-up alone would
+        hold dictation up for a minute).
 
         flash_attn 'auto' with the vendor still unknown starts with the server default and
         watches the device lines, which whisper.cpp prints before it loads the model: if the
@@ -1167,29 +1310,44 @@ class WhisperCppBackend:
         use_gpu = self._use_gpu()
         setting = self.opts['flash_attn']
         flash = resolve_flash_attn(setting, self.gpu_vendor if use_gpu else 'cpu')
-        abort_if = None
-        if use_gpu and setting == 'auto' and flash == 'auto':
-            gpu_device = gpu_device_index(self.opts)
-            abort_if = lambda srv: srv.device_log.predicted_vendor(gpu_device) == 'intel'  # noqa: E731
+        gpu_device = gpu_device_index(self.opts)
+
+        def on_cpu(srv):
+            return bool(adapter) and srv.device_log.used == 'none'
+
+        def launch(flash_attn, watch_vendor=False):
+            def abort_if(srv):
+                return on_cpu(srv) or (
+                    watch_vendor and srv.device_log.predicted_vendor(gpu_device) == 'intel')
+            try:
+                srv = self._launch(model, adapter, use_gpu, flash_attn, abort_if)
+            except EarlyRestart:
+                srv = self.server
+                if not on_cpu(srv):
+                    raise
+            if on_cpu(srv):
+                raise StreamStartFailed(whispercpp_preview.State(False, whispercpp_preview.NO_GPU))
+            return srv
+
         load_progress.report(load_progress.STAGE_START)
         self._event(f"starting whisper-server: gpu {'on' if use_gpu else 'off'}, flash_attn {flash} "
-                    f"(setting {setting}), model {os.path.basename(self.opts['model_path'] or '')}")
+                    f"(setting {setting}), model {os.path.basename(model or '')}"
+                    f"{', with the live preview' if adapter else ''}")
         try:
-            server = self._launch(use_gpu, flash, abort_if)
+            server = launch(flash, watch_vendor=use_gpu and setting == 'auto' and flash == 'auto')
         except EarlyRestart:
             self.gpu_vendor = 'intel'
             flash = 'off'
             self._event('Intel GPU listed before the model load; restarting whisper-server with '
                         'flash attention off (-nfa)')
             self.restarts += 1
-            server = self._launch(use_gpu, flash)
+            server = launch(flash)
         name, vendor = server.device_log.resolve(use_gpu)
         if use_gpu and setting == 'auto' and vendor == 'intel' and server.device_log.flash_attn == 1:
             self._event('Intel GPU in use with flash attention on; restarting whisper-server with -nfa')
-            server.stop()
             self.restarts += 1
             flash = 'off'
-            server = self._launch(use_gpu, flash)
+            server = launch(flash)
             name, vendor = server.device_log.resolve(use_gpu)
         if vendor != 'cpu':
             self.gpu_vendor = vendor
@@ -1198,6 +1356,10 @@ class WhisperCppBackend:
                     f'{server.device_log.flash_attn if server.device_log.flash_attn is not None else "?"}, '
                     f'model ftype {server.device_log.ftype if server.device_log.ftype is not None else "?"}, '
                     f'loaded in {server.load_s:.2f} s')
+        return server
+
+    def _count_prompt_for(self, server):
+        """The prompt's token count, for the server that was just started."""
         self.probe = PromptTokenProbe(server)
         self.prompt_tokens, self.prompt_source = self._count_prompt(self.opts)
         if self.prompt_tokens > WHISPER_MAX_PROMPT_TOKENS:

@@ -51,6 +51,7 @@ ADDED_AFTER_THE_GOLDEN_FILE = {'misc.status_position': 'top',      # rc.8 item 4
                                'post_processing.paste_key_hold_ms': 50,      # #184, 2026-12-20
                                'misc.streaming_partials': False,   # #66 M0, 2026-12-11
                                'misc.whisper_stream_preview': False,   # #71, 2026-12-18
+                               'model_options.whispercpp.stream_precision': 'q8_0',   # #208
                                'misc.transcript_font': 'label',    # #89
                                'misc.transcript_typing_ms': 20,    # 2026-12-14
                                'recording_options.max_duration': 300000,   # 0.2.1 #60
@@ -151,8 +152,11 @@ class NoEffectiveValueChanges(Case):
                 cm = self.load(self.copy_of(source))
                 now = json.loads(json.dumps(cm.config, sort_keys=True))
                 for path in ADDED_AFTER_THE_GOLDEN_FILE:     # settings newer than the golden file
-                    section, key = path.split('.')
-                    self.assertEqual(now[section].pop(key), ADDED_AFTER_THE_GOLDEN_FILE[path], path)
+                    *sections, key = path.split('.')
+                    node = now
+                    for section in sections:
+                        node = node[section]
+                    self.assertEqual(node.pop(key), ADDED_AFTER_THE_GOLDEN_FILE[path], path)
                 expected = json.loads(json.dumps(self.golden[name]['config']))
                 for keys, (old, new) in OLD_DEFAULT_NOW_NEW.items():
                     *parents, key = keys

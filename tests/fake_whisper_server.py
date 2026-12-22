@@ -6,8 +6,9 @@ A stand-in for whisper.cpp's whisper-server, for tests/test_whispercpp_backend.p
 Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) plus
 `--fake-control <json>`, which picks the behaviour:
 
-    record        path: append one JSON line per event ({"argv": [...]} at start, then the
-                  text fields of every /inference request)
+    record        path: append one JSON line per event ({"argv": [...], "pid": N, "alive": [...]}
+                  at start, `alive` the earlier fakes of this file that still run, then the text
+                  fields of every /inference request)
     exit_on_start int: print a load error to stderr and exit with this code
     loading_s     float: answer /health with 503 for this long before 200
     prompt_tokens int: the token count the probe should see; logged the way
@@ -29,6 +30,14 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
     ftype         int: printed as "whisper_model_load: ftype = N"
     slow_load_with_fa_s  float: sleep this long "loading the model" unless -nfa was given
     print_segments  bool: echo each reply to stdout in the --print-realtime segment format
+    no_gpu        bool: print "no GPU found" although -ng was not given
+    stream        dict: be our fork's server (#208, patch 0015): it knows --stream-adapter, prints the
+                  `whispernib-stream:` start-up lines and answers GET /stream/info. Keyed by the
+                  model's file name ('*' for any other): {} for a stream that works, or
+                  {"die_at": STEP}, {"fail": [CODE, STEP]}, {"hang_at": STEP}. An adapter whose
+                  name does not start with the round in the model's name is refused (-7). Without
+                  this key the fake is a stock server: --stream-adapter is an unknown argument, a
+                  usage error with exit status 0
     progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
                   request, in the format of whisper-server -pp (v1.9.6 measured): the app must
                   have started it with -pp for them to appear (the fake checks argv)
@@ -40,6 +49,7 @@ Synthetic only: it never sees or produces real dictation.
 """
 import json
 import os
+import signal
 import sys
 import time
 from email.parser import BytesParser
@@ -81,6 +91,52 @@ def verbose_json(fields, control):
     return body
 
 
+STREAM_STEPS = ('model', 'inference', 'adapter', 'stream', 'buffers', 'warmup')
+
+
+def still_running(path):
+    """The pids of the servers recorded in `path` that have not ended."""
+    if not path or not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8') as f:
+        pids = [e['pid'] for e in map(json.loads, f) if 'pid' in e]
+    alive = []
+    for pid in pids:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            continue
+        alive.append(pid)
+    return alive
+
+
+def start_stream(model, adapter, specs, err):
+    """The start-up of patch 0015's server (examples/server/stream-routes.h): its stderr lines, its
+    way to end, and the body of GET /stream/info."""
+    if not adapter:
+        return {'status': 'off', 'api': 3, 'error': 'the server was started without --stream-adapter'}
+    name = os.path.basename(model)
+    spec = specs.get(name, specs.get('*', {}))
+    if '-' + os.path.basename(adapter).split('-')[0] + '-' not in name:
+        spec = {'fail': [-7, 'adapter']}
+    code, failed = spec.get('fail', (0, None))
+    for step in STREAM_STEPS:
+        err(f'whispernib-stream: allocating {step}')
+        if spec.get('die_at') == step:
+            os.kill(os.getpid(), signal.SIGKILL)     # not abort(): no core dump per test
+        if spec.get('hang_at') == step:
+            time.sleep(600)
+        if failed == step:
+            err(f'whispernib-stream: failed {code} {step}: it failed')
+            if step in ('model', 'inference'):
+                sys.exit(3 if step == 'model' else 4)
+            return {'status': 'failed', 'api': 3, 'code': code, 'step': step, 'error': 'it failed'}
+        err(f'whispernib-stream: allocated {step}')
+    err('whispernib-stream: ready')
+    return {'status': 'ready', 'api': 3, 'adapter': True, 'ftype': 7, 'language': 'zh',
+            'sample_rate': 16000, 'format': 's16le', 'max_feed_bytes': 1920000}
+
+
 def main():
     argv = sys.argv[1:]
     control = {}
@@ -94,11 +150,17 @@ def main():
             with open(control['record'], 'a', encoding='utf-8') as f:
                 f.write(json.dumps(obj, ensure_ascii=False) + '\n')
 
-    record({'argv': argv})
+    record({'argv': argv, 'pid': os.getpid(), 'alive': still_running(control.get('record'))})
 
     def err(line):
         sys.stderr.write(line + '\n')
         sys.stderr.flush()
+
+    adapter = arg(argv, '--stream-adapter')
+    if adapter and 'stream' not in control:
+        err('error: unknown argument: --stream-adapter')
+        err('usage: whisper-server [options]')
+        sys.exit(0)
 
     use_gpu = '-ng' not in argv
     flash = 0 if '-nfa' in argv else 1
@@ -110,7 +172,7 @@ def main():
         time.sleep(control['slow_load_with_fa_s'])
     if 'ftype' in control:
         err(f"whisper_model_load: ftype         = {control['ftype']}")
-    if not use_gpu:
+    if not use_gpu or control.get('no_gpu'):
         err('whisper_backend_init_gpu: no GPU found')
     elif control.get('using'):
         err(f"whisper_backend_init_gpu: using {control['using']} backend")
@@ -118,6 +180,7 @@ def main():
         sys.stderr.write('whisper_init_from_file_with_params_no_state: failed to open model\n')
         sys.stderr.flush()
         sys.exit(control['exit_on_start'])
+    info = start_stream(arg(argv, '-m'), adapter, control['stream'], err) if 'stream' in control else None
 
     started = time.monotonic()
 
@@ -139,6 +202,9 @@ def main():
                     self._send(503, '{"status":"loading model"}', 'application/json')
                 else:
                     self._send(200, '{"status":"ok"}', 'application/json')
+            elif self.path == '/stream/info' and info is not None:
+                self._send(200 if info['status'] == 'ready' else 503, json.dumps(info),
+                           'application/json')
             else:
                 self._send(404, 'not found')
 

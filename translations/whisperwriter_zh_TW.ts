@@ -850,12 +850,12 @@ Takes effect after the program restarts.</source>
 
 It is only a preview: the text that is typed still comes from the full transcription when the recording ends.
 
-Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses the new choice.</source>
+Runs on the graphics card and uses some of its memory. The next recording uses the new choice.</source>
         <translation>說話時，錄音標籤旁的文字框會顯示串流 Whisper 模型目前聽到的內容：已確定的文字用一般顏色，可能還會改的文字用灰色。
 
 這只是預覽：打出來的文字仍然來自錄音結束後的完整轉寫。
 
-在顯示卡（GPU）上執行，最多占用 3 GB 顯示卡記憶體。下一次錄音就會採用新的選擇。</translation>
+在顯示卡（GPU）上執行，會占用一部分顯示卡記憶體。下一次錄音就會採用新的選擇。</translation>
     </message>
 </context>
 <context>
@@ -1192,6 +1192,25 @@ Applying the settings restarts the server, which applies it.</source>
     <message>
         <source>The whisper-server program of whisper.cpp (whisper-server.exe on Windows). The program starts it on 127.0.0.1 at a free port, keeps it running with the model loaded, and stops it on exit.</source>
         <translation>whisper.cpp 的 whisper-server 程式（Windows 上是 whisper-server.exe）。本程式在 127.0.0.1 的空閒連接埠啟動它，讓它載著模型持續執行，結束時停止它。</translation>
+    </message>
+</context>
+<context>
+    <name>config:model_options.whispercpp.stream_precision</name>
+    <message>
+        <source>Model precision with the live preview</source>
+        <translation>即時預覽時的模型精度</translation>
+    </message>
+    <message>
+        <source>Which file of the selected model runs while the live preview is on. It also writes the final text.
+• q8_0: smaller, uses less GPU memory.
+• f16: needs about 0.7 GB more GPU memory. When it does not fit, the program goes on with q8_0 and says so on the Status page.
+
+Applying the settings restarts the server, which applies it.</source>
+        <translation>開啟即時預覽時，使用所選模型的哪一個檔案；最後打出來的文字也由它轉寫。
+• q8_0：檔案較小，占用的 GPU 記憶體較少。
+• f16：大約多用 0.7 GB 的 GPU 記憶體。放不下時，程式會改用 q8_0 繼續執行，並在「狀態」頁說明。
+
+套用設定時會重新啟動 server，新的選擇就會生效。</translation>
     </message>
 </context>
 <context>
@@ -1731,6 +1750,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>只有在「顯示狀態視窗」開啟時才有作用。</translation>
     </message>
     <message>
+        <source>Only has an effect while Live Whisper preview is on.</source>
+        <translation>只有在「錄音時即時預覽（Whisper）」開啟時才有作用。</translation>
+    </message>
+    <message>
         <source>Not used while Model path is set: the model in Model path is loaded instead.</source>
         <translation>已設定模型路徑，這個欄位不會用到：程式會載入模型路徑裡的模型。</translation>
     </message>
@@ -1844,8 +1867,8 @@ A new version is only announced (a notification and a tray menu item); nothing i
         <translation>需要 sherpa-onnx，以及模型資料夾裡的串流模型。</translation>
     </message>
     <message>
-        <source>Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models folder.</source>
-        <translation>需要 PyTorch、NVIDIA 顯示卡，以及模型資料夾裡的串流 Whisper 模型。</translation>
+        <source>Needs the preview file of a model in the models folder.</source>
+        <translation>需要模型資料夾裡有模型的預覽檔。</translation>
     </message>
     <message>
         <source>Only has an effect on {platforms}.</source>
@@ -5617,6 +5640,81 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
     <message>
         <source>The model file {name} is in a folder whose path has non-ASCII characters, which this whisper-server cannot open here and which has no short ASCII name either. Move the file to a folder whose path has only ASCII characters, or turn on 8.3 short names for the drive.</source>
         <translation>模型檔 {name} 所在資料夾的路徑含有非 ASCII 字元，這個 whisper-server 在此無法開啟，而且該路徑也沒有 ASCII 短檔名。請把檔案移到路徑只含 ASCII 字元的資料夾，或為該磁碟機啟用 8.3 短檔名</translation>
+    </message>
+</context>
+<context>
+    <name>whispercpp_preview</name>
+    <message>
+        <source>loading the model</source>
+        <translation>載入模型時</translation>
+    </message>
+    <message>
+        <source>reserving memory for transcription</source>
+        <translation>配置轉寫用的記憶體時</translation>
+    </message>
+    <message>
+        <source>loading the preview file</source>
+        <translation>載入預覽檔時</translation>
+    </message>
+    <message>
+        <source>reserving memory for the preview</source>
+        <translation>配置預覽用的記憶體時</translation>
+    </message>
+    <message>
+        <source>testing the preview</source>
+        <translation>測試預覽時</translation>
+    </message>
+    <message>
+        <source>starting</source>
+        <translation>啟動時</translation>
+    </message>
+    <message>
+        <source>the selected model has no preview file</source>
+        <translation>選用的模型沒有對應的預覽檔</translation>
+    </message>
+    <message>
+        <source>it needs the model file {file}, which is not on this computer</source>
+        <translation>需要模型檔 {file}，但這台電腦上沒有</translation>
+    </message>
+    <message>
+        <source>it needs the preview file {file}, which is not on this computer</source>
+        <translation>需要預覽檔 {file}，但這台電腦上沒有</translation>
+    </message>
+    <message>
+        <source>whisper-server is not using a GPU</source>
+        <translation>whisper-server 沒有使用 GPU</translation>
+    </message>
+    <message>
+        <source>this whisper-server is a version without the preview</source>
+        <translation>這個 whisper-server 的版本沒有預覽功能</translation>
+    </message>
+    <message>
+        <source>the preview file cannot be used with this model</source>
+        <translation>預覽檔無法搭配這個模型使用</translation>
+    </message>
+    <message>
+        <source>there was not enough GPU memory</source>
+        <translation>GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>whisper-server stopped unexpectedly ({step}), probably for lack of GPU memory</source>
+        <translation>whisper-server 意外結束（{step}），可能是 GPU 記憶體不足</translation>
+    </message>
+    <message>
+        <source>whisper-server took too long to start ({step})</source>
+        <translation>whisper-server 啟動太久（{step}）</translation>
+    </message>
+    <message>
+        <source>whisper-server reported an error ({step}, code {code})</source>
+        <translation>whisper-server 回報錯誤（{step}，代碼 {code}）</translation>
+    </message>
+    <message>
+        <source>The live preview uses the q8_0 model instead of f16: {reason}.</source>
+        <translation>即時預覽改用 q8_0 模型，沒有使用 f16：{reason}。</translation>
+    </message>
+    <message>
+        <source>No live preview: {reason}. Dictation works as usual.</source>
+        <translation>目前沒有即時預覽：{reason}。聽寫功能照常運作。</translation>
     </message>
 </context>
 <context>

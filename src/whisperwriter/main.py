@@ -659,6 +659,37 @@ def _preload_whisper_stream():
     whisper_stream.preload()
 
 
+def _preview_changes_engine(host):
+    """Whether the live preview setting that was just saved needs whisper-server started again
+    (#208): its adapter is a start flag, and the preview has a model precision of its own. False
+    where the setting starts and stops nothing (another engine, a model without an adapter), so
+    those engines are not rebuilt for it."""
+    options = _model_options() or {}
+    if options.get('use_api') or (options.get('local') or {}).get('backend') != 'whispercpp':
+        return False
+    opts = getattr(getattr(host, 'local_model', None), 'opts', None)
+    if not isinstance(opts, Mapping):       # being built, perhaps with the old value; or none at all
+        return bool(getattr(host, '_engine_loading', False)
+                    or getattr(host, '_backend_reloading', False))
+    from whisperwriter import transcription
+    try:
+        wanted = transcription.whispercpp_options()
+    except models.NoModel:
+        return False
+    return any(wanted.get(key) != opts.get(key) for key in ('model_path', 'stream_adapter'))
+
+
+def _preview_problem(options, engine):
+    """The Status page's sentence about the live preview on whisper-server (#208): why there is
+    none, or that it runs as q8_0; '' when there is nothing to say, also while the PyTorch preview
+    (#71) does the work."""
+    from whisperwriter import whisper_stream
+    from whisperwriter import whispercpp_preview
+    on = ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True
+    text = whispercpp_preview.text(whispercpp_preview.state(options, on, engine))
+    return '' if text and whisper_stream.available() else text
+
+
 def _remind_key_expiry():
     """Tell the tray that the app key of the configured API server expires soon (#48 A6), at most
     once a local day (key_health.remind_expiry keeps the day). Nothing for a local engine. Never
@@ -1279,7 +1310,9 @@ class WhisperWriterApp(QObject):
             self.apply_status_indicator()
         if changed & UPDATE_SETTINGS:
             _run_logged('the update settings', self.apply_update_settings)
-        if level == 'reload_backend':
+        if level == 'reload_backend' or (
+                level == 'live' and 'misc.whisper_stream_preview' in changed
+                and _preview_changes_engine(self)):       # #208
             self.reload_backend()
         # API mode or the device may have changed before the engine is rebuilt
         _refresh_transcripts_engine(self)
@@ -1493,6 +1526,9 @@ class WhisperWriterApp(QObject):
             if backend == 'whispercpp':
                 engine_opts = getattr(engine, 'opts', None)
                 path = engine_opts.get('model_path') if isinstance(engine_opts, Mapping) else None
+                running = getattr(engine, 'running_model', None)
+                if path and isinstance(running, str):
+                    path = running      # #208: q8_0 after an f16 preview did not fit
                 if not path:
                     path = models.resolve_model(models.configured_model_path(options)).path
                 missing = path is None
@@ -1516,6 +1552,7 @@ class WhisperWriterApp(QObject):
             'model_missing': missing,
             # 0.2.1 #59: whisper-server / VAD model missing -> the Status page's hint line
             'path_problems': diagnostics.whispercpp_problems({'model_options': options}),
+            'preview_problem': _preview_problem(options, engine),       # #208
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),

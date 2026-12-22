@@ -1468,7 +1468,9 @@ class StatusFactsSpec(Base):
                                       'last_transcription_s', 'last_audio_s',
                                       'last_output_tokens', 'last_api_timing', 'reloading',
                                       'load_stage_text', 'load_percent', 'first_load',
-                                      'engine_failure', 'path_problems'})
+                                      'engine_failure', 'path_problems',
+                                      'preview_problem'})       # #208
+        self.assertEqual(facts['preview_problem'], '')          # the preview is off
         self.assertEqual((facts['load_stage_text'], facts['load_percent']), (None, None))
         self.assertIsNone(facts['engine_failure'])      # #62: only after a failed build
 

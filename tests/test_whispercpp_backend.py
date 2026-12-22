@@ -175,7 +175,8 @@ class Schema(unittest.TestCase):
     def test_whispercpp_section_defaults_parse(self):
         section = self.schema['model_options']['whispercpp']
         self.assertEqual(set(section), {'server_path', 'model_path', 'vad_model_path', 'device',
-                                        'flash_attn', 'threads', 'suppress_nst', 'extra_args'})
+                                        'flash_attn', 'threads', 'stream_precision',
+                                        'suppress_nst', 'extra_args'})
         for meta in section.values():   # the settings window needs a flat value/type/description
             self.assertIn('value', meta)
             self.assertIn(meta['type'], ('str', 'int', 'bool'))
