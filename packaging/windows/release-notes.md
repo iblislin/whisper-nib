@@ -197,7 +197,7 @@
 
 | 檔案 | 內含模型 | 大小 | 說明 |
 |---|---|---|---|
-| `WhisperNib-@VERSION@-q8_0.msi` | whisper-turbo-zhtw r7.1 q8_0 | @SIZE_q8_0@ | 完整版：裝好就能用，不需要再下載模型；AMD／NVIDIA 獨立顯示卡**第一次安裝建議用這個** |
+| `WhisperNib-@VERSION@-q8_0.msi` | whisper-turbo-zhtw r7.1 q8_0 | @SIZE_q8_0@ | 完整版：裝好就能用，不需要再下載模型，也附 47 MB 的即時預覽檔；AMD／NVIDIA 獨立顯示卡**第一次安裝建議用這個** |
 | `WhisperNib-@VERSION@-app.msi` | 無 | @SIZE_app@ | 純程式：安裝後在程式裡下載模型（q8_0 或準確度略好的 f16，在作者自己的 295 段聽寫上 CER 4.49% 對 5.01%，需要多約 0.7 GB 顯示記憶體）；新版程式的程式內更新下載這一個 |
 | `WhisperWriter-zhTW-@VERSION@-app.msi` | 無 | 與上一列相同 | **內容與 `WhisperNib-@VERSION@-app.msi` 逐位元組相同**，只是檔名是舊的：已安裝的舊版程式（0.1.3 到 0.2.1）只認得這個檔名，沒有它就會誤以為已是最新版。第一次安裝請用上一列，這一列保留到 0.4.0 |
 | `WhisperNib-@VERSION@-q8_0-portable.zip` | whisper-turbo-zhtw r7.1 q8_0 | @SIZE_portable_q8_0@ | **免安裝版（附模型）**：解壓縮就能用，不需要安裝，也不必下載模型；給不能安裝程式的電腦（見下方〈免安裝版（zip）〉） |

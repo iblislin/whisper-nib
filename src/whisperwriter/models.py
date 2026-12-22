@@ -293,9 +293,13 @@ def find_model(spec, near=None, environ=None):
     return _first_file(folders, asset_names(spec))
 
 
-def find_adapter(adapter, environ=None):
-    """The file of an AdapterAsset in the models directories, or None."""
-    return _first_file(model_dirs(environ), (adapter.file,))
+def find_adapter(adapter, environ=None, frozen=None, executable=None):
+    """The file of an AdapterAsset in the models directories, or None; then in the package's own
+    models\\ folder, where the full portable zip keeps it beside its model (#208; a full MSI puts
+    it in the models directory)."""
+    from whisperwriter import app_paths
+    packaged = os.path.join(app_paths.install_dir(frozen, executable), 'models')
+    return _first_file(model_dirs(environ) + [packaged], (adapter.file,))
 
 
 def adapter_installed(environ=None):
@@ -997,12 +1001,18 @@ def download_model(client, listing, remote, dest_dir=None, progress=None, cancel
 
 def _bundled_variant(frozen=None, executable=None):
     from whisperwriter import app_paths
+    folder = os.path.join(app_paths.install_dir(frozen, executable), 'models')
     try:
-        with open(os.path.join(app_paths.install_dir(frozen, executable), 'models', 'variant.txt'),
-                  encoding='utf-8-sig') as f:
+        with open(os.path.join(folder, 'variant.txt'), encoding='utf-8-sig') as f:
             value = f.read().strip()
     except OSError:
         return None
+    # #208: the full portable zip says 'portable' (ci.py, so the MSI updater stays off) and carries
+    # the q8_0 model with its preview adapter; the adapter beside it tells it from the program-only
+    # zip, into which a user may have put any model under that name
+    if value == 'portable' and any(os.path.isfile(os.path.join(folder, a.file))
+                                   for a in ADAPTER_ASSETS):
+        return 'q8_0'
     return value if value in {a.variant for a in MODEL_ASSETS} else None
 
 

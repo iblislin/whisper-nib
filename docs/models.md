@@ -252,9 +252,13 @@ The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of
   evaluation: [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md).
 - `models.ADAPTER_ASSETS` is the only place the file names are spelled. An adapter is not a model:
   no `ggml-` prefix and not `.bin`, so `resolve_model` never picks it.
-- `models.find_adapter` looks in every `models.model_dirs()` folder.
+- `models.find_adapter` looks in every `models.model_dirs()` folder, then in the program's own
+  `models\` folder (the full portable zip keeps the r7.1 adapter there, beside its model).
+- The full q8_0 MSI and the full portable zip carry the r7.1 adapter (`packaging/windows/ci.py`
+  pins its release and SHA-256). The MSI installs it into the models folder as a permanent
+  component, so an app-only update keeps it.
 - **The app does not download adapters yet** (#235): the user puts the file in the models folder and
-  restarts the app. There is no row for it in 「可用的模型」, and no MSI or AppImage carries one. The
+  restarts the app. There is no row for it in 「可用的模型」; the AppImage and the app-only MSI carry none. The
   setting is shown only while an adapter is on disk (or the PyTorch preview is available), which is
   checked once per process. The app does not check the file's SHA-256; the server's loader refuses an
   adapter made for another model.

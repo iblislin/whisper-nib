@@ -459,6 +459,17 @@ jobs:
           $staged = python packaging/windows/ci.py model-file --staged
           python packaging/windows/ci.py smoke-server --health-only --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged" --wav wcpp-out/samples/jfk.wav
 
+      # #208: the q8_0 packages carry the live preview's adapter; the fork's server must make its
+      # stream from the two staged files and answer one take on /stream/* (on the CPU: the runner
+      # has no GPU, so this says nothing about speed or Vulkan)
+      - name: Smoke - the bundled server streams a preview on the CPU
+        timeout-minutes: 30
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $staged = python packaging/windows/ci.py model-file --staged
+          $adapter = python packaging/windows/ci.py model-file --adapter
+          python packaging/windows/ci.py smoke-stream --server build/stage/whisper.cpp/whisper-server.exe --model "build/stage/models/$staged" --adapter "build/stage/models/$adapter" --wav wcpp-out/samples/jfk.wav
+
       - name: Smoke - frozen app selftest (config, backend, OpenCC, job object)
         env:
           VERSION: ${{ steps.v.outputs.version }}
@@ -559,8 +570,10 @@ jobs:
           # the model is installed into the user's models folder under its catalogue name, as a
           # permanent component (rc.6 item 1); src/whisperwriter/models.py names the file
           $modelFile = python packaging/windows/ci.py model-file --variant q8_0
+          # #208: the live preview's adapter, installed beside the model in the same way
+          $adapterFile = python packaging/windows/ci.py model-file --adapter
           wix build packaging/windows/WhisperWriter.wxs -arch x64 -d Version=$env:MSI_VERSION -d Variant=q8_0 `
-            -d "ModelFile=$modelFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
+            -d "ModelFile=$modelFile" -d "AdapterFile=$adapterFile" -d "IconPath=$icon" -d "ShimPath=$shim" -bindpath "App=$app" -intermediatefolder build/wixobj-q8_0 -o $msi
           python packaging/windows/ci.py check-size $msi
 
       # ---- app-only: stage, MSI, install over the full one, no-model selftest -----------------

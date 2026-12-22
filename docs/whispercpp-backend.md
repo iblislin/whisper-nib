@@ -149,7 +149,7 @@ model_options:
 | Vulkan（RTX 5060 Ti） | 公開語音 300 段（不是 CV300）＋聽寫 50 段 | q8_0、f16 | 閒置、預覽同時在送聲音 |
 | CPU | 公開語音 300 段（不是 CV300）＋聽寫 50 段 | q8_0 | 第一輪（patch 拆分前的程式）；最終程式另跑聽寫 50 段（閒置） |
 
-說明：比對方法看得出差異（原版的 q8_0 對 f16 在 CV300 是 294/300、在聽寫 50 段是 44～48/50，依後端而異）。patch 0014 後來換成上游的版本，只改到配置失敗之後的路徑；換完後在 CPU 與 Vulkan 的部分項目重跑過，CUDA 沒有重跑。GTX 1650 與 Windows（MSVC）建置**還沒有實測**。
+說明：比對方法看得出差異（原版的 q8_0 對 f16 在 CV300 是 294/300、在聽寫 50 段是 44～48/50，依後端而異）。patch 0014 後來換成上游的版本，只改到配置失敗之後的路徑；換完後在 CPU 與 Vulkan 的部分項目重跑過，CUDA 沒有重跑。GTX 1650 **還沒有實測**。Windows 上 fork 以 MSVC 建置（15 個 patch、MSVC 19.44，CI run 51115829631 起）；`/stream` 路由**還沒有在 Windows 上跑過**。
 
 ### 需要的檔案
 
@@ -161,6 +161,7 @@ model_options:
 | adapter `whisper-turbo-zhtw-<r7.1 或 r6>-blockcausal1-adapter.gguf`（約 47 MB） | release [`models-whisper-turbo-zhtw-r7.1-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1-blockcausal1) 或 [`…-r6-blockcausal1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r6-blockcausal1) |
 
 - adapter 要和選用模型同一輪。載入到別的模型會被拒絕。
+- Windows 的 `q8_0` 完整版安裝檔與 `-q8_0-portable.zip` 已經內附 r7.1 的 adapter（以及模型）。
 - **程式還不會替你下載 adapter**（#235）。自己下載後放進模型資料夾（「設定 › 模型」清單下方的「開啟資料夾」），可以用 release 的 `SHA256SUMS.txt` 核對，然後**重新啟動 WhisperNib**。模型資料夾裡沒有任何 adapter 時，這個開關不會出現（Linux 上有 PyTorch 預覽的檔案時除外）。
 - 引擎必須是 whisper.cpp（`model_options.local.backend: whispercpp`；Windows 與 AppImage 本來就是，從原始碼執行的預設是 `ctranslate2`）、運算裝置是 GPU、語言是中文或自動偵測。
 - 原版 `whisper-server` 沒有預覽。要用本文下一節的 fork。
