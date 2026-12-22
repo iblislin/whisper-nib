@@ -29,8 +29,10 @@ asks for the first time only after the key; it counts as the paste, and the old 
 back as early as it always did, 0.4 s after the key.
 
 WHEN to press. The clipboard service of Windows (cbdhsvc, in a svchost.exe) opens the clipboard 200 ms
-after its last change, and a program that pastes in that moment gets nothing. The key used to come at
-203 ms. See SERVICE_S and Loan.pause_before_key().
+after a change, whoever made it, and a program that pastes in that moment gets nothing. The key used to
+come at 203 ms. So the thread notes when each change was, also those of other programs: when dictation
+follows dictation, the old content that just went back is a change too. See SERVICE_S and
+Loan.pause_before_key().
 
 The rules of #197: every wait has a limit, a call that gets no answer raises Busy, and a call that
 answers late changes nothing any more. A caller on the GUI thread goes on answering Windows' messages
@@ -58,8 +60,8 @@ POLL_S = 0.001
 # when nobody has had it open for so long.
 QUIET_S = 0.05
 # From, to (s after a change): when the clipboard service of Windows has it open. Seen between 200 and
-# 212 ms; the rest is room for a computer that is busy.
-SERVICE_S = (0.16, 0.26)
+# 212 ms; the rest is room for a computer that is busy, and for a program that needs a moment to read.
+SERVICE_S = (0.17, 0.25)
 # How long a clipboard manager gets to read a text it was refused before.
 MANAGER_S = 0.3
 # Programs that read every new clipboard and never paste it: the remote desktop's clipboard, and the
@@ -82,7 +84,6 @@ class Loan:
     def __init__(self, clipboard, saved):
         self._clipboard, self._api = clipboard, clipboard._api
         self.saved = saved
-        self._since = time.monotonic()
         self._key_went, self._target = False, None
         self._early = set()         # who asked before the key (None: one who gives no name)
         self._readers = []          # who was served
@@ -106,8 +107,12 @@ class Loan:
         """Wait until a key that goes down `hold` seconds from now does not meet the clipboard
         service."""
         first, last = SERVICE_S
-        if first < time.monotonic() - self._since + hold < last:
-            time.sleep(last - hold - (time.monotonic() - self._since))
+        while True:
+            down = time.monotonic() + hold
+            meets = [change for change in self._clipboard.changes if first < down - change < last]
+            if not meets:
+                return
+            time.sleep(max(meets) + last - down + POLL_S)
 
     def free(self, seconds, calm=0.0):
         """Wait until nobody has had the clipboard open for `calm` seconds; False when that did not
@@ -171,11 +176,15 @@ class Clipboard:
         self._api = None
         self._jobs = queue.SimpleQueue()
         self._thread = None
-        self._start = threading.Lock()
+        self._start, self._ready = threading.Lock(), threading.Event()
         self._loan = None           # what is on offer: (Loan, text); the clipboard's thread only
         self._names = {}            # process id -> is it one of MANAGERS
+        self.changes = ()           # when the last changes were; replaced on the clipboard's thread only
 
     # -- the thread ------------------------------------------------------------------------------
+
+    def _changed(self):
+        self.changes = (*self.changes[-15:], time.monotonic())
 
     def _ask(self, work, *arguments):
         """work(given_up, *arguments) on the thread; its value, or its exception, or Busy.
@@ -183,13 +192,9 @@ class Clipboard:
         given_up(): the caller has gone. Asked before every step that changes the clipboard, so that a
         call which hung does not overwrite something newer when it comes back."""
         answer = _Answer()
+        ready = self.watch()
         with self._start:
-            if self._thread is None:
-                ready = threading.Event()
-                self._thread = threading.Thread(target=self._run, args=(ready,), daemon=True,
-                                                name='clipboard')
-                self._thread.start()
-                ready.wait(ANSWER_S)
+            ready.wait(ANSWER_S)
             if self._api is None:
                 raise Busy('the clipboard thread did not start')
             self._jobs.put((work, arguments, answer))
@@ -201,11 +206,19 @@ class Clipboard:
             raise answer.error
         return answer.value
 
-    def _run(self, ready):
+    def watch(self):
+        """Start the thread, so that `changes` is known when the first paste comes. Waits for nothing."""
+        with self._start:
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, daemon=True, name='clipboard')
+                self._thread.start()
+        return self._ready
+
+    def _run(self):
         try:
-            self._api = self._make(self._asked_for_text, self._run_jobs)
+            self._api = self._make(self._asked_for_text, self._run_jobs, self._changed)
         finally:
-            ready.set()
+            self._ready.set()
         self._api.loop()
 
     def _run_jobs(self):
@@ -254,6 +267,7 @@ class Clipboard:
             loan = Loan(self, saved)
             self._loan = loan, text
             self._api.offer_text()
+            self._changed()         # Windows' own word of it comes only after this
             return loan
         finally:
             self._api.close()
@@ -354,16 +368,18 @@ class Win32:
     """The calls into Windows, made on the thread that made this object; wake(), wait(),
     open_window(), process_of(), program_of() and is_owner() from any thread.
 
-    asked(process): Windows wants the text that was offered; run_jobs(): wake() was called."""
+    asked(process): Windows wants the text that was offered; run_jobs(): wake() was called; changed():
+    somebody, perhaps we, changed the clipboard."""
 
-    WM_RENDERFORMAT, WM_WAKE = 0x305, 0x8001            # WM_APP + 1
+    WM_RENDERFORMAT, WM_CLIPBOARDUPDATE = 0x305, 0x31D
+    WM_WAKE = 0x8001                                    # WM_APP + 1
     GMEM_MOVEABLE = 2
     PEEK_SENT_ONLY = 0x40 << 16                         # PM_NOREMOVE | PM_QS_SENDMESSAGE
     PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
-    def __init__(self, asked, run_jobs):
+    def __init__(self, asked, run_jobs, changed):
         from ctypes import wintypes as w
-        self._w, self._asked, self._run_jobs = w, asked, run_jobs
+        self._w, self._asked, self._run_jobs, self._changed = w, asked, run_jobs, changed
         self._user, self._kernel = self._declare(w)
         result = ctypes.c_ssize_t
         kind = ctypes.WINFUNCTYPE(result, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
@@ -383,6 +399,7 @@ class Win32:
                                                   None)
         if not self._window:
             raise ctypes.WinError(ctypes.get_last_error())
+        self._user.AddClipboardFormatListener(self._window)
 
     @staticmethod
     def _declare(w):
@@ -401,6 +418,7 @@ class Win32:
                 (user.OpenClipboard, w.BOOL, [w.HWND]), (user.CloseClipboard, w.BOOL, []),
                 (user.EmptyClipboard, w.BOOL, []), (user.GetClipboardOwner, w.HWND, []),
                 (user.GetOpenClipboardWindow, w.HWND, []),
+                (user.AddClipboardFormatListener, w.BOOL, [w.HWND]),
                 (user.GetClipboardData, w.HANDLE, [w.UINT]),
                 (user.SetClipboardData, w.HANDLE, [w.UINT, w.HANDLE]),
                 (user.GetWindowThreadProcessId, w.DWORD, [w.HWND, pointer]),
@@ -427,6 +445,9 @@ class Win32:
             return 0
         if message == self.WM_WAKE:
             self._run_jobs()
+            return 0
+        if message == self.WM_CLIPBOARDUPDATE:
+            self._changed()
             return 0
         return self._user.DefWindowProcW(window, message, wparam, lparam)
 

@@ -126,6 +126,23 @@ class ThePaste(Case):
             self.assertIsNone(self.type()[1])
         self.assertEqual(self.pasted, ['NEW'])
 
+    def test_nor_when_it_comes_for_what_was_copied_before(self):
+        # seen on Windows in 3 of 300: the user's copy 100 ms before ours, its 200 ms over at our V
+        self.sim._route.recording_started()
+        self.clipboard.watch().wait(RETURNS_WITHIN_S)
+        self.windows.copy('newer')
+        copied, downs = time.monotonic(), []
+        time.sleep(0.1)             # so that V, 0.1 s after our own change, would come at 0.2 s
+
+        def on_v():
+            downs.append(time.monotonic() - copied)
+            self.pasted.append(self.windows.paste(WORD))
+        self.on_v = on_v
+        with mock.patch.object(input_simulation, 'WINDOWS_SETTLE_DELAY', 0.1):
+            self.assertIsNone(self.type()[1])
+        self.assertEqual(self.pasted, ['NEW'])
+        self.assertGreaterEqual(downs[0], win_clipboard.SERVICE_S[1])
+
     def test_the_key_waits_for_a_clipboard_that_is_open(self):
         def holder():
             def hold():
@@ -141,7 +158,8 @@ class ThePaste(Case):
         real, copies = win_clipboard.Loan.pause_before_key, ['newer']
 
         def copied(loan, hold):
-            self.windows.copy(copies.pop())
+            if copies:
+                self.windows.copy(copies.pop())
             real(loan, hold)
         with mock.patch.object(win_clipboard.Loan, 'pause_before_key', copied):
             _result, error = self.type()

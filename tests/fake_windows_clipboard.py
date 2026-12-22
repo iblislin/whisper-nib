@@ -62,14 +62,15 @@ class FakeWindows:
         self.lock = threading.RLock()
         self.wakes = threading.Semaphore(0)
         self.over = False
+        self.noticed = None         # tells the Clipboard of a change; None until it listens
         self.hang = None            # an Event: EmptyClipboard waits for it, as for an owner that hangs
         self.on_change = None       # called after every change of the clipboard
         self.closed_with = []       # the text there each time we closed it: what others could see
 
     # -- as Win32 ---------------------------------------------------------------------------------
 
-    def __call__(self, asked, run_jobs):
-        self.asked, self.run_jobs = asked, run_jobs
+    def __call__(self, asked, run_jobs, noticed):
+        self.asked, self.run_jobs, self.noticed = asked, run_jobs, noticed
         return self
 
     def loop(self):
@@ -94,6 +95,7 @@ class FakeWindows:
         self.opened = None
         if self.changed:
             self.closed_with.append(self.text())
+            self.noticed()
             if self.on_change is not None:
                 self.on_change()
 
@@ -147,6 +149,8 @@ class FakeWindows:
     def copy(self, text):
         """The user copies something in another program."""
         self.formats, self.owner = {CF_UNICODETEXT: encode(text)}, WORD
+        if self.noticed is not None:
+            self.noticed()
 
     def text(self):
         """The text that is there; None: nothing, or only offered."""

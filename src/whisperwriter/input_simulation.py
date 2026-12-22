@@ -557,6 +557,9 @@ class WindowsRoute(X11Route):
     _loan = None            # the text of the paste under way
     not_read_later = staticmethod(lambda error: None)       # InputSimulator sets it for each paste
 
+    def recording_started(self):
+        _windows_clipboard.watch()
+
     @staticmethod
     def _clipboard(call, *arguments):
         try:
@@ -597,6 +600,7 @@ class WindowsRoute(X11Route):
         Ctrl was held: nothing would be pasted, or what was copied."""
         if self._loan is None:
             return
+        self._loan.pause_before_key(0)          # a change while Ctrl was held, or V is later than planned
         self._wait_until_free(WINDOWS_FREE_AT_KEY_S)
         if not self._loan.ours():       # copied just now; that one goes back afterwards
             self._loan = self._clipboard(_windows_clipboard.lend, text)

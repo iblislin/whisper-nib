@@ -138,17 +138,41 @@ class WhenToPressTheKey(Case):
     def test_the_key_does_not_meet_the_clipboard_service(self):
         # it opens the clipboard 200 ms after a change
         for since, hold, meets in ((0.05, 0.05, False), (0.15, 0.05, True), (0.1, 0.1, True),
-                                   (0.05, 0.2, True), (0.3, 0.0, False), (0.2, 0.2, False)):
+                                   (0.05, 0.15, True), (0.3, 0.0, False), (0.2, 0.2, False)):
             with self.subTest(since=since, hold=hold):
-                loan = self.clipboard.lend(NEW)
-                clock = [loan._since + since]
-                with mock.patch.object(win_clipboard.time, 'monotonic', lambda: clock[0]), \
-                        mock.patch.object(win_clipboard.time, 'sleep',
-                                          lambda s: clock.__setitem__(0, clock[0] + s)):
-                    loan.pause_before_key(hold)
-                down = clock[0] - loan._since + hold
-                self.assertEqual(clock[0] > loan._since + since, meets)
+                down = self.key_goes_down([0], since, hold)
+                self.assertEqual(down > since + hold, meets)
                 self.assertFalse(0.19 < down < 0.22, down)
+
+    def test_nor_when_the_change_was_another_ones(self):
+        # the old text was copied 100 ms before ours came: that one's 200 ms are over at our 100 ms
+        down = self.key_goes_down([-0.1, 0], since=0.05, hold=0.05)
+        for change in (-0.1, 0):
+            self.assertFalse(0.19 < down - change < 0.22, down)
+
+    def test_out_of_the_way_of_one_change_is_not_into_the_way_of_another(self):
+        down = self.key_goes_down([-0.05, 0], since=0.1, hold=0.05)
+        for change in (-0.05, 0):
+            self.assertFalse(0.19 < down - change < 0.22, down)
+
+    def key_goes_down(self, changes, since, hold):
+        """When V goes down, if pause_before_key(hold) is called at `since`."""
+        loan, clock = self.clipboard.lend(NEW), [since]
+        self.clipboard.changes = tuple(changes)
+        with mock.patch.object(win_clipboard.time, 'monotonic', lambda: clock[0]), \
+                mock.patch.object(win_clipboard.time, 'sleep',
+                                  lambda s: clock.__setitem__(0, clock[0] + s)):
+            loan.pause_before_key(hold)
+        return clock[0] + hold
+
+    def test_it_knows_when_somebody_copied(self):
+        self.clipboard.watch().wait(LONG_S)
+        before = time.monotonic()
+        self.windows.copy('the user')
+        self.assertEqual(len(self.clipboard.changes), 1)
+        self.assertGreaterEqual(self.clipboard.changes[0], before)
+        self.clipboard.lend(NEW)
+        self.assertGreater(len(self.clipboard.changes), 1)
 
 
 class WhatComesBack(Case):

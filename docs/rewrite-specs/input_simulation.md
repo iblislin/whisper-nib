@@ -392,8 +392,9 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
   somebody reads:
   - Step 2 and step 7 are one call, `lend(text)`: it keeps what is there and offers the text. Then
     sleep `WINDOWS_SETTLE_DELAY`.
-  - Before Ctrl goes down: V must not fall into 160 to 260 ms after the last change of the clipboard,
-    because Windows' clipboard service opens it 200 ms after each (wait until that is over); nobody
+  - Before Ctrl goes down: V must not fall into 170 to 250 ms after any change of the clipboard, our
+    own or another program's, because Windows' clipboard service opens it 200 ms after each (wait
+    until that is over; the thread listens to `WM_CLIPBOARDUPDATE` from the first recording on); nobody
     may have the clipboard open (wait up to `WINDOWS_FREE_TIMEOUT_S`, then `ClipboardBusy` and no
     key).
   - Ctrl is down and *h* is over, V is next: nobody may have opened the clipboard meanwhile (wait up
