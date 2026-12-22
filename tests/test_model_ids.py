@@ -5,7 +5,7 @@
 recommendations (docs/model-settings-design.md section 5). A family id, plus a variant id where
 the file names a quantisation; every name the model had before #42 maps to the current one.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_ids
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_ids
 """
 import os
 import sys

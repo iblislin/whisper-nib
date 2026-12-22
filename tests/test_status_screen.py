@@ -10,7 +10,7 @@ disappears meanwhile falls back to the pointer's screen, else the primary one.
 
 The screens and the pointer are fakes (patched `screenAt`, `QCursor.pos`, `screens`).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_status_screen.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_status_screen.py
 """
 import os
 import sys

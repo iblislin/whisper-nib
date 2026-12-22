@@ -16,7 +16,7 @@ against its own box: every laid-out line's painted width fits the content rectan
 fit its height, a real render's ink lies inside it, no character is lost or added, and the box
 stays within Fomantic's max-width.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tooltip_wrap
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_tooltip_wrap
 """
 import os
 import sys

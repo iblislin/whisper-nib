@@ -7,7 +7,7 @@ on Linux; every external library is faked here, so the tests run anywhere and pi
 arithmetic, the instance-name parsing and the three GPU outcomes (a number, 「未使用 GPU」,
 「無法取得」 with a reason).
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_resources
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_resources
 """
 import os
 import sys

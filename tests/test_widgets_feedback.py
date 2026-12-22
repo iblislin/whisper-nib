@@ -6,7 +6,7 @@ The feedback widgets that sit on fomantic-qt (#16 F5, #202): the tiny share bar
 loader in it (`ui/widgets/loader.py`) and every message (`ui/widgets/message.py`). Each takes
 fomantic-qt's public API only (0.10.0); the last class pins that.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_feedback
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_feedback
 """
 import os
 import sys

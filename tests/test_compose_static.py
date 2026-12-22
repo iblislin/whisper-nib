@@ -19,7 +19,7 @@ asks `docker compose config` when it is installed). What they pin:
   - the workflow's `compose-smoke` job validates, brings up, contract-checks and tears down the
     project, with every action pinned by commit SHA.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_compose_static
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_compose_static
 """
 import os
 import sys

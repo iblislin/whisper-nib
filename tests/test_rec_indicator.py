@@ -3,7 +3,7 @@
 """
 The recording indicator: a Fomantic label (Phosphor icon + text) that can never take focus.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_rec_indicator
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_rec_indicator
 """
 import os
 import sys

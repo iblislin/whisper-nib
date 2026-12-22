@@ -6,7 +6,7 @@ the GUI thread. The key listener's callbacks run on pynput's or evdev's own thre
 driven here from a real threading.Thread, in every state an activation can meet, and every Qt
 entry point on the way must run on the GUI thread, once the event queue is processed.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_gui_thread_routing
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_gui_thread_routing
 """
 import os
 import sys

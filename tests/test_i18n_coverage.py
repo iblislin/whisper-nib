@@ -16,7 +16,7 @@ fail when no longer needed (so the list cannot go stale):
   translations/whisperwriter_zh_TW.ts now, so a Han literal left in the code is almost always
   a string that was missed.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_i18n_coverage
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_i18n_coverage
 """
 import os
 import sys

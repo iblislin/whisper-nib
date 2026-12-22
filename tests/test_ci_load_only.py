@@ -10,7 +10,7 @@ transcription; since #49 the probe is computed from the model file). So the step
 `--load-only` (or `--health-only` for the bare server), and exactly one step, the first install
 of the full MSI, still transcribes jfk.wav and asserts its text.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_ci_load_only
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_ci_load_only
 """
 import os
 import sys

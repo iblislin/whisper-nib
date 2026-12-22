@@ -13,9 +13,9 @@ Regenerate the translation files (rc.4 wave F, src/whisperwriter/i18n.py):
    ("1 word" / "2 words" for "%n word(s)");
 3. the .qm files next to them -- pyside6-lrelease.
 
-    ~/venv/whisper-writer/bin/python tools/update_translations.py           # all three
-    ~/venv/whisper-writer/bin/python tools/update_translations.py --release # step 3 only (CI)
-    ~/venv/whisper-writer/bin/python tools/update_translations.py --check   # exit 1 if step 1
+    ~/venv/whisper-nib-314/bin/python tools/update_translations.py           # all three
+    ~/venv/whisper-nib-314/bin/python tools/update_translations.py --release # step 3 only (CI)
+    ~/venv/whisper-nib-314/bin/python tools/update_translations.py --check   # exit 1 if step 1
                                                                             # is out of date
 
 lupdate / lrelease are PySide6's own (the wheel ships them); no other package is needed.

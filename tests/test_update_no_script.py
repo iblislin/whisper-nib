@@ -10,7 +10,7 @@ trojan downloader. These tests keep it out and pin the MSI side of the new path:
 - RelaunchAction: WhisperWriter.wxs starts the installed program after an install only when the
   relaunch property is set (never on a manual install, a repair or an uninstall), asynchronously.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_update_no_script
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_update_no_script
 """
 import os
 import sys

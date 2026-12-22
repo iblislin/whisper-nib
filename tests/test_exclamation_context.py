@@ -5,7 +5,7 @@ rc.6 item 7: the exclamation mark becomes the period that fits its context: a ha
 after a CJK character (Han, kana, full-width punctuation) is `。`, after anything else `.`;
 full-width `！` is `。` as before; the other exclamation forms are left alone.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_exclamation_context.py
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_exclamation_context.py
 """
 import os
 import sys

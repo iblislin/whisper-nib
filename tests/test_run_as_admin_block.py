@@ -12,7 +12,7 @@ schtasks on a worker and reports a declined UAC prompt; from source both are gre
 reason; a revisit creates no widget; the notice's click asks, writes the layer and offers the
 restart. Windows is a fake (tests/test_run_as_admin.py has the registry and the calls).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_run_as_admin_block -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_run_as_admin_block -v
 """
 import os
 import sys

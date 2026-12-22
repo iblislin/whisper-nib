@@ -14,7 +14,7 @@ interface. No real input device is read:
 - PynputBackend runs with pynput's keyboard/mouse Listener classes replaced by fakes; the
   callbacks it registers are driven with real pynput Key / KeyCode / Button objects.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_key_listener_spec.py'
 """
 import os

@@ -13,7 +13,7 @@ A setting without the key fails here; the pinned table below is the review of ea
 and sees the next use pick the change up with nothing rebuilt (the PROOFS map names the proof
 of each, one proof per consumer where many settings share a read path).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_apply_metadata
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_apply_metadata
 """
 import os
 import sys

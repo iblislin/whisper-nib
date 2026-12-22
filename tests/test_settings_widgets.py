@@ -7,7 +7,7 @@ editor rejects what the DSL rejects, hotkeys are recorded with the key listener 
 held), conditional settings grey out live, an invalid field disables Save, and sound_device
 stores a name while still accepting an old index.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_settings_widgets.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_settings_widgets.py
 """
 import os
 import sys

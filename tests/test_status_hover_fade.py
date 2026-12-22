@@ -7,7 +7,7 @@ leaves. The label stays transparent to input, so the pointer is read with QCurso
 EXISTING repaint timer: no timer is added. A label whose background opacity (#10) is below 25 %
 does not fade. The tests drive the pointer and the clock by hand.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_status_hover_fade.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_status_hover_fade.py
 """
 import os
 import sys

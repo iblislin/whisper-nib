@@ -3,7 +3,7 @@
 """
 transcripts.store: the transcript JSON model and the single writer behind it (#14, plan Task 4).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_store -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_store -v
 """
 import os
 import sys

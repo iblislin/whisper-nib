@@ -6,7 +6,7 @@ Tests for tools/server_bench.py (#18, server plan Task 8), against an in-process
 No GPU and no network beyond 127.0.0.1. The fake decodes by sleeping `audio_s * 0.1`, so its
 real-time factor is known; a 1-slot lock makes it behave like one GPU.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_server_bench -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_server_bench -v
 """
 import os
 import sys

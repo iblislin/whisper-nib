@@ -7,7 +7,7 @@ one box size. Since #199 the buttons are fomantic-qt's (tests/test_widgets_butto
 one box size); what is left here is the stylesheet of the raw QPushButtons that remain and the
 red button's values.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_button_edge.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_button_edge.py
 """
 import os
 import sys

@@ -278,7 +278,7 @@ whisper.cpp 在 Windows 以 ANSI 字碼頁讀 `-m`／`-vm` 的路徑，含中文
 
 ```
 # 單元測試（不需要 whisper.cpp、模型或 GPU；用 tests/fake_whisper_server.py 當 server）
-QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p 'test_*.py'
+QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p 'test_*.py'
 
 # 準確度（在 ~/git/whisper-dictate-ios；ct2 以外的 arm 都只寫到 ~/.local/share/whisper-dictate-ios/eval-runs/）
 PY=~/venv/whisper-dictate-ios/bin/python

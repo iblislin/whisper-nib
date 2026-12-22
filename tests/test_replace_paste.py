@@ -4,7 +4,7 @@
 Headless tests for Shift+Enter "replace the last paste in place".
 
 Run:  DISPLAY=${DISPLAY:-:0} QT_QPA_PLATFORM=offscreen \
-          ~/venv/whisper-writer/bin/python -m unittest tests.test_replace_paste
+          ~/venv/whisper-nib-314/bin/python -m unittest tests.test_replace_paste
 
 A wrong replace deletes the user's text for good, so these tests concentrate on the ways
 it must NOT happen. Nothing here touches the desktop: xdotool, the clipboard and sleeping

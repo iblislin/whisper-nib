@@ -5,7 +5,7 @@ The settings window against the pydantic config models (src/whisperwriter/config
 the validating facade, the window generated from the models, and loader/UI consistency.
 Entries G4, H* and I* of docs/config-pydantic-test-list.md.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_models
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_models
 """
 import os
 import sys

@@ -10,7 +10,7 @@ The app's side of the server contract (#22, #19; server plan Task 22):
 * `transcription.transcribe_api` / `transcribe` -- the server post-processes only when it says
   it can; each content step runs exactly once, on the server or in the app, never both.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_server_version -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_server_version -v
 """
 import os
 import sys

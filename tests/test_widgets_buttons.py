@@ -13,7 +13,7 @@ review checks of the adoption plan (the app font, zh-TW text, a window that resi
 The checks that need a root em of the app's font run in their own interpreter (`run_probe`): the
 fomantic-qt configuration is process-wide and frozen by the first widget.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_buttons
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_buttons
 """
 import os
 import sys

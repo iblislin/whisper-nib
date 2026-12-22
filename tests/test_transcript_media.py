@@ -11,7 +11,7 @@ Two kinds of test:
   are NEVER skipped: a machine without ffmpeg fails them with the install hint, because a
   skipped decode test is how a broken decoder ships (docs/dev-setup.md lists the package).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_media -v
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_media -v
 """
 import os
 import sys

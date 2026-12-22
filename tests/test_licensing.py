@@ -5,7 +5,7 @@ LICENSING.md's promise, from 0.2.0-rc.8 on: the program is Apache-2.0, every sou
 the exact two-line Apache-2.0 header, LICENSE is the unmodified Apache License 2.0, and no
 upstream (savbell/whisper-writer, GPL-3.0) file or licence text is left as the program's own.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_licensing
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_licensing
 """
 import os
 import sys

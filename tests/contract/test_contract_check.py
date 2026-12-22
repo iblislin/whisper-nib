@@ -7,7 +7,7 @@ server is wrong, so every test here points it at an in-process fake that is deli
 in exactly one way (and one fake that is right). The fakes are plain stdlib http.server and
 need no GPU, no model and no network beyond 127.0.0.1.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest discover -s tests/contract -t . -v
+Run: ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests/contract -t . -v
 """
 import os
 import sys

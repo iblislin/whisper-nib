@@ -15,7 +15,7 @@ Pins, for src/whisperwriter/debug_trace.py and src/whisperwriter/replay_input.py
   callback is held past the ring, results are counted and never typed, the recordings do not go
   into the user's folder.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -B -m unittest tests.test_debug_trace
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -B -m unittest tests.test_debug_trace
 """
 import os
 import sys

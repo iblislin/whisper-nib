@@ -9,7 +9,7 @@ listens, so a request that took the proxy fails. The positive controls show that
 urllib / httpx calls the program used before DO fail in that environment, so the tests that pass
 prove the proxy was bypassed, not that the environment was ignored by accident.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_local_http -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_local_http -v
 """
 import os
 import sys

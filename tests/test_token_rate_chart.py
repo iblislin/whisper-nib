@@ -6,7 +6,7 @@ per dictation -- Y from exactly 0, X counting dictations from 1, a length the us
 (50 / 100 / 200 / 500) and the page remembers in ui-state.json, drawn with QPainter.
 
 Synthetic data only. Run:
-  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_token_rate_chart
+  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_token_rate_chart
 """
 import os
 import sys

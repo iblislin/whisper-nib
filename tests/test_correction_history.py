@@ -6,7 +6,7 @@ rc.5 item 25: how many recent dictations the correction list shows is a setting
 reads index.tsv BACKWARDS from its end until it has that many parsed entries -- no fixed byte
 window any more.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_correction_history
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_history
 """
 import os
 import sys

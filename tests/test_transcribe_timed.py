@@ -7,7 +7,7 @@ The engines are stand-ins (a fake faster-whisper model, a fake whisper.cpp backe
 no model, server or audio file is needed. Whatever it saves is checked against a temporary
 recordings directory: a timed transcription must leave it empty.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcribe_timed
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcribe_timed
 """
 import os
 import sys

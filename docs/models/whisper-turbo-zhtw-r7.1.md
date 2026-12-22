@@ -150,7 +150,8 @@ MER %，r7.1 的括號是 95 % 信賴區間；差的括號是配對區間。
 **WhisperNib**（建議）：app 的模型清單與 Windows 完整版安裝檔內附的是 r7.1（建議）；r6、r4 與 r3.2 留在清單的「舊版」，仍可下載。
 whisper.cpp 引擎（Windows 版、AppImage）用 ggml 檔，CTranslate2 引擎用 CT2 檔。
 
-**檔案來源**：GitHub release [`models-whisper-turbo-zhtw-r7.1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1)。
+**檔案來源**：GitHub release [`models-whisper-turbo-zhtw-r7.1`](https://github.com/iblislin/whisper-nib/releases/tag/models-whisper-turbo-zhtw-r7.1)，
+或 Hugging Face 的 [`whisper-turbo-zhtw-ct2`](https://huggingface.co/iblislin/whisper-turbo-zhtw-ct2) 與 [`whisper-turbo-zhtw-ggml`](https://huggingface.co/iblislin/whisper-turbo-zhtw-ggml)（tag `r7.1`）。
 CT2 的五個檔案是 `ct2-whisper-turbo-zhtw-r7.1-<檔名>`：放進同一個資料夾，去掉 `ct2-whisper-turbo-zhtw-r7.1-` 前綴即可。
 `SHA256SUMS.txt` 列出每個檔案的 sha256。
 
@@ -309,7 +310,8 @@ them and is the round that is published. Removing them cost nothing that could b
 Hotwords were not measured this round. Non-speech counts have no intervals. Common Voice 25 labels are model outputs.
 
 **Use.** WhisperNib (the model list and the Windows full installer carry r7.1; r6, r4 and r3.2 stay in the list as older
-rounds), faster-whisper or whisper.cpp, from the GitHub release `models-whisper-turbo-zhtw-r7.1`; check `SHA256SUMS.txt`.
+rounds), faster-whisper or whisper.cpp, from the GitHub release `models-whisper-turbo-zhtw-r7.1` or the Hugging Face
+repositories `iblislin/whisper-turbo-zhtw-ct2` and `-ggml` (tag `r7.1`); check `SHA256SUMS.txt`.
 
 **Licence of the weights: Apache-2.0** (as r4 and r6), base model MIT notice kept; the noise recordings' attribution is
 `ATTRIBUTION.txt`; data licences and open points are in `docs/train-data-licences.md`.

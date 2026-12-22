@@ -18,7 +18,7 @@ on the module, so a rewrite must keep them patchable there.
 Nothing here opens a microphone, a socket outside a temp name, a window, a global hotkey, a
 model or the network; the configuration is the schema's defaults held in memory.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_main_spec.py'
 """
 import os

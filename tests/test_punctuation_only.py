@@ -8,7 +8,7 @@ r7 answers non-speech with a lone 「。」. `transcription.is_only_punctuation(
 skips it ('Nothing to insert'), no daily-statistics count is made, and the correction history
 (which skips blank rows) does not offer it.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_punctuation_only
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_punctuation_only
 
 Synthetic only: no model, no network, a throwaway recordings directory.
 """

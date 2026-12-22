@@ -15,7 +15,7 @@ own tests and harness own the look: paddings, colours, widths):
 
 Moved from tests/test_semantic_table.py (the former in-repo table, rc.5 items 6 and 21).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_table
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_table
 """
 import os
 import sys

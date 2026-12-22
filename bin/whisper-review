@@ -2,9 +2,9 @@
 # Copyright 2026 Iblis Lin <iblis@apache.org>
 # SPDX-License-Identifier: Apache-2.0
 # Launcher and program in one file: sh runs the next line, which replaces it with the venv's
-# Python ($WHISPERWRITER_PYTHON overrides; docs/dev-setup.md); to Python that line is a string
-# that does nothing. So the module docstring is assigned to __doc__ below.
-"exec" "${WHISPERWRITER_PYTHON:-$HOME/venv/whisper-writer/bin/python}" "$0" "$@"
+# Python ($WHISPERWRITER_PYTHON, else $WHISPERNIB_VENV; docs/dev-setup.md); to Python that line
+# is a string that does nothing. So the module docstring is assigned to __doc__ below.
+"exec" "${WHISPERWRITER_PYTHON:-${WHISPERNIB_VENV:-$HOME/venv/whisper-nib-314}/bin/python}" "$0" "$@"
 __doc__ = """Review machine drafts of this user's own dictation and build a corrections set.
 
 Walks recordings/drafts.jsonl (produced by tools/make_drafts.py on the GPU box),

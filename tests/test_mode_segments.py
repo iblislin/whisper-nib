@@ -19,7 +19,7 @@
 - Keyboard: Tab focuses the group, Left / Right change the mode (ButtonGroup); switching never
   moves the switch itself on the page.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_mode_segments
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_mode_segments
 """
 import os
 import sys

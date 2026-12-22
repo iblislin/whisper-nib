@@ -12,7 +12,7 @@ rc.6 item 14: the completion chime.
 - the setting stays one toggle; its 「試聽」 button (Phosphor `play`) is drawn from the generic
   metadata `ui(action='preview_sound')`, the settings window never names the field.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_chime
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_chime
 """
 import os
 import sys

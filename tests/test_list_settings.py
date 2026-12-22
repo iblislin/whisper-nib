@@ -5,7 +5,7 @@ rc.8 item 3: the four list settings (hotwords, activation_key, replacements, ope
 YAML lists, configuration schema version 4. The upgrade step 3 -> 4, the models that still
 accept a legacy comma string, the loader and saver, the consumers, the iOS export.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_list_settings
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_list_settings
 """
 import os
 import sys

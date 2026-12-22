@@ -20,7 +20,7 @@ Two layers over the same set of texts:
 status lines, which keep their 「…」 (「正在載入模型…」 says that something is going on; a button
 says what it does).
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_no_ellipsis_in_buttons
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_no_ellipsis_in_buttons
 """
 import os
 import sys

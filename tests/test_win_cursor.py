@@ -3,7 +3,7 @@
 """
 #120: the main window answers WM_SETCURSOR for its client area on Windows.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_win_cursor
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_win_cursor
 
 All of it runs on Linux: user32 is a fake and the MSG is built in memory, so nothing sets a
 real cursor.

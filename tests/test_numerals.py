@@ -5,7 +5,7 @@ Tests for postprocess.numerals_to_digits, the post-processing step that writes C
 numerals as Arabic digits where the maintainer's rules say so (#5 layer 3, the rules of
 2026-12-18).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_numerals
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_numerals
 
 tests/numerals_cases.json holds the cases as {name, input, expected}; every sentence in it is
 made up. A name starts with the rule it pins (rule1 ... rule8), `fixed_` for a word that must

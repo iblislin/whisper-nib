@@ -5,7 +5,7 @@ Every failure of a take reaches the error log before the label says 'error' (0.3
 recorder's two bodies, the continuous recorder's workers, the typing worker, and the floating
 label that shows the short reason instead of the bare word.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_error_reporting
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_error_reporting
 """
 import os
 import sys

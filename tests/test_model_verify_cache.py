@@ -17,7 +17,7 @@
 
 The GitHub side is test_models.FakeModelsRelease on 127.0.0.1: nothing real is fetched.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_verify_cache
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_verify_cache
 """
 import os
 import sys

@@ -3,7 +3,7 @@
 """
 Tests for tools/build_r4_user_set.py (the round-4 user training-set builder).
 
-Run:  PYTHONDONTWRITEBYTECODE=1 ~/venv/whisper-writer/bin/python tests/test_build_r4_user_set.py -v
+Run:  PYTHONDONTWRITEBYTECODE=1 ~/venv/whisper-nib-314/bin/python tests/test_build_r4_user_set.py -v
 
 Every test builds a synthetic recordings dir and output dir under a TemporaryDirectory,
 so the real recordings/ (the user's voice and labels) is never read or written.

@@ -7,7 +7,7 @@ Phosphor `plus` add button, an item count; a keycap variant whose add action is 
 the caller (the app's 「錄製」 key-capture button). Its API mirrors ListEditor, so a caller can
 swap one for the other; the stored string is returned byte for byte while unchanged.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_semantic_chip_editor
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_semantic_chip_editor
 """
 import os
 import sys

@@ -15,7 +15,7 @@ main._offer_new_model).
 - 「下載」 opens the model list and starts the newest round's recommended download through the
   existing ModelController (verified against that release's SHA256SUMS.txt).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_notice
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_notice
 """
 import os
 import sys

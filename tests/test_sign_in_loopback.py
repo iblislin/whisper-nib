@@ -17,7 +17,7 @@ What the tests pin, each one a security property of the design (docs/superpowers
 
 Codes and states in the tests are sentinel strings.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_sign_in_loopback -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_sign_in_loopback -v
 """
 import os
 import sys

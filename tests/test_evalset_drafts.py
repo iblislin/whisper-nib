@@ -3,7 +3,7 @@
 """
 Tests for tools/evalset_drafts.py (third-party-model drafts for the eval tool's listen mode).
 
-Run:  ~/venv/whisper-writer/bin/python tests/test_evalset_drafts.py -v
+Run:  ~/venv/whisper-nib-314/bin/python tests/test_evalset_drafts.py -v
 
 Every test builds a synthetic recordings dir with silent wavs under a TemporaryDirectory, so
 the real recordings/ (the user's voice and dictation) is never read, and no model is loaded:

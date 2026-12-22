@@ -7,7 +7,7 @@ the HTTP transport is replaced by an httpx.MockTransport that records the reques
 have put on the wire. The recorded bytes go through the Task 4 validator, so a client change that
 sends an undeclared field or a wrong type fails here before any server sees it.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
          discover -s tests/contract -t . -p 'test_client_contract.py' -v
 """
 import os

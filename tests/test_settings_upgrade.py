@@ -6,7 +6,7 @@ themed modal (a button group per choice, the recommended option preselected) the
 window is shown; a window never asks twice; answering saves through ConfigManager.answer_upgrade;
 a configuration file NEWER than the program is shown with a notice and cannot be saved.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_settings_upgrade
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_settings_upgrade
 """
 import os
 import sys

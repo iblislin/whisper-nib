@@ -4,7 +4,7 @@
 Tests for tools/python_currency.py (issue #38: fail a release whose bundled Python is not the
 latest patch of its branch).
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest tests.test_python_currency -v
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest tests.test_python_currency -v
 
 No network: every fetcher is injected. The recorded data below is a trimmed copy of
 https://peps.python.org/api/release-cycle.json as it stood on 2026-12-10 (3.12 and 3.13 in

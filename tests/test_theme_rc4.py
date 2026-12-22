@@ -4,7 +4,7 @@
 rc.4 additions to the application theme (src/whisperwriter/ui/theme.py): apply_theme installs the
 theme helpers once (tooltip font, scroll bar fade, plain tooltips wrapped).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_theme_rc4
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_theme_rc4
 """
 import os
 import sys

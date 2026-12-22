@@ -5,7 +5,7 @@ rc.5 item 5: the correction view is one widget (ui.correction_panel.CorrectionPa
 both in the floating popup and in the main window, over ONE shared state (history, labels,
 drafts): what one view shows, the other shows at once.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_correction_panel
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_correction_panel
 """
 import os
 import sys

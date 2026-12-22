@@ -5,7 +5,7 @@
 blinking `record` icon is a snowflake or a Santa hat, 50 % each, drawn once when a take starts.
 Blinking, colours and the rest are the normal REC label's. `--simulate-date` previews it.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_seasonal_icon
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_seasonal_icon
 """
 import os
 import sys

@@ -14,7 +14,7 @@ and the real main-window wiring in real time. Here a short version of it pins:
 - overflow visibility: an input overflow flag is counted, written to the log file and shown
   on the 診斷 page's data.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_stall_probe
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_stall_probe
 """
 import os
 import sys

@@ -12,7 +12,7 @@ line edit, the acceptable-input check), the unit as the right label, the error s
 rewrites being announced, and the three checks every family has: the widget grows with the app's
 em, fits zh-TW text and follows its layout.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_number_input
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_number_input
 """
 import os
 import sys

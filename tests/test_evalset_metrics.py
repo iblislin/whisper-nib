@@ -3,7 +3,7 @@
 """
 Tests for the eval-set text metrics: normalise, CER, term recall and defects.
 
-Run:  ~/venv/whisper-writer/bin/python tests/test_evalset_metrics.py -v
+Run:  ~/venv/whisper-nib-314/bin/python tests/test_evalset_metrics.py -v
 
 The metrics module is pure stdlib, so these tests need no audio or model
 dependencies and touch no files.

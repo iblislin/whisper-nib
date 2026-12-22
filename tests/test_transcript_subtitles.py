@@ -3,7 +3,7 @@
 """
 Subtitle cues and the SRT / WebVTT / ASS / TXT writers of the offline transcriber (plan Task 1).
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_transcript_subtitles -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcript_subtitles -v
 """
 import os
 import sys

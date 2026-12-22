@@ -5,7 +5,7 @@ ChoiceModal (rc.7 item 1; ui/widgets/choice_modal.py, a fomantic-qt Modal with t
 title, an explanation and a ButtonGroup of the options, the recommended one preselected -- so
 several choices are made in a single dialog.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_widgets_choice_modal
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_widgets_choice_modal
 """
 import os
 import sys

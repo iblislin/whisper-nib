@@ -18,7 +18,7 @@ What is proved here:
       recording_options.use_previous_context is on (default on since 2026-12-06,
       continuous mode only).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_continuous_recording
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_continuous_recording
 """
 import os
 import sys

@@ -11,7 +11,7 @@ first load after a model download (item 22).
 
 SECRETS: see tests/test_diagnostics.py; never assert on os.environ.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_reload_overlay
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_reload_overlay
 """
 import os
 import sys
@@ -306,7 +306,9 @@ class WiringBase(unittest.TestCase):
         self.error = None
 
     def create(self):
-        self.release.wait(5)
+        # setUp's cleanup sets it, so the limit is only for a test that hangs. 5 s was over before the
+        # last tab switch on a loaded machine: the reload ended and the overlay rightly went away.
+        self.release.wait(120)
         if self.error:
             raise self.error
         return mock.Mock(name='new')

@@ -4,7 +4,7 @@
 src/whisperwriter/transcription_timing.py (0.2.1 #8): the decode time per STARTED 30 s window, not time divided
 by the recording's length.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_transcription_timing
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_transcription_timing
 """
 import os
 import sys

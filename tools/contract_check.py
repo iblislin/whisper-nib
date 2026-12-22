@@ -5,7 +5,7 @@
 Run the black-box API contract suite (tests/contract/server_suite.py) against a server (#19,
 server plan Task 6): does the server behind --url keep docs/api/openapi.yaml?
 
-    ~/venv/whisper-writer/bin/python tools/contract_check.py \\
+    ~/venv/whisper-nib-314/bin/python tools/contract_check.py \\
         --url http://127.0.0.1:8000 --key-file <path-to-key-file> --audio <jfk.wav> \\
         [--expect-capability post_processing ...] [--max-upload-bytes N] [--model ID] \\
         [--json-report report.json]

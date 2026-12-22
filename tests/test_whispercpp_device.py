@@ -5,7 +5,7 @@ rc.6 item 6: whisper.cpp's 運算裝置 is an enumeration (`device: gpu | cpu`),
 `use_gpu`: the schema, the load-time migration of an old file, the widget, the backend's `-ng`,
 and the flash-attention condition that follows it.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_whispercpp_device.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_whispercpp_device.py
 """
 import os
 import sys

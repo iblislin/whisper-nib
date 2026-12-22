@@ -16,7 +16,7 @@ under the whisper.cpp model path (ui/model_list.py), driven by update_ui.ModelCo
 The GitHub side is test_models.FakeModelsRelease on 127.0.0.1 (a fake token): nothing real is
 ever downloaded, and every folder is a temporary one.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_list
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_list
 """
 import os
 import sys

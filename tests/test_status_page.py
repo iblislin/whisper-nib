@@ -5,7 +5,7 @@ ui.status_page (rc.5 item 21): the 「狀態」 page -- listening key, backend +
 live memory of this program, the last transcription's duration; refreshed every 2 s while the
 page is visible, measured off the GUI thread.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_status_page
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_status_page
 """
 import os
 import sys

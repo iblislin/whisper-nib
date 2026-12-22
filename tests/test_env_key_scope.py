@@ -14,7 +14,7 @@ mock's keyword arguments.
 * the control: a client built the library's own way, with the same environment, does leak the
   organisation, the project and a custom header, so the recording server can see a leak.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_env_key_scope -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_env_key_scope -v
 """
 import os
 import sys

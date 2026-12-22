@@ -4,7 +4,7 @@
 rc.5 item 10: the upstream StatusWindow is gone; misc.hide_status_window and
 misc.recording_indicator became one setting, misc.status_indicator (the floating RecIndicator).
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_status_indicator
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_status_indicator
 """
 import os
 import sys

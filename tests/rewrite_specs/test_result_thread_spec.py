@@ -18,7 +18,7 @@ scheduling. A rewrite that wakes its loop differently must keep an equivalent se
 `AudioScript`), and keep the module-level names `sd`, `webrtcvad`, `transcribe`,
 `resolve_input_device` and `time` patchable.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest \
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest \
           discover -s tests -p 'test_result_thread_spec.py'
 """
 import os

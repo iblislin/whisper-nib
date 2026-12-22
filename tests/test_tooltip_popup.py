@@ -11,7 +11,7 @@ window and the screen; leave, Esc, a click and a window deactivation dismiss it;
 focus; one popup at a time; Chinese and newlines wrap (fomantic-qt's own wrap breaks at spaces
 only); a rich-text tooltip and a tooltip of a pop-up window keep QToolTip.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_tooltip_popup
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_tooltip_popup
 """
 import os
 import sys

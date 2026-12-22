@@ -5,7 +5,7 @@ rc.4 wave D, the smaller items (docs/rc4-waveD-ledger.md): the paste notices' ic
 colours, the recording indicator without a compositor, the correction popup's status icons,
 the theme tokens moved out of the modules, and the themed eval tool.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_rc4d_misc.py
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_rc4d_misc.py
 """
 import os
 import sys

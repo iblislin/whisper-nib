@@ -11,7 +11,7 @@ plus, while profiles/ still exist, the profile on top (section 9). A variant id 
 family id. Saving puts every value back in the layer it came from; a profile value never reaches
 the file. Every test works in a temp dir, never on the user's real configuration.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_model_overrides
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_model_overrides
 """
 import os
 import sys

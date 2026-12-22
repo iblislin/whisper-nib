@@ -101,7 +101,7 @@ Start-Process -Wait "$env:LOCALAPPDATA\Programs\WhisperNib\WhisperNib.exe" -Argu
 ## 在 Linux／從原始碼跑
 
 ```sh
-PYTHONPATH=src ~/venv/whisper-writer/bin/python -m whisperwriter --replay path/to/speech.wav --replay-exit
+PYTHONPATH=src ~/venv/whisper-nib-314/bin/python -m whisperwriter --replay path/to/speech.wav --replay-exit
 ```
 
 預設的記錄資料夾在 `~/.config/WhisperNib/logs`（`misc.log_dir` 可改）；開發環境沒有重新導向的 `whisperwriter.log`，`timing:` 與 `replay:` 行直接印在終端機上。沒有麥克風的情境下 `tools/stall_probe.py` 仍可用，它與 `--replay` 共用 `src/whisperwriter/replay_input.py` 的送音訊模型。

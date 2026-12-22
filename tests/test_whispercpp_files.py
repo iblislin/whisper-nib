@@ -12,7 +12,7 @@
   all is fine or the backend is not in use.
 
 Temporary folders only. Run:
-  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_files
+  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_files
 """
 import os
 import sys

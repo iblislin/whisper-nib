@@ -13,7 +13,7 @@ LastPaste covering the whole longer sequence (a user key after it still disarms)
 The setting's place (Misc page, section 「相容性」, Windows only, greyed unless the input method
 is clipboard) is pinned at the end.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_paste_hold -v
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_paste_hold -v
 """
 import contextlib
 import os

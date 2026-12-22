@@ -11,7 +11,7 @@ written, the status shown, the menu) are in tests/test_correction_record_menu.py
 
 Every test builds a synthetic recordings folder under a TemporaryDirectory.
 
-Run: ~/venv/whisper-writer/bin/python -m unittest tests.test_training_exclusion
+Run: ~/venv/whisper-nib-314/bin/python -m unittest tests.test_training_exclusion
 """
 import os
 import sys

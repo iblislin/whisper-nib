@@ -33,7 +33,7 @@ within that time is overwritten (counted as dropped) and the next callback carri
 `--typing inline` runs typing on the GUI thread (the rc.5 behaviour); `--typing worker` (the
 default) is the application's order-preserving typing worker.
 
-    QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python tools/stall_probe.py \
+    QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tools/stall_probe.py \
         --latency 3 --chars 200 --typing inline
 """
 import argparse

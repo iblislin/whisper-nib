@@ -10,7 +10,7 @@ inner wall (M and not S, d tall), the floor (the rest of M) and a white rim (S a
 d tall). The unfilled
 track is the same groove in one engraved grey: the rim under the grey, no wall.
 
-Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_groove
+Run: QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_groove
 """
 import os
 import sys

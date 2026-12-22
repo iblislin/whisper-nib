@@ -4,7 +4,7 @@
 rc.6 item 5: the Whisper prompt budget -- one counting function, the 223-token cap, the colour
 levels, and which tokenizer file is used.
 
-Run:  ~/venv/whisper-writer/bin/python -m unittest discover -s tests -p test_prompt_budget.py
+Run:  ~/venv/whisper-nib-314/bin/python -m unittest discover -s tests -p test_prompt_budget.py
 """
 import os
 import sys

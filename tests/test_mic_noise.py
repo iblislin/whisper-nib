@@ -7,7 +7,7 @@ hooks the check in (after the paste, off the GUI thread, never in the way of a d
 The detector itself is tests/test_mic_clicks.py; here it is replaced by a script of verdicts, except
 in the hook tests that only need something that can be told apart.
 
-Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-writer/bin/python -m unittest tests.test_mic_noise
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_mic_noise
 """
 import os
 import sys

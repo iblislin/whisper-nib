@@ -12,7 +12,7 @@ The process's working directory is never the model's folder: ggml's backend load
 user-writable (Downloads, Desktop). On Windows it is the server's own folder (server_cwd).
 
 Run:  QT_QPA_PLATFORM=offscreen \
-          ~/venv/whisper-writer/bin/python -m unittest tests.test_whispercpp_paths
+          ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_paths
 
 No process is started and no Windows API is called: the platform and the short-path lookup
 are injected, and Popen is a mock.
