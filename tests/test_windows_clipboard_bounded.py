@@ -132,7 +132,7 @@ class ThePaste(Case):
         self.clipboard.watch().wait(RETURNS_WITHIN_S)
         self.windows.copy('newer')
         copied, downs = time.monotonic(), []
-        time.sleep(0.1)             # so that V, 0.1 s after our own change, would come at 0.2 s
+        time.sleep(0.05)            # and 0.05 s for the window: V, 0.1 s after ours, would come at 0.2 s
 
         def on_v():
             downs.append(time.monotonic() - copied)
