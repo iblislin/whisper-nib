@@ -784,6 +784,13 @@ class TelemetryOverlayTests(unittest.TestCase):
         self.assertEqual(cfg['exporters']['otlp_http']['compression'],
                          '${env:OTEL_EXPORTER_OTLP_COMPRESSION:-none}')
 
+    def test_the_compression_set_in_env_reaches_the_collector(self):
+        # A variable of .env reaches a container only when the service names it.
+        self.assertEqual(env_pairs(self.collector).get('OTEL_EXPORTER_OTLP_COMPRESSION'),
+                         '${OTEL_EXPORTER_OTLP_COMPRESSION:-none}')
+        self.assertRegex(read(path('.env.example')),
+                         r'(?m)^OTEL_EXPORTER_OTLP_COMPRESSION=none$')
+
     def test_the_collector_config_names_no_credential_and_no_insecure_switch(self):
         text = read(path('otel/collector.yaml'))
         for line in text.splitlines():

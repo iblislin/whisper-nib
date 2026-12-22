@@ -12,3 +12,6 @@
 joserfc
 # The provider list (a mounted YAML file), the same pin as the app's pyproject.toml.
 pyyaml==6.0.3
+# gettext catalogue extraction and compiling (tools/update_accounts_translations.py), Accept-Language
+# negotiation and locale number formatting of the zh-TW / English pages (#39). BSD-3-Clause.
+babel

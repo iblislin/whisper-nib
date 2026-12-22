@@ -737,6 +737,19 @@ class AppIcons(unittest.TestCase):
         self.assertIsNotNone(button.icon_rect())
         self.assertEqual(button.icon_name(), 'download-simple')
 
+    def test_an_app_icon_reads_its_files_once(self):
+        from unittest import mock
+        from fomantic_qt import icon as fomantic_icon
+        from whisperwriter.ui.widgets import buttons
+        with mock.patch.dict(buttons._registered_from, clear=True), \
+                mock.patch.object(fomantic_icon, 'register',
+                                  side_effect=fomantic_icon.register) as register:
+            for _ in range(3):
+                buttons.app_icon('download-simple')
+            self.assertEqual(register.call_count, 1)
+            buttons.app_icon('trash')
+            self.assertEqual(register.call_count, 2)
+
     def test_set_icon_changes_the_icon_of_a_button_that_exists(self):
         button = shown(self, Button('下載', 'primary', icon='download-simple'))
         plain = shown(self, Button('下載', 'primary'))

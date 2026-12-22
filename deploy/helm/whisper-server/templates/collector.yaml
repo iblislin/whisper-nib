@@ -1,0 +1,83 @@
+{{- if .Values.telemetry.enabled -}}
+{{- $t := .Values.telemetry -}}
+{{- $name := printf "%s-otel-collector" (include "ws.fullname" .) -}}
+{{- if not $t.existingConfigSecret }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "otel-collector") | nindent 4 }}
+data:
+  collector.yaml: |
+    {{- .Files.Get "files/collector.yaml" | nindent 4 }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "otel-collector") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ws.selector" (list . "otel-collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ws.labels" (list . "otel-collector") | nindent 8 }}
+      {{- if not $t.existingConfigSecret }}
+      annotations:
+        checksum/config: {{ .Files.Get "files/collector.yaml" | sha256sum }}
+      {{- end }}
+    spec:
+      {{- include "ws.podDefaults" . | nindent 6 }}
+      containers:
+        - name: otel-collector
+          image: {{ $t.image | quote }}
+          args:
+            - --config=/etc/otelcol/collector.yaml
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ $t.exportEndpoint | quote }}
+            - name: OTEL_EXPORTER_OTLP_COMPRESSION
+              value: {{ $t.compression | quote }}
+          securityContext:
+            {{- include "ws.readOnlySecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+          resources:
+            {{- toYaml $t.resources | nindent 12 }}
+      volumes:
+        - name: config
+          {{- if $t.existingConfigSecret }}
+          secret:
+            secretName: {{ $t.existingConfigSecret | quote }}
+            defaultMode: 0440
+          {{- else }}
+          configMap:
+            name: {{ $name }}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "otel-collector") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ws.selector" (list . "otel-collector") | nindent 4 }}
+  ports:
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+{{- end }}

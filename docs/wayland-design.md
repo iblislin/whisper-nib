@@ -13,6 +13,12 @@ keep their behaviour, with one exception: the lock check (section 4) applies to 
 Not in 0.3.4: native Wayland windows for our own interface (the status label stays on XWayland), the
 `input` group, ydotool, ibus, and replacing the last paste in a Wayland window (section 4).
 
+**What XWayland costs (#236).** Every other X11 client of the session can read the keys typed into our
+windows, an API key in Settings included; a native Wayland window prevents that (measured on sway, KWin
+and GNOME). `QT_QPA_PLATFORM=wayland` set by the user wins and gives native windows, and then the status
+label takes the focus and a dictation may not be pasted. What it would take to have both, and why it
+needs no second process: [`research/wayland-windows.md`](research/wayland-windows.md).
+
 ## 2. Four rules that come before any feature
 
 1. **No key is sent while the screen is locked.** On KDE the keys reach the password field.

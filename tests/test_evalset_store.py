@@ -190,6 +190,59 @@ class StoreTest(unittest.TestCase):
         self.assertAlmostEqual(rec['duration'], 0.5, places=3)
         self.assertEqual(stat.S_IMODE(os.stat(dst).st_mode), 0o600)
 
+    def test_read_save_records_its_input_device(self):
+        audio = np.zeros(1600, dtype=np.int16)
+        rec = store.save_clip(self.rec, kind='read', ref='讀稿', source_wav=None, audio=audio,
+                              input_device='USB Mic', host_api='WASAPI')
+        row = store.get_clip(self.rec, rec['id'])
+        self.assertEqual(row['input_device'], 'USB Mic')
+        self.assertEqual(row['host_api'], 'WASAPI')
+
+    def test_read_save_without_a_known_device_writes_null_keys(self):
+        audio = np.zeros(1600, dtype=np.int16)
+        rec = store.save_clip(self.rec, kind='read', ref='讀稿', source_wav=None, audio=audio)
+        self.assertIn('input_device', rec)
+        self.assertIsNone(rec['input_device'])
+        self.assertIsNone(rec['host_api'])
+
+    def test_free_clip_has_no_device_keys(self):
+        rec = store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0])
+        self.assertNotIn('input_device', rec)
+        self.assertNotIn('host_api', rec)
+
+    def test_device_only_on_read_clips_and_never_blank(self):
+        with self.assertRaises(ValueError):
+            store.save_clip(self.rec, kind='free', ref='x', source_wav=ROWS[2][0],
+                            input_device='USB Mic')
+        for bad in ('', '  ', 3):
+            with self.assertRaises(ValueError):
+                store.save_clip(self.rec, kind='read', ref='x', source_wav=None,
+                                audio=np.zeros(1600, dtype=np.int16), input_device=bad)
+        self.assertEqual(store.saved_clips(self.rec), [])
+
+    def test_a_new_version_keeps_the_device(self):
+        audio = np.zeros(1600, dtype=np.int16)
+        rec = store.save_clip(self.rec, kind='read', ref='讀稿', source_wav=None, audio=audio,
+                              input_device='USB Mic', host_api='WASAPI')
+        store.update_clip(self.rec, rec['id'], '改過的')
+        row = store.get_clip(self.rec, rec['id'])
+        self.assertEqual(row['ref'], '改過的')
+        self.assertEqual((row['input_device'], row['host_api']), ('USB Mic', 'WASAPI'))
+
+    def test_a_row_written_before_the_device_keys_still_loads(self):
+        store.ensure_dir(self.rec)
+        write_wav(os.path.join(self.rec, 'evalset', 'read-001.wav'), 1.0)
+        old = {'id': 'read-001', 'kind': 'read', 'wav': 'read-001.wav', 'source_wav': None,
+               'duration': 1.0, 'ref': '舊的紀錄', 'script_line': 0,
+               'created': '2026-12-01T00:00:00+0800'}
+        with open(os.path.join(self.rec, 'evalset', 'evalset.jsonl'), 'a',
+                  encoding='utf-8') as f:
+            f.write(json.dumps(old, ensure_ascii=False) + '\n')
+        row = store.get_clip(self.rec, 'read-001')
+        self.assertEqual(row['ref'], '舊的紀錄')
+        self.assertNotIn('input_device', row)
+        self.assertEqual([r['id'] for r in store.saved_clips(self.rec)], ['read-001'])
+
     def test_ids_increment_per_kind(self):
         audio = np.zeros(1600, dtype=np.int16)
         a = store.save_clip(self.rec, kind='read', ref='a', source_wav=None, audio=audio)

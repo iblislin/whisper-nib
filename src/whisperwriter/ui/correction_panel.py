@@ -48,8 +48,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QGridLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QPlainTextEdit, QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 from whisperwriter.ui.widgets.buttons import Button
@@ -151,7 +151,8 @@ FONT_POINT_SIZE = theme.BASE_FONT_PT
 # index.tsv grows without bound, so it is read backwards from its end in chunks of this size
 # until the list is full (read_recent); it is never read whole.
 READ_CHUNK_BYTES = 64 * 1024
-LABEL_CHARS = 30
+# The most elided row texts the delegate keeps (one per row, width and font).
+ELIDE_CACHE_ROWS = 2000
 # A second submit inside this window (a held-down Enter, a double tap) is an echo, not a new
 # request. It is NOT what makes one Enter on the list submit once: that is the list's event
 # filter (CorrectionPanel.eventFilter, #187), because the window is measured from the START of
@@ -420,8 +421,7 @@ def row_label(wav, text):
     # 20261023-101512-123.wav -> HHMM at [9:13]
     stamp = wav[9:13]
     clock = f'{stamp[:2]}:{stamp[2:]}' if stamp.isdigit() and len(stamp) == 4 else '--:--'
-    shown = text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
-    return f'{clock}  {shown}'
+    return f'{clock}  {text}'
 
 
 def utc_ts():
@@ -803,6 +803,36 @@ class _RowDelegate(QStyledItemDelegate):
     def __init__(self, base_px, parent=None):
         super().__init__(parent)
         self._base_px = base_px
+        self._elided = {}       # (text, room, font) -> the text as drawn
+
+    def elided(self, text, font, room):
+        """`text` as one line cut to `room` pixels. Measured once for a text, width and font:
+        a repaint of an unchanged row costs nothing (#245)."""
+        key = (text, room, font.key())
+        shown = self._elided.get(key)
+        if shown is None:
+            if len(self._elided) >= ELIDE_CACHE_ROWS:
+                self._elided.clear()
+            # no glyph is under half a pixel: the rest of a very long text cannot be seen
+            line = ' '.join(text[:2 * max(0, room) + 2].splitlines())
+            shown = self._elided[key] = self._measure(line, font, room)
+        return shown
+
+    def _measure(self, line, font, room):
+        return QFontMetrics(font).elidedText(line, Qt.ElideRight, room)
+
+    def initStyleOption(self, option, index):
+        """The row holds its whole text (search, copy, screen readers); what is drawn is cut to
+        the width the row really has. Only rows being painted come here."""
+        super().initStyleOption(option, index)
+        if index.data(HEADER_ROLE) or not option.text:
+            return
+        widget = option.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        text, option.text = option.text, 'x'    # the style must not lay the whole text out
+        rect = style.subElementRect(QStyle.SE_ItemViewItemText, option, widget)
+        margin = style.pixelMetric(QStyle.PM_FocusFrameHMargin, option, widget) + 1
+        option.text = self.elided(text, option.font, rect.width() - 2 * margin)
 
     def line_px(self):
         return theme.scaled(theme.SESSION_LINE_PX, self._base_px)
@@ -828,7 +858,7 @@ class _RowDelegate(QStyledItemDelegate):
         painter.setPen(qcolor(theme.SESSION_HEADER_TEXT))
         left = rect.left() + self.line_px() + theme.px(theme.SESSION_HEADER_GAP_EM, self._base_px)
         text_rect = rect.adjusted(left - rect.left(), 0, 0, 0)
-        shown = QFontMetrics(font).elidedText(text, Qt.ElideRight, text_rect.width())
+        shown = self.elided(text, font, text_rect.width())
         painter.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, shown)
         painter.restore()
 
@@ -901,8 +931,9 @@ class CorrectionSource(QObject):
         return self.display_text(key, original)
 
     def row_label(self, key, text):
-        """The list row's text; `text` is already the display_text."""
-        return text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
+        """The list row's text, whole (the view cuts it to its width); `text` is already the
+        display_text."""
+        return text
 
     def load_audio(self, key, done):
         """Hand the row's audio to `done(key, data, message)`: `data` is a WAV path (str), raw

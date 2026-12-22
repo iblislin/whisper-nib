@@ -32,14 +32,19 @@ extend this section rather than styling a page by hand.
   or a `style=` attribute.
 - **Navigation is a light `ui vertical menu` on the left, like the desktop app's main window**
   (user, 2026-12-10; not an inverted top bar): the logo and name, then one item per page with a
-  Phosphor icon (Keys, Admin for admins only), the selected one `active`, and Sign out last (a
+  Phosphor icon (Keys, Admin for admins only), the selected one `active`, then the language
+  switch (#39: a link to each other language, named in that language) and Sign out last (a
   POST form button styled as an item, CSRF kept). Below 768 px the menu becomes a horizontal bar
-  above the page. A signed-out page has only the sign-in providers in the menu. The only
+  above the page, the switch beside the logo. The page that shows a new key has no switch. A
+  signed-out page has only the sign-in providers and the switch in the menu. The only
   hand-written CSS is `server/accounts/static/app/app.css`, which lays this shell out with the
   app's own measured values (colours, paddings, 4 px corners; see its header); a page adds no
   rule of its own. Icons are the unmodified Phosphor Regular SVGs in
   `server/accounts/static/icons/` (MIT, licence beside them), drawn as CSS masks so they take
-  the text colour; a wide table sits in an `app-scroll` box and is `unstackable`.
+  the text colour; a table sits in an `app-scroll` box, which shows a shadow at a cut edge, and
+  is `unstackable` (Fomantic's own stacking off). Below 768 px the pages' stacked form
+  (`app-stack`, #39) applies instead: one block per row, each value beside its column's name
+  (`data-label` on every cell). A status label never wraps.
 - **Sizes: the root is the app's, everything else is rem** (user, 2026-12-10). The page's root
   font size equals the desktop app's base font (`BASE_FONT_PT` 13 pt = 17.33 px, the size
   `fomantic_qt.configure(em_px=...)` gets), so the same text is the same size in the app and on
@@ -80,8 +85,8 @@ extend this section rather than styling a page by hand.
   `img-src 'self'` (the logo and the menu icons) are opened; no `'unsafe-inline'`). A component that needs script (dropdown, modal, accordion) is
   not used; use its no-script form (a plain `select`, a separate page).
 - **Wording follows the app's**: the same words for the same things as in the desktop app's
-  windows, in Traditional Chinese (Taiwan) and English; the service's text is English today and a
-  zh-TW rendering uses the app's terms.
+  windows, in Traditional Chinese (Taiwan) and English (#39: `server/accounts/i18n.py`; after
+  changing a string run `tools/update_accounts_translations.py`).
 - `tests/test_accounts.py` pins this: the CSP, a self-hosted stylesheet only, no script or inline
   style, the Fomantic classes on each page, and a vendored CSS with no `@import` or outside URL.
 
