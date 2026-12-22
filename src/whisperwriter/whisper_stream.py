@@ -14,10 +14,10 @@ The preview is only a preview (option A of the design's section 1.3): it is neve
 recorder still hands the whole take to `transcription.transcribe()` when the take ends, exactly as
 without this module, so the pasted text is unchanged.
 
-Off by default (`misc.whisper_stream_preview`), and the setting is shown only on Linux when torch
-and transformers can be imported, an NVIDIA GPU is present and the model folder is complete (the
-`whisper_stream` capability, `available()`: no import, a few stat calls). With it on, the preview
-replaces the small CPU model of `streaming_partials` for the take.
+With `misc.whisper_stream_preview` on (the default since #235) it runs only on Linux when torch and
+transformers can be imported, an NVIDIA GPU is present and the model folder is complete
+(`available()`: no import, a few stat calls), and whisper-server does not make the preview itself
+(#208). The preview then replaces the small CPU model of `streaming_partials` for the take.
 
 The model folder is `<models dir>/whisper-stream/` (see `find_model`): `encoder.pt`, the trained
 encoder weights (a state dict of the encoder, as `tools/streaming-c` trains it), and `base/`, the

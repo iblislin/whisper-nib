@@ -308,8 +308,8 @@ class ModelFolder(unittest.TestCase):
 
 
 class StartForTake(ConfigBase):
-    def test_the_default_is_off_and_starts_nothing_not_even_a_take(self):
-        self.assertFalse(self.cm.config['misc']['whisper_stream_preview'])
+    def test_off_starts_nothing_not_even_a_take(self):
+        self.cm.config['misc']['whisper_stream_preview'] = False
         before = sp.current_take()
         with mock.patch.object(ws, 'PreviewWorker') as worker:
             self.assertIsNone(ws.start_for_take(lambda *a: None))
@@ -328,6 +328,7 @@ class StartForTake(ConfigBase):
     def test_each_take_reads_the_setting_again(self):
         # misc.whisper_stream_preview is `live`: the next take sees a change
         paths = {'encoder': 'e', 'base': 'b', 'rule': dict(ws.RULE_DEFAULTS)}
+        self.cm.config['misc']['whisper_stream_preview'] = False
         with mock.patch.object(ws, 'PreviewWorker') as worker, \
                 mock.patch.object(ws, 'find_model', return_value=paths), \
                 mock.patch.object(ws, 'available', return_value=True):
@@ -612,26 +613,24 @@ class PreviewInTheBox(unittest.TestCase):
 class SettingVisibility(unittest.TestCase):
     KEYS = ('misc', 'whisper_stream_preview')
 
-    def verdict(self, capabilities, platform='linux'):
-        env = config_models.Environment(platform, frozenset(capabilities))
-        values = {'misc': {'status_indicator': True, 'whisper_stream_preview': False}}
+    def verdict(self, platform, label):
+        env = config_models.Environment(platform, frozenset())
+        values = {'misc': {'status_indicator': label, 'whisper_stream_preview': False}}
         return config_models.applicability(self.KEYS, values, env)
 
-    def test_hidden_without_the_capability(self):
-        v = self.verdict(())
-        self.assertFalse(v.applies)
-        self.assertTrue(v.hidden)
-
-    def test_offered_with_the_capability_on_linux_and_windows(self):
-        # Windows since #208: whisper-server's preview (test_whispercpp_preview.py)
+    def test_always_shown_and_never_greyed_on_linux_and_windows(self):
+        # #235: with nothing installed and with the status window off too; what is missing is said
+        # by the message under it (tests/test_preview_needs.py)
         for platform in ('linux', 'win32'):
-            self.assertTrue(self.verdict({'whisper_stream'}, platform).applies)
-            self.assertFalse(self.verdict({'whisper_stream'}, platform).hidden)
-        self.assertTrue(self.verdict({'whisper_stream'}, 'darwin').hidden)
+            for label in (True, False):
+                verdict = self.verdict(platform, label)
+                self.assertTrue(verdict.applies, (platform, label))
+                self.assertFalse(verdict.hidden, (platform, label))
+        self.assertTrue(self.verdict('darwin', True).hidden)
 
-    def test_off_by_default_and_live(self):
+    def test_on_by_default_and_live(self):
         field = config_models.Misc.model_fields['whisper_stream_preview']
-        self.assertIs(field.default, False)
+        self.assertIs(field.default, True)
         self.assertEqual(field.json_schema_extra['apply'], 'live')
 
 
