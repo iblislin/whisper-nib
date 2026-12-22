@@ -19,13 +19,13 @@ import os
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from whisperwriter.ui.widgets.buttons import Button
 from whisperwriter import app_paths, cursor_trace
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import theme
-from whisperwriter.ui.widgets.toggle import Toggle
+from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
 
 CONTEXT = 'cursor_trace_block'
 SWITCH = QT_TRANSLATE_NOOP('cursor_trace_block', 'Record the mouse cursor (for debugging)')
@@ -41,7 +41,7 @@ def tr(text):
     return translate(CONTEXT, text)
 
 
-class CursorTraceBlock(QWidget):
+class CursorTraceBlock(InkRoom):
     """The switch and the folder button.
 
     tracer: the CursorTracer behind the switch (default: the process's, `cursor_trace.default()`);
