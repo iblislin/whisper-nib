@@ -4,14 +4,19 @@
 """
 #85 spike, Windows TEST machines only: uia_probe.py's rules on several programs, again and again.
 
-  python uia_matrix.py --out results.jsonl [--repeat 30] [--only notepad,chrome-textarea]
+  python uia_matrix.py --out results.jsonl [--repeat 30] [--only notepad,chrome-textarea] [--clipboard]
 
 Run it in the logged-on desktop session (a scheduled task with LogonType Interactive), in a folder
 of its own: every program gets a file or a profile there. It needs `comtypes` and nothing else.
 
-It NEVER touches the clipboard, because a remote desktop shares that with the computer in front of
-the user: the text goes in as Unicode key events, and over the selected span the same way. So this
-measures finding, selecting and replacing, not Ctrl+V and what one Ctrl+Z does after it.
+Without --clipboard it NEVER touches the clipboard, because a remote desktop shares that with the
+computer in front of the user: the text goes in as Unicode key events, and over the selected span
+the same way. So that measures finding, selecting and replacing.
+
+--clipboard, only when the user of BOTH computers has agreed: the text is pasted with Ctrl+V as the
+program does it (copy, 150 ms, the keys held 50 ms each, 400 ms, the old text back), it is checked
+that the old text is back, and a second round counts the Ctrl+Z it takes to undo a replacement. What
+was on the clipboard is kept in memory during the run and put back at the end; it is never written.
 
 Somebody else's windows may be open. Before every key the window in front must be the probe's own;
 anything else, or a key or mouse event that was not injected (a person), ends the whole run.
@@ -137,11 +142,108 @@ def windows():
     return found
 
 
-class Hands:
-    """The keyboard, for one window only."""
+class Clipboard:
+    """The Windows clipboard. `spoilt` counts the pastes after which the old text was not back."""
+    UNICODETEXT, MOVEABLE = 13, 2
+    # handles that are not memory: bitmaps, metafiles, palettes, what only its owner can draw
+    NO_MEMORY = {2, 3, 9, 14} | set(range(0x80, 0x90)) | set(range(0x300, 0x400))
 
-    def __init__(self, person, window):
-        self.person, self.window = person, window
+    def __init__(self, when_seen):
+        user32.CreateWindowExW.restype = W.HWND
+        user32.CreateWindowExW.argtypes = [W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD] + [ctypes.c_int] * 4 + [
+            W.HWND, W.HMENU, W.HINSTANCE, W.LPVOID]
+        user32.OpenClipboard.argtypes = [W.HWND]
+        user32.GetClipboardData.restype = user32.SetClipboardData.restype = W.HANDLE
+        user32.SetClipboardData.argtypes = [W.UINT, W.HANDLE]
+        kernel32.GlobalAlloc.restype = kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalAlloc.argtypes = [W.UINT, ctypes.c_size_t]
+        kernel32.GlobalSize.restype = ctypes.c_size_t
+        for call in (kernel32.GlobalLock, kernel32.GlobalUnlock, kernel32.GlobalSize):
+            call.argtypes = [ctypes.c_void_p]
+        self.window = user32.CreateWindowExW(0, 'STATIC', None, 0, 0, 0, 0, 0, None, None, None, None)
+        self.when_seen = when_seen
+        self.start()
+
+    def start(self):
+        self.pastes = self.spoilt = self.slowest = 0
+        self.seen = Counter()
+
+    def _open(self):
+        for _ in range(100):
+            if user32.OpenClipboard(self.window):
+                return
+            time.sleep(0.02)
+        raise Stop('the clipboard is in use')
+
+    def read(self):
+        """{format: bytes} of all that is memory."""
+        self._open()
+        try:
+            found, number = {}, user32.EnumClipboardFormats(0)
+            while number:
+                handle = None if number in self.NO_MEMORY else user32.GetClipboardData(number)
+                size = kernel32.GlobalSize(handle) if handle else 0
+                place = kernel32.GlobalLock(handle) if size else None
+                if place:
+                    found[number] = ctypes.string_at(place, size)
+                    kernel32.GlobalUnlock(handle)
+                number = user32.EnumClipboardFormats(number)
+            return found
+        finally:
+            user32.CloseClipboard()
+
+    def write(self, formats):
+        self._open()
+        try:
+            user32.EmptyClipboard()
+            for number, data in formats.items():
+                handle = kernel32.GlobalAlloc(self.MOVEABLE, len(data))
+                ctypes.memmove(kernel32.GlobalLock(handle), data, len(data))
+                kernel32.GlobalUnlock(handle)
+                user32.SetClipboardData(number, handle)
+        finally:
+            user32.CloseClipboard()
+
+    def text(self):
+        raw = self.read().get(self.UNICODETEXT, b'')
+        return raw.decode('utf-16-le', 'replace').split('\0')[0]
+
+    def copy(self, text):
+        self.write({self.UNICODETEXT: (text + '\0').encode('utf-16-le')})
+
+    def paste(self, hands, text, there):
+        """As input_simulation.py does it: the old text is back 0.4 s after the keys. With
+        --restore-when-seen it is back as soon as there() says the new text is in the field."""
+        old = f'a11y-old-{self.pastes}'
+        self.copy(old)
+        previous = self.text()
+        self.copy(text)
+        mine = user32.GetClipboardSequenceNumber()
+        time.sleep(0.15)
+        before_keys = user32.GetClipboardSequenceNumber() != mine
+        hands.chord(CTRL, ord('V'), hold=0.05)
+        if self.when_seen:
+            began = time.monotonic()
+            while not there() and time.monotonic() - began < 10:
+                time.sleep(0.02)
+            self.slowest = max(self.slowest, time.monotonic() - began + 0.1)
+        else:
+            time.sleep(0.3)                     # and 0.1 in chord()
+        # Did somebody else (a remote desktop's clipboard) write to it, and did the paste arrive?
+        others = ('others-before-the-keys' if before_keys else 'others-later'
+                  if user32.GetClipboardSequenceNumber() != mine else 'nobody-else')
+        self.seen[f'{others}: {"arrived" if there() else "NOT arrived"}'] += 1
+        self.copy(previous)
+        self.pastes += 1
+        time.sleep(0.05)
+        self.spoilt += self.text() != old
+
+
+class Hands:
+    """The keyboard, for one window only. `clipboard`: put() pastes instead of typing."""
+
+    def __init__(self, person, window, clipboard=None):
+        self.person, self.window, self.clipboard = person, window, clipboard
 
     def check(self):
         if self.person.seen:
@@ -149,18 +251,38 @@ class Hands:
         if user32.GetForegroundWindow() != self.window:
             raise Stop('another window is in front')
 
-    def _send(self, events):
-        self.check()
+    def _send(self, events, look=True):
+        if look:
+            self.check()
         array = (INPUT * len(events))()
         for item, (vk, scan, flags) in zip(array, events):
             item.type, item.u.ki = 1, KEYBDINPUT(vk, scan, flags, 0, 0)
         if user32.SendInput(len(events), array, ctypes.sizeof(INPUT)) != len(events):
             raise Stop('the input was not taken')
 
-    def chord(self, *keys):
+    def chord(self, *keys, hold=0):
         down = [(k, user32.MapVirtualKeyW(k, 0), EXTENDEDKEY if k in EXTENDED else 0) for k in keys]
-        self._send(down + [(k, s, f | KEYUP) for k, s, f in reversed(down)])
+        up = [(k, s, f | KEYUP) for k, s, f in reversed(down)]
+        if hold:
+            sent = 0
+            try:
+                for event in down:
+                    self._send([event])
+                    sent += 1
+                    time.sleep(hold)
+            finally:                            # whatever happens, no key stays down
+                for event in up[len(up) - sent:]:
+                    self._send([event], look=False)
+                    time.sleep(hold)
+        else:
+            self._send(down + up)
         time.sleep(0.1)
+
+    def put(self, text, there):
+        if self.clipboard:
+            self.clipboard.paste(self, text, there)
+        else:
+            self.type(text)
 
     def type(self, text):
         raw = text.encode('utf-16-le')
@@ -306,12 +428,15 @@ class Run:
         self.hands.chord(CTRL, ord('A'))
         self.hands.chord(DELETE)
         self.hands.type(before)
-        self.hands.type(PASTED)
-        if not settled(lambda: rules.in_front_of_caret(self.pattern(), PASTED)):
+        def there():
+            return rules.in_front_of_caret(self.pattern(), PASTED)
+
+        self.hands.put(PASTED, there)
+        if not settled(there):
             raise Refused('not-in-front-of-caret')
 
-    def once(self, front, times):
-        """The user typed `12`, in front or behind; replace; is the text right, and the caret?
+    def replaced(self, front, times):
+        """The user typed `12`, in front or behind; replace, put the caret back; was it seen?
         (Digits: of `xy` Word makes `Xy`.)"""
         self.fresh()
         if front:
@@ -322,7 +447,6 @@ class Run:
         caret = rules.caret_beside(self.pattern(), PASTED)
         rules.select_only(self.pattern, PASTED)
         selected = time.perf_counter()
-        self.hands.type(FIXED)
 
         def there():
             try:
@@ -330,11 +454,27 @@ class Run:
             except Refused:
                 return None
 
+        self.hands.put(FIXED, there)
         seen = settled(there)
         times.append((selected - began, time.perf_counter() - selected - 0.1))
         if seen:
             rules.put_caret_beside(self.pattern(), FIXED, *caret)
         time.sleep(0.1)
+        return seen
+
+    def undone(self, front):
+        """How many Ctrl+Z bring the old text back after a replacement; None: not in four."""
+        arrived = '' if self.replaced(front, []) else ' (the paste had not arrived)'
+        want = '12' + BEFORE + PASTED if front else BEFORE + PASTED + '12'
+        for step in range(1, 5):
+            self.hands.chord(CTRL, ord('Z'))
+            if self.shown(want) == want:
+                return f'{step}{arrived}'
+        return f'None{arrived}'
+
+    def once(self, front, times):
+        """Replace; is the text right, and the caret?"""
+        seen = self.replaced(front, times)
         self.hands.type('|')
         want = '12|' + BEFORE + FIXED if front else BEFORE + FIXED + '12|'
         text = self.shown(want)
@@ -354,8 +494,23 @@ class Run:
         if times:
             for name, values in zip(('select_ms', 'replace_ms'), zip(*times)):
                 self.r[name] = [round(f(values) * 1000, 1) for f in (min, statistics.median, max)]
+        if self.hands.clipboard:
+            self.r.pop('replace_ms', None)      # mostly the fixed waits of paste()
+            steps = Counter()
+            for n in range(repeat):
+                try:
+                    steps[str(self.undone(n % 2 == 0))] += 1
+                except Refused as error:
+                    steps['refused: ' + error.reason] += 1
+            self.r['undo_steps'] = dict(steps)
         self.r['changed_must_refuse'] = self.must_refuse(BEFORE, change=True)
         self.r['twice_must_refuse'] = self.must_refuse(PASTED, change=False)
+        if self.hands.clipboard:
+            self.r['pastes'] = self.hands.clipboard.pastes
+            self.r['old_clipboard_not_back'] = self.hands.clipboard.spoilt
+            self.r['clipboard_written_by'] = dict(self.hands.clipboard.seen)
+            if self.hands.clipboard.when_seen:
+                self.r['slowest_paste_ms'] = round(self.hands.clipboard.slowest * 1000)
 
     def must_refuse(self, before, change):
         want = before + PASTED
@@ -386,7 +541,7 @@ def to_front(window):
         user32.AttachThreadInput(me, thread, False)
 
 
-def try_program(desktop, person, name, command, kind, back, repeat):
+def try_program(desktop, person, name, command, kind, back, repeat, clipboard):
     result = {'program': name}
     before = set(windows())
     process = subprocess.Popen(command)
@@ -403,7 +558,9 @@ def try_program(desktop, person, name, command, kind, back, repeat):
         time.sleep(12 if name in ('word', 'vscode') else 4)
         to_front(window)
         time.sleep(1)
-        hands = Hands(person, window)
+        if clipboard:
+            clipboard.start()
+        hands = Hands(person, window, clipboard)
         hands.check()
         run = Run(desktop, hands, back, result)
         try:
@@ -438,7 +595,14 @@ def main():
     parser.add_argument('--idle', type=float, default=600,
                         help='seconds without input before the start; less only right after a run '
                              'of your own, whose keys count as input')
+    parser.add_argument('--clipboard', action='store_true',
+                        help='paste with Ctrl+V: overwrites the clipboard, also of a computer that '
+                             'shares it through a remote desktop')
+    parser.add_argument('--restore-when-seen', action='store_true',
+                        help='with --clipboard: put the old text back when the new one has been '
+                             'read in the field, instead of after 0.4 s')
     options = parser.parse_args()
+    clipboard = theirs = None
 
     def say(result):
         with open(options.out, 'a', encoding='utf-8') as out:
@@ -452,18 +616,28 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
         desktop = rules.Automation()
+        if options.clipboard:
+            clipboard = Clipboard(options.restore_when_seen)
+            theirs = clipboard.read()
         for name, (command, kind, back) in programs(work).items():
             if options.only and name not in options.only.split(','):
                 continue
             try:
-                say(try_program(desktop, person, name, command, kind, back, options.repeat))
+                say(try_program(desktop, person, name, command, kind, back, options.repeat,
+                                clipboard))
             except Exception as error:      # one program's failure is not the others'
                 where = traceback.extract_tb(error.__traceback__)[-1]
                 say({'program': name, 'error': type(error).__name__,
                      'at': f'{os.path.basename(where.filename)}:{where.lineno}'})
-        say({'finished': True})
+        end = {'finished': True}
     except Stop as error:
-        say({'stopped': str(error)})
+        end = {'stopped': str(error)}
+    if theirs is not None:
+        clipboard.write(theirs)
+        back = clipboard.read()
+        end['clipboard_put_back'] = all(back.get(n) == data for n, data in theirs.items())
+        end['clipboard_was_empty'] = not theirs
+    say(end)
 
 
 if __name__ == '__main__':

@@ -7,7 +7,7 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 
 ## 未發佈
 
-- **研究：修正後用無障礙 API 精準取代剛貼上的文字**（#85，程式本身沒有改動）：量了 Linux 的 AT-SPI2 與 Windows 的 UI Automation，結果與建議寫在 `docs/research/accessibility-replace.md`。游標移走或繼續打字之後，仍能只換掉那一段：Linux 的 GTK、Qt、Firefox、LibreOffice 與 Chromium（10 種欄位各 30 次，全對），Windows 的記事本、WordPad、Word、Chrome 與 Edge（9 種欄位各 30 次，全對）。VS Code 類的編輯器不行。Windows 上還沒有量 Ctrl+V 與復原。工具在 `tools/a11y-probe/`：Linux 的在沒有網路的容器裡跑，Windows 的 `uia_matrix.py` 只在測試機上跑。
+- **研究：修正後用無障礙 API 精準取代剛貼上的文字**（#85，程式本身沒有改動）：量了 Linux 的 AT-SPI2 與 Windows 的 UI Automation，結果與建議寫在 `docs/research/accessibility-replace.md`。游標移走或繼續打字之後，仍能只換掉那一段：Linux 的 GTK、Qt、Firefox、LibreOffice 與 Chromium（10 種欄位各 30 次，全對），Windows 的記事本、WordPad、Word、Chrome 與 Edge（9 種欄位各 30 次，用 Ctrl+V 貼上時 270 次對 267 次，其餘 3 次是記事本沒有貼進去）。VS Code 類的編輯器不行。量測時也發現 Ctrl+V 本身的兩個問題：Word 忙的時候可能貼出原本的剪貼簿內容，記事本與 WordPad 約 3 % 沒有貼進去；程式還沒有修。工具在 `tools/a11y-probe/`：Linux 的在沒有網路的容器裡跑，Windows 的 `uia_matrix.py` 只在測試機上跑。
 
 ## 0.3.6-rc.2
 
