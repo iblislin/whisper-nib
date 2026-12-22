@@ -1,0 +1,596 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+asyncapi: 3.0.0
+info:
+  title: WhisperNib streaming preview
+  version: 1.0.0
+  description: |
+    Preliminary text while a person is still speaking, over one WebSocket, for computers that
+    cannot run the live preview themselves (#181).
+
+    **Status: a contract without an implementation.** No released server serves it. A server that
+    does says so in `streaming_preview` of `GET /v1/capabilities` (`openapi.yaml`); without that
+    object a client must not try to connect. The phases are in `docs/server-streaming-preview.md`.
+
+    **The preview is never the result.** The final text comes from
+    `POST /v1/audio/transcriptions`, with the whole recording, as without a preview. Whatever goes
+    wrong here ends the preview and nothing else: a client shows no error for it and the dictation
+    goes on.
+
+    **`info.version` is the version of this protocol**, not of a release. Its first number is in
+    the protocol id, `whispernib-realtime-preview.v1`. Optional members, new events and new error
+    codes may be added without a new id, so both sides ignore members and events they do not
+    know, with one exception: a client event the server does not know is answered with an `error`
+    (`unknown_event`), and the stream goes on. Anything else gets a new id.
+
+    **Relation to OpenAI's Realtime API** (transcription sessions; documentation read on
+    2026-12-23, links in the design document). The path, the event names and their members are
+    OpenAI's wherever they mean the same. The differences:
+
+    - OpenAI's `delta` is "newly available transcript text": there is no way to say which part may
+      still change. Here `delta` is committed text only, and the additional member
+      `whispernib_provisional` carries the text that may still change. An OpenAI client ignores
+      it and shows the committed text.
+    - `completed` carries the preview's text of the utterance. It is not the final text.
+    - The audio is 16 kHz (OpenAI: "Only a 24kHz sample rate is supported"). Any other rate is
+      refused, never resampled or misread in silence.
+    - No voice activity detection on the server, no `prompt`, no browser access, no key in a
+      subprotocol.
+
+    **Privacy.** The audio leaves the computer while the person speaks, so a client offers this as
+    a choice that is off until it is made, and says so there. The server keeps audio and text only
+    in memory while the stream needs them, and neither stores nor logs them. An error never repeats
+    a value the client sent.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  externalDocs:
+    description: The HTTP API, with `GET /v1/capabilities` that announces this interface.
+    url: openapi.yaml
+defaultContentType: application/json
+
+servers:
+  gateway:
+    host: "{host}"
+    protocol: wss
+    description: |
+      The same host and port as the HTTP API; the client takes them from its own setting, never
+      from an answer. `ws` instead of `wss` exactly where the API itself is `http` (loopback).
+    variables:
+      host:
+        default: localhost:8000
+        description: Host and port of the API.
+    security:
+      - $ref: "#/components/securitySchemes/bearerAuth"
+
+channels:
+  preview:
+    address: /v1/realtime
+    title: One preview stream
+    description: |
+      Opened with `GET /v1/realtime?intent=transcription` (the exact address is
+      `streaming_preview.url`). One connection carries one recording at a time, of one or more
+      utterances.
+
+      **Order.** The server sends `session.created`. The client sends one `session.update` and
+      waits for `session.updated`; audio before that is an `error` (`session_not_configured`). Then
+      the client appends audio as it is recorded, and the server sends a `delta` whenever the
+      preview changed, about every two seconds of speech. `input_audio_buffer.commit` ends an
+      utterance: the server answers `input_audio_buffer.committed`, possibly more `delta`s, and
+      `completed`; audio sent after the commit belongs to the next utterance.
+
+      **End.** The client closes the connection (1000) at any time and need not commit or wait: the
+      preview is worth nothing once the recording is over. The server frees the stream at once.
+      The server never closes with 1000.
+
+      **Refusals** happen before the upgrade, as an HTTP answer with the `Error` body of
+      `openapi.yaml`: see `x-refusals`. **Errors** in an open stream are `error` events. After one
+      with a `close` code in `x-stream-errors` the server closes the connection with that code;
+      after the others the stream goes on.
+
+      **A key that stops being valid** (revoked, expired, or its owner suspended) ends its open
+      streams. The server checks the key of every open stream again at least every 30 seconds,
+      also while no audio arrives, and sends no text after a check has failed: `error` with
+      `invalid_api_key`, then close 1008. Which of the three happened is not said, as in the 401
+      of the HTTP API. The person learns of it from the transcription that follows, which
+      is answered with 401.
+    bindings:
+      ws:
+        bindingVersion: 0.1.0
+        method: GET
+        query:
+          type: object
+          required: [intent]
+          properties:
+            intent:
+              type: string
+              const: transcription
+        headers:
+          type: object
+          required: [Authorization]
+          properties:
+            Authorization:
+              type: string
+              description: |
+                `Bearer <api-key>`, the key of the HTTP API. Only here: never in the URL, a
+                subprotocol or a message.
+              pattern: "^Bearer .+$"
+    messages:
+      sessionUpdate:
+        $ref: "#/components/messages/sessionUpdate"
+      audioAppend:
+        $ref: "#/components/messages/audioAppend"
+      audioCommit:
+        $ref: "#/components/messages/audioCommit"
+      sessionCreated:
+        $ref: "#/components/messages/sessionCreated"
+      sessionUpdated:
+        $ref: "#/components/messages/sessionUpdated"
+      audioCommitted:
+        $ref: "#/components/messages/audioCommitted"
+      transcriptDelta:
+        $ref: "#/components/messages/transcriptDelta"
+      transcriptCompleted:
+        $ref: "#/components/messages/transcriptCompleted"
+      error:
+        $ref: "#/components/messages/error"
+    # HTTP answers instead of the upgrade. `retry_after`: the answer has a Retry-After header.
+    x-refusals:
+      - status: 401
+        retry_after: false
+        meaning: No key, or one that is wrong, revoked, expired or whose owner is suspended.
+        body:
+          error: {message: invalid or missing API key, type: authentication_error, code: invalid_api_key}
+      - status: 403
+        retry_after: false
+        meaning: >-
+          The request has an `Origin` header, so it comes from a web page: a page the person visits
+          must not be able to use a server on their network.
+        body:
+          error: {message: web pages may not open a preview stream, type: permission_error, code: origin_not_allowed}
+      - status: 429
+        retry_after: true
+        meaning: >-
+          This key has `max_streams_per_key` streams open. Its open streams are not touched.
+        body:
+          error: {message: too many open preview streams for this API key, type: rate_limit_error, code: stream_limit_reached}
+      - status: 503
+        retry_after: true
+        meaning: >-
+          The server as a whole has no room for another stream, or its preview worker is not
+          running. Transcriptions are not affected.
+        body:
+          error: {message: no preview stream is available right now, type: server_error, code: preview_unavailable}
+    # The codes of `error` events. `close`: the WebSocket close code that follows, or null when the
+    # stream goes on. A client treats a code it does not know by whether the server closes.
+    x-stream-errors:
+      - {code: invalid_event, type: invalid_request_error, close: null, meaning: "Not JSON, or a member is missing or has the wrong type."}
+      - {code: unknown_event, type: invalid_request_error, close: null, meaning: "The `type` is not one of the client events."}
+      - {code: session_not_configured, type: invalid_request_error, close: null, meaning: "Audio or a commit before `session.updated`. It is dropped."}
+      - {code: empty_audio_buffer, type: invalid_request_error, close: null, meaning: "A commit with no audio since the last one."}
+      - {code: unsupported_session, type: invalid_request_error, close: 1008, meaning: "An audio format, rate, language or turn detection the server does not do."}
+      - {code: model_not_available, type: invalid_request_error, close: 1008, meaning: "The model has no preview here, or the key may not use it; which one is not said."}
+      - {code: audio_too_large, type: invalid_request_error, close: 1009, meaning: "One event with more than 10 seconds of audio."}
+      - {code: invalid_api_key, type: authentication_error, close: 1008, meaning: "The key stopped being valid while the stream was open."}
+      - {code: idle_timeout, type: invalid_request_error, close: 1008, meaning: "No audio for 30 seconds."}
+      - {code: preview_too_slow, type: server_error, close: 1013, meaning: "The server cannot keep up with this stream. It stops it instead of letting the text fall behind."}
+      - {code: preview_failed, type: server_error, close: 1011, meaning: "The preview worker failed."}
+      - {code: server_shutdown, type: server_error, close: 1001, meaning: "The server is stopping."}
+
+operations:
+  receiveSessionUpdate:
+    action: receive
+    channel:
+      $ref: "#/channels/preview"
+    summary: Settings of the stream, once, before any audio
+    messages:
+      - $ref: "#/channels/preview/messages/sessionUpdate"
+  receiveAudio:
+    action: receive
+    channel:
+      $ref: "#/channels/preview"
+    summary: Audio as it is recorded, and the end of an utterance
+    messages:
+      - $ref: "#/channels/preview/messages/audioAppend"
+      - $ref: "#/channels/preview/messages/audioCommit"
+  sendSession:
+    action: send
+    channel:
+      $ref: "#/channels/preview"
+    summary: The stream is open; its settings are accepted
+    messages:
+      - $ref: "#/channels/preview/messages/sessionCreated"
+      - $ref: "#/channels/preview/messages/sessionUpdated"
+  sendText:
+    action: send
+    channel:
+      $ref: "#/channels/preview"
+    summary: Preliminary text
+    messages:
+      - $ref: "#/channels/preview/messages/audioCommitted"
+      - $ref: "#/channels/preview/messages/transcriptDelta"
+      - $ref: "#/channels/preview/messages/transcriptCompleted"
+  sendError:
+    action: send
+    channel:
+      $ref: "#/channels/preview"
+    summary: Something is wrong with an event, the key or the server
+    messages:
+      - $ref: "#/channels/preview/messages/error"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The API key of the HTTP API, in the `Authorization` header of the upgrade request.
+
+  messages:
+    sessionUpdate:
+      name: session.update
+      title: Settings of the stream (client)
+      payload:
+        $ref: "#/components/schemas/SessionUpdate"
+      examples:
+        - name: settings
+          payload:
+            type: session.update
+            session:
+              type: transcription
+              audio:
+                input:
+                  format: {type: audio/pcm, rate: 16000}
+                  transcription: {model: example-model, language: zh}
+                  turn_detection: null
+    audioAppend:
+      name: input_audio_buffer.append
+      title: A piece of audio (client)
+      payload:
+        $ref: "#/components/schemas/AudioAppend"
+      examples:
+        - name: two-samples-of-silence
+          payload: {type: input_audio_buffer.append, audio: AAAAAA==}
+    audioCommit:
+      name: input_audio_buffer.commit
+      title: The utterance is over (client)
+      payload:
+        $ref: "#/components/schemas/AudioCommit"
+      examples:
+        - name: commit
+          payload: {type: input_audio_buffer.commit}
+    sessionCreated:
+      name: session.created
+      title: The stream is open (server, first event)
+      payload:
+        $ref: "#/components/schemas/SessionCreated"
+      examples:
+        - name: created
+          payload:
+            type: session.created
+            event_id: event_1
+            session: {type: transcription}
+    sessionUpdated:
+      name: session.updated
+      title: The settings are accepted (server)
+      payload:
+        $ref: "#/components/schemas/SessionUpdated"
+      examples:
+        - name: updated
+          payload:
+            type: session.updated
+            event_id: event_2
+            session:
+              type: transcription
+              audio:
+                input:
+                  format: {type: audio/pcm, rate: 16000}
+                  transcription: {model: example-model, language: zh}
+                  turn_detection: null
+    audioCommitted:
+      name: input_audio_buffer.committed
+      title: The end of the utterance was received (server)
+      payload:
+        $ref: "#/components/schemas/AudioCommitted"
+      examples:
+        - name: committed
+          payload: {type: input_audio_buffer.committed, event_id: event_5, item_id: item_1}
+    transcriptDelta:
+      name: conversation.item.input_audio_transcription.delta
+      title: Committed text that is new, and the provisional text after it (server)
+      payload:
+        $ref: "#/components/schemas/TranscriptDelta"
+      examples:
+        - name: only-provisional
+          summary: Nothing is certain yet.
+          payload:
+            type: conversation.item.input_audio_transcription.delta
+            event_id: event_3
+            item_id: item_1
+            content_index: 0
+            delta: ""
+            whispernib_provisional: the quick brow
+        - name: committed-and-provisional
+          summary: The first words are certain; the last one was corrected.
+          payload:
+            type: conversation.item.input_audio_transcription.delta
+            event_id: event_4
+            item_id: item_1
+            content_index: 0
+            delta: the quick
+            whispernib_provisional: " brown fox"
+        - name: provisional-withdrawn
+          summary: The provisional text is gone and nothing replaces it.
+          payload:
+            type: conversation.item.input_audio_transcription.delta
+            event_id: event_6
+            item_id: item_1
+            content_index: 0
+            delta: ""
+            whispernib_provisional: ""
+    transcriptCompleted:
+      name: conversation.item.input_audio_transcription.completed
+      title: The preview of the utterance is complete (server)
+      payload:
+        $ref: "#/components/schemas/TranscriptCompleted"
+      examples:
+        - name: completed
+          payload:
+            type: conversation.item.input_audio_transcription.completed
+            event_id: event_7
+            item_id: item_1
+            content_index: 0
+            transcript: the quick brown fox
+            usage: {type: duration, seconds: 2.5}
+    error:
+      name: error
+      title: An error (server)
+      payload:
+        $ref: "#/components/schemas/ErrorEvent"
+      examples:
+        - name: unknown-event
+          summary: The stream goes on.
+          payload:
+            type: error
+            event_id: event_8
+            error: {type: invalid_request_error, code: unknown_event, message: this event is not part of the protocol, param: type, event_id: client_7}
+        - name: key-no-longer-valid
+          summary: Revoked, expired or suspended; the server closes with 1008.
+          payload:
+            type: error
+            event_id: event_9
+            error: {type: authentication_error, code: invalid_api_key, message: invalid or missing API key, param: null, event_id: null}
+        - name: too-slow
+          summary: The server closes with 1013.
+          payload:
+            type: error
+            event_id: event_10
+            error: {type: server_error, code: preview_too_slow, message: the preview cannot keep up and was stopped, param: null, event_id: null}
+
+  schemas:
+    ClientEventId:
+      type: string
+      maxLength: 512
+      description: Optional, chosen by the client; an `error` about this event names it.
+    ServerEventId:
+      type: string
+      minLength: 1
+      description: Unique in the connection.
+    ItemId:
+      type: string
+      minLength: 1
+      description: |
+        The utterance. All events between two commits carry the same id, the first `delta`
+        included, which comes before the commit.
+    ContentIndex:
+      type: integer
+      const: 0
+      description: Always 0; OpenAI's member.
+    TranscriptionSession:
+      type: object
+      required: [type, audio]
+      properties:
+        type:
+          type: string
+          const: transcription
+        audio:
+          type: object
+          required: [input]
+          properties:
+            input:
+              type: object
+              required: [format, transcription]
+              properties:
+                format:
+                  type: object
+                  required: [type, rate]
+                  description: Signed 16-bit little-endian PCM, one channel, 16 kHz.
+                  properties:
+                    type:
+                      type: string
+                      const: audio/pcm
+                    rate:
+                      type: integer
+                      const: 16000
+                      description: Required, so that no side ever assumes a rate.
+                transcription:
+                  type: object
+                  required: [model]
+                  properties:
+                    model:
+                      type: string
+                      minLength: 1
+                      description: An `id` of `streaming_preview.models`.
+                    language:
+                      type: string
+                      minLength: 1
+                      description: |
+                        ISO 639-1. One of the model's `languages` when it lists them; absent, the
+                        server uses the model's own.
+                turn_detection:
+                  type: "null"
+                  description: The client decides where an utterance ends.
+    SessionUpdate:
+      type: object
+      required: [type, session]
+      properties:
+        type:
+          type: string
+          const: session.update
+        event_id:
+          $ref: "#/components/schemas/ClientEventId"
+        session:
+          $ref: "#/components/schemas/TranscriptionSession"
+    AudioAppend:
+      type: object
+      required: [type, audio]
+      properties:
+        type:
+          type: string
+          const: input_audio_buffer.append
+        event_id:
+          $ref: "#/components/schemas/ClientEventId"
+        audio:
+          type: string
+          contentEncoding: base64
+          minLength: 4
+          maxLength: 426668
+          pattern: "^[A-Za-z0-9+/]+={0,2}$"
+          description: |
+            Whole samples in the session's format, base64: at most 10 seconds (320,000 bytes).
+            A client sends what it recorded, as it records it. Not confirmed by the server.
+    AudioCommit:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: input_audio_buffer.commit
+        event_id:
+          $ref: "#/components/schemas/ClientEventId"
+    SessionCreated:
+      type: object
+      required: [type, event_id, session]
+      properties:
+        type:
+          type: string
+          const: session.created
+        event_id:
+          $ref: "#/components/schemas/ServerEventId"
+        session:
+          type: object
+          required: [type]
+          description: Nothing is configured yet.
+          properties:
+            type:
+              type: string
+              const: transcription
+    SessionUpdated:
+      type: object
+      required: [type, event_id, session]
+      properties:
+        type:
+          type: string
+          const: session.updated
+        event_id:
+          $ref: "#/components/schemas/ServerEventId"
+        session:
+          $ref: "#/components/schemas/TranscriptionSession"
+    AudioCommitted:
+      type: object
+      required: [type, event_id, item_id]
+      properties:
+        type:
+          type: string
+          const: input_audio_buffer.committed
+        event_id:
+          $ref: "#/components/schemas/ServerEventId"
+        item_id:
+          $ref: "#/components/schemas/ItemId"
+        previous_item_id:
+          type: [string, "null"]
+    TranscriptDelta:
+      type: object
+      required: [type, event_id, item_id, content_index, delta, whispernib_provisional]
+      description: |
+        The preview of an utterance is all its `delta`s joined, without adding spaces, followed by
+        the `whispernib_provisional` of its LAST `delta` event. Both change in one event, so words
+        that move from provisional to committed are never shown twice or not at all.
+      properties:
+        type:
+          type: string
+          const: conversation.item.input_audio_transcription.delta
+        event_id:
+          $ref: "#/components/schemas/ServerEventId"
+        item_id:
+          $ref: "#/components/schemas/ItemId"
+        content_index:
+          $ref: "#/components/schemas/ContentIndex"
+        delta:
+          type: string
+          description: |
+            Committed text to append. It never changes again within the preview. Empty when only
+            the provisional text changed.
+        whispernib_provisional:
+          type: string
+          description: |
+            Everything after the committed text that the server hears now and may still change. It
+            replaces the provisional text of the event before; empty when there is none.
+    TranscriptCompleted:
+      type: object
+      required: [type, event_id, item_id, content_index, transcript, usage]
+      description: |
+        The last event of an utterance. The text is as the recogniser wrote it, without
+        post-processing, and it is still a preview.
+      properties:
+        type:
+          type: string
+          const: conversation.item.input_audio_transcription.completed
+        event_id:
+          $ref: "#/components/schemas/ServerEventId"
+        item_id:
+          $ref: "#/components/schemas/ItemId"
+        content_index:
+          $ref: "#/components/schemas/ContentIndex"
+        transcript:
+          type: string
+          description: |
+            The whole preview of the utterance. It begins with the committed text; nothing in it
+            is provisional any more.
+        usage:
+          type: object
+          required: [type, seconds]
+          properties:
+            type:
+              type: string
+              const: duration
+            seconds:
+              type: number
+              minimum: 0
+              description: Seconds of audio in the utterance.
+    ErrorEvent:
+      type: object
+      required: [type, event_id, error]
+      properties:
+        type:
+          type: string
+          const: error
+        event_id:
+          $ref: "#/components/schemas/ServerEventId"
+        error:
+          type: object
+          required: [type, code, message]
+          properties:
+            type:
+              type: string
+              description: As in the `Error` body of the HTTP API.
+            code:
+              type: string
+              description: One of `x-stream-errors` of the channel, or a value added later.
+            message:
+              type: string
+              description: For a log. Names a member at most, never a value the client sent.
+            param:
+              type: [string, "null"]
+            event_id:
+              type: [string, "null"]
+              description: The client's `event_id` of the event that caused the error, if it had one.

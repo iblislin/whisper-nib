@@ -61,7 +61,7 @@ HANDOFFS = {
     'start_new_thread': Handoff(),
     # sounddevice: PortAudio's own thread calls back
     'InputStream': Handoff(('callback',)),
-    'open_stream': Handoff(('callback',)),
+    'Microphone': Handoff((4, 'callback')),     # capture.py opens the stream with it (#247)
     # this program's own
     'Worker': Handoff(),                        # updater.Worker
     'OrderedWorker': Handoff(),

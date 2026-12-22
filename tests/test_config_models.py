@@ -124,6 +124,7 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'misc.status_ripples_follow_voice': False,         # #255
                    'recording_options.max_duration': 300000,          # 0.2.1 #60
                    'recording_options.normalise_audio': True,         # #83
+                   'misc.recording_quality': 'original',              # #247, 2026-12-23
                    'misc.transcripts_low_priority': True}             # #79
 
 
@@ -594,7 +595,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 75)   # control: 6 (#255) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(before), 76)   # control: 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -896,6 +897,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
         'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
         'misc.transcript_typing_ms': {'misc.status_indicator'},    # 2026-12-14: the same box
+        'misc.recording_quality': {'misc.save_recordings'},    # #247: nothing kept, no quality
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
         'correction_popup.history_length': set(),   # rc.5 item 25: always applies
         'updates.auto_check': set(), 'updates.channel': set(),
@@ -904,7 +906,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 74)   # control: the review covers all 74 (#5: +1, #184: +1, #208: +1, #255: +6)
+        self.assertEqual(len(self.REVIEWED), 75)   # control: the review covers all 75 (#5: +1, #184: +1, #208: +1, #247: +1, #255: +6)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1039,7 +1041,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 75)   # control: 6 (#255) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
+        self.assertEqual(len(leaves), 76)   # control: 6 (#255) + 1 (#247) + 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

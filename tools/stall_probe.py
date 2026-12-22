@@ -194,7 +194,7 @@ def run_probe(latency=3.0, chars=200, key_delay=0.005, typing='worker', bursts=2
         fed_frames[0] += 1
         return original_feed(cutter, frame)
 
-    def fake_transcribe(audio, model, context=None, session=None):
+    def fake_transcribe(audio, model, context=None, session=None, original=None):
         time.sleep(latency)
         return segment_text(session.number if session else 0, chars)
 

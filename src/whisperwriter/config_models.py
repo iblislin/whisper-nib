@@ -216,6 +216,19 @@ def when(setting, values, reason='', hide=False):
     return condition
 
 
+def unless(setting, values, reason=''):
+    """The other way round: the field applies while `setting` is none of `values`. For a number,
+    whose good values cannot be listed (#247)."""
+    return {'setting': setting, 'in': [], 'not_in': list(values), 'reason': reason}
+
+
+def condition_holds(condition, value):
+    """Whether a condition made by when() or unless() holds for its setting's `value`."""
+    if 'not_in' in condition:
+        return value not in condition['not_in']
+    return value in condition['in']
+
+
 # Language = auto-detect (None) keeps these enabled: the condition is unknowable in advance.
 OPENCC_LANGUAGES = when(
     'model_options.common.language', ['zh', 'yue', None],
@@ -259,6 +272,11 @@ VAD_RECORDING_MODES = when(
         'config_models',
         'Only has an effect in the recording modes that detect pauses: it applies when '
         'Recording mode is continuous or voice_activity_detection.'))
+# #247: with nothing kept there is no file whose quality could be chosen.
+RECORDINGS_KEPT = unless(
+    'misc.save_recordings', [0],
+    QT_TRANSLATE_NOOP(
+        'config_models', 'Only has an effect when recordings are kept: Save recordings is 0 now.'))
 # Only the continuous recorder hands one segment's text to the next transcription.
 CONTINUOUS_MODE = when(
     'recording_options.recording_mode', ['continuous'],
@@ -849,7 +867,7 @@ def option_availability(keys, environment=None, values=None):
                                        meta.get('option_requires', {}).get(option), environment)
         if verdict is None and get is not None:
             failing = [c for c in meta.get('option_when', {}).get(option, [])
-                       if get(c['setting']) not in c['in']]
+                       if not condition_holds(c, get(c['setting']))]
             if failing:
                 verdict = Applicability(False, True, failing[0]['reason'])
         out[option] = verdict or Applicability(True, False, '')
@@ -897,7 +915,7 @@ def option_shown_as(keys, option, values):
     if same_as is None:
         return option
     condition, other = same_as
-    return other if _getter(values)(condition['setting']) in condition['in'] else option
+    return other if condition_holds(condition, _getter(values)(condition['setting'])) else option
 
 
 def applicability(keys, values, environment=None):
@@ -913,7 +931,7 @@ def applicability(keys, values, environment=None):
     if verdict is not None:
         return verdict
     get = values if callable(values) else (lambda path: lookup(values, path.split('.')))
-    failing = [c for c in conditions_of(keys) if get(c['setting']) not in c['in']]
+    failing = [c for c in conditions_of(keys) if not condition_holds(c, get(c['setting']))]
     if not failing:
         return Applicability(True, False, '')
     hidden = any(c.get('hide') for c in failing)
@@ -1836,12 +1854,37 @@ class Misc(Section):
                              unlimited_text=QT_TRANSLATE_NOOP(
                                  'config:misc.save_recordings', 'Keep all')),
         description=(
-            'Keep this many of the latest recordings as WAV files in the recordings folder, '
+            'Keep this many of the latest recordings in the recordings folder, '
             'listed with their text and timing in index.tsv, so a wrong or slow result can be '
             'played and transcribed again.\n'
             '• 0: keeps none.\n'
             '• Unlimited (-1 in the configuration file): keeps all and never deletes one.\n\n'
-            'A recording takes about 32 KB per second of audio.'))
+            'How much space a recording takes depends on Recording quality.'))
+    # #247 (maintainer, 2026-12-22). A new key with a default: no schema step. The sizes are
+    # measured (docs/original-quality-recordings.md). `original` also decides the rate the
+    # microphone is opened at (result_thread.capture_rate); a device that gives 16 kHz only is
+    # recorded as `small` in both cases.
+    recording_quality: Literal['original', 'small'] = Field(
+        'original', title='Recording quality',
+        json_schema_extra=ui(
+            apply='live', portability=PORTABLE, tab='correction_popup', section=KEEPING_RECORDINGS,
+            display_after='misc.save_recordings', applies_when=[RECORDINGS_KEPT],
+            option_labels={
+                'original': QT_TRANSLATE_NOOP('config:misc.recording_quality', 'Original quality'),
+                'small': QT_TRANSLATE_NOOP('config:misc.recording_quality', 'Small files')},
+            option_help={
+                'original': QT_TRANSLATE_NOOP(
+                    'config:misc.recording_quality',
+                    'Keeps the sound as the microphone gives it, with the most detail when you '
+                    'listen again: about 145 to 190 MB per hour of recording.'),
+                'small': QT_TRANSLATE_NOOP(
+                    'config:misc.recording_quality',
+                    'Keeps only what the speech model needs (16 kHz): about 115 MB per hour of '
+                    'recording.')}),
+        description=(
+            'How the kept recordings are stored. Recognition is as accurate either way.\n\n'
+            'Recordings made before keep the quality they have. The next recording uses the new '
+            'choice.'))
     recordings_dir: Optional[str] = Field(
         None, title='Recordings folder', json_schema_extra=ui(apply='restart', portability=MACHINE,
             path='directory', env='WHISPER_RECORDINGS_DIR', default_from='recordings_dir',

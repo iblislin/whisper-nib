@@ -1,0 +1,219 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+#246: one queue of model downloads for the whisper.cpp list, the CT2 list and the preview files.
+The queue itself, and the whisper.cpp controller and list over it (the CT2 ones in
+tests/test_ct2_model_list.py, the preview's button in tests/test_preview_needs.py): order, cancel
+of a waiting and of the running one, a failure or a full disk that does not stop the next, the same
+file asked twice, both lists together, quitting.
+
+The release is test_models.FakeModelsRelease on 127.0.0.1; temporary folders only. Run:
+  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_download_queue
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import hashlib
+import shutil
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+sys.path.insert(0, os.path.join(REPO, 'tests'))
+from i18n_support import zh_tw_module  # noqa: E402
+zh_tw_module(globals())
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication(sys.argv)
+
+from whisperwriter import models  # noqa: E402
+from whisperwriter.download_queue import DownloadQueue  # noqa: E402
+from whisperwriter.ui import model_list  # noqa: E402
+from test_model_list import ControllerCase, pump  # noqa: E402
+from test_models import F16, Q8  # noqa: E402
+
+
+class Queue(unittest.TestCase):
+    def setUp(self):
+        self.queue, self.started = DownloadQueue(), []
+
+    def add(self, key, owner='a'):
+        return self.queue.add(owner, key, lambda: self.started.append((owner, key)))
+
+    def test_one_runs_and_the_others_follow_in_the_order_asked_whoever_asked(self):
+        for owner, key in (('a', '1'), ('b', '2'), ('a', '3')):
+            self.assertTrue(self.add(key, owner))
+        self.assertEqual(self.started, [('a', '1')])
+        self.queue.done('a', '1')
+        self.queue.done('b', '2')
+        self.assertEqual(self.started, [('a', '1'), ('b', '2'), ('a', '3')])
+
+    def test_asked_twice_it_runs_once(self):
+        for key in ('1', '2', '1', '2'):
+            self.assertTrue(self.add(key))
+        self.queue.done('a', '1')
+        self.queue.done('a', '2')
+        self.assertEqual(self.started, [('a', '1'), ('a', '2')])
+
+    def test_only_the_running_one_can_end_and_only_a_waiting_one_leaves(self):
+        self.add('1')
+        self.add('2')
+        self.queue.done('a', '2')
+        self.assertEqual(self.started, [('a', '1')])
+        self.assertFalse(self.queue.remove('a', '1'))
+        self.assertTrue(self.queue.remove('a', '2'))
+        self.queue.done('a', '1')
+        self.assertEqual(self.started, [('a', '1')])
+
+    def test_one_that_cannot_start_does_not_block_the_next(self):
+        def broken():
+            raise OSError('no')
+        self.add('1')
+        self.queue.add('a', 'broken', broken)
+        self.add('2')
+        with mock.patch('builtins.print'):
+            self.queue.done('a', '1')
+        self.assertEqual(self.started, [('a', '1'), ('a', '2')])
+
+    def test_after_quitting_began_nothing_starts(self):
+        self.add('1')
+        self.add('2')
+        self.queue.close()
+        self.queue.done('a', '1')
+        self.assertFalse(self.add('3'))
+        self.assertEqual(self.started, [('a', '1')])
+
+
+SECOND = b'F' * 3000      # the f16 file the release serves here
+
+
+class TwoFiles(ControllerCase):
+    """A release that serves both files; the first (q8_0) is held until the test lets it go."""
+
+    def setUp(self):
+        super().setUp()
+        self.slow_model()
+        real = self.gh.route
+        self.gh.route = lambda h: (self.gh._send(h, SECOND) if h.path == '/blob/2' else real(h))
+        first = self.gh.sums.split(b'\n')[0]
+        self.gh.sums = first + f'\n{hashlib.sha256(SECOND).hexdigest()}  {F16}\n'.encode()
+        self.gh.release['assets'][1]['size'] = len(SECOND)
+        self.gh.release['assets'][3]['size'] = len(self.gh.sums)
+
+
+class Controller(TwoFiles):
+    def setUp(self):
+        super().setUp()
+        self.listed()
+
+    def start_two(self):
+        self.assertTrue(self.ctl.download('q8_0'))
+        self.assertTrue(self.ctl.download('f16'))
+        self.assertEqual((self.ctl.download_key, self.ctl.queued('f16')), ('q8_0', True))
+
+    def finished(self, *names):
+        self.assertTrue(pump(lambda: self.files() == sorted(names)
+                             and self.ctl.download_key is None))
+
+    def test_the_next_one_starts_when_the_first_is_done(self):
+        self.start_two()
+        self.let_it_finish()
+        self.finished(Q8, F16)
+        self.assertEqual([os.path.basename(p) for p in self.installed], [Q8, F16])
+
+    def test_cancelling_the_running_one_starts_the_next(self):
+        self.start_two()
+        self.ctl.cancel()
+        self.let_it_finish()
+        self.finished(F16)
+
+    def test_a_failure_keeps_its_error_and_the_next_one_runs(self):
+        self.gh.sums = self.gh.sums.replace(self.gh.sums.split()[0], b'0' * 64)
+        self.start_two()
+        self.let_it_finish()
+        self.finished(F16)
+        self.assertTrue(self.ctl.error('q8_0'))
+        self.assertIsNone(self.ctl.error('f16'))
+
+    def test_no_space_is_seen_when_its_turn_comes(self):
+        asked = []
+        real = shutil.disk_usage
+
+        def usage(folder):
+            asked.append(self.ctl.download_key)
+            found = real(folder)
+            if self.ctl.download_key == 'f16':
+                return found._replace(free=0)
+            return found
+        with mock.patch('whisperwriter.models.shutil.disk_usage', usage), \
+                mock.patch.object(models.download_model, '__defaults__',
+                                  (None, None, None, usage, None, None)):
+            self.start_two()
+            self.assertNotIn('f16', asked)          # not looked at when it was queued
+            self.let_it_finish()
+            self.finished(Q8)
+        self.assertIn('磁碟空間', self.ctl.error('f16'))
+
+    def test_quitting_with_one_waiting_starts_nothing_more(self):
+        self.start_two()
+        self.ctl.shutdown()
+        self.let_it_finish()
+        self.assertTrue(pump(lambda: self.ctl.download_key is None))
+        self.assertFalse(self.ctl.queued('f16'))
+        self.assertNotIn(F16, self.files())
+
+
+class List(TwoFiles):
+    def setUp(self):
+        super().setUp()
+        self.panel = model_list.ModelList(path_value=lambda: None)
+        self.addCleanup(self.panel.deleteLater)
+        self.panel.set_controller(self.ctl)
+        self.listed()
+
+    def test_a_queued_row_says_so_has_cancel_and_no_delete(self):
+        path = self.put(F16, b'damaged')
+        self.panel.button('q8_0').click()
+        self.ctl._set_check('f16', models.LocalCheck('mismatch', path))
+        self.panel.refresh()
+        self.panel.button('f16').click()                    # download it again: it waits
+        self.assertEqual(self.panel.row_state('f16'), 'waiting')
+        self.assertEqual(self.panel.status_text('f16'), '排隊中')
+        self.assertEqual(self.panel.button('f16').text(), '取消')
+        self.assertTrue(self.panel.button('f16').isEnabled())
+        self.assertTrue(self.panel.delete_button('f16').isHidden())
+        self.panel.button('f16').click()
+        self.assertEqual(self.panel.row_state('f16'), 'mismatch')
+        self.assertEqual(self.ctl.download_key, 'q8_0')     # the running one was not touched
+        self.let_it_finish()
+        self.assertTrue(pump(lambda: self.installed))
+
+    def test_the_second_list_shares_the_queue(self):
+        other = self.controller()
+        other.queue = self.ctl.queue
+        other.listing = self.ctl.listing
+        other.client = self.ctl.client
+        self.assertTrue(self.ctl.download('q8_0'))
+        self.assertTrue(other.download('f16'))
+        self.assertIsNone(other.download_key)
+        self.assertTrue(other.queued('f16'))
+        self.let_it_finish()
+        self.assertTrue(pump(lambda: self.files() == [F16, Q8] and other.download_key is None
+                             and self.ctl.download_key is None))
+
+
+class Wiring(unittest.TestCase):
+    def test_main_shares_one_queue_and_closes_it_on_the_way_out(self):
+        import inspect
+        from whisperwriter import main
+        setup = inspect.getsource(main.WhisperWriterApp.setup_model_download)
+        self.assertEqual(setup.count('queue=self.download_queue'), 2)
+        self.assertIn('queue.close()', inspect.getsource(main.WhisperWriterApp.cleanup))
+
+
+if __name__ == '__main__':
+    unittest.main()

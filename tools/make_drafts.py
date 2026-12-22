@@ -148,7 +148,7 @@ def main():
     hotwords = hotwords_text(cfg.get('model_options', {}).get('common', {}).get('hotwords'))
     post_processing = cfg.get('post_processing', {})
 
-    wavs = sorted(f for f in os.listdir(args.audio_dir) if f.endswith('.wav'))
+    wavs = sorted(f for f in os.listdir(args.audio_dir) if f.endswith(('.wav', '.flac')))
     done = already_done(args.out)
     todo = [w for w in wavs if w not in done]
     print(f"total={len(wavs)} already_done={len(wavs) - len(todo)} todo={len(todo)}", flush=True)

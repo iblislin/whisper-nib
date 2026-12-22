@@ -1,7 +1,8 @@
 # Dictation on Wayland: design for 0.3.4 (#49)
 
-2026-12-16. Step 1 of section 11 is built, the rest is design. The facts behind it are measured in
-[`research/wayland-input.md`](research/wayland-input.md), the working sketches are in
+2026-12-16; section 11 says what is built. The facts behind it are measured in
+[`research/wayland-input.md`](research/wayland-input.md) and, for the hotkey portal,
+[`research/wayland-shortcuts.md`](research/wayland-shortcuts.md), the working sketches are in
 [`tools/wayland-probe/`](../tools/wayland-probe/). What was **not** measured is marked (assumed).
 
 ## 1. Goal and borders
@@ -292,8 +293,24 @@ whatever is set while an X11 window has the focus, also by a second `wl-copy --p
    *Recording options*, shown only once the desktop has answered that it offers the portal; the
    state, "Set up" / "Ask again", and GNOME's words before its dialog. GNOME and KDE paste without
    `xdotool` once it is set up. Not measured on a real desktop yet.
-8. **The hotkey portal**, the `.desktop` file, `auto`; GNOME and Hyprland are complete.
-9. **Texts**: notice, README, release notes, `linux-appimage.md`; `check.py` drives the program.
+8. **The hotkey portal**, the `.desktop` file. Built: `wayland/shortcut.py`, `desktop_entry.py`, and the
+   hotkey half of `ui/wayland_block.py`. Checked with the program on GNOME 51.2 (`tools/gnome-test`)
+   and, `shortcut.py` alone, on KWin 6.8.4; Hyprland with this code is not. Different from the sections
+   above:
+   - No third backend in `key_listener.py` and no new value of `input_backend`: the settings window
+     still records keys through the X11 listener, so both run, and `KeyListener.leave_to_desktop()` takes
+     the chords the portal holds out of the listener. Pressing "Set up" is the choice. `auto` is
+     unchanged, so X11 sessions and Windows are.
+   - Each chord has an id of its own (Hyprland: one, `dictate`), because the desktops ignore a new
+     `preferred_trigger` for an id they know. Another key in our settings therefore needs "Set up" again.
+   - Two more states: `listener` (KDE with modifiers, evdev: nothing to set up) and `no_key` (the
+     desktop has the shortcut and no key for it; always so on Hyprland until the first press).
+   - The repeat window is 0.7 s for a modifier alone and 2 s for a key that reports its release.
+   - A paste permission given before the `.desktop` file existed is asked for again right after it was
+     written: the desktop keeps permissions by name (`RemoteKeys.ask_by_name`).
+   - In "hold", a press during a recording ends it. That is what makes the right Ctrl usable on GNOME.
+9. **Texts**: the notice, README and `linux-appimage.md`. Built. `check.py` does not drive the program
+   yet, and there is no "Test" button.
 
 Steps 1 to 5 help without asking the user anything. If time runs out, 0.3.4 can stop after any of
 them.
@@ -301,7 +318,7 @@ them.
 ## 12. Defaults chosen (2026-12-16; the maintainer may still change them)
 
 1. The program writes `whispernib.desktop` only when the user presses "Set up" for the hotkey, with a
-   sentence that says so.
+   sentence that says so (the button's tooltip, by the rule of #237).
 2. GNOME: the session, and so the indicator, is open only during a dictation.
 3. KDE: nobody is moved by the program. Who already allowed `xdotool` keeps it until they press "Set
    up"; new users are led to the portal.

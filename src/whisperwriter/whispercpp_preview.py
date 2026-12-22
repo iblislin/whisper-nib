@@ -61,6 +61,7 @@ NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
 NO_PREVIEW_AT_ALL = frozenset({OTHER_LANGUAGE, DIED_IN_USE})
 
 ERR_MEMORY, ERR_ADAPTER = -4, -7            # enum whisper_stream_status
+NO_ANSWER = 'no_answer'                     # 'status' of WhisperCppServer.stream_info: none in time
 
 
 class State(NamedTuple):
@@ -141,6 +142,7 @@ class StartupLog:
     Attributes:
         step (str | None): the step being allocated; None before the first and between two.
         done (list[str]): the steps that were allocated.
+        ready (bool): the server's last word was that the preview is ready.
         failed (tuple[int, str] | None): (code, step) of the server's own failure line.
         unsupported (bool): the server does not know the flag (it then exits, with status 0).
     """
@@ -148,6 +150,7 @@ class StartupLog:
     def __init__(self):
         self.step = None
         self.done = []
+        self.ready = False
         self.failed = None
         self.unsupported = False
 
@@ -166,6 +169,7 @@ class StartupLog:
             self.done.append(step)
         elif ready:
             self.step = None
+            self.ready = True
         else:
             self.failed = (int(code), failed_step)
 
@@ -184,9 +188,17 @@ def state_of_death(log, timed_out=False):
     return State(False, TIMED_OUT if timed_out else CRASHED, step=log.step)
 
 
-def state_of_info(info):
-    """The State for the answer of GET /stream/info (WhisperCppServer.stream_info)."""
+def state_of_info(info, log=None):
+    """The State for the answer of GET /stream/info (WhisperCppServer.stream_info).
+
+    `log`: the StartupLog of a server that is running. It decides when no answer came in time, as on a
+    slow computer: the server writes how its stream ended ("ready", or the failure) before it opens
+    its port, so the word is there already and nobody has to wait or to ask again."""
     status, api = info.get('status'), info.get('api')
+    if status == NO_ANSWER:
+        if log is not None and log.failed is not None:
+            return _reported(*log.failed)
+        return State(True) if log is not None and log.ready else State(False, FAILED)
     if status == 'ready' and isinstance(api, int) and api >= MIN_API:
         return State(True)
     if status == 'failed':
@@ -199,7 +211,7 @@ def serves_preview(info):
     answer: our fork says 'off' and its API version, a stock server has no such route. None when
     the server could not be asked."""
     status, api = info.get('status'), info.get('api')
-    if status == 'failed':
+    if status in (NO_ANSWER, 'failed'):
         return None
     return status == 'off' and isinstance(api, int) and api >= MIN_API
 

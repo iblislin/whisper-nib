@@ -26,7 +26,7 @@ from i18n_support import zh_tw_module  # noqa: E402
 zh_tw_module(globals())   # rc.4 wave F: these tests pin the zh-TW wording, now the translation
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
@@ -82,8 +82,18 @@ def patched_config(testcase, **overrides):
 def window(testcase, **overrides):
     patched_config(testcase, **overrides)
     w = sw.SettingsWindow()
-    testcase.addCleanup(w.deleteLater)
+    testcase.addCleanup(dispose, w)
     return w
+
+
+def dispose(widget):
+    """Hide and really delete a window now. deleteLater() alone waits for an event loop that
+    unittest never runs: the 35 windows of this module (37,000 widgets) then all went at the first
+    `qWait` of a later test, which took 38 s, because Qt's time for it grows with the square of
+    their number (#259: one window takes 0.04 s)."""
+    widget.hide()
+    widget.deleteLater()
+    APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def flush(w):
@@ -737,7 +747,7 @@ class PopupRows(unittest.TestCase):
         with mock.patch.dict(os.environ, {cp.RECORDINGS_DIR_ENV: tmp}), \
                 mock.patch.object(cp, 'active_window_id', return_value='0x1'):
             popup = cp.CorrectionPopup()
-            self.addCleanup(popup.deleteLater)
+            self.addCleanup(dispose, popup)
             popup.open_popup()
             APP.processEvents()
             self.assertGreater(popup.list.count(), cp.VISIBLE_ROWS)

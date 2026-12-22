@@ -169,7 +169,7 @@ def main():
         sys.exit(1)
 
     try:
-        wavs_present = ({f for f in os.listdir(AUDIO_DIR) if f.endswith('.wav')}
+        wavs_present = ({f for f in os.listdir(AUDIO_DIR) if f.endswith(('.wav', '.flac'))}
                          if os.path.isdir(AUDIO_DIR) else set())
         existing_rows = load_jsonl_rows(DRAFTS)
         existing_by_wav = {r['wav']: r for r in existing_rows if 'wav' in r}

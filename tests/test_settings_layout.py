@@ -248,10 +248,11 @@ class RecordingMode(unittest.TestCase):
         w = env_window(self, WIN)
         with_hint = [p for p, s in w.settings.items() if s.field.hint()]
         with_option_help = [p for p, s in w.settings.items() if s.meta.get('option_help')]
-        # control: recording_mode, (#51) compute_type and (#255) the status window's style and its
-        # waveform declare option_help; the style's is on its cards, not in a line under them
+        # control: recording_mode, (#51) compute_type, (#247) recording_quality and (#255) the status
+        # window's style and its waveform declare option_help; the style's is on its cards, not in a
+        # line under them
         self.assertEqual(sorted(with_option_help),
-                         ['misc.status_style', 'misc.status_waveform',
+                         ['misc.recording_quality', 'misc.status_style', 'misc.status_waveform',
                           'model_options.local.compute_type', self.PATH])
         self.assertEqual(sorted(with_hint + ['misc.status_style']), sorted(with_option_help))
 

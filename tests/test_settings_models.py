@@ -126,6 +126,7 @@ class H1WidgetsByRule(unittest.TestCase):
                             'recording_options.max_duration',    # 0.2.1 #60
                             'recording_options.normalise_audio',    # #83
                             'misc.transcripts_low_priority',    # #79
+                            'misc.recording_quality',    # #247
                             'correction_popup.history_length',
                             'model_options.whispercpp.device'})    # rc.6 item 6: was use_gpu
         for path, entry in reference.items():
@@ -251,6 +252,7 @@ CONTROLLERS = {
     'misc.status_indicator': (True, False),      # rc.8 item 4: greys the status window position
     'model_options.local.model_path': (None, '/models/r3.2'),   # greys the Model size
     'misc.whisper_stream_preview': (False, True),       # #208: hides the preview's model precision
+    'misc.save_recordings': (0, 5),                     # #247: greys the recording quality
     'misc.status_style': ('bar', 'ring'),               # #255: which parts a style has
     'misc.status_style_custom': (False, True),          # #255: hides the parts
     'misc.status_ripples': (True, False),               # #255: greys what shapes them
@@ -266,8 +268,10 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
         w = window(self)
         # #208: with the preview on, only the settings that share a dependent with it are varied: a
         # whole second product doubled this test to several minutes on the shared runner
-        # (#255: the same for the style of the status window and its parts)
+        # (#255: the same for the style of the status window and its parts; #247: the number of
+        # recordings kept shares its one dependent with no other controller)
         alone = [
+            ({'misc.save_recordings'}, set()),
             ({'misc.whisper_stream_preview'},
              {'misc.status_indicator', 'model_options.use_api', 'model_options.local.backend',
               'model_options.whispercpp.device'}),
@@ -290,7 +294,7 @@ class I1EnabledStateIsApplicability(unittest.TestCase):
                 self.assertEqual(setting.field.isHidden(), expected.hidden, where)
                 if not expected.hidden:
                     self.assertEqual(setting.field.control.isEnabled(), expected.applies, where)
-        self.assertEqual(len(combos), 512 + 16 + 14)
+        self.assertEqual(len(combos), 512 + 16 + 1 + 14)
 
 
 def ui_error(w, path):

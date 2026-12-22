@@ -275,7 +275,10 @@ Steps, in this order (the test records the order):
    **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.
-5. `ConfigManager.initialize()`, then `_prepare_api_key()` (#48: moves a plaintext key of an
+5. `ConfigManager.initialize()`, then, except for a guest, `shipped_files.repair()` (#252: a whisper.cpp
+   path that does not exist gives way to the shipped file, before any engine is built; a failed build
+   with whisper-server missing and none shipped is notified with the missing-file text instead of
+   `ENGINE_FAILED`), then `_prepare_api_key()` (#48: moves a plaintext key of an
    earlier version into the credential store and warms the key cache; it reads the configuration
    and never raises), then `models.ensure_models_dir()` (0.2.1 #63: the models folder
    exists from the start; a failure is printed, never raised).
@@ -538,7 +541,8 @@ then `engine ready` or `engine failed` (§9.1). They are always on: six lines pe
 strongest apply level among the changed settings (`'live'`, `'reload_backend'`, `'restart'`).
 The three checks are independent of each other:
 
-- path `recording_options.activation_key` present → `key_listener.update_activation_keys()` then
+- path `recording_options.activation_key` present → `key_listener.update_activation_keys()`, then (#49
+  step 8, only where there is one) `shortcut_keys.chords_changed(<the chords>)`, then
   `settings_window.show_activation_keys()`;
 - path `misc.status_indicator` present → `self.apply_status_indicator()`;
 - `level == 'reload_backend'` → `self.reload_backend()`;
@@ -632,7 +636,8 @@ fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — t
 error text until the failing model has been checked, then `model_check.failure_text()` of the
 checked model; `redownload` is true only for a catalogue model that is not known to be intact),
 `path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
-Status page's hint, [] when nothing is missing), `preview_problem` (#208: why there is
+Status page's hint, [] when nothing is missing; #252: a path that does not exist but has a shipped file
+(`shipped_files`) is not missing), `preview_problem` (#208: why there is
 no live preview, only for a reason a click can help with or a preview that was tried and failed (#235), or that it runs as q8_0 instead of f16, in
 words; '' when there is nothing to say; since #235 found by a worker through `_run_off_gui`, asked again when the options, the preview's
 switch, the status window's or the engine changed and otherwise every `PREVIEW_PROBLEM_KEEP_S`, the last answer meanwhile:
@@ -664,7 +669,8 @@ there is no backend or no listener attribute), `activation_keys` (the configured
 `x = {'model_options': options}` when the options section is non-empty, **else the empty section
 itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper); `windows_on` (#236):
 `wayland.session.windows_on(QApplication.platformName())`, `'xwayland'` or `'wayland'` in a Wayland
-session, else none.
+session, else none; `shortcut` (#49 step 8): `'<state>'` or `'<state> (<reason>)'` of
+`shortcut_keys.status`, none where there is no `shortcut_keys` (X11, Windows, a guest).
 
 ### 12.3 `note_status(status)`
 
@@ -742,7 +748,9 @@ offered to the status page as the fact `last_api_timing`.
   section>), log=ConfigManager.console_print)`; exceptions (which stop an update) propagate. Runs
   on the download worker's thread.
 - `setup_model_download()`: `model_controller = ModelController(updater.client_from_environment,
-  self.notify, self.on_model_installed, parent=self)` — the client factory is passed **uncalled**.
+  self.notify, self.on_model_installed, parent=self, queue=self.download_queue)` — the client
+  factory is passed **uncalled**. `download_queue` (#246, one `DownloadQueue`) is shared with the
+  CT2 controller, and `cleanup()` closes it so that nothing more starts on the way out.
 - `on_model_installed(path)`: if `use_api` is truthy or `model_options.local.backend` is not
   `'whispercpp'`, do nothing (the file waits in the models folder). Otherwise
   `self.reload_backend()` only when `path` is the model now in use:

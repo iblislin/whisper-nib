@@ -484,19 +484,20 @@ class RecIndicator(QWidget):
         self._water_brush = None                     # (key, brush) of the last frame, see _join_brush
         self._water_tick = None                      # the frame the last band repaint asked for
         self._logo_cache = None                      # (key, pixmap) of the engraved logo, see _paint_label
+        self._icon_cache = None                      # (key, pixmap) of the Phosphor icon, the same
         # The font is registered and applied now, before any label or box can be shown, so the very
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
         self._box.setFont(transcript_font(self._transcript_font_source()))
 
     def _looping(self, start, end, ms):
-        """An endless animation from start to end in ms that repaints the badge."""
+        """An endless animation from start to end in ms that repaints the badge's icon."""
         animation = QVariantAnimation(self)
         animation.setStartValue(start)
         animation.setEndValue(end)
         animation.setDuration(ms)
         animation.setLoopCount(-1)
-        animation.valueChanged.connect(self.update)
+        animation.valueChanged.connect(self._breathe)
         return animation
 
     def text(self):
@@ -883,10 +884,10 @@ class RecIndicator(QWidget):
                 if not changed.isEmpty():
                     self.update(changed)
             return
-        if self.water_animating() and self.pulse.state() != QAbstractAnimation.Running:
+        if self.water_animating() and not self._levels_dirty:
             # the drifting join edge (#192): a frame of WATER_FPS, repainting only the band it
-            # lives in, from this timer (no timer of its own); while the icon pulses the label is
-            # repainted about twice as often anyway and those paints carry it
+            # lives in, from this timer (no timer of its own); new levels repaint the whole label
+            # anyway and that paint carries it
             frame = math.floor(self.water_time() * WATER_FPS)
             if frame != self._water_tick:
                 self._water_tick = frame
@@ -1176,10 +1177,23 @@ class RecIndicator(QWidget):
 
     # -- painting ------------------------------------------------------------------------
 
+    def icon_area(self):
+        """The whole pixels around the Phosphor icon: all that one step of its breath changes."""
+        size, left = self._icon_px(), round(LABEL_PADDING_EM[1] * self._em())
+        area = QRectF(left, (self.height() - size) / 2, size, size)
+        return area.adjusted(-1, -1, 1, 1).toAlignedRect()
+
+    def _breathe(self, *_):
+        """One step of the icon's breath, about 60 a second. Only the icon is painted again (#260):
+        the whole label, with its 100 bars, cost twice what the waveform itself does."""
+        self.update(self.icon_area())
+
     def paintEvent(self, event):
+        only_icon = (self.pulse.state() == QAbstractAnimation.Running
+                     and self.icon_area().contains(event.region().boundingRect()))
         if self._hover <= 0.0:
             painter = QPainter(self)
-            self._paint_label(painter)
+            self._paint_label(painter, only_icon)
             painter.end()
             return
         # Under the pointer (#11) the WHOLE label fades as one group, like CSS `opacity`: drawn
@@ -1187,7 +1201,7 @@ class RecIndicator(QWidget):
         # add up to 44 % where they overlap), then laid over the translucent window.
         layer = self._hover_layer()
         group = QPainter(layer)
-        self._paint_label(group)
+        self._paint_label(group, only_icon)
         group.end()
         painter = QPainter(self)
         painter.setOpacity(self.hover_opacity())
@@ -1215,15 +1229,18 @@ class RecIndicator(QWidget):
             fill.setAlphaF(fill.alphaF() * self.background_opacity())
         return fill
 
-    def _join_brush(self, join):
+    def _join_brush(self, join, only_icon=False):
         """The label's brush while the box is shown: the box's colour on the shared edge, fading
         into the label's own colour along the drifting edge of ui/water_edge.py (#93, #192), as it
-        is at `water_time()`, taken down to a whole frame of WATER_FPS. The icon's pulse repaints
-        the label four times as often as that, and the edge moves a fraction of a pixel between two
-        frames, so a paint inside the same frame reuses the last brush."""
+        is at `water_time()`, taken down to a whole frame of WATER_FPS. The label is repainted more
+        often than that, and the edge moves a fraction of a pixel between two frames, so a paint
+        inside the same frame reuses the last brush. So does a paint of the icon alone (`only_icon`),
+        whatever the frame: the edge reaches the icon, and one part of it must not run ahead."""
         tick = math.floor(self.water_time() * WATER_FPS)
         key = (tick, self.width(), self.height(), self.devicePixelRatioF(), join.edge,
                join.box.rgba(), join.label.rgba())
+        if only_icon and self._water_brush is not None and self._water_brush[0][1:] == key[1:]:
+            return self._water_brush[1]
         if self._water_brush is None or self._water_brush[0] != key:
             brush = self._water.brush(tick / WATER_FPS, self.width(), self.height(),
                                       self.devicePixelRatioF(), join.edge, join.box, join.label)
@@ -1258,8 +1275,18 @@ class RecIndicator(QWidget):
             self._logo_cache = (key, icons.engraved_logo_pixmap(height, dpr, ink, WHITE))
         return self._logo_cache[1]
 
-    def _paint_label(self, painter):
-        """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
+    def _phosphor_icon(self, size, dpr):
+        """The label's Phosphor icon, kept from one paint to the next: it is read from a file."""
+        key = (self._icon_name, size, dpr, _rgba(self._icon_color).rgba())
+        if self._icon_cache is None or self._icon_cache[0] != key:
+            self._icon_cache = (key, icons.pixmap(self._icon_name, size, _rgba(self._icon_color), dpr))
+        return self._icon_cache[1]
+
+    def _paint_label(self, painter, only_icon=False):
+        """The label: fill, icon, text and waveform, at their own opacities (not the fade).
+        `only_icon`: nothing but the icon's area is painted again (its breath), so what lies right
+        of the icon is left out. A round label has no such icon: its own parts are clipped by the
+        region that RoundFace.tick asked for."""
         if self._style.round:
             self._paint_round(painter)
             return
@@ -1273,7 +1300,7 @@ class RecIndicator(QWidget):
         # rounded corners the translucent window stays fully transparent.
         painter.setPen(Qt.NoPen)
         join = self.join_edge()
-        painter.setBrush(self._label_fill() if join is None else self._join_brush(join))
+        painter.setBrush(self._label_fill() if join is None else self._join_brush(join, only_icon))
         painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(),
                                       self.square_corners()))
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1291,9 +1318,11 @@ class RecIndicator(QWidget):
             else:
                 size = self._icon_px()
                 painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
-                pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
+                pm = self._phosphor_icon(size, self.devicePixelRatioF())
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             painter.restore()
+            if only_icon:
+                return
             x += self._icon_slot()[0] + round(LABEL_ICON_GAP_EM * em)
         text_color = self.text_color()
         painter.setPen(text_color)

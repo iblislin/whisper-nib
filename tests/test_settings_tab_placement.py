@@ -41,7 +41,7 @@ from whisperwriter.utils import ConfigManager  # noqa: E402
 WIN = ENVIRONMENTS['win32']
 LINUX = ENVIRONMENTS['linux (all tools)']
 
-KEEPING = ('misc.save_recordings', 'misc.recordings_dir')
+KEEPING = ('misc.save_recordings', 'misc.recording_quality', 'misc.recordings_dir')    # quality: #247
 COMPATIBILITY = ('post_processing.paste_key_hold_ms',)    # #184: the end of the Misc page
 FEEDBACK = ('misc.noise_on_completion', 'misc.status_indicator', 'misc.status_position',   # rc.8 item 4
             'misc.status_style', 'misc.status_style_custom', 'misc.status_waveform',    # #255
@@ -116,6 +116,7 @@ class CorrectionTab(unittest.TestCase):
             ('field', 'correction_popup.history_length'),
             ('header', '錄音保存'),
             ('field', 'misc.save_recordings'),
+            ('field', 'misc.recording_quality'),    # #247
             ('field', 'misc.recordings_dir'),
         ])
 
@@ -196,8 +197,7 @@ class RecordingTab(unittest.TestCase):
         w = env_window(self, LINUX)
         self.assertEqual(tab_order(w, 'recording_options')[-16:][0], ('header', '提示'))
         self.assertEqual(
-            [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-2:],
-            ['misc.save_recordings', 'misc.recordings_dir'])
+            [p for k, p in tab_order(w, 'correction_popup') if k == 'field'][-3:], list(KEEPING))
 
     def test_the_settings_are_in_the_window_once(self):
         self.assertEqual(len([p for p in self.w.settings if p == 'misc.save_recordings']), 1)

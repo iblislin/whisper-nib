@@ -6,6 +6,8 @@ The gateway's HTTP application: docs/api/openapi.yaml in front of a decoding ups
     GET  /health                    public: status, our version, capabilities, ready (and, when
                                     WHISPERNIB_ACCOUNTS_URL is set, where to sign in, #48)
     GET  /v1/models                 the upstream's models (key required)
+    GET  /v1/capabilities           version, models and the optional interfaces (key required,
+                                    #181)
     POST /v1/audio/transcriptions   validate, drop what the upstream cannot honour, decode
                                     upstream, post-process when asked (#19)
 
@@ -240,6 +242,7 @@ class Usage:
     tokens: int = 0          # the output tokens (an estimate from the text), 0 if none came out
     model: str = ''          # the model that decoded, only once it did
     request_bytes: int | None = None   # the size of the uploaded file, once it was read
+    sign_in_by: int | None = None      # the key stops then unless its owner signs in again (#29)
 
 
 def server_timing_header(queue_s, decode_s):
@@ -352,6 +355,21 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
         return {'object': 'list',
                 'data': [{'id': i, 'object': 'model', 'owned_by': 'whispernib'} for i in ids]}
 
+    @app.get('/v1/capabilities')
+    async def server_capabilities(request: Request):
+        """What this key can use here. It needs a key because it names the models, which /health
+        does not. There is no `streaming_preview`: that object says a preview worker is up, and
+        none exists yet (#181, docs/server-streaming-preview.md)."""
+        principal = await authenticate(request)
+        if principal is None:
+            return unauthorised()
+        try:
+            ids = await backend.models()
+        except backends_mod.BackendError:
+            return unavailable()
+        return {'version': VERSION,
+                'transcription_models': [i for i in ids if principal.allows_model(i)]}
+
     @app.post('/v1/audio/transcriptions')
     async def transcriptions(request: Request):
         usage = Usage()
@@ -372,6 +390,10 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
             # to report.
             response.headers['Server-Timing'] = server_timing_header(usage.queue_s,
                                                                       usage.decode_s)
+        if response.status_code == 200 and usage.sign_in_by is not None:
+            # #29: this key's owner has to sign in again before this time, or the key stops
+            response.headers['X-WhisperNib-Sign-In-By'] = time.strftime(
+                '%Y-%m-%dT%H:%M:%SZ', time.gmtime(usage.sign_in_by))
         if accounting is not None:
             # Booked after the response has been sent: a slow database never slows a request.
             # A request with no key (a refused 401, the static key file, an open server) is
@@ -401,6 +423,7 @@ def create_app(settings, backend, clock=None, accounting_obj=None, telemetry_obj
         if principal is None:
             return unauthorised()
         usage.key_id = principal.key_id
+        usage.sign_in_by = principal.sign_in_by
         # Refused before the body is touched: a key over its rate costs the server nothing.
         key = limits.limit_key(principal)
         if limiter is not None:

@@ -9,6 +9,7 @@ the package stays free of it at import time on other platforms.
 One `Portal` is used by one thread at a time; it reads signals only while it waits for one.
 """
 import os
+import select
 import threading
 from collections import deque
 
@@ -36,7 +37,7 @@ class Refused(PortalError):
 
     def __init__(self, member, code):
         super().__init__(f'{member}: response {code}')
-        self.code = code
+        self.member, self.code = member, code
 
 
 def _open_session_bus():
@@ -59,17 +60,23 @@ class Portal:
     _tokens = 0
     _token_guard = threading.Lock()
 
-    def __init__(self, connection=None, app_id=APP_ID, register=True):
+    def __init__(self, connection=None, app_id=APP_ID, register=True, listen=()):
+        """listen: portal interfaces whose signals next_signal() is to give (GlobalShortcuts)."""
         from jeepney import MatchRule, message_bus
         self.conn = _open_session_bus() if connection is None else connection
         self.signals = deque(maxlen=64)
         # Kept also while a call waits for its own reply: jeepney drops what no filter wants.
-        self._filters = [self.conn.filter(MatchRule(type='signal', interface=PREFIX + name),
-                                          queue=self.signals)
-                         for name in ('Request', 'Session')]
-        for name in ('Request', 'Session'):
-            self._reply(message_bus.AddMatch(MatchRule(type='signal', interface=PREFIX + name)),
-                        'AddMatch')
+        rules = [MatchRule(type='signal', interface=PREFIX + name)
+                 for name in ('Request', 'Session') + tuple(listen)]
+        if listen:
+            # the portal's service ended or was started anew: its sessions are gone without a word
+            owner = MatchRule(type='signal', sender='org.freedesktop.DBus',
+                              interface='org.freedesktop.DBus', member='NameOwnerChanged')
+            owner.add_arg_condition(0, BUS)
+            rules.append(owner)
+        self._filters = [self.conn.filter(rule, queue=self.signals) for rule in rules]
+        for rule in rules:
+            self._reply(message_bus.AddMatch(rule), 'AddMatch')
         self.registered = register and self._register(app_id)
 
     def close(self):
@@ -146,6 +153,24 @@ class Portal:
         finally:
             if timer is not None:
                 timer.cancel()
+
+    def next_signal(self, wake):
+        """Wait without a limit for the next signal: (member, path, body); None once the socket
+        `wake` can be read, which is how another thread ends the wait. An OSError or a
+        ConnectionError means that the session bus is gone."""
+        from jeepney import HeaderFields
+        while True:
+            if self.signals:
+                message = self.signals.popleft()
+                fields = message.header.fields
+                return fields[HeaderFields.member], fields[HeaderFields.path], message.body
+            try:
+                self.conn.recv_messages(timeout=0)      # what is here already
+                continue
+            except TimeoutError:
+                pass
+            if wake in select.select([self.conn.sock, wake], [], [])[0]:
+                return None
 
     def closed(self, session):
         """Whether the portal said that `session` is closed (seen while waiting or calling)."""

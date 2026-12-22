@@ -148,6 +148,37 @@ class Recording(recording.Base):
             self.assertEqual(len(made[0]), len(script) if wants else 0)
 
 
+class AtTheRateOfTheMicrophone(recording.Base):
+    """#247: a microphone may be opened at 48 kHz; the spectrum is still made of 16 kHz frames."""
+
+    def test_a_tone_keeps_its_band_in_both_recorders(self):
+        t = np.arange(40 * 1440) / 48000
+        samples = (8000 * np.sin(2 * np.pi * 1000 * t)).astype(np.int16)
+        blocks = [samples[i:i + 1440].reshape(-1, 1) for i in range(0, len(samples), 1440)]
+        wanted = after(tone(1000))
+        self.cm.config['recording_options']['recording_mode'] = 'press_to_toggle'
+        for make in (ResultThread, ContinuousRecorder):
+            recorder = make('MODEL')
+            recorder.wants_bands = True
+            heard = []
+            recorder.bandsSignal.connect(heard.append, Qt.DirectConnection)
+
+            def stop():
+                recording.wait_until(lambda: len(heard) >= 35, 'the frames')
+                recorder.is_recording = recorder.is_running = False
+
+            recorder.is_recording = True
+            audio = recording.FakeAudio(blocks + [stop])
+            with mock.patch.object(rt_mod, 'sd', audio), \
+                    mock.patch.object(rt_mod, 'capture_rate', lambda device: 48000):
+                if make is ResultThread:
+                    recorder._record_take()
+                else:
+                    recorder._listen(self.cm.config['recording_options'])
+            self.assertLessEqual(len(heard), len(blocks), make)     # a frame a block, not three
+            self.assertEqual(heard[30].index(max(heard[30])), wanted.index(max(wanted)), make)
+
+
 class Showing(unittest.TestCase):
     def make(self, style):
         badge = RecIndicator(position_source=lambda: 'top', playful_source=lambda: False,
