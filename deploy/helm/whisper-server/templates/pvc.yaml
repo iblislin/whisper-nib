@@ -1,0 +1,39 @@
+{{- $full := include "ws.fullname" . -}}
+{{- if not .Values.keyStore.existingClaim }}
+# Kept on `helm uninstall`, as `docker compose down` keeps its volumes: delete it by hand.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $full }}-keys
+  labels:
+    {{- include "ws.labels" (list . "gateway") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.keyStore.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.keyStore.size | quote }}
+{{- end }}
+{{- if and (not .Values.modelCache.existingClaim) (ne .Values.image.variant "vulkan") }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $full }}-models
+  labels:
+    {{- include "ws.labels" (list . "backend") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.modelCache.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.modelCache.size | quote }}
+{{- end }}

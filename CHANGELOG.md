@@ -27,6 +27,8 @@ WhisperNib（0.2.2 以前叫 WhisperWriter zh-TW）這個分支自己的版本�
 - **切換頁面不再停頓，第一次打開設定頁也快很多**：在比較慢的電腦上，0.3.6-rc.1 切換頁面會停一下，第一次打開「模型」「錄音」「後處理」等設定頁更要等上一兩秒。原因是每個欄位在排版時會被問很多次「你有多高」，而每次回答都重新計算所有的顏色、重新量一遍文字；另外「錄音」頁的打字速度示範每打一個字，就讓整頁重新排版一次。現在量過的文字會留著，問大小時不再計算顏色，打字示範也不會牽動其他欄位。把程式限制在一個核心的 30 % 來模擬慢的電腦：第一次打開「錄音」頁從 1.6 秒降到 0.18 秒，「模型」頁從 0.97 秒降到 0.17 秒，「後處理」頁從 1.06 秒降到 0.09 秒；再次切回「錄音」頁從 279 毫秒降到 40 毫秒，「關於」頁從 137 毫秒降到 29 毫秒。第一次打開設定頁仍比 0.3.5 多花約 0.02 到 0.12 秒。還沒有在 Windows 上重新量過（#205）。
 - **Linux AppImage 的 CI 變快**（#241）：`main` 在原生部分的輸入改變時、以及每週兩次自己把快取填好（原生部分、smoke 用的模型、各發行版的 smoke 映像檔），tag 的執行讀得到，自己不再存快取；四個發行版的檢查改成四個 job 同時跑，測的和發佈的是同一個檔案（以 SHA-256 核對），`smoke-gate` 要四個都通過才讓 release 繼續。
 - **Windows CI：建置一次，安裝測試分成四組平行執行**（#240）：`windows-msi.yml` 的建置 job 產出所有 MSI 與 zip，安裝測試（安裝鏈、桌面捷徑、第一次安裝的畫面、從上一版升級）各在一台全新的 runner 上跑，最後由一個閘門 job 把關：任何一組失敗、被略過或不見了都是紅燈。發佈的檔案就是測試過的那些，以 SHA-256 核對。PyInstaller 的 bootloader 與 WiX 也加了快取。
+- **轉寫伺服器的 Helm chart（Kubernetes）**（#42，尚未發佈）：`deploy/helm/whisper-server/` 安裝的內容和 Compose 專案一樣：gateway、一個指定使用一張 GPU 的後端，以及選用的帳號服務、經由叢集 ingress 的 HTTPS、OpenTelemetry Collector。金鑰和密碼只來自你事先建立的 Kubernetes Secret；每個 pod 都以 UID 10001、不帶任何 capability 執行；NetworkPolicy 讓只有 gateway 連得到後端，後端連不出去。安裝、升級與退版的步驟在 `deploy/helm/README.md`。CI 在 chart 或伺服器有變動時，在 kind 叢集上用 CPU 實際安裝一次；**還沒有在有 GPU 的叢集上跑過**。release 流程會打包並檢查 chart，但要維護者把 repository 變數 `PUBLISH_HELM_CHART` 設成 `true` 才會附到 release 上。
+- **Compose 的遙測：`OTEL_EXPORTER_OTLP_COMPRESSION` 現在傳得到 Collector**：README 說把它設成 `gzip` 可以壓縮送往遠端的資料，但 `compose.otel.yaml` 沒有把這個變數傳進 Collector，寫在 `.env` 裡沒有任何效果。現在會傳進去，預設仍然是不壓縮（`none`）。
 
 ## 0.3.6-rc.1
 
