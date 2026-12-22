@@ -559,6 +559,20 @@ class TheInstallation(Case):
         patch = mock.patch.object(update_toast.Notice, 'clear', lambda _self: self.cleared.append(1))
         patch.start()
         self.addCleanup(patch.stop)
+        self.said = []                              # (the real one would wait for a click)
+        patch = mock.patch.object(update_ui.Modal, 'message', lambda *a: self.said.append(a[2]))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.end_installation)      # first of all: the stand-ins are still there
+
+    def end_installation(self):
+        """Also after a failed test: no worker goes on into the next one (#136)."""
+        self.rest.set()
+        self.ctl.cancel()                           # one that waits for its answer gets it
+        for thread in threading.enumerate():
+            if isinstance(thread, updater.Worker):
+                thread.join(20)
+                self.assertFalse(thread.is_alive())
 
     def did(self, what):
         self.order.append(what)
@@ -652,15 +666,13 @@ class TheInstallation(Case):
         def broken():
             raise RuntimeError('half way')
         self.ctl.prepare_exit = broken
-        said = []
-        with mock.patch.object(update_ui.Modal, 'message', lambda *a: said.append(a[2])), \
-                mock.patch.object(sys, 'excepthook', lambda *_a: None), \
+        with mock.patch.object(sys, 'excepthook', lambda *_a: None), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.download()
             assert_within(self, lambda: self.quits, 'the program to quit')
         self.assertNotIn('msiexec', self.order)
         self.assertFalse(self.pending_file())
-        self.assertEqual(len(said), 1)
+        self.assertEqual(len(self.said), 1)
 
     def test_a_failed_start_takes_the_notification_away(self):
         self.launch_error = OSError('refused')

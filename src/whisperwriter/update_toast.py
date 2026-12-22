@@ -7,8 +7,8 @@ small window, for half a minute.
 
 A tray balloon goes away with the tray icon, so with the process. A toast belongs to the system: it
 is shown through the Windows Runtime (`ToastNotificationManager`), called with ctypes, because the
-program ships no WinRT package and a PowerShell script or a helper program looks like malware to
-an antivirus (#77). `scenario="reminder"` keeps it on the screen until it is closed; Windows honours
+program ships no WinRT package and a script or a helper program looks like malware to an antivirus
+(#77). `scenario="reminder"` keeps it on the screen until it is closed; Windows honours
 that only for a toast with a button, hence 「關閉」.
 
 - A toast needs an application id (AUMID) that Windows knows. An unpackaged program registers one
