@@ -171,7 +171,9 @@ accounts:
 The pod then needs HTTPS to the provider all the time, not only while somebody signs in: allow it if
 your cluster restricts egress. Do not keep a copy of this Secret beside a backup of the key store.
 To switch it off, take `recheck: true` out of `providers.yaml` first and let the account service start
-once (that lifts the time limits), then set `enabled: false`.
+once (that lifts the time limits of everybody who has access then), then set `enabled: false`. The
+`keyctl` commands of the Compose README run in the gateway container:
+`kubectl -n whisper exec deploy/whisper-server-gateway -c gateway -- python -m gateway.keyctl list`.
 
 ### Is sign-in down?
 

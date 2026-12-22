@@ -14,13 +14,14 @@ security property the tests break on purpose:
     verify              signature (RS256 only, keys from the provider's JWKS), issuer, audience,
                         expiry, `sub` and the `nonce` must all check out
     Provider.admits     the claims must satisfy EVERY gate of the provider (tenant, group, ...)
-    Provider.judge      the same question for a re-check, where "cannot tell" is an answer too
+    Provider.judge      the same question for a re-check, which tells proof of a loss from silence
 
 An identity is (provider id, `sub`). Nothing here logs; an OidcError carries a short fixed `code`
 and never a token, a code, a claim value or the client secret.
 """
 import base64
 import hashlib
+import json
 import time
 from dataclasses import dataclass, field
 
@@ -52,15 +53,11 @@ class RefreshError(OidcError):
         refused      the provider says no to this token (invalid_grant, consent_required)
         interaction  the provider wants the person to sign in again
         provider     it could not be asked, or it refuses US (an expired client secret): says
-                     nothing about the owner
+                     nothing about the owner"""
 
-    `spent`: the request may have reached the provider without its answer reaching us, so a
-    provider that rotates refresh tokens may have replaced the one we hold."""
-
-    def __init__(self, code, kind, spent=False):
+    def __init__(self, code, kind):
         super().__init__(code)
         self.kind = kind
-        self.spent = spent
 
 
 @dataclass(frozen=True)
@@ -113,15 +110,30 @@ class Provider:
         return bool(self.gates) and all(gate.passes(claims) for gate in self.gates)
 
     def judge(self, claims):
-        """'admitted', 'lost', or 'unknown': the only gates that fail are about a claim the
-        provider left out for its length, so the token does not say."""
+        """What the token says about the gate:
+
+            admitted   every gate passes
+            lost       a claim is there and does not satisfy its gate: proof
+            overage    the claim was left out for its length, which the token says
+            missing    the claim is not there and nothing says why: the person may be in no
+                       group, or this kind of token may simply not carry the claim"""
         if self.admits(claims):
             return 'admitted'
-        failed = [gate for gate in self.gates if not gate.passes(claims)]
-        if failed and all(gate.claim not in claims and overaged(claims, gate.claim)
-                          for gate in failed):
-            return 'unknown'
-        return 'lost'
+        absent = []
+        for gate in self.gates:
+            if gate.passes(claims):
+                continue
+            if isinstance(claims.get(gate.claim), (str, list)):
+                return 'lost'
+            absent.append(gate)
+        return 'overage' if absent and all(overaged(claims, g.claim) for g in absent) \
+            else 'missing'
+
+    def gate_fingerprint(self):
+        """A short text that changes when the gate's configuration does (and not with the order
+        in which it is written)."""
+        gates = sorted([g.claim, g.equals or '', *sorted(g.contains_any)] for g in self.gates)
+        return hashlib.sha256(json.dumps(gates).encode('utf-8')).hexdigest()
 
 
 def pkce_challenge(verifier):
@@ -248,7 +260,7 @@ class OidcClient:
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
             raise RefreshError('refresh_unreachable', 'provider')
         except httpx.HTTPError:
-            raise RefreshError('refresh_no_answer', 'provider', spent=True)
+            raise RefreshError('refresh_no_answer', 'provider')
         try:
             body = response.json()
         except ValueError:
@@ -256,7 +268,7 @@ class OidcClient:
         if response.status_code == 200:
             tokens = self._tokens(body)
             if tokens is None:
-                raise RefreshError('refresh_invalid', 'provider', spent=True)
+                raise RefreshError('refresh_invalid', 'provider')
             return tokens
         if 400 <= response.status_code < 500:
             error = body.get('error') if isinstance(body, dict) else None
@@ -265,7 +277,7 @@ class OidcClient:
             if error in ('interaction_required', 'login_required'):
                 raise RefreshError('refresh_interaction', 'interaction')
             raise RefreshError('refresh_client_refused', 'provider')
-        raise RefreshError('refresh_unavailable', 'provider', spent=True)
+        raise RefreshError('refresh_unavailable', 'provider')
 
     # ---- the ID token ----------------------------------------------------------------------
 

@@ -627,8 +627,7 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             if first_in_window('denied', provider.id, claims['sub']):
                 audit(actor, 'sign_in', provider.id, result='denied')
             log.info('sign-in provider=%s result=denied', provider.id)
-            if provider.judge(claims) == 'lost':
-                rechecks.gate_lost((provider.id, claims['sub']))
+            rechecks.sign_in_refused((provider.id, claims['sub']), claims)
             return refuse(403)
         audit(actor, 'sign_in', provider.id, result='ok')
         log.info('sign-in provider=%s result=ok', provider.id)
@@ -886,10 +885,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
         except keys_mod.KeyLimitError:
             log.info('app token result=key_limit')
             return invalid
-        record = store.lookup(key)
+        record = store.lookup(key, include_suspended=True)
         if record is None or not codes.attach_key(result.code_hash, record.id):
-            # the owner's access ended meanwhile: after the key was made (it is revoked already)
-            # or between the redemption and the key
+            # the owner's access ended meanwhile, before or after the key was made. Nobody has
+            # seen the key: revoke it, also when the owner is only suspended
             log.info('app token result=access_ended')
             if record is not None:
                 store.revoke(record.id)
@@ -1041,8 +1040,10 @@ def create_app(settings, http_client=None, clock=None, providers=None, resolver=
             return keys_page(session, user, error_notice(
                 _('You already hold the most active keys allowed ({max}); revoke one first.')
                 .format(max=settings.max_keys_per_user)), 400)
-        record = store.lookup(key)
-        if record is None:                      # ... or just after it: the key is dead already
+        record = store.lookup(key, include_suspended=True)
+        if record is None or record.status(clock()) != 'active':        # ... or just after it
+            if record is not None:
+                store.revoke(record.id)         # nobody has seen it, so nobody could use it later
             raise HTTPException(status_code=303, headers={'Location': '/'})
         audit(_label(*user), 'key_issued', 'key:%d' % record.id, prefix=record.display_prefix)
         notice = render('new_key.html', name=name, key=key)

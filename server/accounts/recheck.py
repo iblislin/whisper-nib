@@ -9,23 +9,27 @@ sign-in, encrypted (accounts/tokenbox.py), and uses it every `recheck_interval_m
 new ID token, whose claims are judged like those of a sign-in. What follows from the answer:
 
     the gate holds                      access is confirmed for another `recheck_grace_hours`
-    the gate is lost, or the provider   ENDED: every key of the owner is revoked, their web
-    refuses the token                   sessions end, the token is deleted
-    the provider refuses a token that   SUSPENDED now, not revoked: the provider may have replaced
-    may be out of date (see below)      the token and the replacement was lost; a sign-in resumes
+    proof that the gate is lost: its    ENDED: every key of the owner is revoked, their web
+    claim is there and does not fit     sessions end, the token is deleted
+    a sign that it may be lost: the     SUSPENDED now: the keys stop and the sessions end just as
+    provider refuses the token, the     fast, but nothing is destroyed. A sign-in that passes the
+    claim is missing, or the gate was   gate brings the keys back, and so does a later check when
+    changed since the last confirmation there is still a token to make it with
     anything else: provider down, our   nothing changes, and the confirmation runs out: when the
-    client secret expired, group        grace period is over the owner is suspended, until a check
-    overage, the person must sign in    or a sign-in succeeds
+    client secret expired, group        grace period is over the owner is suspended too
+    overage, the person must sign in
+
+A revocation cannot be undone, so it needs PROOF; everything that can happen to many innocent
+people at once ends in a suspension. A refused token: Conditional Access rules, a crash between
+"the provider replaced the token" and "we stored the replacement", a database restored from a
+backup. A missing claim: a provider that leaves it out of refreshed tokens. A changed gate: a
+mistyped group id; each confirmation keeps the fingerprint of the gate it was made under, and a
+loss counts as proof only under that same gate.
 
 "Suspended" is not a flag anybody sets: it is `owner_access.valid_until` having passed
 (gateway/keys.py). The gateway looks at that time itself, so access also ends when this service
-does not run at all.
-
-A provider may rotate refresh tokens: each use replaces the token and kills the old one. Between
-"the provider replaced it" and "we stored the replacement" this process can die. So the row says
-`in_flight` BEFORE the request goes out, and the mark is taken away only by an answer. A refusal
-of a token that carries the mark, or that was stored longer ago than two intervals (a database
-restored from a backup), is therefore not taken as proof about the person.
+does not run at all. Nothing but a passed gate, or an administrator (`keyctl resume`), moves a time
+that has passed: not switching the re-check off, and not removing the provider.
 
 One refresh at a time per owner, also with several processes on the same database: a check begins
 by taking a lease on the row, and every result is written only while that lease is still held. A
@@ -54,28 +58,29 @@ log = logging.getLogger('whispernib.accounts')
 
 TICK_S = 30                     # how often the worker looks for due owners
 LEASE_S = 180                   # far above one check: three requests with a 10 s timeout per step
-STOP_WAIT_S = 5                 # a stop waits this long for a request; cut off, it is `in_flight`
+STOP_WAIT_S = 5                 # a stop waits this long for a request that is under way
 JITTER = 0.1                   # a check comes up to this fraction of the interval EARLY
 BACKOFF_FIRST_S = 60            # after a provider problem, doubled each time ...
 BACKOFF_MAX_S = 900             # ... up to this
 SESSION_SLACK_S = 120           # a consent just before a session ends is redeemed within 60 s
 
-# Why an owner's last check did not confirm them; `None`: it did. Those in SIGN_IN_HELPS go away
-# when the person signs in again (`owner_access.ask_sign_in`): the keys page asks them to, and the
-# gateway tells their app in the `X-WhisperNib-Sign-In-By` header of a transcription.
-SIGN_IN_HELPS = ('first_sign_in', 'no_token', 'token_outdated', 'token_unreadable', 'interaction',
-                 'no_id_token', 'invalid_token')
+# Why an owner's last check did not confirm them; `None`: it did. These suspend at once (_suspend):
+# refused, claim_missing, gate_changed, gate_unconfirmed. The others leave the owner alone until the
+# confirmation runs out, and those of them in SIGN_IN_HELPS go away when the person signs in again
+# (`owner_access.ask_sign_in`): the keys page asks them to, and the gateway tells their app in the
+# `X-WhisperNib-Sign-In-By` header of a transcription.
+SIGN_IN_HELPS = ('first_sign_in', 'no_token', 'token_unreadable', 'interaction', 'no_id_token',
+                 'invalid_token')
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS owner_rechecks (
     provider      TEXT    NOT NULL,
     subject       TEXT    NOT NULL,
     token         TEXT,
-    token_stored  INTEGER NOT NULL,
-    next_check    INTEGER NOT NULL,
-    session_until INTEGER NOT NULL,
-    in_flight     INTEGER NOT NULL DEFAULT 0,
-    lease         TEXT,
+    gate          TEXT,
+    next_check    INTEGER NOT NULL DEFAULT 0,
+    session_until INTEGER NOT NULL DEFAULT 0,
+    lease        TEXT,
     lease_until   INTEGER NOT NULL DEFAULT 0,
     reason        TEXT,
     suspended     INTEGER NOT NULL DEFAULT 0,
@@ -99,8 +104,6 @@ class Claim:
     """One owner whose check this process has taken."""
     owner: tuple
     token: str
-    token_stored: int
-    uncertain: bool         # an earlier request with this token has no known outcome
     lease: str
 
 
@@ -142,6 +145,7 @@ class Rechecks:
             db.executescript(_SCHEMA)
         self._reseal()
         self.housekeeping()
+        self.flush_events()
 
     def _connect(self):
         db = keys.connect(self._store.path)
@@ -160,7 +164,7 @@ class Rechecks:
         """A sign-in that passed the gate: access is confirmed as of now. The generation the new
         session belongs to is returned."""
         if not self.covers(owner[0]):
-            return self._store.owner_access(owner)[0]
+            return self._signed_in_uncovered(owner)
         now = self._now()
         sealed = None
         if refresh_token is None:
@@ -172,17 +176,32 @@ class Rechecks:
             db.execute('BEGIN IMMEDIATE')
             self._resumed(db, owner)
             db.execute(
-                'INSERT INTO owner_rechecks (provider, subject, token, token_stored, next_check, '
+                'INSERT INTO owner_rechecks (provider, subject, token, gate, next_check, '
                 'session_until, reason) VALUES (?, ?, ?, ?, ?, ?, ?) '
                 'ON CONFLICT (provider, subject) DO UPDATE SET token = excluded.token, '
-                'token_stored = excluded.token_stored, next_check = excluded.next_check, '
+                'gate = excluded.gate, next_check = excluded.next_check, '
                 'session_until = MAX(session_until, excluded.session_until), '
-                'reason = excluded.reason, in_flight = 0, lease = NULL, lease_until = 0, '
-                'suspended = 0',
-                owner + (sealed, now, self._next_check(now), int(session_until),
+                'reason = excluded.reason, lease = NULL, lease_until = 0, suspended = 0',
+                owner + (sealed, self._providers[owner[0]].gate_fingerprint(),
+                         self._next_check(now), int(session_until),
                          None if sealed else 'no_token'))
             generation = self._confirm(db, owner, now + self._grace, ask=sealed is None)
         self._store.forget_cached()
+        return generation
+
+    def _signed_in_uncovered(self, owner):
+        """The provider is not re-checked (any more): a time limit from when it was goes away,
+        because the person has just passed the gate."""
+        generation, valid_until = self._store.owner_access(owner)
+        if valid_until is None:
+            return generation
+        with closing(self._connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            if valid_until <= self._now():
+                self._event(db, 'access_resumed', self._label(*owner))
+            generation = self._confirm(db, owner, None)
+        self._store.forget_cached()
+        self.flush_events()
         return generation
 
     def end_sessions(self, owner):
@@ -194,12 +213,15 @@ class Rechecks:
             db.execute('UPDATE owner_rechecks SET session_until = 0 WHERE' + _OWNER, owner)
             self._retire(db, owner)
 
-    def gate_lost(self, owner):
-        """A sign-in with a verified ID token was refused by the gate: the same knowledge a
-        re-check would have found."""
+    def sign_in_refused(self, owner, claims):
+        """A sign-in with a verified ID token did not pass the gate: the same knowledge a re-check
+        would have found, with the same consequences."""
         if self.covers(owner[0]):
-            self._end(owner, 'gate_lost')
-            self.flush_events()
+            verdict = self._providers[owner[0]].judge(claims)
+            if verdict in ('lost', 'missing'):
+                self._not_admitted(owner, verdict)
+                self._note_suspended()
+                self.flush_events()
 
     # ---- the worker ------------------------------------------------------------------------
 
@@ -247,15 +269,14 @@ class Rechecks:
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute(
-                'SELECT provider, subject, token, token_stored, in_flight FROM owner_rechecks '
-                'WHERE token IS NOT NULL AND next_check <= ? AND lease_until <= ? '
-                'AND provider IN (%s) ORDER BY next_check LIMIT 1' % ', '.join('?' * len(ready)),
+                'SELECT provider, subject, token FROM owner_rechecks '
+                'WHERE token IS NOT NULL AND next_check <= ? AND lease_until <= ? AND provider IN (%s) ORDER BY next_check LIMIT 1' % ', '.join('?' * len(ready)),
                 [now, now] + ready).fetchone()
             if row is None:
                 return None
-            db.execute('UPDATE owner_rechecks SET in_flight = 1, lease = ?, lease_until = ? '
-                       'WHERE' + _OWNER, (lease, now + LEASE_S, row[0], row[1]))
-        return Claim((row[0], row[1]), row[2], row[3], bool(row[4]), lease)
+            db.execute('UPDATE owner_rechecks SET lease = ?, lease_until = ? WHERE' + _OWNER,
+                       (lease, now + LEASE_S, row[0], row[1]))
+        return Claim((row[0], row[1]), row[2], lease)
 
     def _check(self, claim):
         provider = self._providers[claim.owner[0]]
@@ -265,24 +286,20 @@ class Rechecks:
             # kept, not deleted: with the right key file back it works again
             log.error('re-check provider=%s: a stored token does not open (token key file?)',
                       provider.id)
-            return self._defer(claim, 'token_unreadable', in_flight=claim.uncertain)
+            return self._defer(claim, 'token_unreadable')
         try:
             tokens = self._client.refresh(provider, self._redirect_uri(provider), refresh_token)
         except oidc.RefreshError as err:
             log.warning('re-check provider=%s: %s', provider.id, err.code)
-            if err.kind == 'refused':
-                if claim.uncertain or self._now() - claim.token_stored > 2 * self._interval:
-                    return self._suspend(claim, 'token_outdated')
-                return self._end(claim.owner, 'refused', claim)
-            in_flight = claim.uncertain or err.spent
+            if err.kind == 'refused':     # the token is dead, whatever the reason was
+                return self._suspend(claim.owner, 'refused', claim, drop_token=True)
             if err.kind == 'interaction':
-                return self._defer(claim, 'interaction', in_flight)
-            return self._provider_failed(claim, in_flight)
+                return self._defer(claim, 'interaction')
+            return self._provider_failed(claim)
         # An answer: the replacement is stored before anything else can go wrong.
         sealed = claim.token if tokens.refresh_token is None \
             else self._box.seal(claim.owner, tokens.refresh_token, nonce)
-        if not self._update(claim, 'token = ?, token_stored = ?, in_flight = 0',
-                            (sealed, self._now())):
+        if not self._update(claim, 'token = ?', (sealed,)):
             log.warning('re-check provider=%s: superseded', provider.id)
             return
         if tokens.id_token is None:       # GitLab answers like this for a blocked user
@@ -296,12 +313,12 @@ class Rechecks:
             log.warning('re-check provider=%s: %s', provider.id, err.code)
             if err.code == 'invalid_token':
                 return self._defer(claim, 'invalid_token')
-            return self._provider_failed(claim, in_flight=False)      # its keys or discovery
+            return self._provider_failed(claim)      # its keys or discovery
         self._backoff.pop(provider.id, None)
         verdict = provider.judge(claims)
-        if verdict == 'lost':
-            return self._end(claim.owner, 'gate_lost', claim)
-        if verdict == 'unknown':
+        if verdict in ('lost', 'missing'):
+            return self._not_admitted(claim.owner, verdict, claim)
+        if verdict == 'overage':
             log.warning('re-check provider=%s: the gate claim was left out of the token (too '
                         'many groups)', provider.id)
             return self._defer(claim, 'overage')
@@ -310,9 +327,9 @@ class Rechecks:
             db.execute('BEGIN IMMEDIATE')
             if self._holds(db, claim):
                 self._resumed(db, claim.owner)
-                db.execute('UPDATE owner_rechecks SET next_check = ?, reason = NULL, '
+                db.execute('UPDATE owner_rechecks SET next_check = ?, gate = ?, reason = NULL, '
                            'suspended = 0, lease = NULL, lease_until = 0 WHERE' + _OWNER,
-                           (self._next_check(now),) + claim.owner)
+                           (self._next_check(now), provider.gate_fingerprint()) + claim.owner)
                 self._confirm(db, claim.owner, now + self._grace)
 
     # ---- results ---------------------------------------------------------------------------
@@ -332,52 +349,76 @@ class Rechecks:
         return db.execute('SELECT 1 FROM owner_rechecks WHERE%s AND lease = ?' % _OWNER,
                           claim.owner + (claim.lease,)).fetchone() is not None
 
-    def _defer(self, claim, reason, in_flight=False):
+    def _defer(self, claim, reason):
         """No verdict about this owner: ask again after an interval, the confirmation runs on."""
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             if self._holds(db, claim):
-                db.execute('UPDATE owner_rechecks SET next_check = ?, reason = ?, in_flight = ?, '
-                           'lease = NULL, lease_until = 0 WHERE' + _OWNER,
-                           (self._next_check(self._now()), reason, int(in_flight)) + claim.owner)
+                db.execute('UPDATE owner_rechecks SET next_check = ?, reason = ?, lease = NULL, '
+                           'lease_until = 0 WHERE' + _OWNER,
+                           (self._next_check(self._now()), reason) + claim.owner)
                 db.execute('UPDATE owner_access SET ask_sign_in = ? WHERE' + _OWNER,
                            (int(reason in SIGN_IN_HELPS),) + claim.owner)
 
-    def _provider_failed(self, claim, in_flight):
+    def _provider_failed(self, claim):
         """No verdict about anybody: leave the provider alone for a while. The owner goes to the
         back of the queue too, so one that always fails cannot keep the others from being asked."""
         now = self._now()
         delay = self._backoff.get(claim.owner[0], (0, BACKOFF_FIRST_S))[1]
         self._backoff[claim.owner[0]] = (now + delay, min(2 * delay, BACKOFF_MAX_S))
-        self._update(claim, 'next_check = ?, in_flight = ?, lease = NULL, lease_until = 0',
-                     (now + delay, int(in_flight)))
+        self._update(claim, 'next_check = ?, lease = NULL, lease_until = 0', (now + delay,))
 
-    def _suspend(self, claim, reason):
-        """The token is dead and says nothing certain about the person: no access until they sign
-        in again, and their keys are kept for then."""
+    def _not_admitted(self, owner, verdict, claim=None):
+        """A verified ID token did not pass the gate. Revoke only on proof: the claim is there and
+        does not fit ('lost'), and the gate is the one this owner last passed."""
+        if verdict == 'missing':
+            return self._suspend(owner, 'claim_missing', claim)
+        with closing(self._connect()) as db:
+            row = db.execute('SELECT gate FROM owner_rechecks WHERE' + _OWNER, owner).fetchone()
+        passed = None if row is None else row[0]
+        if passed == self._providers[owner[0]].gate_fingerprint():
+            return self._end(owner, 'gate_lost', claim)
+        self._suspend(owner, 'gate_unconfirmed' if passed is None else 'gate_changed', claim)
+
+    def _suspend(self, owner, reason, claim=None, drop_token=False):
+        """Stop the owner's access now and destroy nothing. While there is a token the checks go
+        on: a gate that is put right again brings everybody back by itself."""
         now = self._now()
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
-            if self._holds(db, claim):
-                db.execute('UPDATE owner_rechecks SET token = NULL, in_flight = 0, reason = ?, '
-                           'lease = NULL, lease_until = 0 WHERE' + _OWNER,
-                           (reason,) + claim.owner)
-                self._confirm(db, claim.owner, now, ask=True)
+            if claim is not None:
+                if not self._holds(db, claim):
+                    return
+            elif not self._known(db, owner):
+                return                    # a stranger the gate refused: nothing to stop
+            db.execute('INSERT OR IGNORE INTO owner_rechecks (provider, subject) VALUES (?, ?)',
+                       owner)
+            db.execute('UPDATE owner_rechecks SET token = CASE WHEN ? THEN NULL ELSE token END, '
+                       'next_check = ?, reason = ?, lease = NULL, lease_until = 0 WHERE' + _OWNER,
+                       (drop_token, self._next_check(now), reason) + owner)
+            self._next_generation(db, owner)
+            db.execute('UPDATE owner_access SET ask_sign_in = 1, '
+                       'valid_until = MIN(COALESCE(valid_until, ?), ?) WHERE' + _OWNER,
+                       (now, now) + owner)
         self._store.forget_cached()
 
+    def _known(self, db, owner):
+        """Is there anything of this owner here: a row, or a key that could be used?"""
+        return db.execute('SELECT 1 FROM owner_rechecks WHERE' + _OWNER, owner).fetchone() \
+            or db.execute('SELECT 1 ' + _LIVE_KEYS, owner + (self._now(),)).fetchone()
+
     def _end(self, owner, reason, claim=None):
-        """The owner has lost access. One transaction: there is no moment at which a part of it
-        is done, and no key can be issued in between (KeyStore.issue checks the generation)."""
+        """The owner has lost access for good. One transaction: there is no moment at which a part
+        of it is done, and no key can be issued in between (KeyStore.issue checks the
+        generation)."""
         now = self._now()
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             if claim is not None and not self._holds(db, claim):
                 return
-            known = db.execute('DELETE FROM owner_rechecks WHERE' + _OWNER, owner).rowcount
+            db.execute('DELETE FROM owner_rechecks WHERE' + _OWNER, owner)
             held = db.execute('SELECT id, prefix ' + _LIVE_KEYS + ' ORDER BY id',
                               owner + (now,)).fetchall()
-            if not known and not held:
-                return                    # a stranger the gate refused: nothing to end
             db.execute('UPDATE keys SET revoked = ? WHERE owner_provider = ? AND '
                        'owner_subject = ? AND revoked IS NULL', (now,) + owner)
             for key_id, prefix in held:
@@ -423,10 +464,12 @@ class Rechecks:
         marks = ', '.join('?' * len(on))
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
-            # providers that are no longer re-checked: no tokens, and no time limit
+            # providers that are no longer re-checked: no tokens, and no time limit for those who
+            # have access now. Who is suspended may have left: they stay so until a sign-in
+            # passes the gate (_signed_in_uncovered) or an administrator decides (keyctl).
             db.execute('DELETE FROM owner_rechecks WHERE provider NOT IN (%s)' % marks, on)
             db.execute('UPDATE owner_access SET valid_until = NULL, ask_sign_in = 0 WHERE '
-                       'valid_until IS NOT NULL AND provider NOT IN (%s)' % marks, on)
+                       'valid_until > ? AND provider NOT IN (%s)' % marks, [now] + on)
             # owners with keys and no sign-in since the re-check was switched on
             for owner in db.execute(
                     'SELECT DISTINCT owner_provider, owner_subject FROM keys WHERE revoked IS '
@@ -434,26 +477,34 @@ class Rechecks:
                     'AND NOT EXISTS (SELECT 1 FROM owner_rechecks WHERE '
                     'provider = owner_provider AND subject = owner_subject)' % marks,
                     [now] + on).fetchall():
-                db.execute('INSERT INTO owner_rechecks (provider, subject, token_stored, '
-                           'next_check, session_until, reason) VALUES (?, ?, ?, 0, 0, '
-                           "'first_sign_in')", owner + (now,))
-                self._confirm(db, owner, now + self._first, ask=True)
+                past = db.execute('SELECT 1 FROM owner_access WHERE%s AND valid_until <= ?'
+                                  % _OWNER, owner + (now,)).fetchone() is not None
+                db.execute('INSERT INTO owner_rechecks (provider, subject, reason, suspended) '
+                           "VALUES (?, ?, 'first_sign_in', ?)", owner + (past,))
+                if not past:              # who is suspended gets no new time from this
+                    self._confirm(db, owner, now + self._first, ask=True)
             for owner in db.execute('SELECT provider, subject FROM owner_rechecks WHERE '
                                     'session_until <= ?', (now - SESSION_SLACK_S,)).fetchall():
                 self._retire(db, owner)
 
     def _retire(self, db, owner):
-        """Forget the token of an owner with no key and no session: it guards nothing."""
-        if db.execute('SELECT 1 ' + _LIVE_KEYS, owner + (self._now(),)).fetchone() is None:
+        """Forget the token of an owner with no key and no session: it guards nothing. (A time
+        that has passed stays: see housekeeping.)"""
+        now = self._now()
+        if db.execute('SELECT 1 ' + _LIVE_KEYS, owner + (now,)).fetchone() is None:
             db.execute('DELETE FROM owner_rechecks WHERE' + _OWNER, owner)
-            db.execute('UPDATE owner_access SET valid_until = NULL, ask_sign_in = 0 WHERE'
-                       + _OWNER, owner)
+            db.execute('UPDATE owner_access SET valid_until = NULL, ask_sign_in = 0 WHERE%s '
+                       'AND valid_until > ?' % _OWNER, owner + (now,))
 
     def _note_suspended(self):
         """Write down, once, whose confirmation has run out. (It ran out by itself.)"""
         now = self._now()
         with closing(self._connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
+            # an administrator gave some of them time again (keyctl resume, which wrote it down)
+            db.execute('UPDATE owner_rechecks SET suspended = 0 WHERE suspended = 1 AND EXISTS '
+                       '(SELECT 1 FROM owner_access a WHERE a.provider = owner_rechecks.provider '
+                       'AND a.subject = owner_rechecks.subject AND a.valid_until > ?)', (now,))
             for provider, subject, reason in db.execute(
                     'SELECT provider, subject, reason FROM owner_rechecks r '
                     'JOIN owner_access a USING (provider, subject) '

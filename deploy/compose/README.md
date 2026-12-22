@@ -280,8 +280,11 @@ gateway honours a key the page issued, or a revocation, within its 30 second loo
 
 By default the gate is checked when a person signs in and never again. With the re-check the
 account service asks the identity provider once an hour whether each person may still have access.
-Who left the group, or whose account was disabled, loses every key and is signed out, about an hour
-later at the latest. **This has not been tried against a real provider yet**: the live test script, the
+Who left the group, or whose account was disabled, is signed out and their keys stop, about an hour
+later at the latest. The keys are **revoked** only when the provider proves it (its answer lists the
+person's groups and yours is not among them); in every doubtful case (the account is disabled, the
+answer lists no groups at all, you changed the `gate`) they are **suspended**: refused just the same,
+but they work again when the person signs in and passes the gate. **This has not been tried against a real provider yet**: the live test script, the
 bounds and the threat notes are in
 [`docs/research/accounts-refresh-recheck.md`](../../docs/research/accounts-refresh-recheck.md). Do that
 test first.
@@ -312,15 +315,31 @@ What to know:
   it re-checks is suspended after that time.
 - Entra: in the app registration choose "Groups assigned to the application" for the groups claim, so
   nobody runs into the limit of 200 groups (nested groups then do not count). A Conditional Access
-  *sign-in frequency* policy on this application makes Entra refuse the refresh token, which revokes the
-  person's keys: exclude the application from such a policy, or leave the re-check off.
+  *sign-in frequency* policy on this application makes Entra refuse the refresh token, which suspends the
+  person's keys until they sign in again: exclude the application from such a policy, or leave the
+  re-check off. Before you change which groups the claim carries, switch the re-check off.
+- **Many people suspended at once?** Look at `reason=` in the log (`access suspended provider=...`).
+  `gate_changed`: is the group id in `providers.yaml` right? Correct it and recreate `accounts`; the next
+  check brings everybody back. `claim_missing`: the provider sends no groups in its answers to the
+  re-check; switch it off, and people sign in once.
 - Signing out on the web page ends all web sessions of that person. Their keys stay.
 - Keys you make with `keyctl` for `<provider>:<subject>` count as that person's. Give a key that
   belongs to no person an owner outside `providers.yaml`, for example `service:backup`.
 - To change the key: put a new line above the old one, recreate `accounts` (it encrypts every token
   again), remove the old line, recreate it once more.
 - To switch it off: remove `recheck: true` and recreate `accounts` **once, and let it start**. That
-  deletes the tokens and lifts the time limits; only stopping the service does not.
+  deletes the tokens and lifts the time limits of everybody who has access then; only stopping the
+  service does not. Who is suspended stays so until they sign in, because they may have left.
+- If you remove a provider from `providers.yaml`, its people cannot sign in any more: those with access
+  keep their keys until these expire, those who are suspended stay so. You decide about each of them:
+
+  ```bash
+  docker compose $FILES exec gateway python -m gateway.keyctl list        # STATUS says suspended
+  docker compose $FILES exec gateway python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT
+  docker compose $FILES exec gateway python -m gateway.keyctl resume --owner PROVIDER:SUBJECT --days 14
+  ```
+
+  `resume` also helps when a provider is down for longer than the 72 hours.
 
 ## 6. Start
 

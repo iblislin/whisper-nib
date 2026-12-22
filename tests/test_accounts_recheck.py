@@ -18,7 +18,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import base64
-import re
+import contextlib
+import io
 import sqlite3
 import types
 import unittest
@@ -122,6 +123,33 @@ class RecheckCase(base.AccountsCase):
     def leave_group(self, sub='alice', groups=('some-other-group',)):
         self.corp.people[sub] = {'sub': sub, 'tid': base.TENANT, 'groups': list(groups)}
 
+    def refused_sign_in(self):
+        """What a sign-in of alice's that fails the gate tells the re-check."""
+        self.rechecks.sign_in_refused(ALICE, {'sub': 'alice', 'tid': base.TENANT,
+                                              'groups': ['other']})
+
+    def keyctl(self, *args):
+        """(exit status, what it printed) of a keyctl command, on the test's clock."""
+        store, ledger = keys.KeyStore, keyctl.accounting.Accounting.from_settings
+        with mock.patch.object(keyctl.time, 'time', self.clock), \
+                mock.patch.object(keyctl.keys, 'KeyStore',
+                                  lambda *a, **k: store(*a, clock=self.clock, **k)), \
+                mock.patch.object(keyctl.accounting.Accounting, 'from_settings',
+                                  lambda s: ledger(s, clock=self.clock)), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(out):
+            return keyctl.main(['--db', self.db, *args]), out.getvalue()
+
+    def status(self, index=0):
+        return self.store.list()[index].status(self.clock())
+
+    def assertSuspended(self, key, *reasons):
+        """Refused by the gateway, nothing revoked, and the reasons are in the audit log."""
+        self.assertFalse(self.works_fresh(key))
+        self.assertEqual({r.status(self.clock()) for r in self.store.list()}, {'suspended'})
+        self.assertEqual(self.trail('key_revoked', 'access_ended'), [])
+        self.assertEqual([d['reason'] for *_, d in self.trail('access_suspended')], list(reasons))
+
     def row(self, owner=ALICE):
         with closing(sqlite3.connect(self.db)) as db:
             db.row_factory = sqlite3.Row
@@ -179,26 +207,14 @@ class AccessEndsTest(RecheckCase):
             ('recheck', 'access_ended', 'corp:alice', {'reason': 'gate_lost'})])
         self.assertIsNone(self.row())                         # the refresh token went too
 
-    def test_a_missing_groups_claim_is_a_lost_gate(self):
-        # Entra sends no `groups` claim at all for somebody who is in no group
+    def test_an_empty_group_list_is_proof(self):
+        # GitLab sends `groups_direct: []` for somebody who is in no group: the claim is there
         self.sign_in('corp')
         key = self.new_key()
-        self.corp.people['alice'] = {'sub': 'alice', 'tid': base.TENANT}
+        self.leave_group(groups=())
         self.tick_after(INTERVAL)
         self.assertFalse(self.works_fresh(key))
         self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
-
-    def test_a_refused_refresh_ends_access(self):
-        for error in ('invalid_grant', 'consent_required'):
-            with self.subTest(error=error):
-                sub = 'user-' + error
-                client = self.sign_in('corp', sub, client=self.browser())
-                key = self.new_key(client)
-                self.corp.refuses[sub] = error
-                self.tick_after(INTERVAL)
-                self.assertFalse(self.works_fresh(key))
-                self.assertFalse(self.signed_in(client))
-                self.assertEqual(self.revoked()[-1][1], 'refused')
 
     def test_two_owners_are_independent(self):
         alice, bob = self.sign_in('corp'), self.other_browser('corp', 'bob')
@@ -275,7 +291,7 @@ class AccessEndsTest(RecheckCase):
 
         def cut_after(store, *args, **kwargs):
             key = real(store, *args, **kwargs)
-            self.rechecks.gate_lost(ALICE)
+            self.refused_sign_in()
             return key
         self.sign_in('corp')
         form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
@@ -305,13 +321,13 @@ class AccessEndsTest(RecheckCase):
                 real = keys.KeyStore.issue
 
                 def cut_first(store, *args, **kwargs):
-                    self.rechecks.gate_lost(ALICE)
+                    self.refused_sign_in()
                     return real(store, *args, **kwargs)
                 if moment == 'after it':
                     with mock.patch.object(keys.KeyStore, 'issue', cut_first):
                         answer = self.client.post('/app/token', data=form)
                 else:
-                    self.rechecks.gate_lost(ALICE)
+                    self.refused_sign_in()
                     answer = self.client.post('/app/token', data=form)
                 self.assertEqual((answer.status_code, answer.json()),
                                  (400, {'error': 'invalid_grant'}))
@@ -328,6 +344,139 @@ class AccessEndsTest(RecheckCase):
         self.assertEqual(self.idps['entra'].refreshes, [])
         self.assertTrue(self.works_fresh(key))
         self.assertIsNone(self.row(('entra', 'alice')))
+
+
+# ---- a sign of a loss that is no proof: access stops as fast, no key is destroyed ----------------
+
+class SuspendedAtOnceTest(RecheckCase):
+    def setUp(self):
+        super().setUp()
+        self.sign_in('corp')
+        self.key = self.new_key()
+        self.tick_after(INTERVAL)
+
+    def test_a_refused_refresh_suspends_and_a_sign_in_brings_the_keys_back(self):
+        for count, error in enumerate(('invalid_grant', 'consent_required'), 1):
+            with self.subTest(error=error):
+                self.corp.refuses['alice'] = error
+                self.assertTrue(self.signed_in())
+                self.tick_after(INTERVAL)
+                self.assertSuspended(self.key, *['refused'] * count)
+                self.assertFalse(self.signed_in())
+                self.assertIsNone(self.row()['token'])          # dead: not kept
+                self.sign_in('corp')
+                self.assertTrue(self.works_fresh(self.key))
+                del self.corp.refuses['alice']
+                self.tick_after(INTERVAL)
+                self.assertTrue(self.works_fresh(self.key))
+
+    def test_a_provider_that_leaves_the_groups_out_of_refreshed_tokens(self):
+        # what nobody knows about Entra: the whole company in the first round
+        bob = self.other_browser('corp', 'bob')
+        his = self.new_key(bob)
+        for sub in ('alice', 'bob'):
+            self.corp.people[sub] = {'sub': sub, 'tid': base.TENANT}
+        self.tick_after(INTERVAL)
+        self.assertSuspended(self.key, 'claim_missing', 'claim_missing')
+        self.assertFalse(self.works_fresh(his))
+        self.assertFalse(self.signed_in() or self.signed_in(bob))
+        self.sign_in('corp')                            # the sign-in's token has the claim
+        self.assertTrue(self.works_fresh(self.key))
+        self.assertFalse(self.works_fresh(his))
+
+    def test_the_checks_go_on_and_bring_everybody_back_when_the_claim_returns(self):
+        self.corp.people['alice'] = {'sub': 'alice', 'tid': base.TENANT}
+        for _ in range(3):
+            self.tick_after(INTERVAL)
+            self.assertSuspended(self.key, 'claim_missing')     # one record, not one an hour
+        self.corp.people['alice']['groups'] = [base.GROUP_OK]
+        self.tick_after(INTERVAL)
+        self.assertTrue(self.works_fresh(self.key))
+        self.assertEqual(len(self.trail('access_resumed')), 1)
+
+    def test_a_missing_claim_at_sign_in_is_refused_and_suspends(self):
+        denied = self.callback('corp', client=self.browser(),
+                               claims={'sub': 'alice', 'tid': base.TENANT})
+        self.assertEqual(denied.status_code, 403)
+        self.assertSuspended(self.key, 'claim_missing')
+        self.assertFalse(self.signed_in())
+        self.sign_in('corp')
+        self.assertTrue(self.works_fresh(self.key))
+
+    def test_a_stranger_without_the_claim_leaves_nothing_behind(self):
+        self.callback('corp', client=self.browser(), claims={'sub': 'eve', 'tid': base.TENANT})
+        self.assertIsNone(self.row(('corp', 'eve')))
+        self.assertEqual(self.trail('access_suspended'), [])
+
+    def test_a_missing_claim_does_not_excuse_a_claim_that_does_not_fit(self):
+        self.corp.people['alice'] = {'sub': 'alice', 'tid': base.OTHER_TENANT}
+        self.tick_after(INTERVAL)
+        self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
+
+    def change_gate(self, group):
+        self.write_providers(lambda entries: entries[1]['gate'][1].update(contains_any=[group]))
+        self.restart()
+
+    def test_a_mistyped_group_id_destroys_nothing_and_its_correction_brings_all_back(self):
+        self.change_gate('group-0k')
+        with base.captured_logs() as logs:
+            self.tick_after(INTERVAL)
+        self.assertSuspended(self.key, 'gate_changed')
+        self.assertIn('access suspended provider=corp reason=gate_changed', logs.getvalue())
+        self.tick_after(INTERVAL)                       # the same gate again: still no proof
+        self.assertSuspended(self.key, 'gate_changed')
+        self.write_providers()
+        self.restart()
+        self.tick_after(INTERVAL)
+        self.assertTrue(self.works_fresh(self.key))
+        self.leave_group()                              # and now it is proof again
+        self.tick_after(INTERVAL)
+        self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
+
+    def test_a_loss_is_proof_again_after_a_confirmation_under_the_new_gate(self):
+        self.change_gate('group-new')
+        self.corp.people['alice']['groups'] = ['group-new']
+        self.tick_after(INTERVAL)
+        self.assertTrue(self.works_fresh(self.key))
+        self.leave_group()
+        self.tick_after(INTERVAL)
+        self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
+
+    def test_a_refused_sign_in_under_a_changed_gate(self):
+        self.change_gate('group-0k')
+        self.callback('corp', client=self.browser())
+        self.assertSuspended(self.key, 'gate_changed')
+
+    def test_the_order_of_the_gate_in_the_file_does_not_matter(self):
+        def reorder(entries):
+            entries[1]['gate'].reverse()
+            entries[1]['gate'][0]['contains_any'].reverse()
+        self.write_providers(reorder)
+        self.restart()
+        self.leave_group()
+        self.tick_after(INTERVAL)
+        self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
+
+    def test_a_key_made_at_the_moment_of_the_suspension_does_not_wake_up_later(self):
+        # nobody was shown it, so nobody could tell it from a stolen one
+        real = keys.KeyStore.issue
+
+        def suspend_after(store, *args, **kwargs):
+            key = real(store, *args, **kwargs)
+            self.rechecks.sign_in_refused(ALICE, {'sub': 'alice', 'tid': base.TENANT})
+            return key
+        form = {'csrf': self.csrf(self.client), 'name': 'late', 'expires_days': '30'}
+        with mock.patch.object(keys.KeyStore, 'issue', suspend_after):
+            answer = self.client.post('/keys', data=form)
+        self.assertEqual((answer.status_code, answer.headers['location']), (303, '/'))
+        self.assertEqual([r.status(self.clock()) for r in self.store.list()],
+                         ['suspended', 'revoked'])
+
+    def test_an_owner_whose_gate_was_never_recorded(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('DELETE FROM owner_rechecks')            # as from before the re-check
+        self.refused_sign_in()
+        self.assertSuspended(self.key, 'gate_unconfirmed')
 
 
 # ---- the provider cannot be asked ---------------------------------------------------------------
@@ -371,6 +520,15 @@ class ProviderTroubleTest(RecheckCase):
         self.assertTrue(self.works_fresh(self.key))
         self.assertEqual(len(self.trail('access_resumed')), 1)
         self.assertEqual(self.trail('key_revoked'), [])
+
+    def test_a_grace_period_shorter_than_a_session_ends_the_session_too(self):
+        self.restart(recheck_grace_hours=2)
+        self.sign_in('corp')
+        self.corp.trouble = 'connect'
+        self.run_for(2 * HOUR - 15 * MINUTE)
+        self.assertTrue(self.signed_in())
+        self.run_for(15 * MINUTE)
+        self.assertFalse(self.signed_in())
 
     def test_the_gateway_suspends_by_itself_when_the_account_service_is_gone(self):
         self.later(GRACE - 1)
@@ -420,13 +578,27 @@ class ProviderTroubleTest(RecheckCase):
 
     def test_keyctl_revokes_the_suspended_keys_of_an_owner(self):
         self.later(GRACE)
-        store = keys.KeyStore
-        with mock.patch.object(keyctl.time, 'time', self.clock), \
-                mock.patch.object(keyctl.keys, 'KeyStore',
-                                  lambda *a, **k: store(*a, clock=self.clock, **k)), \
-                mock.patch('sys.stdout'):
-            self.assertEqual(keyctl.main(['--db', self.db, 'revoke', '--owner', 'corp:alice']), 0)
-        self.assertEqual(self.store.list()[0].status(self.clock()), 'revoked')
+        self.assertEqual(self.keyctl('revoke', '--owner', 'corp:alice')[0], 0)
+        self.assertEqual(self.status(), 'revoked')
+
+    def test_keyctl_resumes_a_suspended_owner_for_a_limited_time(self):
+        resume = ('resume', '--owner', 'corp:alice')
+        self.assertEqual(self.keyctl(*resume), (1, 'corp:alice is not suspended\n'))
+        self.assertEqual(self.keyctl('resume', '--owner', 'corp:nobody')[0], 1)
+        self.assertEqual(self.keyctl(*resume, '--days', '0')[0], 2)
+        self.corp.trouble = 'connect'
+        self.run_for(GRACE + HOUR)
+        self.assertIn('suspended', self.keyctl('list')[1])
+        code, text = self.keyctl(*resume, '--days', '2')
+        self.assertEqual(code, 0, text)
+        self.run_for(2 * DAY - HOUR)
+        self.assertTrue(self.works_fresh(self.key))
+        self.run_for(2 * HOUR)
+        self.assertFalse(self.works_fresh(self.key))            # not for ever
+        self.assertEqual([(a, act) for a, act, *_ in
+                          self.trail('access_suspended', 'access_resumed')],
+                         [('recheck', 'access_suspended'), ('keyctl', 'access_resumed'),
+                          ('recheck', 'access_suspended')])
 
 
 # ---- answers that say nothing certain about the person --------------------------------------------
@@ -538,7 +710,7 @@ class CrashTest(RecheckCase):
     def assertCheckedAgain(self):
         self.rechecks.tick()
         row = self.row()
-        self.assertEqual((row['reason'], row['in_flight'], row['lease']), (None, 0, None))
+        self.assertEqual((row['reason'], row['lease']), (None, None))
         self.assertTrue(self.works_fresh(self.key))
         self.tick_after(INTERVAL)                       # and the stored token is the live one
         self.assertTrue(self.works_fresh(self.key))
@@ -552,11 +724,7 @@ class CrashTest(RecheckCase):
         self.crash_in(oidc.OidcClient, 'refresh', after=True)
         self.rechecks.tick()
         # the old token is dead: that proves nothing about the person, so nothing is revoked
-        self.assertFalse(self.works_fresh(self.key))
-        self.assertEqual(self.store.list()[0].status(self.clock()), 'suspended')
-        self.assertEqual(self.trail('key_revoked'), [])
-        self.assertEqual([d for *_, d in self.trail('access_suspended')],
-                         [{'reason': 'token_outdated'}])
+        self.assertSuspended(self.key, 'refused')
         self.sign_in('corp')                            # and it is not for ever
         self.assertTrue(self.works_fresh(self.key))
         self.tick_after(INTERVAL)
@@ -571,7 +739,6 @@ class CrashTest(RecheckCase):
     def test_an_answer_that_never_arrives_is_the_same_as_a_crash(self):
         self.corp.trouble = 'lost'
         self.tick_after(INTERVAL)
-        self.assertEqual(self.row()['in_flight'], 1)
         self.corp.trouble = None
         self.assertTrue(self.signed_in())
         self.tick_after(recheck.BACKOFF_FIRST_S)
@@ -594,7 +761,7 @@ class CrashTest(RecheckCase):
         self.leave_group()
         self.crash_in(recheck.Rechecks, 'flush_events')
         self.assertFalse(self.works_fresh(self.key))
-        self.assertEqual(self.revoked(), [])
+        # the new process wrote it down when it started, and does not write it again
         self.rechecks.tick()
         self.assertEqual(self.revoked(), [('key:1', 'gate_lost')])
         self.assertEqual(len(self.trail('access_ended')), 1)
@@ -659,6 +826,21 @@ class ConcurrencyTest(RecheckCase):
         self.tick_after(INTERVAL)
         self.assertTrue(self.works_fresh(self.key))
         self.assertTrue(self.signed_in(fresh))
+        self.assertEqual(self.trail('key_revoked'), [])
+
+    def test_a_sign_in_wins_also_when_the_loss_is_already_being_judged(self):
+        self.leave_group()
+        real = oidc.OidcClient.verify
+
+        def verify(client, provider, token, nonce, refreshed=False):
+            claims = real(client, provider, token, nonce, refreshed)
+            if refreshed:                               # back in the group, and signing in now
+                self.sign_in('corp', client=self.browser())
+            return claims
+        with mock.patch.object(oidc.OidcClient, 'verify', verify):
+            self.later(INTERVAL)
+            self.rechecks.tick()
+        self.assertTrue(self.works_fresh(self.key))
         self.assertEqual(self.trail('key_revoked'), [])
 
     def test_a_lease_that_ran_out_makes_the_late_result_void(self):
@@ -809,6 +991,66 @@ class LifecycleTest(RecheckCase):
         self.assertIsNone(self.row())
         self.later(29 * DAY)
         self.assertTrue(self.works_fresh(key))
+
+    def suspended_alice(self):
+        self.sign_in('corp')
+        key = self.new_key()
+        self.corp.refuses['alice'] = 'invalid_grant'
+        self.tick_after(INTERVAL)
+        self.assertSuspended(key, 'refused')
+        return key
+
+    def test_switching_it_off_does_not_give_a_suspended_owner_access(self):
+        key = self.suspended_alice()
+        self.write_plain_providers()
+        self.restart(token_key_file=None)
+        self.assertSuspended(key, 'refused')
+        self.restart(token_key_file=None)                       # nor does another start
+        self.assertSuspended(key, 'refused')
+        denied = self.callback('corp', client=self.browser(), claims={
+            'sub': 'alice', 'tid': base.TENANT, 'groups': ['other']})
+        self.assertEqual(denied.status_code, 403)
+        self.assertSuspended(key, 'refused')
+        self.sign_in('corp')                                    # passes the gate
+        self.assertTrue(self.signed_in())
+        self.assertTrue(self.works_fresh(key))
+        self.assertEqual(len(self.trail('access_resumed')), 1)
+        self.later(28 * DAY)
+        self.assertTrue(self.works_fresh(key))                  # and there is no limit left
+
+    def test_off_and_on_again_gives_a_suspended_owner_no_new_time(self):
+        key = self.suspended_alice()
+        self.write_plain_providers()
+        self.restart(token_key_file=None)
+        self.write_providers()
+        self.restart()
+        self.rechecks.tick()
+        self.assertSuspended(key, 'refused')
+        self.sign_in('corp')
+        self.assertTrue(self.works_fresh(key))
+        self.tick_after(INTERVAL)
+
+    def test_a_suspended_owner_without_keys_stays_suspended(self):
+        self.suspended_alice()
+        self.store.revoke(1)
+        self.tick_after(DAY)                                    # the row is retired
+        self.assertIsNone(self.row())
+        late = self.store.issue(ALICE, 'by an administrator')
+        self.rechecks.tick()
+        self.assertFalse(self.works_fresh(late))
+
+    def test_a_provider_that_is_taken_out_of_the_file(self):
+        key = self.suspended_alice()
+        his = self.new_key(self.other_browser('corp', 'bob'))
+        self.write_providers(lambda entries: entries.pop(1))
+        self.restart(token_key_file=None)
+        self.assertEqual(self.client.get('/login/corp').status_code, 404)   # no way to sign in
+        self.assertTrue(self.works_fresh(his))                  # had access: keeps it
+        self.assertFalse(self.works_fresh(key))
+        self.assertEqual(self.keyctl('resume', '--owner', 'corp:alice')[0], 0)
+        self.assertTrue(self.works_fresh(key))
+        self.assertEqual(self.keyctl('revoke', '--owner', 'corp:bob')[0], 0)
+        self.assertFalse(self.works_fresh(his))
 
     def test_the_scope_is_asked_for_only_where_the_provider_knows_it(self):
         def scope():

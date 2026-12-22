@@ -86,8 +86,11 @@ transcription. Blue outline: the external identity provider (not ours).
 ## What the sign-in gate does and does not guarantee
 
 **With the re-check** (`recheck: true` for the provider, #29, off by default) the gate is evaluated
-again every hour with a refresh token, and losing it revokes the owner's keys and ends their
-sessions. The windows are then about one hour, or 72 hours when the provider cannot be asked; the
+again every hour with a refresh token, and losing it stops the owner's keys and ends their
+sessions. The principle: access stops equally fast in every case, but keys are **revoked** only on
+proof (the claim is there and does not satisfy the gate the owner last passed). A refused token, a
+missing claim or a changed gate **suspends** them, and only a passed gate or an administrator lifts
+that, not switching the re-check off. The windows are then about one hour, or 72 hours when the provider cannot be asked; the
 table of answers, the bounds, the threat notes and what still needs a live test are in
 [`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md).
 

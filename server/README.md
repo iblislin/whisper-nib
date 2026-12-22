@@ -174,15 +174,19 @@ PROVIDER:SUBJECT` (every active key, one audit row each); otherwise their keys l
 [`docs/research/accounts-refresh-recheck.md`](../docs/research/accounts-refresh-recheck.md)). **Not
 yet tried against a real provider.** With `recheck: true` the service also asks for
 `offline_access` (where the provider lists that scope), keeps the refresh token encrypted, and uses
-it once an hour to get a new ID token. Gate lost, or the provider refuses the token: every key of
-the owner is revoked (audit: `key_revoked` per key and `access_ended`, actor `recheck`, detail
-`reason`) and their web sessions end, about an hour after the removal at the latest. Provider not
+it once an hour to get a new ID token. Proof that the gate is lost (its claim is there and does not
+fit, under the gate the person last passed): every key of the owner is revoked (audit: `key_revoked`
+per key and `access_ended`, actor `recheck`, detail `reason`) and their web sessions end, about an
+hour after the removal at the latest. A sign of it that is no proof (the provider refuses the token,
+the claim is missing, the gate was changed): the keys are **suspended** just as fast. Provider not
 reachable, our client secret expired, too many groups, or the person must sign in again: nothing
-happens for 72 hours after the last good check, then the owner's keys are **suspended**, which a
-later good check or a sign-in lifts (`access_suspended`, `access_resumed`). The gateway enforces
+happens for 72 hours after the last good check, then the owner's keys are suspended too. A later good
+check, a sign-in that passes the gate, or an administrator (`python -m gateway.keyctl resume --owner
+PROVIDER:SUBJECT [--days N]`) lifts a suspension (`access_suspended`, `access_resumed`). The gateway enforces
 that time itself, so access also ends when the account service is not running. Signing out ends all
 web sessions of the person. To switch it off, remove `recheck: true` and **start the service once**:
-that lifts the time limits.
+that lifts the time limits, except for those who are suspended then (they may have left): they sign
+in first.
 
 **The app's browser sign-in** (#48; design in `docs/superpowers/specs/2026-12-11-app-sign-in-design.md`).
 The desktop app opens `GET /app/authorize` in the browser with its `redirect_uri`

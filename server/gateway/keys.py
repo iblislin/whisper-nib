@@ -295,6 +295,20 @@ class KeyStore:
         self.forget_cached()    # this process stops accepting it at once; others after the TTL
         return exists is not None
 
+    def resume(self, owner, until):
+        """Give a suspended owner (provider, subject) access again until the time `until`, by an
+        administrator's decision. Always for a limited time: only a sign-in that passes the
+        gate gives more. False, changing nothing, when the owner is not suspended."""
+        now = int(self._clock())
+        if until <= now:
+            raise ValueError('until must be in the future')
+        with closing(self._connect()) as db, db:
+            changed = db.execute('UPDATE owner_access SET valid_until = ?, ask_sign_in = 1 WHERE '
+                                 'provider = ? AND subject = ? AND valid_until <= ?',
+                                 (int(until),) + tuple(owner) + (now,)).rowcount == 1
+        self.forget_cached()
+        return changed
+
     def forget_cached(self):
         """Drop the lookup cache: something else changed the database."""
         self._cache.clear()

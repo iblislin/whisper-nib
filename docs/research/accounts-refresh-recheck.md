@@ -63,10 +63,10 @@ All pages read on 2026-12-22.
 Conditional Access *sign-in frequency* policy ends the refresh token on schedule (AADSTS70043, "The
 refresh token has expired or is invalid due to sign-in frequency checks by Conditional Access"), and
 a new multi-factor demand is AADSTS50076. The documentation does not say which `error` value comes
-with each, and tells us not to look at the numbers. With the decision "refused means revoked", a
-tenant with a sign-in frequency of 12 hours for this application would lose everybody's keys every
-12 hours. Such a tenant must exclude the application from that policy or leave `recheck` off. Part 4
-has a step for it, and it is question 1 at the end.
+with each, and tells us not to look at the numbers. That is why a refusal suspends and does not
+revoke (2.1): in a tenant with a sign-in frequency of 12 hours for this application people may have to
+sign in every 12 hours, but their keys survive. Such a tenant had better exclude the application from
+that policy or leave `recheck` off. Part 4 has a step for it.
 
 ### 1.3 GitLab
 
@@ -119,14 +119,29 @@ has a step for it, and it is question 1 at the end.
 | The provider's answer | Owner |
 |---|---|
 | ID token, every gate holds | confirmed until now + grace (72 h) |
-| ID token, a gate fails (also: no `groups` claim and no overage mark) | **ended**: all keys revoked, one audit record each, all web sessions end, the token is deleted |
-| `invalid_grant`, `consent_required` | **ended**, the same |
-| the same, but our token may be out of date (2.4) | **suspended at once**, keys kept; a sign-in resumes |
+| ID token, the claim is there (an empty list counts) and does not satisfy the gate, and it is the gate this person last passed | **ended** (`gate_lost`): all keys revoked, one audit record each, all web sessions end, the token is deleted |
+| ID token, the gate's claim is missing and nothing says why | **suspended at once** (`claim_missing`) |
+| ID token, the gate is not satisfied but was changed since the person last passed it | **suspended at once** (`gate_changed`; `gate_unconfirmed` when none is on record) |
+| `invalid_grant`, `consent_required` | **suspended at once** (`refused`); the refresh token is deleted |
 | group overage; `interaction_required`; no ID token; an ID token that does not verify | nothing yet: the confirmation runs out after the grace period, then **suspended** |
 | no connection, 5xx, 429, `invalid_client` (our secret expired) | the same, and the provider is asked less often (1 to 15 minutes) |
 
-A sign-in whose verified ID token fails the gate ends that person's access too: it is the same
-knowledge, earlier.
+*Suspended at once* stops access exactly as fast as *ended*: the keys are refused, the web sessions
+end, codes of the app sign-in are void. But no key is destroyed: a sign-in that passes the gate brings
+them back, and so does the next check, if there is still a token to make it with. **A revocation
+cannot be undone, so it needs proof**, and everything that can hit many innocent people at once is
+not proof: a provider that leaves the claim out of refreshed tokens (1.2: nobody knows about Entra), a
+mistyped group id, a Conditional Access rule, a restored backup. Each confirmation keeps the
+fingerprint of the gate configuration it was made under; the order in the file does not matter.
+
+Two consequences. Somebody who leaves their LAST group in Entra has no `groups` claim at all, so an
+ordinary removal is often a suspension; so is one with "Groups assigned to the application" when that
+was the only such group. An administrator who wants those keys gone runs `keyctl revoke --owner`.
+And one mistake still looks like proof: changing, in Entra, WHICH groups the claim carries, so that it
+is there without the gate's group. Switch `recheck` off for such a change.
+
+A sign-in whose verified ID token fails the gate has the same consequences: it is the same knowledge,
+earlier.
 
 ### 2.2 The bounds
 
@@ -150,19 +165,18 @@ overage, 3.3.)
 
 ### 2.4 Rotation and crashes
 
-The row is marked `in_flight` before the request goes out, and the mark goes away only with an
-answer; the new token is stored before the ID token is even looked at.
+The new token is stored before the ID token is even looked at.
 
 | The process dies ... | Then |
 |---|---|
 | before the request | the token is good; the next check works |
-| after the provider rotated, before we stored | GitLab: the old token is dead and refused. The row carries the mark, so this is not taken as "the person was removed": suspended, keys kept, signing in resumes. Entra: the old token still works, nothing happens |
+| after the provider rotated, before we stored | GitLab: the old token is dead and refused, so the person is suspended (`refused`): keys kept, signing in resumes. Entra: the old token still works, nothing happens |
 | after storing, before the verdict | checked again with the new token |
 | before the verdict is carried out | checked again, same verdict |
 | after the revocation, before the audit log | the revocation and its records are one transaction (`access_events`); the next round copies them. In the worst case a record appears twice, never not at all |
 
-The same caution applies to a token stored more than two intervals ago: after **restoring a backup**
-every GitLab token in it is dead, and without this rule the first round would revoke everybody.
+After **restoring a backup** every GitLab token in it is dead: the first round suspends those people
+until they sign in.
 
 ### 2.5 Several processes
 
@@ -203,10 +217,28 @@ is there only while a new sign-in would help, so not for group overage or a prov
 A provider that gives no refresh token at a sign-in is treated the same with the 72 hours, and the
 log says so.
 
-### 2.9 Switching it off
+### 2.9 Switching it off, and removing a provider
 
-Remove `recheck: true` and start the service once: it deletes the tokens and lifts the time limits.
-**Do not just stop the service**: the limits stay, and everybody is suspended within 72 hours.
+Remove `recheck: true` and start the service once: it deletes the tokens and lifts the time limits of
+everybody who **has access at that moment**. Who is suspended stays suspended, because they may have
+left; the next sign-in that passes the gate lifts it, with no limit from then on. **Do not just stop
+the service**: the limits stay, and everybody is suspended within 72 hours.
+
+Taking the whole provider out of `providers.yaml` does the same, but its people can no longer sign
+in. Those with access keep their keys until the keys expire, and nobody checks them any more. The
+administrator decides about each of them with `keyctl` in the gateway's container (the web page can
+only revoke single keys):
+
+| To | Command |
+|---|---|
+| see who is suspended | `python -m gateway.keyctl list` |
+| take everything away | `python -m gateway.keyctl revoke --owner PROVIDER:SUBJECT` |
+| let a suspended person in again | `python -m gateway.keyctl resume --owner PROVIDER:SUBJECT [--days N]`, 14 days by default |
+
+`resume` always sets a time, never "for ever", because it can be used on a re-checked provider too (a
+long outage), where the next check decides again. For a provider that is not re-checked the next
+start of the account service lifts that time like every other one in the future: resuming somebody
+there means trusting them until their keys expire.
 
 ## 3. The attack side
 
@@ -228,7 +260,11 @@ is encrypted.
 ### 3.2 Keeping access after removal
 
 - *Making a key at the last moment*: closed by the generation check (2.6) and by deleting codes.
-- *Signing in again*: the gate refuses, and that refusal ends the rest at once.
+- *Signing in again*: the gate refuses, and that refusal ends or suspends the rest at once.
+- *Waiting until the re-check is switched off*, or the provider is removed: a time that has passed is
+  not lifted by either (2.9), nor by losing the last key or switching the re-check on again.
+- *Being suspended instead of revoked*: the keys are refused just as fast. They work again only after a
+  passed gate or an administrator's `resume`, so a removed person gains nothing from it.
 - *A key under another identity*: an account at a second configured provider is another owner with
   its own gate. Remove the person there too.
 - *A key passed on to a colleague*, or shared: it dies with its owner's access.
@@ -265,8 +301,9 @@ Administrator and User Administrator, or do it in a test tenant.
 **Set-up**
 
 1. Entra admin center, *Entra ID > Groups > New group*: a security group `whispernib-recheck-test`,
-   assigned membership. Note its object id. Create a test user (or use one you may disable) and make
-   it a **direct** member.
+   assigned membership. Note its object id. Create a second one, `whispernib-recheck-other`. Create a
+   test user (or use one you may disable) and make it a **direct** member of both: with the second
+   group its token still has a `groups` claim after step 4.
 2. *App registrations > New registration*: `WhisperNib recheck test`, single tenant, redirect URI
    (Web) `http://localhost:18182/callback/entra`. Note the client id and the tenant id. Create a
    client secret with the shortest lifetime; put it into a file, as `deploy/compose/README.md` says.
@@ -285,12 +322,16 @@ Administrator and User Administrator, or do it in a test tenant.
 |---|---|---|---|
 | 1 | As the test user (private window) open `http://localhost:18182`, sign in | A consent page that the user can accept alone; then the keys page **without** "Please sign in again" | "Need admin approval": the tenant restricts user consent; an administrator has to consent once. The notice is there: no refresh token came |
 | 2 | Create a key; `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <key>" http://127.0.0.1:18180/v1/models` | `200` | |
-| 3 | Wait 11 minutes | No `re-check provider=entra:` warning in the log; the key still answers `200`; still no notice | `invalid_token`: the refreshed ID token is unsigned or otherwise unlike the first one. `no ID token in the answer`: none came. Either way **the approach does not work as built: stop, and report which** |
-| 4 | Remove the user from the group; note the time. Repeat the `curl` every minute | Within about 6 minutes `access ended provider=entra reason=gate_lost keys=1` in the log and `401`; the browser is signed out; `/admin` (or the audit table) shows one `key_revoked` and one `access_ended` | Still `200` after an hour: the refreshed token carries old groups. **This is the question the documentation left open.** Note how long it took, if it came at all |
-| 5 | Add the user again, wait until a sign-in works, make a new key. Then disable the account (*Properties > Account enabled* off) | `re-check provider=entra: refresh_refused`, then `access ended ... reason=refused` within about 6 minutes | `refresh_interaction`: Entra answered `interaction_required` for a disabled account; report it |
-| 6 | Enable the account, sign in, make a key. User > *Overview > Revoke sessions* | As step 5 | |
-| 7 | Enable, sign in, make a key. Put a wrong value into the client secret file, restart `accounts`, wait 11 minutes, put the right one back, restart | `refresh_client_refused` in the log, the key answers `200` all the time | Anything revoked: report it |
-| 8 | Only if your tenant uses Conditional Access *sign-in frequency*: apply it (1 hour) to this application, sign in, make a key, wait 70 minutes | Unknown. Note the log line | `access ended ... reason=refused` means such tenants must exclude the application (question 1) |
+| 3 | Wait 11 minutes | No `re-check provider=entra:` warning in the log; the key still answers `200`; still no notice | `invalid_token`: the refreshed ID token is unsigned or otherwise unlike the first one. `no ID token in the answer`: none came. **`access suspended ... reason=claim_missing` and `401`: Entra leaves the groups out of refreshed tokens.** In all three cases **the approach does not work as built: stop, and report which** (nothing is lost: with `recheck` off, a sign-in brings the key back) |
+| 4 | Remove the user from `whispernib-recheck-test` only; note the time. Repeat the `curl` every minute | Within about 6 minutes `access ended provider=entra reason=gate_lost keys=1` in the log and `401`; the browser is signed out; `/admin` (or the audit table) shows one `key_revoked` and one `access_ended` | Still `200` after an hour: the refreshed token carries old groups. **This is the question the documentation left open.** Note how long it took, if it came at all |
+| 4a | Add the user again, wait until a sign-in works, make a new key. Remove the user from **both** groups | `access suspended ... reason=claim_missing` and `401` within about 6 minutes; `keyctl list` says `suspended` | `gate_lost`: Entra sent an empty list; good, report it |
+| 4b | Add the user to both groups again and only wait | The same key answers `200` again within a few minutes, without a sign-in (`access_resumed` in the audit log) | It needs a sign-in: report it |
+| 4c | Change one character of the group id in `providers.yaml`, recreate `accounts`, wait 6 minutes; put it right, recreate, wait 6 minutes | `access suspended ... reason=gate_changed` and `401`, then `200` again with the same key | Anything revoked: report it |
+| 5 | Disable the account (*Properties > Account enabled* off) | `re-check provider=entra: refresh_refused`, then `access suspended ... reason=refused` and `401` within about 6 minutes | `refresh_interaction`: Entra answered `interaction_required` for a disabled account; report it |
+| 6 | Enable the account and sign in: the same key answers `200`. User > *Overview > Revoke sessions* | As step 5 | |
+| 7 | Sign in. Put a wrong value into the client secret file, restart `accounts`, wait 11 minutes, put the right one back, restart | `refresh_client_refused` in the log, the key answers `200` all the time | Anything revoked: report it |
+| 8 | Only if your tenant uses Conditional Access *sign-in frequency*: apply it (1 hour) to this application, sign in, wait 70 minutes | Unknown. Note the log line | `access suspended ... reason=refused` means that people in such tenants must sign in that often, or the application must be excluded |
+| 9 | With the user suspended (step 5 again), remove `recheck: true`, recreate `accounts` | The key still answers `401`; after the account is enabled and the user has signed in, `200` | `200` before the sign-in: report it at once |
 
 If step 1 says nothing about overage, that is right: it needs a user in more than 200 groups and is
 covered by the automated tests.
@@ -301,18 +342,16 @@ covered by the automated tests.
    (`shred -u` the client secret and the key file).
 2. Entra admin center: delete the app registration `WhisperNib recheck test` (*App registrations >
    Deleted applications > Delete permanently*), check that no *Enterprise application* of that name
-   is left, delete the group, delete the test user or enable the account again.
+   is left, delete both groups, delete the test user or enable the account again.
 
 For GitLab the same script applies with an *Application* (scope `openid`, confidential, the same
 kind of redirect URI) and `gate: {claim: groups_direct, ...}`. Step 5 is "block the user": expect
-either `refresh_refused`, or `no ID token in the answer` and an end after the grace period; note
-which.
+either `refresh_refused`, or `no ID token in the answer` and a suspension after the grace period; note
+which. Step 4a: GitLab should send an empty list, so expect `gate_lost`.
 
-## 5. Questions for the maintainer
+## 5. Decided, and open
 
-1. `invalid_grant` ends access for good (keys revoked), as decided. Because of Conditional Access
-   sign-in frequency (1.2) it may hit good users in some tenants. The alternative is to *suspend* on
-   a refusal and revoke only when a token shows the gate lost: access ends just as fast, and a good
-   user gets their keys back by signing in. Recommendation: decide after steps 5 and 8.
-2. Should overage be solved with Microsoft Graph (`User.Read`)? Recommendation: no, "Groups assigned
-   to the application" is enough until somebody needs nested groups with more than 200.
+- Decided in the review of 2026-12-23: a refusal (`invalid_grant`, `consent_required`), a missing claim and a changed
+  gate suspend; only proof revokes. This replaces "refused means revoked" of the issue's comment.
+- Open: should overage be solved with Microsoft Graph (`User.Read`)? Recommendation: no, "Groups assigned
+  to the application" is enough until somebody needs nested groups with more than 200.
