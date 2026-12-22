@@ -427,8 +427,12 @@ class FakeServerCase(unittest.TestCase):
             return f.read()
 
     def events(self):
+        """What the servers recorded, without one that lost its port to another process: the program
+        starts the same server again then (free_port), which can happen in any test."""
         with open(self.record, encoding='utf-8') as f:
-            return [json.loads(line) for line in f]
+            events = [json.loads(line) for line in f]
+        lost = {e['pid'] for e in events if 'lost_port' in e}
+        return [e for e in events if e.get('pid') not in lost]
 
     def requests(self):
         return [e for e in self.events() if 'fields' in e and not e['probe']]
