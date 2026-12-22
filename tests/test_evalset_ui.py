@@ -6,8 +6,9 @@ Headless tests for the eval-set Qt tool.
 Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python tests/test_evalset_ui.py -v
 
 Every test builds a synthetic recordings dir under a TemporaryDirectory, so the real
-recordings/ (the user's voice and dictation) is never read or written. `play` and
-`Recorder` are replaced with fakes: no audio device is touched.
+recordings/ (the user's voice and dictation) is never read or written. The windows' player is
+the app's AudioPlayer on a fake output stream, and `Recorder` is a fake: no audio device is
+touched and nothing is heard.
 """
 import os
 import sys
@@ -19,6 +20,8 @@ import stat
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import soundfile as sf
@@ -33,6 +36,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 
 from wait_support import assert_within
+from whisperwriter.audio_player import AudioPlayer
 from whisperwriter.evalset import store
 from whisperwriter.evalset import ui
 
@@ -84,11 +88,15 @@ def all_visible_strings(win):
     return out
 
 
+DEFAULT_DEVICE = {'name': 'Fake Mic', 'host_api': 'Fake API'}
+
+
 class FakeRecorder:
     """Stands in for ui.Recorder; the class attributes let a test steer it."""
     audio = np.zeros(16000, dtype=np.int16)   # 1 s
     start_error = None
     instances = []
+    device = DEFAULT_DEVICE                   # what ui.Recorder.device would report
 
     def __init__(self):
         FakeRecorder.instances.append(self)
@@ -104,6 +112,43 @@ class FakeRecorder:
         return FakeRecorder.audio
 
 
+class FakeStream:
+    """The output stream an AudioPlayer opens: it makes no sound and keeps what was done to it.
+    ``error`` (a class attribute) is raised by start() when set, as a broken device would."""
+    error = None
+    instances = []
+
+    def __init__(self, samplerate, channels, callback):
+        self.started = self.stopped = self.closed = False
+        FakeStream.instances.append(self)
+
+    def start(self):
+        if FakeStream.error is not None:
+            raise FakeStream.error
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+    def close(self):
+        self.closed = True
+
+
+class FakePlayer(AudioPlayer):
+    """The app's AudioPlayer on a FakeStream. Every clip the window loads is appended to
+    ``played``, which the test shares across the windows it opens."""
+
+    def __init__(self, parent, played):
+        super().__init__(parent, stream_factory=FakeStream)
+        self._played = played
+
+    def setSource(self, path):
+        loaded = super().setSource(path)
+        if loaded:
+            self._played.append(path)
+        return loaded
+
+
 class UiTestCase(unittest.TestCase):
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
@@ -115,13 +160,16 @@ class UiTestCase(unittest.TestCase):
         # confirm() is the one modal the windows open; the fake answers without a dialog
         self.confirms = []
         self.confirm_answer = True
-        self._orig = (ui.play, ui.Recorder, ui.confirm)
-        ui.play = lambda path: self.played.append(path)
+        self._orig = (ui.new_player, ui.Recorder, ui.confirm)
+        ui.new_player = lambda parent: FakePlayer(parent, self.played)
         ui.Recorder = FakeRecorder
         ui.confirm = self._fake_confirm
         FakeRecorder.audio = np.zeros(16000, dtype=np.int16)
         FakeRecorder.start_error = None
         FakeRecorder.instances = []
+        FakeRecorder.device = DEFAULT_DEVICE
+        FakeStream.error = None
+        FakeStream.instances = []
         self.addCleanup(self._restore)
 
     def _fake_confirm(self, parent, title, text, yes=None, no=None):
@@ -129,7 +177,7 @@ class UiTestCase(unittest.TestCase):
         return self.confirm_answer
 
     def _restore(self):
-        ui.play, ui.Recorder, ui.confirm = self._orig
+        ui.new_player, ui.Recorder, ui.confirm = self._orig
 
     def listen_window(self):
         win = ui.ListenWindow(self.rec)
@@ -291,13 +339,38 @@ class ListenTests(UiTestCase):
         win.seek(-3)
         self.assertEqual(self.played[-1], os.path.join(self.rec, queue[0][0]))
 
-    def test_playback_error_shows_label_and_keeps_window(self):
-        def broken(path):
-            raise ui.PlaybackError('no player')
-        ui.play = broken
+    def test_playback_error_is_shown_in_the_window_and_keeps_it(self):
+        FakeStream.error = OSError('no output device')
         win = self.listen_window()
-        self.assertNotEqual(win.status_label.text(), '')
+        self.assertIn('無法播放', win.status_label.text())
+        self.assertIn('no output device', win.status_label.text())
         self.assertTrue(win.isVisible())
+
+    def test_a_second_play_stops_the_first(self):
+        win = self.listen_window()
+        first = FakeStream.instances[-1]
+        self.assertTrue(first.started)
+        win.replay()
+        second = FakeStream.instances[-1]
+        self.assertIsNot(first, second)
+        self.assertTrue(first.stopped and first.closed)
+        self.assertTrue(second.started)
+        self.assertEqual(win.player.playbackState(), AudioPlayer.PlayingState)
+
+    def test_closing_the_window_stops_the_sound(self):
+        win = self.listen_window()
+        stream = FakeStream.instances[-1]
+        self.assertTrue(stream.started)
+        win.close()
+        self.assertTrue(stream.stopped and stream.closed)
+        self.assertEqual(win.player.playbackState(), AudioPlayer.StoppedState)
+
+    def test_an_empty_clip_says_it_has_no_sound(self):
+        win = self.listen_window()
+        empty = os.path.join(self.rec, 'empty.wav')
+        sf.write(empty, np.zeros(0, dtype=np.int16), SR, subtype='PCM_16')
+        self.assertFalse(win._play(empty))
+        self.assertIn('沒有聲音', win.status_label.text())
 
     def test_empty_queue_shows_done(self):
         for name in os.listdir(self.rec):
@@ -464,6 +537,77 @@ class ReadTests(UiTestCase):
         # A new session resumes at the next line, whatever ref text was saved.
         again = self.read_window()
         self.assertEqual(again.ref_edit.toPlainText(), '第二句。')
+
+    def test_a_take_records_the_input_device_it_came_from(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        rec = records(self.rec)[0]
+        self.assertEqual(rec['input_device'], DEFAULT_DEVICE['name'])
+        self.assertEqual(rec['host_api'], DEFAULT_DEVICE['host_api'])
+
+    def test_a_take_whose_device_cannot_be_named_records_null(self):
+        FakeRecorder.device = None
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        rec = records(self.rec)[0]
+        self.assertIn('input_device', rec)
+        self.assertIsNone(rec['input_device'])
+        self.assertIsNone(rec['host_api'])
+
+    def test_a_take_keeps_its_device_while_a_saved_clip_is_open(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()                     # read-001 saved; line 2 is shown
+        other = {'name': 'Other Mic', 'host_api': 'Other API'}
+        FakeRecorder.device = other
+        win.toggle_record()                         # line 2 is taken with the other mic
+        win.toggle_record()
+        win.open_done('read-001')                   # the take is parked here
+        win.cancel_edit()                           # and comes back
+        self.assertTrue(win.save_button.isEnabled())
+        win.save_button.click()
+        rec = records(self.rec)[-1]
+        self.assertEqual(rec['script_line'], 1)
+        self.assertEqual((rec['input_device'], rec['host_api']), (other['name'], other['host_api']))
+
+    def test_a_playback_error_on_opening_a_saved_clip_stays_on_the_line(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.save_button.click()
+        FakeStream.error = OSError('gone')
+        win.open_done('read-001')
+        self.assertIn('無法播放', win.status_label.text())
+
+    def test_a_saved_clip_without_device_fields_still_opens(self):
+        store.ensure_dir(self.rec)
+        write_wav(os.path.join(self.rec, 'evalset', 'read-001.wav'), 1.0)
+        old = {'id': 'read-001', 'kind': 'read', 'wav': 'read-001.wav', 'source_wav': None,
+               'duration': 1.0, 'ref': '舊的紀錄', 'script_line': 0,
+               'created': '2026-12-01T00:00:00+0800'}
+        with open(os.path.join(self.rec, 'evalset', 'evalset.jsonl'), 'a',
+                  encoding='utf-8') as f:
+            f.write(json.dumps(old, ensure_ascii=False) + '\n')
+        win = self.read_window()
+        self.assertEqual(win._done_ids, ['read-001'])
+        win.open_done('read-001')
+        self.assertEqual(win.ref_edit.toPlainText(), '舊的紀錄')
+        self.assertNotIn('input_device', store.get_clip(self.rec, 'read-001'))
+
+    def test_closing_the_read_window_stops_the_sound(self):
+        win = self.read_window()
+        win.toggle_record()
+        win.toggle_record()
+        win.replay_button.click()
+        stream = FakeStream.instances[-1]
+        self.assertTrue(stream.started)
+        win.close()
+        self.assertTrue(stream.stopped and stream.closed)
 
     def test_record_error_shows_label(self):
         FakeRecorder.start_error = sd.PortAudioError('no input device')
@@ -1024,11 +1168,66 @@ class NearDraftGuardTests(UiTestCase):
         self.assertEqual(self.confirms, [])
 
 
+class FakeSd:
+    """The two query calls of sounddevice, on an imaginary machine: an output-only device and
+    a microphone under the second host API."""
+    DEVICES = [
+        {'name': 'Speakers', 'hostapi': 0, 'max_input_channels': 0},
+        {'name': 'USB Mic', 'hostapi': 1, 'max_input_channels': 1},
+    ]
+    HOSTAPIS = [{'name': 'ALSA'}, {'name': 'WASAPI'}]
+
+    def query_devices(self, index=None, kind=None):
+        return list(self.DEVICES) if index is None else self.DEVICES[index]
+
+    def query_hostapis(self, index):
+        return self.HOSTAPIS[index]
+
+
 class RecorderTests(unittest.TestCase):
     def test_recorder_stop_without_start_is_empty_int16(self):
         out = ui.Recorder().stop()
         self.assertEqual(out.dtype, np.int16)
         self.assertEqual(len(out), 0)
+
+    def test_start_keeps_the_device_of_the_stream_it_opened(self):
+        class FakeInputStream:
+            def __init__(self, **kwargs):
+                pass
+
+            def start(self):
+                pass
+
+            def stop(self):
+                pass
+
+            def close(self):
+                pass
+
+        named = {'name': 'Office Mic', 'host_api': 'MME'}
+        with mock.patch.object(ui.sd, 'InputStream', FakeInputStream), \
+                mock.patch.object(ui, 'input_device_of', return_value=named) as device_of:
+            rec = ui.Recorder()
+            self.assertIsNone(rec.device)
+            rec.start()
+        device_of.assert_called_once()
+        self.assertEqual(rec.device, named)
+
+
+class InputDeviceOfTests(unittest.TestCase):
+    def test_names_the_device_and_its_host_api(self):
+        self.assertEqual(ui.input_device_of(SimpleNamespace(device=1), FakeSd()),
+                         {'name': 'USB Mic', 'host_api': 'WASAPI'})
+
+    def test_a_duplex_stream_names_its_input_device(self):
+        self.assertEqual(ui.input_device_of(SimpleNamespace(device=(1, 0)), FakeSd()),
+                         {'name': 'USB Mic', 'host_api': 'WASAPI'})
+
+    def test_a_device_without_input_channels_is_unknown(self):
+        self.assertIsNone(ui.input_device_of(SimpleNamespace(device=0), FakeSd()))
+
+    def test_a_device_that_cannot_be_queried_is_unknown(self):
+        self.assertIsNone(ui.input_device_of(SimpleNamespace(device=9), FakeSd()))
 
 
 if __name__ == '__main__':
