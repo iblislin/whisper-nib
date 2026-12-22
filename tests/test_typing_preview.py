@@ -164,6 +164,25 @@ class RunsOnlyWhileShown(ThemedCase):
         parent.show()
         self.assertEqual(preview.pending_ms(), 120)
 
+    def test_another_page_and_a_minimised_window_stop_it(self):
+        w = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        w.show()
+        self.addCleanup(w.hide)
+        recording = w.tab_categories.index('recording_options')
+        preview = w.settings['misc.transcript_typing_ms'].typing_preview
+        for leave, back in ((lambda: w.tabs.setCurrentIndex(recording - 1),
+                             lambda: w.tabs.setCurrentIndex(recording)),
+                            (w.showMinimized, w.showNormal)):
+            w.tabs.setCurrentIndex(recording)
+            APP.processEvents()
+            self.assertIsNotNone(preview.pending_ms())      # control: it types on its own page
+            leave()
+            APP.processEvents()
+            self.assertIsNone(preview.pending_ms())
+            back()
+            APP.processEvents()
+            self.assertIsNotNone(preview.pending_ms())
+
 
 class NeverSplitsACharacter(ThemedCase):
     """A character is typed whole: a surrogate pair (one code point, two UTF-16 units) and a base
