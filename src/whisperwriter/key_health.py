@@ -19,6 +19,9 @@ of it the settings page shows the date and the tray reminds, at most once a day 
 the account file, so a restart does not repeat it); an app key past its end reads as invalid without
 asking the server. A hand-typed key has no known end.
 
+**A server that wants a new sign-in** (#29, `report_sign_in_by`) names a date in the
+`X-WhisperNib-Sign-In-By` header of a transcription; the tray says so in the same words.
+
 Messages are fixed sentences; the key is read for the one authenticated call and is never logged,
 put in a message or kept.
 """
@@ -128,6 +131,28 @@ def remind_expiry(base_url, now=None):
         message = translate('key_health', EXPIRING_MESSAGE).format(days=found.days, date=found.date)
     notify(TITLE, message)
     return True
+
+
+def report_sign_in_by(base_url, value, now=None):
+    """transcription's hook for the `X-WhisperNib-Sign-In-By` header of a reply (#29): the server
+    stops accepting this key then unless its owner signs in again (it checks regularly that they
+    still belong to its group). Told like an expiry, at most once a local day, for a hand-typed
+    key too. True when it was told. Never raises: the dictation has succeeded."""
+    try:
+        ends = app_sign_in.parse_time(value) if isinstance(value, str) else None
+        if ends is None or not base_url or server_version.is_openai(base_url):
+            return False
+        left = (ends - _utc_now(now)).total_seconds()
+        today = _utc_now(now).astimezone().date().isoformat()
+        if left <= 0 or app_sign_in.reminded_on(base_url) == today:
+            return False
+        app_sign_in.set_reminded(base_url, today)
+        notify(TITLE, translate('key_health', EXPIRING_MESSAGE).format(
+            days=math.ceil(left / 86400), date=app_sign_in.local_date(value)))
+        return True
+    except Exception as error:       # a reminder that fails is a reminder that did not happen
+        _log.warning('the sign-in reminder failed (%s)', type(error).__name__)
+        return False
 
 
 # --- a key the server refuses ---------------------------------------------------------------------
