@@ -217,7 +217,7 @@ jobs:
         with:
           name: linux-appimage-smoke-inputs-${{ github.run_number }}
           path: smoke-inputs.tar
-          retention-days: 1
+          retention-days: 3           # as the AppImage's: a failed smoke job can be run again alone
           compression-level: 0
           overwrite: true
           if-no-files-found: error
