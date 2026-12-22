@@ -545,9 +545,29 @@ def _root_name(func):
     return func.id if isinstance(func, ast.Name) else None
 
 
+def enclosing_scopes(tree):
+    """[(scope, call)] for every call in a module. The scope is the dotted chain of the classes and
+    functions the call sits in (`ClassName.method`), '' at module level. Unlike a line number it
+    does not move when an edit above the call adds or removes lines."""
+    out = []
+
+    def visit(node, scope):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(child, f'{scope}.{child.name}' if scope else child.name)
+                continue
+            if isinstance(child, ast.Call):
+                out.append((scope, child))
+            visit(child, scope)
+
+    visit(tree, '')
+    return out
+
+
 def raw_widgets_in_source(package=PACKAGE):
-    """[(file, line, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/ui/widgets/
-    (a call is a creation; an isinstance check or an import is not).
+    """[(file, scope, class)] of every QtWidgets widget class CALLED outside src/whisperwriter/ui/widgets/
+    (a call is a creation; an isinstance check or an import is not). The scope names the class or
+    function the call sits in (see enclosing_scopes), so the document does not depend on line numbers.
 
     A constructor of a fomantic_qt class is not a raw Qt widget even when its name is one Qt also
     has (#16, Task A3): calls through a name or module alias imported from fomantic_qt are skipped."""
@@ -565,16 +585,14 @@ def raw_widgets_in_source(package=PACKAGE):
             with open(path, encoding='utf-8') as f:
                 tree = ast.parse(f.read())
             fomantic = fomantic_names(tree)
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
+            for scope, node in enclosing_scopes(tree):
                 fn = node.func
                 if _root_name(fn) in fomantic:
                     continue
                 cls_name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
                 cls = getattr(QtWidgets, cls_name or '', None)
                 if isinstance(cls, type) and issubclass(cls, QWidget):
-                    found.append((rel, node.lineno, cls_name))
+                    found.append((rel, scope, cls_name))
     return sorted(found)
 
 

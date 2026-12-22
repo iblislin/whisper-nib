@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 
 from i18n_support import back_to_source, use_language  # noqa: E402
 from test_settings_conformance import ENVIRONMENTS, env_window, themed  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, Qt  # noqa: E402
 from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
@@ -164,6 +164,25 @@ class RunsOnlyWhileShown(ThemedCase):
         parent.show()
         self.assertEqual(preview.pending_ms(), 120)
 
+    def test_another_page_and_a_minimised_window_stop_it(self):
+        w = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        w.show()
+        self.addCleanup(w.hide)
+        recording = w.tab_categories.index('recording_options')
+        preview = w.settings['misc.transcript_typing_ms'].typing_preview
+        for leave, back in ((lambda: w.tabs.setCurrentIndex(recording - 1),
+                             lambda: w.tabs.setCurrentIndex(recording)),
+                            (w.showMinimized, w.showNormal)):
+            w.tabs.setCurrentIndex(recording)
+            APP.processEvents()
+            self.assertIsNotNone(preview.pending_ms())      # control: it types on its own page
+            leave()
+            APP.processEvents()
+            self.assertIsNone(preview.pending_ms())
+            back()
+            APP.processEvents()
+            self.assertIsNotNone(preview.pending_ms())
+
 
 class NeverSplitsACharacter(ThemedCase):
     """A character is typed whole: a surrogate pair (one code point, two UTF-16 units) and a base
@@ -213,6 +232,59 @@ class KeepsItsSizeWhileItTypes(ThemedCase):
             preview.advance()
             self.assertEqual(preview.sizeHint().width(), empty, preview.text())
             self.assertEqual(preview.minimumSizeHint().width(), empty, preview.text())
+
+
+class LayoutRequests(QObject):
+    """Counts the layout requests of the widgets it is installed on."""
+
+    def __init__(self):
+        super().__init__()
+        self.count = 0
+
+    def eventFilter(self, _obj, event):
+        self.count += event.type() == QEvent.LayoutRequest
+        return False
+
+
+class TypingLaysNothingOut(ThemedCase):
+    """A typed character repaints the line and nothing else. `QLabel.setText` asks for a new layout
+    each time, and with a character every 20 ms the whole recording page was laid out again without a
+    pause for as long as it was shown (0.3.6-rc.1, about 40 ms each on a fast computer)."""
+
+    def test_a_typed_character_asks_for_no_layout(self):
+        w = env_window(self, ENVIRONMENTS['linux (all tools)'])
+        w.show()
+        self.addCleanup(w.hide)
+        w.tabs.setCurrentIndex(w.tab_categories.index('recording_options'))
+        for _ in range(10):
+            APP.processEvents()
+        preview = w.settings['misc.transcript_typing_ms'].typing_preview
+        self.assertTrue(preview.isVisible())
+        requests = LayoutRequests()
+        widget = preview.parentWidget()
+        while widget is not None:
+            widget.installEventFilter(requests)
+            self.addCleanup(widget.removeEventFilter, requests)
+            widget = widget.parentWidget()
+        before = preview.text()
+        for _ in range(5):
+            preview.advance()
+            APP.processEvents()
+        self.assertNotEqual(preview.text(), before)
+        self.assertEqual(requests.count, 0)
+        preview.setFixedSize(preview.width() + 10, preview.height())    # control: it is counted
+        APP.processEvents()
+        self.assertGreater(requests.count, 0)
+
+    def test_another_font_reserves_another_size(self):
+        preview = preview_at(120)
+        before = preview.maximumSize()
+        font = QFont(preview.font())
+        font.setPixelSize(40)
+        preview.setFont(font)
+        self.assertGreater(preview.minimumSize().width(), before.width())
+        self.assertEqual(preview.minimumSize(), preview.maximumSize())
+        self.assertEqual(preview.minimumSize(), preview.sizeHint())
 
 
 class WrapsUnderTheNumberWhenTooNarrow(ThemedCase):

@@ -651,6 +651,86 @@ class States(ListCase):
         self.assertFalse(self.list.message.isHidden())
 
 
+class ProgressReports(ListCase):
+    """A report of progress comes ten times a second: it changes its row's state cell and nothing
+    else. It used to refresh every row (files looked up on the disk, icons read, buttons styled),
+    which kept the GUI thread busy for a whole download (0.3.6-rc.1). Counts of work, not times."""
+
+    WORK = ((models, 'local_candidates'), (models, 'resolve_model'), (os.path, 'getsize'))
+
+    def work_of(self, act):
+        """{what: calls} during `act()`, over everything a refresh does."""
+        spies = {}
+        with contextlib.ExitStack() as stack:
+            for owner, name in self.WORK + ((type(self.list), 'refresh'),
+                                            (type(self.list), '_show_button'),
+                                            (type(self.list), '_show_state')):
+                spies[name] = stack.enter_context(mock.patch.object(
+                    owner, name, autospec=True, side_effect=getattr(owner, name)))
+            act()
+        return {name: spy.call_count for name, spy in spies.items()}
+
+    def test_a_download_report_touches_its_own_cell_only(self):
+        self.slow_model()
+        self.show_list()
+        self.list.button('q8_0').click()
+        self.assertEqual(self.state('q8_0'), 'downloading')
+        self.assertGreater(self.work_of(self.list.refresh)['local_candidates'], 0, 'the control')
+
+        def reports():
+            for done in range(1, 21):
+                self.ctl.on_download_progress('q8_0', done, 100)
+        work = self.work_of(reports)
+        self.assertEqual(work.pop('_show_state'), 20)
+        self.assertEqual(set(work.values()), {0}, work)
+        self.assertEqual(self.list.download_row('q8_0').percent, 20)
+
+    def test_a_check_report_touches_its_own_cell_only(self):
+        self.put(Q8, self.gh.model)
+        self.put(F16, b'f' * 10)
+        os.utime(os.path.join(self.dir, F16), (1, 1))        # q8_0 is the newest: in use
+        cancel = self.ctl.check_cancel = threading.Event()
+        self.ctl._waiting.update(('q8_0', 'f16'))
+        for key in ('q8_0', 'f16'):
+            self.ctl._set_check(key, update_ui.QUEUED)
+            self.ctl._on_hash_progress(cancel, key, 0)       # queued -> checking: a new state
+        self.assertEqual((self.state('q8_0'), self.state('f16')), ('in_use', 'verifying'))
+
+        def reports():
+            for percent in range(1, 11):
+                for key in ('q8_0', 'f16'):
+                    self.ctl._on_hash_progress(cancel, key, percent)
+        work = self.work_of(reports)
+        self.assertEqual(work.pop('_show_state'), 20)
+        self.assertEqual(set(work.values()), {0}, work)
+        self.assertEqual(self.list.status_text('f16'), '檢查中… 10%')
+        self.assertEqual(self.list.status_text('q8_0'), '使用中')
+
+    def test_the_end_of_a_download_is_a_change_of_every_row(self):
+        self.slow_model()
+        self.show_list()
+        self.list.button('q8_0').click()
+        self.assertFalse(self.list.button('f16').isEnabled(), 'one download at a time')
+        self.ctl.on_download_progress('q8_0', 42, 100)
+        self.list.button('q8_0').click()                     # 取消
+        self.let_it_finish()
+        self.assertTrue(pump(lambda: self.ctl.download_key is None))
+        self.assertEqual(self.state('q8_0'), 'absent')
+        self.assertTrue(self.list.button('f16').isEnabled())
+
+    def test_a_refresh_that_changes_nothing_styles_no_button_and_reads_no_icon(self):
+        from fomantic_qt import icon as fomantic_icon
+        self.show_list()
+        self.list.refresh()
+        button = type(self.list.button('q8_0'))
+        with mock.patch.object(fomantic_icon, 'register') as register, \
+                mock.patch.object(button, 'set_active') as styled:
+            self.list.refresh()
+            self.assertEqual((register.call_count, styled.call_count), (0, 0))
+            self.list.button('q8_0').set_variant('red')      # the control
+            self.assertEqual(styled.call_count, 1)
+
+
 class FoldedOlder(ControllerCase):
     """#188: the whisper.cpp list's older rounds are one collapsible group row of the table under
     the newest round (#16 F8: fomantic-qt's collapsible row), closed until something the user

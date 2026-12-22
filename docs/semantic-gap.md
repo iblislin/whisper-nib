@@ -171,17 +171,17 @@ Each window, page, modal and popup is built offscreen at its minimum size in zh-
 
 ## Source scan: raw Qt widgets created outside `src/whisperwriter/ui/widgets/`
 
-Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. A raw widget is fine when the stylesheet styles its class; the column says which element it becomes.
+Every call of a `QtWidgets` widget class in `src/` (AST, not text), grouped by class. A raw widget is fine when the stylesheet styles its class; the column says which element it becomes. Each place is the file and the class or function the call is in, not a line number, so an edit elsewhere in a file leaves this section as it is; each place is listed once, sorted, and the Calls column counts every call.
 
 | Qt class | Calls | Becomes (element) | Where |
 |---|---|---|---|
-| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py:120, ui/transcripts_view.py:640 |
-| `QLabel` | 30 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py:300, ui/api_account.py:155, ui/api_account.py:189, ui/app_window.py:189 and 26 more |
-| `QListWidget` | 1 | History list | ui/correction_panel.py:1059 |
-| `QMenu` | 3 | Tray menu | tray.py:112, ui/correction_panel.py:1509, ui/recent_errors.py:325 |
-| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py:328, ui/app_window.py:200, ui/settings_window.py:422 |
-| `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py:61 |
-| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py:165, ui/app_window.py:315, ui/app_window.py:362, ui/correction_panel.py:631 and 20 more |
+| `QCheckBox` | 2 | (a layout widget, no look of its own) | ui/review_dialog.py WrappedCheck.__init__, ui/transcripts_view.py TranscriptsView._check_box |
+| `QLabel` | 30 | Plain text (a label takes its look from its role: field label, keycap, ...) | evalset/ui.py _EvalWindow._plain_label, ui/api_account.py ApiAccountPanel.__init__, ui/api_account.py ApiAccountPanel._line, ui/app_window.py _label and 20 more |
+| `QListWidget` | 1 | History list | ui/correction_panel.py CorrectionPanel.__init__ |
+| `QMenu` | 3 | Tray menu | tray.py Tray.__init__, ui/correction_panel.py CorrectionPanel._build_record_menu, ui/recent_errors.py RecentErrorsBlock._make_trigger |
+| `QScrollArea` | 3 | (a layout widget, no look of its own) | evalset/ui.py _EvalWindow._build_done_list, ui/app_window.py _scrolling, ui/settings_window.py new_page |
+| `QToolButton` | 1 | Icon button (the stylesheet's QToolButton rule; the only call is the frameless Window's close button, which no window uses in rc.5) | ui/window_base.py Window._add_close_button |
+| `QWidget` | 24 | (a layout widget, no look of its own) | ui/api_account.py ApiAccountPanel.__init__, ui/app_window.py DiagnosticsPage.__init__, ui/app_window.py DiagnosticsPage._rebuild, ui/correction_panel.py _ShortcutTable.__init__ and 16 more |
 
 ## Deferred: needs a change outside the rc.5 item 2 fence
 
