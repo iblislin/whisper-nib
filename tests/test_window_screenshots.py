@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
@@ -209,6 +210,67 @@ class Render(unittest.TestCase):
             done = run_tool('1.0', out, '--scene', 'no such scene')
             self.assertNotEqual(done.returncode, 0)
             self.assertIn('no such scene', done.stderr)
+
+
+class SettleWaitsForALoadingWindow(unittest.TestCase):
+    """A window that reads its data on a thread must be loaded before it is pictured (#239).
+
+    The listen window of the eval tool shows 「載入中」 until its queue has been read and is then
+    365 logical px high instead of 419; on a CI runner the 1.5 picture caught the first state and
+    was 548 px high instead of 628, so `test_a_scaled_picture_is_the_same_window...` failed once
+    in about twelve full runs. The window says it is ready with `is_ready`."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication(sys.argv)
+
+    def heights(self, delay_s):
+        """(height at the first look, height once settled) of the real listen window, with its
+        queue read after `delay_s`."""
+        import time
+        import window_screenshots as shots
+        from whisperwriter.evalset import store, ui
+        real = store.listen_queue
+
+        def slow(*args, **kwargs):
+            time.sleep(delay_s)
+            return real(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as rec, \
+                unittest.mock.patch.object(store, 'listen_queue', slow):
+            window = ui.ListenWindow(rec)
+            try:
+                window.show()
+                self.app.processEvents()
+                first = window.height()
+                shots._settle(self.app, [window])
+                self.assertTrue(window.is_ready)
+                return first, window.height()
+            finally:
+                window.close()
+                window.deleteLater()
+
+    def test_a_slow_load_gives_the_same_window_as_a_fast_one(self):
+        _, fast = self.heights(0)
+        first, slow = self.heights(0.6)
+        self.assertEqual(slow, fast)
+        self.assertGreater(fast, 100)          # control: a real window, not an empty one
+        # control: a look at the first moment of the slow load is of another size, so the
+        # equality above is not one of two windows that never differ
+        self.assertNotEqual(first, slow)
+
+    def test_a_window_that_never_gets_ready_is_an_error_not_a_picture(self):
+        import window_screenshots as shots
+        from PySide6.QtWidgets import QWidget
+        stuck = QWidget()
+        stuck.is_ready = False
+        try:
+            with self.assertRaises(RuntimeError) as caught:
+                shots._settle(self.app, [stuck], ready_limit_s=0.2)
+            self.assertIn('not ready', str(caught.exception))
+        finally:
+            stuck.deleteLater()
 
 
 if __name__ == '__main__':

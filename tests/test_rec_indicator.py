@@ -453,8 +453,19 @@ class Look(unittest.TestCase):
         # the label (80 % opaque fill: premultiplied rounding may move a channel by 1)
         fill = QColor(found.most_common(1)[0][0])
         self.assertLessEqual(max(abs(fill.red() - 0xE8), abs(fill.green() - 0xE8), abs(fill.blue() - 0xE8)), 1)
-        # text: 60 % black over #E8E8E8 = 0.4 x 232 (edges blend with the 80 % fill)
-        self.assertGreater(found['#5d5d5d'], 15)
+        # text: 60 % black (label.css) over the label. The grey the glyphs are stored as follows
+        # from that alpha and the fill's opacity: the widget is an ARGB image, the fill has alpha
+        # `opacity` and the text alpha t, so the pixel is (1 - t) x opacity x 232 / (t + (1 - t) x
+        # opacity) (80.7 = 0x50 for 0.6 and 0.8; over an opaque fill it would be 0.4 x 232 = 0x5d).
+        # How many pixels are EXACTLY 0x5d was 23 on one machine and 6 on another (#239), hinting of
+        # the font build, so the text is the pixels within 4 of the computed grey. At this size
+        # there are over a thousand of them (1288 measured); text drawn with another alpha has
+        # another grey and leaves only edge pixels in the band (0 to 71 for 0.5, 0.7, 0.75, 0.85).
+        spec_alpha = 0.6
+        opacity = rec_indicator.BADGE_BACKGROUND_OPACITY_DEFAULT_PCT / 100
+        grey = (1 - spec_alpha) * opacity * fill.red() / (spec_alpha + (1 - spec_alpha) * opacity)
+        text = sum(n for c, n in found.items() if c[1:3] == c[3:5] == c[5:7] and abs(int(c[1:3], 16) - grey) <= 4)
+        self.assertGreater(text, 1000, f'{text} pixels within 4 of grey {grey:.1f}: {found.most_common(14)}')
         # user 2026-12-06: the glyph engraved into the label, no blue square
         self.assertEqual(sum(n for c, n in found.items() if c[5:7] > c[1:3]), 0, 'no blue')
         self.assertGreater(found['#8b8b8b'], 10)                  # the engraved glyph

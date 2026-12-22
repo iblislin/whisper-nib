@@ -687,6 +687,7 @@ class H_Masked(Case):
         self.recording()
         self.badge.set_session_text('a')
         self.badge.end_session_text()
+        self.assertFalse(self.box.isVisible())      # nothing left to animate: closed at once
         self.assertFalse(self.badge.mask().contains(QPoint(0, 0)))
 
 

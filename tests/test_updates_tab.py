@@ -198,15 +198,30 @@ class TheTab(Case):
         self.available()
         self.assertNotIn('0.3.4', self.block.message.text())
 
-    def test_the_about_button_comes_here_and_checks_nothing_by_itself(self):
+    def test_the_about_button_comes_here_and_starts_one_check(self):
+        # #244: the About button opens this page AND starts the check its own button starts
         w = self.window
         w.set_update_controller(self.ctl, '')
         w.tabs.setCurrentIndex(0)
-        w.about_page.check_button.click()
+        with mock.patch('whisperwriter.updater.Worker') as worker:
+            w.about_page.check_button.click()
         self.assertIs(w.tabs.currentWidget(), w.tab_pages['updates'])
-        self.assertEqual(self.ctl.state, 'idle')
+        worker.assert_called_once()
+        self.assertEqual(self.ctl.state, 'checking')
+        self.assertFalse(self.block.check_button.isEnabled())
         w.set_update_controller(None, 'not a frozen build')
         self.assertTrue(w.about_page.check_button.isEnabled())
+
+    def test_a_second_about_click_while_the_check_runs_starts_no_second_one(self):
+        # #244: a check already running means the About button only switches to this page
+        w = self.window
+        w.set_update_controller(self.ctl, '')
+        with mock.patch('whisperwriter.updater.Worker') as worker:
+            w.about_page.check_button.click()
+            w.about_page.check_button.click()
+        worker.assert_called_once()
+        self.assertEqual(self.ctl.state, 'checking')
+        self.assertIs(w.tabs.currentWidget(), w.tab_pages['updates'])
 
 
 class TheCheck(Case):
