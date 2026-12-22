@@ -242,7 +242,8 @@ class Failure(Case):
     def test_the_server_dies_during_a_feed(self):
         engine, worker, emitted = self.one_step(die_feed=2)
         self.end(engine, worker, emitted)
-        self.assertFalse(engine.server.alive())
+        # the connection breaks a moment before the process has ended
+        self.wait(lambda: not engine.server.alive(), "the server's end")
 
     def test_the_server_was_gone_before_the_recording(self):
         engine = self.engine()
