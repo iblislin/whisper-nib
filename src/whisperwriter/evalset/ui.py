@@ -135,16 +135,42 @@ def input_device_of(stream, sd_module=sd):
     return {'name': name, 'host_api': host_api} if name else None
 
 
+def configured_device(value):
+    """How the recorder opens the stored ``recording_options.sound_device``: ``(index, missing)``.
+
+    ``index`` is what sounddevice gets, resolved as result_thread resolves it (None: the system
+    default input). ``missing`` is the stored value when it names a device that is not present
+    now, else None. A missing device is never swapped for another one here: the caller shows it
+    and lets the user choose the default.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, None
+    index = sound_devices.resolve_input_device(value)
+    if index is None or sound_devices.stored_device_name(index) is None:
+        return None, value
+    return index, None
+
+
+def configured_sound_device():
+    """The stored ``recording_options.sound_device`` (None: the system default). The launcher
+    reads it once when a read window is made; tests pass the value in instead."""
+    from whisperwriter.utils import ConfigManager
+    ConfigManager.initialize()
+    return ConfigManager.get_config_value('recording_options', 'sound_device')
+
+
 class Recorder:
     """Microphone capture, 16 kHz mono int16 (same as src/whisperwriter/result_thread.py).
 
-    No device is passed, so the stream records from the system's default input; ``device`` is
-    that device once ``start()`` has opened the stream (``input_device_of``), else None.
+    ``device`` is the sounddevice index to open (from ``configured_device``); None is the system
+    default input. ``self.device`` is the device the stream really opened, once ``start()`` has
+    run (``input_device_of``), else None.
     """
 
-    def __init__(self):
+    def __init__(self, device=None):
         self._chunks = []
         self._stream = None
+        self.requested = device
         self.device = None
 
     def start(self):
@@ -155,7 +181,7 @@ class Recorder:
             self._chunks.append(indata[:, 0].copy())
 
         stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype='int16',
-                                callback=on_audio)
+                                device=self.requested, callback=on_audio)
         try:
             stream.start()
         except BaseException:
@@ -918,7 +944,8 @@ class ReadWindow(_EvalWindow):
     _done_kind = 'read'
     _withdraw_text = '退回待念'
 
-    def __init__(self, rec_dir, script_path):
+    def __init__(self, rec_dir, script_path, sound_device=None):
+        """``sound_device``: the stored recording_options.sound_device (None: system default)."""
         super().__init__(rec_dir, 'WhisperNib evalset - read')
         self._script_total = 0
         self._pending = []
@@ -927,6 +954,8 @@ class ReadWindow(_EvalWindow):
         self._audio = None
         self._take_device = None     # the input device of the take in _audio, else None
         self._recorder = None
+        self._sound_device = sound_device
+        self._use_default = False    # the user chose the system default for this window
         # The window itself, not the text box, holds the keyboard by default, so a bare
         # Space starts the recording instead of typing a space into the reference.
         self.setFocusPolicy(Qt.StrongFocus)
@@ -936,19 +965,27 @@ class ReadWindow(_EvalWindow):
         self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), hint)
         self.hint_label = hint
         self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.edit_label)
+        # Which microphone the takes come from (the stored one, or the default); shown in
+        # error style when the stored one is not present.
+        self.mic_label = self._plain_label('')
+        self.layout_.insertWidget(self.layout_.indexOf(self.ref_edit), self.mic_label)
 
         row = QHBoxLayout()
         self.record_button = self._make_button('● 錄音', self.toggle_record)
         self.replay_button = self._make_button('▶ 重播', self.replay)
         self.rerecord_button = self._make_button('重錄', self.rerecord)
         self.save_button = self._make_button(self._save_text, self.save)
+        self.default_mic_button = self._make_button('改用系統預設麥克風',
+                                                    self.use_default_microphone)
+        self.default_mic_button.hide()
         for button in (self.record_button, self.replay_button, self.rerecord_button,
-                       self.save_button):
+                       self.save_button, self.default_mic_button):
             row.addWidget(button)
         row.addStretch(1)
         row.addWidget(self._make_quit_button())
         self.layout_.addLayout(row)
         self._finish_layout()
+        self._refresh_mic()
 
         self.ref_edit.textChanged.connect(self._refresh_buttons)
         QShortcut('Ctrl+Return', self, activated=self.save)
@@ -1035,9 +1072,49 @@ class ReadWindow(_EvalWindow):
         else:
             self._start_recording()
 
+    def _microphone(self):
+        """``(index, missing)`` the next take is opened from: the stored device, or the system
+        default once the user chose it (see ``configured_device``)."""
+        if self._use_default:
+            return None, None
+        return configured_device(self._sound_device)
+
+    def _refresh_mic(self):
+        """Say which microphone the next take uses, and offer the default when the stored one
+        is missing. The default's name is what the system default is right now."""
+        index, missing = self._microphone()
+        if missing is not None:
+            self.mic_label.setText(f'找不到設定的麥克風：{missing}')
+            self.mic_label.setStyleSheet(ERROR_STYLE)
+            self.default_mic_button.show()
+            return
+        self.default_mic_button.hide()
+        self.mic_label.setStyleSheet(INFO_STYLE)
+        if index is not None:
+            self.mic_label.setText(f'麥克風：{sound_devices.stored_device_name(index)}')
+            return
+        _names, default = sound_devices.list_input_devices()
+        note = f'（設定的 {self._sound_device} 找不到）' if self._use_default and self._sound_device else ''
+        self.mic_label.setText(f'系統預設（目前：{default or "沒有麥克風"}）{note}')
+
+    def use_default_microphone(self):
+        """Take the takes from the system default for this window. The stored setting is not
+        changed; the next window goes back to it."""
+        self._use_default = True
+        self._refresh_mic()
+        self._set_status('之後的錄音改用系統預設麥克風（設定沒有改）')
+        self._refresh_buttons()
+
     def _start_recording(self):
         self._release()
-        recorder = Recorder()
+        index, missing = self._microphone()
+        self._refresh_mic()
+        if missing is not None:
+            self._set_status(f'沒有開始錄音：找不到設定的麥克風「{missing}」。'
+                             '接好麥克風，或按「改用系統預設麥克風」。', error=True)
+            self._refresh_buttons()
+            return
+        recorder = Recorder(index)
         try:
             recorder.start()
         except Exception as exc:  # PortAudioError, no device, busy device, ...
