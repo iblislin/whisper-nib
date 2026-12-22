@@ -4,8 +4,10 @@
 """
 #85 spike, Windows: can text pasted into a program be found again and replaced over UI Automation?
 
-NOT RUN YET on Windows: written from Microsoft's documentation, its rules tested with fakes
-(tests/test_a11y_probe.py). To run it, with the program's own environment and `pip install comtypes`:
+Its rules are tested with fakes (tests/test_a11y_probe.py) and were run on Windows by uia_matrix.py;
+this file's own run, with the clipboard and Ctrl+V, has NOT been run yet. To run it, with the
+program's own environment and `pip install comtypes`, where the clipboard is not shared with another
+computer:
 
   python tools/a11y-probe/uia_probe.py --name notepad
 
@@ -82,36 +84,58 @@ def in_front_of_caret(pattern, text):
     return span.GetText(len(text) + 1) == text
 
 
-def select_only(pattern, text):
-    """Select the only `text` of the field; Refused unless exactly it is selected afterwards."""
-    span = find_only(pattern.DocumentRange, text)
-    span.Select()
+def select_only(ask, text):
+    """Select the only `text` of the field; Refused unless exactly it is selected afterwards.
+
+    ask() asks the program for its focused field's text pattern. It is called for every look: the
+    classic Edit control (Notepad) goes on answering from the text it had when the pattern was
+    given out, so an old one finds text that has been changed since (measured)."""
+    find_only(ask().DocumentRange, text).Select()
 
     def selected():
-        ranges = pattern.GetSelection()
-        if not ranges or ranges.Length != 1:
-            return False
-        now = ranges.GetElement(0)
-        return (now.CompareEndpoints(START, span, START) == 0
-                and now.CompareEndpoints(END, span, END) == 0 and now.GetText(-1) == text)
+        ranges = ask().GetSelection()       # the text is there once, so the same text is the span
+        return bool(ranges) and ranges.Length == 1 and ranges.GetElement(0).GetText(-1) == text
 
     if not settled(selected):
         raise Refused('selection-failed')
-    return span
 
 
-class Desktop:
-    """The real thing: COM, the clipboard, the keyboard."""
+def caret_beside(pattern, text):
+    """Where the caret is, seen from the only `text`: (START or END of it, characters away)."""
+    span, caret = find_only(pattern.DocumentRange, text), pattern.GetSelection().GetElement(0)
+    side = END if caret.CompareEndpoints(START, span, END) >= 0 else START
+    between = span.Clone()
+    if side == END:
+        between.MoveEndpointByRange(START, span, END)
+        between.MoveEndpointByRange(END, caret, START)
+    else:
+        between.MoveEndpointByRange(END, span, START)
+        between.MoveEndpointByRange(START, caret, START)
+    return side, len(between.GetText(-1))
+
+
+def put_caret_beside(pattern, text, side, away):
+    """The caret back to where caret_beside() saw it, now beside the new `text`. A range kept from
+    before does not do: Notepad's stays at its old number of characters from the start."""
+    place = find_only(pattern.DocumentRange, text)
+    place.MoveEndpointByRange(START if side == END else END, place, side)
+    if away:
+        place.Move(CHARACTER, away if side == END else -away)
+        place.MoveEndpointByRange(END, place, START)    # Move may leave a character selected
+    place.Select()
+
+
+class Automation:
+    """UI Automation over COM."""
 
     def __init__(self):
         import comtypes.client
-        import pyperclip
-        from pynput.keyboard import Controller, Key
         comtypes.client.GetModule('UIAutomationCore.dll')
         from comtypes.gen import UIAutomationClient as uia
-        self.uia, self.clip, self.keys, self.Key = uia, pyperclip, Controller(), Key
-        self.automation = comtypes.client.CreateObject(uia.CUIAutomation,
-                                                       interface=uia.IUIAutomation)
+        self.uia = uia
+        # Not CUIAutomation: with that one the classic Edit control (Notepad) has no TextPattern.
+        self.automation = comtypes.client.CreateObject(uia.CUIAutomation8,
+                                                       interface=uia.IUIAutomation2)
 
     def focused(self):
         return self.automation.GetFocusedElement()
@@ -119,6 +143,16 @@ class Desktop:
     def pattern(self, element, number, interface):
         found = element.GetCurrentPattern(number)
         return found.QueryInterface(getattr(self.uia, interface)) if found else None
+
+
+class Desktop(Automation):
+    """And the clipboard and the keyboard."""
+
+    def __init__(self):
+        import pyperclip
+        from pynput.keyboard import Controller, Key
+        super().__init__()
+        self.clip, self.keys, self.Key = pyperclip, Controller(), Key
 
     def chord(self, *keys):
         for k in keys:
@@ -153,7 +187,11 @@ def probe(desktop, result):
     check_readable(element, value.CurrentIsReadOnly if value else None)
     result.update({'class': element.CurrentClassName, 'framework': element.CurrentFrameworkId,
                    'control_type': element.CurrentControlType, 'value_pattern': bool(value)})
-    pattern = desktop.pattern(element, TEXT_PATTERN, 'IUIAutomationTextPattern')
+
+    def ask():
+        return desktop.pattern(desktop.focused(), TEXT_PATTERN, 'IUIAutomationTextPattern')
+
+    pattern = ask()
     result['text_pattern'] = bool(pattern)
     if not pattern:
         raise Refused('no-text-pattern')
@@ -162,16 +200,16 @@ def probe(desktop, result):
 
     desktop.paste(BEFORE)
     desktop.paste(PASTED)
-    result['seen_after_paste'] = bool(settled(lambda: in_front_of_caret(pattern, PASTED)))
+    result['seen_after_paste'] = bool(settled(lambda: in_front_of_caret(ask(), PASTED)))
     # The user moves on: the caret to the front, two letters.
     desktop.chord(desktop.Key.ctrl, desktop.Key.home)
     desktop.keys.type('xy')
     time.sleep(0.3)
     began = time.perf_counter()
-    select_only(pattern, PASTED)
+    select_only(ask, PASTED)
     result['select_ms'] = round((time.perf_counter() - began) * 1000, 1)
     desktop.paste(FIXED)
-    result['paste_seen'] = bool(settled(lambda: pattern.DocumentRange.FindText(FIXED, False, False)))
+    result['paste_seen'] = bool(settled(lambda: ask().DocumentRange.FindText(FIXED, False, False)))
     result['text_right'] = desktop.shown() == 'xy' + BEFORE + FIXED
     result['undo_steps'] = None
     for step in range(1, 5):
@@ -184,7 +222,7 @@ def probe(desktop, result):
     desktop.paste(PASTED)
     time.sleep(0.3)
     try:
-        find_only(pattern.DocumentRange, PASTED)
+        find_only(ask().DocumentRange, PASTED)
         result['twice_must_refuse'] = 'FOUND'
     except Refused as error:
         result['twice_must_refuse'] = error.reason

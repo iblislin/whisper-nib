@@ -5,17 +5,18 @@
 
 狀態：**決策文件**（2026-12-22）。程式本身沒有改動。工具在 [`tools/a11y-probe/`](../../tools/a11y-probe/)，規則的測試在 `tests/test_a11y_probe.py`。
 
-**來源標記**：[M] = 本文在容器裡的量測；[C] = 讀本專案的程式碼得到的；[D] = 官方文件，附網址；[G] = 推測，沒有量過。
+**來源標記**：[M] = 本文的量測（Linux 在容器裡，Windows 在一台測試用的虛擬機）；[C] = 讀本專案的程式碼得到的；[D] = 官方文件，附網址；[G] = 推測，沒有量過。
 
-**Windows 的部分沒有執行過。** 探測工具寫好了，要由維護者在 Windows 上跑（第 4 節）。
+**Windows 上還沒量的**：真的用 Ctrl+V 貼上，以及之後按一次 Ctrl+Z 的結果。原因在 4.2。
 
 ## TL;DR
 
 1. **Linux 可行** [M]。GTK 3/4、Qt 6、Firefox 與 LibreOffice Writer 裡，游標移走或繼續打字之後，都能找回剛貼上的那段並只換掉它，游標留在原處。加上用參數啟動的 Chromium，共 10 種欄位各重複 30 次，300 次全對。
-2. **做法選「選取那一段，再貼上覆蓋」**，不用 AT-SPI 的插入／刪除呼叫：復原只要一次 Ctrl+Z，Chromium 也能用，Windows 也只有這條路。
-3. **VS Code 類的編輯器不能用** [M]：VSCodium 說已經選好了，實際上沒有。30 次裡 29 次變成新舊文字並存。貼上後讀回來檢查抓得到，但那時已經多貼了一份，所以要用允許清單，不能「試試看」。
-4. **Linux 上最大的限制是開關，不是技術** [M]：GTK 程式與 LibreOffice 不必設定；Qt 程式與 Firefox 要先打開桌面的無障礙設定；Chromium 與 Electron 要用啟動參數。
-5. **建議：先跑 Windows 的探測，再決定要不要做。** Linux 單獨做的好處有限；如果 Windows 的瀏覽器與 Office 可行，就兩邊一起做，預設關閉。
+2. **Windows 也可行** [M]。記事本、WordPad、Word，以及 Chrome 與 Edge 的文字欄位，共 9 種各 30 次，270 次全對，而且不必改任何設定。
+3. **做法選「選取那一段，再貼上覆蓋」**，不用 AT-SPI 的插入／刪除呼叫：在 Linux 上復原只要一次 Ctrl+Z，Chromium 也能用，Windows 也只有這條路。
+4. **VS Code 類的編輯器不能用** [M]：Windows 的 VS Code 不提供內容，30 次都安全地拒絕。Linux 的 VSCodium（開了無障礙模式）比較危險：它說已經選好了，實際上沒有。30 次裡 29 次變成新舊文字並存。貼上後讀回來檢查抓得到，但那時已經多貼了一份，所以要用允許清單，不能「試試看」。
+5. **Linux 上最大的限制是開關，不是技術** [M]：GTK 程式與 LibreOffice 不必設定；Qt 程式與 Firefox 要先打開桌面的無障礙設定；Chromium 與 Electron 要用啟動參數。
+6. **建議：值得做，先做 Windows，預設關閉。** 規則兩邊共用，Linux 接著做。
 
 ## 1. 現在的取代怎麼做，什麼時候會出錯
 
@@ -92,11 +93,11 @@ GTK 3 的陽春文字框也通過單次測試（它本身沒有復原），沒�
 | Linux：GTK 3/4、LibreOffice（GTK 介面） | 不必設定 [M] |
 | Linux：Qt 6、KDE 程式、Firefox | `org.a11y.Status` 的 `IsEnabled` 要在程式啟動前打開 [M]。**這是使用者的桌面設定，會存下來**：在容器裡設定之後，GNOME 的 `toolkit-accessibility` 就從 `false` 變成 `true` [M] |
 | Linux：Chromium、VSCodium | 要加 `--force-renderer-accessibility` 啟動；只打開 `IsEnabled`，或連 `ScreenReaderEnabled` 也打開，都不夠 [M] |
-| Windows | 一般程式不必設定。以系統管理員執行的視窗讀不到，除非程式有簽章與 `UIAccess` 權限 [D：[安全性說明](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-securityoverview)] |
+| Windows | 一般程式不必設定 [M]。以系統管理員執行的視窗讀不到，除非程式有簽章與 `UIAccess` 權限 [D：[安全性說明](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-securityoverview)] |
 
 本程式**不應該自己打開 `IsEnabled`**：它影響所有程式，也可能讓它們變慢 [G]。最多在設定頁說明怎麼開。
 
-## 4. Windows：UI Automation（文件整理，沒有執行）
+## 4. Windows：UI Automation
 
 ### 4.1 三個 pattern 各能做什麼
 
@@ -108,33 +109,54 @@ GTK 3 的陽春文字框也通過單次測試（它本身沒有復原），沒�
 
 所以 Windows 只有「`FindText` → `Select` → 確認 → Ctrl+V」這條路。它有一個比 Linux 好的地方：搜尋在對方的程式裡進行，我們不必讀整個欄位。正著找和倒著找的結果相同，就代表只有一處。
 
-### 4.2 各類程式的預期
+### 4.2 量測
+
+一台沒有顯示卡的 Windows Server 2022 虛擬機，記事本 10.0.20348、Chrome 與 Edge 159、Word 16.0.20326、VS Code 1.130，工具是 `uia_matrix.py`。游標移到最前面打字、與在後面繼續打字，兩種情況輪流。
+
+**沒有用剪貼簿。** 遠端桌面會把虛擬機的剪貼簿和使用者面前的電腦同步，測試可能弄亂他正在用的內容。所以新文字是用 Unicode 按鍵事件直接打在選取的範圍上，不是 Ctrl+V。找回、選取、取代、放回游標都量到了；貼上本身與復原沒有量到。
+
+結果不靠 UI Automation 自己說：記事本、Word 與 VS Code 讀存檔，瀏覽器讀視窗標題裡的欄位內容。只有 WordPad 是用 UI Automation 讀回來的。
+
+| 程式 | 30 次 | 找到並選取（中位數） | 取代到讀得到（中位數） |
+|---|---|---|---|
+| 記事本（舊版 Edit 控制項） | 30 對 | 21 ms | 14 ms |
+| WordPad（RichEdit） | 30 對 | 27 ms | 17 ms |
+| Word | 30 對 | 38 ms | 156 ms |
+| Chrome：`<textarea>`、`<input>`、`role="textbox"` | 各 30 對 | 26–38 ms | 13–14 ms |
+| Edge：同上三種 | 各 30 對 | 32–38 ms | 12–18 ms（最久一次 1.06 秒） |
+| Chrome、Edge：沒有 `role` 的 contenteditable | 拒絕 | — | — |
+| Chrome、Edge：密碼欄位 | 拒絕，`password` | — | — |
+| **VS Code** | **30 次都拒絕** | — | — |
+
+表中可以取代的 9 種欄位，文字被改過一個字時都拒絕，同一段文字出現兩次時也都拒絕。
+
+量測中發現的陷阱：
+
+| 發現 | 影響 |
+|---|---|
+| **記事本會用舊的文字回答**：拿著先前取得的 pattern 物件再問，已經改掉的字看起來還在 | 差點變成「把改過的文字當成沒改過」。每次查看都要重新向程式要一次 |
+| **要用 `CUIAutomation8`**：用舊的 `CUIAutomation`，記事本就沒有 TextPattern | 建立物件時指定 |
+| 記住游標的範圍再放回去，在記事本會放錯位置 | 改記「離那一段幾個字」，之後全對 |
+| 瀏覽器在第一次被問到之後約 70 ms 才答得出欄位 | 貼上後要稍等再問 |
+| 沒有 `role` 的 contenteditable 在 Chrome 只是一個群組 | 不當成文字欄位，退回現在的做法 |
+| VS Code 回答「The editor is not accessible at this time」 | 找不到貼上的文字，自然會退回 BackSpace |
+
+### 4.3 還沒量的程式
 
 | 程式 | 預期 | 依據 |
 |---|---|---|
-| 記事本、一般 Edit／RichEdit、WPF | 應該可行 | [D] 文件要求文字欄位提供 TextPattern；實際行為 [G] |
-| Chrome、Edge 138 以後 | 可能可行，不必加啟動參數 | [D] [138 起預設使用原生 UI Automation](https://developer.chrome.com/blog/windows-uia-support-update)；取代 [G] |
+| Windows 11 的新版記事本、WPF 程式 | 應該可行 | [G] |
 | Firefox | 不確定 | [D] 開發者[預告 143 起預設開啟](https://groups.google.com/a/mozilla.org/g/dev-platform/c/qljNUMTNtyA)，沒有查證正式版 |
-| Word | 可能可行 | [G] |
-| VS Code | 預期和 Linux 一樣不可靠 | [G]，同一個編輯元件 |
-| Slack 等其他 Electron 程式 | 看它內含的 Chromium 版本 | [G] |
+| Slack 等其他 Electron 程式 | 看它內含的 Chromium 版本，[138 起預設使用原生 UI Automation](https://developer.chrome.com/blog/windows-uia-support-update) | [G] |
 | Windows Terminal、主控台 | 不可行，維持 BackSpace | [G] 輸入列屬於 shell |
 
-### 4.3 請維護者執行
-
-在程式的 Python 環境裡 `pip install comtypes`，然後：
-
-```
-python tools/a11y-probe/uia_probe.py --name notepad
-```
-
-五秒內點進一個**空的、可以丟掉的**文字欄位。它會在那裡打字，也會蓋掉剪貼簿。每次輸出一行 JSON，只有判定、類別名稱與時間，沒有文字內容。建議依序試：記事本、Chrome 的文字框、Word、VS Code、LINE 或 Slack、Windows Terminal；最後在密碼欄位試一次，`verdict` 必須是 `password`。
+要補量 Ctrl+V 與復原，在剪貼簿沒有和別台電腦同步的 Windows 上執行 `uia_probe.py --name <名稱>`，五秒內點進一個**空的、可以丟掉的**文字欄位。它會在那裡打字，也會蓋掉剪貼簿。
 
 相依套件 `comtypes` 1.5.0 是 MIT 授權，wheel 約 320 KB。它在執行時產生 UI Automation 的介面模組，打包進 MSI 時可能要事先產生 [G]。
 
 ## 5. 安全
 
-規則寫在 `tools/a11y-probe/span.py`，每一條都有測試，並確認過拿掉規則後測試會失敗。
+規則寫在 `tools/a11y-probe/span.py`（Windows 的在 `uia_probe.py`），每一條都有測試，並確認過拿掉規則後測試會失敗。
 
 1. **只有和我們貼上的文字一字不差才取代。** 貼上後先確認游標前面就是那段文字，記下位置；取代前再比對一次。欄位長度變了，就要求全文只出現一次。
 2. **密碼欄位在讀任何文字之前就拒絕。** GTK 3、GTK 4、Qt 6、Chromium、Firefox 的密碼欄位都回報正確的角色，工具對它們送出 0 次讀取文字的呼叫 [M]。角色問不到時也拒絕。
@@ -149,17 +171,17 @@ python tools/a11y-probe/uia_probe.py --name notepad
 
 ### 要不要做
 
-**有條件地做：先跑 4.3 的 Windows 探測。**
+**值得做，預設關閉，先做 Windows。** 事先訂的條件是記事本、Chrome 與 Word 至少兩個通過，結果三個都通過。
 
-- 記事本、Chrome 與 Word 至少兩個通過：Windows 與 Linux 一起做，共用同一套規則。
-- 不到兩個通過：只做 Linux 不划算。不必改設定的只有 GTK 程式與 LibreOffice，而最常用來輸入的瀏覽器與 Electron 程式都要使用者另外設定。那就關掉 #85，或只為 Wayland 重新評估，因為那裡現在完全不能取代。
+- **Windows 先做**：最常用來輸入的程式都可行，而且使用者不必改設定。開工時先補量 Ctrl+V 與復原。
+- **Linux 接著做**，共用同一套規則。不必改設定就有用的只有 GTK 程式與 LibreOffice；Wayland 上則是第一次能夠取代。
 
 ### 對哪些程式
 
 允許清單，不是排除清單：
 
 - Linux：GTK、Qt、Firefox、LibreOffice。Chromium 只在使用者自己加了啟動參數時才看得到，可以放行；以它為基礎的編輯器（VS Code 類）不放行。
-- Windows：等探測結果。
+- Windows：記事本、WordPad、Word、Chrome、Edge。其他程式量過再加。
 - 終端機：一律維持 BackSpace。
 
 ### 怎麼決定退回哪一種
@@ -178,7 +200,7 @@ python tools/a11y-probe/uia_probe.py --name notepad
 
 | # | 工作 | 大小 |
 |---|---|---|
-| 1 | 維護者跑 Windows 探測，結果補進本文 | S |
+| 1 | 補量 Windows 的 Ctrl+V 與復原，剪貼簿不可和別台電腦同步 | S |
 | 2 | 把 `span.py` 的規則搬進程式，加允許清單與上面的退回表 | M |
 | 3 | Linux 後端（`jeepney`）：貼上後在背景記住位置，不拖慢貼上 | M |
 | 4 | 接進 `correction_paste.py` 與三種貼上路徑；`input_simulation` 的規格與測試一起改 | L |
@@ -188,16 +210,16 @@ python tools/a11y-probe/uia_probe.py --name notepad
 
 ## 7. 要請維護者決定的
 
-1. **能不能接受為了找回那一段，在記憶體裡讀一次別的程式的整個欄位？** 建議：可以，但功能預設關閉，並在說明裡講清楚。不接受的話，Linux 上只能在欄位長度沒變時取代，好處就很少了。
+1. **能不能接受為了找回那一段，在記憶體裡讀一次別的程式的整個欄位？** 建議：可以，但功能預設關閉，並在說明裡講清楚。不接受的話，Linux 上只能在欄位長度沒變時取代，好處就很少了。Windows 的搜尋在對方的程式裡進行，不必讀整個欄位；只有放回游標時，會讀游標與那一段之間的文字。
 2. **Linux 要不要教使用者打開桌面的無障礙設定？** 建議：只在說明文件寫，程式不代為打開。
-3. **要不要接受 `comtypes` 這個新的 Windows 相依套件？** 建議：等探測結果再決定。
+3. **要不要接受 `comtypes` 這個新的 Windows 相依套件？** 建議：接受。它是 MIT 授權，體積小，探測也證明夠用。
 4. **「貼上後讀不到預期結果」時，要不要自動按 Ctrl+Z？** 建議：不要，只通知。那個狀態下我們已經不知道畫面上是什麼。
 
 ## 8. 沒有做的
 
-- Windows 上什麼都沒有執行。
-- 沒有碰任何真實的桌面。GNOME、KDE 桌面、Telegram、Slack、Flatpak 程式都沒有試。
+- Windows 上的 Ctrl+V 與復原、中文輸入法、前面有 emoji 的文字、以系統管理員執行的視窗。
+- 沒有碰任何真實的 Linux 桌面。GNOME、KDE 桌面、Telegram、Slack、Flatpak 程式都沒有試。
 - 沒有試多段文字。LibreOffice 的每一段是不同的物件，跨段的貼上找不到。
 - 沒有試很長的文件，也沒有試輸入法正在組字時的取代。
 
-重跑：`tools/a11y-probe/run.sh`，選項寫在 `matrix.py` 開頭。
+重跑：Linux 用 `tools/a11y-probe/run.sh`，選項寫在 `matrix.py` 開頭；Windows 測試機用 `uia_matrix.py`，用法寫在它的開頭。

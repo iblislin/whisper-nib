@@ -296,6 +296,14 @@ class FakeRange:
     def MoveEndpointByUnit(self, end, unit, count):
         self.ends[end] = max(0, self.ends[end] + count)
 
+    def MoveEndpointByRange(self, end, other, theirs):
+        self.ends[end] = other.ends[theirs]
+        self.ends[1 - end] = (max if end == 0 else min)(self.ends)     # never the wrong way round
+
+    def Move(self, unit, count):
+        at = self.ends[0] + count
+        self.ends = [at, at + 1]            # as some programs do it: a whole character
+
     def GetText(self, most):
         text = self.document.text[slice(*self.ends)]
         return text if most < 0 else text[:most]
@@ -348,21 +356,42 @@ class WindowsRules(Quick):
 
     def test_the_only_copy_is_selected(self):
         document = FakeDocument('xy before ' + PASTED + ' and on')
-        uia_probe.select_only(document, PASTED)
+        uia_probe.select_only(lambda: document, PASTED)
         self.assertEqual(document.selected.GetText(-1), PASTED)
 
+    def test_the_program_is_asked_afresh_for_every_look(self):
+        # Notepad's old pattern goes on answering from the text it had
+        old, now = FakeDocument('before ' + PASTED), FakeDocument('before pasted wordz')
+        answers = [old]
+        self.refused('selection-failed', uia_probe.select_only,
+                     lambda: answers.pop() if answers else now, PASTED)
+
+    def test_the_caret_goes_back_beside_the_new_text(self):
+        for text, at in (('xy before ' + PASTED + ' and on', 2), (PASTED + ' and on', 0),
+                         ('before ' + PASTED + ' and on', 7 + len(PASTED) + 4),
+                         ('before ' + PASTED, 7 + len(PASTED))):
+            with self.subTest(text, at=at):
+                document = FakeDocument(text)
+                document.selected = FakeRange(document, at, at)
+                caret = uia_probe.caret_beside(document, PASTED)
+                after = FakeDocument(text.replace(PASTED, FIXED))
+                uia_probe.put_caret_beside(after, FIXED, *caret)
+                start, end = after.selected.ends
+                self.assertEqual(start, end, 'a caret, not a selection')
+                self.assertEqual(after.text[start:], text[at:].replace(PASTED, FIXED))
+
     def test_two_copies_none_or_another_spelling_refuse(self):
-        self.refused('more-than-one', uia_probe.select_only, FakeDocument(PASTED + PASTED), PASTED)
-        self.refused('changed', uia_probe.select_only, FakeDocument('before'), PASTED)
+        for reason, text in (('more-than-one', PASTED + PASTED), ('changed', 'before')):
+            self.refused(reason, uia_probe.select_only, lambda: FakeDocument(text), PASTED)
         document = FakeDocument('PASTED WORDS')
         with mock.patch.object(FakeRange, 'FindText',
                                lambda r, *_: FakeRange(r.document, 0, len(PASTED))):
-            self.refused('changed', uia_probe.select_only, document, PASTED)
+            self.refused('changed', uia_probe.select_only, lambda: document, PASTED)
 
     def test_a_selection_that_did_not_happen_refuses(self):
         document = FakeDocument('before ' + PASTED)
         with mock.patch.object(FakeRange, 'Select', lambda r: None):
-            self.refused('selection-failed', uia_probe.select_only, document, PASTED)
+            self.refused('selection-failed', uia_probe.select_only, lambda: document, PASTED)
 
     def test_the_paste_is_looked_for_in_front_of_the_caret_only(self):
         document = FakeDocument('before ' + PASTED)
