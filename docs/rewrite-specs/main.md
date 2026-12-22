@@ -633,7 +633,7 @@ error text until the failing model has been checked, then `model_check.failure_t
 checked model; `redownload` is true only for a catalogue model that is not known to be intact),
 `path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
 Status page's hint, [] when nothing is missing), `preview_problem` (#208: why there is
-no live preview, only for a reason a click can help (#235), or that it runs as q8_0 instead of f16, in
+no live preview, only for a reason a click can help with or a preview that was tried and failed (#235), or that it runs as q8_0 instead of f16, in
 words; '' when there is nothing to say; since #235 found by a worker through `_run_off_gui`, asked again when the options, the preview's
 switch, the status window's or the engine changed and otherwise every `PREVIEW_PROBLEM_KEEP_S`, the last answer meanwhile:
 the page asks every second and the answer needs the disk). Derivation of the rest, with
