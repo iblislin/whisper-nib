@@ -1578,7 +1578,12 @@ class RuntimeFactsSpec(Base):
     def test_the_keys(self):
         facts = self.facts()
         self.assertEqual(set(facts), {'key_listener_backend', 'activation_keys', 'correction_hotkey',
-                                      'input_devices', 'default_input', 'gpu', 'mode'})
+                                      'input_devices', 'default_input', 'gpu', 'mode', 'windows_on'})
+
+    def test_what_the_windows_run_on_comes_from_qts_platform(self):      # #236
+        with mock.patch.dict(os.environ, {'XDG_SESSION_TYPE': 'wayland'}), \
+                mock.patch.object(main.QApplication, 'platformName', return_value='xcb'):
+            self.assertEqual(self.facts()['windows_on'], 'xwayland')
 
     def test_devices_come_from_the_sound_devices_module(self):
         facts = self.facts()
