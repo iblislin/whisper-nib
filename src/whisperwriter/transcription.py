@@ -255,7 +255,11 @@ def post_process_transcription(transcription):
         text = str(transcription)
     else:
         text = postprocess.content_steps(transcription, options)
+    return typing_steps(text, options)
 
+
+def typing_steps(text, options):
+    """The steps that depend on how the text is inserted: trailing period, trailing space, lower case."""
     if options['remove_trailing_period'] and text.endswith('.'):
         text = text[:-1]
     if options['add_trailing_space']:
@@ -287,15 +291,28 @@ def engine_key():
     return local_backend()
 
 
-def whispercpp_options(model_options=None, running_path=None):
+# What the live preview (#208) adds to the options: the model file the user selected, where
+# model_path is that model in the preview's precision, the files the server is started with, and the
+# language of the stream when the user set one (None: the server's own default, zh).
+STREAM_OPTIONS = ('selected_model', 'stream_adapter', 'stream_fallback', 'stream_language')
+
+
+def whispercpp_options(model_options=None, running_path=None, running=None):
     """whispercpp_backend.parse_options() with the model resolved the way rc.5 item 22 says:
     the configured path, else the models directory, else the model the full MSI bundles
     (models.resolve_model). Raises models.NoModel when there is none -- a normal state of an
     app-only install, not a configuration error. `running_path` is the model an engine that is
     already running uses: when nothing resolves any more (the file was deleted under it) that
-    path stays, so a running engine is never torn down for want of a file."""
+    path stays, so a running engine is never torn down for want of a file.
+
+    With the live preview on (#208) and possible, STREAM_OPTIONS name its files
+    (whispercpp_preview.plan). That is decided when an engine is built: with `running`, the options
+    of the engine a take is about to use, its files stay while the selected model is the same, so
+    neither the setting nor a download restarts the server in the middle of a take
+    (main.on_settings_applied rebuilds the engine for the setting)."""
     from whisperwriter import models
     from whisperwriter import whispercpp_backend
+    from whisperwriter import whispercpp_preview
     if model_options is None:
         model_options = ConfigManager.get_config_section('model_options')
     section = dict(model_options.get('whispercpp') or {})
@@ -304,7 +321,19 @@ def whispercpp_options(model_options=None, running_path=None):
     if path is None:
         raise models.NoModel(models.no_model_notice())
     section['model_path'] = path
-    return whispercpp_backend.parse_options(dict(model_options, whispercpp=section))
+    opts = whispercpp_backend.parse_options(dict(model_options, whispercpp=section))
+    if running and running.get('selected_model', running.get('model_path')) == path:
+        kept = {k: running[k] for k in STREAM_OPTIONS if k in running}
+        return dict(opts, model_path=running['model_path'], **kept) if kept else opts
+    if ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True:
+        plan = whispercpp_preview.plan(
+            path, section.get('stream_precision') or whispercpp_preview.DEFAULT_PRECISION,
+            opts['use_gpu'], language=opts['language'])
+        if plan.adapter:
+            opts.update(model_path=plan.model, selected_model=path, stream_adapter=plan.adapter,
+                        stream_fallback=plan.fallback,
+                        stream_language=whispercpp_preview.fixed_language(opts['language']))
+    return opts
 
 
 def _start_whispercpp_server():
@@ -703,14 +732,21 @@ def _adopt_whispercpp_options(local_model, model_options, context, drop_costly_c
     prompt would then cost one extra full-window server request per sentence.
     """
     running = getattr(local_model, 'opts', None)
+    if not isinstance(running, dict):
+        running = {}
     opts = whispercpp_options(
-        model_options, running.get('model_path') if isinstance(running, dict) else None)
+        model_options, running.get('selected_model', running.get('model_path')), running)
+    # the file the server really runs: the q8_0 one after an f16 preview did not fit (#208)
+    model = opts.get('model_path')
+    loaded = getattr(local_model, 'running_model', None)
+    if isinstance(loaded, str) and running.get('model_path') == model:
+        model = loaded
     if context and drop_costly_context and _prompt_needs_the_server(local_model, opts):
         context = None
     # whisper.cpp has one prompt, the hotwords string: no separate initial_prompt.
     # condition_on_previous_text chooses its max_context (whispercpp_backend.max_context_for)
     decode_log.note_decode(
-        backend=BACKEND_WHISPERCPP, model=opts.get('model_path'),
+        backend=BACKEND_WHISPERCPP, model=model,
         language=opts.get('language'), temperature=opts.get('temperature'),
         condition_on_previous_text=opts.get('condition_on_previous_text'),
         vad=opts.get('vad'), **_context_note(context),
@@ -867,7 +903,7 @@ def _post_processing_part(section):
     }, ensure_ascii=False)
 
 
-def _timed_api_request(client, request):
+def _timed_api_request(client, request, base_url=None):
     """The transcription request to a self-hosted server, with a W3C `traceparent` (one trace
     id for this dictation, noted for decode.jsonl) and its time split into network / queue /
     decode from the reply's `Server-Timing` (api_timing, #47). Returns the parsed response; the
@@ -888,6 +924,7 @@ def _timed_api_request(client, request):
         api_timing.note(timing)
         decode_log.add_note(**timing.as_dict())
         _say(api_timing_line(timing))
+    key_health.report_sign_in_by(base_url, raw.headers.get('x-whispernib-sign-in-by'))
     return raw.parse()
 
 
@@ -974,7 +1011,7 @@ def transcribe_api(audio_data, context=None):
         if extension is None:   # OpenAI itself: no trace, no timing, the request as it always was
             response = client.audio.transcriptions.create(**request)
         else:
-            response = _timed_api_request(client, request)
+            response = _timed_api_request(client, request, base_url)
     except _authentication_error() as error:
         if key_source is None:
             # #129: no key was sent (the placeholder is not one), so the server did not refuse a

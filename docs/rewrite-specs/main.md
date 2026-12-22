@@ -275,7 +275,10 @@ Steps, in this order (the test records the order):
    **[QUIRK]** the path is relative to the working directory, unlike the tray's icons, which
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.
-5. `ConfigManager.initialize()`, then `_prepare_api_key()` (#48: moves a plaintext key of an
+5. `ConfigManager.initialize()`, then, except for a guest, `shipped_files.repair()` (#252: a whisper.cpp
+   path that does not exist gives way to the shipped file, before any engine is built; a failed build
+   with whisper-server missing and none shipped is notified with the missing-file text instead of
+   `ENGINE_FAILED`), then `_prepare_api_key()` (#48: moves a plaintext key of an
    earlier version into the credential store and warms the key cache; it reads the configuration
    and never raises), then `models.ensure_models_dir()` (0.2.1 #63: the models folder
    exists from the start; a failure is printed, never raised).
@@ -541,7 +544,12 @@ The three checks are independent of each other:
 - path `recording_options.activation_key` present → `key_listener.update_activation_keys()` then
   `settings_window.show_activation_keys()`;
 - path `misc.status_indicator` present → `self.apply_status_indicator()`;
-- `level == 'reload_backend'` → `self.reload_backend()`.
+- `level == 'reload_backend'` → `self.reload_backend()`;
+- **added in #208**: `level == 'live'`, path `misc.whisper_stream_preview` present (or, with that
+  setting on, `model_options.common.language`: the preview is for Chinese only) and
+  `_preview_changes_engine(self)` → `self.reload_backend()`. The live preview's adapter is a start
+  flag of whisper-server, so there the setting restarts it: true only for the local whisper.cpp
+  engine, when its model file or adapter would be another one (or while an engine is being built).
 
 Nothing else happens for `'live'` or `'restart'` (the window itself offers the restart). Only
 the exact paths count (a longer path that merely starts the same does not).
@@ -627,14 +635,20 @@ fine, loading or rebuilding; after a failed build `{'text', 'redownload'}` — t
 error text until the failing model has been checked, then `model_check.failure_text()` of the
 checked model; `redownload` is true only for a catalogue model that is not known to be intact),
 `path_problems` (`diagnostics.whispercpp_problems({'model_options': options})`, 0.2.1 #59: the
-Status page's hint, [] when nothing is missing). Derivation of the rest, with
+Status page's hint, [] when nothing is missing; #252: a path that does not exist but has a shipped file
+(`shipped_files`) is not missing), `preview_problem` (#208: why there is
+no live preview, only for a reason a click can help with or a preview that was tried and failed (#235), or that it runs as q8_0 instead of f16, in
+words; '' when there is nothing to say; since #235 found by a worker through `_run_off_gui`, asked again when the options, the preview's
+switch, the status window's or the engine changed and otherwise every `PREVIEW_PROBLEM_KEEP_S`, the last answer meanwhile:
+the page asks every second and the answer needs the disk). Derivation of the rest, with
 `options = model_options section or {}`, `local = options.local or {}`, `engine = local_model`
 (missing → none):
 
 - API mode (`options.use_api` truthy): `model` = `options.api.model`; `device` = the translated
   `API_DEVICE`; `model_missing = False` (the engine's own device name is not used).
 - Otherwise, backend `whispercpp`: `path` = `engine.opts['model_path']` if the engine has an
-  `opts` mapping with a truthy value, else `models.resolve_model(models.configured_model_path(
+  `opts` mapping with a truthy value (`engine.running_model` in its place when that is a string,
+  #208: the q8_0 file after an f16 preview did not fit), else `models.resolve_model(models.configured_model_path(
   options)).path`; `model_missing = (path is None)`.
 - Otherwise (other backend): `path = local.model_path`; `model_missing = False`.
 - `model` = the last component of `path` split on both `/` and `\` (a Windows path is split
@@ -652,7 +666,9 @@ there is no backend or no listener attribute), `activation_keys` (the configured
 `default_input`; `gpu`: when the engine has a truthy `device_name` or `vendor`, the text
 `"<device_name or ?> (vendor <vendor or ?>)"`, else none; `mode`: `app_info.mode_text(x)` with
 `x = {'model_options': options}` when the options section is non-empty, **else the empty section
-itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper).
+itself passed through** (**[QUIRK]**: `mode_text` then receives `{}`/`None`, not a wrapper); `windows_on` (#236):
+`wayland.session.windows_on(QApplication.platformName())`, `'xwayland'` or `'wayland'` in a Wayland
+session, else none.
 
 ### 12.3 `note_status(status)`
 
@@ -737,7 +753,10 @@ offered to the status page as the fact `last_api_timing`.
   `models.resolve_model(<model_options.whispercpp.model_path>).path` names the same file
   (compared as normcase(abspath)). A model downloaded while another configured model is in use
   waits for the model list's 「使用」 and 套用 (0.2.1 #65: the download no longer rebuilds an
-  engine that would load the same model again).
+  engine that would load the same model again). **Added in #235**: also when `path` is the file the
+  live preview of the model in use was waiting for (its round's adapter, or its round's model file in
+  the preview's precision) and the engine would start with other files, or did not accept the adapter
+  that was just replaced (`_brings_the_preview`).
 - `attach_backend_notices()`: if the engine (missing → none) has a callable `set_notifier`:
   `self.backendNotice.connect(self.notify)` and `engine.set_notifier(self.backendNotice.emit)` —
   the queued signal brings notices raised on the engine's threads back to the GUI thread.

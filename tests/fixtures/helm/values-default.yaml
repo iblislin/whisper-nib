@@ -1,0 +1,5 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The least an operator writes: every other value is the chart's default.
+backendKey:
+  existingSecret: whisper-backend-key

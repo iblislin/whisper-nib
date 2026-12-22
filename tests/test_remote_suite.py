@@ -55,7 +55,8 @@ os.execv(os.environ['REAL_RSYNC'], [os.environ['REAL_RSYNC']] + out)
 DOCKER = r'''#!/bin/bash
 case "$1" in
   image) exit 0 ;;                       # `image inspect`: the image exists
-  images) exit 0 ;;                      # nothing of ours to remove
+  images) [[ -z "$STUB_TAGS" ]] || printf '%s\n' $STUB_TAGS; exit 0 ;;     # newest first
+  rmi) echo "$*" >> "$STUB_LOG"; exit 0 ;;
   rm) exit 0 ;;
   run)
     echo "stand-in docker run: $*" >> "$STUB_LOG"
@@ -233,6 +234,17 @@ class RemoteSuiteScript(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('== running: slot 0, cores ', done.stdout)
 
+    def test_a_build_keeps_the_newest_images_for_the_runs_that_wait(self):
+        # 2026-12-23: a build removed the image with which a run of another branch waited for a slot
+        write_exec(os.path.join(self.stubs, 'df'),
+                   '#!/bin/bash\necho Filesystem\necho "x 1 1 104857600 1% /"\n')    # 100 GB free
+        tags = ['whisper-nib-suite:other%d' % n for n in range(1, 8)]
+        done = self.run_script('--rebuild', env_extra={'STUB_TAGS': ' '.join(tags)})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        with open(self.log, encoding='utf-8') as handle:
+            removed = [line.split()[1:] for line in handle if line.startswith('rmi ')]
+        self.assertEqual(removed, [tags[4:]])       # four others stay beside the one just built
+
     # -- refusals ---------------------------------------------------------------------------------
 
     def test_no_host_is_refused(self):
@@ -273,6 +285,22 @@ class RemoteSuiteScript(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn('GB free', done.stderr)
         self.assertEqual(self.leftovers(), [])
+
+
+class TheXServerDoesNotStartOver(unittest.TestCase):
+    """An Xvfb without -noreset starts over when its last client leaves and cuts one that connects at
+    that moment: a test module then failed to import pynput, now and then."""
+
+    def test_every_suite_runs_under_an_x_server_with_noreset(self):
+        workflow = os.path.join(REPO, '.github', 'workflows', 'tests.yml')
+        for path, wanted in ((ENTRY, "xvfb-run -a -s '-screen 0 1280x1024x24 -noreset'"),
+                             (workflow, 'xvfb-run -a -s "$XVFB_ARGS"')):
+            with open(path, encoding='utf-8') as handle:
+                text = handle.read()
+            with self.subTest(os.path.basename(path)):
+                self.assertGreater(text.count('xvfb-run -a'), 0)
+                self.assertEqual(text.count('xvfb-run -a'), text.count(wanted))
+        self.assertRegex(text, r"XVFB_ARGS: '[^']*-noreset'")
 
 
 if __name__ == '__main__':

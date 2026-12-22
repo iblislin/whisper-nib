@@ -1,0 +1,295 @@
+{{- include "ws.validate" . -}}
+{{- $name := printf "%s-gateway" (include "ws.fullname" .) -}}
+{{- $v := .Values -}}
+{{- $g := .Values.gateway -}}
+{{- $a := .Values.accounts -}}
+# One replica, replaced not rolled: the key store is one SQLite file, and the queue and the rate
+# limits live in the process.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "gateway") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ws.selector" (list . "gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ws.labels" (list . "gateway") | nindent 8 }}
+    spec:
+      {{- include "ws.podDefaults" . | nindent 6 }}
+      {{- include "ws.pullSecrets" . | nindent 6 }}
+      {{- with $g.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $g.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # Creates an empty key store (mode 0600) on a new volume, so the gateway can start and
+        # `kubectl exec ... keyctl issue` can run in it. An empty store lets nobody in.
+        - name: init-key-store
+          image: {{ include "ws.image" (list . "whisper-server-gateway" "" "gateway") | quote }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          command:
+            - python
+            - -c
+            - from gateway import keys; keys.KeyStore('/var/lib/whisper-nib/keys.db')
+          securityContext:
+            {{- include "ws.readOnlySecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+          resources:
+            {{- toYaml $g.resources | nindent 12 }}
+      containers:
+        - name: gateway
+          image: {{ include "ws.image" (list . "whisper-server-gateway" "" "gateway") | quote }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: WHISPERNIB_BACKEND
+              value: {{ if eq $v.image.variant "vulkan" }}localai{{ else }}speaches{{ end }}
+            - name: WHISPERNIB_BACKEND_URL
+              value: "http://{{ include "ws.fullname" . }}-backend:{{ include "ws.backendPort" . }}"
+            - name: WHISPERNIB_BACKEND_KEY_FILE
+              value: /run/secrets/backend_key
+            - name: WHISPERNIB_BACKEND_DEVICE
+              value: {{ if $v.backend.allowCpu }}cpu{{ else }}{{ $v.image.variant }}{{ end }}
+            - name: WHISPERNIB_DEFAULT_MODEL
+              value: {{ $v.model.id | quote }}
+            - name: WHISPERNIB_KEY_DB
+              value: /var/lib/whisper-nib/keys.db
+            - name: WHISPERNIB_MAX_CONCURRENT
+              value: {{ int64 $g.maxConcurrentDecodes | quote }}
+            - name: WHISPERNIB_QUEUE_MAX
+              value: {{ int64 $g.queueMax | quote }}
+            - name: WHISPERNIB_QUEUE_TIMEOUT_S
+              value: {{ int64 $g.queueTimeoutSeconds | quote }}
+            - name: WHISPERNIB_REQUEST_TIMEOUT_S
+              value: {{ int64 $g.requestTimeoutSeconds | quote }}
+            - name: WHISPERNIB_MAX_UPLOAD_BYTES
+              value: {{ int64 $g.maxUploadBytes | quote }}
+            - name: WHISPERNIB_RATE_LIMIT_PER_MINUTE
+              value: {{ int64 $g.rateLimitPerMinute | quote }}
+            - name: WHISPERNIB_DAILY_AUDIO_SECONDS
+              value: {{ int64 $g.dailyAudioSeconds | quote }}
+            {{- if $a.enabled }}
+            - name: WHISPERNIB_ACCOUNTS_URL
+              value: {{ $a.publicUrl | quote }}
+            {{- end }}
+            {{- if $v.telemetry.enabled }}
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_LOGS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://{{ include "ws.fullname" . }}-otel-collector:4318"
+            # Plaintext inside the cluster, to the release's own Collector only.
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: {{ int64 $v.telemetry.metricExportIntervalMillis | quote }}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            {{- include "ws.readOnlySecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+            - name: backend-key
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml $g.resources | nindent 12 }}
+        {{- if $a.enabled }}
+        # A second container of this pod, not a Deployment of its own: it writes the same SQLite
+        # file, which needs one host and one mount of the volume.
+        - name: accounts
+          image: {{ include "ws.image" (list . "whisper-server-accounts" "" "accounts") | quote }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - name: accounts
+              containerPort: 8002
+          env:
+            - name: WHISPERNIB_ACCOUNTS_PUBLIC_URL
+              value: {{ $a.publicUrl | quote }}
+            - name: WHISPERNIB_ACCOUNTS_PROVIDERS_FILE
+              value: /etc/whispernib/accounts/providers.yaml
+            - name: WHISPERNIB_ACCOUNTS_SESSION_SECRET_FILE
+              value: /run/secrets/accounts/accounts_session_secret
+            - name: WHISPERNIB_ACCOUNTS_KEY_DB
+              value: /var/lib/whisper-nib/keys.db
+            - name: WHISPERNIB_ACCOUNTS_SESSION_HOURS
+              value: {{ int64 $a.sessionHours | quote }}
+            - name: WHISPERNIB_ACCOUNTS_MAX_KEYS_PER_USER
+              value: {{ int64 $a.maxKeysPerUser | quote }}
+            - name: WHISPERNIB_ACCOUNTS_MAX_KEY_DAYS
+              value: {{ if kindIs "invalid" $a.maxKeyDays }}""{{ else }}{{ int64 $a.maxKeyDays | quote }}{{ end }}
+            - name: WHISPERNIB_ACCOUNTS_APP_KEY_DAYS
+              value: {{ int64 $a.appKeyDays | quote }}
+            - name: WHISPERNIB_ACCOUNTS_TRUSTED_PROXIES
+              value: {{ $a.trustedProxies | quote }}
+            # Empty with accounts.recheck.enabled=false: a provider with `recheck: true` is then
+            # refused at start.
+            - name: WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE
+              value: {{ if $a.recheck.enabled }}/run/secrets/accounts-recheck/token_keys{{ else }}""{{ end }}
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_INTERVAL_MINUTES
+              value: {{ int64 $a.recheck.intervalMinutes | quote }}
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_GRACE_HOURS
+              value: {{ int64 $a.recheck.graceHours | quote }}
+            - name: WHISPERNIB_ACCOUNTS_RECHECK_FIRST_SIGN_IN_DAYS
+              value: {{ int64 $a.recheck.firstSignInDays | quote }}
+            {{- with $a.caFile }}
+            - name: SSL_CERT_FILE
+              value: {{ printf "/etc/whispernib/accounts/%s" . | quote }}
+            {{- end }}
+          # These make the pod's status say when sign-in is down. They do not stop the gateway's
+          # traffic: its Service publishes the pod whether or not it is ready.
+          startupProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: accounts}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            {{- include "ws.readOnlySecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: key-store
+              mountPath: /var/lib/whisper-nib
+            - name: accounts-config
+              mountPath: /etc/whispernib/accounts
+              readOnly: true
+            - name: accounts-session
+              mountPath: /run/secrets/accounts
+              readOnly: true
+            {{- if $a.recheck.enabled }}
+            - name: accounts-token-keys
+              mountPath: /run/secrets/accounts-recheck
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+        {{- end }}
+      volumes:
+        - name: key-store
+          persistentVolumeClaim:
+            claimName: {{ include "ws.keyStoreClaim" . }}
+        - name: backend-key
+          secret:
+            secretName: {{ $v.backendKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ $v.backendKey.key | quote }}
+                path: backend_key
+        {{- if $a.enabled }}
+        # optional: a Secret that is missing must not keep the pod, and the gateway with it, from
+        # starting. The account service still refuses to start without its files.
+        - name: accounts-config
+          secret:
+            secretName: {{ $a.config.existingSecret | quote }}
+            optional: true
+            defaultMode: 0440
+        - name: accounts-session
+          secret:
+            secretName: {{ $a.sessionSecret.existingSecret | quote }}
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: {{ $a.sessionSecret.key | quote }}
+                path: accounts_session_secret
+        {{- if $a.recheck.enabled }}
+        - name: accounts-token-keys
+          secret:
+            secretName: {{ $a.recheck.tokenKeySecret.existingSecret | quote }}
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: {{ $a.recheck.tokenKeySecret.key | quote }}
+                path: token_keys
+        {{- end }}
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ws.labels" (list . "gateway") | nindent 4 }}
+spec:
+  type: {{ $g.service.type }}
+  {{- if $a.enabled }}
+  # A pod is ready only when every container is, and the account service shares this pod. So
+  # that a broken sign-in does not take transcription down, the gateway's Service sends to the
+  # pod whether or not it is ready. There is one replica: nowhere else to send a request anyway.
+  publishNotReadyAddresses: true
+  {{- end }}
+  selector:
+    {{- include "ws.selector" (list . "gateway") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ int64 $g.service.port }}
+      targetPort: http
+      {{- if and $g.service.nodePort (ne $g.service.type "ClusterIP") }}
+      nodePort: {{ int64 $g.service.nodePort }}
+      {{- end }}
+{{- if $a.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ws.fullname" . }}-accounts
+  labels:
+    {{- include "ws.labels" (list . "gateway") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ws.selector" (list . "gateway") | nindent 4 }}
+  ports:
+    - name: accounts
+      port: {{ int64 $a.port }}
+      targetPort: accounts
+{{- end }}

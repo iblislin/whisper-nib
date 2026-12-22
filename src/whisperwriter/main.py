@@ -17,6 +17,7 @@ Several methods are borrowed by tests and tools that build a bare object with
 `WhisperWriterApp.__new__`, so each one depends on as few attributes as it can and reaches its
 sibling methods through `self`.
 """
+import copy
 import faulthandler
 import functools
 import os
@@ -91,6 +92,7 @@ from whisperwriter import mic_noise  # noqa: E402
 from whisperwriter import models  # noqa: E402
 from whisperwriter import server_version  # noqa: E402
 from whisperwriter import session_lock  # noqa: E402
+from whisperwriter import shipped_files  # noqa: E402
 from whisperwriter import signal_wakeup  # noqa: E402
 from whisperwriter import update_blockers  # noqa: E402
 from whisperwriter import win_cursor  # noqa: E402
@@ -567,6 +569,38 @@ def _show_wayland_notice(host):
     host.wayland_notice.show_modal()
 
 
+def _show_missing_files_notice(host):
+    """GUI thread, once the first engine is in place or failed (#252): a whisper.cpp file that
+    is missing with no shipped one to stand in is said once (shipped_files.notice_due)."""
+    if getattr(host, '_shutting_down', False):
+        return
+    due = shipped_files.notice_due(_model_options())
+    if due:
+        _notify_missing_files(host, due)
+
+
+def _notify_missing_files(host, keys):
+    """One notification naming the missing files; a click opens 「診斷」."""
+    from whisperwriter import diagnostics
+    texts = {'server_path': diagnostics.SERVER_MISSING, 'vad_model_path': diagnostics.VAD_MISSING}
+    host.notify(TRAY_HINT_TITLE, ' '.join(diagnostics.tr(texts[key]) for key in keys),
+                lambda: host._ensure_settings_window().show_diagnostics())
+
+
+def _notify_engine_failure(host, error):
+    """The one notification of a failed engine build. With whisper-server missing (#252) it
+    says that, which helps more than the error of trying to start it."""
+    try:
+        keys = shipped_files.missing(_model_options())
+    except Exception as problem:  # noqa: BLE001 -- the failure must still be said
+        print(f'Looking for the whisper.cpp files failed: {problem!r}')
+        keys = []
+    if 'server_path' in keys:
+        _notify_missing_files(host, keys)
+    else:
+        host.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+
+
 def _run_logged(what, function):
     """Call function(); an exception is logged with `what`, never raised, so the caller's
     next steps still run."""
@@ -650,13 +684,124 @@ def _prefetch_server_version():
         server_version.prefetch(ConfigManager.get_config_value('model_options', 'api', 'base_url'))
 
 
-def _preload_whisper_stream():
-    """#71: load the live preview's model on its own thread when misc.whisper_stream_preview is on
-    and the capability is present, so the first take does not wait for it. Called once the first
-    engine has loaded: the two loads would compete for the disk and the GPU. A failed load only
-    means no preview (whisper_stream logs it)."""
+def _preload_whisper_stream(engine):
+    """#71: load the PyTorch live preview's model on its own thread when misc.whisper_stream_preview
+    is on and the capability is present, so the first take does not wait for it. Not when the
+    engine's whisper-server makes the preview (#208): it has everything loaded, and a second model
+    would only take GPU memory. Called once the first engine has loaded: the two loads would compete
+    for the disk and the GPU. A failed load only means no preview (whisper_stream logs it)."""
     from whisperwriter import whisper_stream
-    whisper_stream.preload()
+    from whisperwriter import whisper_stream_wcpp
+    from whisperwriter import whispercpp_preview
+    if whispercpp_preview.leaves_it_to_pytorch(whisper_stream_wcpp.state(engine)):
+        whisper_stream.preload()
+
+
+def _may_change_the_preview(changed):
+    """Whether one of the settings saved decides if whisper-server gets the preview's adapter: the
+    preview's own, and with the preview on the dictation language."""
+    return 'misc.whisper_stream_preview' in changed or (
+        'model_options.common.language' in changed
+        and ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True)
+
+
+def _preview_changes_engine(host):
+    """Whether the live preview setting or the dictation language that was just saved needs
+    whisper-server started again (#208): its adapter is a start flag, the preview has a model
+    precision of its own, and there is none for a language that is not Chinese. False
+    where the setting starts and stops nothing (another engine, a model without an adapter), so
+    those engines are not rebuilt for it."""
+    options = _model_options() or {}
+    if options.get('use_api') or (options.get('local') or {}).get('backend') != 'whispercpp':
+        return False
+    opts = getattr(getattr(host, 'local_model', None), 'opts', None)
+    if not isinstance(opts, Mapping):       # being built, perhaps with the old value; or none at all
+        return bool(getattr(host, '_engine_loading', False)
+                    or getattr(host, '_backend_reloading', False))
+    from whisperwriter import transcription
+    try:
+        wanted = transcription.whispercpp_options()
+    except models.NoModel:
+        return False
+    return any(wanted.get(key) != opts.get(key) for key in ('model_path', 'stream_adapter'))
+
+
+def _preview_problem(options, engine):
+    """The Status page's sentence about the live preview (#208): why there is none, or that it runs
+    as q8_0 because f16 did not fit; '' when there is nothing to say.
+
+    The preview is on for everybody (#235), so what no click changes and what lasts, such as a
+    computer without a GPU or an API, is said under the switch alone. Named here are a reason a click
+    can help with (whispercpp_preview.need gives a fix) and a preview that was tried and failed, which
+    is an error nobody would look for under the switch. No model at all has its own notice here."""
+    from whisperwriter import whispercpp_preview
+    needed = whispercpp_preview.need(
+        options, ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
+        ConfigManager.get_config_value('misc', 'status_indicator') is not False, engine)
+    if needed.state.ready:
+        return whispercpp_preview.text(needed.state)
+    reason = needed.state.reason
+    if reason == whispercpp_preview.NO_MODEL or (
+            needed.fix is None and reason not in whispercpp_preview.TRIED_AND_FAILED):
+        return ''
+    return whispercpp_preview.need_text(needed)
+
+
+# How long the Status page's sentence about the preview holds while nothing it knows of changed: a
+# file put into the models folder by hand shows after this.
+PREVIEW_PROBLEM_KEEP_S = 10.0
+
+
+def _preview_sentence(host, options, engine):
+    """`_preview_problem` for the Status page, which asks every second on the GUI thread. The
+    preview is on by default (#235), so the answer often needs a look at the disk: a worker looks,
+    and the last answer is returned meanwhile ('' before the first)."""
+    from whisperwriter import whispercpp_preview
+    off_gui = getattr(host, '_run_off_gui', None)       # a bare host (a test's) has none
+    if off_gui is None or ConfigManager.get_config_value('misc', 'whisper_stream_preview') is not True:
+        host._preview_kept = None
+        return ''
+    facts = whispercpp_preview.engine_facts(engine)
+    key = (options, ConfigManager.get_config_value('misc', 'status_indicator'), facts)
+    kept = getattr(host, '_preview_kept', None)         # (key, when it was asked, text)
+    now = _clock_of(host)()
+    if kept is None or kept[0] != key or now - kept[1] > PREVIEW_PROBLEM_KEEP_S:
+        kept = host._preview_kept = (copy.deepcopy(key), now, kept[2] if kept is not None else '')
+
+        def done(text, error):
+            if host._preview_kept is kept:              # else a newer question is on its way
+                host._preview_kept = (kept[0], kept[1], text if error is None else '')
+                refresh = getattr(getattr(host, 'settings_window', None), 'refresh_status', None)
+                if text != kept[2] and callable(refresh):
+                    refresh()
+        off_gui(lambda: _preview_problem(kept[0][0], facts), done)
+    return kept[2]
+
+
+def _brings_the_preview(host, path):
+    """Whether the file at `path`, just downloaded, is what the live preview was waiting for, so
+    that the engine has to start again with it (#235)."""
+    from whisperwriter import whispercpp_preview
+    if ConfigManager.get_config_value('misc', 'whisper_stream_preview') is not True:
+        return False
+    name = os.path.basename(path)
+    adapter = next((a for a in models.ADAPTER_ASSETS if a.file == name), None)
+    asset = adapter or models.asset_of(path)
+    in_use = models.asset_of(models.resolve_model(models.configured_model_path(_model_options())).path)
+    if asset is None or in_use is None or asset.round != in_use.round:
+        return False
+    facts = whispercpp_preview.engine_facts(getattr(host, 'local_model', None))
+    if (adapter is not None and facts is not None and facts.opts.get('stream_adapter') == path
+            and facts.preview is not None and not facts.preview.ready):
+        return True                     # a damaged file was replaced under the same name
+    return _preview_changes_engine(host)
+
+
+def _tell_window_the_engine_changed(host):
+    """The settings window says what the live preview needs (#235), and that depends on the engine."""
+    changed = getattr(getattr(host, 'settings_window', None), 'engine_changed', None)
+    if callable(changed):
+        changed()
 
 
 def _remind_key_expiry():
@@ -797,6 +942,8 @@ class WhisperWriterApp(QObject):
         self.app.setWindowIcon(QIcon(os.path.join('assets', 'whispernib-logo.png')))
 
         ConfigManager.initialize()
+        if not guest:       # #252: a whisper.cpp path that points nowhere, before the engine
+            _run_logged('the shipped files', shipped_files.repair)
         _prepare_api_key()      # #48: before anything reads the key
         # 0.2.1 #63: the folder downloads go to and the model path's picker opens in; a
         # failure is logged and nothing else.
@@ -839,6 +986,9 @@ class WhisperWriterApp(QObject):
         window.correctionPopupRequested.connect(self.open_correction_popup_from_tray)
         window.transcriptsRequested.connect(self._ensure_transcripts_view)
         window.simulateErrorRequested.connect(self.on_simulate_error)
+        shipped_file = getattr(window, 'shippedFileChosen', None)
+        if shipped_file is not None:
+            shipped_file.connect(self.reload_backend)
         model_review = getattr(window, 'modelReviewRequested', None)
         if model_review is not None:
             model_review.connect(self.open_model_review)
@@ -920,6 +1070,8 @@ class WhisperWriterApp(QObject):
         if getattr(self, 'token_rates', None) is not None:
             window.set_token_rate_source(self.token_rates.rates)
         window.set_model_controller(self.model_controller)
+        if hasattr(window, 'set_engine_provider'):
+            window.set_engine_provider(lambda: getattr(self, 'local_model', None))      # #235
         window.set_ct2_model_controller(getattr(self, 'ct2_model_controller', None))
         view = getattr(self, 'transcripts_view', None)
         if view is not None:
@@ -1050,6 +1202,9 @@ class WhisperWriterApp(QObject):
             self._engine_ready_callbacks.append(
                 lambda: QTimer.singleShot(0, lambda: _run_logged(
                     'the Wayland notice', lambda: _show_wayland_notice(self))))
+            self._engine_ready_callbacks.append(
+                lambda: QTimer.singleShot(0, lambda: _run_logged(
+                    'the missing files notice', lambda: _show_missing_files_notice(self))))
         # The error of the last failed engine build (first load or rebuild), None once one
         # succeeds: while set, an activation shows it instead of recording with no engine.
         self._engine_error = None
@@ -1184,7 +1339,7 @@ class WhisperWriterApp(QObject):
             error_log.report(error, stage='model_load')         # #69: the toast, the page
             log_startup_phase('engine failed')
             _tray_status_if_any(self, 'error')
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _notify_engine_failure(self, error)
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
@@ -1194,9 +1349,10 @@ class WhisperWriterApp(QObject):
             _run_logged('the server version probe', _prefetch_server_version)
             _run_logged('the key expiry reminder', _remind_key_expiry)
             # #71: after the engine, never during its load; nothing unless the setting is on
-            _run_logged('the live preview model', _preload_whisper_stream)
+            _run_logged('the live preview model', lambda: _preload_whisper_stream(model))
             _tray_status_if_any(self, 'idle')
             log_startup_phase('engine ready', _engine_load_detail(model))
+        _tell_window_the_engine_changed(self)
         _run_logged('the model review notice', self.refresh_model_review)
         controller = getattr(self, 'update_controller', None)
         if controller is not None:
@@ -1279,7 +1435,9 @@ class WhisperWriterApp(QObject):
             self.apply_status_indicator()
         if changed & UPDATE_SETTINGS:
             _run_logged('the update settings', self.apply_update_settings)
-        if level == 'reload_backend':
+        if level == 'reload_backend' or (
+                level == 'live' and _may_change_the_preview(changed)
+                and _preview_changes_engine(self)):       # #208
             self.reload_backend()
         # API mode or the device may have changed before the engine is rebuilt
         _refresh_transcripts_engine(self)
@@ -1365,7 +1523,7 @@ class WhisperWriterApp(QObject):
             self._engine_error = error
             error_log.report(error, stage='model_load')         # #69: the toast, the page
             _tray_status_if_any(self, 'error')
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _notify_engine_failure(self, error)
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
@@ -1376,6 +1534,7 @@ class WhisperWriterApp(QObject):
             # Clears the error state a failed first load or rebuild left on the tray (#50).
             _tray_status_if_any(self, 'idle')
             self.notify(TRAY_HINT_TITLE, tr(ENGINE_RELOADED))
+        _tell_window_the_engine_changed(self)
         _run_logged('the model review notice', self.refresh_model_review)
         _refresh_transcripts_engine(self)
         self.reload_backend_if_pending()
@@ -1493,6 +1652,9 @@ class WhisperWriterApp(QObject):
             if backend == 'whispercpp':
                 engine_opts = getattr(engine, 'opts', None)
                 path = engine_opts.get('model_path') if isinstance(engine_opts, Mapping) else None
+                running = getattr(engine, 'running_model', None)
+                if path and isinstance(running, str):
+                    path = running      # #208: q8_0 after an f16 preview did not fit
                 if not path:
                     path = models.resolve_model(models.configured_model_path(options)).path
                 missing = path is None
@@ -1516,6 +1678,7 @@ class WhisperWriterApp(QObject):
             'model_missing': missing,
             # 0.2.1 #59: whisper-server / VAD model missing -> the Status page's hint line
             'path_problems': diagnostics.whispercpp_problems({'model_options': options}),
+            'preview_problem': _preview_sentence(self, options, engine),       # #208
             'device': device,
             'last_transcription_s': getattr(self, 'last_transcription_s', None),
             'last_audio_s': getattr(self, 'last_audio_s', None),
@@ -1549,6 +1712,7 @@ class WhisperWriterApp(QObject):
             'gpu': f'{name or "?"} (vendor {vendor or "?"})' if name or vendor else None,
             # An empty section goes through as it is, not wrapped in a config-shaped dict.
             'mode': app_info.mode_text({'model_options': options} if options else options),
+            'windows_on': wayland_session.windows_on(QApplication.platformName()),    # #236
         }
 
     def note_transcription_timing(self, timing):
@@ -1723,12 +1887,22 @@ class WhisperWriterApp(QObject):
         from whisperwriter import ct2_controller
         self.ct2_model_controller = ct2_controller.Ct2ModelController(
             updater.client_from_environment, self.notify, lambda path: None, parent=self)
+        # #232: what the program is using, which the lists do not delete
+        self.model_controller.held = self.ct2_model_controller.held = self.held_model_files
+
+    def held_model_files(self):
+        from whisperwriter import model_delete
+        return model_delete.in_use(
+            _model_options(),
+            ConfigManager.get_config_value('misc', 'whisper_stream_preview') is True,
+            getattr(self, 'local_model', None))
 
     def on_model_installed(self, path):
         """A verified download arrived. The engine is rebuilt only when that file is now the
         model in use (models.resolve_model of the saved path: the newest download when no path
         is set, or the configured file replaced in place, #62); a model downloaded while
-        another one is configured just waits for 「使用」 and 套用 (0.2.1 #65)."""
+        another one is configured just waits for 「使用」 and 套用 (0.2.1 #65). Or when it is the
+        file the live preview of the model in use was waiting for (#235)."""
         # the 「逐字稿」 page may have been waiting for a model (「下載模型」)
         _refresh_transcripts_engine(self)
         if ConfigManager.get_config_value('model_options', 'use_api'):
@@ -1737,10 +1911,9 @@ class WhisperWriterApp(QObject):
             return
         configured = ConfigManager.get_config_value('model_options', 'whispercpp', 'model_path')
         in_use = models.resolve_model(configured).path
-        if in_use is None or os.path.normcase(os.path.abspath(in_use)) != \
-                os.path.normcase(os.path.abspath(path)):
-            return
-        self.reload_backend()
+        if (in_use is not None and os.path.normcase(os.path.abspath(in_use)) ==
+                os.path.normcase(os.path.abspath(path))) or _brings_the_preview(self, path):
+            self.reload_backend()
 
     def redownload_failed_model(self):
         """「重新下載這個模型」 (#62): download the model that failed to load again, over the same

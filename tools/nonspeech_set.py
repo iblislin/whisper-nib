@@ -517,7 +517,7 @@ def build_private(rec_dir, out, max_seconds=MAX_S, min_seconds=0.3):
     """Cut the nothing-said clips of `rec_dir` into `out`; returns the counts."""
     if inside(out, REPO):
         raise SystemExit('refusing: --out %s is inside the repository' % out)
-    from whisperwriter import training_exclusion
+    from whisperwriter import audio_clip, training_exclusion
     excluded = training_exclusion.excluded_wavs(rec_dir)
     wanted = nothing_said_rows(rec_dir, excluded)
     counts = {'nothing_said': len(wanted), 'silence': sum(1 for v in wanted.values() if v == 'silence'),
@@ -531,8 +531,7 @@ def build_private(rec_dir, out, max_seconds=MAX_S, min_seconds=0.3):
         if path is None:
             counts['missing_wav'] += 1
             continue
-        data, rate = sf.read(path, dtype='float64', always_2d=False)
-        clip = mono_16k(data, rate)
+        clip = audio_clip.read_model(path)
         if len(clip) < min_seconds * SR:
             counts['too_short'] += 1
             continue

@@ -210,16 +210,21 @@ class EndToEndTest(unittest.TestCase):
                     def test_x(self):
                         with open({stamps!r}, 'a') as h:
                             h.write('{name} start %f\\n' % time.time())
-                        time.sleep({sleep})
+                        # a parallel module stays until its partner has started: no fixed time is
+                        # long enough on a loaded host. Run one after the other, it gives up
+                        end = time.time() + 20
+                        while {partner!r} not in open({stamps!r}).read() and time.time() < end:
+                            time.sleep(0.02)
                         with open({stamps!r}, 'a') as h:
                             h.write('{name} end %f\\n' % time.time())
             '''
-            for name, marker, sleep in (('test_p1', '', 0.5), ('test_p2', '', 0.5),
-                                        ('test_t1', 'PARALLEL_SAFE = False', 0.2),
-                                        ('test_t2', 'PARALLEL_SAFE = False', 0.2)):
+            for name, marker, partner in (('test_p1', '', 'test_p2 start'),
+                                          ('test_p2', '', 'test_p1 start'),
+                                          ('test_t1', 'PARALLEL_SAFE = False', ''),
+                                          ('test_t2', 'PARALLEL_SAFE = False', '')):
                 write(os.path.join(tests, name + '.py'),
                       textwrap.dedent(body).format(marker=marker, stamps=stamps, name=name,
-                                                   sleep=sleep))
+                                                   partner=partner))
             proc = subprocess.run(
                 [sys.executable, os.path.join(REPO, 'tools', 'run_tests_parallel.py'),
                  '--jobs', '4', '--tests-dir', tests, '--log-dir', os.path.join(d, 'logs'),

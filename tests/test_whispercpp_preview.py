@@ -1,0 +1,473 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+"""
+The app starts whisper-server with the live preview's adapter (#208, src/whisperwriter/
+whispercpp_preview.py, whispercpp_backend._start, transcription.whispercpp_options).
+
+Run:  QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_whispercpp_preview
+
+tests/fake_whisper_server.py is the server, a stock one or our fork's; no whisper.cpp, model or GPU.
+"""
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sandboxed  # noqa: E402,F401
+import socket
+import unittest
+from unittest import mock
+
+from wait_support import assert_within, sleep_pump  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, 'src'))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+import test_whispercpp_backend as twb  # noqa: E402
+from test_whispercpp_tokens import small_vocabulary_tokens, write_ggml  # noqa: E402
+from whisperwriter import main, models, transcription, whisper_stream  # noqa: E402
+from whisperwriter import whispercpp_backend as wcpp  # noqa: E402
+from whisperwriter import whispercpp_preview as wp  # noqa: E402
+from whisperwriter.utils import ConfigManager  # noqa: E402
+
+Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
+F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
+R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
+R4_Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
+ADAPTER = 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'       # as published
+R6_ADAPTER = 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf'
+VULKAN = ['ggml_vulkan: 0 = Some Card (driver) | uma: 0 | fp16: 1']
+
+
+class Files(twb.FakeServerCase):
+    """A models folder with the files a test puts there, and the real configuration's shape."""
+
+    def setUp(self):
+        super().setUp()
+        self.models = os.path.join(self.tmp.name, 'models')
+        os.makedirs(self.models)
+        patch = mock.patch.object(models, 'model_dirs', return_value=[self.models])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def put(self, *names):
+        for name in names:
+            path = self.path(name)
+            if name.endswith('.bin'):       # a readable vocabulary: no prompt probe
+                write_ggml(path, small_vocabulary_tokens(b' Kafka', b',', b' Docker'))
+            else:
+                with open(path, 'wb') as f:
+                    f.write(b'GGUF')
+
+    def path(self, name):
+        return os.path.join(self.models, name)
+
+    def configure(self, selected, preview=True, precision='q8_0', **control):
+        """The ConfigManager's configuration with the fake server; its options are read from it."""
+        cm = ConfigManager()
+        cm.schema = cm.load_config_schema()
+        cm.config = cm.load_default_config()
+        cm.config['misc']['print_to_terminal'] = False
+        cm.config['misc']['whisper_stream_preview'] = preview
+        fake = self.opts(**control)
+        section = cm.config['model_options']
+        section['local']['backend'] = 'whispercpp'
+        section['common'].update(language='zh', hotwords=['Kafka', 'Docker'])
+        section['whispercpp'].update(
+            server_path=self.binary, model_path=self.path(selected), stream_precision=precision,
+            extra_args=' '.join(fake['extra_args']))
+        patch = mock.patch.object(ConfigManager, '_instance', cm)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return cm
+
+    def start(self, selected=Q8, **kw):
+        self.cm = self.configure(selected, **kw)
+        return self.build()
+
+    def build(self):
+        backend = wcpp.WhisperCppBackend(transcription.whispercpp_options(), log=twb.quiet,
+                                         log_dir=self.log_dir)
+        self.backends.append(backend)
+        return backend
+
+    def started(self):
+        """[(model file, adapter file or None)] of every server start, in order."""
+        out = []
+        for argv in self.argvs():
+            adapter = argv[argv.index('--stream-adapter') + 1] if '--stream-adapter' in argv else None
+            out.append((os.path.basename(argv[argv.index('-m') + 1]),
+                        adapter and os.path.basename(adapter)))
+        return out
+
+    def assertDictates(self, backend):
+        self.assertEqual(backend.transcribe(twb.SILENCE), ' 第一段 第二段')
+
+    def assertOneAtATime(self):
+        starts = [e for e in self.events() if 'argv' in e]
+        self.assertEqual([e['alive'] for e in starts], [[] for _ in starts],
+                         'a server was started while an earlier one still ran')
+
+
+class ShippedPrecision(Files):
+    """q8_0 for everyone, f16 by hand (maintainer, 2026-12-20, #208)."""
+
+    def test_a_default_configuration_runs_the_preview_on_q8_0(self):
+        self.put(Q8, F16, ADAPTER)
+        cm = self.configure(F16, stream={})     # the selected file does not decide the precision
+        shipped = cm.load_default_config()['model_options']['whispercpp']['stream_precision']
+        self.assertEqual(shipped, 'q8_0')
+        cm.config['model_options']['whispercpp']['stream_precision'] = shipped
+        self.build()
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+
+    def test_a_configuration_without_the_key_runs_it_on_q8_0_too(self):
+        self.put(Q8, F16, ADAPTER)
+        cm = self.configure(F16, stream={})
+        del cm.config['model_options']['whispercpp']['stream_precision']
+        self.build()
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+
+
+class Plan(Files):
+    def test_the_adapter_belongs_to_the_round_of_the_model(self):
+        self.put(Q8, R6_Q8, ADAPTER, R6_ADAPTER)
+        for model, adapter in ((Q8, ADAPTER), (R6_Q8, R6_ADAPTER)):
+            self.assertEqual(wp.plan(self.path(model)), wp.Plan(self.path(model), self.path(adapter)))
+
+    def test_every_adapter_belongs_to_a_round_and_is_never_taken_for_a_model(self):
+        rounds = [r.key for r in models.ROUNDS]
+        self.assertEqual([a.round for a in models.ADAPTER_ASSETS], ['r7.1', 'r6'])
+        for asset in models.ADAPTER_ASSETS:
+            self.assertIn(asset.round, rounds)
+            self.assertFalse(models.is_model_name(asset.file))
+        self.put(ADAPTER)
+        self.assertEqual(models.resolve_model(None), models.NO_MODEL)
+        self.put(Q8)        # control: a model in the same folder is found
+        self.assertEqual(models.resolve_model(None).path, self.path(Q8))
+
+    def test_q8_0_is_used_whatever_file_is_selected_and_f16_only_when_chosen(self):
+        self.put(Q8, F16, ADAPTER)
+        for selected in (Q8, F16):
+            self.assertEqual(wp.plan(self.path(selected)).model, self.path(Q8))
+            got = wp.plan(self.path(selected), 'f16')
+            self.assertEqual((got.model, got.fallback), (self.path(F16), self.path(Q8)))
+
+    def test_what_is_missing_is_named_and_the_selected_model_stays(self):
+        self.put(F16)
+        cases = [(self.path(F16), 'q8_0', wp.MODEL_FILE_MISSING, Q8),
+                 (self.path(F16), 'f16', wp.ADAPTER_MISSING, ADAPTER),
+                 (self.path(R4_Q8), 'q8_0', wp.NO_ADAPTER_FOR_MODEL, None),
+                 (self.path('ggml-mine.bin'), 'q8_0', wp.NO_ADAPTER_FOR_MODEL, None)]
+        for selected, precision, reason, file in cases:
+            self.assertEqual(wp.plan(selected, precision),
+                             wp.Plan(selected, reason=reason, file=file))
+
+    def test_no_preview_on_the_cpu(self):
+        self.put(Q8, ADAPTER)
+        self.assertEqual(wp.plan(self.path(Q8), use_gpu=False).reason, wp.NO_GPU)
+
+
+class Start(Files):
+    def setUp(self):
+        super().setUp()
+        self.put(Q8, F16, ADAPTER)
+
+    def test_the_stream_is_ready(self):
+        b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertEqual(b.preview, wp.State(True, precision='q8_0'))
+        self.assertEqual(wp.text(b.preview), '')
+        self.assertDictates(b)
+
+    def test_a_port_lost_to_another_process_costs_no_preview(self):
+        # free_port() closes the port it found; whoever takes it before the server binds it must not
+        # look like a server that crashed with the adapter
+        with socket.create_server(('127.0.0.1', 0)) as held:
+            free, taken = wcpp.free_port, [held.getsockname()[1]]
+            with mock.patch.object(wcpp, 'free_port', lambda: taken.pop() if taken else free()):
+                b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(taken, [], 'the held port was tried')
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(self.started(), [(Q8, ADAPTER)])
+        self.assertDictates(b)
+
+    def test_the_preview_off_starts_the_server_as_before(self):
+        b = self.start(F16, preview=False, stream={})
+        self.assertEqual(self.started(), [(F16, None)])
+        self.assertIsNone(b.preview)
+        self.assertNotIn('stream_adapter', b.opts)
+
+    def test_f16_that_cannot_be_allocated_goes_on_as_q8_0(self):
+        b = self.start(precision='f16', stream={F16: {'fail': [-4, 'buffers']}})
+        self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(b.preview.precision, 'q8_0')
+        self.assertEqual((b.preview.earlier.reason, b.preview.earlier.step), (wp.OUT_OF_MEMORY, 'buffers'))
+        self.assertIn('q8_0', wp.text(b.preview))
+        self.assertEqual(b.running_model, self.path(Q8))
+        self.assertEqual(self.cm.config['model_options']['whispercpp']['stream_precision'], 'f16',
+                         'the choice stays stored')
+        self.assertOneAtATime()
+        self.assertDictates(b)
+
+    def test_both_precisions_fail_and_the_running_server_is_kept(self):
+        b = self.start(precision='f16', stream={'*': {'fail': [-4, 'stream']}})
+        self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
+        self.assertFalse(b.preview.ready)
+        self.assertEqual(b.preview.reason, wp.OUT_OF_MEMORY)
+        self.assertDictates(b)
+        self.assertEqual(len(self.started()), 2)
+        self.assertOneAtATime()
+
+    def test_a_server_that_dies_in_any_step_names_it_and_is_not_started_again(self):
+        for step in ('model', 'inference', 'adapter', 'stream', 'buffers', 'warmup'):
+            with self.subTest(step=step):
+                self.record = os.path.join(self.tmp.name, f'record-{step}.jsonl')
+                b = self.start(precision='f16', stream={'*': {'die_at': step}})
+                self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER), (Q8, None)])
+                self.assertEqual((b.preview.reason, b.preview.step), (wp.CRASHED, step))
+                self.assertEqual(b.preview.earlier.step, step)
+                self.assertIn('GPU', wp.text(b.preview))
+                self.assertDictates(b)
+                self.assertEqual(len(self.started()), 3)
+                self.assertOneAtATime()
+                b.close()
+
+    def test_f16_dies_and_q8_0_works(self):
+        b = self.start(precision='f16', stream={F16: {'die_at': 'inference'}})
+        self.assertEqual(self.started(), [(F16, ADAPTER), (Q8, ADAPTER)])
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(b.preview.earlier.reason, wp.CRASHED)
+        self.assertDictates(b)
+
+    def test_the_model_step_reported_as_failed_ends_the_server(self):
+        b = self.start(stream={Q8: {'fail': [-4, 'inference']}})
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
+        self.assertEqual((b.preview.reason, b.preview.step), (wp.OUT_OF_MEMORY, 'inference'))
+
+    def test_a_restart_after_a_crash_in_a_request_does_not_try_again(self):
+        b = self.start(precision='f16', die_times=1,
+                       stream={'*': {'die_at': 'stream'}}, using='Vulkan0', device_lines=VULKAN)
+        self.assertEqual(len(self.started()), 3)
+        self.assertDictates(b)
+        self.assertEqual(self.started()[3:], [(Q8, None)])
+        self.assertEqual(b.preview.reason, wp.CRASHED)
+
+    def test_the_cpu_fallback_drops_the_preview(self):
+        b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
+        self.assertTrue(b.preview.ready)
+        b.cpu_fallback = True
+        b.update_options(dict(b.opts, threads=2))
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
+        self.assertEqual(b.preview.reason, wp.NO_GPU)
+
+    def test_a_server_without_the_flag_is_started_without_it(self):
+        b = self.start(F16)     # no `stream` control: a stock server
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (F16, None)])
+        self.assertEqual(b.preview.reason, wp.SERVER_UNSUPPORTED)
+        self.assertTrue(wp.text(b.preview))
+        self.assertDictates(b)
+
+    def test_a_server_that_computes_on_the_cpu_gives_no_preview(self):
+        b = self.start(F16, stream={}, no_gpu=True)
+        self.assertEqual(self.started(), [(Q8, ADAPTER), (F16, None)])
+        self.assertEqual(b.preview.reason, wp.NO_GPU)
+        self.assertDictates(b)
+        self.assertOneAtATime()
+
+    def test_an_adapter_for_another_model_is_refused_and_q8_0_is_not_tried_for_it(self):
+        self.cm = self.configure(Q8, precision='f16', stream={})
+        opts = transcription.whispercpp_options()
+        self.put(R6_ADAPTER)
+        opts['stream_adapter'] = self.path(R6_ADAPTER)
+        b = wcpp.WhisperCppBackend(opts, log=twb.quiet, log_dir=self.log_dir)
+        self.backends.append(b)
+        self.assertEqual(self.started(), [(F16, R6_ADAPTER)])
+        self.assertEqual((b.preview.reason, b.preview.code), (wp.ADAPTER_REFUSED, -7))
+        self.assertDictates(b)
+
+    def test_a_server_that_cannot_start_at_all_is_the_error_it_always_was(self):
+        with self.assertRaisesRegex(wcpp.WhisperCppError, 'exited with code 7.*failed to open model'):
+            self.start(precision='f16', stream={}, exit_on_start=7)
+        self.assertEqual(self.started()[-1], (Q8, None))
+        self.assertEqual(len(self.started()), 3)
+
+    def test_an_intel_card_gets_the_adapter_and_no_flash_attention(self):
+        b = self.start(stream={}, using='Vulkan0', slow_load_with_fa_s=1.0,
+                       device_lines=['ggml_vulkan: 0 = Intel(R) Iris(R) Xe Graphics (Intel) | uma: 1'])
+        self.assertTrue(b.preview.ready)
+        self.assertEqual(b.flash_attn, 'off')
+        self.assertEqual(self.started(), [(Q8, ADAPTER)] * 2)
+        self.assertOneAtATime()
+
+    def test_the_time_for_the_stream_counts_from_the_loaded_model(self):
+        opts = dict(self.opts(stream={'*': {'hang_at': 'warmup'}}), model_path=self.path(Q8),
+                    stream_adapter=self.path(ADAPTER))
+        server = wcpp.WhisperCppServer(opts, start_timeout=600, stream_start_timeout=0.2)
+        self.addCleanup(server.stop)
+        with self.assertRaises(wcpp.ServerDied) as caught:
+            server.start()
+        self.assertTrue(caught.exception.timed_out)
+        state = wp.state_of_death(server.stream_log, timed_out=True)
+        self.assertEqual((state.reason, state.step), (wp.TIMED_OUT, 'warmup'))
+
+
+class Host:
+    """What on_settings_applied and rebuild_backend use of the app, the engine built in place."""
+    on_settings_applied = main.WhisperWriterApp.on_settings_applied
+    reload_backend = main.WhisperWriterApp.reload_backend
+    result_thread = None
+    _backend_reloading = False
+    _engine_loading = False
+
+    def __init__(self, case, engine):
+        self.case, self.local_model = case, engine
+
+    def rebuild_backend(self):
+        old, self.local_model = self.local_model, None
+        self.local_model = main.WhisperWriterApp._build_engine(self, old)
+        self.case.backends.append(self.local_model)
+
+
+class Settings(Files):
+    def setUp(self):
+        super().setUp()
+        self.put(Q8, F16, ADAPTER)
+        for patch in (mock.patch.object(main, '_refresh_transcripts_engine'),
+                      mock.patch.object(main, '_warm_opencc_in_background'),
+                      mock.patch.object(wcpp.app_paths, 'log_dir', return_value=self.log_dir)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_toggle_and_the_precision_restart_the_server_once_each(self):
+        host = Host(self, self.start(preview=False, stream={}))
+        self.cm.config['misc']['whisper_stream_preview'] = True
+        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
+        self.assertEqual(self.started(), [(Q8, None), (Q8, ADAPTER)])
+        self.cm.config['model_options']['whispercpp']['stream_precision'] = 'f16'
+        host.on_settings_applied('reload_backend', ['model_options.whispercpp.stream_precision'])
+        self.assertEqual(self.started()[2:], [(F16, ADAPTER)])
+        self.cm.config['misc']['whisper_stream_preview'] = False
+        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
+        self.assertEqual(self.started()[3:], [(Q8, None)])
+        self.assertOneAtATime()
+
+    def test_a_toggle_that_changes_nothing_for_the_server_does_not_restart_it(self):
+        self.put(R4_Q8)
+        host = Host(self, self.start(R4_Q8, preview=False, stream={}))
+        self.cm.config['misc']['whisper_stream_preview'] = True
+        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
+        self.cm.config['model_options']['local']['backend'] = 'ctranslate2'
+        host.on_settings_applied('live', ['misc.whisper_stream_preview'])
+        self.assertEqual(len(self.started()), 1)
+
+    def test_a_take_never_restarts_the_server_for_the_preview(self):
+        engine = self.start(preview=False, stream={})
+        self.cm.config['misc']['whisper_stream_preview'] = True      # saved while it was recording
+        transcription.transcribe_local(twb.SILENCE, engine)
+        self.assertEqual(len(self.started()), 1)
+        engine.close()
+        engine = self.build()
+        os.remove(self.path(ADAPTER))
+        transcription.transcribe_local(twb.SILENCE, engine, context='前一段')
+        self.assertEqual(self.started()[1:], [(Q8, ADAPTER)])
+
+    def test_the_decode_log_names_the_file_that_runs(self):
+        engine = self.start(precision='f16', stream={F16: {'die_at': 'stream'}})
+        with mock.patch.object(transcription.decode_log, 'note_decode') as note:
+            transcription.transcribe_local(twb.SILENCE, engine)
+        self.assertEqual(note.call_args.kwargs['model'], self.path(Q8))
+        self.assertEqual(len(self.started()), 2, 'the take kept the q8_0 server')
+
+
+class TheState(Files):
+    """whispercpp_preview.state(): one answer for the whole configuration."""
+
+    def state(self, engine=None, on=True):
+        return wp.state(self.cm.config['model_options'], on, engine)
+
+    def test_the_reasons_of_the_configuration(self):
+        self.cm = self.configure(Q8)
+        options = self.cm.config['model_options']
+        self.assertEqual(self.state().reason, wp.NO_MODEL)
+        self.put(Q8)
+        self.assertEqual(self.state(), wp.State(False, wp.ADAPTER_MISSING, file=ADAPTER))
+        self.put(ADAPTER)
+        self.assertEqual(self.state().reason, wp.NOT_LOADED)
+        options['whispercpp']['device'] = 'cpu'
+        self.assertEqual(self.state().reason, wp.NO_GPU)
+        options['local']['backend'] = 'ctranslate2'
+        self.assertEqual(self.state().reason, wp.OTHER_BACKEND)
+        options['use_api'] = True
+        self.assertEqual(self.state().reason, wp.API_MODE)
+        self.assertEqual(self.state(on=False).reason, wp.OFF)
+
+    def test_the_running_engine_answers_when_it_tried(self):
+        self.put(Q8, ADAPTER)
+        engine = self.start(stream={'*': {'fail': [-4, 'stream']}})
+        self.assertIs(self.state(engine), engine.preview)
+
+    def test_the_status_page_says_it_unless_pytorch_does_the_preview(self):
+        self.put(Q8)
+        self.cm = self.configure(Q8)
+        options = self.cm.config['model_options']
+        with mock.patch.object(whisper_stream, 'available', return_value=False):
+            self.assertIn('one more file for the model r7.1', main._preview_problem(options, None))
+        with mock.patch.object(whisper_stream, 'available', return_value=True):
+            self.assertEqual(main._preview_problem(options, None), '')
+
+    def test_every_reason_the_page_shows_has_whole_words(self):
+        for reason in wp.REASONS:
+            for step in (*wp.STEPS, None):
+                text = wp.text(wp.State(False, reason, step=step, code=-5, file='x.gguf'))
+                self.assertTrue(text)
+                self.assertNotIn('{', text)
+                self.assertNotIn('None', text)
+
+    def test_a_server_that_runs_without_an_adapter_says_whether_it_could(self):
+        # #235: nobody is told to download a file that a stock whisper-server cannot use
+        self.put(Q8)
+        for control, serves, reason in (({'stream': {}}, True, wp.ADAPTER_MISSING),
+                                        ({}, False, wp.SERVER_UNSUPPORTED)):
+            engine = self.start(using='Vulkan0', device_lines=VULKAN, **control)
+            self.assertIsNone(engine.preview)
+            self.assertIs(engine.serves_preview, serves)
+            self.assertEqual(self.state(engine).reason, reason)
+            self.assertDictates(engine)
+            engine.close()
+
+    def test_a_gpu_that_is_not_used_is_said_before_any_file(self):
+        self.put(Q8)
+        engine = self.start(stream={}, no_gpu=True)
+        self.assertEqual(engine.vendor, 'cpu')
+        self.assertEqual(self.state(engine).reason, wp.NO_GPU)
+
+
+class StatusPage(unittest.TestCase):
+    def test_the_line_comes_and_goes_with_the_fact(self):
+        from PySide6.QtWidgets import QApplication
+        from whisperwriter.ui.status_page import StatusPage as Page
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        page = Page()
+        self.addCleanup(page.deleteLater)
+        for text in ('No live preview', ''):
+            page.set_facts_provider(lambda text=text: {'preview_problem': text})
+            page.refresh_facts()
+            self.assertEqual(page.preview_message.isHidden(), not text)
+
+
+class ReaderIsDrained(Files):
+    def test_the_last_words_of_a_dead_server_are_read_before_it_is_judged(self):
+        self.put(Q8, ADAPTER)
+        opts = dict(self.opts(stream={'*': {'die_at': 'buffers'}}), model_path=self.path(Q8),
+                    stream_adapter=self.path(ADAPTER))
+        server = wcpp.WhisperCppServer(opts)
+        with self.assertRaises(wcpp.ServerDied):
+            server.start()
+        self.assertEqual(server.stream_log.step, 'buffers')
+        assert_within(self, lambda: not server._reader.is_alive(), 'the reader to end', pump=sleep_pump)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -143,10 +143,12 @@ class AppCodes:
         return Grant((provider, subject), device, digest)
 
     def attach_key(self, code_hash, key_id):
-        """Record that the redemption of `code_hash` produced key `key_id`."""
+        """Record that the redemption of `code_hash` produced key `key_id`. False when the code is
+        gone: the owner's access was cut while it was being redeemed (accounts/recheck.py
+        deletes the owner's codes), so the caller must not hand the key out."""
         with closing(self._connect()) as db, db:
-            db.execute('UPDATE app_codes SET key_id = ? WHERE hash = ? AND used = 1',
-                       (int(key_id), code_hash))
+            return db.execute('UPDATE app_codes SET key_id = ? WHERE hash = ? AND used = 1',
+                              (int(key_id), code_hash)).rowcount == 1
 
     def purge(self):
         """Delete the codes that expired more than PURGE_AFTER_S ago; how many went."""

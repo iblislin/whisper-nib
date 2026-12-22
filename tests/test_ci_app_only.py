@@ -26,6 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -35,6 +36,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
+from unittest import mock
 
 import yaml
 
@@ -46,6 +48,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import windows_workflow  # noqa: E402
 import fake_wcpp_fork  # noqa: E402
 from whisperwriter import models  # noqa: E402
 
@@ -57,6 +60,14 @@ R32_Q8 = 'ggml-whisper-turbo-zhtw-r3.2-q8_0.bin'
 R32_F16 = 'ggml-whisper-turbo-zhtw-r3.2-f16.bin'
 OLD_Q8 = 'ggml-breeze-turbo-r32-q8_0.bin'           # #42: the name up to 0.2.0
 OLD_F16 = 'ggml-breeze-turbo-r32-f16.bin'
+ADAPTER = b'fake preview adapter'       # #208: its digest is the pinned one in these tests
+
+
+def setUpModule():
+    pins = {models.NEWEST.key: ('a-tag', hashlib.sha256(ADAPTER).hexdigest())}
+    patcher = mock.patch.dict(ci.ADAPTER_PINS, pins)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def write(path, data=b'x'):
@@ -80,7 +91,7 @@ class Staging(unittest.TestCase):
         write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
         write(os.path.join(t, 'wcpp', 'LICENSE'), b'MIT')
         fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-        for name in (Q8, F16, models.VAD_FILE):
+        for name in (Q8, F16, models.VAD_FILE, os.path.join('adapter', ci.bundled_adapter_name())):
             write(os.path.join(t, 'models', name), name.encode())
 
     def stage(self, variant):
@@ -103,7 +114,8 @@ class Staging(unittest.TestCase):
     def test_the_full_package_is_as_before(self):
         out = self.stage('q8_0')
         self.assertEqual(sorted(os.listdir(os.path.join(out, 'models'))),
-                         sorted([models.BUNDLED_FILE, models.VAD_FILE, 'variant.txt']))
+                         sorted([models.BUNDLED_FILE, models.VAD_FILE, 'variant.txt',
+                                 ci.bundled_adapter_name()]))
         with open(os.path.join(out, 'models', models.BUNDLED_FILE), 'rb') as f:
             self.assertEqual(f.read(), Q8.encode())
 
@@ -150,19 +162,44 @@ class FetchModels(unittest.TestCase):
         import hashlib
         return ''.join(f'{hashlib.sha256(d).hexdigest()}  {n}\n' for n, d in files.items()).encode()
 
-    def test_it_asks_for_the_constants_files_and_verifies_them(self):
-        files = {Q8: b'model', models.VAD_FILE: b'vad'}
+    def full_files(self):
+        """What the two releases of a full q8_0 package hold (the runner writes all of them)."""
+        files = {Q8: b'model', models.VAD_FILE: b'vad', ci.bundled_adapter_name(): ADAPTER}
         files[models.SUMS_FILE] = self.sums(files)
+        return files
+
+    def test_it_asks_for_the_constants_files_and_verifies_them(self):
+        files = self.full_files()
         paths = quiet(ci.fetch_models, self.tmp.name, repo='x/y', runner=self.runner(files))
         cmd = self.calls[0]
         self.assertEqual(cmd[:4], ['gh', 'release', 'download', models.MODELS_TAG])
         asked = [cmd[i + 1] for i, a in enumerate(cmd) if a == '-p']
         self.assertEqual(sorted(asked), sorted([Q8, models.VAD_FILE, models.SUMS_FILE]))
-        self.assertEqual([os.path.basename(p) for p in paths], [Q8, models.VAD_FILE])
+        # #208: then the preview adapter, from its own release into a folder of its own
+        adapter = self.calls[1]
+        self.assertEqual(adapter[:4], ['gh', 'release', 'download', 'a-tag'])
+        self.assertEqual(adapter[adapter.index('-D') + 1], os.path.join(self.tmp.name, 'adapter'))
+        asked = [adapter[i + 1] for i, a in enumerate(adapter) if a == '-p']
+        self.assertEqual(sorted(asked), sorted([ci.bundled_adapter_name(), models.SUMS_FILE]))
+        self.assertEqual([os.path.basename(p) for p in paths],
+                         [Q8, models.VAD_FILE, ci.bundled_adapter_name()])
+
+    def test_an_adapter_that_is_not_the_pinned_one_fails(self):
+        # its release's own checksums agree with the file: only the pin refuses it
+        files = self.full_files()
+        files[ci.bundled_adapter_name()] = b'another file'
+        files[models.SUMS_FILE] = self.sums({n: d for n, d in files.items() if n != models.SUMS_FILE})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            ci.fetch_models(self.tmp.name, repo='x/y', runner=self.runner(files))
+        self.assertIn('pinned', out.getvalue())
+
+    def test_a_newest_round_without_a_pinned_adapter_fails(self):
+        with mock.patch.dict(ci.ADAPTER_PINS, clear=True), self.assertRaises(SystemExit):
+            quiet(ci.bundled_adapter_name)
 
     def test_it_does_not_download_the_f16_model(self):
-        files = {Q8: b'model', models.VAD_FILE: b'vad'}
-        files[models.SUMS_FILE] = self.sums(files)
+        files = self.full_files()
         quiet(ci.fetch_models, self.tmp.name, repo='x/y', runner=self.runner(files))
         self.assertNotIn(F16, self.calls[0])
 
@@ -442,6 +479,8 @@ class InstallSteps(unittest.TestCase):
     def models_with(self, *names):
         for name in names:
             write(os.path.join(models.models_dir(self.env), name))
+        if Q8 in names:         # #208: the q8_0 MSI brings the preview adapter with its model
+            write(ci.adapter_in_folder(self.env), ADAPTER)
 
     def test_the_layout_checks(self):
         # rc.6 item 1: the full MSI's model is in the MODELS folder (a permanent component), not in
@@ -470,6 +509,34 @@ class InstallSteps(unittest.TestCase):
             quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', False), self.env)
         self.models_with(Q8)
         quiet(ci.check_variant_layout, 'q8_0', self.install_dir('q8_0', False), self.env)   # control
+
+    def test_the_preview_adapter_must_be_in_the_models_folder_and_be_the_pinned_one(self):
+        # #208: what the q8_0 MSI installed, what an app-only update left, what an uninstall left
+        self.models_with(Q8)
+        quiet(ci.check_adapter_kept, 'q8_0', self.env)                                      # control
+        write(ci.adapter_in_folder(self.env), b'another file')
+        for check in (lambda: ci.check_adapter_kept('q8_0', self.env),
+                      lambda: ci.check_variant_layout('q8_0', self.install_dir('q8_0', False), self.env)):
+            with self.assertRaises(SystemExit):
+                quiet(check)
+        os.remove(ci.adapter_in_folder(self.env))
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_adapter_kept, 'q8_0', self.env)
+        quiet(ci.check_adapter_kept, 'f16', self.env)                   # no other MSI brings one
+
+    def test_an_adapter_left_in_the_install_dir_fails(self):
+        self.models_with(Q8)
+        for variant in ('app', 'q8_0'):
+            d = self.install_dir(variant, False)
+            write(os.path.join(d, 'models', ci.bundled_adapter_name()), ADAPTER)
+            with self.subTest(variant=variant), self.assertRaises(SystemExit):
+                quiet(ci.check_variant_layout, variant, d, self.env)
+
+    def test_install_and_uninstall_check_the_adapter_that_must_stay(self):
+        # the app-only MSI over the full one (--keeps-model q8_0) and the uninstall after it
+        import inspect
+        self.assertIn('check_adapter_kept(model)', inspect.getsource(ci.cmd_install_test))
+        self.assertIn('check_adapter_kept(args.keeps_model)', inspect.getsource(ci.cmd_uninstall_test))
 
     def release_sums(self, name, data):
         import hashlib
@@ -630,7 +697,7 @@ class Workflow(unittest.TestCase):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.text = f.read()
         cls.doc = yaml.safe_load(cls.text)
-        cls.steps = cls.doc['jobs']['msi']['steps']
+        cls.steps = windows_workflow.steps(cls.doc)
         cls.names = [s.get('name', '') for s in cls.steps]
 
     def step(self, prefix):
@@ -644,15 +711,16 @@ class Workflow(unittest.TestCase):
     def index(self, prefix):
         return self.names.index(self.step(prefix)['name'])
 
-    def test_the_yaml_parses_with_one_job(self):
-        # one Windows job builds and tests every MSI; #14 added the Linux job that cross-builds
+    def test_the_yaml_parses_and_names_its_jobs(self):
+        # one Windows job builds every MSI, another tests them in a matrix (#240); #14 added the Linux job that cross-builds
         # FFmpeg for it (tests/test_windows_ci.py FFmpegWorkflow); #32 added the Linux job that
         # mirrors a v release as win-v until 0.4.0 (tests/test_win_v_mirror.py); the first and the
         # last job are the milestone gate and the job that closes the milestone
         # (tests/test_release_milestone.py)
-        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'win-v-mirror',
-                                                  'milestone-close'])
-        self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')], ['msi'])
+        self.assertEqual(list(self.doc['jobs']), ['milestone-gate', 'ffmpeg', 'msi', 'install-tests',
+                                                  'install-gate', 'release', 'win-v-mirror', 'milestone-close'])
+        self.assertEqual([n for n, j in self.doc['jobs'].items() if j['runs-on'].startswith('windows')],
+                         ['msi', 'install-tests'])
         # PyYAML reads the bare key `on` as True
         self.assertIn('workflow_dispatch', self.doc.get('on', self.doc.get(True)))
 
@@ -747,7 +815,8 @@ class Workflow(unittest.TestCase):
         # that the app-only work did not bring a hand switch back and that every MSI is counted)
         self.assertNotIn('build_f16', self.text)
         self.assertNotIn('IN_F16', self.text)
-        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 3)
+        self.assertEqual(self.text.count("steps.f16.outputs.build == 'true'"), 2)     # fetch, build
+        self.assertEqual(self.text.count("needs.msi.outputs.f16 == 'true'"), 1)      # install test
         self.assertEqual(self.text.count('-d Version=$env:MSI_VERSION'), 3)       # q8_0, app, f16
 
     def test_the_models_release_is_named_by_the_shared_constant_only(self):
@@ -764,10 +833,11 @@ class Workflow(unittest.TestCase):
     def test_no_model_file_name_is_spelled_out_in_the_yaml(self):
         # #42 (design note A7): every model file name comes from ci.py / src/whisperwriter/models.py
         for name in [a.file for a in models.MODEL_ASSETS] + [models.BUNDLED_FILE] + \
-                ci.legacy_model_names():
+                [a.file for a in models.ADAPTER_ASSETS] + ci.legacy_model_names():
             self.assertNotIn(name, self.text)
         self.assertNotIn('breeze', self.text)
-        self.assertEqual(self.text.count('ci.py model-file --staged'), 2)   # CPU and lavapipe smoke
+        # CPU, stream (#208) and lavapipe smoke
+        self.assertEqual(self.text.count('ci.py model-file --staged'), 3)
         self.assertIn('ci.py model-file --variant f16', self.run_of('Stage and build the f16 MSI'))
 
     def test_the_legacy_models_release_is_checked_read_only(self):
@@ -792,12 +862,12 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(SystemExit):
             quiet(ci.main, ['legacy-upgrade-test', '--help'])
 
-    def test_the_upgrade_from_the_previous_release_runs_after_the_uninstall(self):
+    def test_the_upgrade_from_the_previous_release_runs_on_its_own_machine(self):
         step = self.step('Upgrade from the previous public release')
-        self.assertGreater(self.index('Upgrade from the previous public release'), self.index('Uninstall'))
         self.assertLess(self.index('Upgrade from the previous public release'), self.index('Publish the MSIs'))
-        # no `if`: with no previous release the step must FAIL (ci.py decides when none is expected)
-        self.assertNotIn('if', step)
+        # no condition but its suite (#240: a fresh runner, nothing installed before it): with no
+        # previous release the step must FAIL (ci.py decides when none is expected)
+        self.assertEqual(step['if'], "matrix.suite == 'previous-upgrade'")
         self.assertNotIn('continue-on-error', step)
         run = step['run']
         self.assertIn('ci.py previous-upgrade-test', run)
@@ -821,7 +891,7 @@ class Workflow(unittest.TestCase):
         for var in ('@msis', '$src', 'out/SHA256SUMS.txt'):
             self.assertIn(var, uploaded)
         self.assertTrue(assets[-1].endswith('out/SHA256SUMS.txt'), assets)
-        self.assertEqual(self.step('Publish the MSIs')['if'], "steps.v.outputs.release == 'true'")
+        self.assertEqual(self.doc['jobs']['release']['if'], "needs.msi.outputs.release == 'true'")
         self.assertIn('--size q8_0=$q8 --size app=$app --size f16=$f16', publish)
 
     def test_no_step_maps_the_update_token(self):
@@ -876,8 +946,15 @@ class Wix(unittest.TestCase):
 
     def test_the_model_is_a_permanent_component_of_the_models_folder(self):
         components = {c.get('Id'): c for c in self.root.findall('.//{*}Component')}
-        self.assertEqual(sorted(components), ['BundledModel', 'DesktopShortcut', 'DesktopShortcutOwner',
-                                              'LegacyPathShim', 'StartMenuShortcut'])
+        self.assertEqual(sorted(components), ['BundledAdapter', 'BundledModel', 'DesktopShortcut',
+                                              'DesktopShortcutOwner', 'LegacyPathShim',
+                                              'StartMenuShortcut'])
+        adapter = components['BundledAdapter']                          # #208: the same rules
+        self.assertEqual(adapter.get('Directory'), 'MODELSFOLDER')
+        self.assertEqual(adapter.get('Permanent'), 'yes')
+        self.assertEqual([(f.get('Name'), f.get('Source'), f.get('KeyPath'))
+                          for f in adapter.findall('{*}File')],
+                         [('$(var.AdapterFile)', '!(bindpath.App)\\models\\$(var.AdapterFile)', 'yes')])
         model = components['BundledModel']
         self.assertEqual(model.get('Directory'), 'MODELSFOLDER')
         self.assertEqual(model.get('Permanent'), 'yes',
@@ -919,7 +996,19 @@ class Wix(unittest.TestCase):
         # exclusion is a child <Exclude Files="..."/>.
         self.assertIsNone(files.get('Exclude'))
         self.assertEqual([e.get('Files') for e in files.findall('{*}Exclude')],
-                         ['!(bindpath.App)\\models\\' + models.BUNDLED_FILE])
+                         ['!(bindpath.App)\\models\\' + models.BUNDLED_FILE,
+                          '!(bindpath.App)\\models\\*.gguf'])
+
+    def test_only_the_q8_0_msi_is_built_with_the_adapter(self):
+        ifdefs = re.findall(r'<\?ifdef AdapterFile\?>(.*?)<\?endif\?>', self.text, re.DOTALL)
+        self.assertEqual(len(ifdefs), 2)
+        self.assertIn('<Component Id="BundledAdapter"', ' '.join(ifdefs))
+        self.assertIn('<ComponentRef Id="BundledAdapter"', ' '.join(ifdefs))
+        with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
+            workflow = f.read()
+        self.assertEqual(workflow.count('-d "AdapterFile=$adapterFile"'), 1)
+        self.assertIn('-d Variant=q8_0 `\n            -d "ModelFile=$modelFile" -d "AdapterFile=', workflow)
+        self.assertIn('ci.py smoke-stream', workflow)
 
     def test_the_comment_says_the_models_folder_is_outside(self):
         self.assertIn('LOCALAPPDATA%\\WhisperWriter\\models', self.text)

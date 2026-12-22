@@ -112,7 +112,7 @@ jobs:
             -r server/requirements-dev.txt
 
       - name: Gateway tests
-        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys tests.test_gateway_limits tests.test_gateway_accounting tests.test_gateway_telemetry tests.test_accounts tests.test_accounts_app_codes tests.test_accounts_app_sign_in tests.test_app_sign_in_e2e -v
+        run: REQUIRE_GATEWAY_DEPS=1 "$RUNNER_TEMP/gateway-venv/bin/python" -m unittest tests.test_gateway_core tests.test_gateway_keys tests.test_gateway_limits tests.test_gateway_accounting tests.test_gateway_telemetry tests.test_accounts tests.test_accounts_app_codes tests.test_accounts_app_sign_in tests.test_accounts_i18n tests.test_accounts_recheck tests.test_app_sign_in_e2e -v
 
   # api-compat: oasdiff compares docs/api/openapi.yaml with the spec of the last release tag and
   # fails a patch or minor release that breaks the API (#22, docs/api/compatibility.md).
@@ -299,7 +299,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(docker run --rm "$IMAGE_TAG" id -u)" = 10001
-          docker run --rm "$IMAGE_TAG" python -c "import accounts.app, joserfc, yaml; print('imports ok')"
+          docker run --rm "$IMAGE_TAG" python -c "import accounts.app, babel, joserfc, yaml; print('imports ok')"
           docker run --rm "$IMAGE_TAG" sh -c 'test -s /app/accounts/templates/base.html && test -s /app/accounts/static/fomantic/fomantic.css && test -s /app/accounts/static/app/app.css && test -s /licenses/NOTICE && ls /licenses | head -20'
           if docker run --rm "$IMAGE_TAG" >"$RUNNER_TEMP/no-config.log" 2>&1; then
             echo "the account service started without any configuration" >&2
@@ -672,6 +672,124 @@ jobs:
           docker rm -f fake-idp >/dev/null 2>&1 || true
           docker compose down -v
 
+  # The Helm chart (deploy/helm/, #42). helm-changes: does this run need the install test (a tag,
+  # a manual run, or a change of the chart or the server)? helm-chart: lint, the golden renders
+  # and the refusals, on every run. helm-install: the chart on a throw-away kind cluster, on the CPU.
+  helm-changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # compared with the base of the change
+
+      - name: Did the chart or the server change?
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: tools/helm_ci_changed.sh | tee -a "$GITHUB_OUTPUT"
+
+  helm-chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install the test dependencies
+        run: |
+          python -m pip install "poetry==$POETRY_VERSION"
+          poetry install --no-root --only main,test
+
+      - name: Install the pinned helm
+        run: |
+          tools/fetch_k8s_tools.sh "$RUNNER_TEMP/tools" helm
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+
+      - name: Lint, golden renders and refusals
+        run: REQUIRE_HELM=1 poetry run python -m unittest tests.test_helm_chart -v
+
+  helm-install:
+    needs: [milestone-gate, helm-changes]
+    if: needs.helm-changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KIND_NODE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install the contract suite's dependencies
+        run: |
+          python -m pip install "poetry==$POETRY_VERSION"
+          poetry install --no-root --only main,test
+
+      - name: Install the pinned helm, kind and kubectl
+        run: |
+          tools/fetch_k8s_tools.sh "$RUNNER_TEMP/tools" helm kind kubectl
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+
+      # The CUDA base is several GB and the cluster keeps a second copy of the image.
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+
+      - name: Build the images
+        run: |
+          set -euo pipefail
+          version="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
+          echo "WHISPERNIB_VERSION=$version" >> "$GITHUB_ENV"
+          for image in gateway accounts cuda; do
+            case "$image" in
+              cuda) tag="whisper-server:${version}-cuda" ;;
+              *)    tag="whisper-server-${image}:${version}" ;;
+            esac
+            docker build -f "deploy/images/$image/Dockerfile" \
+              --build-arg "WHISPERNIB_VERSION=${version}" -t "$tag" .
+          done
+
+      - name: Create the cluster and load the images
+        run: |
+          set -euo pipefail
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          kind create cluster --config tests/fixtures/helm/kind.yaml --image "$KIND_NODE" --wait 3m
+          kind load docker-image "whisper-server-gateway:${WHISPERNIB_VERSION}" \
+            "whisper-server-accounts:${WHISPERNIB_VERSION}" "whisper-server:${WHISPERNIB_VERSION}-cuda"
+
+      - name: Fetch the test audio (pinned URL and sha256)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/jfk.wav" \
+            https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
+          echo "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  $RUNNER_TEMP/jfk.wav" \
+            | sha256sum -c -
+
+      - name: Install, check, upgrade, roll back and uninstall the chart
+        run: |
+          AUDIO="$RUNNER_TEMP/jfk.wav" PYTHON="$(poetry env info --executable)" tools/helm_smoke.sh
+
+      - name: Delete the cluster
+        if: always()
+        run: kind delete cluster
+
   # publish: the release images (server plan Task 23, #21, #22, #43), only after every gate above is
   # green and only for a `v*` (or a hand-pushed `win-v*`) tag push. Three images ship: the gateway, the account service and the CUDA backend; the
   # Vulkan image is built and smoke-tested by `images` and is never pushed (deploy/images/README.md).
@@ -689,7 +807,7 @@ jobs:
       (github.event_name == 'push' && github.ref_type == 'tag'
         && (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'win-v')))
       || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
-    needs: [contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke]
+    needs: [contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke, helm-chart, helm-install]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -858,6 +976,20 @@ jobs:
             "$RUNNER_TEMP/release/$name.tar.gz"
           ls -l "$RUNNER_TEMP/release"
 
+      # The Helm chart (#42) is packaged and checked on every release and dry run. PUBLISHING IT
+      # IS OFF until the maintainer sets the repository variable PUBLISH_HELM_CHART to `true`
+      # (deploy/helm/README.md): only then is it put beside the other assets and uploaded.
+      - name: Package the Helm chart
+        id: chart
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          PUBLISH: ${{ vars.PUBLISH_HELM_CHART }}
+        run: |
+          set -euo pipefail
+          tools/fetch_k8s_tools.sh "$RUNNER_TEMP/tools" helm
+          PATH="$RUNNER_TEMP/tools:$PATH" tools/helm_package.sh "$RUNNER_TEMP/release"
+
       - name: Attach to the release
         id: upload
         if: needs.publish.outputs.push == 'true'
@@ -870,7 +1002,9 @@ jobs:
           shopt -s nullglob
           sums="$RUNNER_TEMP/release/SHA256SUMS-server.txt"
           test -s "$sums" || { echo "the Compose archive's checksum file is missing" >&2; exit 1; }
-          files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json "$sums")
+          # *.tgz is the Helm chart, there only when its publishing is switched on.
+          files=("$RUNNER_TEMP"/release/*.tar.gz "$RUNNER_TEMP"/release/*.spdx.json
+                 "$RUNNER_TEMP"/release/*.tgz "$sums")
           if [ "${#files[@]}" -lt 5 ]; then
             echo "expected the Compose archive, its checksum file and three SBOMs, found ${#files[@]} files" >&2
             exit 1
@@ -890,7 +1024,7 @@ jobs:
   # push only: a dry run and a branch push never reach it). Closing is a no-op for a closed or
   # missing milestone, so the other release workflows may do it too.
   milestone-close:
-    needs: [milestone-gate, contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke, publish, release-assets]
+    needs: [milestone-gate, contract-unit, gateway-unit, api-compat, python-currency, images, compose-smoke, helm-changes, helm-chart, helm-install, publish, release-assets]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
       && needs.release-assets.result == 'success'

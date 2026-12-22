@@ -54,16 +54,8 @@ TOKEN_PROBE = 'Claude Code, glab snippet, MCP'
 
 
 def _read_wav(path):
-    import numpy as np
-    import soundfile as sf
-    audio, rate = sf.read(path, dtype='int16', always_2d=True)
-    audio = audio[:, 0]
-    if rate != 16000:
-        # Linear resampling is plenty for a smoke test; the app records at 16 kHz itself.
-        n = int(round(len(audio) * 16000 / rate))
-        audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)),
-                          audio.astype(np.float32)).astype(np.int16)
-    return audio
+    from whisperwriter import audio_clip
+    return audio_clip.read_model(path)
 
 
 def _variant():

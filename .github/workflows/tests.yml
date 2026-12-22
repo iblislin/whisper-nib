@@ -38,6 +38,9 @@ env:
   # How many matrix jobs split the parallel modules. The matrix below lists 1..SHARDS; verify fails
   # when the two disagree (a module list that is not covered).
   SHARDS: '8'
+  # -noreset: without it the X server starts over each time its last client leaves, and cuts a client
+  # that connects at that moment (tools/remote-suite/entry.sh).
+  XVFB_ARGS: '-screen 0 1280x1024x24 -noreset'
 
 jobs:
   shard:
@@ -61,7 +64,7 @@ jobs:
       - name: Run the shard
         run: |
           set -o pipefail
-          xvfb-run -a .venv/bin/python tools/run_tests_parallel.py \
+          xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \
             --shard "${{ matrix.shard }}/$SHARDS" --jobs 4 --log-dir test-logs 2>&1 | tee test-run.txt
 
       - name: Upload the logs
@@ -90,7 +93,7 @@ jobs:
       - name: Run the modules that measure time, one at a time
         run: |
           set -o pipefail
-          xvfb-run -a .venv/bin/python tools/run_tests_parallel.py \
+          xvfb-run -a -s "$XVFB_ARGS" .venv/bin/python tools/run_tests_parallel.py \
             --shard timing --log-dir test-logs 2>&1 | tee test-run.txt
 
       - name: Upload the logs

@@ -1,0 +1,31 @@
+# Copyright 2026 Iblis Lin <iblis@apache.org>
+# SPDX-License-Identifier: Apache-2.0
+# The install test (tools/helm_smoke.sh, job `helm-install` of server.yml): the whole chart on a
+# one-node kind cluster without a GPU. The Secrets named here are made by the script with random
+# values. Images are loaded into the node, built from the checkout.
+backendKey:
+  existingSecret: whisper-backend-key
+modelFetch:
+  enabled: true
+backend:
+  allowCpu: true
+gateway:
+  # Mapped to the host's loopback by kind.yaml.
+  service:
+    type: NodePort
+    nodePort: 30180
+accounts:
+  enabled: true
+  publicUrl: http://127.0.0.1:18182
+  config:
+    existingSecret: whisper-accounts-config
+  sessionSecret:
+    existingSecret: whisper-accounts-session
+  recheck:
+    enabled: true
+    tokenKeySecret:
+      existingSecret: whisper-accounts-token-keys
+telemetry:
+  enabled: true
+  # Reserved name: nothing is received; the test is that the Collector runs and is reached.
+  exportEndpoint: https://otel.example.org

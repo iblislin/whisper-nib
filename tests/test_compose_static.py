@@ -626,6 +626,19 @@ class AccountsOverlayTests(unittest.TestCase):
         self.assertRegex(text, r'(?m)^# ACCOUNTS_MAX_KEY_DAYS=90\b')
         self.assertRegex(text, r'(?m)^ACCOUNTS_APP_KEY_DAYS=180$')
 
+    def test_the_recheck_settings_are_passed_with_the_programs_own_defaults(self):
+        # #29: the defaults are written three times (config.py, the overlay, the example file)
+        env, example = env_pairs(self.svc), read(path('.env.example'))
+        program = read(os.path.join(REPO, 'server', 'accounts', 'config.py'))
+        for name, value in (('RECHECK_INTERVAL_MINUTES', '60'), ('RECHECK_GRACE_HOURS', '72'),
+                            ('RECHECK_FIRST_SIGN_IN_DAYS', '14')):
+            self.assertEqual(env['WHISPERNIB_ACCOUNTS_' + name], '${ACCOUNTS_%s:-%s}' % (name, value))
+            self.assertRegex(example, r'(?m)^ACCOUNTS_%s=%s$' % (name, value))
+            self.assertIn('%s: float = %s.0' % (name.lower(), value), program)
+        # off by default, and the key is a file, never a value
+        self.assertEqual(env['WHISPERNIB_ACCOUNTS_TOKEN_KEY_FILE'], '${ACCOUNTS_TOKEN_KEY_FILE:-}')
+        self.assertRegex(example, r'(?m)^ACCOUNTS_TOKEN_KEY_FILE=$')
+
     def test_the_account_service_trusts_the_proxy_service_by_name_and_never_everything(self):
         # #48: the per-client rate limit of the app endpoints must see the real client, so the
         # service believes X-Forwarded-For from the Traefik service (looked up by name: a
@@ -783,6 +796,13 @@ class TelemetryOverlayTests(unittest.TestCase):
         cfg = load_path(path('otel/collector.yaml'))
         self.assertEqual(cfg['exporters']['otlp_http']['compression'],
                          '${env:OTEL_EXPORTER_OTLP_COMPRESSION:-none}')
+
+    def test_the_compression_set_in_env_reaches_the_collector(self):
+        # A variable of .env reaches a container only when the service names it.
+        self.assertEqual(env_pairs(self.collector).get('OTEL_EXPORTER_OTLP_COMPRESSION'),
+                         '${OTEL_EXPORTER_OTLP_COMPRESSION:-none}')
+        self.assertRegex(read(path('.env.example')),
+                         r'(?m)^OTEL_EXPORTER_OTLP_COMPRESSION=none$')
 
     def test_the_collector_config_names_no_credential_and_no_insecure_switch(self):
         text = read(path('otel/collector.yaml'))

@@ -175,7 +175,8 @@ class Schema(unittest.TestCase):
     def test_whispercpp_section_defaults_parse(self):
         section = self.schema['model_options']['whispercpp']
         self.assertEqual(set(section), {'server_path', 'model_path', 'vad_model_path', 'device',
-                                        'flash_attn', 'threads', 'suppress_nst', 'extra_args'})
+                                        'flash_attn', 'threads', 'stream_precision',
+                                        'suppress_nst', 'extra_args'})
         for meta in section.values():   # the settings window needs a flat value/type/description
             self.assertIn('value', meta)
             self.assertIn(meta['type'], ('str', 'int', 'bool'))
@@ -426,8 +427,12 @@ class FakeServerCase(unittest.TestCase):
             return f.read()
 
     def events(self):
+        """What the servers recorded, without one that lost its port to another process: the program
+        starts the same server again then (free_port), which can happen in any test."""
         with open(self.record, encoding='utf-8') as f:
-            return [json.loads(line) for line in f]
+            events = [json.loads(line) for line in f]
+        lost = {e['pid'] for e in events if 'lost_port' in e}
+        return [e for e in events if e.get('pid') not in lost]
 
     def requests(self):
         return [e for e in self.events() if 'fields' in e and not e['probe']]

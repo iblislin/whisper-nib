@@ -690,6 +690,46 @@ class BackendMappingTest(GatewayCase):
         self.assertEqual(reply.json()['object'], 'list')
 
 
+# ---- GET /v1/capabilities (#181) ---------------------------------------------------------------
+
+class CapabilitiesTest(GatewayCase):
+    def test_the_version_and_the_models_and_no_preview(self):
+        client = self.client(backends.FakeBackend(model_ids=('a', 'b')))
+        reply = client.get('/v1/capabilities', headers=auth())
+        self.assertEqual(reply.status_code, 200)
+        # exactly these: `streaming_preview` would send clients to a worker that does not exist
+        self.assertEqual(reply.json(), {'version': version.VERSION,
+                                        'transcription_models': ['a', 'b']})
+
+    def test_a_stranger_learns_nothing(self):
+        client = self.client(backends.FakeBackend(model_ids=('secret-model',)))
+        for headers in ({}, auth(KEY + '-wrong')):
+            reply = client.get('/v1/capabilities', headers=headers)
+            self.assertEqual(reply.status_code, 401)
+            self.assertEqual(reply.json(), client.get('/v1/models', headers=headers).json())
+            self.assertNotIn('secret-model', reply.text)
+            self.assertNotIn(version.VERSION, reply.text)
+
+    def test_a_backend_that_is_down(self):
+        def refuse(request):
+            raise httpx.ConnectError('refused', request=request)
+        _, backend = self.speaches(refuse)
+        reply = self.client(backend).get('/v1/capabilities', headers=auth())
+        self.assertEqual((reply.status_code, reply.headers['Retry-After']), (503, '5'))
+
+    def test_the_preview_address_is_not_served(self):
+        client = self.client(backends.FakeBackend())
+        reply = client.get('/v1/realtime?intent=transcription', headers=auth())
+        self.assertEqual(reply.status_code, 404)
+
+    def test_the_refusal_of_the_preview_interface_is_the_gateways_401(self):
+        import yaml
+        with open(os.path.join(REPO, 'docs', 'api', 'asyncapi.yaml'), encoding='utf-8') as f:
+            refusal = yaml.safe_load(f)['channels']['preview']['x-refusals'][0]
+        reply = self.client(backends.FakeBackend()).get('/v1/capabilities')
+        self.assertEqual((reply.status_code, reply.json()), (refusal['status'], refusal['body']))
+
+
 # ---- model names: the OpenAI default alias and the gateway's own unknown-model answer (#109) --
 
 class ModelNameTest(GatewayCase):

@@ -64,6 +64,8 @@ _KIND_TITLES = {
     'screen-locked': QT_TRANSLATE_NOOP('recent_errors', 'screen-locked: the screen is locked'),
     'own-window': QT_TRANSLATE_NOOP(
         'recent_errors', 'own-window: a window of WhisperNib is in front'),
+    'model-delete': QT_TRANSLATE_NOOP(
+        'recent_errors', 'model-delete: a downloaded model cannot be deleted'),
 }
 _KIND_NOTES = {
     'cuda-oom': QT_TRANSLATE_NOOP(
@@ -98,6 +100,9 @@ _KIND_NOTES = {
     'own-window': QT_TRANSLATE_NOOP(
         'recent_errors',
         'The next paste finds a window of WhisperNib in front and leaves the text on the clipboard.'),
+    'model-delete': QT_TRANSLATE_NOOP(
+        'recent_errors',
+        'The next deletion of a model fails as a file that is in use does, and removes nothing.'),
 }
 
 

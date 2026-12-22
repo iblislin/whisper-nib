@@ -73,6 +73,13 @@ From 20 to 30 December (local date, #82, seasonal.py) the REC label's blinking `
 a snowflake or a Santa hat, half of the takes each, drawn once when a take starts and kept until
 it ends (a continuous session's error and return to REC keep it); blinking, colours and
 everything else are unchanged.
+
+The label is as large as its screen asks for (#253, ui/label_scale.py): one factor, 1 on a screen
+1440 logical px high, multiplies the font's size, and everything in em of that font follows. The
+few lengths taken from the BASE font instead (the corner radius, the gap to the screen's edge, the
+progress groove) are multiplied by the same factor, so the label is the same drawing at every
+size. The factor is taken together with the place, at every presentation, from the screen the
+label has kept since it appeared (#72); the transcript box gets it with each `place()`.
 """
 import logging
 import math
@@ -100,6 +107,7 @@ from whisperwriter import streaming_partials
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.ui import motion
 from whisperwriter.ui.joined_shape import EDGE_CORNERS, rounded_path, rounded_region
+from whisperwriter.ui.label_scale import label_scale
 from whisperwriter.ui.tokens import (
     DURATION_FAST_MS, EASE, EASE_IN_OUT, TYPING_CHAR_MS, WATER_FPS, px, scaled,
 )
@@ -186,22 +194,23 @@ def label_font_family():
     return state['family']
 
 
-def plain_label_font():
-    """Today's label font: the system font at twice the base size, bold (label.css: 700)."""
+def plain_label_font(scale=1.0):
+    """Today's label font: the system font at twice the base size, bold (label.css: 700);
+    `scale` is the label's size on its screen (ui/label_scale.py)."""
     font = QFont()
-    font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+    font.setPointSizeF(BASE_FONT_PT * FONT_SCALE * scale)
     font.setBold(True)
     return font
 
 
-def playful_label_font():
+def playful_label_font(scale=1.0):
     """The playful mode's font: WhisperNib Label at the same size, normal weight; the plain font
     when the bundled one is unavailable."""
     family = label_font_family()
     if family is None:
-        return plain_label_font()
+        return plain_label_font(scale)
     font = QFont(family)
-    font.setPointSize(BASE_FONT_PT * FONT_SCALE)
+    font.setPointSizeF(BASE_FONT_PT * FONT_SCALE * scale)
     font.setBold(False)
     return font
 
@@ -217,7 +226,7 @@ def transcript_font(choice, point_size=BASE_FONT_PT * FONT_SCALE):
     label font falls back to the interface font when the bundled file cannot be loaded."""
     family = label_font_family() if choice != 'interface' else None
     font = QFont(family) if family else QFont()
-    font.setPointSize(point_size)
+    font.setPointSizeF(point_size)
     font.setBold(False)
     return font
 
@@ -235,6 +244,9 @@ JoinEdge = namedtuple('JoinEdge', 'edge box label')
 WAVE_PEAK_MS = 30
 WAVE_PEAKS = 100
 WAVE_FPS = 30
+# Below this many device px for a bar and its gap, the bars are drawn on whole pixels (see
+# _wave_metrics). At the reference size they take 2.8, so only smaller labels are concerned.
+WAVE_MIN_PITCH_PX = 2.5
 ERROR_HIDE_MS = 3000  # an error is not always followed by 'idle', so hide it ourselves
 NOTICE_HIDE_MS = 3500  # long enough to read why a correction was only pasted
 # REC -> Transcribing: width, background and text colour, DURATION_FAST_MS (Fomantic has no such
@@ -368,6 +380,7 @@ class RecIndicator(QWidget):
         # one (masked) it is opaque and cut to the label's rounded shape (resizeEvent).
         self.setAttribute(Qt.WA_TranslucentBackground, not self.masked)
         self.setFocusPolicy(Qt.NoFocus)
+        self._scale = 1.0           # the label's size on its screen (#253), set by _present
         self._plain_font = plain_label_font()
         self.setFont(self._plain_font)
         self._hide_timer = QTimer(self)
@@ -444,19 +457,20 @@ class RecIndicator(QWidget):
         self._water_brush = None                     # (key, brush) of the last frame, see _join_brush
         self._water_tick = None                      # the frame the last band repaint asked for
         self._logo_cache = None                      # (key, pixmap) of the engraved logo, see _paint_label
+        self._icon_cache = None                      # (key, pixmap) of the Phosphor icon, the same
         # The font is registered and applied now, before any label or box can be shown, so the very
         # first one already has it (#89: the first take after an update was drawn in the system font).
         self._apply_font()
         self._box.setFont(transcript_font(self._transcript_font_source()))
 
     def _looping(self, start, end, ms):
-        """An endless animation from start to end in ms that repaints the badge."""
+        """An endless animation from start to end in ms that repaints the badge's icon."""
         animation = QVariantAnimation(self)
         animation.setStartValue(start)
         animation.setEndValue(end)
         animation.setDuration(ms)
         animation.setLoopCount(-1)
-        animation.valueChanged.connect(self.update)
+        animation.valueChanged.connect(self._breathe)
         return animation
 
     def text(self):
@@ -525,7 +539,7 @@ class RecIndicator(QWidget):
         """The label's font for the label about to be shown: the playful font while
         `misc.playful_status_text` is on, else the plain one (#71). Read at every presentation,
         so the setting applies live."""
-        wanted = playful_label_font() if self._playful_source() else self._plain_font
+        wanted = playful_label_font(self._scale) if self._playful_source() else self._plain_font
         if wanted != self.font():
             self.setFont(wanted)
 
@@ -755,7 +769,7 @@ class RecIndicator(QWidget):
         the label is). The label's own corners follow the box (joined while it is shown, #93)."""
         if self._screen_rect is None:
             return
-        font = transcript_font(self._transcript_font_source())
+        font = transcript_font(self._transcript_font_source(), BASE_FONT_PT * FONT_SCALE * self._scale)
         text, grey = self._session_text + self._result, []
         for final, provisional in self._held + [self._preview]:    # held previews first (#234)
             text += final
@@ -764,7 +778,7 @@ class RecIndicator(QWidget):
                 text += provisional
         self._box.place(text, font, self.geometry(), self._anchor[0] == 'bottom', self._screen_rect,
                         typing_ms=self._transcript_typing_source(),
-                        recognising=self._recognising, grey=grey)
+                        recognising=self._recognising, grey=grey, scale=self._scale)
         self._refresh_shape()
 
     def held_previews(self):
@@ -799,10 +813,10 @@ class RecIndicator(QWidget):
         their own."""
         self._tick_hover()
         self._tick_progress()
-        if self.water_animating() and self.pulse.state() != QAbstractAnimation.Running:
+        if self.water_animating() and not self._levels_dirty:
             # the drifting join edge (#192): a frame of WATER_FPS, repainting only the band it
-            # lives in, from this timer (no timer of its own); while the icon pulses the label is
-            # repainted about twice as often anyway and those paints carry it
+            # lives in, from this timer (no timer of its own); new levels repaint the whole label
+            # anyway and that paint carries it
             frame = math.floor(self.water_time() * WATER_FPS)
             if frame != self._water_tick:
                 self._water_tick = frame
@@ -858,16 +872,14 @@ class RecIndicator(QWidget):
     def progress_rect(self):
         """The bar's groove as a QRectF in logical px, or None when there is no bar: the groove
         of the engraving (0.3.0 #60), 0.5em of a `ui tiny progress`'s 12/14 font (both of the BASE
-        font like the corner radius) tall, as wide as the label's inside. It is placed on whole
-        DEVICE pixels, so the engraving is composited without resampling at any ratio; its rim
-        (a quarter of the groove's height, rounded up, below it) is not part of this rectangle,
+        font times the label's scale, like the corner radius) tall, as wide as the label's inside.
+        It is placed on whole DEVICE pixels, so the engraving is composited without resampling at
+        any ratio; its rim (a quarter of the groove's height, rounded up, below it) is not part of this rectangle,
         but the groove and its rim together are centred in the bottom padding, so the label's height
         does not change."""
         if self._progress is None:
             return None
-        base = QFont()
-        base.setPointSize(BASE_FONT_PT)
-        tiny_em = max(1, round(QFontInfo(base).pixelSize() * PROGRESS_TINY_FONT_EM))
+        tiny_em = max(1, round(self._base_px() * PROGRESS_TINY_FONT_EM))
         pad_v, pad_h = (round(e * self._em()) for e in LABEL_PADDING_EM)
         dpr = self.devicePixelRatioF()
         pad_dev = pad_v * dpr
@@ -889,8 +901,7 @@ class RecIndicator(QWidget):
             return
         dpr = self.devicePixelRatioF()
         width, height = round(track.width() * dpr), round(track.height() * dpr)
-        radius = min(scaled(PROGRESS_RADIUS_PX, QFontInfo(self._base_font()).pixelSize()) * dpr,
-                     height / 2)
+        radius = min(scaled(PROGRESS_RADIUS_PX, self._base_px()) * dpr, height / 2)
         ink = _over(PROGRESS_GROOVE_TRACK_INK, self.background_color())
         image = groove.groove_image(
             width, height, radius, round(width * self._progress_shown), PROGRESS_GROOVE_FLOOR,
@@ -898,11 +909,12 @@ class RecIndicator(QWidget):
         image.setDevicePixelRatio(dpr)
         painter.drawImage(track.topLeft(), image)
 
-    @staticmethod
-    def _base_font():
+    def _base_px(self):
+        """The base font's size in px on the label's scale: what the lengths that do not follow
+        the label's own (doubled) font are taken from."""
         base = QFont()
         base.setPointSize(BASE_FONT_PT)
-        return base
+        return QFontInfo(base).pixelSize() * self._scale
 
     # -- fade under the pointer (#11) ------------------------------------------------------
 
@@ -966,7 +978,16 @@ class RecIndicator(QWidget):
         # jump between font sizes (1.8x for a 2x font); the bars are antialiased.
         em = self._em()
         bar, gap = REC_WAVE_BAR_EM * em, REC_WAVE_GAP_EM * em
-        return bar, gap, WAVE_PEAKS * (bar + gap) - gap
+        width = WAVE_PEAKS * (bar + gap) - gap
+        dpr = self.devicePixelRatioF()
+        if (bar + gap) * dpr >= WAVE_MIN_PITCH_PX:
+            return bar, gap, width
+        # A small label (#253): so narrow, antialiased bars beat against the pixel grid (bands of
+        # bright and pale bars). One device px each for the bar and the gap is sharp; the newest
+        # peaks that fit in the same width are drawn, so the label never gets wider for it.
+        bar = gap = 1 / dpr
+        count = min(WAVE_PEAKS, int((width + gap) / (bar + gap) + 1e-6))
+        return bar, gap, count * (bar + gap) - gap
 
     # -- geometry ------------------------------------------------------------------------
 
@@ -974,10 +995,18 @@ class RecIndicator(QWidget):
         return QFontInfo(self.font()).pixelSize()
 
     def corner_radius(self):
-        """The label's corner radius in logical px: 4 px at the 14 px rem, at the base font."""
-        base = QFont()
-        base.setPointSize(BASE_FONT_PT)
-        return ABSOLUTE_RADIUS_PX * QFontInfo(base).pixelSize() / SEMANTIC_REM_PX
+        """The label's corner radius in logical px: 4 px at the 14 px rem, at the base font,
+        times the label's scale."""
+        return ABSOLUTE_RADIUS_PX * self._base_px() / SEMANTIC_REM_PX
+
+    def scale(self):
+        """The label's size on its screen (#253): 1.0 on one 1440 logical px high."""
+        return self._scale
+
+    def _set_scale(self, scale):
+        if scale != self._scale:
+            self._scale = scale
+            self._plain_font = plain_label_font(scale)
 
     def background_color(self):
         """The label colour being drawn: the status colour, or its blend while it morphs."""
@@ -1031,9 +1060,19 @@ class RecIndicator(QWidget):
         # the height is the plain font's line, whatever font the text is set in (#71); the logo
         # counts at the size it has in the plain font too (#50: with the Lato-based font the logo is taller than
         # the plain line, so a logo sized from the playful font's ink made that mode shorter)
-        height_icon = self._icon_slot(self._plain_font)[1] if self._icon_name else 0
-        height = 2 * pad_v + max(QFontMetrics(self._plain_font).height(), round(height_icon))
+        height = 2 * pad_v + QFontMetrics(self._plain_font).height()
+        if self._icon_name:
+            taller = self._icon_excess(self._plain_font)
+            if taller and self._scale != 1.0:
+                # Rounding of a small font's ink made Transcribing up to 3 px taller than REC,
+                # a visible jump (#253): no more than it is at the reference size, scaled.
+                taller = min(taller, round(self._icon_excess(plain_label_font()) * self._scale))
+            height += taller
         return QSize(width, height)
+
+    def _icon_excess(self, font):
+        """How many px the icon is taller than a line of `font`, at the size it has in it."""
+        return max(0, round(self._icon_slot(font)[1]) - QFontMetrics(font).height())
 
     def _text_baseline(self):
         """Where the text sits: the baseline's y in logical px, snapped to a device pixel, with
@@ -1063,10 +1102,23 @@ class RecIndicator(QWidget):
 
     # -- painting ------------------------------------------------------------------------
 
+    def icon_area(self):
+        """The whole pixels around the Phosphor icon: all that one step of its breath changes."""
+        size, left = self._icon_px(), round(LABEL_PADDING_EM[1] * self._em())
+        area = QRectF(left, (self.height() - size) / 2, size, size)
+        return area.adjusted(-1, -1, 1, 1).toAlignedRect()
+
+    def _breathe(self, *_):
+        """One step of the icon's breath, about 60 a second. Only the icon is painted again (#260):
+        the whole label, with its 100 bars, cost twice what the waveform itself does."""
+        self.update(self.icon_area())
+
     def paintEvent(self, event):
+        only_icon = (self.pulse.state() == QAbstractAnimation.Running
+                     and self.icon_area().contains(event.region().boundingRect()))
         if self._hover <= 0.0:
             painter = QPainter(self)
-            self._paint_label(painter)
+            self._paint_label(painter, only_icon)
             painter.end()
             return
         # Under the pointer (#11) the WHOLE label fades as one group, like CSS `opacity`: drawn
@@ -1074,7 +1126,7 @@ class RecIndicator(QWidget):
         # add up to 44 % where they overlap), then laid over the translucent window.
         layer = self._hover_layer()
         group = QPainter(layer)
-        self._paint_label(group)
+        self._paint_label(group, only_icon)
         group.end()
         painter = QPainter(self)
         painter.setOpacity(self.hover_opacity())
@@ -1102,15 +1154,18 @@ class RecIndicator(QWidget):
             fill.setAlphaF(fill.alphaF() * self.background_opacity())
         return fill
 
-    def _join_brush(self, join):
+    def _join_brush(self, join, only_icon=False):
         """The label's brush while the box is shown: the box's colour on the shared edge, fading
         into the label's own colour along the drifting edge of ui/water_edge.py (#93, #192), as it
-        is at `water_time()`, taken down to a whole frame of WATER_FPS. The icon's pulse repaints
-        the label four times as often as that, and the edge moves a fraction of a pixel between two
-        frames, so a paint inside the same frame reuses the last brush."""
+        is at `water_time()`, taken down to a whole frame of WATER_FPS. The label is repainted more
+        often than that, and the edge moves a fraction of a pixel between two frames, so a paint
+        inside the same frame reuses the last brush. So does a paint of the icon alone (`only_icon`),
+        whatever the frame: the edge reaches the icon, and one part of it must not run ahead."""
         tick = math.floor(self.water_time() * WATER_FPS)
         key = (tick, self.width(), self.height(), self.devicePixelRatioF(), join.edge,
                join.box.rgba(), join.label.rgba())
+        if only_icon and self._water_brush is not None and self._water_brush[0][1:] == key[1:]:
+            return self._water_brush[1]
         if self._water_brush is None or self._water_brush[0] != key:
             brush = self._water.brush(tick / WATER_FPS, self.width(), self.height(),
                                       self.devicePixelRatioF(), join.edge, join.box, join.label)
@@ -1145,8 +1200,17 @@ class RecIndicator(QWidget):
             self._logo_cache = (key, icons.engraved_logo_pixmap(height, dpr, ink, WHITE))
         return self._logo_cache[1]
 
-    def _paint_label(self, painter):
-        """The label: fill, icon, text and waveform, at their own opacities (not the fade)."""
+    def _phosphor_icon(self, size, dpr):
+        """The label's Phosphor icon, kept from one paint to the next: it is read from a file."""
+        key = (self._icon_name, size, dpr, _rgba(self._icon_color).rgba())
+        if self._icon_cache is None or self._icon_cache[0] != key:
+            self._icon_cache = (key, icons.pixmap(self._icon_name, size, _rgba(self._icon_color), dpr))
+        return self._icon_cache[1]
+
+    def _paint_label(self, painter, only_icon=False):
+        """The label: fill, icon, text and waveform, at their own opacities (not the fade).
+        `only_icon`: nothing but the icon's area is painted again (its breath), so what lies right
+        of the icon is left out."""
         em = self._em()
         # A painter on the window starts with the window's font, but one on the hover layer (an
         # image) starts with the application's default font, half the label's size: set it here
@@ -1157,7 +1221,7 @@ class RecIndicator(QWidget):
         # rounded corners the translucent window stays fully transparent.
         painter.setPen(Qt.NoPen)
         join = self.join_edge()
-        painter.setBrush(self._label_fill() if join is None else self._join_brush(join))
+        painter.setBrush(self._label_fill() if join is None else self._join_brush(join, only_icon))
         painter.drawPath(rounded_path(QRectF(self.rect()), self.corner_radius(),
                                       self.square_corners()))
         pad_v, pad_h = (round(e * em) for e in LABEL_PADDING_EM)
@@ -1175,10 +1239,12 @@ class RecIndicator(QWidget):
             else:
                 size = self._icon_px()
                 painter.translate(x + size / 2, self.height() / 2)    # the icon's centre
-                pm = icons.pixmap(self._icon_name, size, _rgba(self._icon_color), self.devicePixelRatioF())
+                pm = self._phosphor_icon(size, self.devicePixelRatioF())
                 painter.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
             painter.restore()
-            x += self._icon_slot()[0] + round(LABEL_ICON_GAP_EM * em)
+            if only_icon:
+                return
+            x +=self._icon_slot()[0] + round(LABEL_ICON_GAP_EM * em)
         text_color = self.text_color()
         painter.setPen(text_color)
         painter.drawText(QPointF(x, self._text_baseline()), self._text)
@@ -1186,7 +1252,11 @@ class RecIndicator(QWidget):
             bar, gap, wave_w = self._wave_metrics()
             text_w = QFontMetrics(self.font()).horizontalAdvance(self._text)
             inset = px(REC_WAVE_INSET_EM, em)
-            rect = QRectF(x + text_w + round(LABEL_ICON_GAP_EM * em), inset, wave_w,
+            left = x + text_w + round(LABEL_ICON_GAP_EM * em)
+            dpr = self.devicePixelRatioF()
+            if (bar + gap) * dpr < WAVE_MIN_PITCH_PX:       # bars of one device px start on one
+                left = round(left * dpr) / dpr
+            rect = QRectF(left, inset, wave_w,
                           self.height() - 2 * inset)
             paint_peak_bars(painter, rect, list(self._shown), bar, gap, text_color)
             if self._partial:
@@ -1359,6 +1429,10 @@ class RecIndicator(QWidget):
         if morph:
             self._morph_from = (self.width(), self.background_color(), self.text_color())
         self._stop_motion()
+        chosen = self._screen_for_label()
+        # the size goes with the place: both are read from the label's screen at every presentation,
+        # so a screen that changed its resolution or was removed meanwhile gives a matching pair
+        self._set_scale(label_scale(chosen.geometry()))
         self._apply_font()
         self._wave = wave
         self._partial = ''          # partial text belongs to one recording (#66)
@@ -1379,11 +1453,11 @@ class RecIndicator(QWidget):
         self._icon_name = icon_name
         self._icon_color = icon_color
         self._text_color = text_color
-        screen = self._screen_for_label().availableGeometry()
+        screen = chosen.availableGeometry()
         self._screen_rect = screen      # the transcript box is placed on the same screen
         # BADGE_MARGIN_EM in from the chosen edge; centred along it. Top, horizontally centred, is
         # the user's choice of 2026-10-08 and the default; rc.8 item 4 added the other edges.
-        margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize())
+        margin = round(BADGE_MARGIN_EM * QFontInfo(QApplication.font()).pixelSize() * self._scale)
         self._anchor = self._anchor_for(self.position(), screen, margin)
         self._morph_progress = 0.0
         if morph:

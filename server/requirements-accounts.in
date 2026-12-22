@@ -10,5 +10,10 @@
 #   uv pip compile --python-version 3.12 --generate-hashes -c server/requirements.txt \
 #       -o server/requirements-accounts.txt server/requirements-accounts.in
 joserfc
+# AES-256-GCM for the stored refresh tokens (accounts/tokenbox.py, #29); joserfc brings it anyway.
+cryptography
 # The provider list (a mounted YAML file), the same pin as the app's pyproject.toml.
 pyyaml==6.0.3
+# gettext catalogue extraction and compiling (tools/update_accounts_translations.py), Accept-Language
+# negotiation and locale number formatting of the zh-TW / English pages (#39). BSD-3-Clause.
+babel

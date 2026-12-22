@@ -39,16 +39,20 @@ __all__ = ['Button', 'ButtonGroup', 'Buttons', 'LabeledButtonGroup', 'app_icon',
            'set_loading']
 
 VARIANTS = ('default', 'primary', 'basic', 'red')
+_registered_from = {}       # app icon name -> the folder its files were read from (app_icon)
 
 
 def app_icon(name):
     """The icon name that draws the app's Phosphor icon `name` (`assets/phosphor/<name>.svg`,
     and `<name>-thin.svg` from 24 physical px up) in a fomantic-qt component. A fomantic-qt
-    name has to be registered before a component accepts it; registering twice is harmless."""
+    name has to be registered before a component accepts it. The two files are read the first
+    time only: a list that is refreshed asks for the same icons again and again."""
     registered = f'phosphor-{name}'
     folder = os.path.join(app_paths.bundle_dir(), 'assets', 'phosphor')
-    fomantic_icon.register(registered, regular=os.path.join(folder, f'{name}.svg'),
-                           thin=os.path.join(folder, f'{name}-thin.svg'))
+    if _registered_from.get(name) != folder:
+        fomantic_icon.register(registered, regular=os.path.join(folder, f'{name}.svg'),
+                               thin=os.path.join(folder, f'{name}-thin.svg'))
+        _registered_from[name] = folder
     return registered
 
 
@@ -103,11 +107,13 @@ class Button(FomanticButton):
 
     def set_variant(self, variant):
         """Change the variant of a button that exists (a model list row turns primary when it
-        is the one to click). The new look is there at once, with no fade."""
+        is the one to click). The new look is there at once, with no fade. The variant it has
+        already is not styled again: that would repaint the button."""
         if variant not in VARIANTS:
             raise ValueError(f'variant must be one of {VARIANTS}, not {variant!r}')
-        self.variant = variant
-        self.set_active(self.active)        # fomantic-qt: styles the button again
+        if variant != self.variant:
+            self.variant = variant
+            self.set_active(self.active)    # fomantic-qt: styles the button again
         _settle(self)
 
     # -- what a QPushButton had and the windows read ----------------------------------------

@@ -12,9 +12,12 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
+import contextlib
+import io
 import re
 import unittest
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WINDOWS = os.path.join(REPO, 'packaging', 'windows')
@@ -23,6 +26,7 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 
 import ci  # noqa: E402
 import first_install_ci as fi  # noqa: E402
+import windows_workflow  # noqa: E402
 import msi_ui  # noqa: E402
 
 WIX = '{http://wixtoolset.org/schemas/v4/wxs}'
@@ -386,7 +390,7 @@ class Pages(unittest.TestCase):
 class Workflow(unittest.TestCase):
     def setUp(self):
         import yaml
-        self.steps = yaml.safe_load(read('.github', 'workflows', 'windows-msi.yml'))['jobs']['msi']['steps']
+        self.steps = windows_workflow.steps(yaml.safe_load(read('.github', 'workflows', 'windows-msi.yml')))
         self.names = [s.get('name') for s in self.steps]
 
     def run_of(self, name):
@@ -405,14 +409,13 @@ class Workflow(unittest.TestCase):
         self.assertIn('-wx', run)
         self.assertEqual(re.findall(r'-sice (\w+)', run), ['ICE38', 'ICE60', 'ICE61', 'ICE64', 'ICE91'])
 
-    def test_the_tests_run_after_the_in_app_update_and_before_the_release(self):
-        order = [self.names.index(n) for n in (
-            'In-app update from a local MSI (msiexec, relaunch, outcome, no PowerShell)',
-            'Desktop shortcut (silent installs, updates, uninstall, redirected desktop)',
-            "The first install's pages (and none for an update)",
-            'Upgrade from the previous public release (app-only and full MSI)',
-            'Publish the MSIs, source zip, checksums and notes')]
-        self.assertEqual(order, sorted(order))
+    def test_the_tests_have_their_own_suites_and_run_before_the_release(self):
+        for name, suite in (('Desktop shortcut (silent installs, updates, uninstall, redirected desktop)',
+                             'desktop-shortcut'),
+                            ("The first install's pages (and none for an update)", 'first-install')):
+            self.assertEqual(self.steps[self.names.index(name)]['if'], f"matrix.suite == '{suite}'")
+            self.assertLess(self.names.index(name),
+                            self.names.index('Publish the MSIs, source zip, checksums and notes'))
         self.assertIn('--shots logs/first-install', self.run_of("The first install's pages (and none for an update)"))
 
 
@@ -490,6 +493,48 @@ class Checks(unittest.TestCase):
             with self.subTest(window=window):
                 self.assertEqual(fi.closing_dialogs(timeline), set())
                 self.assertIsNotNone(fi.only_progress_problem(self.settled(timeline), text))
+
+    def test_a_page_still_being_built_is_not_answered(self):
+        # #240: on a fresh runner the last page was caught with one button that had no caption
+        # yet, and the Enter meant for an unknown dialog closed it before it was read
+        window = msi_ui.Window(1, 2, fi.MSI_DIALOG, 'WhisperNib')
+
+        def control(cls, text):
+            return msi_ui.Control(3, cls, text, True)
+
+        samples = iter([[control('Button', '')], [control('Button', 'Done'), control('Button', '')],
+                        [control('Button', 'Done')], []])
+        current = []
+
+        class Proc:
+            def poll(self):
+                current[:] = next(samples)
+                return None if current else 0
+
+        answered = []
+        with mock.patch.object(msi_ui, 'windows', lambda: [window] if current else []), \
+                mock.patch.object(msi_ui, 'controls', lambda hwnd: list(current)), \
+                mock.patch.object(msi_ui, 'screenshot'), mock.patch.object(msi_ui.time, 'sleep'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            msi_ui.watch(Proc(), lambda w, buttons: answered.append(buttons), 'shots', 'x')
+        self.assertEqual(answered, [['Done']])
+
+    def test_the_running_program_is_one_that_started_its_engine(self):
+        # #240: with only its libraries loaded it is still starting, and msiexec cannot close it
+        answers = iter([{}, {7: 'WhisperNib'}, {7: 'WhisperNib', 8: 'whisper-server'}])
+        program = mock.Mock(poll=mock.Mock(return_value=None))
+
+        def wait_for(what, predicate, timeout):
+            while not predicate():
+                pass
+
+        with mock.patch.object(fi.ci, 'install_dir', return_value='nowhere'), \
+                mock.patch.object(fi.ci, 'installed_exe', return_value='WhisperNib.exe'), \
+                mock.patch.object(fi.ci, 'wait_for', wait_for), \
+                mock.patch.object(fi.subprocess, 'Popen', return_value=program), \
+                mock.patch.object(fi.install_files, 'programs_using', lambda files: next(answers)):
+            self.assertIs(fi.start_program(), program)
+        self.assertEqual(list(answers), [], 'it went on before the engine was among the holders')
 
     def test_built_in_fonts(self):
         line = 'MSI (c) (88:A8) [09:06:08:914]: Font created.  Charset: Req={0}, Ret={1}, Font: Req={2}, Ret={2}'

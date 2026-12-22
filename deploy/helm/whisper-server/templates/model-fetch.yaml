@@ -1,0 +1,74 @@
+{{- if .Values.modelFetch.enabled -}}
+{{- $v := .Values -}}
+# The only step that needs the internet: the pinned revision goes into the model cache and is
+# written as the `main` ref, so the backend then runs offline on exactly those bytes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ws.fullname" . }}-model-fetch
+  labels:
+    {{- include "ws.labels" (list . "model-fetch") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ int64 $v.modelFetch.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "ws.labels" (list . "model-fetch") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "ws.podDefaults" . | nindent 6 }}
+      {{- include "ws.pullSecrets" . | nindent 6 }}
+      # On the backend's node: a ReadWriteOnce volume mounts on one node only.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "ws.selector" (list . "backend") | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- with $v.backend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: model-fetch
+          image: {{ include "ws.backendImage" . | quote }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import os, pathlib
+              from huggingface_hub import snapshot_download
+              model, revision = os.environ['MODEL_ID'], os.environ['MODEL_REVISION']
+              snapshot_download(model, revision=revision)
+              ref = pathlib.Path('/models/hf/models--' + model.replace('/', '--') + '/refs/main')
+              ref.parent.mkdir(parents=True, exist_ok=True)
+              ref.write_text(revision)
+              print('model ready:', model)
+          env:
+            - name: MODEL_ID
+              value: {{ $v.model.id | quote }}
+            - name: MODEL_REVISION
+              value: {{ $v.model.revision | quote }}
+            - name: HF_HUB_OFFLINE
+              value: "0"
+            # A download takes no GPU, whatever the image's runtime would hand it.
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: void
+          securityContext:
+            {{- include "ws.backendSecurity" . | nindent 12 }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          resources:
+            {{- toYaml $v.modelFetch.resources | nindent 12 }}
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ include "ws.modelClaim" . }}
+{{- end }}

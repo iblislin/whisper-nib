@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import argparse
 import contextlib
+import hashlib
 import io
 import os
 import re
@@ -31,10 +32,20 @@ sys.path.insert(0, os.path.join(REPO, 'packaging', 'windows'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import windows_workflow  # noqa: E402
 
 from whisperwriter import app_paths, models, updater  # noqa: E402
 
 BIG = (1 << 24) + 1          # above the size at which a .bin is stored, not deflated
+ADAPTER = b'fake preview adapter'
+FAKE_PINS = {models.NEWEST.key: ('a-tag', hashlib.sha256(ADAPTER).hexdigest())}
+
+
+def setUpModule():
+    # the fake package carries a fake adapter: its digest is the pinned one here
+    patcher = mock.patch.dict(ci.ADAPTER_PINS, FAKE_PINS)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 def quiet(fn, *args, **kwargs):
@@ -60,6 +71,7 @@ def fake_stage(root, with_model, variant=None):
     write(os.path.join(root, 'licenses', 'THIRD_PARTY_NOTICES.txt'), b'notices')
     if with_model:
         write(os.path.join(root, 'models', ci.INSTALLED_MODEL_NAME), b'\x07' * BIG)
+        write(os.path.join(root, 'models', ci.bundled_adapter_name()), ADAPTER)
     return root
 
 
@@ -129,6 +141,33 @@ class BuildTheZip(unittest.TestCase):
             self.assertEqual(z.read(entry), b'\x07' * BIG)
             self.assertEqual(z.getinfo(entry).compress_type, zipfile.ZIP_STORED, 'nothing to squeeze')
             self.assertEqual(z.getinfo('WhisperNib/WhisperNib.exe').compress_type, zipfile.ZIP_DEFLATED)
+
+    def test_the_preview_adapter_is_in_the_zip_exactly_for_the_full_one(self):
+        _, plain = self.build(False)
+        _, full = self.build(True)
+        entry = f'WhisperNib/models/{ci.bundled_adapter_name()}'
+        with zipfile.ZipFile(plain) as z:
+            self.assertNotIn(entry, z.namelist())
+        with zipfile.ZipFile(full) as z:
+            self.assertEqual(z.read(entry), ADAPTER)
+
+    def test_a_stage_whose_adapter_does_not_match_its_kind_is_refused(self):
+        out = os.path.join(self.tmp.name, 'o.zip')
+        full = fake_stage(os.path.join(self.tmp.name, 'full'), True)
+        os.remove(os.path.join(full, 'models', ci.bundled_adapter_name()))
+        plain = fake_stage(os.path.join(self.tmp.name, 'plain'), False)
+        write(os.path.join(plain, 'models', ci.bundled_adapter_name()), ADAPTER)
+        for stage, with_model in ((full, True), (plain, False)):
+            with self.subTest(with_model=with_model), self.assertRaises(SystemExit):
+                quiet(ci.make_portable_zip, stage, out, with_model)
+
+    def test_the_unzipped_folder_is_checked_for_the_pinned_adapter(self):
+        stage = fake_stage(os.path.join(self.tmp.name, 'stage'), True)
+        write(os.path.join(stage, 'models', 'variant.txt'), b'portable\n')
+        quiet(ci.check_portable_layout, stage, True)                                    # control
+        write(os.path.join(stage, 'models', ci.bundled_adapter_name()), b'another file')
+        with self.assertRaises(SystemExit):
+            quiet(ci.check_portable_layout, stage, True)
 
     def test_a_stage_of_the_wrong_kind_is_refused(self):
         full = fake_stage(os.path.join(self.tmp.name, 'full'), True)
@@ -369,7 +408,7 @@ class Workflow(unittest.TestCase):
     def setUpClass(cls):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
             cls.text = f.read()
-        cls.steps = yaml.safe_load(cls.text)['jobs']['msi']['steps']
+        cls.steps = windows_workflow.steps(yaml.safe_load(cls.text))
         cls.names = [s.get('name', '') for s in cls.steps]
 
     def step(self, prefix):

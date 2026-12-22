@@ -120,6 +120,17 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    progress in the row). A model downloaded while another configured model is in use waits for
    「使用」 and 「套用」. In API mode (or another backend) the file just waits.
 
+**Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
+in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
+directory, legacy names included, and says for a few seconds what was freed. One function does it,
+`model_delete.delete`, and only for names the catalogue knows (for a CT2 row, the files of
+`CT2_FILES` in `ct2/<key>`; the folder goes only when empty). Nothing in the install folder or at a
+path of the user's own is touched. The button is greyed, with the reason, for the model in use
+(the settings', the path field's, or the running engine's), the adapter the live preview uses, a
+model a profile selects, and while the file is hashed. Deleting the last model of a round offers to
+delete that round's adapter too. The full MSI's model and adapter are ordinary files of the models
+folder, so they can be deleted; the next install of a full MSI brings them back.
+
 Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
 run downloads like an installed build (#154): the models releases are public and need no token, and
 the client is `updater.client_from_environment`, which no longer asks for a frozen build (that gate
@@ -236,6 +247,38 @@ Every round of whisper-turbo-zhtw (r3.2, r4, r6, r7.1, ...) is its own GitHub re
   newest round or one who already has the recommended file. With 「模型路徑」 left at its default
   the model in use is the newest file of the models folder (the rule above), so such a user's new
   download becomes the model in use when it arrives; with a path set it waits for 「使用」.
+
+## The live preview adapters (#208)
+
+The live preview needs, next to a model of round r7.1 or r6, the LoRA adapter of that round (about
+47 MB), and by default that round's q8_0 file, whichever precision is selected in the list
+(`model_options.whispercpp.stream_precision`; `whispercpp_preview.plan`).
+
+| Adapter file | Release | Fits |
+|---|---|---|
+| `whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r7.1-blockcausal1` | r7.1 q8_0 and f16 |
+| `whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf` | `models-whisper-turbo-zhtw-r6-blockcausal1` | r6 q8_0 and f16 |
+
+- Each release has its own `SHA256SUMS.txt`; the model releases are not touched. Licence and
+  evaluation: [`models/whisper-turbo-zhtw-blockcausal1-adapter.md`](models/whisper-turbo-zhtw-blockcausal1-adapter.md).
+- `models.ADAPTER_ASSETS` is the only place the file names are spelled. An adapter is not a model:
+  no `ggml-` prefix and not `.bin`, so `resolve_model` never picks it.
+- `models.find_adapter` looks in every `models.model_dirs()` folder, then in the program's own
+  `models\` folder (the full portable zip keeps the r7.1 adapter there, beside its model).
+  `models.local_candidates`, which the list row and the checksum check use, looks there too.
+- The full q8_0 MSI and the full portable zip carry the r7.1 adapter (`packaging/windows/ci.py`
+  pins its release and SHA-256). The MSI installs it into the models folder as a permanent
+  component, so an app-only update keeps it.
+- **It is listed, downloaded and verified as a model is** (#235): `fetch_listing` reads its release
+  too (`Listing.adapters`; one that cannot be read is left out), and `ModelController` treats it as one
+  more file, with the same states, the same SHA-256 check and the same single download at a time. In
+  「可用的模型」 it is a row after the models of its round, 「r7.1 即時預覽」, because it belongs to the
+  round and not to one precision. It has no 「使用」: the engine takes it together with its model.
+- **It is downloaded only after a click**, on that row or on the button of the message under the
+  preview's switch (`ui/preview_needs.py`). When the file the preview of the model in use was waiting
+  for arrives, `main.on_model_installed` starts the engine again; no restart of the program.
+- The AppImage and the app-only MSI carry no adapter. A file put into the folder by hand works as
+  well. The server's loader refuses an adapter made for another model.
 
 ## Old names (#42)
 

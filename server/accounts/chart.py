@@ -14,6 +14,9 @@ a gap. Only numbers and UTC days are written: nothing a request carried.
 """
 from html import escape
 
+from accounts import i18n
+from accounts.i18n import _
+
 WIDTH = 640           # viewBox units
 HEIGHT = 190
 LEFT = 34             # room for the axis label
@@ -51,8 +54,10 @@ def requests_per_day(days, title):
         width = slot * 0.7
         ok_h, fail_h = ok * scale, failed * scale
         floor = TOP + plot
-        parts = ['<title>%s: %d requests, %d failed</title>' % (escape(day), totals.requests,
-                                                                  failed)]
+        parts = ['<title>%s</title>' % escape(_('{day}: {requests} requests, {failed} failed')
+                                              .format(day=day,
+                                                      requests=i18n.number(totals.requests),
+                                                      failed=i18n.number(failed)))]
         if ok:
             parts.append('<rect class="app-bar-ok" x="%.2f" y="%.2f" width="%.2f" height="%.2f"/>'
                          % (x, floor - ok_h, width, ok_h))
@@ -63,7 +68,7 @@ def requests_per_day(days, title):
     # font-size is a presentation attribute in viewBox units: CSS would need a px length
     text = '<text class="app-chart-label" font-size="%d" x="%%d" y="%%d"%%s>%%s</text>' % FONT
     end = ' text-anchor="end"'
-    labels = [text % (LEFT - 4, TOP + 4, end, top),
+    labels = [text % (LEFT - 4, TOP + 4, end, escape(i18n.number(top))),
               text % (LEFT - 4, TOP + plot + 4, end, 0)]
     if days:
         labels.append(text % (LEFT, HEIGHT - 6, '', escape(days[0][0])))

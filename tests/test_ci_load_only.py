@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(REPO, 'tests'))
 sys.dont_write_bytecode = True
 
 import ci  # noqa: E402
+import windows_workflow  # noqa: E402
 import pe_fixture  # noqa: E402
 
 
@@ -309,7 +310,7 @@ class Workflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with open(os.path.join(REPO, '.github', 'workflows', 'windows-msi.yml'), encoding='utf-8') as f:
-            cls.steps = yaml.safe_load(f)['jobs']['msi']['steps']
+            cls.steps = windows_workflow.steps(yaml.safe_load(f))
 
     CHECKS = ('smoke-server', 'smoke-selftest', 'smoke-kill', 'smoke-nonascii', 'install-test',
               'models-dir-test', 'previous-upgrade-test', 'smoke-portable')

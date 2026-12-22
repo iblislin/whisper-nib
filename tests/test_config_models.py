@@ -112,7 +112,8 @@ ADDED_SINCE_RC3 = {'misc.recordings_dir': None, 'misc.log_dir': None,
                    'post_processing.numerals_to_digits': True,        # #5, 2026-12-18
                    'post_processing.paste_key_hold_ms': 50,           # #184, 2026-12-20
                    'misc.streaming_partials': False,                  # #66 M0, 2026-12-11
-                   'misc.whisper_stream_preview': False,              # #71, 2026-12-18
+                   'misc.whisper_stream_preview': True,               # #71; on by default: #235
+                   'model_options.whispercpp.stream_precision': 'q8_0',   # #208, 2026-12-22
                    'misc.transcript_font': 'label',                   # #89
                    'misc.transcript_typing_ms': 20,                   # 2026-12-14
                    'recording_options.max_duration': 300000,          # 0.2.1 #60
@@ -368,7 +369,8 @@ class A3MissingSections(FacadeCase):
                          {'hotkey': 'win+q', 'history_length': 100})
         self.assertEqual(cm.get_config_section('model_options', 'whispercpp'), {
             'server_path': None, 'model_path': None, 'vad_model_path': None, 'device': 'gpu',
-            'flash_attn': 'auto', 'threads': 4, 'suppress_nst': True, 'extra_args': None})
+            'flash_attn': 'auto', 'threads': 4, 'stream_precision': 'q8_0',
+            'suppress_nst': True, 'extra_args': None})
         self.assertEqual(cm.get_config_value('misc', 'save_recordings'), 5)
         self.assertIs(cm.get_config_value('misc', 'print_to_terminal'), True)
 
@@ -586,7 +588,7 @@ class F1RoundTrip(FacadeCase):
         with open(out, encoding='utf-8') as f:
             second = self.load(f.read())
         after = flatten(second.config)
-        self.assertEqual(len(before), 68)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + the unknown key
+        self.assertEqual(len(before), 69)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         self.assertEqual({p: (v, type(v)) for p, v in after.items()},
                          {p: (v, type(v)) for p, v in before.items()})
 
@@ -847,6 +849,8 @@ class C8ApplicabilitySweep(unittest.TestCase):
             'server_path', 'model_path', 'device', 'threads', 'suppress_nst', 'extra_args')},
         f'{MO}.whispercpp.vad_model_path': {USE_API, BACKEND, f'{MO}.local.vad_filter'},
         f'{MO}.whispercpp.flash_attn': {USE_API, BACKEND, f'{MO}.whispercpp.device'},
+        # #208: which of the model's files runs while the live preview is on
+        f'{MO}.whispercpp.stream_precision': {USE_API, BACKEND, 'misc.whisper_stream_preview'},
         'recording_options.activation_key': set(), 'recording_options.input_backend': set(),
         'recording_options.recording_mode': set(), 'recording_options.sound_device': set(),
         'recording_options.sample_rate': set(), 'recording_options.min_duration': set(),
@@ -873,7 +877,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
         'misc.playful_status_text': {'misc.status_indicator'},    # 0.2.2 #70: the same
         'misc.status_opacity': {'misc.status_indicator'},    # 0.2.2 #10: the same
         'misc.streaming_partials': {'misc.status_indicator'},    # #66 M0: drawn in the label
-        'misc.whisper_stream_preview': {'misc.status_indicator'},    # #71: the box beside it
+        'misc.whisper_stream_preview': set(),    # #235: never greyed; its message says what it needs
         'misc.transcript_font': {'misc.status_indicator'},    # #89: the box beside the label
         'misc.transcript_typing_ms': {'misc.status_indicator'},    # 2026-12-14: the same box
         'correction_popup.hotkey': set(),        # C12: Windows only is the platform
@@ -884,7 +888,7 @@ class C8ApplicabilitySweep(unittest.TestCase):
     def test_every_setting_has_its_reviewed_dependencies(self):
         from whisperwriter.config_models import conditions_of, setting_paths
         got = {'.'.join(k): {c['setting'] for c in conditions_of(k)} for k in setting_paths()}
-        self.assertEqual(len(self.REVIEWED), 67)   # control: the review covers all 67 (#5: +1, #184: +1)
+        self.assertEqual(len(self.REVIEWED), 68)   # control: the review covers all 68 (#5: +1, #184: +1, #208: +1)
         self.assertEqual(got, self.REVIEWED)
 
 
@@ -1019,7 +1023,7 @@ class G1GetConfigValue(FacadeCase):
         expected = with_lists(deep_merged(current_defaults(), SAMPLE_USER_CONFIG))
         self.load(SAMPLE_USER_CONFIG)
         leaves = flatten(expected)
-        self.assertEqual(len(leaves), 68)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + the unknown key
+        self.assertEqual(len(leaves), 69)   # control: 48 + 3 (rc.4) + 3 (rc.5) + 1 (rc.8) + 1 (#60) + 1 (#70) + 1 (#10) + 1 (fullwidth_comma) + 1 (#66) + 1 (#83) + 1 (#79) + 1 (#89) + 1 (2026-12-14) + 1 (#71) + 1 (#5) + 1 (#184) + 1 (#208) + the unknown key
         for path, value in leaves.items():
             got = self.ConfigManager.get_config_value(*path.split('.'))
             self.assertEqual((got, type(got)), (value, type(value)), path)

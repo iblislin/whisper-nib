@@ -242,11 +242,16 @@ class Manifests(unittest.TestCase):
             self.assertAlmostEqual(float(measured), 0.0, delta=0.5)            # 16-bit rounding only
             self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
             self.assertEqual(os.stat(row['audio']).st_mode & 0o777, 0o600)
-            # a noise file at another rate is refused, not resampled silently
-            sf.write(os.path.join(tmp, 'n8.wav'), noise[:8000], 8000, subtype='PCM_16')
-            bad = args[:4] + [os.path.join(tmp, 'n8.wav')] + args[5:]
-            with contextlib.redirect_stderr(io.StringIO()):
-                self.assertEqual(compare.main(bad), 2)
+            # #247: a noise file at another rate is brought to 16 kHz, not taken as 16 kHz: a 1 kHz
+            # tone recorded at 48 kHz is still a 1 kHz tone in the mix
+            tone = 0.2 * np.sin(2 * np.pi * 1000 * np.arange(96000) / 48000)
+            sf.write(os.path.join(tmp, 'n48.flac'), tone, 48000, subtype='PCM_16')
+            other = args[:4] + [os.path.join(tmp, 'n48.flac')] + args[5:]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(compare.main(other), 0)
+            mixed, rate = sf.read(compare._read_jsonl(out)[0]['audio'], dtype='float32')
+            added = np.abs(np.fft.rfft(mixed - speech))
+            self.assertEqual((rate, int(np.argmax(added))), (16000, 1000))
 
     def test_the_common_voice_sample_is_deterministic_and_reads_bare_names_only(self):
         names = [f'common_voice_zh-TW_{i}.mp3' for i in range(50)]

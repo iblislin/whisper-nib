@@ -6,7 +6,10 @@ Eval-set store and blind sampler.
 The eval set lives in ``<recordings>/evalset/`` (mode 700): audio files (mode 600) plus
 ``evalset.jsonl``, one JSON object per line. A line is either a saved clip
 ``{id, kind, wav, source_wav, duration, ref, script_line, created}`` or a skip marker
-``{"skipped": <source wav>}``.
+``{"skipped": <source wav>}``. A read clip also carries ``input_device`` and ``host_api``: the
+name of the microphone its take was recorded from and the name of that device's host API, null
+when the device could not be named. A row written before those keys existed has neither and
+loads unchanged.
 
 The file is append-only. A saved clip can be edited or withdrawn later; that appends a new
 version of its row (same ``id``, ``rev`` one higher, ``edited_from`` the ``<id>#<rev>`` of the
@@ -29,7 +32,7 @@ import time
 import numpy as np
 import soundfile as sf
 
-from whisperwriter import training_exclusion
+from whisperwriter import audio_clip, training_exclusion
 
 EVAL_SUBDIR = 'evalset'
 QUOTA = {'short': 15, 'mid': 12, 'long': 8}
@@ -214,8 +217,8 @@ def _index_wavs(rec_dir):
 def _wav_duration(path):
     """Duration in seconds from the wav header, or None if it cannot be read."""
     try:
-        return sf.info(path).duration
-    except (RuntimeError, OSError):
+        return audio_clip.info(path).duration
+    except audio_clip.ClipError:
         return None
 
 
@@ -387,7 +390,8 @@ def _next_number(rec_dir, kind):
 
 
 def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
-              script_line=None, draft=None, draft_model=None):
+              script_line=None, draft=None, draft_model=None,
+              input_device=None, host_api=None):
     """Save one labelled clip into the eval set and append its record.
 
     kind ``free``: hard-link ``source_wav`` (a name in ``rec_dir``) into evalset/. The
@@ -395,6 +399,10 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
     the inode, so a failing link raises instead of falling back to a copy.
     kind ``read``: write ``audio`` (int16 ndarray) as a new wav.
     ``script_line`` (read-aloud mode) is stored as-is; null for free clips.
+    ``input_device`` / ``host_api`` (read clips only): the microphone the take was recorded
+    from and its host API (MME, WASAPI, ALSA ...), named as sound_devices names them. A read
+    clip always carries both keys, null when the device could not be named; a row without
+    the keys was written before the field existed.
     ``draft`` / ``draft_model`` (free clips only, both or neither): the third-party model's
     draft the person was shown and the model that made it. The record then carries
     ``assisted: true``, ``draft`` and ``draft_model``; without them it has none of the three
@@ -407,6 +415,11 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
         raise ValueError(f'unknown kind: {kind!r}')
     if not isinstance(ref, str) or not ref.strip():
         raise ValueError('ref must be non-empty text')
+    if kind != 'read' and (input_device is not None or host_api is not None):
+        raise ValueError('only a read clip records an input device')
+    for name, value in (('input_device', input_device), ('host_api', host_api)):
+        if value is not None and not (isinstance(value, str) and value.strip()):
+            raise ValueError(f'{name} must be non-blank text or None')
     assisted = draft is not None or draft_model is not None
     if assisted:
         if kind != 'free':
@@ -421,7 +434,7 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
         src = os.path.join(rec_dir, source_wav)
         # Read the duration from the original BEFORE linking, so a corrupt or missing
         # source raises with nothing created.
-        duration = sf.info(src).duration
+        duration = audio_clip.info(src).duration
     else:
         if audio is None:
             raise ValueError('audio is required for kind "read"')
@@ -467,6 +480,8 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
             'script_line': script_line,
             'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
         }
+        if kind == 'read':
+            record.update(input_device=input_device, host_api=host_api)
         if assisted:
             record.update(assisted=True, draft_model=draft_model, draft=draft)
         _append(rec_dir, record)

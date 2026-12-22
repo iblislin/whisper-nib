@@ -119,7 +119,9 @@ def ui(**meta):
       typing_sample  True: the value is a typing speed in ms (misc.transcript_typing_ms); a live
                      preview beside the number input types a sample sentence at the value in the
                      input, before Apply (ui/typing_preview.py; maintainer request 2026-12-14)
-      panel          'model_list' | 'ct2_model_list' | 'api_account': a block of its own right after the setting's
+      panel          'model_list' | 'ct2_model_list' | 'api_account' | 'preview_needs' (#235, a
+                     message there only while the setting is on and cannot work,
+                     ui/preview_needs.py): a block of its own right after the setting's
                      field (not inside it: the field's hover highlight stays on the control),
                      shown and hidden with the field (ui/model_list.py names the panels; 0.2.1
                      #65: the catalogue models with
@@ -178,7 +180,7 @@ APPLY_LEVELS = ('live', 'reload_backend', 'restart')
 # The version of the configuration file's shape (rc.7 item 1, docs/config-schema.md). 1 is what
 # 0.2.0 wrote before the key existed; every version above it is one upgrade step in
 # config_upgrade.STEPS (a test pins the two together). Raise it only together with a new step.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # `ui(portability=...)`, on every setting (a test fails for one without it): what may travel
 # with an exported configuration.
@@ -275,6 +277,11 @@ VAD_FILTER_ON = when('model_options.local.vad_filter', [True],
 STATUS_WINDOW_ON = when('misc.status_indicator', [True],
                         QT_TRANSLATE_NOOP('config_models',
                                           'Only has an effect while Show status window is on.'))
+# #208: the model precision of the live preview says nothing while the preview is off; hidden then.
+PREVIEW_ON = when('misc.whisper_stream_preview', [True],
+                  QT_TRANSLATE_NOOP('config_models',
+                                    'Only has an effect while Live Whisper preview is on.'),
+                  hide=True)
 # faster-whisper loads Model path when it is set and only otherwise downloads the size in Model;
 # an empty string counts as unset, like None.
 MODEL_PATH_UNSET = when(
@@ -712,15 +719,11 @@ CAPABILITIES = {
     'streaming_partials': QT_TRANSLATE_NOOP(
         'config_models',
         'Needs sherpa-onnx and a streaming model in the models folder.'),
-    'whisper_stream': QT_TRANSLATE_NOOP(
-        'config_models',
-        'Needs PyTorch, an NVIDIA graphics card and the streaming Whisper model in the models '
-        'folder.'),
 }
 # A missing capability normally greys its setting with the reason; these HIDE it instead
-# (#66 M0: the streaming partials are an experiment that most installations cannot run; #71: the
-# live Whisper preview is one too).
-HIDDEN_WITHOUT = frozenset({'streaming_partials', 'whisper_stream'})
+# (#66 M0: the streaming partials are an experiment that most installations cannot run). The live
+# Whisper preview is neither hidden nor greyed (#235): it says what it needs (ui/preview_needs.py).
+HIDDEN_WITHOUT = frozenset({'streaming_partials'})
 
 
 class Environment(typing.NamedTuple):
@@ -744,9 +747,6 @@ def detect_capabilities():
     from whisperwriter import streaming_partials
     if streaming_partials.available():      # find_spec and a few stat calls, no import
         found.add('streaming_partials')
-    from whisperwriter import whisper_stream
-    if whisper_stream.available():          # find_spec, /proc and a few stat calls, no import
-        found.add('whisper_stream')
     return frozenset(found)
 
 
@@ -1269,6 +1269,19 @@ class WhisperCpp(Section):
             'work that stays on the processor: the voice activity detector (always on the '
             'processor in whisper.cpp v1.9.6) and preparing the audio (mel spectrogram).\n'
             '• Device CPU: they run the whole model.'))
+    # #208: q8_0 for everyone, f16 by hand (maintainer, 2026-12-20; no VRAM detection). It chooses
+    # the file of the selected model's round while the preview is on; whispercpp_preview.plan.
+    stream_precision: Literal['q8_0', 'f16'] = Field(
+        'q8_0', title='Model precision with the live preview',
+        json_schema_extra=ui(apply='reload_backend', portability=MACHINE, section=LOCAL_RUN,
+                             applies_when=[PREVIEW_ON]),
+        description=(
+            'Which file of the selected model runs while the live preview is on. It also writes the '
+            'final text.\n'
+            '• q8_0: smaller, uses less GPU memory.\n'
+            '• f16: needs about 0.7 GB more GPU memory. When it does not fit, the program goes on '
+            'with q8_0 and says so on the Status page.\n\n'
+            'Applying the settings restarts the server, which applies it.'))
     suppress_nst: bool = Field(
         True, title='Suppress NST',
         json_schema_extra=ui(apply='live', portability=PORTABLE, model_scoped=True,
@@ -1630,23 +1643,27 @@ class Misc(Section):
             'heard so far. It is only a preview: the text that is typed still comes from the '
             'full transcription when the recording ends.\n\n'
             'Runs on the processor. The next recording uses the new choice.'))
-    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper on an NVIDIA GPU
-    # (whisper_stream.py). Off by default and hidden unless PyTorch, the GPU and the model are
-    # present; with it on it replaces the small model above for the take. MACHINE: it depends on
-    # this computer's graphics card. A new key with a default needs no schema step.
+    # #71 stage 1 (2026-12-18): the live preview of a block-wise Whisper: on whisper-server with the
+    # model's adapter (#208, whispercpp_preview.py) or with PyTorch on an NVIDIA GPU
+    # (whisper_stream.py). With it on it replaces the small model above for the take. MACHINE: it
+    # depends on this computer's graphics card. Live, because only whisper-server has to be started
+    # again for it: main._preview_changes_engine.
+    # On by default since schema version 6 (#235, config_upgrade.upgrade_5_to_6), and always shown
+    # and never greyed, so that people find it: when it is on and cannot run, `panel` says what it
+    # needs and offers the fix. So the status window is no `applies_when` here but one such reason.
     whisper_stream_preview: bool = Field(
-        False, title='Live Whisper preview while recording',
+        True, title='Live Whisper preview while recording',
         json_schema_extra=ui(
             apply='live', portability=MACHINE, tab='recording_options', section=FEEDBACK,
-            display_after='misc.streaming_partials', applies_when=[STATUS_WINDOW_ON],
-            platforms=['linux'], requires=['whisper_stream']),
+            display_after='misc.streaming_partials', platforms=['linux', 'win32'],
+            panel='preview_needs'),
         description=(
             'While you speak, the box beside the recording label shows what a streaming Whisper '
             'model has heard so far: settled text in the normal colour, text that may still change '
             'in grey.\n\nIt is only a preview: the text that is typed still comes from the full '
             'transcription when the recording ends.\n\n'
-            'Runs on the graphics card and takes up to 3 GB of its memory. The next recording uses '
-            'the new choice.'))
+            'Runs on the graphics card and uses some of its memory. The next recording uses the new '
+            'choice.'))
     # 0.2.2 #10 (user 2026-12-09): the label's BACKGROUND opacity, which was the constant .8 until
     # now, so the default keeps the look. Never 0: an invisible label is no label, hence the
     # slider's hard bounds. A new key with a default needs no schema step (like status_position).

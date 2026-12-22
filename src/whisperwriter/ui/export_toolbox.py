@@ -55,7 +55,7 @@ from whisperwriter.ui.widgets.colour import qcolor
 from whisperwriter.ui.widgets.colour_swatches import ColourSwatches
 from whisperwriter.ui.widgets.flow_layout import FlowLayout
 from whisperwriter.ui.widgets.slider import LabeledSlider
-from whisperwriter.ui.widgets.toggle import Toggle
+from whisperwriter.ui.widgets.toggle import InkRoom, Toggle
 
 CONTEXT = 'transcripts'
 
@@ -340,7 +340,7 @@ class StylePreview(QWidget):
 
 # -- the toolbox ----------------------------------------------------------------------------------
 
-class _Level(QWidget):
+class _Level(InkRoom):
     """A control that sits in a row of taller ones: as tall as `reference`'s size hint, the control
     centred in it, so the row's bottom line is the same and the control reads level with them."""
 
@@ -763,7 +763,8 @@ class ExportToolbox(QFrame):
             numbers = range(1, len(cues) + 1)
         else:
             numbers = self._numbers()
-        return [audio_export.Clip(number, cue.start, cue.end, cue.text)
+        total = len(self._cues())
+        return [audio_export.Clip(number, cue.start, cue.end, cue.text, total)
                 for number, cue in zip(numbers, cues)]
 
     def suggested_audio_name(self, clip):
