@@ -33,7 +33,7 @@ repository.
 | `label_norm_r31.py` | label normalisation (`！` to `。`, U+FFFD removal, collapsing runs of marks) plus its gate; `--selftest`, `--check-jsonl` |
 | `deadline_util.py` | `parse_deadline()`: ISO-8601 deadline that must carry a UTC offset (a naive string is refused) |
 | `build_colab_notebook.py` | generates `notebooks/train_lora_colab.ipynb` (#74); the cell texts live in this file, `--check` fails when the committed notebook is stale. Guide: `docs/colab-training.md` |
-| `colab_helpers.py` | everything the notebook decides without a GPU: paths on Colab / Kaggle / local, GPU check, the trainer and mix command lines (the r3.2 hyper-parameters on the real-speech mix), resume status, progress, checksums, install text. Standard library only; tested by `tests/test_colab_helpers.py` |
+| `colab_helpers.py` | everything the notebook decides without a GPU: paths on Colab / Kaggle / local, GPU check, the base (the newest recommended round, looked up and digest-checked by the training skill's `newest_round.py`, pinned per run), the mix, trainer and merge command lines (the training skill's local route), the comparison with the base round, resume status, progress, install text. It calls the skill's scripts and has no copy of their logic. Standard library only; tested by `tests/test_colab_helpers.py` |
 | `fetch_ntuml_subset.py` | downloads the 3,000 NTUML2021 clips of the r3.2 mix from their original location, one parquet shard at a time (the project does not redistribute NTUML2021) |
 | `build_train_mix_real.py` | the REAL-speech mix for models trained from 2026-12-12 on: the real rows of round 3.2 / round 4 (NTUML2021 sample, Common Voice train, optional user clips), same sampling and order, no synthetic speech (BreezyVoice speech is excluded: its generator contains CosyVoice weights, see `docs/train-data-licences.md`). `build_train_mix_r31.py` / `build_train_mix_r4.py` stay as the record of how r3.2, r4 and r5t were made |
 | `skill/whisper-personal-training/` | the agent skill the app ships on its 修正 page (#68): a user's own coding agent checks the user's labels and GPU, asks where to train, and runs these scripts from the release's source with the user's clips (`SKILL.md`, standard-library `scripts/`, `references/`). Packaged whole like the server setup skill; its tests are `tests/test_training_*.py` and `tests/test_correction_training_skill.py` |
@@ -355,10 +355,10 @@ python -m unittest test_data_scripts test_notebook_rehearsal               # her
 ```
 
 `test_data_scripts.py` packages a tiny synthetic data tree, fetches NTUML2021 from local parquet
-shards, and runs the real `build_train_mix_r4.py` with the notebook's command line over the result.
-`test_notebook_rehearsal.py` executes the notebook's code cells in order, against fakes for the Hugging
-Face Hub, the trainer, the merge/convert script and the whisper.cpp tools, including a simulated
-disconnect and resume. It cannot show that the packages install on Colab or that a T4 has enough memory.
+shards, and runs the real `build_train_mix_real.py` over the result (the notebook no longer uses that data).
+`test_notebook_rehearsal.py` executes the notebook's code cells in order, against fakes for the GitHub
+release of the newest round, the Hugging Face Hub, the trainer, the merge/convert script, the speech
+recognition of the comparison and the whisper.cpp tools, including a simulated disconnect and resume. It cannot show that the packages install on Colab or that a T4 has enough memory.
 
 They are not part of the application's `tests/` suite (which has no torch). DDP training itself
 (more than one rank) is only exercised by the save protocol test, not by a training run.

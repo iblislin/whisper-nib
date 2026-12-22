@@ -24,8 +24,8 @@ Where MIN_GB comes from: r6's recipe (whisper-large-v3-turbo, LoRA r32, batch 16
 checkpointing, fp16) peaked at 6.64 GB on a 16 GB V100 (docs/models/whisper-turbo-zhtw-r6.md,
 "訓練設定"). An "8 GB" card (it reports about 7.9 GiB; MIN_GB is 7.5) = that peak plus the CUDA
 context and some room: an ESTIMATE, not measured on an 8 GB card. A smaller batch (8 x 4: the same effective batch) needs less and is also unmeasured.
-A 4 GB card is not enough. The Colab notebook trains the 32-layer whisper-large-v3 and asks for
-about 15 GB (tools/gpu-train/colab_helpers.MIN_GPU_MIB, also an estimate).
+A 4 GB card is not enough. The Colab notebook runs the same training and uses the same limit
+(tools/gpu-train/colab_helpers.MIN_GPU_MIB).
 
 The decision is the user's: the skill shows this report and asks where to train.
 """

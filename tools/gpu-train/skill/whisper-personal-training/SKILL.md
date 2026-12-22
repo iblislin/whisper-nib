@@ -136,8 +136,8 @@ It reports every GPU (vendor, name, memory, memory in use, driver) and a verdict
 32, batch 16 × 2, gradient checkpointing, fp16; the newest round's training flags are the same)
 peaked at **6.64 GB** on a 16 GB V100 (measured, r6 model card). An "8 GB" card (about 7.9 GiB reported) is that peak plus the CUDA context and a little
 room: an **estimate**, not measured on an 8 GB card. 12 GB and more is comfortable. A smaller
-batch (8 × 4) needs less and was not measured either. The notebook trains the larger
-whisper-large-v3 and needs about 15 GB (also an estimate).
+batch (8 × 4) needs less and was not measured either. The notebook runs the same training on a 16 GB
+T4 or P100; its memory use there was not measured.
 
 **Not an option**: training on Vulkan, ggml or whisper.cpp. whisper.cpp has no training, and
 ggml's Vulkan backend lacks many of the backward operations training needs. Say this in one line
@@ -154,10 +154,11 @@ from the report, and add a one-line consequence to each:
 2. **My own remote host over ssh and Docker** (NVIDIA) — the recordings and labels are copied to
    that host, which the user controls, and the label text is shredded there afterwards.
 3. **The Colab / Kaggle notebook** (free GPU time, `docs/colab-training.md` of the release) —
-   **the recordings and labels are uploaded to Google or Kaggle**; it trains the larger
-   whisper-large-v3 with the r3.2 recipe **from scratch, not on top of the newest round** (slower
-   to use than turbo, and it has none of the newest round's noise robustness: say so); the user
-   runs the notebook in the browser, you prepare the data and install the result.
+   **the recordings and labels are uploaded to Google or Kaggle**; otherwise it is the same
+   training as options 1 and 2: on top of the newest round's weights, the user's clips only, the
+   same recipe and schedule, and the same comparison with that round (it runs this skill's own
+   scripts). Nobody has run it on a real T4 or P100 yet: say so. The user runs the notebook in the
+   browser, you prepare the data folder and install the result.
 
 Never pick one yourself, also not "because it is the only one that works": then say so and still
 let the user choose or stop.

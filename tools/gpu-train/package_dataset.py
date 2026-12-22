@@ -13,7 +13,7 @@ What goes in, and why the rest does not, is decided in that document.
 
 The BreezyVoice speech of earlier rounds ("synth4") is NOT packaged and is not used any more
 (decision of 2026-12-12: the generator contains CosyVoice weights, docs/train-data-licences.md),
-and NTUML2021 is not redistributed (the notebook fetches it, fetch_ntuml_subset.py).
+and NTUML2021 is not redistributed (fetch_ntuml_subset.py fetches it from its original location).
 
 Input (manifests of 16 kHz mono 16-bit wav; every row {audio (relative to the manifest's folder),
 text, duration, speaker = client_id}): the GPU machine's data/cv-zhtw/train and data/cv-zhtw/dev, or
@@ -24,7 +24,7 @@ the folders `cv_extra.py manifests` writes (wav/train, wav/dev_loss, wav/dev_ext
   --cv-other-manifest        optional: the unvalidated clips that passed the read-back check (cv_extra.py)
 
 Output layout (extracting every wav-*.tar next to its manifest recreates that layout, so the
-notebook calls build_train_mix_real.py on it directly):
+build_train_mix_real.py reads it directly):
   README.md                           the dataset card (licence, attribution, counts)
   SHA256SUMS                          every other file
   packaging-report.json               counts only
@@ -252,8 +252,8 @@ viewer: false
 
 Real Taiwan-Mandarin speech for training [WhisperNib](https://github.com/iblislin/whisper-nib)
 models: a repackaging of **Mozilla Common Voice 17.0, zh-TW** (train, 300 dev clips for loss logging, and
-the extra dev and "other" clips listed below). It is what `notebooks/train_lora_colab.ipynb` downloads. The other real-speech source of the
-recipe, NTUML2021, is **not** here: the notebook fetches it from its original location. There is no
+the extra dev and "other" clips listed below). The other real-speech source of the
+recipe, NTUML2021, is **not** here: `tools/gpu-train/fetch_ntuml_subset.py` fetches it from its original location. There is no
 synthetic speech in this dataset.
 
 | Folder | What | Rows | Hours | Speakers | Licence |

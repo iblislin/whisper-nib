@@ -206,15 +206,22 @@ instead of the `own` lines when the user prefers.
 ## The notebook route (SKILL.md step 3, option 3)
 
 The notebook (`notebooks/train_lora_colab.ipynb` of the release; guide `docs/colab-training.md`)
-trains `openai/whisper-large-v3` with the r3.2 recipe on the same public data. The user runs it;
-you prepare the optional user folder and later install and compare the result.
+does steps 3 to 7 and the comparison itself, with this skill's scripts: the newest round's weights
+(found when it runs, checked against the release's SHA256SUMS.txt, no fallback), the user's clips
+only, the recipe of step 6, the best-dev adapter merged into that round. It takes its code from the
+repository's `main`, so its newest round can be newer than the one of the release you fetched; it
+prints which one it used. The user runs it; you prepare the user folder and later install the result.
 
-1. Steps 1 and 2 above, then a folder the notebook reads: `user_set.jsonl` and `wav/`.
+1. Steps 1 and 2 above, then the folder the notebook reads: `user_set.jsonl`, `wav/`, the held-out
+   evaluation set `evalset/` (required: the notebook stops without it) and, for the noise check, the
+   background-noise recording of "Compare" as `noise.wav` (optional; 16 kHz, no speech).
 
    ```bash
    W="$HOME/whispernib-train"
    mkdir -p "$W/notebook-user/wav" && chmod -R 700 "$W/notebook-user"
    cp -p "$W/user/user_set.jsonl" "$W/notebook-user/"
+   cp -rp "$W/rec/evalset" "$W/notebook-user/evalset"       # recorded elsewhere: "$W/evalset-other/evalset"
+   # cp -p "<the noise recording>" "$W/notebook-user/noise.wav"
    python3 - "$W" <<'EOF'
    import json, os, shutil, sys
    w = sys.argv[1]
@@ -227,11 +234,14 @@ you prepare the optional user folder and later install and compare the result.
    ```
 
 2. Tell the user, before they upload anything: this folder holds their voice and their text, and
-   it goes to their Google Drive (or Kaggle) and the notebook's machine. Point them to
-   `docs/colab-training.md` ("放你自己的錄音"): upload the folder, set `USER_RECORDINGS_DIR`, and
-   `USER_COPIES` 4 (as the project's rounds since r4 used).
-3. When they have downloaded the outputs, compare and install as for the other routes (the notebook
-   writes `outputs/<name>-ct2/` and `ggml-<name>-q8_0.bin`). Remind them to delete the folder from
+   it goes to their Google Drive (or Kaggle) and the notebook's machine. With the notebook's Hugging
+   Face option the label text also goes to their private Hugging Face repo. Point them to
+   `docs/colab-training.md` ("準備你的錄音"): upload the folder and set `USER_RECORDINGS_DIR` in
+   step 3; nothing else has to be filled in.
+3. The notebook compares the new model with its base round (its step 11) and prints the scores and an
+   advice; ask the user for those lines (numbers only) or for `outputs/comparison.json`, and report
+   them as SKILL.md step 6 says. Then install as for the other routes (the notebook writes
+   `outputs/<name>-ct2/` and `ggml-<name>-q8_0.bin`). Remind them to delete the folder from
    Drive or Kaggle afterwards and, for a Hugging Face checkpoint repo, the repo and its token.
 
 ## Clean up (SKILL.md step 8)
