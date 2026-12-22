@@ -281,12 +281,15 @@ Qt 與 FFmpeg 是 LGPL、動態連結、每個都是單獨的檔案。使用者�
 
 `.github/workflows/linux-appimage.yml`，**自己一個 workflow**：
 
-- 手動觸發：建置、檢查、在四個發行版的容器裡跑，留下 artifact，不發佈。
+- 手動觸發：建置、檢查、在四個發行版的容器裡跑，留下 artifact，不發佈。artifact 在建置完就上傳，發行版的檢查沒過時它仍然在，但 release 不會用它。
+- 四個發行版各一個 job（`fail-fast: false`），測的是 `build` job 做出來的那一個檔案：`build` 輸出它的 SHA-256，每個 smoke job 和 release job 用之前都先核對。`smoke-gate` job 要四個發行版都留下「這個 SHA-256 通過」的紀錄才會綠（matrix 少一個項目時，matrix 本身是綠的），release 需要它。
 - `v*` tag：同上，再把檔案附到該 tag 的 release。`win-v*` 不觸發（那個鏡像只給舊的 Windows 更新程式）。
 - **不會擋到也不會搶 Windows 的 release**：兩個 workflow 沒有相依；這個失敗，MSI 照發。`windows-msi.yml` 是先列出 release、再建立缺少的那個，如果這裡剛好在兩步之間建立，Windows 那一步就會失敗。所以這裡**從不建立 release**，只等別的 workflow 建好（最多 4.5 小時，逾時就單獨重跑這個 job），也從不改 release 的標題與說明，只碰自己的兩個資產。
 - **檢查碼**：`SHA256SUMS.txt` 是 Windows 那個 job 的，每次由它自己的清單重寫並覆蓋，往裡面加一行會被蓋掉，而 Windows 的更新程式又把它當成「release 已經完整」的訊號。所以另外發 **`SHA256SUMS-linux.txt`**，與伺服器的 `SHA256SUMS-server.txt` 同一個做法，**最後上傳**，AppImage 的更新功能也用它當完整的訊號：Windows 那一半先發佈時，Linux 使用者要等這個檔案出現才會看到新版。
-- 原生部分（whisper.cpp、FFmpeg …，8 核約 10 分鐘）與建置用的容器映像檔以 `packaging/linux/` 相關檔案的雜湊快取，所以 snapshot 服務停擺時，快取還在就照樣能發佈。tag 的執行只讀得到 `main` 的快取：改過 `packaging/linux/` 之後在 `main` 手動跑一次。
-- 2026-12-16 在 GitHub 的 runner 上跑過（分支推送）：沒有快取時 13 分鐘左右到測試那一步，有快取時整個 9 分鐘，四個系統全部通過。**附加到 release 的那個 job 還沒有跑過**：它只在 `v*` tag 上執行。workflow 合併到 `main` 之後才能手動觸發。
+- 原生部分（whisper.cpp、FFmpeg …，8 核約 10 分鐘）與建置用的容器映像檔以 `packaging/linux/` 相關檔案和 patch 的雜湊快取（基底映像檔的 digest 寫在 `Dockerfile` 裡），所以 snapshot 服務停擺時，快取還在就照樣能發佈。
+- **快取由 `main` 填**（#241）：tag 的執行只讀得到自己和 `main` 的快取，所以 tag 不存任何快取。`main` 的 push 改到快取 key 的輸入時，以及每週一、四（GitHub 會丟掉 7 天沒被讀過的快取），只做填快取的部分：原生部分、smoke 用的模型、每個發行版的映像檔。
+- **smoke 的映像檔**只保留一個 ISO 週，key 另外包含基底映像檔當下的 digest 和 `smoke/Dockerfile`、`smoke/run.sh` 的雜湊：檢查的對象仍然是「乾淨映像檔加上發行版當下的函式庫」。在 runner 上建一個映像檔要 20 秒到數分鐘（Fedora 的 dnf 量過 4 到 8 分鐘），載入快取約 5 到 8 秒。
+- 時間（2026-12-22 在 GitHub 的 runner 上，手動觸發，不含附加到 release 的約 30 秒）：快取齊全時整個約 7 分鐘（runner 合計約 14 分鐘）；完全沒有快取時約 17 分鐘（合計約 25 分鐘），大部分是原生部分（量過 8 到 22 分鐘，依 runner 而定）。改之前（四個系統在同一個 job 依序跑）：快取齊全 10.4 分鐘（`v0.3.6-rc.1`），原生部分沒有快取 16.5 到 19 分鐘。快取一週約 1.5 GB。
 
 ## 實測：乾淨的系統
 
