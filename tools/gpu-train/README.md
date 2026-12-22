@@ -25,7 +25,9 @@ repository.
 | `test_noise_mix.py`, `test_build_train_mix_r7.py` | CPU tests of the above (the trainer wiring is in `test_train_main_cpu.py`) |
 | `short_window.py` | `--short-window-share`: a share of the micro-batches is computed on encoder windows cut to each clip's length plus a margin instead of 30 s (#145). Imported by `train_lora_r32.py`; see "Short encoder windows" |
 | `short_window_eval.py` | decodes evaluation sets with the encoder window really cut (`audio_ctx`) at several margins and floors, times the encoder, and counts the non-speech clips with output |
-| `pipeline_r8.sh`, `launch_r8.sh` | the short-window runs (#145) on r7.1's data and recipe: `probe` and `control` from r7.1's weights, `full` from the base model; GPU 1 only, under the shared `gpu1.lock` |
+| `wcpp_window_decode.cpp` | decodes clips with whisper.cpp and the program's settings, each with its own `audio_ctx`; what decides about a model (#145) |
+| `build_joined_rows.py`, `test_build_joined_rows.py` | rows of 15 to 29 s joined from the short clips of a finished mix, one speaker per row, checked by audio hash against the held-out sets (#145); its CPU tests |
+| `pipeline_r8.sh`, `launch_r8.sh` | the short-window runs (#145) on r7.1's data and recipe: `probe` and `control` from r7.1's weights, `full` from the base model, `mix-joined` and `probe2` with the joined rows; GPU 1 only, under the shared `gpu1.lock` |
 | `test_short_window.py` | CPU tests of the above: a clip in a mixed batch gets the states and logits it gets when it is cut alone (the trainer wiring is in `test_train_main_cpu.py`) |
 | `merge_adapter.py` | the merge step of `merge_and_convert.sh`: LoRA into the base model, saved as plain Hugging Face weights, never with a CTC head; `--best-dev` merges the best-dev adapter |
 | `test_resumable_train.py`, `test_train_main_cpu.py` | CPU tests of the above, including the "resumed run equals uninterrupted run" proof (see "Checks") |
@@ -307,6 +309,10 @@ table is not changed: a window uses its first rows. The CTC term keeps the weigh
 `--dev-manifest` the dev loss is also computed on short windows (`dev_ce_short`: clip + 2 s, at least 5 s) and
 `--keep-best-dev` compares the mean of both. Not together with `--distill-weight`. Results:
 `docs/research/short-window-training.md`.
+
+**Judge a model with the engine that ships.** The first probe (2026-12-23) left out text on long inputs. On the
+same 43 clips the greedy PyTorch decode counted 51 missing units, whisper.cpp with beam 5 and timestamps 222:
+there an early end timestamp ends the clip. Neither the dev loss nor the short evaluation sets showed it.
 
 ```
 bash r8-shortwin/repo/tools/gpu-train/launch_r8.sh probe --smoke 4   # below $GPU_TRAIN_DIR

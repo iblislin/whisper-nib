@@ -7,6 +7,9 @@
 #   probe     a new LoRA on r7.1's merged weights, PROBE_STEPS steps of the same recipe: does it work at all?
 #   control   the same as probe with the share 0: what the extra steps alone do
 #   full      from openai/whisper-large-v3-turbo, r7.1's number of steps
+#   mix-joined  (CPU) r7.1's mix plus 10 % rows of 15-29 s joined from its own clips (build_joined_rows.py),
+#             with r7.1's gates; the first probe left out text on long inputs
+#   probe2    the same as probe on that mix
 #
 # The recipe is pipeline_r7.sh's r71 arm (LoRA r32/alpha64, dropout 0.1, weight decay 0.05, LR 1e-4, 200
 # warm-up then cosine, batch 16 x 2, CTC 0.1, SpecAugment 15/2/50/2, clipping 1.0, noise 0.5 at U(0, 30) dB,
@@ -16,7 +19,7 @@
 # Runs INSIDE breeze-train:cu124, started by launch_r8.sh. The same command again resumes the run.
 # Privacy: nothing here prints a training label (counts, hashes and losses only).
 set -uo pipefail
-STEP="${1:?probe, control or full}"; shift
+STEP="${1:?probe, control, full, mix-joined or probe2}"; shift
 SMOKE=0
 [[ "${1:-}" != "--smoke" ]] || SMOKE="${2:?--smoke needs a step count}"
 [[ "$(id -u)" != "0" ]] || { echo "pipeline_r8.sh: running as root; use launch_r8.sh" >&2; exit 2; }
@@ -24,14 +27,54 @@ umask 077                                  # the checkpoints hold the user's voi
 C="$(dirname "$(readlink -f "$0")")"
 DATA=/work/train/r7data/r71
 PROBE_STEPS=1200
+JOINED=/work/r8/data/mix-joined
+if [[ "$STEP" == mix-joined ]]; then
+  set -e
+  BASE=openai/whisper-large-v3-turbo
+  [[ ! -e /work/r8/models/shortwindow-probe2 ]] || { echo "probe2 has trained on this mix; it stays" >&2; exit 3; }
+  mkdir -p "$JOINED" "${HOME:?}"
+  rm -f "$JOINED/GATES_OK"
+  # /w: the whole training directory, read-only, for the held-out sets
+  X=/w/c71/r6bc/data
+  python3 "$C/build_joined_rows.py" --mix "$DATA/train_mix.jsonl" --gates "$DATA/GATES_OK" \
+    --cv-tsv-dir /work/data/cv25-zhtw/source --workers 16 \
+    --heldout "cv300=$X/cv300/manifest.jsonl:$X/cv300" --heldout "long43=$X/longref/manifest.jsonl:$X/longref" \
+    --heldout "ntuml300=/w/eval/ntuml2021/manifest.jsonl:/w/eval/ntuml2021" \
+    --heldout "own50=/w/eval/v3t87/own/records.jsonl:/w/eval/v3t87/own/wav" \
+    --heldout "held413=/w/private-r7eval/heldout413/manifest.jsonl:/w/private-r7eval/heldout413" \
+    --heldout "dev=$DATA/dev.jsonl:/" \
+    --wav-dir "$JOINED/wav" --out-mix "$JOINED/train_mix.jsonl" --out-summary "$JOINED/mix_summary.json" \
+    > "$JOINED/mix.log" 2>&1
+  cp "$DATA/dev.jsonl" "$JOINED/dev.jsonl"
+  python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f, open(sys.argv[2], "w", encoding="utf-8") as out:
+    out.writelines(line for line in f if json.loads(line)["text"].strip())' "$JOINED/train_mix.jsonl" "$JOINED/speech_rows.jsonl"
+  python3 "$C/clean_labels.py" --check-jsonl "$JOINED/speech_rows.jsonl" --label joined | tee "$JOINED/gates.log" \
+    | grep -q '"n_spaced": 0,' || { echo "gate: spaces between CJK characters" >&2; exit 1; }
+  python3 "$C/label_norm_r31.py" --check-jsonl "$JOINED/speech_rows.jsonl" --label joined | tee -a "$JOINED/gates.log" \
+    | grep -q '"gate_ok": true' || { echo "gate: label normalisation" >&2; exit 1; }
+  python3 /work/train/v3t/verify_labels_r5t.py --mix "$JOINED/speech_rows.jsonl" --base-model "$BASE" > "$JOINED/verify-labels.log" 2>&1
+  python3 /work/train/v3t/verify_items_r32.py --mix "$JOINED/speech_rows.jsonl" --base-model "$BASE" --check-all \
+    > "$JOINED/verify-items.log" 2>&1
+  grep -E "CHECK-ALL OK" "$JOINED/verify-items.log"
+  python3 "$C/verify_nonspeech_r7.py" --mix "$JOINED/train_mix.jsonl" --base-model "$BASE" \
+    --hotwords-file /work/train/r32_live_hotwords.txt --terms-file /work/train/r32_terms.txt --expect-empty 2300 \
+    > "$JOINED/verify-nonspeech.log" 2>&1
+  grep -E "NONSPEECH CHECK OK" "$JOINED/verify-nonspeech.log"
+  rm -f "$JOINED/speech_rows.jsonl"
+  sha256sum "$JOINED/train_mix.jsonl" "$JOINED/dev.jsonl" | sed 's#/work/.*/##' | tee "$JOINED/GATES_OK"
+  exit 0
+fi
 SHARE=0.5
 DEV_EVERY=200
 case "$STEP" in
-  probe|control) BASE_MODEL=/work/models/r7/r7.1/r7.1-bestdev-merged-hf; MAX_STEPS="$PROBE_STEPS" ;;
+  probe|probe2|control) BASE_MODEL=/work/models/r7/r7.1/r7.1-bestdev-merged-hf; MAX_STEPS="$PROBE_STEPS" ;;
   full) BASE_MODEL=openai/whisper-large-v3-turbo; MAX_STEPS="$(cat "$DATA/max_steps.txt")"; DEV_EVERY=250 ;;
   *) echo "pipeline_r8.sh: unknown step $STEP" >&2; exit 2 ;;
 esac
 [[ "$STEP" != control ]] || SHARE=0
+[[ "$STEP" != probe2 ]] || DATA="$JOINED"
 RUN="shortwindow-$STEP"
 EXTRA=()
 if [[ "$SMOKE" != "0" ]]; then
