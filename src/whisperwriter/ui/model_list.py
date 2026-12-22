@@ -107,6 +107,7 @@ STATE_TEXT = {
     'verifying': QT_TRANSLATE_NOOP('model_list', 'Checking…'),
     'queued': QT_TRANSLATE_NOOP('model_list', 'Waiting to be checked'),
     'failed': QT_TRANSLATE_NOOP('model_list', 'Download failed'),
+    'waiting': QT_TRANSLATE_NOOP('model_list', 'In the download queue'),     # #246
 }
 # the row whose file is being hashed (#233)
 CHECKING_PERCENT = QT_TRANSLATE_NOOP('model_list', 'Checking… {percent}%')
@@ -559,7 +560,17 @@ class ModelList(QWidget):
         keys = {self.in_use_key()}
         if controller is not None:
             keys.add(controller.download_key)
+            keys.update(key for key in self.fold_keys if self._in_queue(key))
         return keys & set(self.fold_keys)
+
+    def _in_queue(self, key):
+        """Whether `key` waits for the downloads before it (#246)."""
+        queued = getattr(self.controller, 'queued', None)
+        return queued is not None and queued(key)
+
+    def _busy_with(self, key):
+        """Whether `key` is being downloaded or waits for it."""
+        return self.controller.download_key == key or self._in_queue(key)
 
     def row_state(self, key):
         return self._states[key]
@@ -627,7 +638,8 @@ class ModelList(QWidget):
         held = None             # asked once, and only when some row has a file
         for spec in self.specs:
             trash, state = self._deletes[spec.key], self._states[spec.key]
-            if not self.can_delete() or state == 'downloading' or not model_delete.files_of(spec):
+            if (not self.can_delete() or state in ('downloading', 'waiting')
+                    or not model_delete.files_of(spec)):
                 trash.hide()
                 continue
             if held is None:
@@ -655,7 +667,7 @@ class ModelList(QWidget):
             return None
         adapter = models.adapter_asset(spec.round)
         if (adapter is None or not model_delete.files_of(adapter) or self.why_not(adapter)
-                or self.controller.download_key == adapter.key):
+                or self._busy_with(adapter.key)):
             return None
         # a model of the round stays: another precision, or a copy that came with the program
         gone = {os.path.normcase(os.path.abspath(p)) for p in model_delete.files_of(spec)}
@@ -692,7 +704,7 @@ class ModelList(QWidget):
         self._profiles = None
         chosen = [spec] + ([companion] if also else [])
         chosen = [s for s in chosen
-                  if self.controller.download_key != s.key and not self.why_not(s)]
+                  if not self._busy_with(s.key) and not self.why_not(s)]
         freed = 0
         try:
             for one in chosen:
@@ -715,6 +727,8 @@ class ModelList(QWidget):
         check = controller.check(key) if controller is not None else None
         if controller is not None and controller.download_key == key:
             return 'downloading'
+        if self._in_queue(key):
+            return 'waiting'
         if controller is not None and controller.error(key):
             return 'failed'
         if isinstance(check, models.LocalCheck) and check.state == 'mismatch':
@@ -824,7 +838,7 @@ class ModelList(QWidget):
             button.hide()
             return
         button.show()
-        if state == 'downloading':
+        if state in ('downloading', 'waiting'):
             button.setText(tr(CANCEL))
             button.setAccessibleName(tr(CANCEL))   # #158: not the 「下載」 it had before
             button.setEnabled(True)
@@ -839,8 +853,8 @@ class ModelList(QWidget):
         else:                                   # absent, mismatch, failed
             button.setText('' if self.compact else tr(DOWNLOAD))
             button.setAccessibleName(tr(DOWNLOAD))
-            busy = self.controller is not None and self.controller.downloading
-            button.setEnabled(can_download and not busy)
+            # #246: enabled while another file downloads: a click joins the queue
+            button.setEnabled(can_download)
             button.setToolTip((tr(DOWNLOAD) if self.compact else '') if can_download
                               else self.message.text())
             self._style(button, primary=spec.recommended and state == 'absent')
@@ -855,6 +869,8 @@ class ModelList(QWidget):
         spec = next(s for s in self.specs if s.key == key)
         if state == 'downloading':
             self.controller.cancel()
+        elif state == 'waiting':
+            self.controller.cancel(key)
         elif state in ('absent', 'mismatch', 'failed'):
             if self.controller is not None:
                 self.controller.download(key)
@@ -953,7 +969,7 @@ class Ct2ModelList(ModelList):
             return False
         return controller is None or not (controller.published(spec.key)
                                           or controller.unreadable(spec.key)
-                                          or controller.download_key == spec.key)
+                                          or self._busy_with(spec.key))
 
     def folder(self):
         controller = self.controller

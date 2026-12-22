@@ -204,7 +204,7 @@ def say(message):
 
 # The keys of a `timing:` line, in order. A key whose step did not run in this dictation is `-`.
 #   audio_ms          length of the audio
-#   save_ms           saving the recording (misc.save_recordings)
+#   save_ms           handing the recording to the thread that writes it (misc.save_recordings)
 #   request_ms         whisper.cpp: WAV encoding, request fields and the multipart body
 #   server_ms          whisper.cpp: the HTTP round trip (send, server work, reply)
 #   engine_ms          everything the engine did: request_ms + server_ms, or the API / faster-whisper call
@@ -384,7 +384,7 @@ def install_timing():
     # the recorders call and the one to wrap
     _wrap_transcribe(result_thread)
     for name, key in (
-            ('save_recording', 'save'), ('transcribe_local', 'engine'),
+            ('hand_in_recording', 'save'), ('transcribe_local', 'engine'),
             ('transcribe_api', 'engine'), ('post_process_transcription', 'postprocess')):
         _wrap(transcription, name, key)
     # the content steps live in postprocess, and content_steps() calls them there
@@ -712,23 +712,28 @@ class Replay:
 
     def start(self):
         """Load the file, swap the microphone for it and start the recording."""
+        from whisperwriter import audio_clip
         from whisperwriter import replay_input
         from whisperwriter import result_thread
         try:
-            signal = replay_input.load_wav(self.wav_path)
+            # The recording's own rate when the recorder is going to ask for exactly that (#247)
+            asked = result_thread.capture_rate(None)
+            rate = asked if audio_clip.info(self.wav_path).rate == asked else replay_input.SAMPLE_RATE
+            signal = replay_input.load_wav(self.wav_path, rate)
         except Exception as error:
             say(f'replay: cannot read {self.wav_path} ({error})')
             self._finish(failed=True)
             return
         ring_ms = self.ring_ms or replay_input.DEFAULT_RING_MS
-        self.feed = replay_input.Feed(signal, ring_ms / 1000)
+        self.feed = replay_input.Feed(signal, ring_ms / 1000, rate=rate)
+        self._patch(result_thread, 'capture_rate', lambda device: rate)
         self._suppress_side_effects()
         self._patch(result_thread, 'sd', types.SimpleNamespace(
             InputStream=replay_input.make_input_stream(self.feed)))
         self._patch(result_thread, 'resolve_input_device', lambda value: None)
         self._timing_base = emitted_count()
-        seconds = len(signal) / replay_input.SAMPLE_RATE
-        say(f'replay: {self.wav_path} ({seconds:.1f} s, {self.feed.total_blocks} blocks of 30 ms, '
+        seconds = len(signal) / rate
+        say(f'replay: {self.wav_path} ({seconds:.1f} s at {rate} Hz, {self.feed.total_blocks} blocks of 30 ms, '
             f'ring {ring_ms} ms); typing and pasting are suppressed')
         self.started = True
         self.host.start_result_thread()

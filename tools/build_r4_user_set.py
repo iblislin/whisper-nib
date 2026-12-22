@@ -55,9 +55,10 @@ evalset/). DIR is either a recordings-style folder holding evalset/evalset.jsonl
 evalset/ folder itself. Each such eval set is read strictly (missing or empty is an error,
 --dry-run or not) and must hold at least one .wav; the local recordings/evalset/ is then
 read leniently and added if present. Clips are excluded by name as before, and because two
-machines name their files independently, the builder ALSO hashes (sha256) every .wav in
-every eval folder and every kept training wav and refuses to write the manifest if any
-training wav has the same audio bytes as an eval wav. The counts eval_audio_hashed and
+machines name their files independently, the builder ALSO hashes (sha256) the sound of every
+clip in every eval folder and of every kept training clip, both as the 16 kHz mono sound a
+model gets, and refuses to write the manifest if any training clip has the same sound as an
+eval clip (a FLAC in its original quality and its 16 kHz WAV copy are the same sound, #247). The counts eval_audio_hashed and
 train_audio_hashed say how many files that check covered.
 
 Label normalisation is ported verbatim from gpu-host:~/gpu-train/train/clean_labels.py
@@ -201,23 +202,24 @@ def external_rec_dir(path):
     return path
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
+def audio_sha256(path):
+    """sha256 of the clip's sound as a model gets it; of the file's bytes when it cannot be read."""
+    try:
+        return hashlib.sha256(audio_clip.read_model(path).tobytes()).hexdigest()
+    except audio_clip.ClipError:
+        with open(path, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
 
 
 def eval_audio_hashes(rec_dir):
-    """sha256 of every WAV and FLAC in <rec_dir>/evalset/ (withdrawn clips included: their audio
+    """audio_sha256 of every WAV and FLAC in <rec_dir>/evalset/ (withdrawn clips included: their audio
     stays on disk and must stay out of training too). Missing folder: empty."""
     folder = os.path.join(rec_dir, 'evalset')
     try:
         names = sorted(n for n in os.listdir(folder) if audio_clip.is_clip_name(n))
     except OSError:
         return set()
-    return {sha256_file(os.path.join(folder, n)) for n in names
+    return {audio_sha256(os.path.join(folder, n)) for n in names
             if os.path.isfile(os.path.join(folder, n))}
 
 
@@ -228,7 +230,7 @@ def assert_audio_disjoint(train_paths, eval_hashes):
     same = 0
     for path in train_paths:
         n += 1
-        if sha256_file(path) in eval_hashes:
+        if audio_sha256(path) in eval_hashes:
             same += 1
     if same:
         raise AssertionError(f'{same} training clip(s) have the same audio as an eval clip')

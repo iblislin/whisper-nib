@@ -39,19 +39,18 @@ STREAMING = 'a finished streaming experiment on public or 16 kHz test clips; not
 
 READS = {
     'tools/decontam_check.py': 'its first step runs on the training computer with the standard library '
-                               'only; its hash is over the stored samples, so part 2 of #247 decides '
-                               'how a 48 kHz original and its 16 kHz copy count as the same sound',
+                               'only; it asks audio_clip for a clip that is not 16 kHz',
     'tools/gpu-train/build_train_mix_r4.py': TRAINING + '; resamples other rates with librosa',
     'tools/gpu-train/build_train_mix_r31.py': TRAINING + '; resamples other rates with librosa',
-    'tools/gpu-train/build_train_mix_r6.py': TRAINING + '; it hashes the stored samples only',
+    'tools/gpu-train/build_train_mix_r6.py': TRAINING + '; it asks audio_clip for a clip that is not 16 kHz',
     'tools/gpu-train/train_lora_r32.py': TRAINING + '; mixes channels and resamples with librosa',
     'tools/gpu-train/noise_mix.py': TRAINING + '; only the noise pool, which is 16 kHz by design',
     'tools/gpu-train/package_dataset.py': PUBLIC + ': the training set that is published, 16 kHz only',
     'tools/gpu-train/cv_extra.py': PUBLIC,
     'tools/gpu-train/fetch_ntuml_subset.py': PUBLIC,
     'tools/gpu-train/skill/whisper-personal-training/scripts/check_data.py':
-        'standard library only, run by an agent before anything is installed; it reports a FLAC as '
-        'unreadable, so it needs a FLAC header reader before the app writes FLAC (part 2 of #247)',
+        'standard library only, run by an agent before anything is installed; it reads the two headers '
+        'itself, and test_kept_recordings.py compares them with libsndfile',
     'tools/nonspeech_set.py': PUBLIC + ': its own resampling is part of the published set\'s hashes '
                                        '(the recordings go through audio_clip)',
     'tools/r7_noise_pool.py': PUBLIC + ', with the resampling of tools/nonspeech_set.py',
@@ -66,14 +65,10 @@ READS = {
     'tools/streaming-d/wcpp_stream_ref.py': STREAMING,
 }
 
-PART_2 = 'must take FLAC names in the same change that makes the app write FLAC (part 2 of #247): '
-
 NAMES = {
-    'src/whisperwriter/transcription.py': PART_2 + 'the pruning of old recordings',
-    'src/whisperwriter/ui/correction_panel.py': PART_2 + 'the history and the session rows',
+    'src/whisperwriter/transcription.py': 'the pruning: every WAV as before, and a FLAC only when its '
+                                          'whole name is one of ours',
     'src/whisperwriter/evalset/ui.py': 'its own temporary files, which it writes as WAV',
-    'tools/gpu-train/skill/whisper-personal-training/scripts/check_data.py':
-        PART_2 + 'the hashes of the evaluation clips',
     'tools/nonspeech_set.py': PUBLIC,
     'tools/r7_noise_pool.py': PUBLIC,
     'tools/server_bench.py': 'its --clips folder is documented as WAV files, made for the measurement',

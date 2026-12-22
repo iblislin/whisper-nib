@@ -646,6 +646,37 @@ Ctrl、Alt、Shift、Win 的左右兩側無法區分：Windows 兩側都接受�
     </message>
 </context>
 <context>
+    <name>config:misc.recording_quality</name>
+    <message>
+        <source>Original quality</source>
+        <translation>原始音質</translation>
+    </message>
+    <message>
+        <source>Small files</source>
+        <translation>小檔案</translation>
+    </message>
+    <message>
+        <source>Keeps the sound as the microphone gives it, with the most detail when you listen again: about 145 to 190 MB per hour of recording.</source>
+        <translation>保留麥克風原本的聲音，重聽時細節最多：每小時的錄音約 145 到 190 MB。</translation>
+    </message>
+    <message>
+        <source>Keeps only what the speech model needs (16 kHz): about 115 MB per hour of recording.</source>
+        <translation>只保留辨識模型需要的部分（16 kHz）：每小時的錄音約 115 MB。</translation>
+    </message>
+    <message>
+        <source>Recording quality</source>
+        <translation>錄音的音質</translation>
+    </message>
+    <message>
+        <source>How the kept recordings are stored. Recognition is as accurate either way.
+
+Recordings made before keep the quality they have. The next recording uses the new choice.</source>
+        <translation>保留下來的錄音用哪一種方式儲存。兩種選擇的辨識準確度一樣。
+
+以前的錄音維持原來的音質。下一次錄音就會用新的選擇。</translation>
+    </message>
+</context>
+<context>
     <name>config:misc.recordings_dir</name>
     <message>
         <source>Recordings folder</source>
@@ -667,16 +698,16 @@ The environment variable WHISPER_RECORDINGS_DIR, when set, takes precedence over
         <translation>保留錄音數</translation>
     </message>
     <message>
-        <source>Keep this many of the latest recordings as WAV files in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.
+        <source>Keep this many of the latest recordings in the recordings folder, listed with their text and timing in index.tsv, so a wrong or slow result can be played and transcribed again.
 • 0: keeps none.
 • Unlimited (-1 in the configuration file): keeps all and never deletes one.
 
-A recording takes about 32 KB per second of audio.</source>
-        <translation>在錄音資料夾裡以 WAV 檔保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
+How much space a recording takes depends on Recording quality.</source>
+        <translation>在錄音資料夾裡保留最近這麼多筆錄音，並把文字和耗時列在 index.tsv，錯的或慢的結果就能重新播放、重新轉寫。
 • 0：都不保留。
 • 「不限」（設定檔裡寫成 -1）：全部保留，絕不刪除。
 
-每秒錄音約佔 32 KB。</translation>
+一筆錄音佔多少空間，看「錄音的音質」。</translation>
     </message>
     <message>
         <source>Keep all</source>
@@ -1740,6 +1771,10 @@ A new version is only announced (a notification and a tray menu item); nothing i
     <message>
         <source>Only has an effect in the recording modes that detect pauses: it applies when Recording mode is continuous or voice_activity_detection.</source>
         <translation>只在偵測停頓的錄音模式有作用：「錄音模式」為 continuous 或 voice_activity_detection 時才會套用。</translation>
+    </message>
+    <message>
+        <source>Only has an effect when recordings are kept: Save recordings is 0 now.</source>
+        <translation>要保留錄音才有作用：「保留錄音數」現在是 0。</translation>
     </message>
     <message>
         <source>Only has an effect in the continuous recording mode, where one segment follows the other.</source>
@@ -3025,8 +3060,8 @@ This cannot be undone.</source>
         <translation>模型載入中，請稍候</translation>
     </message>
     <message>
-        <source>The new model was not downloaded (another download is running, or this build cannot download models). Use the model list in Settings.</source>
-        <translation>沒有開始下載新模型（另一個下載正在進行，或這個版本無法下載模型）。請到設定的模型清單操作。</translation>
+        <source>The new model was not downloaded (this build cannot download models). Use the model list in Settings.</source>
+        <translation>新模型沒有下載（這個版本無法下載模型）。請使用設定裡的模型清單。</translation>
     </message>
     <message>
         <source>The completion sound cannot be played ({reason}); this is shown once</source>
@@ -3262,6 +3297,10 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>下載失敗</translation>
     </message>
     <message>
+        <source>In the download queue</source>
+        <translation>排隊中</translation>
+    </message>
+    <message>
         <source>Checking… {percent}%</source>
         <translation>檢查中… {percent}%</translation>
     </message>
@@ -3474,8 +3513,12 @@ To use this one, quit the other first: choose Exit in its tray menu, or stop its
         <translation>開啟「顯示狀態視窗」，套用設定後就會生效</translation>
     </message>
     <message>
-        <source>Another file is being downloaded. Try again when it has finished.</source>
-        <translation>正在下載另一個檔案，等它下載完再試。</translation>
+        <source>Cancel the queued download</source>
+        <translation>取消排隊中的下載</translation>
+    </message>
+    <message>
+        <source>In the download queue: it starts when the files before it are done.</source>
+        <translation>排隊中：前面的檔案下載完就會開始。</translation>
     </message>
 </context>
 <context>

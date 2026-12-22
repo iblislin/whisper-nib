@@ -448,8 +448,13 @@ def save_clip(rec_dir, *, kind, ref, source_wav, audio=None, sample_rate=16000,
     n = _next_number(rec_dir, kind)
     for _ in range(10000):
         clip_id = f'{kind}-{n:03d}'
-        dst_name = f'{clip_id}.wav'
+        # a hard link holds what its source holds: a FLAC stays a FLAC (#247)
+        suffix = os.path.splitext(source_wav)[1].lower() if kind == 'free' else '.wav'
+        dst_name = f'{clip_id}{suffix}'
         dst = os.path.join(d, dst_name)
+        if any(os.path.exists(os.path.join(d, clip_id + s)) for s in audio_clip.SUFFIXES):
+            n += 1                  # the id is taken, whatever the format of its clip
+            continue
         try:
             if kind == 'free':
                 os.link(src, dst)

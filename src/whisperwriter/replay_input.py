@@ -26,29 +26,38 @@ PERIOD_S = BLOCK / SAMPLE_RATE
 DEFAULT_RING_MS = 100
 
 
-def load_wav(path):
+def load_wav(path, rate=SAMPLE_RATE):
     """A WAV or FLAC file as 16 kHz mono int16, padded with silence to whole blocks.
 
-    Any sample rate or channel count is accepted (`audio_clip.read_model`); 16 kHz mono is what
-    the recorder expects, so that is what it is given.
+    Any sample rate or channel count is accepted (`audio_clip.read_model`). With the file's own
+    `rate` its first channel is returned as it is: a microphone that gives that rate (#247).
     """
     from whisperwriter import audio_clip
-    audio = audio_clip.read_model(path)
+    audio = audio_clip.read_model(path) if rate == SAMPLE_RATE \
+        else audio_clip.read_original(path).samples[:, 0]
     if audio.size == 0:
         raise ValueError(f'{path} contains no audio')
-    short = -audio.size % BLOCK
+    short = -audio.size % block_size(rate)
     if short:
         audio = np.concatenate((audio, np.zeros(short, dtype=np.int16)))
     return audio
 
 
-class Feed:
-    """What the fake input stream did: schedule, lateness, ring-buffer drops, flags sent."""
+def block_size(rate):
+    """The samples of one 30 ms block at `rate`, as the recorder asks for them."""
+    return int(rate * BLOCK / SAMPLE_RATE)
 
-    def __init__(self, signal, ring_s=DEFAULT_RING_MS / 1000, inject_overflow_at=()):
+
+class Feed:
+    """What the fake input stream did: schedule, lateness, ring-buffer drops, flags sent.
+    The stand-in is a device that gives `rate` and refuses every other one."""
+
+    def __init__(self, signal, ring_s=DEFAULT_RING_MS / 1000, inject_overflow_at=(),
+                 rate=SAMPLE_RATE):
         self.signal = signal
+        self.rate = rate
         self.inject_overflow_at = set(inject_overflow_at)   # block indices flagged on purpose
-        self.total_blocks = len(signal) // BLOCK
+        self.total_blocks = len(signal) // block_size(rate)
         self.ring_s = ring_s
         self.delivered = 0
         self.dropped = 0
@@ -60,11 +69,14 @@ class Feed:
 def make_input_stream(feed):
     """A `sounddevice.InputStream` stand-in bound to `feed`."""
     import sounddevice as sd
+    block = block_size(feed.rate)
 
     class ReplayInputStream:
-        def __init__(self, samplerate=None, channels=1, dtype='int16', blocksize=BLOCK,
+        def __init__(self, samplerate=SAMPLE_RATE, channels=1, dtype='int16', blocksize=block,
                      device=None, callback=None, **_):
-            assert blocksize == BLOCK and channels == 1 and dtype == 'int16'
+            if samplerate != feed.rate:
+                raise ValueError(f'this input gives {feed.rate} Hz, not {samplerate}')
+            assert blocksize == block and channels == 1 and dtype == 'int16'
             self.callback = callback
             self._stop = threading.Event()
             self._thread = threading.Thread(target=self._run, daemon=True, name='fake-portaudio')
@@ -79,7 +91,7 @@ def make_input_stream(feed):
             return False
 
         def _run(self):
-            buffer = np.zeros((BLOCK, 1), dtype=np.int16)     # reused, like PortAudio's
+            buffer = np.zeros((block, 1), dtype=np.int16)     # reused, like PortAudio's
             start = time.perf_counter()
             index = 0
             overflow = False
@@ -98,7 +110,7 @@ def make_input_stream(feed):
                         overflow = True
                     due = start + (index + 1) * PERIOD_S
                     feed.lateness_s.append(max(0.0, now - due))
-                    buffer[:, 0] = feed.signal[index * BLOCK:(index + 1) * BLOCK]
+                    buffer[:, 0] = feed.signal[index * block:(index + 1) * block]
                     status = sd.CallbackFlags()
                     overflow = overflow or index in feed.inject_overflow_at
                     if overflow:
@@ -106,7 +118,7 @@ def make_input_stream(feed):
                         feed.flags_sent += 1
                         overflow = False
                     feed.delivered += 1
-                    self.callback(buffer, BLOCK, None, status)
+                    self.callback(buffer, block, None, status)
                     index += 1
             finally:
                 feed.finished.set()
