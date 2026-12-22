@@ -608,15 +608,13 @@ class WindowsRoute(X11Route):
 
     def restore(self, saved):
         """Take the text off the clipboard once it has been read. Raises PasteNotRead when nobody did:
-        the text stays there. A correction is pasted on the GUI thread, which does not wait for a slow
-        program: the rest is done behind it, and `not_read_later` hears of a failure."""
+        the text stays there. A correction is pasted on the GUI thread, which does not wait for other
+        programs: all this is done behind it, and `not_read_later` hears of a failure."""
         loan, self._loan = self._loan, None
         if loan is None:
             return
         if threading.current_thread() is not threading.main_thread():
             self._take_back(loan, WINDOWS_READ_TIMEOUT_S)
-        elif loan.wait_read(0) != win_clipboard.UNREAD:
-            self._take_back(loan, 0)
         else:
             threading.Thread(target=self._take_back_later, args=(loan, self.not_read_later),
                              name='clipboard-later', daemon=True).start()

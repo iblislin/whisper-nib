@@ -56,9 +56,11 @@ OPEN_POLL_S = 0.005
 ANSWER_S = 2.0
 # How often a Loan looks.
 POLL_S = 0.001
-# A program that has read the text may open the clipboard again for another format: it is through
-# when nobody has had it open for so long.
-QUIET_S = 0.05
+# A program that has read the text may read it again (Word did 0.17 s later on a busy computer, and
+# pasted the old text once in 300 when that was back too soon): it is through when nobody has had the
+# clipboard open for so long, and we wait for that at most so long.
+QUIET_S = 0.4
+QUIET_TIMEOUT_S = 1.5
 # From, to (s after a change): when the clipboard service of Windows has it open. Seen between 200 and
 # 212 ms; the rest is room for a computer that is busy, and for a program that needs a moment to read.
 SERVICE_S = (0.17, 0.25)
@@ -143,7 +145,7 @@ class Loan:
             time.sleep(POLL_S)
         verdict = self._verdict()
         if verdict != UNREAD:
-            self.free(QUIET_S * 10, calm=QUIET_S)
+            self.free(QUIET_TIMEOUT_S, calm=QUIET_S)
         return verdict
 
     def _verdict(self):

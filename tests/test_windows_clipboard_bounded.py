@@ -104,6 +104,26 @@ class ThePaste(Case):
         self.assertIsNone(error)
         self.assertEqual((self.pasted, self.windows.text()), (['NEW'], 'OLD'))
 
+    def test_a_program_that_reads_twice_gets_the_text_twice(self):
+        # Word asks for the text, and once more later before it pastes
+        def twice():
+            time.sleep(0.4)
+            self.pasted.append(self.windows.paste(WORD))
+            time.sleep(0.17)
+            self.pasted.append(self.windows.paste(WORD))
+
+        def on_v():
+            self.threads.append(threading.Thread(target=twice))
+            self.threads[-1].start()
+        self.on_v = on_v
+        self.assertGreaterEqual(win_clipboard.QUIET_S, 0.4)     # seen: 0.17 s; the rest is room
+        # and more room here, for a computer that stops the reader in between
+        with mock.patch.multiple(win_clipboard, QUIET_S=1.5, QUIET_TIMEOUT_S=RETURNS_WITHIN_S / 2):
+            self.assertIsNone(self.type()[1])
+        for thread in self.threads:
+            thread.join()
+        self.assertEqual((self.pasted, self.windows.text()), (['NEW', 'NEW'], 'OLD'))
+
     def test_the_same_with_a_remote_desktop_that_reads_every_change_first(self):
         def rdpclip():
             self.threads.append(threading.Thread(target=self.windows.paste, args=(RDPCLIP,)))

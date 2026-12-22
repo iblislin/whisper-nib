@@ -404,12 +404,12 @@ plain paste and named the wrong reason (`nothing-pasted`); it now replaces like 
     `rdpclip.exe` or `svchost.exe` (the remote desktop's clipboard and Windows' clipboard history read
     every change and paste nothing), and that is the proof that it was read.
   - Step 10: after `CLIPBOARD_RESTORE_DELAY`, wait up to `WINDOWS_READ_TIMEOUT_S` for that proof,
-    then put the old content back, unless somebody has copied something else meanwhile. If another
+    then until nobody has had the clipboard open for 0.4 s (at most 1.5 s; Word reads twice), then put the old content back, unless somebody has copied something else meanwhile. If another
     clipboard manager was refused before the key, it gets the text for 0.3 s first.
   - Nobody read it: the text stays on the clipboard, `last_paste` is disarmed and `PasteNotRead` (a
     `PasteNotSent` with the reason `'paste-not-read'`) is raised. No second Ctrl+V is ever sent.
-  - On the GUI thread (a correction) only what is known after `CLIPBOARD_RESTORE_DELAY` counts; the
-    rest of the wait is done on a thread `clipboard-later`, which reports a `PasteNotRead` itself.
+  - On the GUI thread (a correction) all of step 10 after `CLIPBOARD_RESTORE_DELAY` is done on a
+    thread `clipboard-later`, which reports a `PasteNotRead` itself.
 - **No clipboard call waits without a limit (#197).** Every call runs on the clipboard's own thread
   and the caller waits at most 2 s (`win_clipboard.ANSWER_S`), then `ClipboardBusy` (a
   `PyperclipException`); a call that answers later changes nothing any more. A set with no answer
