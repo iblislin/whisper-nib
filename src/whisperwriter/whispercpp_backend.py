@@ -52,7 +52,8 @@ with --stream-adapter and makes the preview's stream before it opens its port. I
 failure (and serve dictation all the same) or die. Each configuration is started once, in the order
 f16 with the adapter, q8_0 with the adapter, no adapter; the first that holds is kept (`_settled`), so
 there is no crash loop, and `preview` has the reason. The old process has always ended before the next
-one starts: two loaded models at once do not fit on a small card.
+one starts: two loaded models at once do not fit on a small card. A server that dies later, in use, is
+restarted on the GPU without the adapter first and on the CPU only when it dies again.
 """
 import atexit
 import collections
@@ -107,6 +108,9 @@ START_TIMEOUT_S = 180.0        # model load; a cold CPU load of f16 is the slow 
 # transcription and one preview step on silence; seconds on a GPU).
 STREAM_START_TIMEOUT_S = 120.0
 STREAM_INFO_TIMEOUT_S = 5.0
+# At the end of a recording the preview is cancelled before the take is sent. A cancel is answered
+# within a millisecond or so; a server that does not answer must not hold the take up for longer.
+STREAM_CANCEL_WAIT_S = 0.3
 REQUEST_TIMEOUT_S = 900.0     # a long dictation on the CPU can take minutes
 PROBE_LOG_WAIT_S = 3.0
 LOG_RING_LINES = 200
@@ -1182,6 +1186,10 @@ class WhisperCppBackend:
         self.running_model = None
         self.preview = None
         self._settled = None        # (_stream_key(), model, adapter, State) of the last good start
+        self._lost_with_preview = None  # the State after a server died in use with the adapter
+        # An Event the preview's worker sets once the server answered its cancel; the next request
+        # waits for it, at most STREAM_CANCEL_WAIT_S (whisper_stream_wcpp).
+        self.stream_ending = None
         try:
             self._start()
         except BaseException as e:
@@ -1252,6 +1260,8 @@ class WhisperCppBackend:
         model, adapter, state = self.opts['model_path'], self.opts.get('stream_adapter'), None
         if self._settled is not None and self._settled[0] == self._stream_key():
             _key, model, adapter, state = self._settled
+        if adapter and self._lost_with_preview is not None:
+            adapter, state = None, self._lost_with_preview
         if adapter and not self._use_gpu():
             adapter = None
             state = whispercpp_preview.State(False, whispercpp_preview.NO_GPU)
@@ -1416,6 +1426,8 @@ class WhisperCppBackend:
         When the failed server was running on a GPU, the restart is on the CPU (-ng) and
         stays there for the rest of the session, with a tray notification: ggml-vulkan has
         no CPU fallback of its own, so a device-lost error aborts the whole server.
+        A server that had the live preview's adapter is first restarted on the GPU without it
+        (#208), once in a session; only the next loss goes to the CPU.
         An HTTP error reply (the server is alive but refused or failed the request) is
         raised at once, without a restart.
         """
@@ -1435,13 +1447,17 @@ class WhisperCppBackend:
         return self._request(audio, sample_rate, RESPONSE_VERBOSE_JSON)
 
     def _request(self, audio, sample_rate, response_format):
-        """One transcription request with the restart-once logic; the reply parsed per format."""
+        """One transcription request with the restart logic; the reply parsed per format."""
         wav = wav_bytes(audio, sample_rate)
         seconds = len(audio) / float(sample_rate or 16000)
+        ending, self.stream_ending = self.stream_ending, None
+        if ending is not None:
+            ending.wait(STREAM_CANCEL_WAIT_S)
         with self._lock:
             self.requests += 1
             n = self.requests
-            for attempt in (1, 2):
+            last = False        # whether one more loss of the server fails the request
+            while True:
                 try:
                     if not self.server.alive():
                         raise ConnectionError(f'whisper-server is not running (exit code '
@@ -1472,28 +1488,57 @@ class WhisperCppBackend:
                     raise WhisperCppError(f'whisper-server answered HTTP {e.code} '
                                           f'({e.read()[:200].decode("utf-8", "replace")})') from e
                 except (urllib.error.URLError, ConnectionError, OSError) as e:
-                    on_gpu = self._use_gpu() and self.vendor != 'cpu'
-                    if attempt == 2:
+                    if last:
                         self._event(f'request {n}: failed again after the restart ({e})')
                         self._notice(failed_title(), failed_message(self.log_dir))
                         where = ' on the CPU' if self.cpu_fallback else ''
                         raise WhisperCppError(f'whisper-server failed again after a restart{where}: {e}') from e
-                    self.server.stop()
-                    self.restarts += 1
-                    if on_gpu:
-                        self.cpu_fallback = True
-                        self._event(f'request {n}: server lost on the GPU ({self.device_name or "unknown"}, '
-                                    f'vendor {self.vendor}): {e}; restarting it on the CPU for this session')
-                    else:
-                        self._event(f'request {n}: server unavailable ({e}); restarting it once')
-                    try:
-                        self._start()
-                    except WhisperCppError as e2:
-                        self._event(f'request {n}: restart failed: {e2}')
-                        self._notice(failed_title(), failed_message(self.log_dir))
-                        raise WhisperCppError(f'whisper-server died and could not be restarted: {e2}') from e2
-                    if on_gpu:
-                        self._notice(NOTICE_TITLE, cpu_fallback_message(self.log_dir))
+                    last = not self._restarted_without_preview(n, e)
+                    if last:
+                        self._restart_once(n, e)
+
+    def _restarted_without_preview(self, n, error):
+        """
+        The first answer to a server lost while it had the live preview's adapter on a GPU: the
+        preview may be what it died of (it takes memory of its own, and running out of it can kill
+        the process), so the same model starts on the GPU again without it, and the preview stays
+        off for the session. True when that server runs; then one more loss is still allowed.
+        """
+        if self.preview is None or not self.preview.ready or not self._use_gpu():
+            return False
+        self.server.stop()
+        self.restarts += 1
+        self._lost_with_preview = whispercpp_preview.State(
+            False, whispercpp_preview.DIED_IN_USE, precision=self.preview.precision)
+        self._event(f'request {n}: server lost on the GPU with the live preview ({error}); '
+                    'restarting it without the preview for this session')
+        try:
+            self._start()
+        except WhisperCppError as e:
+            self.preview = self._lost_with_preview
+            self._event(f'request {n}: restart without the live preview failed: {e}')
+            return False
+        return True
+
+    def _restart_once(self, n, error):
+        """The last restart for a request: on the CPU, for the session, when a GPU was in use."""
+        on_gpu = self._use_gpu() and self.vendor != 'cpu'
+        self.server.stop()
+        self.restarts += 1
+        if on_gpu:
+            self.cpu_fallback = True
+            self._event(f'request {n}: server lost on the GPU ({self.device_name or "unknown"}, '
+                        f'vendor {self.vendor}): {error}; restarting it on the CPU for this session')
+        else:
+            self._event(f'request {n}: server unavailable ({error}); restarting it once')
+        try:
+            self._start()
+        except WhisperCppError as e:
+            self._event(f'request {n}: restart failed: {e}')
+            self._notice(failed_title(), failed_message(self.log_dir))
+            raise WhisperCppError(f'whisper-server died and could not be restarted: {e}') from e
+        if on_gpu:
+            self._notice(NOTICE_TITLE, cpu_fallback_message(self.log_dir))
 
     def close(self):
         if self.server is not None:

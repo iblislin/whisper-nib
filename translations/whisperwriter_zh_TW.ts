@@ -5705,6 +5705,10 @@ Start a new Claude Code session: it loads the skill when it starts.</source>
         <translation>whisper-server 意外結束（{step}），可能是 GPU 記憶體不足</translation>
     </message>
     <message>
+        <source>whisper-server stopped unexpectedly while the preview was loaded, so it was started again without it</source>
+        <translation>載入預覽時 whisper-server 意外停止，已重新啟動並停用預覽</translation>
+    </message>
+    <message>
         <source>whisper-server took too long to start ({step})</source>
         <translation>whisper-server 啟動太久（{step}）</translation>
     </message>

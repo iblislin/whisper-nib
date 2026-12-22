@@ -46,12 +46,14 @@ OUT_OF_MEMORY = 'out_of_memory'
 CRASHED = 'crashed'                         # the process died in State.step
 TIMED_OUT = 'timed_out'
 FAILED = 'failed'
+DIED_IN_USE = 'died_in_use'                 # it was ready, and the process died later
 # A smaller model may help against these, so f16 is followed by q8_0.
 MEMORY_REASONS = frozenset({OUT_OF_MEMORY, CRASHED, TIMED_OUT, FAILED})
 # No file can change these: the model the user selected is used, as without a preview.
 NEVER_POSSIBLE = frozenset({NO_GPU, SERVER_UNSUPPORTED})
-# No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either.
-NO_PREVIEW_AT_ALL = frozenset({OTHER_LANGUAGE})
+# No live Whisper preview at all, not the PyTorch one (whisper_stream.py) either: after a crash it
+# would take GPU memory again.
+NO_PREVIEW_AT_ALL = frozenset({OTHER_LANGUAGE, DIED_IN_USE})
 
 ERR_MEMORY, ERR_ADAPTER = -4, -7            # enum whisper_stream_status
 
@@ -242,6 +244,10 @@ REASONS = {
     CRASHED: QT_TRANSLATE_NOOP(
         'whispercpp_preview',
         'whisper-server stopped unexpectedly ({step}), probably for lack of GPU memory'),
+    DIED_IN_USE: QT_TRANSLATE_NOOP(
+        'whispercpp_preview',
+        'whisper-server stopped unexpectedly while the preview was loaded, so it was started again '
+        'without it'),
     TIMED_OUT: QT_TRANSLATE_NOOP(
         'whispercpp_preview', 'whisper-server took too long to start ({step})'),
     FAILED: QT_TRANSLATE_NOOP(

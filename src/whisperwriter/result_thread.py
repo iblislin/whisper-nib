@@ -19,6 +19,7 @@ up at call time, so they stay patchable.
 open stream, many segments, the next segment recorded while the previous one is transcribed on a
 worker thread (tests/test_continuous_recording.py).
 """
+import logging
 import math
 import queue
 import threading
@@ -26,6 +27,7 @@ import time
 import traceback
 from datetime import datetime
 from threading import Event, Lock
+from time import monotonic
 
 import numpy as np
 import webrtcvad
@@ -45,6 +47,8 @@ from whisperwriter.sound_devices import resolve_input_device
 from whisperwriter.transcribe_progress import Progress
 from whisperwriter.transcription import SessionSegment, transcribe
 from whisperwriter.utils import ConfigManager
+
+log = logging.getLogger('result_thread')
 
 
 class _LazySounddevice:
@@ -196,6 +200,9 @@ class ResultThread(QThread):
         # Length in seconds of the take handed to transcribe(), for the status page's "per 30 s
         # window" figure (0.2.1 #8); None until a take is kept.
         self.audio_seconds = None
+        # When the take ended: the user's stop, else the loop's own end (a pause, the longest
+        # duration). For the log's time from there to the text.
+        self._released = None
         self.mutex = QMutex()
 
     def _set_flag(self, name, value):
@@ -208,6 +215,7 @@ class ResultThread(QThread):
 
     def stop_recording(self):
         """End a manual take; the recording loop notices on its next wake-up. Emits nothing."""
+        self._released = self._released or monotonic()
         self._set_flag('is_recording', False)
 
     def stop(self):
@@ -260,6 +268,9 @@ class ResultThread(QThread):
                 return
             self.statusSignal.emit('idle')
             self.resultSignal.emit(text)
+            if self._released is not None:
+                log.info('release to text: %d ms (%.1f s of sound)',
+                         (monotonic() - self._released) * 1000, self.audio_seconds)
             self.takeSignal.emit(audio)
             # #26: the time, this take's own length and (counted on a worker, after the text
             # is out) the output tokens, for the status page. A lambda, so that the counting
@@ -362,7 +373,9 @@ class ResultThread(QThread):
                         if heard_speech and silent_run > silence_frames:
                             ended = True
                             break
+                self._released = self._released or monotonic()
         finally:
+            # The preview is cancelled first, then the take is transcribed (#208)
             if partials is not None:
                 partials.close()
         # Whatever is still pending (a partial frame, or frames after the one that ended the take)
@@ -619,6 +632,8 @@ class ContinuousRecorder(QThread):
                             partials.feed(frame)
                         segment = cutter.feed(frame)
                         if segment is not None:
+                            # #208: the preview of the next segment and the transcription of
+                            # this one run at the same time, neither waits for the other
                             if partials is not None:
                                 partials.reset()
                             self._queue_segment(segment, min_ms)

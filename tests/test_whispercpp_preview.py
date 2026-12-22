@@ -221,10 +221,10 @@ class Start(Files):
         self.assertEqual(b.preview.reason, wp.CRASHED)
 
     def test_the_cpu_fallback_drops_the_preview(self):
-        b = self.start(die_times=1, stream={}, using='Vulkan0', device_lines=VULKAN)
+        b = self.start(stream={}, using='Vulkan0', device_lines=VULKAN)
         self.assertTrue(b.preview.ready)
-        self.assertDictates(b)
-        self.assertTrue(b.cpu_fallback)
+        b.cpu_fallback = True
+        b.update_options(dict(b.opts, threads=2))
         self.assertEqual(self.started(), [(Q8, ADAPTER), (Q8, None)])
         self.assertEqual(b.preview.reason, wp.NO_GPU)
 

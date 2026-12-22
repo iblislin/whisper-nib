@@ -91,14 +91,21 @@ class ServerPreviewWorker:
 
     def close(self, wait_s=0.0):
         """End the recording's preview: nothing is emitted from now on and the server is told to stop.
-        Returns at once; `wait_s` (tests) waits for the worker's thread."""
+        Returns at once; the engine's next request waits a moment for the server's answer, so the
+        stream is cancelled before the take is transcribed. `wait_s` (tests) waits for the worker's
+        thread."""
         with self._lock:
             self._cancelled.set()
             take = self._take
         self._queue.put(_STOP)
         if take is not None:
-            threading.Thread(target=self._cancel, args=(take,), name='whisper-stream-cancel',
-                             daemon=True).start()
+            answered = threading.Event()
+
+            def cancel():
+                self._cancel(take)
+                answered.set()
+            self._engine.stream_ending = answered
+            threading.Thread(target=cancel, name='whisper-stream-cancel', daemon=True).start()
         if wait_s:
             self._thread.join(wait_s)
 

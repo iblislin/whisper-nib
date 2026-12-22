@@ -43,8 +43,9 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   step claims, {"cut_at": S} where a piece is cut (default 25.0), {"fail_feed": N} /
                   {"die_feed": N} the Nth feed answers 500 / kills the process, {"hang_while": path}
                   holds every /stream request while that file exists, {"garble_feed": N} answers the
-                  Nth feed with text that is not JSON
-    infer_s       float: a non-probe /inference takes that long, and its start and end are recorded
+                  Nth feed with text that is not JSON, {"cancel_s": N} answers a cancel that late
+    infer_while   path: a non-probe /inference runs while that file exists, and its end is recorded
+    exit_plain_gpu bool: exit with status 6 when started on a GPU without --stream-adapter
     progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
                   request, in the format of whisper-server -pp (v1.9.6 measured): the app must
                   have started it with -pp for them to appear (the fake checks argv)
@@ -171,6 +172,8 @@ class FakeStream:
                      'at': at})
         while self.run.get('hang_while') and os.path.exists(self.run['hang_while']):
             time.sleep(0.01)
+        if route == 'cancel':
+            time.sleep(self.run.get('cancel_s', 0))
         if self.info['status'] != 'ready':
             status, answer = 503, self.info
         else:
@@ -274,6 +277,8 @@ def main():
         err('whisper_backend_init_gpu: no GPU found')
     elif control.get('using'):
         err(f"whisper_backend_init_gpu: using {control['using']} backend")
+    if control.get('exit_plain_gpu') and use_gpu and not adapter:
+        sys.exit(6)
     if 'exit_on_start' in control:
         sys.stderr.write('whisper_init_from_file_with_params_no_state: failed to open model\n')
         sys.stderr.flush()
@@ -347,8 +352,9 @@ def main():
                     with open(control['state'], 'w') as f:
                         f.write(str(died + 1))
                     os._exit(3)
-            if control.get('infer_s'):
-                time.sleep(control['infer_s'])
+            if control.get('infer_while'):
+                while os.path.exists(control['infer_while']):
+                    time.sleep(0.01)
                 record({'inference_done': time.monotonic()})
             if control.get('http_500'):
                 self._send(500, '{"error":"failed to process audio"}', 'application/json')
