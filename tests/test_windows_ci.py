@@ -83,6 +83,7 @@ class Staging(unittest.TestCase):
         for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-whisper-turbo-zhtw-r7.1-f16.bin',
                      'ggml-silero-v6.2.0.bin'):
             write(os.path.join(t, 'models', name), name.encode())
+        write(os.path.join(t, 'models', 'adapter', ci.bundled_adapter_name()), b'adapter')
 
     def stage(self, variant):
         t = self.tmp.name
@@ -301,7 +302,8 @@ class Licences(unittest.TestCase):
             write(os.path.join(t, 'app', 'WhisperNib.exe'))
             write(os.path.join(t, 'wcpp', 'whisper-server.exe'))
             fake_wcpp_fork.write_marker(os.path.join(t, 'wcpp'))
-            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.2.0.bin'):
+            for name in ('ggml-whisper-turbo-zhtw-r7.1-q8_0.bin', 'ggml-silero-v6.2.0.bin',
+                         os.path.join('adapter', ci.bundled_adapter_name())):
                 write(os.path.join(t, 'models', name))
             write(os.path.join(t, 'NOTICES.txt'), b'third party')
             out = os.path.join(t, 'stage')

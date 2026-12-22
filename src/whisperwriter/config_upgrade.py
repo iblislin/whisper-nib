@@ -143,8 +143,22 @@ def upgrade_4_to_5(config, ask):
     the overrides it does not understand (section 8)."""
 
 
+def upgrade_5_to_6(config, ask):
+    """0.4.0 #235: misc.whisper_stream_preview is on by default, and every existing file gets it
+    switched on, once.
+
+    Up to version 5 the setting was off by default and hidden on most computers, and the program
+    saves every setting, so a stored false is nobody's choice: it is dropped, and the default holds.
+    A step and not config_defaults.HISTORICAL_DEFAULTS, which would switch it on again at every
+    start: here a false stored in a version-6 file is the user's own and stays. A profile overlay
+    that means its false says `schema_version: 6`."""
+    misc = config.get('misc')
+    if isinstance(misc, dict) and misc.get('whisper_stream_preview') is False:
+        del misc['whisper_stream_preview']
+
+
 # STEPS[i] takes a file from version i + 1 to i + 2. Append only; never edit a released step.
-STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5)
+STEPS = (upgrade_1_to_2, upgrade_2_to_3, upgrade_3_to_4, upgrade_4_to_5, upgrade_5_to_6)
 
 
 # -- running the chain -----------------------------------------------------------------------

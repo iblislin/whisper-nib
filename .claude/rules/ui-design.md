@@ -346,6 +346,17 @@ number: every unlimited field reads the same, and side-by-side fields stay align
 - When a setting has no effect in the current configuration (e.g. OpenCC needs Language `zh`/`yue`;
   CJK spacing needs a Han-writing language `zh`/`yue`/`ja`; local-model options while Use api is on),
   **disable it (greyed) and say why in its tooltip** — do not silently leave it active.
+- **A feature that should be discovered is not greyed** (#235, maintainer 2026-12-21; today only the
+  live preview, `misc.whisper_stream_preview`): it is always shown and can always be switched on, and
+  while it is on and cannot run, a warning `Message` (`ui/widgets/message.Message`) right under it says
+  in plain words what it needs, with the one button that helps when a click can help. The message
+  goes, and takes no place, as soon as nothing is missing or the setting is off. The setting declares
+  `ui(panel=...)` and no `applies_when` / `requires`. One function gives the reason and the fix for the
+  values the window shows; it runs on a worker thread, and showing the page asks the network nothing.
+  A button that changes another setting edits the form like any edit (套用 stores it); a download is
+  the model list's own (`DownloadRow`, 「取消」, 「重試」) and starts only with a click. The message never
+  says that something works which does not. Guarded by `tests/test_preview_needs.py` and
+  `tests/test_whisper_stream.py::SettingVisibility`.
 - Prefer disabling over hiding for options of the same feature, so users see they exist.
 - **Modes are an attached block, not hidden sections** (0.2.1 #59, user 2026-12-07): a setting
   that chooses a mode declares `ui(mode_switch=True)` and is shown as a Fomantic `top attached`

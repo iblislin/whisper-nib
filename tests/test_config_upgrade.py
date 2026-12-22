@@ -51,10 +51,11 @@ class TheRegistry(unittest.TestCase):
         for index, step in enumerate(config_upgrade.STEPS, start=1):
             self.assertEqual(step.__name__, f'upgrade_{index}_to_{index + 1}')
 
-    def test_today_four_steps_carry_the_migrations_in_historical_order(self):
+    def test_today_five_steps_carry_the_migrations_in_historical_order(self):
         self.assertEqual([s.__name__ for s in config_upgrade.STEPS],
-                         ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5'])
-        self.assertEqual(config_models.SCHEMA_VERSION, 5)
+                         ['upgrade_1_to_2', 'upgrade_2_to_3', 'upgrade_3_to_4', 'upgrade_4_to_5',
+                          'upgrade_5_to_6'])
+        self.assertEqual(config_models.SCHEMA_VERSION, 6)
 
     def test_no_released_step_asks_anything(self):
         for step in config_upgrade.STEPS:
@@ -151,7 +152,7 @@ class TheChain(unittest.TestCase):
     def test_a_version_one_file_runs_every_step_in_order(self):
         config = copy.deepcopy(self.OLD)
         outcome = config_upgrade.upgrade(config)
-        self.assertEqual((outcome.from_version, outcome.to_version), (1, 5))
+        self.assertEqual((outcome.from_version, outcome.to_version), (1, 6))
         self.assertEqual(config, {'misc': {'status_indicator': False},
                                   'model_options': {'whispercpp': {'device': 'gpu'}}})
 
@@ -236,7 +237,8 @@ class TheFourToFiveStep(unittest.TestCase):
 
     def test_a_version_four_file_reaches_five_unchanged(self):
         config = dict(copy.deepcopy(self.FILE), schema_version=4)
-        outcome = config_upgrade.upgrade(config)
+        with mock.patch.object(config_models, 'SCHEMA_VERSION', 5):
+            outcome = config_upgrade.upgrade(config)
         self.assertEqual((outcome.from_version, outcome.to_version), (4, 5))
         self.assertEqual(config, self.FILE)
 
@@ -247,6 +249,30 @@ class TheFourToFiveStep(unittest.TestCase):
             outcome = config_upgrade.upgrade(config)
         self.assertTrue(outcome.newer)
         self.assertEqual(config, self.FILE)
+
+
+class TheFiveToSixStep(unittest.TestCase):
+    """#235: the live preview is on by default, and an existing file gets it on, once."""
+
+    def upgraded(self, config):
+        config_upgrade.upgrade(config)
+        return config
+
+    def test_a_stored_off_of_an_older_file_becomes_the_default(self):
+        for version in (1, 5):
+            config = {'schema_version': version,
+                      'misc': {'whisper_stream_preview': False, 'save_recordings': 3}}
+            self.assertEqual(self.upgraded(config), {'misc': {'save_recordings': 3}})
+        self.assertIs(config_models.Config().misc.whisper_stream_preview, True)
+
+    def test_off_in_a_version_six_file_is_the_users_word(self):
+        config = {'schema_version': 6, 'misc': {'whisper_stream_preview': False}}
+        self.assertEqual(self.upgraded(config), {'misc': {'whisper_stream_preview': False}})
+
+    def test_on_and_anything_else_are_left_alone(self):
+        for misc in ({'whisper_stream_preview': True}, {'save_recordings': 3}, {}, None, 'broken'):
+            self.assertEqual(self.upgraded({'schema_version': 5, 'misc': misc}), {'misc': misc})
+        self.assertEqual(self.upgraded({'schema_version': 5}), {})
 
 
 class FakeStepsThatAsk(unittest.TestCase):

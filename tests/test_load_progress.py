@@ -278,6 +278,9 @@ class BackendStagesSpec(twb.FakeServerCase):
             def infer(self, fields, wav):
                 return '{}'
 
+            def stream_info(self):
+                return {'status': 'none'}
+
         reporter = lp.LoadProgress(lambda stage, percent: seen.append(stage))
         opts = wcpp.parse_options(twb.model_options())
         with lp.reporting(reporter), mock.patch.object(wcpp.PromptTokenProbe, 'count', return_value=1):

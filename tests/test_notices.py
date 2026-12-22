@@ -368,18 +368,30 @@ class GplEntries(unittest.TestCase):
             self.assertIn(name, names)
 
 
+def ci_adapter_name():
+    """The adapter the full packages carry: the newest round's (ci.py bundled_adapter_name)."""
+    from whisperwriter import models
+    return models.adapter_asset(models.NEWEST.key).file
+
+
 class HandList(unittest.TestCase):
     def test_hand_entries_never_guess_a_model_licence(self):
         entries = notices.hand_entries(whispercpp_licence=None, whispercpp_version='v1.9.6',
                                        python_licence=None, repo=REPO)
         names = {e.name: e for e in entries}
+        # the bundled model and, since #208, its live preview adapter
         bundled = [e for e in entries if 'whisper-turbo-zhtw' in e.name]
-        self.assertEqual(len(bundled), 1)
+        self.assertEqual(len(bundled), 2)
+        model, adapter = bundled
+        # #41: the weights are Apache-2.0 (maintainer, 2026-12-07); the base model's MIT stays named
+        self.assertIn('fine-tuned weights Apache-2.0', model.licence)
+        self.assertIn('adapter weights Apache-2.0', adapter.licence)
         for e in bundled:
-            # #41: the weights are Apache-2.0 (maintainer, 2026-12-07); the base model's MIT stays named
-            self.assertIn('fine-tuned weights Apache-2.0', e.licence)
             self.assertIn('base model MIT', e.licence)
             self.assertIn(notices.SEE_MODEL_CARD, e.licence)
+            self.assertTrue(e.texts, f'{e.name}: MIT needs its text with every copy')
+        self.assertTrue(os.path.isfile(os.path.join(REPO, notices.ADAPTER_CARD_PATH)))
+        self.assertIn(ci_adapter_name(), adapter.name)
         self.assertIn('Phosphor Icons', names)
         self.assertIn('MIT License', names['Phosphor Icons'].texts[0][1])
 
