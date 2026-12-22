@@ -28,7 +28,7 @@ What the app adds around it, because Fomantic has no counterpart:
 """
 from fomantic_qt.form import FormField
 from fomantic_qt.label import Label
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
@@ -37,6 +37,7 @@ from whisperwriter.ui.stylesheet import NOTE_LEVEL, ROLE
 from whisperwriter.ui.widgets.action_row import ActionRowLayout
 from whisperwriter.ui.widgets.detach import detach
 from whisperwriter.ui.widgets.form_state import set_error_state
+from whisperwriter.ui.widgets.toggle import InkOverhang, InkRoom, Toggle, toggle_ink_margins
 
 __all__ = ['Field']
 
@@ -69,6 +70,14 @@ class _Host(QWidget):
         self.setSizePolicy(policy)
 
 
+class _ToggleForm(InkOverhang, FormField):
+    """The FormField of a toggle field, until fomantic-qt #55 (see ui/widgets/toggle.py)."""
+
+    def minimumSizeHint(self):  # noqa: N802
+        # FormField takes the height from `self.sizeHint()`, which is the slot's already
+        return QSize(super().minimumSizeHint().width(), self.sizeHint().height())
+
+
 class Field(QWidget):
     """A stacked form field: bold label above, full-width control, error prompt below.
 
@@ -97,7 +106,11 @@ class Field(QWidget):
 
         # the control's row: the control, then what follows it, then a strut that keeps the
         # control area at least min_control_height tall
-        self.body = QWidget()
+        # A toggle's knob hangs out of its row into this field's padding, and Qt cuts a child at
+        # every ancestor on the way there. So the row and the form are larger than their slots by
+        # the ink margin (ui/widgets/toggle.py), and the host between them has it as its margins.
+        toggle = label is None and isinstance(control, Toggle)
+        self.body = InkRoom() if toggle else QWidget()
         self.body.setAttribute(Qt.WA_TranslucentBackground, True)
         body_layout = QHBoxLayout(self.body)
         body_layout.setContentsMargins(0, 0, 0, 0)
@@ -110,13 +123,16 @@ class Field(QWidget):
         body_layout.addSpacerItem(QSpacerItem(0, min_control_height, QSizePolicy.Fixed,
                                               QSizePolicy.Fixed))
         self._host = _Host(stretch_control)
+        if toggle:
+            top, right, bottom, left = toggle_ink_margins()
+            self._host.setContentsMargins(left, top, right, bottom)
         self._row = ActionRowLayout(self._host, gap=self._gap,
                                     line_gap=tokens.px(tokens.LABELS_GAP_EM, base_px),
                                     stretch=stretch_control)
         self._row.addWidget(self.body)
         self._host.setFocusProxy(control)
 
-        self.form = FormField(label, width=None, control=self._host)
+        self.form = (_ToggleForm if toggle else FormField)(label, width=None, control=self._host)
         self.badge = None
         self.notes = []
         self.companions = []          # widgets after the control (add_companion, add_beside, ...)
