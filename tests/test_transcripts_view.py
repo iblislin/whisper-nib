@@ -2064,10 +2064,10 @@ class Source(Case):
         self.assertEqual(source.entries[0], ('0', '第0句 text0'))
         self.assertEqual([item[0] for item in source.layout()], ['entry'] * 3, 'flat, no headers')
 
-    def test_row_label_is_the_time_range_and_the_first_characters(self):
+    def test_row_label_is_the_time_range_and_the_whole_text(self):
         source = self.source(self.transcript(n=1))
         self.assertEqual(source.row_label('0', 'x' * 40),
-                         '01:02:05–01:02:07  ' + 'x' * cpn.LABEL_CHARS + '…')
+                         '01:02:05–01:02:07  ' + 'x' * 40)
         self.assertEqual(source.row_label('99', 'x'), '--:--:--–--:--:--  x')
 
     def test_record_writes_the_store_only(self):

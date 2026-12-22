@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
 from whisperwriter.transcripts import media
-from whisperwriter.ui.correction_panel import LABEL_CHARS, CorrectionSource
+from whisperwriter.ui.correction_panel import CorrectionSource
 
 CONTEXT = 'transcripts'
 DRAFT_DEBOUNCE_MS = 1000    # a draft is saved this long after the last keystroke
@@ -162,14 +162,13 @@ class TranscriptSource(CorrectionSource):
         return self.recognised.get(key, original)
 
     def row_label(self, key, text):
-        """`HH:MM:SS–HH:MM:SS  <first chars>`."""
+        """`HH:MM:SS–HH:MM:SS  <text>`."""
         try:
             cue = self.transcript().cues[int(key)]
             span = f'{clock(cue.start)}–{clock(cue.end)}'
         except (KeyError, IndexError, ValueError, OSError):
             span = '--:--:--–--:--:--'
-        shown = text[:LABEL_CHARS] + ('…' if len(text) > LABEL_CHARS else '')
-        return f'{span}  {shown}'
+        return f'{span}  {text}'
 
     # -- audio -------------------------------------------------------------------------------
 
