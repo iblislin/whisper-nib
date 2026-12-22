@@ -261,6 +261,10 @@ metadata:
     helm.sh/chart: whisper-server-VERSION
 spec:
   type: ClusterIP
+  # A pod is ready only when every container is, and the account service shares this pod. So
+  # that a broken sign-in does not take transcription down, the gateway's Service sends to the
+  # pod whether or not it is ready. There is one replica: nowhere else to send a request anyway.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: whisper-server
     app.kubernetes.io/instance: whisper-server
@@ -653,18 +657,11 @@ spec:
               value: ""
             - name: SSL_CERT_FILE
               value: "/etc/whispernib/accounts/ca.pem"
-          startupProbe:
-            httpGet: {path: /health, port: accounts}
-            periodSeconds: 5
-            timeoutSeconds: 5
-            failureThreshold: 12
-          readinessProbe:
-            httpGet: {path: /health, port: accounts}
-            periodSeconds: 10
-            timeoutSeconds: 5
-            failureThreshold: 3
+          # Liveness only: a hung account service is restarted, and nothing about its health
+          # decides whether the pod gets traffic.
           livenessProbe:
             httpGet: {path: /health, port: accounts}
+            initialDelaySeconds: 15
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
@@ -699,13 +696,17 @@ spec:
             items:
               - key: "backend-key"
                 path: backend_key
+        # optional: a Secret that is missing must not keep the pod, and the gateway with it, from
+        # starting. The account service still refuses to start without its files.
         - name: accounts-config
           secret:
             secretName: "whisper-accounts-config"
+            optional: true
             defaultMode: 0440
         - name: accounts-session
           secret:
             secretName: "whisper-accounts-session"
+            optional: true
             defaultMode: 0440
             items:
               - key: "accounts-session-secret"

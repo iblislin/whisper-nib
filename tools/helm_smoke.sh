@@ -105,6 +105,16 @@ models_status() {   # the HTTP status of /v1/models with the key in the file $1
         curl -sS -K - -o /dev/null -w '%{http_code}' "$url/v1/models"
 }
 
+models_answer_200() {   # wait for it: the node's rules follow a new pod a moment after `rollout status`
+    for _ in $(seq 1 30); do
+        status="$(models_status "$work/key" 2>/dev/null || true)"
+        [ "$status" = 200 ] && return 0
+        sleep 1
+    done
+    echo "helm_smoke: /v1/models with a valid key ended with '$status', wanted 200" >&2
+    return 1
+}
+
 echo "== A client key, and the contract suite through the gateway Service"
 issue_key
 for _ in $(seq 1 60); do
@@ -190,14 +200,33 @@ stop_forwards
 helm -n "$NS" upgrade "$REL" "$CHART" -f "$VALUES" --set gateway.queueMax=9 --wait --timeout 20m
 wait_ready
 test "$(k exec "deploy/$REL-gateway" -c gateway -- printenv WHISPERNIB_QUEUE_MAX)" = 9
-test "$(models_status "$work/key")" = 200
+models_answer_200
 
 echo "== Rollback"
 stop_forwards
 helm -n "$NS" rollback "$REL" 1 --wait --timeout 20m
 wait_ready
 test "$(k exec "deploy/$REL-gateway" -c gateway -- printenv WHISPERNIB_QUEUE_MAX)" = 8
-test "$(models_status "$work/key")" = 200
+models_answer_200
+
+echo "== A broken account service does not take transcription down"
+# An image digest that does not exist: the account service's container never runs, and stays that
+# way (a crashing one looks ready for a moment after each restart, which no test can rely on). No
+# --wait: this release never becomes ready.
+helm -n "$NS" upgrade "$REL" "$CHART" -f "$VALUES" \
+    --set "image.digests.accounts=sha256:$(printf '0%.0s' $(seq 1 64))" --timeout 20m
+accounts_broken() {   # one pod: gateway ready, account service not started, pod not ready
+    state="$(k get pod -l app.kubernetes.io/component=gateway -o jsonpath='{range .items[*]}{.status.containerStatuses[?(@.name=="gateway")].ready} {.status.containerStatuses[?(@.name=="accounts")].ready} {.status.containerStatuses[?(@.name=="accounts")].state.waiting.reason} {.status.conditions[?(@.type=="Ready")].status};{end}' 2>/dev/null)"
+    [[ "$state" =~ ^true\ false\ (ErrImagePull|ImagePullBackOff)\ False\;$ ]]
+}
+for _ in $(seq 1 120); do
+    accounts_broken && break
+    sleep 2
+done
+accounts_broken || { echo "helm_smoke: the account service did not end up broken: $state" >&2; exit 1; }
+models_answer_200 || { echo "helm_smoke: the account service is down, and so is the API" >&2; exit 1; }
+accounts_broken || { echo "helm_smoke: the pod changed while it was asked: $state" >&2; exit 1; }
+echo "accounts down, a request with a valid key: $status"
 
 echo "== Uninstall keeps the volumes"
 stop_forwards

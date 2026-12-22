@@ -30,8 +30,9 @@ read-only file systems (the backend does not, as in the Compose project). No pod
 path. The third-party image (the Collector) is pinned by digest; `image.digests` can pin ours.
 
 The account service shares the gateway's pod on purpose: both write one SQLite file, which needs
-one host and one mount of the volume. So an account service that cannot start also takes the
-gateway out of its Service until it is fixed or turned off.
+one host and one mount of the volume. A broken sign-in does not take transcription down: the account
+service is only restarted when it hangs, and with `accounts.enabled` the gateway's Service sends to
+the pod even while the pod is not ready ([how to see that sign-in is down](#is-sign-in-down)).
 
 There is no PodDisruptionBudget: each workload is a single replica (one SQLite writer, one GPU),
 so a budget would only stop a node from being drained.
@@ -58,6 +59,9 @@ shred -u backend-key
 ```
 
 ## 3. Install
+
+A new install lets **nobody** in: its key store is empty and every request is refused with 401
+until you issue the [first key](#4-the-first-key).
 
 Write your own values file; keep it, every upgrade needs it.
 
@@ -140,6 +144,22 @@ accounts:
 `ACCOUNTS_*` counterparts mean in `deploy/compose/.env.example`. `trustedProxies` is empty here:
 name your ingress controller (a host name that resolves to its pods) if the per-client rate limit
 should count clients and not the controller.
+
+### Is sign-in down?
+
+Transcription keeps working when the account service does not, so look for it:
+
+```bash
+kubectl -n whisper get pods -l app.kubernetes.io/component=gateway      # 2/2; 1/2 is one down
+kubectl -n whisper logs deploy/whisper-server-gateway -c accounts       # why it does not start
+kubectl -n whisper port-forward deploy/whisper-server-gateway 18182:8002 &
+curl -fsS http://127.0.0.1:18182/health                                 # does it answer
+```
+
+A wrong or missing Secret shows as a growing restart count; because the service has no readiness
+probe, the pod can read `2/2` for a moment after each restart, and `helm upgrade --wait` can
+succeed in such a moment. So check the restart count and the log after a change. A service that
+hangs is restarted after about a minute and a half.
 
 ## HTTPS through the cluster's ingress (optional)
 

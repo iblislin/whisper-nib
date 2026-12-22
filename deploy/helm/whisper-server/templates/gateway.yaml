@@ -164,18 +164,11 @@ spec:
             - name: SSL_CERT_FILE
               value: {{ printf "/etc/whispernib/accounts/%s" . | quote }}
             {{- end }}
-          startupProbe:
-            httpGet: {path: /health, port: accounts}
-            periodSeconds: 5
-            timeoutSeconds: 5
-            failureThreshold: 12
-          readinessProbe:
-            httpGet: {path: /health, port: accounts}
-            periodSeconds: 10
-            timeoutSeconds: 5
-            failureThreshold: 3
+          # Liveness only: a hung account service is restarted, and nothing about its health
+          # decides whether the pod gets traffic.
           livenessProbe:
             httpGet: {path: /health, port: accounts}
+            initialDelaySeconds: 15
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
@@ -207,13 +200,17 @@ spec:
               - key: {{ $v.backendKey.key | quote }}
                 path: backend_key
         {{- if $a.enabled }}
+        # optional: a Secret that is missing must not keep the pod, and the gateway with it, from
+        # starting. The account service still refuses to start without its files.
         - name: accounts-config
           secret:
             secretName: {{ $a.config.existingSecret | quote }}
+            optional: true
             defaultMode: 0440
         - name: accounts-session
           secret:
             secretName: {{ $a.sessionSecret.existingSecret | quote }}
+            optional: true
             defaultMode: 0440
             items:
               - key: {{ $a.sessionSecret.key | quote }}
@@ -230,6 +227,12 @@ metadata:
     {{- include "ws.labels" (list . "gateway") | nindent 4 }}
 spec:
   type: {{ $g.service.type }}
+  {{- if $a.enabled }}
+  # A pod is ready only when every container is, and the account service shares this pod. So
+  # that a broken sign-in does not take transcription down, the gateway's Service sends to the
+  # pod whether or not it is ready. There is one replica: nowhere else to send a request anyway.
+  publishNotReadyAddresses: true
+  {{- end }}
   selector:
     {{- include "ws.selector" (list . "gateway") | nindent 4 }}
   ports:

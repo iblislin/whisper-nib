@@ -314,6 +314,22 @@ class RenderedSecurityTests(unittest.TestCase):
         for claim in claims:
             self.assertEqual(claim['metadata']['annotations']['helm.sh/resource-policy'], 'keep')
 
+    def test_the_account_service_does_not_decide_whether_the_gateway_gets_traffic(self):
+        objects = golden('full')
+        accounts = container(objects, 'whisper-server-gateway', 'accounts')
+        self.assertNotIn('readinessProbe', accounts)
+        self.assertNotIn('startupProbe', accounts)          # it gates readiness too
+        self.assertIn('livenessProbe', accounts)            # still restarted when it hangs
+        self.assertIs(objects[('Service', 'whisper-server-gateway')]['spec']
+                      ['publishNotReadyAddresses'], True)
+        self.assertNotIn('publishNotReadyAddresses',
+                         golden('default')[('Service', 'whisper-server-gateway')]['spec'])
+        volumes = {v['name']: v for v in objects[('Deployment', 'whisper-server-gateway')]
+                   ['spec']['template']['spec']['volumes']}
+        for name in ('accounts-config', 'accounts-session'):
+            self.assertIs(volumes[name]['secret']['optional'], True, name)
+        self.assertNotIn('optional', volumes['backend-key']['secret'])
+
     def test_the_probes_are_the_images_health_checks(self):
         objects = golden('full')
         for deployment, name, port in (('whisper-server-gateway', 'gateway', 8000),
@@ -322,7 +338,9 @@ class RenderedSecurityTests(unittest.TestCase):
             self.assertEqual(c['ports'][0]['containerPort'], port)
             dockerfile = read(os.path.join(REPO, 'deploy', 'images', name, 'Dockerfile'))
             self.assertIn(f"http://127.0.0.1:{port}/health", dockerfile)
-            for probe in ('startupProbe', 'readinessProbe', 'livenessProbe'):
+            probes = ('livenessProbe',) if name == 'accounts' else (
+                'startupProbe', 'readinessProbe', 'livenessProbe')
+            for probe in probes:
                 self.assertEqual(c[probe]['httpGet']['path'], '/health', (name, probe))
         backend = container(objects, 'whisper-server-backend', 'backend')
         self.assertIn("create_connection(('127.0.0.1', 8000)",
