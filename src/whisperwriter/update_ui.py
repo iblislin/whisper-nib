@@ -46,6 +46,7 @@ from PySide6.QtGui import QAction
 
 from whisperwriter import icons
 from whisperwriter import install_files
+from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -958,12 +959,16 @@ class ModelController(QObject):
         """The RemoteModel of `key` from the listing, or None before it arrived."""
         if self.listing is None:
             return None
-        return next((r for r in self.listing.models if r.key == key), None)
+        return next((r for r in self.listing.files if r.key == key), None)
 
     def can_download(self):
         """False only for a build with no client (no token): the list says why."""
         self._ensure_client()
         return self.client is not None
+
+    def cannot_download_text(self):
+        """Why this build cannot download, or '' when it can."""
+        return '' if self.can_download() else self._cannot_download_text()
 
     # -- the listing ---------------------------------------------------------------------------
     def _ensure_client(self):
@@ -1039,11 +1044,11 @@ class ModelController(QObject):
 
     # -- verifying what is already there (rc.6 item 16) ---------------------------------------
     def _remotes(self):
-        """The models whose files are checked: the listing's, or before it arrived every
-        catalogue model (only its spec is needed to find its files)."""
+        """The models and preview adapters (#235) whose files are checked: the listing's, or before
+        it arrived every one of the catalogue (only its spec is needed to find its files)."""
         if self.listing is not None:
-            return list(self.listing.models)
-        return [models.RemoteModel(spec, None, 0) for spec in models.MODEL_ASSETS]
+            return self.listing.files
+        return [models.RemoteModel(spec, None, 0) for spec in models.downloadable_assets()]
 
     def start_checks(self):
         """Bring every row's check up to date with what is on disk (the list is shown, a
@@ -1298,6 +1303,20 @@ class ModelController(QObject):
         self.notify(title, translate('update_ui', '{file} downloaded.').format(
             file=os.path.basename(path)))
         self.on_installed(path)
+
+    # -- deleting (#232) ----------------------------------------------------------------------
+    held = None     # what the program is using (model_delete.in_use), set by main
+
+    def delete(self, key):
+        """Remove the files of the row `key` (model_delete.delete); returns the bytes freed."""
+        try:
+            return model_delete.delete(models.asset_by_key(key))
+        finally:                    # whatever is left on disk is what the row shows now
+            self._checks.pop(key, None)
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+            self.start_checks()
 
     def shutdown(self):
         """Stop the hashing and a running download (the app is quitting, a test ends)."""

@@ -27,13 +27,13 @@ DEFAULT_RING_MS = 100
 
 
 def load_wav(path):
-    """The first channel of a WAV file as 16 kHz int16, padded with silence to whole blocks.
+    """A WAV or FLAC file as 16 kHz mono int16, padded with silence to whole blocks.
 
-    Any sample rate or channel count is accepted (linear resampling, like the selftest's);
-    16 kHz mono is what the recorder expects, so that is what it is given.
+    Any sample rate or channel count is accepted (`audio_clip.read_model`); 16 kHz mono is what
+    the recorder expects, so that is what it is given.
     """
-    from whisperwriter.selftest import _read_wav
-    audio = np.asarray(_read_wav(path), dtype=np.int16)
+    from whisperwriter import audio_clip
+    audio = audio_clip.read_model(path)
     if audio.size == 0:
         raise ValueError(f'{path} contains no audio')
     short = -audio.size % BLOCK

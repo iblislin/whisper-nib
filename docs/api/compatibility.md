@@ -1,6 +1,6 @@
 # API schema compatibility rules
 
-Decided 2026-12-05. Applies to `docs/api/openapi.yaml` (the contract between the WhisperNib app
+Decided 2026-12-05. Applies to `docs/api/openapi.yaml` and `docs/api/asyncapi.yaml` (the contract between the WhisperNib app
 and its server) and, by the same logic, to the stored config schema.
 
 **Only backward compatibility is promised**: a newer server keeps serving older apps, and a newer
@@ -24,6 +24,19 @@ its reported version and tells the user to update the server.
 - Changing a default value or the meaning of an existing field.
 - Tightening a constraint, or adding an enum value to a **response** field (strict clients may
   reject it; adding one to a request field is compatible).
+
+## The streaming preview (`asyncapi.yaml`)
+
+The messages of the preview stream have a version of their own, the protocol id in
+`streaming_preview.protocol` of `GET /v1/capabilities` (`whispernib-realtime-preview.v1`). The rules
+above apply to it with "a new protocol id" in place of "a minor bump": a compatible change keeps the
+id, a breaking one gets a new id, and a client that does not know the id has no preview. A server
+without the route or without the object has no preview either; that is never an error. No release
+implements the stream yet, so until the first one does the document may still change.
+
+`tests/contract/test_asyncapi_contract.py` checks the document against AsyncAPI's own schema and its
+examples against the message schemas. oasdiff reads OpenAPI only: a change of `asyncapi.yaml` is
+reviewed by hand.
 
 ## Upgrade order: server first (always)
 

@@ -45,10 +45,10 @@ class InkOverhang:
     ink margin on every side. Its size hints are the slot's, so no layout sees the difference; what
     the margin holds is painted over the padding around the slot.
 
-    Qt calls these overrides in the middle of a layout pass, where an exception ends the process
-    (PySide leaves it set and the next override crashes). So they only do sums on constants, and no
-    name of this class may hide one of the widget's: the first draft had a method `margins`, which
-    is a tuple in fomantic-qt's BoxWidget."""
+    Qt calls these overrides in the middle of a layout pass, where an exception ends the process: PySide
+    6.12.1 then takes a reference too many from the override functions of the other widgets of the
+    pass, until one is freed. So they only do sums on constants, and no name of this class may hide
+    one of the widget's: the first draft had a method `margins`, a tuple in fomantic-qt's BoxWidget."""
 
     _fitted = QRect()       # the geometry `_fit` gave, to tell a layout's own from it
     _fitting = False

@@ -38,7 +38,7 @@ import json
 import os
 import threading
 
-from whisperwriter import decode_log, training_exclusion
+from whisperwriter import audio_clip, decode_log, training_exclusion
 
 WRITE_LOCK = threading.RLock()
 
@@ -57,7 +57,7 @@ class FileChanged(OSError):
 
 def _is_bare_wav(name):
     return isinstance(name, str) and bool(name) and os.path.basename(name) == name \
-        and name not in ('.', '..') and name.endswith('.wav')
+        and name not in ('.', '..') and audio_clip.is_clip_name(name)
 
 
 def _read_stat(path):

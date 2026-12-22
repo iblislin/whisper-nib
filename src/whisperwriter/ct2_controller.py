@@ -29,6 +29,7 @@ import threading
 from PySide6.QtCore import QObject, Signal
 
 from whisperwriter import ct2_models
+from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import translate
@@ -342,6 +343,20 @@ class Ct2ModelController(QObject):
         self.notify(title, translate('update_ui', '{file} downloaded.').format(
             file=spec.name if spec else key))
         self.on_installed(path)
+
+    # -- deleting (#232) ------------------------------------------------------------------------
+    held = None     # what the program is using (model_delete.in_use), set by main
+
+    def delete(self, key):
+        """Remove the files of the row `key` (model_delete.delete); returns the bytes freed."""
+        try:
+            return model_delete.delete(ct2_models.spec_of(key))
+        finally:                    # whatever is left on disk is what the row shows now
+            self._checks.pop(key, None)
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+            self.start_checks()
 
     def shutdown(self):
         """Stop the hashing and a running download (the app is quitting, a test ends)."""

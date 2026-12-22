@@ -45,6 +45,9 @@ Accepts the real server's start flags (-m, --host, --port, -t, -ng, -vm, ...) pl
                   holds every /stream request while that file exists, {"garble_feed": N} answers the
                   Nth feed with text that is not JSON, {"cancel_s": N} answers a cancel that late,
                   {"first_step_ms": N} is the time the take's first step claims
+    info_while    path: GET /stream/info is not answered while that file exists (a slow computer);
+                  every such request is recorded
+    info_dies     bool: GET /stream/info kills the process
     infer_while   path: a non-probe /inference runs while that file exists, and its end is recorded
     exit_plain_gpu bool: exit with status 6 when started on a GPU without --stream-adapter
     progress      list[int]: percentages printed to stderr, one per decoding window of a non-probe
@@ -311,6 +314,12 @@ def main():
                 else:
                     self._send(200, '{"status":"ok"}', 'application/json')
             elif self.path == '/stream/info' and info is not None:
+                if control.get('info_while'):
+                    record({'info_asked': time.monotonic()})
+                while control.get('info_while') and os.path.exists(control['info_while']):
+                    time.sleep(0.01)
+                if control.get('info_dies'):
+                    os._exit(3)
                 self._send(200 if info['status'] == 'ready' else 503, json.dumps(info),
                            'application/json')
             else:
@@ -380,7 +389,12 @@ def main():
 
     host = arg(argv, '--host', default='127.0.0.1')
     port = int(arg(argv, '--port', default='8080'))
-    server = ThreadingHTTPServer((host, port), Handler)
+    try:
+        server = ThreadingHTTPServer((host, port), Handler)
+    except OSError:     # another process took the port meanwhile: the words of v1.9.6's server.cpp
+        record({'lost_port': port, 'pid': os.getpid()})
+        err(f"\ncouldn't bind to server socket: hostname={host} port={port}\n")
+        sys.exit(1)
     sys.stderr.write(f'whisper server listening at http://{host}:{port}\n')
     sys.stderr.flush()
     server.serve_forever()

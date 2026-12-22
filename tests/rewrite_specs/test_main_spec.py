@@ -87,6 +87,9 @@ class Base(unittest.TestCase):
         cm = ConfigManager()
         cm.schema = cm.load_config_schema()
         cm.config = cm.load_default_config()
+        # #235: with the preview on, status_facts() starts a worker that nobody joins here, and it
+        # reads what the NEXT test has patched; tests/test_preview_needs.py tests that worker
+        cm.config['misc']['whisper_stream_preview'] = False
         self.cm = cm
         self.console = []
         self.out = io.StringIO()

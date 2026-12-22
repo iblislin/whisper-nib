@@ -148,7 +148,7 @@ def ct2_decoder(args):
 
 
 def run(args):
-    import soundfile as sf
+    from whisperwriter import audio_clip
     manifest = load_manifest(args.manifest)
     if args.arm == 'app':
         decode = app_decoder(args, vad=True)
@@ -163,9 +163,7 @@ def run(args):
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as out:
             for m in manifest:
-                audio, rate = sf.read(os.path.join(args.root, m['file']), dtype='int16')
-                if audio.ndim != 1 or rate != 16000:
-                    raise SystemExit('%s: expected 16 kHz mono, got %d Hz shape %s' % (m['id'], rate, audio.shape))
+                audio = audio_clip.read_model(os.path.join(args.root, m['file']))
                 raw, hyp = decode(audio)
                 row = {'id': m['id'], 'group': m['group'], 'private': bool(m.get('private')),
                        'raw': raw, 'hyp': hyp}

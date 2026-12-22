@@ -31,13 +31,14 @@ sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot  # noqa: E402
-from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget  # noqa: E402
 
 APP = QApplication.instance() or QApplication(sys.argv)
 
 from whisperwriter import prompt_budget, result_thread, transcription_timing  # noqa: E402
 from whisperwriter.ui import audio_export_job  # noqa: E402
 from whisperwriter.ui import label_stats as ls  # noqa: E402
+from whisperwriter.ui import preview_needs  # noqa: E402
 from whisperwriter.ui import status_page as sp  # noqa: E402
 from whisperwriter.ui import token_budget  # noqa: E402
 from whisperwriter.ui.widgets import worker_relay  # noqa: E402
@@ -353,6 +354,28 @@ class TheWorkerHoldsNoWidget(unittest.TestCase):
                 meter_factory=lambda: mock.Mock(spec=['sample'], sample=work))
             sampler.request()
             return sampler
+        self.assertTrue(self.dropped_during_work(build))
+
+    def test_the_previews_message_dropped_while_it_looks_is_destroyed_at_once(self):   # #235
+        class Window(QWidget):
+            settings = {}
+
+            @staticmethod
+            def shown_value(_path):
+                return None
+
+        def build(work):
+            window = Window()
+            field = QWidget(window)
+            QVBoxLayout(field)
+            window.show()
+            patcher = mock.patch.object(preview_needs.preview, 'need', work)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            panel = preview_needs.PreviewNeeds(mock.Mock(window=window, field=field))
+            panel.window_kept = window      # the panel alone is dropped with everything it holds
+            panel.read()
+            return panel
         self.assertTrue(self.dropped_during_work(build))
 
     def test_an_audio_export_dropped_while_it_runs_is_destroyed_at_once(self):  # #134

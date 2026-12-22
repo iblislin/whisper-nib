@@ -101,13 +101,14 @@ class Modal(fomantic_modal.Modal):
         self.phaseChanged.connect(self._phase_changed)
 
     # actions -------------------------------------------------------------------------------
-    def add_action(self, text, role=REJECT, primary=False):
+    def add_action(self, text, role=REJECT, primary=False, *, variant=None, default=False):
         """A button in the actions bar; clicking it closes the modal with `role` ('accept'
         accepts, anything else rejects; `clicked_role()` says which). The primary one is a
-        primary button and takes the keyboard."""
-        button = self.add_button(text, 'primary' if primary else 'default')
+        primary button and takes the keyboard; `default` gives the keyboard to a button that is
+        not primary (「取消」 beside a destructive one), and `variant` names another look ('red')."""
+        button = self.add_button(text, variant or ('primary' if primary else 'default'))
         button.clicked.connect(lambda _checked=False, r=role: self.finish_with(r))
-        if primary:
+        if primary or default:
             self._primary = button
             self.set_default_button(button)
         self._refit()
