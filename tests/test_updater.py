@@ -1819,6 +1819,7 @@ class CiSteps(unittest.TestCase):
                 'chime_found': True,                               # required since rc.6 (item 14)
                 'token_probe': 'Claude Code, glab snippet, MCP', 'token_probe_count': 11,   # (item 5)
                 'keyring_backend': 'WinVaultKeyring', 'keyring_roundtrip': True,   # (#48)
+                'accessibility': {'starts': True, 'generated': []},                # (#85)
                 'skill_files': self.ci.repo_skill_files(),
                 'skill_export_ok': True, 'skill_export_error': None, 'skill_export_cr': 0,   # #126
                 'skill_export_entries': self.ci.repo_skill_files(), 'skill_export_stamped': True,

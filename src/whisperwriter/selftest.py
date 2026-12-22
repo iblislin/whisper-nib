@@ -299,6 +299,25 @@ def add_keyring(report):
           f'round trip {report["keyring_roundtrip"]}', flush=True)
 
 
+def add_accessibility(report):
+    """#85: the backend of the exact replacement (UI Automation, through comtypes) comes up in the
+    frozen app, and nothing was generated for it: `comtypes.client` would write modules into
+    `_internal/comtypes/gen`, inside the install folder. Names no window and reads no text. CI fails
+    a build whose backend does not start or that generated something (ci.check_accessibility)."""
+    from whisperwriter import app_paths
+    from whisperwriter.accessibility.replacer import Replacer
+    replacer = Replacer()
+    try:
+        starts = replacer.starts()
+    finally:
+        replacer.close()
+    generated = sorted(m for m in ('comtypes.client', 'comtypes.gen') if m in sys.modules)
+    if app_paths.is_frozen() and os.path.exists(os.path.join(app_paths.bundle_dir(), 'comtypes')):
+        generated.append('_internal/comtypes')      # the package itself is inside the executable
+    report['accessibility'] = {'starts': starts, 'generated': generated}
+    print(f'selftest: accessibility backend starts: {starts}, generated: {generated}', flush=True)
+
+
 def add_library_held(report):
     """#130: whether this process keeps base_library.zip open. It must not: Windows Installer can
     then replace it only at a restart (install_files.py). Called after add_keyring, which
@@ -391,6 +410,7 @@ def run(args):
     add_fomantic(report)
     add_skill(report)
     add_keyring(report)
+    add_accessibility(report)
     add_library_held(report)
     ConfigManager.initialize()
     if args.no_gpu:

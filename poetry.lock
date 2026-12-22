@@ -235,6 +235,19 @@ files = [
 ]
 
 [[package]]
+name = "comtypes"
+version = "1.5.0"
+description = "Pure Python COM package"
+optional = false
+python-versions = ">=3.9"
+groups = ["windows"]
+markers = "sys_platform == \"win32\""
+files = [
+    {file = "comtypes-1.5.0-py3-none-any.whl", hash = "sha256:c648ed3b243b1eb3b7cb893a873d1b35104ca1c8922061f4b1efafeb255bacb5"},
+    {file = "comtypes-1.5.0.tar.gz", hash = "sha256:831ddb867bc17bc89cac525b4f32132ebd4bef1ffe6432406ec9f5d858c1a122"},
+]
+
+[[package]]
 name = "cryptography"
 version = "51.0.1"
 description = "cryptography is a package which provides cryptographic recipes and primitives to Python developers."
@@ -2436,4 +2449,4 @@ dev = ["psutil", "unittest2"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.14,<3.15"
-content-hash = "52703b3b137720b25723a8fd51f44ac4e9fd40c5f03be43af81130926b9b749b"
+content-hash = "47d5c9163b7218e12fffbe7b990a15f838f161ee3c01d931570f0dae74562832"

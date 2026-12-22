@@ -642,5 +642,23 @@ class CredentialStorePackages(unittest.TestCase):
             self.assertTrue(entry.texts, entry)
 
 
+class Comtypes(unittest.TestCase):
+    """#85: comtypes (MIT; its wheel carries LICENSE.txt in dist-info/licenses) is in the MSI, so in
+    its notices, and in nothing for Linux. It cannot be imported on Linux and is not installed there:
+    its text is collected by `ci.py notices` on the Windows runner, which fails without one."""
+
+    def locked(self, system):
+        with open(os.path.join(REPO, 'packaging', system, 'requirements.txt'), encoding='utf-8') as f:
+            return f.read()
+
+    def test_the_msi_lists_it_and_the_appimage_does_not_know_it(self):
+        self.assertIn(('comtypes', '1.5.0'), notices.lock_packages(self.locked('windows')))
+        self.assertIn('jeepney', self.locked('linux'), 'control')
+        self.assertNotIn('comtypes', self.locked('linux'))
+
+    def test_it_needs_no_fallback_text(self):
+        self.assertNotIn('comtypes', notices.FALLBACKS)
+
+
 if __name__ == '__main__':
     unittest.main()

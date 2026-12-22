@@ -199,6 +199,9 @@ hiddenimports = [
     'whisperwriter.key_health', 'whisperwriter.ui.api_account',
     'keyring.backends.Windows', 'win32ctypes.pywin32.pywintypes', 'win32ctypes.pywin32.win32cred',
     'jaraco.classes', 'jaraco.functools', 'jaraco.context', 'more_itertools',
+    # #85: the exact replacement of a correction, imported inside functions while the setting is on
+    'whisperwriter.accessibility.replacer', 'whisperwriter.accessibility.uia',
+    'whisperwriter.accessibility.uia_com', 'comtypes',
 ]
 
 excludes = [
@@ -208,6 +211,9 @@ excludes = [
     'faster_whisper', 'ctranslate2', 'torch', 'onnxruntime', 'av', 'huggingface_hub',
     # Linux-only or unused
     'evdev', 'Xlib', 'tkinter', 'matplotlib', 'IPython',
+    # #85: comtypes.client writes the modules it generates into <install folder>\_internal\comtypes\gen.
+    # accessibility/uia_com.py does without it; left out, nothing can bring it back unnoticed.
+    'comtypes.client', 'comtypes.gen', 'comtypes.server', 'comtypes.test', 'comtypes.tools',
     # The GUI is PySide6 (QtCore, QtGui, QtWidgets, QtNetwork). Never let an unused PySide6
     # module that something imports opportunistically into the bundle. (A second Qt binding
     # cannot get in: the hash-locked requirements.txt installs none, and PyInstaller itself
