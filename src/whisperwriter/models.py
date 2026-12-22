@@ -102,8 +102,8 @@ MODEL_ASSETS = (
 # (`is_model_name`), so one in the models folder is never taken for a model.
 AdapterAsset = collections.namedtuple('AdapterAsset', 'round file')
 ADAPTER_ASSETS = (
-    AdapterAsset('r7.1', 'r7.1-blockcausal1-adapter.gguf'),
-    AdapterAsset('r6', 'r6-blockcausal1-adapter.gguf'),
+    AdapterAsset('r7.1', 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'),
+    AdapterAsset('r6', 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf'),
 )
 
 

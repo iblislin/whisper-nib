@@ -32,8 +32,8 @@ Q8 = 'ggml-whisper-turbo-zhtw-r7.1-q8_0.bin'
 F16 = 'ggml-whisper-turbo-zhtw-r7.1-f16.bin'
 R6_Q8 = 'ggml-whisper-turbo-zhtw-r6-q8_0.bin'
 R4_Q8 = 'ggml-whisper-turbo-zhtw-r4-q8_0.bin'
-ADAPTER = 'r7.1-blockcausal1-adapter.gguf'
-R6_ADAPTER = 'r6-blockcausal1-adapter.gguf'
+ADAPTER = 'whisper-turbo-zhtw-r7.1-blockcausal1-adapter.gguf'       # as published
+R6_ADAPTER = 'whisper-turbo-zhtw-r6-blockcausal1-adapter.gguf'
 VULKAN = ['ggml_vulkan: 0 = Some Card (driver) | uma: 0 | fp16: 1']
 
 
