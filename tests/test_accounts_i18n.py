@@ -259,6 +259,10 @@ class StackedCssTest(unittest.TestCase):
         narrow = css.split('.app-shell { flex-direction', 1)[1]    # inside the phone's @media
         self.assertIn('content: attr(data-label);', narrow)
         self.assertIn('.ui.table.app-stack > thead { display: none; }', narrow)
+        # at every width: a status label never breaks, and a table cut at an edge shows it
+        wide = css.split('@media (max-width: 767px) { html', 1)[1].split('.app-shell {', 1)[1]
+        self.assertIn('.app-pane .ui.label { white-space: nowrap; }', wide)
+        self.assertIn('rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0)) right', wide)
 
 
 class SwitchTest(PagesCase):

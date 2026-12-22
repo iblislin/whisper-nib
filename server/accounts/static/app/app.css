@@ -179,12 +179,29 @@ body, h1, h2, h3, h4, h5, input, textarea, button,
 /* a wide table scrolls inside its own box instead of stretching the page (Fomantic's stacked
    form of a table on a narrow screen is switched off with `unstackable`; below 768 px the pages'
    own stacked form, `app-stack` at the end of this file, takes its place) */
-.app-scroll { overflow-x: auto; margin: 1em 0; }
-.app-scroll > .ui.table { margin: 0; }
+/* where a table is wider than its box, a shadow at the cut edge says so. CSS only: the two
+   white covers move with the content (`local`) and hide the shadows (`scroll`) of an end that is
+   already in view, so a table that fits shows neither. The table and its head are transparent
+   for the shadows to be seen. */
+.app-scroll {
+  overflow-x: auto;
+  margin: 1em 0;
+  background:
+    linear-gradient(to right, #FFFFFF 40%, rgba(255, 255, 255, 0)) left / 3em 100% no-repeat local,
+    linear-gradient(to left, #FFFFFF 40%, rgba(255, 255, 255, 0)) right / 3em 100% no-repeat local,
+    linear-gradient(to right, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0)) left / 1.5em 100% no-repeat scroll,
+    linear-gradient(to left, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0)) right / 1.5em 100% no-repeat scroll,
+    #FFFFFF;
+}
+.app-scroll > .ui.table { margin: 0; background: transparent; }
+.app-scroll > .ui.table > thead > tr > th { background: rgba(0, 0, 50, 0.025); }
+.app-pane .ui.label { white-space: nowrap; }
+/* the twelve columns of the server summary fit a 1280 px window */
+.app-scroll > #usage-summary th,
+.app-scroll > #usage-summary td { padding-left: 0.3em; padding-right: 0.3em; }
 /* a Chinese heading breaks between words, never into a column of single characters; the period
    of a usage table stays on one line */
 .app-scroll > .ui.table th { word-break: keep-all; }
-.app-scroll > .ui.table .ui.label { white-space: nowrap; }
 .app-scroll > #usage-summary td:first-child,
 .app-scroll > #usage-mine td:first-child { white-space: nowrap; }
 
