@@ -40,6 +40,7 @@ sys.path[:0] = [os.path.join(repo, 'src'), os.path.join(repo, 'tools')]
 import tab_switch_probe as probe  # noqa: E402
 
 root = tempfile.mkdtemp(prefix='ink-stress-')
+tempfile.tempdir = root     # what the scenes make goes with it: os._exit cleans nothing up
 probe.shared.isolate_environment(root)
 os.environ['QT_QPA_PLATFORM'] = probe.shared.offscreen_platform(1.0, root)
 

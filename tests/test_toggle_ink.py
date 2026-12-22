@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sandboxed  # noqa: E402,F401
 import json
 import subprocess
+import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -153,8 +154,12 @@ class TheOverridesSurviveTheLayoutPass(unittest.TestCase):
     passes (tests/fixtures/ink_room_stress.py; run it by hand with more rounds and `--window`)."""
 
     def stress(self, *arguments):
-        return subprocess.run([sys.executable, os.path.join(REPO, 'tests', 'fixtures', 'ink_room_stress.py'),
-                               REPO, *arguments], capture_output=True, text=True, timeout=250)
+        # in a folder of its own: the control crashes, and leaves its files and perhaps a core there
+        with tempfile.TemporaryDirectory(prefix='ink-room-') as folder:
+            return subprocess.run(
+                [sys.executable, os.path.join(REPO, 'tests', 'fixtures', 'ink_room_stress.py'), REPO,
+                 *arguments], capture_output=True, text=True, timeout=250, cwd=folder,
+                env=dict(os.environ, TMPDIR=folder, TEMP=folder, TMP=folder))
 
     def test_no_override_raises_and_none_loses_a_reference(self):
         done = self.stress('4')
