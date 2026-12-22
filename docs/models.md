@@ -120,6 +120,17 @@ under 「模型路徑」 (`ui/model_list.py`, declared by the setting's `ui(pane
    progress in the row). A model downloaded while another configured model is in use waits for
    「使用」 and 「套用」. In API mode (or another backend) the file just waits.
 
+**Deleting (#232).** A row with a file in a models directory also has a red trash button. It asks
+in a modal in which 「取消」 has the keyboard, then removes that row's files in every models
+directory, legacy names included, and says for a few seconds what was freed. One function does it,
+`model_delete.delete`, and only for names the catalogue knows (for a CT2 row, the files of
+`CT2_FILES` in `ct2/<key>`; the folder goes only when empty). Nothing in the install folder or at a
+path of the user's own is touched. The button is greyed, with the reason, for the model in use
+(the settings', the path field's, or the running engine's), the adapter the live preview uses, a
+model a profile selects, and while the file is hashed. Deleting the last model of a round offers to
+delete that round's adapter too. The full MSI's model and adapter are ordinary files of the models
+folder, so they can be deleted; the next install of a full MSI brings them back.
+
 Under the table: 「下載位置：<models folder>」 and 「開啟資料夾」 (created first when missing). A source
 run downloads like an installed build (#154): the models releases are public and need no token, and
 the client is `updater.client_from_environment`, which no longer asks for a frozen build (that gate

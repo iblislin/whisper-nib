@@ -46,6 +46,7 @@ from PySide6.QtGui import QAction
 
 from whisperwriter import icons
 from whisperwriter import install_files
+from whisperwriter import model_delete
 from whisperwriter import models
 from whisperwriter import updater
 from whisperwriter.i18n import QT_TRANSLATE_NOOP, translate
@@ -1302,6 +1303,20 @@ class ModelController(QObject):
         self.notify(title, translate('update_ui', '{file} downloaded.').format(
             file=os.path.basename(path)))
         self.on_installed(path)
+
+    # -- deleting (#232) ----------------------------------------------------------------------
+    held = None     # what the program is using (model_delete.in_use), set by main
+
+    def delete(self, key):
+        """Remove the files of the row `key` (model_delete.delete); returns the bytes freed."""
+        try:
+            return model_delete.delete(models.asset_by_key(key))
+        finally:                    # whatever is left on disk is what the row shows now
+            self._checks.pop(key, None)
+            self._errors.pop(key, None)
+            self.stateChanged.emit()
+            self.rowChanged.emit(key)
+            self.start_checks()
 
     def shutdown(self):
         """Stop the hashing and a running download (the app is quitting, a test ends)."""
