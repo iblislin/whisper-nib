@@ -352,6 +352,13 @@ class Download(unittest.TestCase):
         self.assertIn('問題', hc.load_cedict(path).readings)
         self.assertEqual(hc.ensure_cedict(target, 'file:///nowhere/at/all.gz'), path)
 
+    def test_the_dictionary_is_unpacked_in_one_piece(self):
+        # Read line by line through gzip.open it took 11 s instead of 2.6 s beside a busy GUI
+        # thread: the interpreter lock is given away at every small read.
+        path = hc.ensure_cedict(os.path.join(self.tmp, 'dictionaries'), self.source(CEDICT_LINES))
+        with mock.patch.object(gzip, 'open', side_effect=AssertionError('read in small pieces')):
+            self.assertIn('問題', hc.load_cedict(path).readings)
+
     def test_a_truncated_download_leaves_no_dictionary(self):
         target = os.path.join(self.tmp, 'dictionaries')
         with self.assertRaises((OSError, EOFError)):

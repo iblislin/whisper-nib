@@ -219,9 +219,14 @@ def parse_cedict(lines):
 
 def load_cedict(path):
     """A Lexicon from a CC-CEDICT file (plain or .gz), as MDBG publishes it."""
-    opener = gzip.open if path.endswith('.gz') else open
-    with opener(path, 'rt', encoding='utf-8') as f:
-        return Lexicon(parse_cedict(f))
+    with open(path, 'rb') as f:
+        data = f.read()
+    if path.endswith('.gz'):
+        # All at once, never line by line through gzip.open: that gives the interpreter lock away
+        # at each of its thousands of small reads, and beside a busy GUI thread it waited 5 ms to
+        # get it back every time (measured: 11 s instead of 2.6 s).
+        data = gzip.decompress(data)
+    return Lexicon(parse_cedict(data.decode('utf-8').splitlines()))
 
 
 # -- spans --------------------------------------------------------------------------------------
