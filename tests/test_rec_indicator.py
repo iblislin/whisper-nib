@@ -29,7 +29,10 @@ def setUpModule():  # noqa: N802
     `misc.playful_status_text` from the loaded configuration, which another module of the same
     process may have loaded (default: on); pin it off here. The playful look is tested in
     test_status_phrases.py and test_label_font.py. They also pin the normal `record` icon, so
-    the date is pinned to a day outside the Dec 20-30 Christmas icons (#82, test_seasonal_icon.py)."""
+    the date is pinned to a day outside the Dec 20-30 Christmas icons (#82, test_seasonal_icon.py).
+    The sizes are the reference ones (#253; test_label_scale.py has the others)."""
+    from label_scale_support import reference_label_size
+    reference_label_size()
     from whisperwriter import seasonal
     from whisperwriter.ui.rec_indicator import RecIndicator
     patcher = mock.patch.object(RecIndicator, '_configured_playful', staticmethod(lambda: False))

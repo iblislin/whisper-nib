@@ -28,8 +28,10 @@ _TODAY = []
 
 def setUpModule():  # noqa: N802
     """The preview asserts the normal `record` icon: pin the date outside the Dec 20-30
-    Christmas icons (#82)."""
+    Christmas icons (#82), and the label's size to the reference one (#253)."""
     import datetime
+    from label_scale_support import reference_label_size
+    reference_label_size()
     from whisperwriter import seasonal
     patcher = mock.patch.object(seasonal, 'today', lambda: datetime.date(2026, 6, 15))
     patcher.start()
