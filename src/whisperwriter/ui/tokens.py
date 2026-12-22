@@ -285,6 +285,12 @@ FIELD_BAR_EM = 0.25                      # the unapplied-change bar at a field's
 LABEL_ICON_GAP_EM = 0.75                # label.css `.ui.label > .icon { margin: 0 .75em 0 0 }`
 ABSOLUTE_RADIUS_PX = 4                   # site.variables @absoluteBorderRadius, at the 14 px rem
 BADGE_MARGIN_EM = 12 / 14                # below the screen's top edge; ours (the old 12 px)
+# The floating label follows the height of its screen (#253, ui/label_scale.py): its sizes above
+# were chosen on a 2560x1440 screen at 100 %, so that height is a factor of 1. The factor never
+# goes below LABEL_SCALE_MIN: the label's text is twice the base font (rec_indicator.FONT_SCALE),
+# so a half is the base font itself, the size of every other text of the program.
+LABEL_SCALE_REFERENCE_PX = 1440          # logical px
+LABEL_SCALE_MIN = 0.5
 # Transcribing: the logo glyph engraved in Semantic's @lightTextColor (= LIGHT_TEXT)
 ENGRAVE_INK = LIGHT_TEXT
 # The floating label's progress bar is carved into the label like the logo (0.3.0 #60, user

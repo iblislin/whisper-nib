@@ -23,6 +23,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'src'))
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+import numpy as np
+import soundfile as sf
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -141,6 +143,23 @@ class PlayerCase(unittest.TestCase):
         write_wav(odd, [0] * 100, sampwidth=1)
         self.assertFalse(self.player.setSource(odd))
         self.assertTrue(self.player.errorString())
+
+    def test_an_original_quality_clip_reaches_the_device_unchanged(self):
+        # #247: 12 kHz is above what a 16 kHz copy can hold, and the two channels stay apart
+        rate = 48000
+        left = np.rint(9000 * np.sin(2 * np.pi * 12000 * np.arange(rate // 10) / rate + 0.5))
+        samples = np.stack((left, np.arange(len(left))), axis=1).astype('<i2')
+        path = os.path.join(self._tmp.name, 'original.flac')
+        sf.write(path, samples, rate, subtype='PCM_16')
+        self.assertTrue(self.player.setSource(path))
+        self.assertEqual(self.player.duration(), 100)
+        self.player.play()
+        stream = self.streams[0]
+        self.assertEqual((stream.samplerate, stream.channels), (rate, 2))
+        sent = stream.pump(len(samples))
+        self.assertEqual(sent, samples.tobytes())
+        spectrum = np.abs(np.fft.rfft(np.frombuffer(sent, '<i2')[::2]))
+        self.assertEqual(int(np.argmax(spectrum)) * 10, 12000)
 
     def test_a_good_source_after_a_bad_one_clears_the_error(self):
         self.player.setSource(os.path.join(self._tmp.name, 'gone.wav'))

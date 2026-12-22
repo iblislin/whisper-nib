@@ -30,22 +30,14 @@ import argparse
 import json
 import os
 import sys
-import wave
 
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src'))
 
-from whisperwriter import whisper_stream  # noqa: E402
+from whisperwriter import audio_clip, whisper_stream  # noqa: E402
 
 FRAME = whisper_stream.SAMPLE_RATE * 30 // 1000
-
-
-def read_wav(path):
-    with wave.open(path, 'rb') as w:
-        if w.getframerate() != whisper_stream.SAMPLE_RATE or w.getsampwidth() != 2 or w.getnchannels() != 1:
-            raise SystemExit(f'{path}: 16 kHz mono 16-bit wav expected')
-        return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).copy()
 
 
 def load_engine(device):
@@ -174,7 +166,7 @@ def main():
     parser.add_argument('--device', choices=('cpu', 'cuda'), default='cpu')
     args = parser.parse_args()
     engine = load_engine(args.device)
-    audio = read_wav(args.wav)
+    audio = audio_clip.read_model(args.wav)
     cut_after = float(engine.rule.get('cut_after', whisper_stream.CUT_AFTER))
     events = capture(engine, audio, args.mode, args.latency, cut_after)
     with open(args.out, 'w', encoding='utf-8') as f:
