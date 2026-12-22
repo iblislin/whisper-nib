@@ -54,7 +54,7 @@ from whisperwriter.ui.widgets.colour import qcolor  # noqa: E402
 from whisperwriter.ui.widgets.slider import LabeledSlider  # noqa: E402
 from whisperwriter.ui.widgets.modal import REJECT, Modal  # noqa: E402
 from whisperwriter.ui.widgets.tip_body import BULLET  # noqa: E402
-from whisperwriter.ui.widgets.toggle import Toggle  # noqa: E402
+from whisperwriter.ui.widgets.toggle import InkColumn, InkRoom, Toggle  # noqa: E402
 from whisperwriter.ui.stylesheet import ROLE  # noqa: E402
 from whisperwriter.ui import setting_actions  # noqa: E402
 from whisperwriter.ui import settings_widgets  # noqa: E402
@@ -570,9 +570,9 @@ class Setting:
         """Under a model-scoped setting: where its value comes from, a toggle 「只用於目前的模型」
         and 「改回所有模型的值」. Both act at once (and save): the value itself is edited and
         applied as any other."""
-        line = QWidget()
+        line = InkRoom()
         line.setObjectName(f'{self.prefix}_scope')
-        layout = QVBoxLayout(line)
+        layout = InkColumn(line)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         controls = QHBoxLayout()
