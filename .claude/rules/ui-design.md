@@ -644,8 +644,10 @@ number: every unlimited field reads the same, and side-by-side fields stay align
   splits its fixed height the same way and never grows the popup. Guarded by
   `tests/test_correction_panel.py::TextAreasShareTheHeight`.
 - **The list of candidates in the correction box never takes the keyboard** (#242, dev mode only for
-  now). It is a Fomantic popup inside the window (`ui/widgets/candidate_popup.py`), not a `QMenu` or a
-  window of its own: the box keeps the focus, takes 1-9, Enter, Up, Down and Esc from its own key events
+  now). It is a Fomantic popup (`ui/widgets/candidate_popup.py`), not a `QMenu`, in a small window that
+  no platform activates. **Row 1 is always next to the word** (maintainer, 2026-12-23): the list is below
+  the word, past the edge of our window if need be; where the screen ends above it with the rows turned
+  round; one column, wholly on the screen, and on the same side as long as it is open. The box keeps the focus, takes 1-9, Enter, Up, Down and Esc from its own key events
   while the list is up, and every other key, an input method's composition included, edits the text. It
   opens for a double click or a mouse selection, never for a single click. All rows replace the one
   span that is shown as selected. Guarded by `tests/test_candidate_popup.py`.

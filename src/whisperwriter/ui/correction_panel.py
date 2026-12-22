@@ -127,6 +127,8 @@ CANDIDATE_SOUNDS = {
     'fused': QT_TRANSLATE_NOOP('correction_popup', 'run together'),
 }
 CANDIDATE_LEARNED = QT_TRANSLATE_NOOP('correction_popup', 'corrected before')
+# The second way is for an input method that takes the plain digits (Zhuyin).
+CANDIDATE_KEYS = QT_TRANSLATE_NOOP('correction_popup', '1-9 or Alt+1-9')
 CANDIDATES_LOADING = QT_TRANSLATE_NOOP('correction_popup', 'Loading the pronunciation dictionary')
 CANDIDATES_FAILED = QT_TRANSLATE_NOOP(
     'correction_popup', 'No pronunciation dictionary: the download failed')
@@ -1906,7 +1908,8 @@ class CorrectionPanel(QWidget):
             at = QTextCursor(self.edit.document())
             at.setPosition(position)
             ends.append(self.edit.cursorRect(at))
-        return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message)
+        return self.candidate_popup.open_list(ends[0].united(ends[1]), rows, message,
+                                              tr(CANDIDATE_KEYS))
 
     def _close_candidates(self):
         """Close the list and drop an answer that is still on its way."""

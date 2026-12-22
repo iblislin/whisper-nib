@@ -2024,6 +2024,10 @@ This cannot be undone.</source>
         <translation>改過</translation>
     </message>
     <message>
+        <source>1-9 or Alt+1-9</source>
+        <translation>1-9 或 Alt+1-9</translation>
+    </message>
+    <message>
         <source>Loading the pronunciation dictionary</source>
         <translation>正在載入讀音字典</translation>
     </message>

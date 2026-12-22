@@ -36,6 +36,7 @@ from whisperwriter import learned_corrections  # noqa: E402
 from whisperwriter.audio_player import AudioPlayer  # noqa: E402
 from whisperwriter.ui import correction_panel as cpn  # noqa: E402
 from whisperwriter.ui.correction_popup import CorrectionPopup  # noqa: E402
+from whisperwriter.ui.widgets import anchored_popup, candidate_popup  # noqa: E402
 from whisperwriter.ui.widgets.candidate_popup import CandidatePopup  # noqa: E402
 from wait_support import assert_within  # noqa: E402
 from test_correction_popup import FakeStream, read_jsonl, write_wav  # noqa: E402
@@ -520,8 +521,8 @@ class NoDictionary(Case):
 
 
 class InTheCorrectionWindow(Case):
-    """The Win+Q window: Esc closes the list first and the window second, and the list is a part of
-    the window (it can take neither the focus nor the activation) wherever the window is."""
+    """The Win+Q window: Esc closes the list first and the window second; the list is a window of its
+    own that can take neither the focus nor the activation, and it goes with the Win+Q window."""
 
     def build(self):
         with mock.patch.object(cpn, 'candidates_enabled', lambda: True), \
@@ -539,17 +540,55 @@ class InTheCorrectionWindow(Case):
         self.key(Qt.Key_Escape)
         self.assertFalse(self.window.isVisible())
 
-    def test_the_list_is_no_window(self):
+    def test_the_list_is_a_window_that_never_takes_the_keyboard(self):
         self.double_click(4)
         popup = self.list_open()
-        self.assertFalse(popup.isWindow())
-        self.assertIs(popup.window(), self.window)
-        self.assertEqual(popup.focusPolicy(), Qt.NoFocus)
-        self.assertEqual(popup.widget().focusPolicy(), Qt.NoFocus)
+        flags = popup.windowFlags()
+        self.assertEqual(flags & Qt.WindowType_Mask, Qt.ToolTip, 'no task bar entry')
+        for flag in (Qt.WindowDoesNotAcceptFocus, Qt.FramelessWindowHint):
+            self.assertTrue(flags & flag, flag)
+        self.assertFalse(flags & Qt.WindowTransparentForInput, 'the mouse picks')
+        self.assertTrue(popup.testAttribute(Qt.WA_ShowWithoutActivating))
+        self.assertFalse(popup.testAttribute(Qt.WA_QuitOnClose))
+        self.assertIs(popup.parentWidget(), self.window, 'it dies with the window')
+        for widget in (popup, popup.widget()):
+            self.assertEqual(widget.focusPolicy(), Qt.NoFocus)
+        self.assertTrue(self.window.isActiveWindow() and self.edit.hasFocus())
+
+    def test_it_closes_when_the_window_moves_changes_its_size_or_closes(self):
+        for change in (lambda: self.window.move(self.window.pos() + QPoint(9, 9)),
+                       lambda: self.window.setFixedHeight(self.window.height() + 9),
+                       self.window.close):
+            self.double_click(4)
+            popup = self.list_open()
+            change()
+            QApplication.processEvents()
+            self.assertFalse(popup.is_open())
+            assert_within(self, lambda: not popup.isVisible(), 'the list has faded')
+
+    def test_the_text_box_is_low_in_the_window_and_the_list_goes_past_its_edge(self):
+        # The case the maintainer met on Windows: the window in the middle of a 1080p screen.
+        screen = QRect(0, 0, 1920, 1032)
+        with mock.patch.object(anchored_popup, 'available_area', lambda *_: screen):
+            self.window.move(500, 180)
+            QApplication.processEvents()
+            self.double_click(4)
+            popup = self.list_open()
+        box = popup.screen_box()
+        self.assertFalse(popup.upwards(), 'row 1 is next to the word')
+        self.assertEqual(popup.count(), len(popup.rows()))
+        word = self.edit.viewport().mapToGlobal(self.point(4))
+        self.assertGreater(box.top(), word.y())
+        self.assertLess(box.top() - word.y(), 40)
+
+    def test_the_list_says_that_alt_and_a_digit_picks_too(self):
+        self.double_click(4)
+        self.assertEqual(self.list_open().hint(), cpn.tr(cpn.CANDIDATE_KEYS))
+        self.assertIn('Alt+1-9', cpn.CANDIDATE_KEYS)
 
 
 class Room(unittest.TestCase):
-    """The list stays inside the window and the screen, with fewer rows when it must."""
+    """Where the list goes: number 1 next to the word, wholly on the word's screen."""
     ROWS = [(f'字{n}', 'same sound') for n in range(9)]
 
     def window(self, width=500, height=700, at=QPoint(0, 0)):
@@ -566,41 +605,156 @@ class Room(unittest.TestCase):
         popup = CandidatePopup(box, cpn.panel_font())
         return window, popup
 
-    def on_screen(self, window, popup):
-        """The list's box in the window's coordinates, checked against window and screen."""
-        rect = popup.box_rect().translated(popup.pos()).toAlignedRect()
-        area = window.rect().intersected(QRect(
-            window.mapFromGlobal(window.screen().availableGeometry().topLeft()),
-            window.screen().availableGeometry().size()))
-        self.assertTrue(area.adjusted(-2, -2, 2, 2).contains(rect), (area, rect))
-        return rect
+    def open(self, popup, word, screen, rows=ROWS, **more):
+        """Open the list for the word at `word`, a QRect in screen coordinates, with the screens
+        `screen` (one QRect, or several)."""
+        screens = [screen] if isinstance(screen, QRect) else screen
 
-    def test_below_the_word_above_it_at_the_bottom_and_never_past_the_sides(self):
-        window, popup = self.window()
-        for x, y in ((10, 10), (10, 660), (470, 10), (470, 660)):
-            anchor = QRect(x, y, 20, 24)
-            self.assertTrue(popup.open_list(anchor, self.ROWS))
-            self.assertEqual(popup.count(), 9)
-            rect = self.on_screen(window, popup)
-            self.assertFalse(rect.intersects(anchor), 'the word stays in sight')
-            self.assertEqual(rect.top() > anchor.bottom(), y == 10)
+        def area(point, _widget):
+            return next(s for s in screens if s.contains(point))
+        target = popup._target
+        with mock.patch.object(anchored_popup, 'available_area', area):
+            return popup.open_list(QRect(target.mapFromGlobal(word.topLeft()), word.size()), rows,
+                                   **more)
 
-    def test_a_low_window_gets_fewer_rows_and_a_tiny_one_no_list(self):
-        window, popup = self.window(height=220)
-        self.assertTrue(popup.open_list(QRect(10, 10, 20, 24), self.ROWS))
-        self.assertLess(popup.count(), 9)
-        self.assertGreaterEqual(popup.count(), 3)
-        self.on_screen(window, popup)
-        _window, popup = self.window(height=80)
-        self.assertFalse(popup.open_list(QRect(10, 10, 20, 24), self.ROWS))
-        self.assertFalse(popup.is_open())
+    def assert_next_to(self, popup, word, screen, below):
+        """The whole list is on `screen`, on the right side of the word, row 1 nearest to it and
+        the others in order away from it."""
+        box = popup.screen_box()
+        self.assertTrue(screen.contains(box), (screen, box))
+        self.assertEqual(popup.upwards(), not below)
+        if below:
+            self.assertGreater(box.top(), word.bottom())
+        else:
+            self.assertLess(box.bottom(), word.top())
+        rows = [popup.mapToGlobal(popup.row_rect(row).center()).y()
+                for row in range(popup.count())]
+        self.assertEqual(rows, sorted(rows, reverse=not below))
+        self.assertTrue(all(box.top() < y < box.bottom() for y in rows))
+        self.assertLess(abs(rows[0] - word.center().y()), 70, 'row 1 is the nearest')
 
-    def test_a_window_half_off_the_screen(self):
-        bottom = QApplication.primaryScreen().availableGeometry().bottom()
-        window, popup = self.window(height=700, at=QPoint(0, bottom - 400))
-        self.assertTrue(popup.open_list(QRect(10, 330, 20, 24), self.ROWS))
-        rect = self.on_screen(window, popup)
-        self.assertLess(rect.bottom(), 330, 'above: below is off the screen')
+    SCREEN = QRect(0, 0, 1920, 1032)       # 1080p without its task bar
+
+    def test_below_the_word_past_the_edge_of_the_window(self):
+        window, popup = self.window(at=QPoint(400, 100))
+        word = QRect(440, 700, 34, 24)
+        self.assertTrue(self.open(popup, word, self.SCREEN))
+        self.assert_next_to(popup, word, self.SCREEN, below=True)
+        self.assertEqual(popup.count(), 9)
+        self.assertGreater(popup.screen_box().bottom(), window.geometry().bottom())
+
+    def test_above_it_turned_round_when_the_screen_ends_below(self):
+        _window, popup = self.window(at=QPoint(400, 300))
+        word = QRect(440, 900, 34, 24)
+        self.assertTrue(self.open(popup, word, self.SCREEN))
+        self.assert_next_to(popup, word, self.SCREEN, below=False)
+        self.assertEqual(popup.count(), 9)
+        self.assertEqual(popup.rows()[0][0], '字0', 'the digits stay with their candidates')
+
+    def test_the_arrows_go_as_the_eye_sees_the_rows(self):
+        _window, popup = self.window()
+        for y, one_down, one_up in ((100, 1, 8), (900, 8, 1)):
+            word = QRect(440, y, 34, 24)
+            self.open(popup, word, self.SCREEN)
+            self.assertEqual(popup.active(), 0)
+            popup.step(1)
+            self.assertEqual(popup.active(), one_down)
+            popup.step(-1)
+            popup.step(-1)
+            self.assertEqual(popup.active(), one_up)
+            popup.close_list()
+
+    def test_both_sides_short_the_one_with_more_rows(self):
+        _window, popup = self.window()
+        for screen, word, below in ((QRect(0, 0, 900, 400), QRect(40, 150, 34, 24), True),
+                                    (QRect(0, 0, 900, 400), QRect(40, 230, 34, 24), False)):
+            self.assertTrue(self.open(popup, word, screen))
+            self.assert_next_to(popup, word, screen, below)
+            self.assertLess(popup.count(), 9)
+            self.assertGreaterEqual(popup.count(), 3)
+            popup.close_list()
+        self.assertFalse(self.open(popup, QRect(40, 70, 34, 24), QRect(0, 0, 900, 160)))
+        self.assertFalse(popup.is_open(), 'no room for three rows')
+
+    def test_shifted_to_be_wholly_on_the_screen(self):
+        _window, popup = self.window()
+        for x in (0, 3, 900, 1880, 1900):
+            for y in (100, 900):
+                word = QRect(x, y, 20, 24)
+                self.assertTrue(self.open(popup, word, self.SCREEN))
+                self.assert_next_to(popup, word, self.SCREEN, below=y == 100)
+                popup.close_list()
+
+    def test_the_screen_the_word_is_on_counts(self):
+        # the second screen, at another scale, is lower and smaller in logical pixels
+        left, right = QRect(0, 0, 1920, 1032), QRect(1920, 200, 1280, 672)
+        _window, popup = self.window()
+        for word, screen, below in ((QRect(1800, 700, 34, 24), left, True),
+                                    (QRect(1960, 700, 34, 24), right, False),
+                                    (QRect(3170, 300, 20, 24), right, True)):
+            self.assertTrue(self.open(popup, word, [left, right]))
+            self.assert_next_to(popup, word, screen, below)
+            popup.close_list()
+
+    def test_it_stays_on_its_side_while_it_is_open(self):
+        _window, popup = self.window()
+        word = QRect(440, 850, 34, 24)
+        self.open(popup, word, self.SCREEN, self.ROWS[:3])
+        self.assert_next_to(popup, word, self.SCREEN, below=True)
+        self.open(popup, word, self.SCREEN)
+        self.assert_next_to(popup, word, self.SCREEN, below=True)
+        self.assertLess(popup.count(), 9, 'control: opened now, nine rows go above')
+        popup.close_list()
+        self.open(popup, word, self.SCREEN)
+        self.assert_next_to(popup, word, self.SCREEN, below=False)
+        self.open(popup, word, self.SCREEN, self.ROWS[:3])
+        self.assert_next_to(popup, word, self.SCREEN, below=False)
+
+    def test_the_line_before_a_list_is_where_the_list_will_be(self):
+        _window, popup = self.window()
+        word = QRect(440, 900, 34, 24)
+        self.open(popup, word, self.SCREEN, [], message='loading')
+        self.assertLess(popup.screen_box().bottom(), word.top())
+        self.open(popup, word, self.SCREEN)
+        self.assert_next_to(popup, word, self.SCREEN, below=False)
+        self.assertEqual(popup.count(), 9)
+
+    def test_the_hint_is_at_the_end_away_from_the_word(self):
+        _window, popup = self.window()
+        for y in (100, 900):
+            word = QRect(440, y, 34, 24)
+            self.open(popup, word, self.SCREEN, hint='keys')
+            self.assert_next_to(popup, word, self.SCREEN, below=y == 100)
+            hint = popup.widget().hint_rect()
+            self.assertFalse(any(hint.intersects(popup.widget().row_rect(r)) for r in range(9)))
+            self.assertEqual(hint.top() > popup.widget().row_rect(8).top(), y == 100)
+            popup.close_list()
+
+    def test_without_a_compositor_it_is_cut_to_its_box_and_does_not_fade(self):
+        with mock.patch.object(candidate_popup, 'needs_mask', return_value=True):
+            _window, popup = self.window()
+        for y in (100, 900):
+            self.open(popup, QRect(440, y, 34, 24), self.SCREEN)
+            self.assertEqual(popup.phase(), 'shown')
+            mask = popup.mask()
+            self.assertTrue(mask.contains(popup.box_rect().center().toPoint()))
+            self.assertFalse(mask.contains(QPoint(1, 1)), 'the margin of the shadow is not there')
+            popup.close_list()
+            self.assertEqual(popup.phase(), 'hidden')
+
+    def test_in_a_wayland_session_it_stays_inside_the_window(self):
+        with mock.patch.object(candidate_popup.QGuiApplication, 'platformName',
+                               return_value='wayland'):
+            window, popup = self.window()
+        self.assertFalse(popup.isWindow())
+        for y in (10, 660):
+            self.assertTrue(popup.open_list(QRect(10, y, 20, 24), self.ROWS))
+            box = popup.box_rect().translated(popup.pos()).toAlignedRect()
+            self.assertTrue(window.rect().contains(box))
+            self.assertEqual(popup.upwards(), y == 660)
+            self.assertFalse(popup.testAttribute(Qt.WA_TransparentForMouseEvents))
+            popup.close_list()
+            self.assertTrue(popup.testAttribute(Qt.WA_TransparentForMouseEvents), 'fading')
 
     def test_a_list_changed_in_place_is_not_animated_again(self):
         _window, popup = self.window()
@@ -613,11 +767,10 @@ class Room(unittest.TestCase):
         _window, popup = self.window()
         popup.open_list(QRect(10, 10, 20, 24), self.ROWS)
         popup.close_list()
-        self.assertFalse(popup.is_open())
-        self.assertTrue(popup.testAttribute(Qt.WA_TransparentForMouseEvents), 'fading')
+        self.assertEqual((popup.is_open(), popup.phase()), (False, 'out'))
         self.assertTrue(popup.open_list(QRect(10, 10, 20, 24), self.ROWS))
         self.assertTrue(popup.is_open())
-        self.assertFalse(popup.testAttribute(Qt.WA_TransparentForMouseEvents))
+        self.assertFalse(popup.windowFlags() & Qt.WindowTransparentForInput)
 
     def test_the_window_losing_the_activation_closes_it(self):
         window, popup = self.window()
