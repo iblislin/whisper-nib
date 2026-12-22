@@ -183,7 +183,8 @@ VAD_MISSING = QT_TRANSLATE_NOOP(
 # (whispercpp_backend.parse_options turns VAD off for a VAD model that is not a file)
 # #252
 SHIPPED_USED = QT_TRANSLATE_NOOP(
-    'diagnostics', '{path} (not found; the shipped file is used: {shipped})')
+    'diagnostics', '{path} (the file set in the configuration was not found; the shipped one is '
+                   'used: {shipped})')
 SHIPPED_WRITTEN = QT_TRANSLATE_NOOP(
     'diagnostics', '{row}. The configured file was not found, so the shipped file is used.')
 VAD_OFF_NO_FILE = QT_TRANSLATE_NOOP(
@@ -204,7 +205,9 @@ def whispercpp_file(config, key, frozen=None, executable=None):
         inside = os.path.commonpath([path, install]) == install
     except ValueError:        # another drive (Windows)
         inside = False
-    return path, os.path.isfile(path), 'bundled' if inside else 'config'
+    # #252: never waits long for a share that does not answer (this runs on the GUI thread)
+    exists = shipped_files.is_there(path, os.path.isfile) is True
+    return path, exists, 'bundled' if inside else 'config'
 
 
 def whispercpp_file_rows(config, frozen=None, executable=None):

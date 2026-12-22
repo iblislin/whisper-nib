@@ -35,6 +35,8 @@ from whisperwriter.ui.widgets.dimmer import Dimmer
 from whisperwriter.ui.widgets.loader import Loader
 from whisperwriter.ui.widgets.table import Table
 from whisperwriter.ui.widgets.detach import detach
+from whisperwriter.ui.widgets.flow_layout import FlowLayout
+from whisperwriter.ui.tokens import ACTION_GAP_EM, px
 from whisperwriter.ui import motion
 from whisperwriter.ui.stylesheet import ROLE
 from whisperwriter.ui.widgets.buttons import Button
@@ -296,7 +298,8 @@ class DiagnosticsPage(QWidget):
                           'their content; only the environment variables the program reads are '
                           'listed.'), 'count')
         layout.addWidget(intro)
-        buttons = QHBoxLayout()
+        # #252: they wrap, so that the two below never make the page wider than its viewport
+        buttons = FlowLayout(spacing=px(ACTION_GAP_EM, base))
         copy = Button(translate('app_window', 'Copy diagnostics'))
         copy.setObjectName('diagnostics_copy_button')
         copy.clicked.connect(self.copy)
@@ -317,7 +320,6 @@ class DiagnosticsPage(QWidget):
             button.setVisible(False)
             buttons.addWidget(button)
             self.shipped_buttons[key] = button
-        buttons.addStretch(1)
         layout.addLayout(buttons)
         # 0.3.0 #69: the failures come first, they are what someone opening this page is after
         self.errors = RecentErrorsBlock(

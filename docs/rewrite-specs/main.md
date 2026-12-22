@@ -276,7 +276,9 @@ Steps, in this order (the test records the order):
    resolve against the bundle directory; the program relies on being started from the repository
    (or bundle) root.
 5. `ConfigManager.initialize()`, then, except for a guest, `shipped_files.repair()` (#252: a whisper.cpp
-   path that does not exist gives way to the shipped file, before any engine is built), then `_prepare_api_key()` (#48: moves a plaintext key of an
+   path that does not exist gives way to the shipped file, before any engine is built; a failed build
+   with whisper-server missing and none shipped is notified with the missing-file text instead of
+   `ENGINE_FAILED`), then `_prepare_api_key()` (#48: moves a plaintext key of an
    earlier version into the credential store and warms the key cache; it reads the configuration
    and never raises), then `models.ensure_models_dir()` (0.2.1 #63: the models folder
    exists from the start; a failure is printed, never raised).

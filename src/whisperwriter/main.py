@@ -573,12 +573,31 @@ def _show_missing_files_notice(host):
     is missing with no shipped one to stand in is said once (shipped_files.notice_due)."""
     if getattr(host, '_shutting_down', False):
         return
-    from whisperwriter import diagnostics
-    texts = {'server_path': diagnostics.SERVER_MISSING, 'vad_model_path': diagnostics.VAD_MISSING}
     due = shipped_files.notice_due(_model_options())
     if due:
-        host.notify(TRAY_HINT_TITLE, ' '.join(diagnostics.tr(texts[key]) for key in due),
-                    lambda: host._ensure_settings_window().show_diagnostics())
+        _notify_missing_files(host, due)
+
+
+def _notify_missing_files(host, keys):
+    """One notification naming the missing files; a click opens 「診斷」."""
+    from whisperwriter import diagnostics
+    texts = {'server_path': diagnostics.SERVER_MISSING, 'vad_model_path': diagnostics.VAD_MISSING}
+    host.notify(TRAY_HINT_TITLE, ' '.join(diagnostics.tr(texts[key]) for key in keys),
+                lambda: host._ensure_settings_window().show_diagnostics())
+
+
+def _notify_engine_failure(host, error):
+    """The one notification of a failed engine build. With whisper-server missing (#252) it
+    says that, which helps more than the error of trying to start it."""
+    try:
+        keys = shipped_files.missing(_model_options())
+    except Exception as problem:  # noqa: BLE001 -- the failure must still be said
+        print(f'Looking for the whisper.cpp files failed: {problem!r}')
+        keys = []
+    if 'server_path' in keys:
+        _notify_missing_files(host, keys)
+    else:
+        host.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
 
 
 def _run_logged(what, function):
@@ -1253,7 +1272,7 @@ class WhisperWriterApp(QObject):
             error_log.report(error, stage='model_load')         # #69: the toast, the page
             log_startup_phase('engine failed')
             _tray_status_if_any(self, 'error')
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _notify_engine_failure(self, error)
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None
@@ -1436,7 +1455,7 @@ class WhisperWriterApp(QObject):
             self._engine_error = error
             error_log.report(error, stage='model_load')         # #69: the toast, the page
             _tray_status_if_any(self, 'error')
-            self.notify(TRAY_HINT_TITLE, tr(ENGINE_FAILED).format(error=error))
+            _notify_engine_failure(self, error)
             _run_logged('the model check', lambda: _begin_failure_check(self, error))
         else:
             self._engine_error = None

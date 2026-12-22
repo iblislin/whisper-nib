@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 #252: a whisper.cpp path (server_path, vad_model_path: hidden settings) that points nowhere gives
-way to the shipped file, which is written back once; with no shipped file either, the user is
-told once; Diagnostics says which and offers 「改用內附的檔案」.
+way to the shipped file. It is written back only when it named a shipped file in an install folder
+of this program; with no shipped file either, the user is told once; Diagnostics says which and
+offers 「改用內附的檔案」. A share that does not answer is never waited for long.
 
 Temporary install and configuration folders only. Run:
   QT_QPA_PLATFORM=offscreen ~/venv/whisper-nib-314/bin/python -m unittest tests.test_shipped_files
@@ -15,6 +16,8 @@ import sandboxed  # noqa: E402,F401
 import inspect
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -43,6 +46,11 @@ LINUX_SERVER = 'whisper.cpp/whisper-server'
 VAD = 'models/ggml-silero-v6.2.0.bin'
 
 
+def forget_probes():
+    for store in (shipped_files._probes, shipped_files._answers, shipped_files._silent):
+        store.clear()
+
+
 class Case(unittest.TestCase):
     """An install folder holding `SHIPS`, a configuration file, and no ConfigManager yet."""
     SHIPS = (WINDOWS_SERVER, VAD)
@@ -50,12 +58,12 @@ class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.install = os.path.join(self.tmp, 'WhisperNib')
+        self.install = os.path.join(self.tmp, 'Programs', 'WhisperNib')
         os.makedirs(self.install)
         for relative in self.SHIPS:
             self.touch(os.path.join(self.install, relative))
         # where the program was installed before it was renamed: nothing is there now
-        self.old = os.path.join(self.tmp, 'WhisperWriter')
+        self.old = os.path.join(self.tmp, 'Programs', 'WhisperWriter-zhTW')
         self.config_path = os.path.join(self.tmp, 'config.yaml')
         for target, value in (('install_dir', self.install), ('user_config_path', self.config_path),
                               ('ui_state_path', os.path.join(self.tmp, 'ui-state.json'))):
@@ -66,18 +74,19 @@ class Case(unittest.TestCase):
         self.printed = printing.start()
         self.addCleanup(printing.stop)
         self.addCleanup(setattr, ConfigManager, '_instance', ConfigManager._instance)
-        self.addCleanup(shipped_files.repaired.clear)
-        shipped_files.repaired.clear()
+        for clear in (forget_probes, shipped_files.repaired.clear):
+            clear()
+            self.addCleanup(clear)
 
     def touch(self, path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, 'wb').close()
 
-    def start(self, server=None, vad=None, vad_filter=True, **extra):
+    def start(self, server=None, vad=None, vad_filter=True):
         """Write the configuration file and initialise ConfigManager from it."""
         section = dict(server_path=server or os.path.join(self.old, WINDOWS_SERVER),
                        vad_model_path=vad or os.path.join(self.old, VAD),
-                       model_path='/m/q8.bin', threads=7, **extra)
+                       model_path='/m/q8.bin', threads=7)
         data = {config_upgrade.VERSION_KEY: config_models.SCHEMA_VERSION,
                 'model_options': {'use_api': False, 'whispercpp': section,
                                   'local': {'backend': 'whispercpp', 'vad_filter': vad_filter}},
@@ -104,6 +113,19 @@ class Case(unittest.TestCase):
 
     def options(self):
         return ConfigManager.get_config_section('model_options')
+
+    def rows(self):
+        return dict(dg.whispercpp_file_rows(ConfigManager.get_config_section()))
+
+    def assert_stood_in_for_only(self):
+        """repair() leaves the file and the value alone; this run uses the shipped files."""
+        before, value = self.raw(), self.value('vad_model_path')
+        shipped_files.repair()
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(self.value('vad_model_path'), value)
+        self.assertEqual(wcpp.parse_options(self.options())['vad_model_path'],
+                         os.path.join(self.install, VAD))
+        self.assertIn('找不到設定的檔案，改用內附的檔案', self.rows()['VAD 模型'])
 
 
 class OldInstallFolder(Case):
@@ -134,8 +156,6 @@ class OldInstallFolder(Case):
             shipped_files.repair()
         self.assertEqual(self.raw(), before)
         self.assertEqual(self.value('vad_model_path'), VAD)
-        self.assertEqual(wcpp.parse_options(self.options())['vad_model_path'],
-                         os.path.join(self.install, VAD))
 
     def test_no_configuration_file_is_created(self):
         self.start()
@@ -162,15 +182,45 @@ class OldInstallFolder(Case):
 
     def test_nothing_to_say_and_diagnostics_names_what_happened(self):
         self.start()
-        config = ConfigManager.get_config_section()
-        rows = dict(dg.whispercpp_file_rows(config))
-        self.assertIn('改用內附的檔案：' + os.path.join(self.install, VAD), rows['VAD 模型'])
-        self.assertEqual(dg.whispercpp_problems(config), [])
+        self.assertIn(os.path.join(self.install, VAD), self.rows()['VAD 模型'])
+        self.assertEqual(dg.whispercpp_problems(ConfigManager.get_config_section()), [])
         shipped_files.repair()
-        rows = dict(dg.whispercpp_file_rows(ConfigManager.get_config_section()))
-        self.assertIn('已改用內附的檔案', rows['VAD 模型'])
-        self.assertIn('已改用內附的檔案', rows['whisper-server'])
+        self.assertIn('已改用內附的檔案', self.rows()['VAD 模型'])
+        self.assertIn('已改用內附的檔案', self.rows()['whisper-server'])
         self.assertEqual(shipped_files.notice_due(self.options()), [])
+
+
+class WhichPathsAreOurs(Case):
+    def ours(self, path, key='vad_model_path'):
+        return shipped_files.in_our_folder(key, path)
+
+    def test_every_name_an_install_folder_has_had(self):
+        for name in ('WhisperNib', 'WhisperWriter', 'WhisperWriter zh-TW', 'WhisperWriter-zhTW',
+                     'whispernib'):
+            with self.subTest(name):
+                folder = os.path.join(self.tmp, name)
+                self.assertTrue(self.ours(os.path.join(folder, VAD)))
+                self.assertTrue(self.ours(os.path.join(folder, WINDOWS_SERVER), 'server_path'))
+
+    def test_the_present_install_folder_under_any_name(self):
+        with mock.patch.object(app_paths, 'install_dir', return_value=os.path.join(self.tmp, 'x')):
+            self.assertTrue(self.ours(os.path.join(self.tmp, 'x', VAD)))
+        self.assertTrue(self.ours('models/ggml-silero-v5.1.2.bin'))     # relative
+
+    def test_a_share_that_answers_is_still_not_ours(self):
+        with mock.patch.object(shipped_files, 'is_there', return_value=True):
+            self.assertFalse(self.ours('\\\\nas\\tools\\WhisperNib\\models\\ggml-silero-v6.2.0.bin'))
+            self.assertTrue(self.ours('Q:\\WhisperNib\\models\\ggml-silero-v6.2.0.bin'))
+
+    def test_anything_else_is_the_users_own(self):
+        for path in (os.path.join(self.tmp, 'mine', VAD),
+                     os.path.join(self.tmp, 'WhisperNib', 'models', 'my-vad.bin'),
+                     os.path.join(self.tmp, 'WhisperNib', 'other', 'ggml-silero-v6.2.0.bin'),
+                     os.path.join(self.tmp, 'WhisperNib', 'sub', VAD),
+                     '\\\\nas\\tools\\WhisperNib\\models\\ggml-silero-v6.2.0.bin',
+                     '//nas/tools/WhisperNib/models/ggml-silero-v6.2.0.bin'):
+            with self.subTest(path):
+                self.assertFalse(self.ours(path))
 
 
 class OwnPaths(Case):
@@ -186,11 +236,75 @@ class OwnPaths(Case):
         self.assertEqual((opts['server_path'], opts['vad_model_path']), (server, vad))
         self.assertEqual(self.lines(), [])
 
+    def test_a_missing_path_of_ones_own_stays_in_the_configuration(self):
+        self.start(server=WINDOWS_SERVER, vad=os.path.join(self.tmp, 'mine', 'silero.bin'))
+        self.assert_stood_in_for_only()
+
+    def test_an_unmapped_drive_letter(self):
+        path = 'Q:\\Tools\\WhisperNib\\models\\ggml-silero-v6.2.0.bin'
+        self.start(server=WINDOWS_SERVER, vad=path)
+        self.assert_stood_in_for_only()
+        # control: the same path on a drive that is there is an old install folder
+        with mock.patch.object(shipped_files, 'is_there',
+                               side_effect=lambda p, *_: p == 'Q:\\'):
+            shipped_files.repair()
+        self.assertEqual(self.value('vad_model_path'), VAD)
+
     def test_an_unset_vad_model_stays_unset(self):
         self.start()
         ConfigManager.set_config_value(None, 'model_options', 'whispercpp', 'vad_model_path')
         shipped_files.repair()
         self.assertIsNone(self.value('vad_model_path'))
+
+
+class ShareThatDoesNotAnswer(Case):
+    UNC = '\\\\nas\\share\\WhisperNib\\models\\ggml-silero-v6.2.0.bin'
+
+    def setUp(self):
+        super().setUp()
+        self.release = threading.Event()
+        self.asked_on = []
+        real_exists, real_isfile = os.path.exists, os.path.isfile
+
+        def stuck(real):
+            def look(path):
+                if 'nas' not in str(path):
+                    return real(path)
+                self.asked_on.append(threading.current_thread())
+                if not self.release.wait(12):
+                    self.release.set()      # a regression fails on the clock, it does not hang
+                return False
+            look.__name__ = real.__name__
+            return look
+
+        for target, value in (('os.path.exists', stuck(real_exists)),
+                              ('os.path.isfile', stuck(real_isfile)),
+                              ('whisperwriter.shipped_files.PROBE_WAIT_S', 0.2)):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.let_go)        # before the patches are undone
+
+    def let_go(self):
+        self.release.set()
+        for thread in list(shipped_files._probes.values()):
+            thread.join(10)
+
+    def test_nothing_waits_long_and_the_configuration_keeps_the_path(self):
+        self.start(server=WINDOWS_SERVER, vad=self.UNC)
+        before = self.raw()
+        started = time.monotonic()
+        for _ in range(3):      # start-up, the engine, the Status and Diagnostics pages
+            shipped_files.repair()
+            self.assertEqual(wcpp.parse_options(self.options())['vad_model_path'],
+                             os.path.join(self.install, VAD))
+            self.assertEqual(dg.whispercpp_problems(ConfigManager.get_config_section()), [])
+            self.rows()
+            self.assertEqual(shipped_files.notice_due(self.options()), [])
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(self.raw(), before)
+        self.assertTrue(self.asked_on)
+        self.assertNotIn(threading.main_thread(), self.asked_on)
 
 
 class NoShippedFile(Case):
@@ -205,43 +319,58 @@ class NoShippedFile(Case):
         self.assertEqual(self.value('vad_model_path'), os.path.join(self.old, VAD))
         self.assertIsNone(wcpp.parse_options(self.options())['vad_model_path'])
 
-    def test_said_once_and_in_diagnostics(self):
+    def test_diagnostics_says_why(self):
         self.start()
-        self.assertEqual(shipped_files.notice_due(self.options()),
-                         ['server_path', 'vad_model_path'])
-        self.assertEqual(shipped_files.notice_due(self.options()), [])
+        self.assertIn('VAD 已停用', self.rows()['VAD 模型'])
         config = ConfigManager.get_config_section()
-        self.assertIn('VAD 已停用', dict(dg.whispercpp_file_rows(config))['VAD 模型'])
         self.assertEqual(len(dg.whispercpp_problems(config)), 2)
         self.assertEqual(dg.shipped_offers(config), [])
 
-    def test_another_missing_path_is_said_again(self):
-        self.start()
-        shipped_files.notice_due(self.options())
-        self.start(vad=os.path.join(self.tmp, 'elsewhere.bin'))
+    def server(self):
+        path = os.path.join(self.tmp, 'mine', 'whisper-server')
+        self.touch(path)
+        return path
+
+    def test_a_missing_vad_model_is_said_once_per_path(self):
+        server = self.server()
+        self.start(server=server)
+        self.assertEqual(shipped_files.notice_due(self.options()), ['vad_model_path'])
+        self.assertEqual(shipped_files.notice_due(self.options()), [])
+        self.start(server=server, vad=os.path.join(self.tmp, 'elsewhere.bin'))
         self.assertEqual(shipped_files.notice_due(self.options()), ['vad_model_path'])
 
     def test_a_vad_model_nothing_needs_is_not_announced(self):
-        self.start(vad_filter=False)
-        self.assertEqual(shipped_files.notice_due(self.options()), ['server_path'])
+        self.start(server=self.server(), vad_filter=False)
+        self.assertEqual(shipped_files.notice_due(self.options()), [])
 
-    def test_main_notifies_once_with_the_reasons(self):
+    def host(self):
+        return SimpleNamespace(notify=mock.Mock(), _shutting_down=False)
+
+    def test_a_missing_server_gives_one_notification(self):
         from whisperwriter import main
         self.start()
-        host = SimpleNamespace(notify=mock.Mock(), _shutting_down=False)
-        main._show_missing_files_notice(host)
-        main._show_missing_files_notice(host)
+        host = self.host()
+        main._notify_engine_failure(host, OSError('cannot start'))
+        main._show_missing_files_notice(host)       # runs after a failed load too
         host.notify.assert_called_once()
-        message = host.notify.call_args.args[1]
+        _title, message, on_click = host.notify.call_args.args
         self.assertIn('找不到 whisper-server', message)
         self.assertIn('找不到 VAD 模型', message)
+        self.assertTrue(callable(on_click))
+
+    def test_another_engine_failure_keeps_its_own_words(self):
+        from whisperwriter import main
+        self.start(server=self.server())
+        host = self.host()
+        main._notify_engine_failure(host, OSError('boom'))
+        self.assertIn('boom', host.notify.call_args.args[1])
 
 
 class AppImage(Case):
     SHIPS = (LINUX_SERVER, VAD)
 
     def test_a_path_into_an_earlier_mount(self):
-        mount = os.path.join(self.tmp, '.mount_WhisXyz', 'usr', 'bin')
+        mount = os.path.join(self.tmp, '.mount_WhisXyz', 'usr', 'lib', 'whispernib')
         self.start(server=os.path.join(mount, LINUX_SERVER), vad=os.path.join(mount, VAD))
         shipped_files.repair()
         section = self.saved()['model_options']['whispercpp']
@@ -297,8 +426,9 @@ class Wiring(unittest.TestCase):
         from whisperwriter.ui import app_window
         init = inspect.getsource(main.WhisperWriterApp.__init__)
         self.assertLess(init.index('shipped_files.repair'), init.index('initialize_components'))
-        self.assertIn('_show_missing_files_notice(self)',
-                      inspect.getsource(main.WhisperWriterApp))
+        whole = inspect.getsource(main.WhisperWriterApp)
+        self.assertIn('_show_missing_files_notice(self)', whole)
+        self.assertEqual(whole.count('_notify_engine_failure(self, error)'), 2)  # load, rebuild
         self.assertIn('shipped_file.connect(self.reload_backend)',
                       inspect.getsource(main.WhisperWriterApp.connect_window))
         self.assertIn('shippedFileChosen.connect(self.shippedFileChosen)',
